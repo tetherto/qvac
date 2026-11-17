@@ -1,4 +1,4 @@
-// swift-tools-version: 5.10
+// swift-tools-version: 6.1
 import PackageDescription
 
 let package = Package(
@@ -6,10 +6,12 @@ let package = Package(
   platforms: [.iOS(.v15), .macOS(.v13)],
   products: [
     .library(name: "QvacSDK", targets: ["QvacSDK"]),
+    .library(name: "QvacBareKit", targets: ["QvacBareKit"]),
   ],
   dependencies: [
+    .package(url: "https://github.com/holepunchto/bare-kit-swift", from: "2.6.0", traits: ["JavaScriptCore"]),
     .package(url: "https://github.com/holepunchto/bare-rpc-swift", .upToNextMajor(from: "3.0.0")),
-    .package(url: "https://github.com/holepunchto/bare-stow-host-swift", .upToNextMinor(from: "0.2.1")),
+    .package(url: "https://github.com/holepunchto/bare-stow-host-swift", .upToNextMinor(from: "0.2.2")),
     .package(url: "https://github.com/holepunchto/compact-encoding-swift", .upToNextMajor(from: "1.0.1")),
   ],
   targets: [
@@ -21,6 +23,15 @@ let package = Package(
         .product(name: "CompactEncoding", package: "compact-encoding-swift"),
       ],
       path: "Sources/QvacSDK"
+    ),
+    .target(
+      name: "QvacBareKit",
+      dependencies: [
+        "QvacSDK",
+        .product(name: "BareKit", package: "bare-kit-swift"),
+        .product(name: "BareStowHost", package: "bare-stow-host-swift"),
+      ],
+      path: "Sources/QvacBareKit"
     ),
     .testTarget(
       name: "QvacSDKTests",

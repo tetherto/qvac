@@ -1,6 +1,15 @@
 {
-  "originHash" : "9c0046e645f379dc6c4c69a24fb7a29c935060473fde3c70f97516c21edf4dbf",
+  "originHash" : "33909cef1399caec21b9aed8bc42a5b6a1a8bcf6fb1338ac78571e962cded00a",
   "pins" : [
+    {
+      "identity" : "bare-kit-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/holepunchto/bare-kit-swift",
+      "state" : {
+        "revision" : "2248a7b3b858ec11e7e54c2b98219318659bb481",
+        "version" : "2.6.0"
+      }
+    },
     {
       "identity" : "bare-rpc-swift",
       "kind" : "remoteSourceControl",
@@ -15,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/holepunchto/bare-stow-host-swift",
       "state" : {
-        "revision" : "a3048fd78b3635e249bdd81fd59e0dcdd7d12b60",
-        "version" : "0.2.1"
+        "revision" : "79e7421ba0af0b76125ec54626f4dfd581d3ec6a",
+        "version" : "0.2.2"
       }
     },
     {
