@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import stow from 'bare-stow'
 import reactNative from 'bare-stow-target-react-native'
-import { reactNativeTargetOptions } from '@/commands/bundle/index'
+import { stowTargetOptions } from '@/commands/bundle/index'
 import { readBundle } from '@/commands/bundle/read-bundle'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -15,14 +15,28 @@ function writeFile(file: string, content: string) {
   fs.writeFileSync(file, content)
 }
 
-test('reactNativeTargetOptions: converts the bundle only when iOS runs on JavaScriptCore', (t) => {
+test('stowTargetOptions: converts a React Native bundle only when iOS runs on JavaScriptCore', (t) => {
   const javascriptcore = { ios: { engine: 'javascriptcore' } }
 
-  t.alike(reactNativeTargetOptions('react-native', undefined, PHONES), javascriptcore, 'by default')
-  t.alike(reactNativeTargetOptions('react-native', 'javascriptcore', ['ios-arm64']), javascriptcore)
-  t.is(reactNativeTargetOptions('react-native', 'v8', PHONES), undefined)
-  t.is(reactNativeTargetOptions('react-native', undefined, ['android-arm64']), undefined)
-  t.is(reactNativeTargetOptions('bare-kit', undefined, ['ios-arm64']), undefined)
+  t.alike(
+    stowTargetOptions('react-native', 'javascript', undefined, PHONES),
+    javascriptcore,
+    'by default'
+  )
+  t.alike(
+    stowTargetOptions('react-native', 'javascript', 'javascriptcore', ['ios-arm64']),
+    javascriptcore
+  )
+  t.is(stowTargetOptions('react-native', 'javascript', 'v8', PHONES), undefined)
+  t.is(stowTargetOptions('react-native', 'javascript', undefined, ['android-arm64']), undefined)
+  t.is(stowTargetOptions('bare-kit', 'kotlin', undefined, ['android-arm64']), undefined)
+})
+
+test('stowTargetOptions: runs a Swift bare-kit bundle on JavaScriptCore', (t) => {
+  const javascriptcore = { engine: 'javascriptcore' }
+
+  t.alike(stowTargetOptions('bare-kit', 'swift', undefined, ['ios-arm64']), javascriptcore)
+  t.alike(stowTargetOptions('bare-kit', 'swift', undefined, ['darwin-arm64']), javascriptcore)
 })
 
 test('a React Native bundle for JavaScriptCore holds no ES module syntax', async (t) => {
@@ -63,7 +77,7 @@ test('a React Native bundle for JavaScriptCore holds no ES module syntax', async
   const modules = await stowReactNative(
     entry,
     path.join(dir, 'javascriptcore'),
-    reactNativeTargetOptions('react-native', undefined, PHONES)
+    stowTargetOptions('react-native', 'javascript', undefined, PHONES)
   )
   t.is(modules.length, esm.length, 'the converted bundle holds the same modules')
   for (const { file, source } of modules) {
@@ -106,7 +120,7 @@ test('a React Native bundle for JavaScriptCore imports the default of CommonJS a
   const bundle = await stowBundle(
     entry,
     path.join(dir, 'javascriptcore'),
-    reactNativeTargetOptions('react-native', undefined, PHONES)
+    stowTargetOptions('react-native', 'javascript', undefined, PHONES)
   )
   const app = evaluateCommonJS(bundle, '/app/entry.mjs') as { default: () => unknown }
   t.is(app.default(), 'bert', 'the default import is the whole `exports`')
@@ -124,7 +138,7 @@ test('a top-level await fails a React Native bundle for JavaScriptCore, naming t
     stowReactNative(
       entry,
       path.join(dir, 'javascriptcore'),
-      reactNativeTargetOptions('react-native', undefined, PHONES)
+      stowTargetOptions('react-native', 'javascript', undefined, PHONES)
     ),
     /Top-level await cannot be lowered to CommonJS at file:\/\/.*\/app\/entry\.mjs/
   )
