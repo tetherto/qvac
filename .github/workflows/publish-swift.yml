@@ -1,0 +1,184 @@
+name: Publish SDK Swift
+
+# Attaches the Swift package of an SDK release to its sdk-v<version> release:
+# each worker profile and native addon as an xcframework zip, and the package
+# itself, this repository's sources and a Package.swift that points at those
+# zips, as qvac-sdk-swift-<version>.zip with a build provenance attestation and
+# a SHA256SUMS file. tetherto/qvac-sdk-swift publishes it: its own workflow
+# verifies the zip and its provenance, then commits it and tags <version>. A
+# Swift package version never changes: a run that finds <version> published
+# from this tag, or the package already attached, ends without building, and
+# one that finds another source or part of the assets fails.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published SDK version; the release tag sdk-v<version> must exist"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        description: "Published SDK version; the release tag is sdk-v<version>"
+        required: true
+        type: string
+
+permissions:
+  contents: write # gh release upload
+  id-token: write # the package zip's provenance
+  attestations: write
+
+concurrency:
+  group: publish-swift-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  SWIFT_REPOSITORY: tetherto/qvac-sdk-swift
+
+jobs:
+  publish:
+    name: Build and attach the Swift package
+    runs-on: macos-26
+    timeout-minutes: 120
+    environment: swift
+    steps:
+      - name: Verify the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release view "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
+
+      # A rebuilt zip has a new checksum, so assets already on the release are
+      # never replaced. A version tagged in the Swift repository records its
+      # source commit in the release commit's Source trailer. The release's own
+      # assets record none; only this workflow uploads them, built from the
+      # sdk-v<version> tag, so a complete set is this tag's.
+      - name: Check what is already published
+        id: published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          source="$GITHUB_REPOSITORY@$(gh api "repos/$GITHUB_REPOSITORY/commits/sdk-v$VERSION" --jq .sha)"
+          if git ls-remote --exit-code --tags "https://github.com/$SWIFT_REPOSITORY" "refs/tags/$VERSION" > /dev/null; then
+            tagged=$(gh api "repos/$SWIFT_REPOSITORY/commits/$VERSION" --jq .commit.message \
+              | git interpret-trailers --parse | sed -n 's/^Source: //p')
+            if [ "$tagged" != "$source" ]; then
+              echo "::error::$SWIFT_REPOSITORY tags $VERSION from '$tagged', not $source"
+              exit 1
+            fi
+            echo "::notice::$VERSION is already published in $SWIFT_REPOSITORY from $source"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          attached=$(gh release view "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name | select(endswith(".xcframework.zip") or startswith("qvac-sdk-swift-"))')
+          if grep -qx "qvac-sdk-swift-$VERSION.zip" <<< "$attached" \
+            && grep -qx "qvac-sdk-swift-$VERSION-SHA256SUMS" <<< "$attached"; then
+            echo "::notice::sdk-v$VERSION already has the Swift package"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$attached" ]; then
+            echo "::error::sdk-v$VERSION has part of the Swift assets; delete them to build again: $(echo $attached)"
+            exit 1
+          fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        if: steps.published.outputs.done == 'false'
+        with:
+          ref: refs/tags/sdk-v${{ inputs.version }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # 6.2.0
+        if: steps.published.outputs.done == 'false'
+        with:
+          python-version: '3.10'
+
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+        if: steps.published.outputs.done == 'false'
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Build the SDK
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run sdk-source:workspace
+          node_modules/.bin/tsc --project tsconfig.json
+          npm run postcompile:aliases
+          git checkout -- package.json
+
+      # The package carries the client generated from this commit's SDK.
+      - name: Generate the Swift client
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        run: python3 scripts/generate.py
+
+      - name: Build the worker profiles
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        run: node scripts/build-profiles.mjs --install-missing-prebuilds
+
+      - name: Attach the profile zips to the GitHub release
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "sdk-v$VERSION" build/profiles/*.zip --repo "$GITHUB_REPOSITORY"
+
+      - name: Assemble and zip the Swift package
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/assemble-release.mjs \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/sdk-v$VERSION" \
+            --out build/package
+          (cd build/package && zip -q -r -X "../qvac-sdk-swift-$VERSION.zip" .)
+          (cd build/profiles && shasum -a 256 ../qvac-sdk-swift-"$VERSION".zip *.zip | sed 's| \.\./| |') \
+            > "build/qvac-sdk-swift-$VERSION-SHA256SUMS"
+
+      # Resolves a local-only <version> tag of the package with the profile zips downloaded from the release.
+      - name: Build an app-side consumer of the package
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          git -C build/package init -q
+          git -C build/package add --all
+          git -C build/package -c user.name=qvac -c user.email=qvac@localhost commit -q --message "Release $VERSION"
+          git -C build/package tag "$VERSION"
+          node scripts/check-release-consumer.mjs --package "file://$PWD/build/package" --version "$VERSION"
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.published.outputs.done == 'false'
+        with:
+          subject-path: packages/sdk-swift/build/qvac-sdk-swift-${{ inputs.version }}.zip
+
+      - name: Attach the Swift package to the GitHub release
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release upload "sdk-v$VERSION" "build/qvac-sdk-swift-$VERSION.zip" "build/qvac-sdk-swift-$VERSION-SHA256SUMS" \
+            --repo "$GITHUB_REPOSITORY"
