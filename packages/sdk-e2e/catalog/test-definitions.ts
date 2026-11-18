@@ -105,6 +105,7 @@ export const modelLoadLlmLoadModeNone: TestDefinition = {
   params: { loadMode: 'none' },
   expectation: { validation: 'type', expectedType: 'string' },
   steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, loadMode: '$params.loadMode' }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -183,6 +184,7 @@ export const modelLoadLlmPromptCacheKeys: TestDefinition = {
     cacheRamMib: '$params.cacheRamMib',
     cacheShareAcrossKeys: '$params.cacheShareAcrossKeys'
   }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
