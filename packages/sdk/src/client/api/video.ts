@@ -2,7 +2,7 @@ import {
   videoStreamResponseSchema,
   renameLegacyVideoParams,
   type LegacyVideoClientParams,
-  type VideoClientParams,
+  type CamelCaseVideoClientParams,
   type VideoStats,
   type RPCOptions
 } from '@qvac/inference/surface'
@@ -143,7 +143,7 @@ export function video(params: LegacyVideoClientParams, options?: RPCOptions): Vi
   return runVideo(renameLegacyVideoParams(params, warnLegacyKey), options)
 }
 
-function runVideo(params: VideoClientParams, options?: RPCOptions): VideoResult {
+function runVideo(params: CamelCaseVideoClientParams, options?: RPCOptions): VideoResult {
   const requestId = generateClientRequestId()
   const request = createVideoStreamRequest(params, requestId)
 

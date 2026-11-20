@@ -1,11 +1,15 @@
-import { qvacConfigSchema, renameLegacyConfigKeys, type QvacConfig } from '@qvac/inference/surface'
+import {
+  qvacConfigSchema,
+  renameLegacyConfigKeys,
+  type CamelCaseQvacConfig
+} from '@qvac/inference/surface'
 import { ConfigValidationFailedError } from '@/utils/errors-client'
 import { formatZodError } from '@/utils/zod-error'
 import { warnLegacyKey } from '@/utils/legacy-keys'
 
-export type { QvacConfig }
+export type { CamelCaseQvacConfig as QvacConfig }
 
-export function validateConfig(config: unknown): QvacConfig {
+export function validateConfig(config: unknown): CamelCaseQvacConfig {
   const result = qvacConfigSchema.safeParse(renameLegacyConfigKeys(config, warnLegacyKey))
 
   if (!result.success) {

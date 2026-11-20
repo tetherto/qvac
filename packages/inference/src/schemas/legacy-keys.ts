@@ -1,3 +1,4 @@
+import type { z } from 'zod'
 import {
   ModelTypeAliases,
   normalizeModelType,
@@ -6,10 +7,25 @@ import {
 import { inferModelTypeFromModelSrc } from '@/schemas/model-src-utils'
 import type { LlmConfigInput } from '@/schemas/llamacpp-config'
 import type { GenerationParams, ResponseFormat } from '@/schemas/completion-stream'
-import type { DecisionConfigInput } from '@/schemas/decision'
-import type { RerankConfigInput } from '@/schemas/rerank'
+import type { DecisionConfig, DecisionConfigInput } from '@/schemas/decision'
+import type { RerankConfig, RerankConfigInput } from '@/schemas/rerank'
+import type {
+  AudioEditClientParams,
+  AudioGenClientParams,
+  AudioGenConfig
+} from '@/schemas/audio-gen'
+import type {
+  TtsChatterboxLoadConfig,
+  TtsMossLoadConfig,
+  TtsMossSoundEffectLoadConfig,
+  TtsMossSpeechLoadConfig,
+  TtsParlerLoadConfig,
+  TtsSupertonicLoadConfig
+} from '@/schemas/text-to-speech'
+import type { DevicePattern, QvacConfig } from '@/schemas/config'
 import type { WhisperConfig } from '@/schemas/transcription-config'
 import type { BciConfig } from '@/schemas/bci-config'
+import type { nmtConfigBaseSchema } from '@/schemas/translation-config'
 import type {
   DiffusionClientParams,
   SdcppConfig,
@@ -17,7 +33,7 @@ import type {
   VideoImg2vidClientParams
 } from '@/schemas/sdcpp-config'
 
-export interface LegacyLlmConfig {
+export type LegacyLlmConfig = {
   /** @deprecated Use `ctxSize`. */
   ctx_size?: LlmConfigInput['ctxSize']
   /** @deprecated Use `temperature`. */
@@ -126,7 +142,7 @@ export interface LegacyLlmConfig {
   'mmproj-use-gpu'?: LlmConfigInput['mmprojUseGpu']
 }
 
-export interface LegacyGenerationParams {
+export type LegacyGenerationParams = {
   /** @deprecated Use `temperature`. */
   temp?: GenerationParams['temperature']
   /** @deprecated Use `topP`. */
@@ -161,7 +177,7 @@ export type WithLegacyCompletionParams<P> = Omit<P, 'generationParams' | 'respon
     P[Extract<keyof P, 'responseFormat'>] | LegacyJsonSchemaResponseFormat | undefined
 }
 
-export interface LegacyEmbedLlamacppConfig<C extends DecisionConfigInput | RerankConfigInput> {
+export type LegacyEmbedLlamacppConfig<C extends DecisionConfigInput | RerankConfigInput> = {
   /** @deprecated Use `gpuLayers`. */
   gpu_layers?: C['gpuLayers']
   /** @deprecated Use `batchSize`. */
@@ -184,7 +200,7 @@ type WhisperMiscConfig = NonNullable<WhisperConfig['miscConfig']>
 type BciWhisperConfig = NonNullable<BciConfig['whisperConfig']>
 type BciContextParams = NonNullable<BciConfig['contextParams']>
 
-export interface LegacyWhisperContextParams {
+export type LegacyWhisperContextParams = {
   /** @deprecated Use `useGpu`. */
   use_gpu?: WhisperContextParams['useGpu']
   /** @deprecated Use `flashAttention`. */
@@ -195,12 +211,12 @@ export interface LegacyWhisperContextParams {
   'main-gpu'?: WhisperContextParams['mainGpu']
 }
 
-export interface LegacyWhisperMiscConfig {
+export type LegacyWhisperMiscConfig = {
   /** @deprecated Use `captionEnabled`. */
   caption_enabled?: WhisperMiscConfig['captionEnabled']
 }
 
-export interface LegacyWhisperVadParams {
+export type LegacyWhisperVadParams = {
   /** @deprecated Use `minSpeechDurationMs`. */
   min_speech_duration_ms?: WhisperVadParams['minSpeechDurationMs']
   /** @deprecated Use `minSilenceDurationMs`. */
@@ -213,7 +229,7 @@ export interface LegacyWhisperVadParams {
   samples_overlap?: WhisperVadParams['samplesOverlap']
 }
 
-export interface LegacyWhisperDecodingConfig<C extends Partial<BciWhisperConfig>> {
+export type LegacyWhisperDecodingConfig<C extends Partial<BciWhisperConfig>> = {
   /** @deprecated Use `threads`. */
   n_threads?: C['threads']
   /** @deprecated Use `durationMs`. */
@@ -242,7 +258,7 @@ export interface LegacyWhisperDecodingConfig<C extends Partial<BciWhisperConfig>
   beam_search_beam_size?: C['beamSize']
 }
 
-export interface LegacyWhisperConfig extends LegacyWhisperDecodingConfig<WhisperConfig> {
+export type LegacyWhisperConfig = LegacyWhisperDecodingConfig<WhisperConfig> & {
   /** @deprecated Use `nMaxTextCtx`. */
   n_max_text_ctx?: WhisperConfig['nMaxTextCtx']
   /** @deprecated Use `offsetMs`. */
@@ -286,27 +302,29 @@ export interface LegacyWhisperConfig extends LegacyWhisperDecodingConfig<Whisper
   /** @deprecated Use `noSpeechThold`. */
   no_speech_thold?: WhisperConfig['noSpeechThold']
   /** @deprecated Use `vadParams`. */
-  vad_params?: WhisperVadParams & LegacyWhisperVadParams
+  vad_params?: (WhisperVadParams & LegacyWhisperVadParams) | undefined
   /** @deprecated Use `audioFormat`. */
   audio_format?: WhisperConfig['audioFormat']
-  vadParams?: WhisperVadParams & LegacyWhisperVadParams
-  contextParams?: WhisperContextParams & LegacyWhisperContextParams
-  miscConfig?: WhisperMiscConfig & LegacyWhisperMiscConfig
+  vadParams?: (WhisperVadParams & LegacyWhisperVadParams) | undefined
+  contextParams?: (WhisperContextParams & LegacyWhisperContextParams) | undefined
+  miscConfig?: (WhisperMiscConfig & LegacyWhisperMiscConfig) | undefined
 }
 
-export interface LegacyBciConfig {
-  whisperConfig?: BciWhisperConfig & LegacyWhisperDecodingConfig<BciWhisperConfig>
-  bciConfig?: NonNullable<BciConfig['bciConfig']> & {
-    /** @deprecated Use `dayIdx`. */
-    day_idx?: NonNullable<BciConfig['bciConfig']>['dayIdx']
-  }
-  contextParams?: BciContextParams & Omit<LegacyWhisperContextParams, 'main-gpu'>
-  miscConfig?: NonNullable<BciConfig['miscConfig']> & LegacyWhisperMiscConfig
+export type LegacyBciConfig = {
+  whisperConfig?: (BciWhisperConfig & LegacyWhisperDecodingConfig<BciWhisperConfig>) | undefined
+  bciConfig?:
+    | (NonNullable<BciConfig['bciConfig']> & {
+        /** @deprecated Use `dayIdx`. */
+        day_idx?: NonNullable<BciConfig['bciConfig']>['dayIdx']
+      })
+    | undefined
+  contextParams?: (BciContextParams & Omit<LegacyWhisperContextParams, 'main-gpu'>) | undefined
+  miscConfig?: (NonNullable<BciConfig['miscConfig']> & LegacyWhisperMiscConfig) | undefined
 }
 
 type SdcppUpscalerConfig = NonNullable<SdcppConfig['upscaler']>
 
-export interface LegacySdcppConfig {
+export type LegacySdcppConfig = {
   /** @deprecated Use `mainGpu`. */
   'main-gpu'?: SdcppConfig['mainGpu']
   /** @deprecated Use `samplerRng`. */
@@ -343,17 +361,19 @@ export interface LegacySdcppConfig {
   diffusion_fa?: SdcppConfig['diffusionFlashAttention']
   /** @deprecated Use `loraApplyMode`. */
   lora_apply_mode?: SdcppConfig['loraApplyMode']
-  upscaler?: SdcppUpscalerConfig & {
-    /** @deprecated Use `modelSrc`. */
-    model_src?: SdcppUpscalerConfig['modelSrc']
-    /** @deprecated Use `tileSize`. */
-    tile_size?: SdcppUpscalerConfig['tileSize']
-    /** @deprecated Use `offloadToCpu`. */
-    offload_params_to_cpu?: SdcppUpscalerConfig['offloadToCpu']
-  }
+  upscaler?:
+    | (SdcppUpscalerConfig & {
+        /** @deprecated Use `modelSrc`. */
+        model_src?: SdcppUpscalerConfig['modelSrc']
+        /** @deprecated Use `tileSize`. */
+        tile_size?: SdcppUpscalerConfig['tileSize']
+        /** @deprecated Use `offloadToCpu`. */
+        offload_params_to_cpu?: SdcppUpscalerConfig['offloadToCpu']
+      })
+    | undefined
 }
 
-interface LegacyImageGenerationParams<P extends DiffusionClientParams | VideoClientParams> {
+type LegacyImageGenerationParams<P extends DiffusionClientParams | VideoClientParams> = {
   /** @deprecated Use `negativePrompt`. */
   negative_prompt?: P['negativePrompt']
   /** @deprecated Use `cfgScale`. */
@@ -386,7 +406,7 @@ export type LegacyDiffusionClientParams = DiffusionClientParams &
     auto_resize_ref_image?: DiffusionClientParams['autoResizeRefImage']
   }
 
-interface LegacyVideoKeys extends LegacyImageGenerationParams<VideoClientParams> {
+type LegacyVideoKeys = LegacyImageGenerationParams<VideoClientParams> & {
   /** @deprecated Use `loraStrength`. */
   lora_strength?: number
   /** @deprecated Use `stgScale`. */
@@ -438,6 +458,53 @@ export type LegacyVideoClientParams = (
 ) &
   LegacyVideoKeys
 
+export type LegacyUseGpuConfig = {
+  /** @deprecated Use `useGpu`. */
+  useGPU?: boolean
+}
+
+export type LegacyGgmlTranscriptionConfig = LegacyUseGpuConfig & {
+  /** @deprecated Use `threads`. */
+  maxThreads?: number
+}
+
+export type LegacyNmtGenerationParams = {
+  /** @deprecated Use `beamSize`. */
+  beamsize?: number
+  /** @deprecated Use `lengthPenalty`. */
+  lengthpenalty?: number
+  /** @deprecated Use `maxLength`. */
+  maxlength?: number
+  /** @deprecated Use `repeatPenalty`. */
+  repetitionpenalty?: number
+  /** @deprecated Use `noRepeatNgramSize`. */
+  norepeatngramsize?: number
+  /** @deprecated Use `topK`. */
+  topk?: number
+  /** @deprecated Use `topP`. */
+  topp?: number
+}
+
+type NmtConfigInput = z.input<typeof nmtConfigBaseSchema>
+
+type NmtPivotModel = NonNullable<Extract<NmtConfigInput, { engine: 'Bergamot' }>['pivotModel']>
+
+export type LegacyNmtConfig = LegacyNmtGenerationParams & {
+  pivotModel?: (NmtPivotModel & LegacyNmtGenerationParams) | undefined
+}
+
+export type LegacyOcrConfig = {
+  /** @deprecated Use `threads`. */
+  nThreads?: number
+}
+
+export type LegacyAudioGenParams = {
+  /** @deprecated Use `keyScale`. */
+  keyscale?: string
+  /** @deprecated Use `timeSignature`. */
+  timesignature?: string
+}
+
 export type LegacyModelConfigs = {
   'llamacpp-completion': LegacyLlmConfig
   'llamacpp-decision': LegacyEmbedLlamacppConfig<DecisionConfigInput>
@@ -445,6 +512,12 @@ export type LegacyModelConfigs = {
   'whispercpp-transcription': LegacyWhisperConfig
   'bci-whispercpp-transcription': LegacyBciConfig
   'sdcpp-generation': LegacySdcppConfig
+  'nmtcpp-translation': LegacyNmtConfig
+  'parakeet-transcription': LegacyGgmlTranscriptionConfig
+  'moss-transcribe': LegacyGgmlTranscriptionConfig
+  'tts-ggml': LegacyUseGpuConfig
+  'audiogen-ggml': LegacyUseGpuConfig
+  'ggml-ocr': LegacyOcrConfig
 }
 
 type CanonicalOf<T> = T extends keyof typeof ModelTypeAliases ? (typeof ModelTypeAliases)[T] : T
@@ -455,6 +528,35 @@ export type LegacyModelConfigOf<T> =
 export type WithLegacyModelConfig<O> = O extends { modelType: infer T; modelConfig?: infer C }
   ? Omit<O, 'modelConfig'> & { modelConfig?: C & LegacyModelConfigOf<T> }
   : O
+
+// The public request and config types: each also takes its deprecated keys,
+// which the SDK and the engine rename before validation. Internal code uses
+// the camelCase-only types these are built on.
+export type LegacyAudioGenClientParams = AudioGenClientParams & LegacyAudioGenParams
+export type LegacyAudioEditClientParams = AudioEditClientParams & LegacyAudioGenParams
+export type LegacyDecisionConfig = DecisionConfig & LegacyEmbedLlamacppConfig<DecisionConfigInput>
+export type LegacyRerankConfig = RerankConfig & LegacyEmbedLlamacppConfig<RerankConfigInput>
+export type LegacyBciPublicConfig = BciConfig & LegacyBciConfig
+export type LegacyAudioGenConfig = AudioGenConfig & LegacyUseGpuConfig
+export type LegacyTtsParlerLoadConfig = TtsParlerLoadConfig & LegacyUseGpuConfig
+export type LegacyTtsChatterboxLoadConfig = TtsChatterboxLoadConfig & LegacyUseGpuConfig
+export type LegacyTtsSupertonicLoadConfig = TtsSupertonicLoadConfig & LegacyUseGpuConfig
+export type LegacyTtsMossLoadConfig = TtsMossLoadConfig & LegacyUseGpuConfig
+export type LegacyTtsMossSoundEffectLoadConfig = TtsMossSoundEffectLoadConfig & LegacyUseGpuConfig
+export type LegacyTtsMossSpeechLoadConfig = TtsMossSpeechLoadConfig & LegacyUseGpuConfig
+
+type DeviceDefaults = DevicePattern['defaults']
+
+type LegacyDeviceDefaults = {
+  [T in keyof DeviceDefaults]: DeviceDefaults[T] extends infer C | undefined
+    ? (C & LegacyModelConfigOf<T>) | undefined
+    : DeviceDefaults[T]
+}
+
+export type LegacyQvacConfig = Omit<QvacConfig, 'deviceDefaults'> & {
+  deviceDefaults?:
+    Array<Omit<DevicePattern, 'defaults'> & { defaults: LegacyDeviceDefaults }> | undefined
+}
 
 export type LegacyKeySpec = {
   readonly renames?: Readonly<Record<string, string>>
@@ -714,13 +816,44 @@ const VIDEO_PARAMS_KEYS: LegacyKeySpec = {
   }
 }
 
+const USE_GPU_CONFIG_KEYS: LegacyKeySpec = { renames: { useGPU: 'useGpu' } }
+
+const GGML_TRANSCRIPTION_CONFIG_KEYS: LegacyKeySpec = {
+  renames: { useGPU: 'useGpu', maxThreads: 'threads' }
+}
+
+const NMT_GENERATION_RENAMES = {
+  beamsize: 'beamSize',
+  lengthpenalty: 'lengthPenalty',
+  maxlength: 'maxLength',
+  repetitionpenalty: 'repeatPenalty',
+  norepeatngramsize: 'noRepeatNgramSize',
+  topk: 'topK',
+  topp: 'topP'
+}
+
+const NMT_CONFIG_KEYS: LegacyKeySpec = {
+  renames: NMT_GENERATION_RENAMES,
+  nested: { pivotModel: { renames: NMT_GENERATION_RENAMES } }
+}
+
+const AUDIO_GEN_PARAMS_KEYS: LegacyKeySpec = {
+  renames: { keyscale: 'keyScale', timesignature: 'timeSignature' }
+}
+
 export const LEGACY_MODEL_CONFIG_KEYS: Partial<Record<CanonicalModelType, LegacyKeySpec>> = {
   'llamacpp-completion': LLM_CONFIG_KEYS,
   'llamacpp-decision': EMBED_LLAMACPP_CONFIG_KEYS,
   'llamacpp-rerank': EMBED_LLAMACPP_CONFIG_KEYS,
   'whispercpp-transcription': WHISPER_CONFIG_KEYS,
   'bci-whispercpp-transcription': BCI_CONFIG_KEYS,
-  'sdcpp-generation': SDCPP_CONFIG_KEYS
+  'sdcpp-generation': SDCPP_CONFIG_KEYS,
+  'nmtcpp-translation': NMT_CONFIG_KEYS,
+  'parakeet-transcription': GGML_TRANSCRIPTION_CONFIG_KEYS,
+  'moss-transcribe': GGML_TRANSCRIPTION_CONFIG_KEYS,
+  'tts-ggml': USE_GPU_CONFIG_KEYS,
+  'audiogen-ggml': USE_GPU_CONFIG_KEYS,
+  'ggml-ocr': { renames: { nThreads: 'threads' } }
 }
 
 export const LEGACY_REQUEST_KEYS: Readonly<Record<string, LegacyKeySpec>> = {
@@ -728,7 +861,16 @@ export const LEGACY_REQUEST_KEYS: Readonly<Record<string, LegacyKeySpec>> = {
   completionOrchestrate: COMPLETION_PARAMS_KEYS,
   batchCompletionStream: { nested: { prompts: COMPLETION_PARAMS_KEYS } },
   diffusionStream: DIFFUSION_PARAMS_KEYS,
-  videoStream: VIDEO_PARAMS_KEYS
+  videoStream: VIDEO_PARAMS_KEYS,
+  audioGenStream: AUDIO_GEN_PARAMS_KEYS,
+  audioEditStream: AUDIO_GEN_PARAMS_KEYS
+}
+
+export function renameLegacyAudioGenParams<P extends object>(
+  params: P & LegacyAudioGenParams,
+  warn: LegacyKeyWarn
+): P {
+  return renameLegacyKeys(params, AUDIO_GEN_PARAMS_KEYS, warn) as P
 }
 
 export function renameLegacyDiffusionParams(

@@ -1,7 +1,7 @@
-import type { VideoClientParams, VideoStreamRequest } from '@qvac/inference/surface'
+import type { CamelCaseVideoClientParams, VideoStreamRequest } from '@qvac/inference/surface'
 import { encodeBase64 } from '@/utils/encoding'
 
-export function createVideoStreamRequest(params: VideoClientParams, requestId: string) {
+export function createVideoStreamRequest(params: CamelCaseVideoClientParams, requestId: string) {
   const { controlFrames, initImage, referenceImages, ...rest } = params
   return {
     ...rest,
