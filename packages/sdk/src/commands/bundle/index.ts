@@ -209,6 +209,7 @@ interface VerifyOutputOptions {
   target: BundleTarget
   network: boolean | undefined
   iosEngine: IosEngine | undefined
+  bareStowDir: string
   logger: Logger
 }
 
@@ -236,14 +237,15 @@ function bundlerBareStowDir(): string {
 }
 
 async function verifyOutput(options: VerifyOutputOptions): Promise<VerifyBundleResult> {
-  const { projectRoot, bundlePath, hosts, target, network, iosEngine, logger } = options
+  const { projectRoot, bundlePath, hosts, target, network, iosEngine, bareStowDir, logger } =
+    options
 
   logger.info('\n🔎 Verifying the bundle...')
   const result = await verifyBundle({
     projectRoot,
     addonsSource: bundlePath,
     hosts,
-    bareStowDir: bundlerBareStowDir(),
+    bareStowDir,
     desktopRuntime: DESKTOP_RUNTIMES[target],
     ...(network !== undefined ? { network } : {}),
     ...(iosEngine !== undefined ? { iosEngine } : {}),
@@ -506,6 +508,17 @@ async function assertOutputDirEmpty(outputDir: string, entryPath: string) {
 }
 
 export async function bundleSdk(options: BundleSdkOptions = {}): Promise<BundleSdkResult> {
+  return bundleSdkWithBareStow(options, bundlerBareStowDir())
+}
+
+/**
+ * `bundleSdk`, checking the phone hosts against the Bare Kit that the
+ * bare-stow in `bareStowDir` pins: the one that links Bare Kit into the app.
+ */
+export async function bundleSdkWithBareStow(
+  options: BundleSdkOptions,
+  bareStowDir: string
+): Promise<BundleSdkResult> {
   const startTime = Date.now()
 
   const projectRoot = path.resolve(options.projectRoot ?? process.cwd())
@@ -690,6 +703,7 @@ export async function bundleSdk(options: BundleSdkOptions = {}): Promise<BundleS
         target,
         network: options.network,
         iosEngine: options.iosEngine,
+        bareStowDir,
         logger
       })
     }
