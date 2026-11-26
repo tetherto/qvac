@@ -511,12 +511,16 @@ async function cancelJob(handle, id) {
   const job = handle.jobs.get(id)
   if (!job) return
   job.cancelled = true
-  if (handle.cooperative && handle.native) {
+  if (handle.cooperative && handle.native && !handle.failure) {
     // Cancelling an admitted job tears its slot down, which synchronizes with
     // the GPU and so may suspend.
-    await enqueue(() =>
-      call(handle, 'qvac_web_cancel_job', ['number', 'number'], [handle.native, id])
-    )
+    try {
+      await enqueue(() =>
+        call(handle, 'qvac_web_cancel_job', ['number', 'number'], [handle.native, id])
+      )
+    } catch (error) {
+      if (!handle.failure) throw error
+    }
     schedulePump()
   }
   await job.settled

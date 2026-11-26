@@ -1098,6 +1098,46 @@ test('browser unload waits for a destroy that suspends 20x', async (t) => {
   }
 })
 
+test('a model still unloads after another model crashes their shared engine 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    let trap = false
+    let nextHandle = 1
+    const isolated = isolatedBinding(() => ({
+      FS: { mkdirTree() {}, unmount() {}, rmdir() {} },
+      ccall(name, _returnType, _types, args) {
+        if (name === 'qvac_web_create') return nextHandle++
+        if (name === 'qvac_web_result') return '{}'
+        if (name === 'qvac_web_step') {
+          if (trap && args[0] === 1) {
+            trap = false
+            const error = new Error('unreachable')
+            error.name = 'RuntimeError'
+            throw error
+          }
+          return new Promise((resolve) => setTimeout(() => resolve(1), 20))
+        }
+        return 0
+      }
+    }))
+    const crashing = isolated.createInstance({}, { config: { parallel: 2 } }, () => {})
+    const sibling = isolated.createInstance({}, { config: { parallel: 2 } }, () => {})
+    await isolated.activate(crashing)
+    await isolated.activate(sibling)
+    await isolated.runJob(crashing, [{ type: 'text', input: '[]' }])
+    await isolated.runJob(sibling, [{ type: 'text', input: '[]' }])
+    trap = true
+    // Poll on a zero timer: it fires before the pump's next turn, which would
+    // otherwise settle the sibling's job, as an app reacting to the crash would.
+    while (!crashing.failure) await new Promise((resolve) => setTimeout(resolve, 0))
+    t.is(sibling.jobs.size, 1, `iteration ${iteration + 1}: the sibling's job is still live`)
+
+    await isolated.destroyInstance(sibling)
+    t.is(sibling.engine, null, `iteration ${iteration + 1}: the sibling released the engine`)
+    t.is(sibling.jobs.size, 0, `iteration ${iteration + 1}: the sibling's job settled`)
+    await isolated.destroyInstance(crashing)
+  }
+})
+
 test('cooperative saveCache waits for a cache request that suspends 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     const log = []
