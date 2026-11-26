@@ -8,7 +8,8 @@ change in the other. Read `docs/browser.md` before touching the browser path.
   (`addon/src/js-interface/binding.cpp`, `addon/src/addon/AddonJs.hpp`, `src/`)
   and the browser binding (`binding.browser.js`,
   `addon/src/js-interface/web/binding.cpp`) together, and their type
-  declarations.
+  declarations. A new `qvac_web_*` export also goes in the exported functions
+  list in `web/CMakeLists.txt`, or the browser engine cannot call it.
 - New load-config keys that take a file path: add them to `FILE_KEYS` in
   `browser/load-config.js`, so the browser build mounts the file.
 - Fabric version bumps: update the Fabric entry in `web/source-lock.json`

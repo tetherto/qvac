@@ -121,10 +121,12 @@ Supported:
 - Runtime stats
 - `saveCache`/`discardCache`; saved cache files are persisted in OPFS and restored after reload
 - `calcTokens` while the engine is idle
-- `finetune()`, including progress events, pause/resume checkpoints, cancellation,
-  and final adapter output persisted in OPFS. Browser training may use CPU
-  fallback for operations the WebGPU backend does not implement; GPU training
-  acceleration is not guaranteed.
+- `finetune()`, including progress events, pausing to a checkpoint, cancellation,
+  and final adapter output persisted in OPFS. Resuming from a pause checkpoint
+  is not supported yet: the WebGPU backend has no optimizer kernel for the
+  restored adapter, so resuming aborts the engine. Operations the WebGPU
+  backend does not implement run on the CPU, single-threaded, so browser
+  training is much slower than native GPU training.
 - `assessFit()` validates the request, complete GGUF metadata, and normalized
   load configuration, then returns `unknown`.
   WebGPU does not expose current free or total device memory, so the browser
