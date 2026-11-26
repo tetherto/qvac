@@ -139,10 +139,40 @@ export function mountFile(path: string, file: BrowserFileInput): void {
   mountedFiles.set(target, file)
 }
 
+// Write streams still open, by path. OPFS commits a stream's bytes when it
+// closes, so a read or change of that path, or of a directory above it, waits
+// for the stream; other paths do not.
+const openWrites = new Map<string, Promise<void>>()
+
+export function trackOpenWrite(path: string, closed: Promise<void>): void {
+  const tracked: Promise<void> = closed.finally(() => {
+    if (openWrites.get(path) === tracked) openWrites.delete(path)
+  })
+  openWrites.set(path, tracked)
+}
+
+function openWritesAt(path: string): Promise<void>[] {
+  const prefix = path === '/' ? '/' : `${path}/`
+  const waits: Promise<void>[] = []
+  for (const [open, closed] of openWrites) {
+    if (open === path || open.startsWith(prefix)) waits.push(closed)
+  }
+  return waits
+}
+
+export function hasOpenWrite(path: string): boolean {
+  return openWritesAt(path).length > 0
+}
+
+export async function settleOpenWrites(path: string): Promise<void> {
+  await Promise.all(openWritesAt(path))
+}
+
 export async function readableFile(path: string): Promise<BrowserFileInput | WebFile> {
   const mounted = mountedFiles.get(path)
   if (mounted) return mounted
   await settlePersistence()
+  await settleOpenWrites(path)
   return (await opfsFile(path)).getFile()
 }
 
@@ -174,10 +204,6 @@ export function persist(task: () => Promise<void>, background = false): Promise<
     })
   }
   return result
-}
-
-export function setPersistQueue(queue: Promise<void>): void {
-  persistQueue = queue
 }
 
 export function takeBackgroundPersistError(): Error | null {

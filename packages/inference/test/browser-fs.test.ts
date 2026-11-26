@@ -385,6 +385,82 @@ test('promise readdir sees OPFS directories outside /.qvac created after hydrati
   t.is((missing as { code?: string }).code, 'ENOENT')
 })
 
+function within<T>(promise: Promise<T>, ms: number): Promise<T | 'pending'> {
+  return Promise.race([
+    promise,
+    new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), ms))
+  ])
+}
+
+function writeChunk(stream: ReturnType<typeof fs.createWriteStream>, text: string): Promise<void> {
+  return new Promise((resolve, reject) =>
+    stream.write(encode(text), (error?: Error | null) => (error ? reject(error) : resolve()))
+  )
+}
+
+function endStream(stream: ReturnType<typeof fs.createWriteStream>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    stream.on('error', reject)
+    stream.on('finish', () => resolve())
+    stream.end()
+  })
+}
+
+test('an open write stream blocks neither other paths nor other streams 20x', async (t) => {
+  await fs.promises.mkdir('/.qvac/concurrent-streams', { recursive: true })
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const first = fs.createWriteStream(`/.qvac/concurrent-streams/first-${iteration}.bin`)
+    await writeChunk(first, 'abc')
+
+    t.alike(
+      await within(
+        fs.promises.stat('/.qvac').then((s) => s.isDirectory()),
+        1000
+      ),
+      true
+    )
+    const listed = await within(fs.promises.readdir('/.qvac/concurrent-streams'), 1000)
+    t.ok(Array.isArray(listed) && listed.includes(`first-${iteration}.bin`))
+    t.is(
+      (await fs.promises.stat(`/.qvac/concurrent-streams/first-${iteration}.bin`)).size,
+      3,
+      'the file being written keeps its written size'
+    )
+
+    const second = fs.createWriteStream(`/.qvac/concurrent-streams/second-${iteration}.bin`)
+    t.is(await within(writeChunk(second, 'xyz'), 1000), undefined, 'a second stream writes')
+    await endStream(second)
+    t.is(await opfsText('.qvac', 'concurrent-streams', `second-${iteration}.bin`), 'xyz')
+
+    await writeChunk(first, 'def')
+    await endStream(first)
+    t.is(await opfsText('.qvac', 'concurrent-streams', `first-${iteration}.bin`), 'abcdef')
+  }
+})
+
+test('reads and removals of a file being written wait for its stream 20x', async (t) => {
+  await fs.promises.mkdir('/.qvac/streaming-dir', { recursive: true })
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const path = `/.qvac/streaming-dir/model-${iteration}.bin`
+    const stream = fs.createWriteStream(path)
+    await writeChunk(stream, 'abc')
+    const read = fs.promises.readFile(path, 'utf8')
+    t.is(await within(read, 50), 'pending', 'the read waits for the stream')
+    await writeChunk(stream, 'def')
+    await endStream(stream)
+    t.is(await read, 'abcdef')
+
+    const removing = fs.createWriteStream(path)
+    await writeChunk(removing, 'new')
+    const removed = fs.promises.rm('/.qvac/streaming-dir', { recursive: true, force: true })
+    t.is(await within(removed, 50), 'pending', 'removing the directory waits for the stream')
+    await endStream(removing)
+    await removed
+    t.absent(fs.existsSync('/.qvac/streaming-dir'))
+    await fs.promises.mkdir('/.qvac/streaming-dir', { recursive: true })
+  }
+})
+
 test('mountFile: a File handed over by the page is read in place, never copied to OPFS', async (t) => {
   const path = '/.qvac/mounted/abc/picked-in-place.gguf'
   mountFile(path, new FakeFile('picked-in-place.gguf', encode('GGUF-in-place'), 7))

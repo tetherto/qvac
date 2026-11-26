@@ -12,6 +12,7 @@ import {
   encodingOf,
   entries,
   listDirectory,
+  hasOpenWrite,
   lookup,
   makeDirectory,
   mountedFiles,
@@ -28,9 +29,10 @@ import {
   requireParentDirectory,
   segments,
   setFile,
-  setPersistQueue,
+  settleOpenWrites,
   settlePersistence,
-  toBytes
+  toBytes,
+  trackOpenWrite
 } from './fs-state'
 
 export { hydrate, mountFile } from './fs-state'
@@ -114,13 +116,13 @@ async function refreshDirectory(path: string): Promise<void> {
     directory = await opfsDirectory(path, false)
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'NotFoundError') throw error
-    if (!hasMountedFile(path)) {
+    if (!hasMountedFile(path) && !hasOpenWrite(path)) {
       removeTree(path)
       return
     }
     for (const name of children(path)) {
       const child = path === '/' ? `/${name}` : `${path}/${name}`
-      if (!hasMountedFile(child)) removeTree(child)
+      if (!hasMountedFile(child) && !hasOpenWrite(child)) removeTree(child)
     }
     return
   }
@@ -133,7 +135,7 @@ async function refreshDirectory(path: string): Promise<void> {
   for await (const [name, handle] of directory) {
     const child = path === '/' ? `/${name}` : `${path}/${name}`
     seen.add(child)
-    if (mountedFiles.has(child)) continue
+    if (mountedFiles.has(child) || hasOpenWrite(child)) continue
     try {
       if (handle.kind === 'directory') {
         entries.set(child, { kind: 'directory', mtimeMs: Date.now() })
@@ -148,7 +150,7 @@ async function refreshDirectory(path: string): Promise<void> {
   }
   for (const name of children(path)) {
     const child = path === '/' ? `/${name}` : `${path}/${name}`
-    if (!seen.has(child) && !hasMountedFile(child)) removeTree(child)
+    if (!seen.has(child) && !hasMountedFile(child) && !hasOpenWrite(child)) removeTree(child)
   }
 }
 
@@ -186,6 +188,7 @@ async function readdir(path: string | URL, options?: unknown): Promise<string[] 
 
 async function readFile(path: string | URL, options?: unknown): Promise<Buffer | string> {
   const target = normalize(path)
+  await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
   const entry = lookup(target, 'open')
   if (entry.kind !== 'file') throw new FsError('EISDIR', 'read', target)
@@ -197,6 +200,7 @@ async function readFile(path: string | URL, options?: unknown): Promise<Buffer |
 async function writeFile(path: string | URL, data: unknown, options?: unknown): Promise<void> {
   const target = normalize(path)
   const bytes = toBytes(data, encodingOf(options))
+  await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
   requireParentDirectory(target, 'open')
   await persist(() => opfsWrite(target, bytes.slice()))
@@ -206,6 +210,7 @@ async function writeFile(path: string | URL, data: unknown, options?: unknown): 
 
 async function unlink(path: string | URL): Promise<void> {
   const target = normalize(path)
+  await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
   const entry = lookup(target, 'unlink')
   if (entry.kind === 'directory') throw new FsError('EISDIR', 'unlink', target)
@@ -219,6 +224,7 @@ async function rm(
   options?: { recursive?: boolean; force?: boolean }
 ): Promise<void> {
   const target = normalize(path)
+  await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
   const entry = entries.get(target)
   if (!entry) {
@@ -244,6 +250,7 @@ async function rm(
 
 async function rmdir(path: string | URL): Promise<void> {
   const target = normalize(path)
+  await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
   const entry = lookup(target, 'rmdir')
   if (entry.kind !== 'directory') throw new FsError('ENOTDIR', 'rmdir', target)
@@ -256,6 +263,7 @@ async function rmdir(path: string | URL): Promise<void> {
 async function rename(from: string | URL, to: string | URL): Promise<void> {
   const source = normalize(from)
   const target = normalize(to)
+  await Promise.all([settleOpenWrites(source), settleOpenWrites(target)])
   await refreshDirectory(parentOf(source))
   if (parentOf(target) !== parentOf(source)) await refreshDirectory(parentOf(target))
   const entry = lookup(source, 'rename')
@@ -276,6 +284,7 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
 async function copyFile(from: string | URL, to: string | URL): Promise<void> {
   const source = normalize(from)
   const target = normalize(to)
+  await Promise.all([settleOpenWrites(source), settleOpenWrites(target)])
   await refreshDirectory(parentOf(source))
   if (parentOf(target) !== parentOf(source)) await refreshDirectory(parentOf(target))
   const entry = lookup(source, 'copyfile')
@@ -364,7 +373,7 @@ export function createWriteStream(path: string | URL, options?: { flags?: string
   const completed = new Promise<void>((resolve) => {
     complete = resolve
   })
-  const refreshed = refreshDirectory(parentOf(target))
+  const refreshed = settleOpenWrites(target).then(() => refreshDirectory(parentOf(target)))
   const opened = refreshed.then(async () => {
     requireParentDirectory(target, 'open')
     const file = await opfsFile(target, true)
@@ -380,7 +389,13 @@ export function createWriteStream(path: string | URL, options?: { flags?: string
     entries.set(target, { kind: 'file', size: position, mtimeMs: Date.now(), data: inline })
     return inline
   })
-  setPersistQueue(opened.then(() => completed).catch(() => {}))
+  trackOpenWrite(
+    target,
+    opened.then(
+      () => completed,
+      () => {}
+    )
+  )
 
   const release = async () => {
     if (closing) return closing
