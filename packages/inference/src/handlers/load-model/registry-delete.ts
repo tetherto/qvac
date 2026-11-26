@@ -15,7 +15,7 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
-import { clearRegistryBlobs } from '@/handlers/load-model/registry-blobs'
+import { clearRegistryBlobs, findRegistryBlobBinding } from '@/handlers/load-model/registry-blobs'
 import {
   holdsDownloadLockHere,
   partialDownloadPath,
@@ -52,7 +52,6 @@ const logger = getEngineLogger()
 const CANCELLED_DOWNLOAD_STOP_MS = 10_000
 
 type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
-type RegistryLease = Awaited<ReturnType<typeof acquireRegistryClient>>
 type DeletePlan = { targets: string[]; bindings: BlobRange[]; registryPaths: string[] }
 
 /**
@@ -235,14 +234,10 @@ async function planUncatalogued(registryPath: string, registrySource: string): P
     }
   }
 
-  let model: Awaited<ReturnType<RegistryLease['client']['getModel']>>
-  {
-    await using lease = await acquireRegistryClient({ wait: 'query' })
-    model = await lease.client.getModel(registryPath, registrySource)
-  }
+  const binding = await findRegistryBlobBinding(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],
-    bindings: model?.blobBinding ? [model.blobBinding] : [],
+    bindings: binding ? [binding] : [],
     registryPaths: [registryPath]
   }
 }
