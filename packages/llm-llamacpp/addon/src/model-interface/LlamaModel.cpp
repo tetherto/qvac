@@ -1745,10 +1745,9 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
 std::unique_ptr<batching::BatchEntryGuard>
 LlamaModel::enterBatchProcessing(ReloadableState& state) {
   // Serialize the entry section (prior-count check, cache invalidation, KV
-  // wipe) under batchEntryMutex_: without it a second caller can see
-  // activeBatchJobs_ == 0 before the first increments it, skip the wipe, and
-  // reach the scheduler while the first is still clearing KV, wiping the
-  // second caller's sequences. The lock is released on return so concurrent
+  // wipe) under batchEntryMutex_: without it a second caller sees a prior
+  // count of 1, skips the wipe, and reaches the scheduler while the first is
+  // still clearing KV, wiping the second caller's sequences. The lock is released on return so concurrent
   // batch calls still overlap; the caller keeps the guard for the whole job.
   std::lock_guard<std::mutex> entryLock(state.batchEntryMutex_);
   auto guard = std::make_unique<batching::BatchEntryGuard>(
