@@ -131,7 +131,7 @@ Object.defineProperty(globalThis, 'Worker', {
 })
 
 const browserRPC = await import('@/client/rpc/browser-rpc-client')
-mock.module('#rpc', { exports: browserRPC })
+mock.module('#rpc', { namedExports: browserRPC })
 const { close } = await import('@/client/rpc/rpc-client')
 const { heartbeat } = await import('@/client/api/heartbeat')
 const { mountBrowserFile } = await import('@/client/api/mount-browser-file')

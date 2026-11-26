@@ -4,7 +4,7 @@ import { mock, test } from 'node:test'
 const closeRPC = mock.fn(async () => {})
 
 mock.module('#rpc', {
-  exports: {
+  namedExports: {
     getRPC: mock.fn(),
     close: closeRPC,
     createDuplexSession: mock.fn(),
