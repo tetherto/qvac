@@ -2150,6 +2150,54 @@ function idleCooperativeCacheEngine(options) {
   return module
 }
 
+test('cooperative saveCache waits for a cache request that suspends, then persists 20x', async (t) => {
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const root = new DirectoryHandle()
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { storage: { getDirectory: () => Promise.resolve(root) } }
+  })
+  binding._setEngineFactoryForTest((options) => {
+    const module = idleCooperativeCacheEngine(options)
+    const ccall = module.ccall
+    module.ccall = (name, returnType, types, args) => {
+      if (name !== 'qvac_web_cache_request') return ccall(name, returnType, types, args)
+      module.order.push('cache request started')
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          const status = ccall(name, returnType, types, args)
+          module.order.push('cache request finished')
+          resolve(status)
+        }, 5)
+      )
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const handle = binding.createInstance({}, { path: '', config: { parallel: 2 } }, () => {})
+      await binding.activate(handle)
+      const module = handle.engine.module
+      await binding.saveCache(handle, `/suspend-save-${iteration}/saved.bin`)
+      t.alike(
+        module.order.slice(0, 3),
+        ['cache request started', 'cache request finished', 'save'],
+        `the save waited for the suspended request ${iteration + 1}`
+      )
+      const directory = root.children.get(`suspend-save-${iteration}`)
+      t.alike(
+        directory?.children.get('saved.bin')?.bytes,
+        Uint8Array.of(5),
+        `persisted ${iteration + 1}`
+      )
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
+    else delete globalThis.navigator
+  }
+})
+
 test('failed browser jobs do not create durable cache ownership 20x', async (t) => {
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const root = new DirectoryHandle()
