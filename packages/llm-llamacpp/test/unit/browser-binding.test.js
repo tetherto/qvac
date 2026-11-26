@@ -307,7 +307,7 @@ test('failed browser validation releases its admission reservation', async (t) =
     )
     t.is(isolated.activeJobs(handle), 0, `reservation released, iteration ${iteration + 1}`)
     await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
-    await delay()
+    while (isolated.activeJobs(handle) !== 0) await delay()
     t.is(isolated.activeJobs(handle), 0, `valid follow-up settled, iteration ${iteration + 1}`)
     await isolated.destroyInstance(handle)
   }
@@ -374,7 +374,7 @@ test('browser binding cleans cancelled jobs when an output listener throws', asy
 
   for (let iteration = 0; iteration < 20; iteration++) {
     await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
-    await delay()
+    while (terminal.length <= iteration) await delay()
     t.is(isolated.activeJobs(handle), 0, `iteration ${iteration + 1}`)
     t.is(terminal[iteration].event, 'Error')
     t.is(terminal[iteration].error.message, 'listener failed')
@@ -429,7 +429,7 @@ test('browser binding publishes job completion after releasing the engine queue'
 
   for (let iteration = 0; iteration < 20; iteration++) {
     await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
-    await delay()
+    while (tokenCounts.length <= iteration) await delay()
     t.is(await tokenCounts[iteration], 3, `iteration ${iteration + 1}`)
   }
   await isolated.destroyInstance(handle)
@@ -1012,7 +1012,7 @@ test('fatal WebAssembly errors invalidate only their engine generation', async (
     })
     await isolated.activate(failed)
     await isolated.runJob(failed, [{ type: 'text', input: '[]' }])
-    await delay()
+    while (terminal.length < 1) await delay()
     t.is(terminal[0].event, 'Error', `fatal terminal, iteration ${iteration + 1}`)
     t.is(terminal[0].error.message, 'aborted')
     await t.exception.all(
@@ -1027,7 +1027,7 @@ test('fatal WebAssembly errors invalidate only their engine generation', async (
     const recovered = isolated.createInstance({}, {}, (_owner, event) => terminal.push({ event }))
     await isolated.activate(recovered)
     await isolated.runJob(recovered, [{ type: 'text', input: '[]' }])
-    await delay()
+    while (terminal.length < 2) await delay()
     t.is(terminal[1].event, 'JobEnded', `fresh terminal, iteration ${iteration + 1}`)
     t.is(loads, 2, `fresh engine created, iteration ${iteration + 1}`)
     await isolated.destroyInstance(recovered)
