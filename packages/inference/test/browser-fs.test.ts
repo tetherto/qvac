@@ -601,3 +601,17 @@ test('the browser build swaps in the media reader; native passes media paths as 
   const prompt = [{ role: 'user', type: 'media', content: '/photos/cat.jpg' }]
   t.is(await native.resolveMediaContent(prompt), prompt)
 })
+
+test('the browser build deletes registry caches without a corestore to clear', async (t) => {
+  const { readFile } = await import('bare-fs/promises')
+  const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+  t.is(
+    pkg.browser['./dist/handlers/load-model/registry-blobs.js'],
+    './dist/browser/registry-blobs.js'
+  )
+  const browserBlobs = await import('@/browser/registry-blobs')
+  await browserBlobs.clearRegistryBlobs([{ coreKey: 'key', blockOffset: 0, blockLength: 1 }])
+  const nativeBlobs = await import('@/handlers/load-model/registry-blobs')
+  await nativeBlobs.clearRegistryBlobs([])
+  t.pass('the browser module clears nothing, and native clears nothing for no bindings')
+})

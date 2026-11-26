@@ -15,6 +15,7 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
+import { clearRegistryBlobs } from '@/handlers/load-model/registry-blobs'
 import {
   holdsDownloadLockHere,
   partialDownloadPath,
@@ -88,10 +89,7 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
       await using _sharedLock = await lockOutOtherProcesses(modelSrc, sharedKeys)
       assertNotLoaded(modelSrc, plan.targets)
 
-      if (plan.bindings.length > 0) {
-        await using lease = await acquireRegistryClient({ wait: 'query' })
-        for (const binding of plan.bindings) await lease.client.clearBlob(binding)
-      }
+      await clearRegistryBlobs(plan.bindings)
 
       assertNotLoaded(modelSrc, plan.targets)
       for (const target of plan.targets) {
