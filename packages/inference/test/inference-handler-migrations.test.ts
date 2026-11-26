@@ -501,7 +501,7 @@ test('finetune: cancel-by-requestId calls model.cancel() and runs clearFinetuneR
     await Promise.resolve()
     await Promise.resolve()
 
-    const runningState = getFinetuneState({
+    const runningState = await getFinetuneState({
       modelId,
       options
     } as never)
@@ -514,7 +514,7 @@ test('finetune: cancel-by-requestId calls model.cancel() and runs clearFinetuneR
 
     t.is(modelCancelCalls, 1, 'registry abort forwarded to model.cancel()')
 
-    const finalState = getFinetuneState({
+    const finalState = await getFinetuneState({
       modelId,
       options
     } as never)

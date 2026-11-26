@@ -367,6 +367,24 @@ test('mkdir, streams, and readdir refresh directory state changed by another wor
   await t.exception(fs.promises.readdir('/.qvac/external-streams'), /ENOENT/)
 })
 
+test('promise readdir sees OPFS directories outside /.qvac created after hydration', async (t) => {
+  await t.exception(fs.promises.readdir('./checkpoints'), /ENOENT/)
+  const checkpoints = await root.getDirectoryHandle('checkpoints', { create: true })
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const name = `pause_checkpoint_step_${iteration}`
+    await checkpoints.getDirectoryHandle(name, { create: true })
+    t.absent(fs.existsSync(`/checkpoints/${name}`), 'the startup index does not have it')
+    t.ok((await fs.promises.readdir('./checkpoints')).includes(name))
+    checkpoints.children.delete(name)
+    t.absent((await fs.promises.readdir('/checkpoints')).includes(name))
+  }
+  root.children.delete('checkpoints')
+  const missing = await fs.promises
+    .readdir('/checkpoints')
+    .catch((error: { code?: string }) => error)
+  t.is((missing as { code?: string }).code, 'ENOENT')
+})
+
 test('mountFile: a File handed over by the page is read in place, never copied to OPFS', async (t) => {
   const path = '/.qvac/mounted/abc/picked-in-place.gguf'
   mountFile(path, new FakeFile('picked-in-place.gguf', encode('GGUF-in-place'), 7))
