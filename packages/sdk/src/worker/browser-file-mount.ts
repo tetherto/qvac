@@ -1,5 +1,3 @@
-import { mountFile } from '@qvac/inference/browser'
-
 export interface BrowserFileMount {
   path: string
   file: File
@@ -18,7 +16,7 @@ function validatePath(path: string): { parent: string; name: string } {
 
 export function mountBrowserFileGroup(
   entries: readonly BrowserFileMount[],
-  mount: (path: string, file: File) => void = mountFile
+  mount: (path: string, file: File) => void
 ): void {
   if (entries.length === 0) throw new Error('Invalid browser file mount request')
 

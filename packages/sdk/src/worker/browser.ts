@@ -1,5 +1,5 @@
 import { close as closeEngine } from '@qvac/inference/engine'
-import { prepareBrowserRuntime } from '@qvac/inference/browser'
+import { mountFile, prepareBrowserRuntime } from '@qvac/inference/browser'
 import { registerPlugins } from '@qvac/inference/plugins'
 import { llmPlugin } from '@qvac/inference/llamacpp-completion/plugin'
 import { getServerLogger } from '@/logging'
@@ -34,7 +34,7 @@ port.addEventListener('message', (event) => {
         if (!Array.isArray(message.files)) {
           throw new Error('Invalid browser file mount request')
         }
-        mountBrowserFileGroup(message.files)
+        mountBrowserFileGroup(message.files, mountFile)
       } else {
         await closeEngine()
       }
