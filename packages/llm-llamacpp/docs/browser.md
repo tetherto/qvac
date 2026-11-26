@@ -92,10 +92,15 @@ removed from OPFS is missing for the next run, as on native.
 
 Without `checkpointSaveDir`, checkpoints go to `checkpoints` in the OPFS root,
 the browser equivalent of the native `./checkpoints`. Every page of the origin
-shares that directory, so a run can resume or remove another run's pause
+shares that directory, so a run can pick up or remove another run's pause
 checkpoint. Give each independent run its own `checkpointSaveDir`. When pages
-share a checkpoint directory, a pause checkpoint already in a worker can still
-be resumed there after another page removed it.
+share a checkpoint directory, a pause checkpoint already in a worker stays
+there after another page removed it.
+
+As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
+it finds in `checkpointSaveDir`. On WebGPU that resume aborts the engine (see
+below), so after `pause()` start the next run with a new `checkpointSaveDir`,
+or remove the pause checkpoint from OPFS first.
 
 Non-ephemeral `cacheKey` runs and `saveCache()` also require OPFS because their
 contract promises durable files. Inference without a cache key, an ephemeral
@@ -123,8 +128,9 @@ Supported:
 - `calcTokens` while the engine is idle
 - `finetune()`, including progress events, pausing to a checkpoint, cancellation,
   and final adapter output persisted in OPFS. Resuming from a pause checkpoint
-  is not supported yet: the WebGPU backend has no optimizer kernel for the
-  restored adapter, so resuming aborts the engine. Operations the WebGPU
+  on WebGPU is not supported yet: the WebGPU backend has no optimizer kernel
+  for the restored adapter, so resuming aborts the engine, and every model
+  loaded in that worker must be loaded again. Operations the WebGPU
   backend does not implement run on the CPU, single-threaded, so browser
   training is much slower than native GPU training.
 - `assessFit()` validates the request, complete GGUF metadata, and normalized
