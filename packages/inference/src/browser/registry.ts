@@ -16,7 +16,7 @@ import {
   getShardedModelCacheDir,
   getSingleFileCachePath
 } from '@/utils/index'
-import { validateCachedFile } from '@/handlers/load-model/registry-download-utils'
+import { validateCachedFile } from '@/handlers/load-model/cached-file'
 import { downloadHttpFileToPath } from '@/handlers/load-model/http'
 import {
   createRegistryCacheKey,
