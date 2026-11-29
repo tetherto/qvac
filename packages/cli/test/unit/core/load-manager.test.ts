@@ -74,6 +74,60 @@ describe('load-manager', () => {
     )
   })
 
+  it('shares the KV cache across keys for LLMs on loopback unless the config sets it', async () => {
+    const reg = createModelRegistry()
+    const entries: Array<[string, string, Record<string, unknown>]> = [
+      ['llm', 'llamacpp-completion', {}],
+      ['legacy', 'llm', { ctxSize: 4096 }],
+      ['off', 'llamacpp-completion', { cacheShareAcrossKeys: false }],
+      ['embed', 'llamacpp-embedding', {}]
+    ]
+    for (const [alias, sdkType, config] of entries) {
+      reg.register(alias, {
+        modelSrc: `/models/${alias}.gguf`,
+        sdkType,
+        endpointCategory: 'chat',
+        config
+      })
+    }
+    const seen = new Map<string, Record<string, unknown>>()
+    const load: LoadModelFn = (opts) => {
+      seen.set(String(opts.modelSrc), opts.modelConfig)
+      return Promise.resolve(`sdk-${seen.size}`)
+    }
+    const mgr = createLoadManager(
+      reg,
+      logger,
+      { ...OPTS, shareKvCacheAcrossKeys: true },
+      () => load
+    )
+    for (const [alias] of entries) await mgr.load(alias)
+    assert.deepEqual(Object.fromEntries(seen), {
+      '/models/llm.gguf': { cacheShareAcrossKeys: true },
+      '/models/legacy.gguf': { ctxSize: 4096, cacheShareAcrossKeys: true },
+      '/models/off.gguf': { cacheShareAcrossKeys: false },
+      '/models/embed.gguf': {}
+    })
+    assert.deepEqual(reg.getEntry('llm')?.config, {})
+  })
+
+  it('keeps the SDK cache default off loopback', async () => {
+    const reg = createModelRegistry()
+    reg.register('llm', {
+      modelSrc: '/models/llm.gguf',
+      sdkType: 'llamacpp-completion',
+      endpointCategory: 'chat',
+      config: {}
+    })
+    const seen: Parameters<LoadModelFn>[0][] = []
+    const load: LoadModelFn = (opts) => {
+      seen.push(opts)
+      return Promise.resolve('sdk-1')
+    }
+    await createLoadManager(reg, logger, OPTS, () => load).load('llm')
+    assert.deepEqual(seen[0]?.modelConfig, {})
+  })
+
   it('loads an idle model to READY', async () => {
     const reg = registry('m')
     const mgr = createLoadManager(reg, logger, OPTS, () => () => Promise.resolve('sdk-1'))

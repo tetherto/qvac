@@ -12,6 +12,7 @@ import {
   checkNetworkExposure,
   validateServeStartup
 } from '@/serve/core/startup'
+import { isLoopbackHost } from '@/serve/core/cors'
 import { createModelRegistry } from '@/serve/core/model-registry'
 import { createEphemeralFilesStore } from '@/serve/core/stores/ephemeral-files'
 import { createLoadManager, defaultLoadFn, type LoadModelFn } from '@/serve/core/load-manager'
@@ -109,7 +110,11 @@ async function buildServerParts(
   const loadManager = createLoadManager(
     registry,
     logger,
-    { concurrency: serveConfig.load.concurrency, timeoutMs: serveConfig.load.timeoutMs },
+    {
+      concurrency: serveConfig.load.concurrency,
+      timeoutMs: serveConfig.load.timeoutMs,
+      shareKvCacheAcrossKeys: isLoopbackHost(options.host)
+    },
     () => overrideRef.current ?? loadWithSdkWarnings
   )
 

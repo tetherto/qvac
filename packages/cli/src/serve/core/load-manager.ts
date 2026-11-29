@@ -48,6 +48,23 @@ export interface LoadManagerOptions {
   /** Per-load deadline; on expiry the SDK load is cancelled and the load
    * rejects with {@link ModelLoadTimeoutError}. `null` = unbounded. */
   timeoutMs: number | null
+  /** Load LLMs with `cacheShareAcrossKeys: true` unless their config sets it. */
+  shareKvCacheAcrossKeys?: boolean
+}
+
+const LLM_SDK_TYPES = new Set(['llm', 'llamacpp-completion'])
+
+// A loopback server has one user, so sharing reveals nothing the cache
+// directory doesn't already, and lets a turn after a tool call reuse the
+// previous turn's prefix.
+export function loadModelConfig(
+  sdkType: string,
+  config: Record<string, unknown>,
+  shareKvCacheAcrossKeys: boolean
+): Record<string, unknown> {
+  if (!shareKvCacheAcrossKeys || !LLM_SDK_TYPES.has(sdkType)) return config
+  if (config['cacheShareAcrossKeys'] !== undefined) return config
+  return { ...config, cacheShareAcrossKeys: true }
 }
 
 export interface LoadManager {
@@ -152,10 +169,15 @@ export function createLoadManager(
       logger.info(`Loading model "${alias}" from ${displaySrc}...`)
       registry.setLoading(alias)
 
+      const modelConfig = loadModelConfig(
+        entry.sdkType,
+        entry.config,
+        options.shareKvCacheAcrossKeys === true
+      )
       const loaded = getLoadFn()({
         modelSrc: entry.modelSrc,
         modelType: entry.sdkType,
-        modelConfig: entry.config,
+        modelConfig,
         ...(entry.modelFitPolicy !== undefined && { modelFitPolicy: entry.modelFitPolicy })
       }) as Promise<string> & { requestId?: string }
       rec.requestId = loaded.requestId ?? null
@@ -190,7 +212,9 @@ export function createLoadManager(
       if (rec.cancelRequested || rec.timedOut) {
         throw new Error(`Load of "${alias}" was cancelled`)
       }
-      registry.setReady(alias, sdkModelId)
+      registry.setReady(alias, sdkModelId, {
+        kvCacheShared: modelConfig['cacheShareAcrossKeys'] === true
+      })
       logger.info(`Model "${alias}" loaded (SDK modelId: ${sdkModelId}).`)
     } catch (err) {
       // A timeout or a client-disconnect cancel is not a fault: reset to IDLE
