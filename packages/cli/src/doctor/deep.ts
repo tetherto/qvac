@@ -56,6 +56,8 @@ export interface SdkRuntimeFailureClassification {
 
 interface FailureRule extends SdkRuntimeFailureClassification {
   matches: (result: SdkRuntimeProbeResult, diagnostics: string) => boolean
+  /** Builds a more specific hint from the diagnostics; falls back to `hint`. */
+  describe?: (diagnostics: string) => string
 }
 
 /** The SDK's own start deadline (`rpcInitTimeoutMs`) ran out. */
@@ -248,6 +250,43 @@ function diagnosticText(result: SdkRuntimeProbeResult): string {
   return formatDiagnostics(result) ?? ''
 }
 
+const SHARED_LIBRARY_HINT =
+  'A native shared-library dependency may not have loaded. Re-run with --verbose to identify the missing or incompatible library.'
+
+/**
+ * Debian/Ubuntu packages for the system libraries the documentation lists as Linux prerequisites
+ * (platform support, Linux; troubleshooting). Only documented libraries are mapped.
+ */
+const DOCUMENTED_LIBRARY_PACKAGES: Readonly<Record<string, string>> = {
+  'libatomic.so.1': 'libatomic1'
+}
+
+/** Loader messages that name the library: glibc ld.so, dlopen, and macOS dyld. */
+const MISSING_LIBRARY_PATTERNS: readonly RegExp[] = [
+  /error while loading shared libraries: ([^\s:]+):/i,
+  /([^\s:'"/\\]+\.so(?:\.\d+)*): cannot open shared object file/i,
+  /Library not loaded: (?:\S*\/)?([^\s/]+\.dylib)/i
+]
+
+/** The library a loader error names, or undefined when it names none (e.g. Windows). */
+export function missingSharedLibrary(diagnostics: string): string | undefined {
+  for (const pattern of MISSING_LIBRARY_PATTERNS) {
+    const library = pattern.exec(diagnostics)?.[1]
+    if (library) return library
+  }
+  return undefined
+}
+
+function sharedLibraryHint(diagnostics: string): string {
+  const library = missingSharedLibrary(diagnostics)
+  if (library === undefined) return SHARED_LIBRARY_HINT
+  const pkg = DOCUMENTED_LIBRARY_PACKAGES[library]
+  if (pkg !== undefined) {
+    return `A native shared-library dependency, ${library}, is missing. On Debian or Ubuntu, install ${pkg} (apt install ${pkg}) and retry.`
+  }
+  return `A native shared-library dependency, ${library}, could not be loaded. Install the package that provides it for this system and retry.`
+}
+
 const FAILURE_RULES: readonly FailureRule[] = [
   {
     id: 'cpu-instruction',
@@ -282,7 +321,8 @@ const FAILURE_RULES: readonly FailureRule[] = [
       /error while loading shared libraries|cannot open shared object file|Library not loaded|The specified module could not be found/i.test(
         diagnostics
       ),
-    hint: 'A native shared-library dependency may not have loaded. Re-run with --verbose to identify the missing or incompatible library.'
+    hint: SHARED_LIBRARY_HINT,
+    describe: sharedLibraryHint
   },
   {
     id: 'bare-sidecar-runtime',
@@ -331,12 +371,11 @@ export function classifySdkRuntimeFailure(
   const diagnostics = diagnosticText(result)
   const rule = FAILURE_RULES.find((candidate) => candidate.matches(result, diagnostics))
   const classification = rule ?? DEFAULT_FAILURE_RULE
+  const hint = rule?.describe ? rule.describe(diagnostics) : classification.hint
   const warnAboutWindowsWorker = platform === 'win32' && result.outcome !== 'spawn-error'
   return {
     id: classification.id,
-    hint: warnAboutWindowsWorker
-      ? `${classification.hint} ${WINDOWS_WORKER_WARNING}`
-      : classification.hint
+    hint: warnAboutWindowsWorker ? `${hint} ${WINDOWS_WORKER_WARNING}` : hint
   }
 }
 
