@@ -206,8 +206,9 @@ PromptRenderResult getPrompt(
  * template reports none, the order the reasoning detector uses. A template
  * that cannot render the probe falls back too. Harmony (gpt-oss) returns
  * `std::nullopt`: its answers are channels, which this split cannot cut. So
- * does a template whose close tag also ends the probe's user message
- * (Inkling's `<|end_message|>`), since cutting at it would cut an answer.
+ * does a template whose close tag also ends the probe's user message, found
+ * after the user text and before the generation prompt (Inkling's
+ * `<|end_message|>`), since cutting at it would cut an answer.
  */
 std::optional<ReasoningTags> historyReasoningTags(
     const struct common_chat_templates* tmpls, const ::llama_model* model,

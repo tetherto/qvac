@@ -1335,6 +1335,19 @@ TEST_F(
   ASSERT_EQ(rendered.thinkingEndTag, "<|end_message|>");
 
   EXPECT_FALSE(historyReasoningTags(tmpls.get(), nullptr, true).has_value());
+
+  // Also when the template wraps the user text, here in quotes.
+  constexpr const char* QUOTED_INKLING_STYLE_TEMPLATE =
+      "{%- for m in messages -%}"
+      "{%- if m.role == 'user' -%}<|message_user|>"
+      "{%- else -%}<|message_model|>{%- endif -%}"
+      "{%- if m.content is string -%}"
+      "<|content_text|>\"{{ m.content }}\"<|end_message|>"
+      "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+      "{%- endfor -%}";
+  common_chat_templates_ptr quoted =
+      common_chat_templates_init(nullptr, QUOTED_INKLING_STYLE_TEMPLATE);
+  EXPECT_FALSE(historyReasoningTags(quoted.get(), nullptr, true).has_value());
 }
 
 // A default system prompt that names the tag pair (as SmolLM3's does) puts the
