@@ -21,7 +21,7 @@ which checkpoint to stage? Start with [Choosing a model](#choosing-a-model).
 
 Apple builds support optional CosyVoice3 Core ML sidecars through the native
 `speech-cpp` 2026-10-19 dependency. Export and placement details are in the
-[CosyVoice3 Core ML guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/ea128498e23d20cd122729275e92361b11a361df/engines/tts/docs/cosyvoice3.md#core-ml-sidecars).
+[CosyVoice3 Core ML guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/cosyvoice3.md#core-ml-sidecars).
 Re-export existing CosyVoice3 LM sidecars with the updated exporter to include
 the cache feedback correction for consecutive predictions.
 
@@ -38,7 +38,7 @@ memory usage is not projected.
 Apple builds support optional Chatterbox Turbo and Multilingual Core ML
 sidecars for the S3Gen encoder, CFM estimator and HiFT vocoder through the
 native `speech-cpp` 2026-10-30 dependency. Export and placement details are in
-the [Chatterbox Core ML guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/9ed06a668923b1ea3f68ad28614228aa1156223e/engines/tts/docs/chatterbox.md#core-ml-sidecars).
+the [Chatterbox Core ML guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/chatterbox.md#core-ml-sidecars).
 
 The three stages run on the Neural Engine when their sidecars sit next to the
 S3Gen GGUF and fall back to ggml when unavailable; T3 keeps the GPU. Set
@@ -67,7 +67,7 @@ CUDA/Vulkan offload on Linux and Vulkan on Windows. MOSS GPU offload is
 validated on Apple/Metal; desktop CUDA/Vulkan validation requires the native
 and registry prerequisites described under [MOSS](#moss).
 
-[qvac-tts-cpp]: https://github.com/tetherto/qvac-fabric-speech.cpp/tree/master/engines/tts
+[qvac-tts-cpp]: https://github.com/tetherto/qvac-fabric-llm.cpp/tree/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts
 
 ## Features
 
@@ -328,7 +328,7 @@ npm run convert-models
 ```
 
 The Audio8 GGUFs are produced by the converters in
-qvac-fabric-speech.cpp (`engines/tts/scripts/convert-audio8-lm-to-gguf.py`
+qvac-fabric-llm.cpp (`engines/speech/tts/scripts/convert-audio8-lm-to-gguf.py`
 and `convert-audio8-codec-to-gguf.py`) until they are published to the model
 registry alongside the other engines. The MOSS GGUFs come from
 `convert-moss-delay-to-gguf.py` and `convert-moss-codec-to-gguf.py` in the same
@@ -693,7 +693,7 @@ const model = new TTSGgml({
 
 Convert the GGUF from the public [LavaSRcpp](https://github.com/Topping1/LavaSRcpp)
 ONNX release using the `convert-lavasr-denoiser-to-gguf.py` script shipped in the
-[`qvac-fabric-speech.cpp/engines/tts`][qvac-tts-cpp] repo (this package ships only
+[`qvac-fabric-llm.cpp/engines/speech/tts`][qvac-tts-cpp] repo (this package ships only
 the enhancer converter under `scripts/`):
 
 ```bash
@@ -759,9 +759,9 @@ operation runs on ANE or GPU. Stage stats report device `2` for Core ML-managed
 placement and backend id `99` (other), rather than claiming CPU or GPU.
 
 Export matching models with the native Fabric
-[`export-lavasr-coreml.py`](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/8d9c6247ac18ff912bb3e1269da5f3fd679e77aa/engines/tts/scripts/export-lavasr-coreml.py)
+[`export-lavasr-coreml.py`](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/scripts/export-lavasr-coreml.py)
 script; precision is explicit (`float32` or `float16`). See the
-[native LavaSR guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/8d9c6247ac18ff912bb3e1269da5f3fd679e77aa/engines/tts/docs/lavasr.md#core-ml)
+[native LavaSR guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/lavasr.md#core-ml)
 for export and compilation commands. A runnable addon example is
 [`examples/lavasr-coreml.js`](examples/lavasr-coreml.js).
 
@@ -909,11 +909,11 @@ Export the sidecars from the model GGUFs with
 `engines/speech/tts/scripts/export-moss-{codec,sfx,speech-tokenizer}-coreml.py` from the
 [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp)
 tree at the ref `speech-source.json` pins. Its
-[Supertonic](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/tts/docs/supertonic.md#core-ml-vocoder-sidecar),
-[Audio8](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/tts/docs/audio8.md#core-ml-codec-sidecar),
-[Chatterbox](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/tts/docs/chatterbox.md#core-ml-sidecars),
+[Supertonic](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/supertonic.md#core-ml-vocoder-sidecar),
+[Audio8](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/audio8.md#core-ml-codec-sidecar),
+[Chatterbox](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/chatterbox.md#core-ml-sidecars),
 and
-[MOSS](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/tts/docs/moss.md#core-ml-codec-decoder)
+[MOSS](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/moss.md#core-ml-codec-decoder)
 guides cover export, placement, and measurements.
 
 The CUDA backend comes with the `@qvac/fabric` runtime on linux-x64,
@@ -1373,7 +1373,7 @@ Memory preflight includes the request cache (360 MiB for guided generation
 with the released models) alongside the scheduler's retained peak across text
 encoding, diffusion and VAE decoding, including repeated requests.
 FlashAttention can slightly change waveform samples. See the
-[native SoundEffect guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/33174cc8693b1c8cdb44b5ff57b0f120bc89e454/engines/tts/docs/moss.md#moss-soundeffect)
+[native SoundEffect guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/tts/docs/moss.md#moss-soundeffect)
 for precision details and the M1 Ultra measurements.
 
 ```js
