@@ -13,7 +13,7 @@ will follow in a separate change after the addon release.
 ## Model bundle
 
 Convert the supported Kyutai English 2026-04 checkpoint using
-`engines/tts/scripts/convert-pocket-to-gguf.py` in qvac-fabric-speech.cpp.
+`engines/speech/tts/scripts/convert-pocket-to-gguf.py` in qvac-fabric-llm.cpp.
 The bundle contains `flow-lm.gguf`, `mimi.gguf`, `frontend.json` and `voice.gguf`.
 The native repository's `engines/tts/docs/pocket-tts.md` documents conversion,
 asset revisions, validation, CLI usage and the benchmark scripts.
