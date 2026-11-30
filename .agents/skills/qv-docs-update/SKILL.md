@@ -21,15 +21,13 @@ Run this skill only when the developer asks for it. The source API must be stabl
 
 There are three observed source packages: `packages/sdk`, `packages/sdk-python`, `packages/cli`. They are read-only.
 
-Never edit anything under `packages/**`. If a source file is wrong, report it and stop. Fixing source is the developer's job.
+Never edit anything under `packages/**` outside a documentation root (`packages/<package>/docs/users/`). If a source file is wrong, report it and stop. Fixing source is the developer's job.
 
 The writable surface is defined in [references/docs-scope.md](references/docs-scope.md). Read that file before writing anything. A write outside the allowlist aborts the run and reverts every patch already applied.
 
-One constraint from that file shapes every phase, so it is repeated here. The SDK and the CLI are each cut into one documentation line per version, and this skill writes to the line still being **written** — never to one already cut. That line sits outside the site, at `content/_unpublished/<collection>/next/`, where nothing builds it and no URL reaches it until the release cutoff publishes it. Every folder under `content/docs/<collection>/` is a version that already shipped.
+One constraint from that file shapes every phase, so it is repeated here. Each documented software keeps the line it is writing in its package, at the documentation root its versions file declares (`packages/<package>/docs/users/`), and this skill writes to that line — never to a released one. Released lines are either published from a pinned commit or held in place under `docs/website/content/docs/<collection>/`; both document versions that already shipped.
 
-The name is fixed rather than versioned, so the path a feature PR writes to is the same before and after a cutoff.
-
-The two scripts that read the docs — the Phase 4 router and the Phase 6 parity gate — resolve it the same way and exit 2 if a collection carries no development line. Page paths below are written `<sdk-line>/…` and `<cli-line>/…` for the resolved folders; the routing map uses the `<sdk-line>/` placeholder the router expands.
+The two scripts that read the docs — the Phase 4 router and the Phase 6 parity gate — resolve it from `docs/website/versions/<collection>.json` and exit 2 if a collection declares no documentation root. Page paths below are written `<sdk-line>/…` and `<cli-line>/…` for the resolved folders; the routing map uses the `<sdk-line>/` placeholder the router expands.
 
 ## Pipeline objects
 
@@ -483,7 +481,7 @@ There are five gates. Run them in order. If any gate fails, report the error, le
 
 1. List the files **this run wrote** — the targets patched in Phase 5, plus the registration points when a page-creation subprocedure ran (four for `NEW_CAPABILITY_PAGE`, three for `NEW_MODELS_PAGE`) — and check each one against the allowlist in [references/docs-scope.md](references/docs-scope.md).
 
-Check the files this run wrote, never the dirty working tree. The tree legitimately holds the developer's own changes under `packages/**`, which Phase 1 collected on purpose. Treating those as scope violations would abort every run. To confirm nothing else in the website was touched, run `git status --short -- docs/website/` and verify that every path it lists is one you wrote.
+Check the files this run wrote, never the dirty working tree. The tree legitimately holds the developer's own changes under `packages/**`, which Phase 1 collected on purpose. Treating those as scope violations would abort every run. To confirm nothing else was touched, run `git status --short -- docs/website/ 'packages/*/docs/users/'` and verify that every path it lists is one you wrote.
 
 A file outside the allowlist aborts the run. Revert everything already applied. The three restricted files pass only when the diff is an append inside the one block their row names — the AI-capabilities grid in `ecosystem/index.mdx` and the `pages` array of `ai-capabilities/meta.json` under `NEW_CAPABILITY_PAGE`, the `pages` array of `models/meta.json` under `NEW_MODELS_PAGE`. `src/lib/custom-tree.ts` is not among them: it declares the sidebars of the two unversioned collections, and this skill adds a page to neither.
 
@@ -532,7 +530,7 @@ A new capability is not "create an MDX". It is one operation with four points, e
 | 3 | `content/docs/ecosystem/index.mdx` | **append** 1 `<Card>` at the end of the `## AI capabilities` grid, **and** 1 identifier to the `lucide-react` import |
 | 4 | `<sdk-line>/index.mdx` | **append** 1 bullet at the end of the `### AI tasks` list |
 
-The capability belongs to the release being documented, so all of this happens in the development line and in no other. A line already cut shipped without the capability.
+The capability belongs to the release being documented, so all of this happens in the development line and in no other. A released line shipped without the capability.
 
 1. If the change requires touching any file outside those four, then stop and emit `HUMAN_INPUT_REQUIRED`. The case is not a new capability.
 
@@ -553,7 +551,7 @@ The `pages` array is explicit and ordered, with no catch-all, so it is the whole
 
 4. Append the card and its icon import to `content/docs/ecosystem/index.mdx`.
 
-The grid lives on the Ecosystem overview — the page the old site index became — and its cards point at the version-less capability URLs, which the line last cut answers. Both edits are required. Without the import, the build breaks.
+The grid lives on the Ecosystem overview — the page the old site index became — and its cards point at the version-less capability URLs, which the current line answers. Both edits are required. Without the import, the build breaks.
 
 ```mdx
 import { MessagesSquare, /* … */, Shapes, Eye, Brain, /* … */ } from 'lucide-react'

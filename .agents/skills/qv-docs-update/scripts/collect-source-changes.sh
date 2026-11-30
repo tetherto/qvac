@@ -52,10 +52,13 @@ fi
 
 # The three observed source packages. Anything outside them is not collected at
 # all — the skill's whole premise is that docs drift is driven by these three.
+# A package's documentation root, docs/users/, is what the skill writes, not
+# source, so it is left out.
 SOURCE_PATHS=(
   "packages/sdk"
   "packages/sdk-python"
   "packages/cli"
+  ":(exclude)packages/*/docs/users/*"
 )
 
 # ---------------------------------------------------------------------------

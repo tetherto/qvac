@@ -12,29 +12,27 @@ packages/sdk-python
 packages/cli
 ```
 
-Never edit anything under `packages/**`. If a source file is wrong — an example that no longer compiles, a TSDoc block that contradicts the code — report it and stop. Fixing source is the developer's job.
+Never edit anything under `packages/**` outside a documentation root (`packages/<package>/docs/users/`). If a source file is wrong — an example that no longer compiles, a TSDoc block that contradicts the code — report it and stop. Fixing source is the developer's job.
 
 ## Collections, and the one line this skill writes to
 
-The site is partitioned into four collections: `sdk/`, `cli/`, `ecosystem/`, `resources/`. Only the first two document a release, and each of them is cut into **documentation lines** — one folder per published version, under `content/docs/<collection>/`.
+The site is partitioned into collections: one per documented product (`sdk/`, `cli/`, and every other software with a versions file under `docs/website/versions/`), plus `ecosystem/` and `resources/`. Each product publishes one **documentation line** per released version.
 
-The line still being written is not among them. It lives outside the site, at `content/_unpublished/<collection>/next/`, where nothing builds it and no URL reaches it. It is published at the release cutoff, by being copied into the collection as the new parenthesized folder.
+The line still being written lives in the product's package, at its **documentation root**: the first of the `paths` its versions file declares, `packages/<package>/docs/users/`. On `main` it documents the version not yet released. A production build never renders it; `npm run dev` previews it at `/<collection>/preview/`.
 
 ```text
-content/_unpublished/sdk/next/   being written — the next release, no URL
-content/docs/sdk/(v0.20)/        cut — answers /sdk/…
-content/docs/sdk/v0.19/          cut — answers /sdk/v0.19/…
-content/docs/sdk/v0.18/          cut
-content/_unpublished/cli/next/   being written
-content/docs/cli/(v0.14)/        cut — answers /cli/…
-content/docs/cli/v0.13/          cut
+packages/sdk/docs/users/          being written — the next release, preview only
+content/docs/sdk/(v0.25)/         released, held in place — answers /sdk/…
+content/docs/sdk/v0.24/           released, held in place — answers /sdk/v0.24/…
+packages/cli/docs/users/          being written
+content/docs/cli/(v0.21)/         released, held in place — answers /cli/…
 ```
 
-**This skill writes to the development line and to nothing else.** It documents the working tree, which is the release not yet cut. Every folder under `content/docs/<collection>/` documents a release that already shipped, so adding a new parameter to `sdk/(v0.20)/` would assert that the shipped 0.20 had it. Cut lines stay editable by hand for corrections; that is a human decision and never this skill's.
+A line released after its software moved its documentation into its package is not under `content/docs/` in git: the build materializes it from the commit its versions file pins.
 
-The name is fixed — `next`, not the version — so that the path stays the same across a cutoff. A PR writing this line, opened before the cutoff and merged after it, lands in the path it was written to, with no rename for git to replay it through. What a cutoff does change is which release that path belongs to: documentation meant to ship with the release has to merge before the cut, or it reaches readers a version late. No check catches that — `Documentation lines` reads `content/docs/` only, so a PR writing this line is never failed by it. The cutoff reads that window instead, listing the open PRs writing this line before cutting.
+**This skill writes to the documentation root and to nothing else.** It documents the working tree, which is the release not yet published. Every released line documents a version that already shipped, so adding a new parameter to `sdk/(v0.25)/` would assert that the shipped 0.25 had it. Released lines stay editable by hand for corrections; that is a human decision and never this skill's.
 
-`docs/website/src/lib/versions.ts` is the manifest that declares the cut lines, and `tests/line-structure.test.ts` fails the build if it and the folders disagree. `<sdk-line>` and `<cli-line>` below stand for the development lines. `route-docs-targets.ts` and `check-capability-parity.ts` resolve them the same way and exit 2 if a collection carries no development line. `collect-source-changes.sh` reads only `packages/**` and never needs them.
+`<sdk-line>` and `<cli-line>` below stand for the documentation roots. `route-docs-targets.ts` and `check-capability-parity.ts` read them from the versions files and exit 2 if a collection declares none. `collect-source-changes.sh` reads only `packages/**`, leaves the documentation roots out of the source change set, and never needs them.
 
 ## Allowlist — freely editable
 
@@ -74,18 +72,18 @@ Never reorder, rewrite, or remove an existing entry in any of the three. That is
 ## Denylist — never written, in any state
 
 ```text
-docs/website/content/docs/sdk/**               # lines already cut
-docs/website/content/docs/cli/**               # lines already cut
+docs/website/content/docs/sdk/**               # released lines
+docs/website/content/docs/cli/**               # released lines
 <sdk-line>/reference/**                        # generated deterministically
 <sdk-line>/how-it-works.mdx
 docs/website/content/docs/ecosystem/**         # except the grid append above
 docs/website/content/docs/resources/**
-packages/**                                    # source is never edited
+packages/** outside <sdk-line> and <cli-line>   # source is never edited
 ```
 
-The two collection globs deny every line that has been cut, which is everything the site serves. They cannot collide with the allowlist: the line this skill writes to is outside `content/docs/` entirely.
+The two collection globs deny every released line held in place. They cannot collide with the allowlist: the line this skill writes to is in its package, outside `content/docs/` entirely.
 
-`reference/**` gets an explicit entry because it is the most tempting wrong answer. The API summary is produced from the SDK source by the generators in `docs/website/scripts/`, in every line, and the release-notes entry beside it is a link to that minor's GitHub release rather than a page. A hand-written patch there is overwritten at the next release cutoff.
+`reference/**` gets an explicit entry because it is the most tempting wrong answer. The API summary is produced from the SDK source by the generators in `docs/website/scripts/`, in every line, and the release-notes entry beside it is a link to that minor's GitHub release rather than a page. A hand-written patch there is overwritten when the next release PR regenerates it.
 
 `how-it-works.mdx` explains the architecture behind the SDK rather than how to use it. It moved into the SDK line from the old `about/` section and keeps that section's read-only status.
 
