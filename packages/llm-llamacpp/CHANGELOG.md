@@ -12,8 +12,10 @@
   `<|turn>` now shows too when the model emits it. A preserved
   end-of-generation token is still not emitted. An assistant message in the
   history is not split into reasoning and answer when its template's thinking
-  close also ends the other messages (Inkling's `<|end_message|>`), so a
-  replayed Inkling answer keeps its text
+  close also ends a user message (Inkling's `<|end_message|>`), so a replayed
+  Inkling answer keeps its text. Pass earlier Inkling turns as `content`,
+  `reasoning_content` and `tool_calls`: raw output sent back as `content`
+  keeps its markers inside the template's own block
   ([#6055](https://github.com/tetherto/qvac/pull/6055)).
 
 ## [0.74.0] - 2026-11-27

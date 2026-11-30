@@ -1337,6 +1337,31 @@ TEST_F(
   EXPECT_FALSE(historyReasoningTags(tmpls.get(), nullptr, true).has_value());
 }
 
+// A default system prompt that names the tag pair (as SmolLM3's does) puts the
+// close tag in the prompt without ending a message with it, so the tags stay.
+TEST_F(
+    ChatTemplateUtilsTest,
+    HistoryReasoningTagsKeepATagPairNamedInADefaultSystemPrompt) {
+  constexpr const char* DEFAULT_SYSTEM_TEMPLATE =
+      "{%- if messages[0].role != 'system' -%}"
+      "<|system|>Reply as <reason> thoughts </reason> answer.<|end|>"
+      "{%- endif -%}"
+      "{%- for m in messages -%}"
+      "{%- if m.role == 'assistant' -%}<|assistant|>"
+      "{%- if m.reasoning_content -%}"
+      "<reason>{{ m.reasoning_content }}</reason>"
+      "{%- endif -%}{{ m.content }}<|end|>"
+      "{%- else -%}<|{{ m.role }}|>{{ m.content }}<|end|>{%- endif -%}"
+      "{%- endfor -%}"
+      "{%- if add_generation_prompt -%}<|assistant|>{%- endif -%}";
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, DEFAULT_SYSTEM_TEMPLATE);
+  const auto tags = historyReasoningTags(tmpls.get(), nullptr, true);
+  ASSERT_TRUE(tags.has_value());
+  EXPECT_EQ(tags->open, "<reason>");
+  EXPECT_EQ(tags->close, "</reason>");
+}
+
 // llama-server's `accept_special_token` on a real vocabulary: a control token
 // is rendered when preserved or under `special`; a preserved
 // end-of-generation token is not.

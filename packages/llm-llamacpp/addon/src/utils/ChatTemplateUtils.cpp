@@ -1246,17 +1246,18 @@ std::optional<ReasoningTags> historyReasoningTags(
   }
   // A close tag the template also ends ordinary messages with (Inkling's
   // `<|end_message|>`) does not mark where reasoning stops: cutting at it
-  // would move an answer into the reasoning. Left whole, as Harmony is.
+  // would move an answer into the reasoning. Left whole, as Harmony is. Only
+  // a close right after the probe's user text counts: a default system prompt
+  // may name the tag pair (SmolLM3).
   const std::string close = trim(rendered.thinkingEndTag);
-  const std::string_view body =
-      std::string_view(rendered.prompt).ends_with(rendered.generationPrompt)
-          ? std::string_view(rendered.prompt)
-                .substr(
-                    0,
-                    rendered.prompt.size() - rendered.generationPrompt.size())
-          : std::string_view(rendered.prompt);
-  if (!close.empty() && body.find(close) != std::string_view::npos) {
-    return std::nullopt;
+  if (const size_t userAt = rendered.prompt.rfind(user.content);
+      !close.empty() && userAt != std::string::npos) {
+    const size_t next = rendered.prompt.find_first_not_of(
+        " \t\r\n", userAt + user.content.size());
+    if (next != std::string::npos &&
+        rendered.prompt.compare(next, close.size(), close) == 0) {
+      return std::nullopt;
+    }
   }
   return selectReasoningTagSource(open, close, fallback);
 }
