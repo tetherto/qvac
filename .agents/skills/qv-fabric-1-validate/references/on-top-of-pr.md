@@ -83,7 +83,10 @@ Run after the registry has published `<VERSION>`, before the bump.
    with `origin/main` first; if the branch is behind main, ask how to update it).
    On a minor bump, a consumer whose code on this PR needs the new fabric either moves its `@qvac/fabric*`
    ranges to the new minor in the same commit, or must not bump its own version on this PR: a merged
-   consumer bump would auto-release it against the previous fabric. Ask which.
+   consumer bump would auto-release it against the previous fabric. Ask which. A consumer whose ranges
+   move gets its changelog line in the same commit, under `## [Unreleased]`, worded as Phase 3b's first
+   entry (`/qv-fabric-3-release` § Phase 3b); if the PR already has an `[Unreleased]` entry for that
+   consumer, add the line to it rather than a second heading or a duplicate.
 5. Show the revert and bump diff stats, the full `packages/fabric/` diff of the PR, and the sweep, then
    ask **Push to PR #<n>** · **Abort**, push once.
 6. Tell the user the blast radius changed: merging the feature PR now also releases `@qvac/fabric`.

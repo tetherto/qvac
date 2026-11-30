@@ -1,9 +1,13 @@
 """Download the metadata of GGUF files and strip each to a metadata-only GGUF.
 
 Sources, combinable:
-  --registry <models.prod.json>   one main GGUF per `@qvac/llm-llamacpp` Hugging Face repo
-                                  (no drafters, no mmproj, first shard only); entries hosted
-                                  elsewhere are printed as `skipped (non-HF source)`
+  --repo <qvac> [--rev origin/main]
+                                  the registry, read with `git show` from <repo> at <rev>
+                                  (packages/registry-server/data/models.prod.json): one main
+                                  GGUF per `@qvac/llm-llamacpp` Hugging Face repo (no drafters,
+                                  no mmproj, first shard only); entries hosted elsewhere are
+                                  printed as `skipped (non-HF source)`
+  --registry <models.prod.json>   the same, from a file
   --url <https://...gguf>         an extra GGUF, e.g. the model a new fabric chat format serves
 
 Writes <out>/<slug>.meta.gguf and, beside it, <slug>.meta.gguf.url with the source URL.
@@ -11,9 +15,9 @@ A cached file is reused only when it came from the same URL and that URL is pinn
 revision; a source on /resolve/main/ can change and is fetched again. Metadata for any
 source not in this run is pruned, so <out>/*.meta.gguf is exactly this run's models.
 Fetches only the first 24 MB, then 64 MB when the metadata is longer; https only,
-redirects included. Usage:
+redirects included. A source that fails prints `FAILED` with the reason. Usage:
 
-    python3 -I fetch_gguf_meta.py --out <dir> [--registry <file>] [--url <url> ...]
+    python3 -I fetch_gguf_meta.py --out <dir> [--repo <qvac> [--rev <rev>] | --registry <file>] [--url <url> ...]
 """
 import argparse
 import json
@@ -28,6 +32,7 @@ SKIP_TAGS = {'draft', 'dflash2', 'dspark', 'mtp'}
 STRIPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gguf_meta_only.py')
 TIMEOUT = 60
 META, URL_SUFFIX = '.meta.gguf', '.url'
+REGISTRY_JSON = 'packages/registry-server/data/models.prod.json'
 
 
 class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,10 +54,19 @@ def prune(out, keep):
             print('pruned', name)
 
 
-def registry_urls(path):
+def load_registry(args):
+    if args.registry:
+        with open(args.registry) as f:
+            return json.load(f)
+    r = subprocess.run(['git', '-C', args.repo, 'show', '%s:%s' % (args.rev, REGISTRY_JSON)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit('cannot read %s at %s: %s' % (REGISTRY_JSON, args.rev, r.stderr.strip()))
+    return json.loads(r.stdout)
+
+
+def registry_urls(models):
     picked, skipped = {}, []
-    with open(path) as f:
-        models = json.load(f)
     for m in models:
         if m.get('engine') != '@qvac/llm-llamacpp' or SKIP_TAGS & set(m.get('tags', [])):
             continue
@@ -90,10 +104,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', required=True)
     ap.add_argument('--registry')
+    ap.add_argument('--repo')
+    ap.add_argument('--rev', default='origin/main')
     ap.add_argument('--url', action='append', default=[])
     args = ap.parse_args()
+    if args.registry and args.repo:
+        ap.error('pass --repo or --registry, not both')
 
-    sources, skipped = registry_urls(args.registry) if args.registry else ([], [])
+    use_registry = args.registry or args.repo
+    sources, skipped = registry_urls(load_registry(args)) if use_registry else ([], [])
     sources += [(slug_for(u), u) for u in args.url]
     for name in skipped:
         print('skipped (non-HF source)', name)
@@ -117,6 +136,7 @@ def main():
                 os.remove(stale)
         raw = os.path.join(args.out, slug + '.head')
         ok = False
+        err = None
         for mb in (24, 64):
             limit = mb * 1024 * 1024
             req = urllib.request.Request(url, headers={'Range': 'bytes=0-%d' % (limit - 1)})
@@ -124,7 +144,7 @@ def main():
                 with OPENER.open(req, timeout=TIMEOUT) as resp, open(raw, 'wb') as f:
                     f.write(resp.read(limit))
             except OSError as e:
-                print('FAILED', repo, url, e)
+                err = e
                 break
             r = subprocess.run([sys.executable, '-I', STRIPPER, raw, meta], capture_output=True, text=True)
             if r.returncode == 0:
@@ -133,9 +153,12 @@ def main():
                 print('ok', repo, url)
                 ok = True
                 break
+            err = r.stderr.strip() or 'gguf_meta_only.py exited %d' % r.returncode
         if os.path.exists(raw):
             os.remove(raw)
-        failed += not ok
+        if not ok:
+            print('FAILED', repo, url, err)
+            failed += 1
     print('%d sources, %d failed, %d skipped (non-HF source)' % (len(sources), failed, len(skipped)))
     sys.exit(1 if failed else 0)
 

@@ -54,6 +54,9 @@ given, derive it, first hit wins, and record the source:
    head. The ref is that branch's HEAD. Propose the version from the previous tag on that branch (bump the
    minor for new fabric changes) and ask.
 
+A fix-only patch (`/qv-fabric-rollout` § Versions) is never derived: its version and its
+`temp-<build>.<minor>` branch come from the user.
+
 Never derive a version from the registry's latest entry, the newest `v*` tag or the current `version>=`
 floor — all three hold the previous version.
 
@@ -61,9 +64,9 @@ floor — all three hold the previous version.
 
 | Fact | Command |
 |---|---|
-| ref → sha | `git ls-remote https://github.com/tetherto/qvac-fabric-llm.cpp <ref>` |
+| ref → sha | a branch: `git ls-remote https://github.com/tetherto/qvac-fabric-llm.cpp "refs/heads/<branch>"` (a bare name can match a tag too: `temp-12032` is both, at different commits). A sha: `gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .sha` (`ls-remote` matches ref names only) |
 | `v<VERSION>` absent | `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"` |
-| origin of the commit | a `temp-<build>` branch: `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/temp-<build>...<sha> --jq .status` is `identical` or `behind`. A fabric PR: `gh pr view <n> --repo tetherto/qvac-fabric-llm.cpp --json isCrossRepository,headRefOid` shows `false` and that sha |
+| origin of the commit | its release branch, `temp-<build>`, or `temp-<build>.<minor>` for a fix-only patch: `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/refs/heads/<release-branch>...<sha> --jq .status` is `identical` or `behind`. A fabric PR: `gh pr view <n> --repo tetherto/qvac-fabric-llm.cpp --json isCrossRepository,headRefOid` shows `false` and that sha |
 
 **Refuse a commit that is not on a `tetherto/qvac-fabric-llm.cpp` branch.** GitHub serves a fork's
 commits from the parent repo's `/archive/<sha>.tar.gz` too, so a fork PR head would build, and the fabric
@@ -85,10 +88,12 @@ above do not apply.
 What changed since the previous tag:
 
 ```bash
-gh api repos/tetherto/qvac-fabric-llm.cpp/compare/v<PREV>...<sha> --jq '.commits[] | "\(.sha[0:9]) \(.commit.message | split("\n")[0])"'
+gh api repos/tetherto/qvac-fabric-llm.cpp/compare/v<PREV>...<sha> --paginate --jq '.commits[] | "\(.sha[0:9]) \(.commit.message | split("\n")[0])"'
 ```
 
-Do not compare against `master`; it tracks upstream, not the release line.
+Do not compare against `master`; it tracks upstream, not the release line. `--paginate` matters: each
+page holds 250 commits, and a new upstream base brings over a thousand. (The compare's file list is
+capped at 300 and is not paginated; the chat-format check lists files with `git diff` instead.)
 
 Map the changed commits to their fabric PRs (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha>/pulls`)
 and read each PR for **API/ABI changes** (struct fields, signatures, RPC protocol, op/type numbers) and
@@ -115,7 +120,7 @@ Phase 1 — confirm before proceeding:
   tag v11739.4.0   does not exist yet ✓
   since v11739.3.0 10 merged fabric PRs: #429 #525 …
   API/ABI          common_params_speculative_draft gains n_auto (#525); RPC protocol unchanged
-  chat formats     new: inkling (#568) → unsloth/Inkling-2-Mini-GGUF UD-Q4_K_M; changed: none
+  chat formats     new: none; changed: none
   overlay on       packages/fabric   (derived: vcpkg roster)
   CI consumers     <n>: <the npm roster minus excluded>
   excluded         model-fit (default)
@@ -250,8 +255,8 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
   `build / reuse <pkg> <config>` job instead downloads `prebuild-cache-<pkg>-<config>-<hash>` from another
   run: check that run is on the same branch with the same overlay `REF` (an earlier commit is fine when
   the cache key matched);
-- test jobs (`desktop / …`, `cpp-tests / …`) download only the consumer's `prebuild-<pkg>-<config>`
-  artifact, which bundles fabric as `packages/fabric/prebuilds/<host>/qvac__fabric-<host>.bare`. When the
+- test jobs (`desktop / …`, `cpp-tests / …`) download only the consumer's
+  `prebuild-<pkg>-<platform>-<arch>` artifact (a `linux-x64-gpu` test leg takes `…-linux-x64`), which bundles fabric as `packages/fabric/prebuilds/<host>/qvac__fabric-<host>.bare`. When the
   logs leave a failing job's fabric in doubt, download that artifact once per platform configuration (every
   consumer on a config bundles the same fabric) and search the binary for the source tree it was compiled
   from, from a scratchpad script: `grep -a -o -m1 'buildtrees/qvac-fabric/src/[^/]*' <file>`. Never print
@@ -259,11 +264,14 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
   `REF`, so a sha pin shows those characters and a tag shows `v<VERSION>`.
 
 **Size check** — `pr-build-test.yml` never packs the npm platform packages, so an over-size fabric is
-otherwise found only after the npm gate (see `/qv-fabric-rollout` § Gotchas). Once the providers finish,
-compare each `prebuild-fabric-<config>` artifact's size (`gh api
-repos/tetherto/qvac/actions/runs/<run>/artifacts`) with the same artifact from the previous release's
-publish run. If any grew by more than a few MB, download the providers' artifacts into a fresh scratchpad
-directory, place them as the publish job does, run `node scripts/ci/slice-platform-packages.mjs` and
+otherwise found only in the release run, after the bump has merged: `tarball size fabric` reports it
+before the npm gate, and the publish fails it after approval (see `/qv-fabric-rollout` § Gotchas). Once
+the providers finish, compare each `prebuild-fabric-<config>` artifact's size (`gh api
+"repos/tetherto/qvac/actions/runs/<run>/artifacts?per_page=100" --paginate`) with the same artifact from
+the previous release's publish run. If any grew by more than a few MB, download the providers' artifacts
+into a fresh scratchpad directory, place them as the publish job does (`prebuilds-place`), run
+`node scripts/ci/slice-platform-packages.mjs --workdir <fabric-dir> --out-dir <slices-dir> --keep-dirs "include share"`
+(the `prebuildExtraDirs` in `packages/fabric/project.json`) and
 `npm pack --dry-run --json --ignore-scripts` in each slice, and report every slice's packed bytes against
 the 190,000,000-byte cap. A slice over the cap blocks the release: report it in Step 9 before anything is
 tagged.
@@ -313,8 +321,11 @@ Mobile mechanics — inputs, test filters, devices, reading results — are owne
    consumer you will dispatch:
 
    ```bash
-   gh api repos/tetherto/qvac/actions/runs/<run-id>/artifacts --jq '.artifacts[].name'
+   gh api "repos/tetherto/qvac/actions/runs/<run-id>/artifacts?per_page=100" --paginate --jq '.artifacts[].name'
    ```
+
+   Without `per_page` and `--paginate` the API returns only the first 30 of the run's artifacts (a full
+   run has over 300).
 
    The `merge` job that uploads every `prebuilds-*` bundle runs only when **every** build leg succeeded,
    so one failed leg removes all of them. Fix that first: the run's one `rerun --failed` (after it
@@ -351,8 +362,8 @@ Mobile mechanics — inputs, test filters, devices, reading results — are owne
   validation branch, as separate commits. They move into Phase 3's PR later.
 - **Timeouts**: calibrate with a comment saying why. Never skip, disable or weaken a test.
 - **A failure you believe is pre-existing** must be shown, not asserted: the same job failing in a run of
-  `main` itself (for `pr-build-test.yml`, a `workflow_dispatch` run on `main` — see `/qv-fabric-rollout`
-  § CI runs), or an A/B against the previous fabric under the same CI (two runs that differ only in the
+  `main` itself (for `pr-build-test.yml`, a `workflow_dispatch` run on `main` titled
+  `PR build and test main` — see `/qv-fabric-rollout` § CI runs), or an A/B against the previous fabric under the same CI (two runs that differ only in the
   overlay ref). If both sides fail alike, it is not the fabric.
   - When `main` has no recent run of the job, the A/B is `pr-build-test.yml --ref main -f packages=fabric,<pkg>,...`:
     `main` builds the published fabric from the registry under the same CI.

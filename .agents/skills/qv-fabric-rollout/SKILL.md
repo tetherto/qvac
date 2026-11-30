@@ -16,9 +16,10 @@ disable-model-invocation: true
 How to land a change to **`tetherto/qvac-fabric-llm.cpp`** (the ggml/llama.cpp fork) across every
 monorepo consumer without breaking the registry contract or shipping an untested runtime.
 
-**This skill is an index.** It runs no git, gh, vcpkg or npm action. Every executable step lives in a
-gated phase skill. `<fabric-version>` is forwarded verbatim to Phases 1 and 2; Phase 3 takes no version and
-reads its target from `origin/main:packages/fabric/package.json`.
+**This skill is an index.** It runs no write action of any kind, only the two read-only roster
+derivations below. Every executable step lives in a gated phase skill. `<fabric-version>` is forwarded
+verbatim to Phases 1 and 2; Phase 3 takes no version (only an optional base branch, default `main`) and
+reads its target from `origin/<base-branch>:packages/fabric/package.json`.
 
 Two version placeholders recur and are never interchangeable: `<VERSION>` is the **qvac-fabric** version
 (`12032.2.0`, the registry port and the `v<VERSION>` tag), `<ver>` is the **`@qvac/fabric`** npm version
@@ -34,10 +35,11 @@ Phase 3 cannot start until Phase 2c has put the new `@qvac/fabric` on npm: the c
 and their bump PR cannot resolve an unpublished version.
 
 **Merging a version bump releases it.** Since qvac#5920, `addon-auto-release.yml` runs on every `main`
-push that changes a `packages/*/package.json` (plus an hourly scan): for each `ci:addons` package whose
-version went up and is not on npm, it cuts `release-<dir>-<ver>` at the merge commit and dispatches
-`publish-npm.yml` there, which stops at the `npm` approval gate. A package whose `@qvac/*` dependency is not
-on npm yet waits and starts within the hour after it publishes. The merge is therefore the release
+push that changes a `packages/*/package.json`: for each `ci:addons` package whose version went up and is
+not on npm, it cuts `release-<dir>-<ver>` at the merge commit and dispatches `publish-npm.yml` there, which
+stops at the `npm` approval gate. A package whose `@qvac/*` dependency is not on npm yet gets its branch
+and waits; the hourly scan starts only such waiting branches, within the hour after the dependency
+publishes. It never finds a missed bump: that needs the `sha=` recovery in Phases 2c and 3c. The merge is therefore the release
 decision; the phases never push release branches or dispatch `publish-npm.yml` themselves, and an excluded
 package never gets a version bump.
 
@@ -90,9 +92,10 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
 - **qvac-fabric** is `<build>.<minor>.<patch>`, where `<build>` is the upstream llama.cpp build in the
   `temp-<build>` branch name. New fabric changes bump the minor (11739.3.0 → 11739.4.0), which is what
   Phase 1 Step 0 proposes. A fix-only release on top of an existing tag, cut from that tag's line
-  (11739.2.0 + one fix → 11739.2.1, from `temp-11739.2`), bumps the patch. A rebuild of the same
-  source publishes `<VERSION>#<port-version>` in the
-  registry without a new fabric tag.
+  (11739.2.0 + one fix → 11739.2.1, from `temp-11739.2`), bumps the patch. The patch version comes from
+  the user, and the Phase 1 and Phase 2 preflights check the commit against that
+  `temp-<build>.<minor>` branch instead of `temp-<build>`. A rebuild of the same source publishes
+  `<VERSION>#<port-version>` in the registry without a new fabric tag.
 - **`@qvac/fabric`** is `0.x`. Bump the **minor** when the release changes a struct layout, an exported
   signature, the RPC protocol version, or op/type numbering — consumers must rebuild against the new
   headers. Bump the **patch** for a rebuild of the same `qvac-fabric` source (a registry port-version,
@@ -132,8 +135,9 @@ it before reporting any result.
   limit is `checkPackageSizes` in `.github/actions/npm-publish-platform-packages/npm-publish-platform-packages.mjs`:
   **190,000,000 bytes packed** per `@qvac/fabric` platform package. The real publish enforces it after the
   npm gate is approved, before anything publishes. `maxTarballBytes` in `packages/fabric/project.json`
-  (200,417,383) only warns and moves over-budget slices to the front of the publish order, and the
-  `tarball size fabric` job that runs it before the gate is advisory: `publish` does not check its result.
+  (200,417,383) only warns and moves over-budget slices to the front of the publish order. The
+  `tarball size fabric` job runs both checks before the gate, but it is advisory: `publish` does not check
+  its result.
   Nothing in `pr-build-test.yml` checks size, so a fabric or recipe change that adds kernels or backends
   needs Phase 1's size check.
 - **Android must be built with the NDK compiler.** A build that resolves the LLVM runtime clang for
@@ -168,10 +172,10 @@ auto-release starts) follows this loop. The phase skills add only what is specif
    - **consumer** — API drift or a new failure mode in the addon. Gates; fix it on the branch (Phase 1
      Step 8).
    - **pre-existing** — the same job failed the same way in a run of `main` itself, cited by run id.
-     Non-gating. For `pr-build-test.yml` that means a `workflow_dispatch` run on `main`
-     (`gh run list --workflow pr-build-test.yml --branch main --event workflow_dispatch`) or the Phase 1
-     Step 8 A/B: its `workflow_run` runs also list `main` as their branch but build some PR's head (their
-     title names the sha), so they prove nothing about `main`.
+     Non-gating. For `pr-build-test.yml` that means a `workflow_dispatch` run on `main` titled
+     `PR build and test main` (`gh run list --workflow pr-build-test.yml --branch main --event workflow_dispatch`)
+     or the Phase 1 Step 8 A/B. Its `workflow_run` runs, and dispatches with a `sha` input, also list `main`
+     as their branch but build some PR's head (their title names the sha), so they prove nothing about `main`.
    - **known environment** — the Windows host workspace clean-up failure (busy `sdk-e2e`/`runners`/`python`
      directories). Any other win32 failure is investigated like the rest.
    - **flaky** — the first error is environmental and independent of the code: a lost runner, a network

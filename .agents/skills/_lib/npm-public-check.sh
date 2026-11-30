@@ -22,7 +22,9 @@
 # .npmrc, --globalconfig at an empty file there, and every npm_config_* variable
 # removed from its environment (including per-registry ones such as
 # npm_config_//registry.npmjs.org/:_authToken, which `unset` cannot name), so it is
-# genuinely unauthenticated. Other variables, such as proxy settings, are kept.
+# genuinely unauthenticated. That drops npm's own proxy and CA settings too
+# (npm_config_proxy, npm_config_https_proxy, npm_config_cafile); other variables,
+# such as HTTPS_PROXY and NODE_EXTRA_CA_CERTS, are kept.
 #
 # npm answers an unauthenticated request for a restricted package with 404, so
 # MISSING can mean "not public" as well as "not published yet".
@@ -84,12 +86,17 @@ GLOBALRC="$WORK/global.npmrc"
 # npm_config_* variables override every config file, the user config path included.
 # Some are not valid shell names (npm_config_//<registry>/:_authToken), so `unset`
 # cannot remove them: drop them with `env -u` on each npm and node call instead.
+# The names come from the process environment as node sees it, not from bash's
+# variable table: bash 5 keeps invalid names out of `compgen -e` but still exports them.
+NAMES="$WORK/env-names"
+if ! node -e 'for (const k of Object.keys(process.env)) if (/^npm_config_/i.test(k)) process.stdout.write(k + "\0")' >"$NAMES"; then
+  echo "node failed listing npm_config_* variables; refusing to run unisolated" >&2
+  exit 2
+fi
 CLEAN_ENV=(env)
-while IFS= read -r VAR; do
-  case "$VAR" in
-    [Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_*) CLEAN_ENV+=(-u "$VAR") ;;
-  esac
-done < <(compgen -e)
+while IFS= read -r -d '' VAR; do
+  CLEAN_ENV+=(-u "$VAR")
+done <"$NAMES"
 
 failed=0
 declare -a RESULTS=()
@@ -132,7 +139,8 @@ for SPEC in "$@"; do
     fi
   fi
 
-  # npm view exits 0 with no output for a version that is not published.
+  # npm 11 exits 1 with E404 for a version that is not published (handled below);
+  # older npm exited 0 with no output.
   if [ "$ok" -eq 0 ] && [ "$MODE" = "view" ] && [ -z "$GOT" ]; then
     RESULTS+=("MISSING  $SPEC  (not published at this version, or not public; see $DIR/install.log)")
     failed=1

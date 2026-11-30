@@ -14,7 +14,10 @@ Branch `qvac-fabric-<VERSION>` from the registry's default branch.
   off the port's `vcpkg.json`; never write a literal tag.
 - `ports/qvac-fabric/vcpkg.json`: `"version": "<VERSION>"`, and remove `port-version` if the previous
   release was a rebuild (a new version starts at 0).
-- Versions DB — never hand-edit. Pass the registry clone's absolute paths:
+- Commit the two port edits first: `x-add-version` records the port's git-tree from the committed
+  `HEAD`, not from the working tree, and only warns about uncommitted changes.
+- Versions DB — never hand-edit. Pass the registry clone's absolute paths, then amend the two versions
+  files into that commit:
 
   ```bash
   vcpkg --x-builtin-ports-root=<registry-clone>/ports --x-builtin-registry-versions-dir=<registry-clone>/versions x-add-version qvac-fabric
@@ -71,15 +74,18 @@ Host triplet from `uname -sm`: `Darwin arm64` → `arm64-osx`, `Darwin x86_64` �
 `Linux x86_64` → `x64-linux`, `Linux aarch64` → `arm64-linux`.
 
 ```bash
-env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN vcpkg install qvac-fabric --overlay-ports=<registry-clone>/ports --triplet <host-triplet> --binarysource=clear --x-install-root=<tmp>/installed --x-buildtrees-root=<tmp>/bt --x-packages-root=<tmp>/pkg
+env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN vcpkg install qvac-fabric --overlay-ports=<registry-clone>/ports --triplet <host-triplet> --binarysource=clear --x-install-root=<tmp>/installed --x-buildtrees-root=<tmp>/bt --x-packages-root=<tmp>/pkg --downloads-root=<tmp>/dl
 ```
+
+The separate downloads root keeps vcpkg from reusing a cached tarball; a re-run needs a fresh one too,
+or the `Downloading` line below never appears.
 
 All three must appear in the log, each naming `<VERSION>`:
 
 | Log line | Proves |
 |---|---|
 | `Downloading …/archive/v<VERSION>.tar.gz` and `Successfully downloaded` | the new tag was fetched (rebuilds: the source is reused, so check the build line) |
-| `Building qvac-fabric[…]@<VERSION>` | the plan resolved the new version, and the SHA512 matched |
+| `Building qvac-fabric[…]:<host-triplet>@<VERSION>` | the plan resolved the new version, and the SHA512 matched |
 | `All requested installations completed successfully` | the port builds |
 
 A real build takes minutes. If `git rev-parse HEAD:ports/qvac-fabric` is unchanged after an amend, the

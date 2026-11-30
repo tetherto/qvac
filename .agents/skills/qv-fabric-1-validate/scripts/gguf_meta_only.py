@@ -5,7 +5,7 @@ with `vocab_only = true` loads it as a single file. Usage:
 
     python3 -I gguf_meta_only.py <prefix-file> <out.meta.gguf>
 
-Exits non-zero, naming the size needed, when the prefix ends inside the metadata.
+Exits non-zero, naming how many bytes it read, when the prefix ends inside the metadata.
 """
 import struct
 import sys

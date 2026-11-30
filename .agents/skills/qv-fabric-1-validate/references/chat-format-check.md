@@ -8,8 +8,9 @@ non-special tokens, so the markers were dropped, and the SDK had no tool dialect
 `inkling2_loop` and fell back to `hermes`. No test failed (qvac#6055).
 
 This check runs fabric's own chat layer, built from the ref under test, on every llm model the
-registry hosts on Hugging Face and on the model of every new chat format. It needs no weights: each
-GGUF is fetched up to the end of its metadata and loaded vocab-only.
+registry hosts on Hugging Face and on the model of every new chat format. It needs no weights: only
+the first 24 MB of each GGUF is fetched (64 MB when its metadata is longer), stripped to the metadata,
+and loaded vocab-only.
 
 ## What it reports
 
@@ -20,12 +21,11 @@ GGUF is fetched up to the end of its metadata and loaded vocab-only.
 |---|---|---|
 | `LOST` | a marker the format preserves is a special token the llm addon drops from the generated text: an end-of-generation token always, any special token when llm does not render preserved tokens (`rendersTokenAsText` absent) | llm-llamacpp |
 | `TAG-DROPPED` | a special token inside a thinking tag is not preserved, so the addon drops it | llm-llamacpp (or the fabric parser) |
-| `NO-DIALECT` | the format preserves markers, none is `<tool_call>`, and neither the architecture nor the file name maps to an SDK tool dialect (`packages/inference/src/utils/tools/dialect.ts`), so the SDK parses them as `hermes` | SDK |
+| `NO-DIALECT` | the format preserves markers other than its thinking tags, none is `<tool_call>`, and neither the architecture nor the model name (`owner__repo` for a registry model, plus the file stem for a `--url` model) maps to an SDK tool dialect (`packages/inference/src/utils/tools/dialect.ts`), so the SDK parses them as `hermes` | SDK |
 | `NOT-AUDITED` | the GGUF did not load or render | use the fallback below |
 
-A `LOST` marker noted "also in the generation prompt" (Gemma 4's `<|turn>`) opens the model's turn,
-which the prompt already supplies; the model emits it only if it starts another turn. Report it, but
-it is not what breaks a format's output.
+A `LOST` marker noted "also in the generation prompt" is one the prompt already supplies; the model
+emits it only if it starts another turn. Report it, but it is not what breaks a format's output.
 
 ## Procedure
 
@@ -37,7 +37,8 @@ variables removed from their environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TO
 none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent and token files under
 `~` stay reachable.
 
-1. **Fabric source at the ref under test.** Extract the Step 1 tarball into a fresh directory. (Under
+1. **Fabric source at the ref under test.** Extract the Step 1 tarball into a fresh directory, named
+   `fabric-src` here (`fabric-src-prev` for the `v<PREV>` run, see "Classifying findings"). (Under
    `--registry-pr` the check runs only when the registry PR changes source patches — see Step 6b; then
    download `https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<VERSION>.tar.gz` the way Step 1
    does, and apply the PR's patches to the extracted tree before building.)
@@ -53,7 +54,7 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
 2. **Build `llama-common`, CPU only** (about 5 minutes; run the build in the background):
 
    ```bash
-   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN cmake -S <scratchpad>/fabric-src -B <scratchpad>/fabric-src/build-audit -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF
+   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN cmake -S <scratchpad>/fabric-src -B <scratchpad>/fabric-src/build-audit -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DBUILD_SHARED_LIBS=OFF
    ```
 
    ```bash
@@ -67,10 +68,12 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
    out in full in the command):
 
    ```bash
-   c++ -std=c++17 -O1 -I$F/common -I$F/include -I$F/ggml/include -I$F/vendor -o <scratchpad>/chat_format_audit <skill>/scripts/chat_format_audit.cpp $B/common/libllama-common.a $B/common/libllama-common-base.a $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/vendor/cpp-httplib/libcpp-httplib.a -framework Accelerate -framework Foundation -lssl -lcrypto -L/opt/homebrew/opt/openssl@4/lib
+   c++ -std=c++17 -O1 -I$F/common -I$F/include -I$F/ggml/include -I$F/vendor -o <scratchpad>/chat_format_audit <skill>/scripts/chat_format_audit.cpp $B/common/libllama-common.a $B/common/libllama-common-base.a $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/vendor/cpp-httplib/libcpp-httplib.a -framework Accelerate -framework Foundation <OPENSSL_SSL_LIBRARY> <OPENSSL_CRYPTO_LIBRARY>
    ```
 
-   On Linux drop the two `-framework` flags and the Homebrew `-L`; add `-lpthread`. If a library is
+   The two OpenSSL libraries are the full paths CMake found, read from `$B/CMakeCache.txt` (Grep for
+   `OPENSSL_SSL_LIBRARY` and `OPENSSL_CRYPTO_LIBRARY`). On Linux drop the two `-framework` flags and add
+   `-lpthread`. If a library is
    missing, list the `*.a` files under `$B` (Glob) and link what the tree built; the layout follows the
    ref.
 
@@ -79,16 +82,12 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
    `/resolve/main/` (a few registry entries) is fetched again on every run, and metadata of any source not
    in this run is pruned, so the Step 5 glob audits exactly this run's models. Registry models not
    hosted on Hugging Face are printed as `skipped (non-HF source)`; list them under **Not run** unless the
-   same model is audited from a Hugging Face entry.
+   same model is audited from a Hugging Face entry. Every fetch passes the registry and every `--url`
+   together; the script reads `models.prod.json` from `<qvac>` at `--rev` itself. A source that fails
+   prints `FAILED` with the reason.
 
    ```bash
-   git -C <qvac> show origin/main:packages/registry-server/data/models.prod.json
-   ```
-
-   Save that output with the file-writing tool as `<scratchpad>/models.prod.json`, then:
-
-   ```bash
-   python3 -I <skill>/scripts/fetch_gguf_meta.py --out <scratchpad>/gguf-meta --registry <scratchpad>/models.prod.json --url <new-format-gguf-url>
+   python3 -I <skill>/scripts/fetch_gguf_meta.py --out <scratchpad>/gguf-meta --repo <qvac> --rev origin/main --url <new-format-gguf-url>
    ```
 
 5. **Run the harness, then the report:**
@@ -103,7 +102,8 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
 
 6. **Fallback for `NOT-AUDITED`** (an architecture whose hparams check needs tensors, such as
    Ternary Bonsai): run its template on an audited model with the same vocabulary. `gguf_kv.py` prints
-   `pre`, `n_vocab` and `vocab_sha` for both; all three must match.
+   `pre`, `n_vocab`, `vocab_sha` and the `eos`/`eot`/`eom` token ids for both; all of them must match
+   (end-of-generation, which decides `LOST`, depends on those ids).
 
    ```bash
    python3 -I <skill>/scripts/gguf_kv.py <scratchpad>/gguf-meta/<failed>.meta.gguf --template-out <scratchpad>/<failed>.jinja
@@ -116,19 +116,25 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
    Keep the template file named `<failed>.jinja`, after the failed model's `.meta.gguf`: the report
    matches the two by that name. Pass every audit file to the report together; it then prints the failed
    model as `covered` by its stand-in, with the stand-in's findings, and does not count it as flagged. It
-   does not compare vocabularies, so check `gguf_kv.py`'s three values yourself. Its `NO-DIALECT`
-   verdict uses the stand-in's architecture and file name, while the SDK resolves the failed model's
-   dialect from its own: when the format preserves markers other than `<tool_call>`, check the failed
-   model's `arch` (printed by `gguf_kv.py`) and file name against `dialect.ts` too. A model with no
+   does not compare vocabularies, so check `gguf_kv.py`'s values yourself. Its `NO-DIALECT`
+   verdict uses the stand-in's architecture and name, while the SDK resolves the failed model's
+   dialect from its own: when the format preserves markers other than `<tool_call>` and its thinking
+   tags, check the failed model's `arch` (printed by `gguf_kv.py`) and name against `dialect.ts` too. A model with no
    same-vocabulary stand-in stays `NOT-AUDITED` and is listed under **Not run**.
 
 ## New chat formats
 
-The registry may not list a new format's model yet. From Step 0's compare, list the changed
-chat-format files:
+The registry may not list a new format's model yet. List the chat-format files changed since the
+previous tag from a commits-only clone (about 20 MB; `git diff` fetches the two trees it needs). The
+GitHub compare API is no substitute: it lists at most 300 files, and even 12032.0.1 → 12032.2.0
+reaches that cap and drops `src/llama-arch.cpp` and `src/llama-vocab.cpp`.
 
 ```bash
-gh api repos/tetherto/qvac-fabric-llm.cpp/compare/v<PREV>...<sha> --paginate --jq '.files[] | select(.filename | test("^common/(parsers/|chat|jinja/)|^src/llama-(vocab|arch)\\.cpp$")) | "\(.status) \(.filename)"'
+git clone --filter=tree:0 --no-checkout --quiet https://github.com/tetherto/qvac-fabric-llm.cpp <scratchpad>/fabric-git
+```
+
+```bash
+git -C <scratchpad>/fabric-git diff --no-renames --name-status v<PREV> <sha> -- common/parsers "common/chat*" common/jinja src/llama-vocab.cpp src/llama-arch.cpp
 ```
 
 - An **added** `common/parsers/<name>.cpp`, or an added `is_<name>_template` / init call in
@@ -142,9 +148,18 @@ gh api repos/tetherto/qvac-fabric-llm.cpp/compare/v<PREV>...<sha> --paginate --j
 
 ## Classifying findings
 
-A finding is new when it is caused by this release. When the report flags anything, run steps 1–5 again
-at the previous tag (`v<PREV>`) with the same models, and compare: a finding present at both is
-**pre-existing** (report it, non-gating); one only at the new ref is **new**.
+A finding is new when it is caused by this release. When the report flags anything, run steps 1–3 and
+5 again at the previous tag (`v<PREV>`), keeping the new ref's results:
+
+- download `https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<PREV>.tar.gz` the way Phase 1
+  Step 1 downloads the ref under test, and extract it into `fabric-src-prev` (its build goes to
+  `fabric-src-prev/build-audit`);
+- compile the harness from that tree as `chat_format_audit-prev`;
+- reuse the same `gguf-meta` directory (skip step 4, so the models are the same), and write
+  `chat-audit-prev.jsonl` (and `chat-audit-prev-<failed>.jsonl` for a fallback).
+
+Report each set on its own and compare: a finding present at both is **pre-existing** (report it,
+non-gating); one only at the new ref is **new**.
 
 Findings are consumer gaps, not fabric failures. They do not block the fabric tag, but every **new**
 finding must have an owner before consumers can pick up this fabric — before Phase 3's PR merges on a

@@ -23,11 +23,12 @@ index's `<ver>`); `<ver>` is each consumer's own version, as in `release-<pkg>-<
 `<tagPrefix>-v<ver>`.
 
 **Merging a version bump releases it.** `addon-auto-release.yml` (qvac#5920) runs on every `main` push
-that changes a `packages/*/package.json`, plus an hourly scan. For each `ci:addons` package whose version
-went up and is not on npm, it cuts `release-<dir>-<ver>` at the merge commit as `github-actions[bot]` and
-dispatches `publish-npm.yml -f packages=<dir>`; each run stops at the `npm` gate. A package whose `@qvac/*`
-dependency range is not on npm yet gets its branch and waits; the hourly scan starts it once the
-dependency publishes. So the merge of a PR that bumps versions is the release decision, and this skill
+that changes a `packages/*/package.json`. For each `ci:addons` package whose version went up and is not
+on npm, it cuts `release-<dir>-<ver>` at the merge commit as `github-actions[bot]` and dispatches
+`publish-npm.yml -f packages=<dir>`; each run stops at the `npm` gate. A package whose `@qvac/*`
+dependency range is not on npm yet gets its branch and waits; the hourly scan starts such waiting
+branches once the dependency publishes, and does nothing else (a missed bump needs the 3c recovery). So
+the merge of a PR that bumps versions is the release decision, and this skill
 never pushes release branches or dispatches `publish-npm.yml` itself.
 
 ## Usage
@@ -87,7 +88,12 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
    is empty for each. The auto-release skips a package whose release branch already exists at another
    commit.
 4. **Unreleased work.** `git -C <repo> log --oneline <tagPrefix>-v<npm-latest>..origin/<base-branch> --
-   packages/<pkg>` lists what this release would also ship; it must be in the changelog.
+   packages/<pkg>` lists what this release would also ship; it must be in the changelog. The shared clone
+   is shallow and may not have the tag: `git -C <repo> fetch origin tag <tagPrefix>-v<npm-latest>`
+   first.
+5. **Chat-format owners.** Every **new** chat-format finding from Phase 1 Step 9 has a fix PR or a
+   ticket before this phase's PR merges (`qv-fabric-1-validate/references/chat-format-check.md`
+   § Classifying findings). If one has neither, say so and ask.
 
 **Under `--release-only`** the bump has merged, so checks 2 and 3 invert: each package in the release
 set must have an unpublished version on `origin/<base-branch>` (not in
@@ -105,7 +111,7 @@ then ask **Proceed** · **Correct a value** · **Abort**.
 Skipped under `--release-only`. Branch `chore/fabric-consumers-<fabric-ver>` from `origin/<base-branch>`.
 
 **Ranges.** In each package's `package.json`, change **every** `@qvac/fabric*` entry — the runtime
-dependency, the platform-package devDependencies and the mobile `@qvac/fabric-android-arm64` /
+dependency, the desktop platform-package optionalDependencies and the mobile `@qvac/fabric-android-arm64` /
 `@qvac/fabric-ios` dev and peer dependencies — to `^<fabric-ver>`, the version 3a confirmed. Edit only
 string values under `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`;
 `peerDependenciesMeta` has `@qvac/fabric-*` keys whose values are objects and stay as they are. Leave no
@@ -119,8 +125,9 @@ must now invalidate state) belongs here, with its test.
 
 **Changelogs** — `--changelog` decides:
 
-- `dated` — bump the minor of each package's `0.x` version in its `package.json` (3a shows every
-  current → new version, so the user can correct one) and add
+- `dated` — bump the minor of each package's `0.x` version in its `package.json`, unless the user
+  explicitly asks for another bump (a patch, or a different version for one package). 3a shows every
+  current → new version, so the user can correct one. Then add
   `## [<ver>] - <date>` at the top, folding any populated `## [Unreleased]` into it. Merging the PR
   starts every bumped package's release.
 - `unreleased` — no version changes; add the entries under `## [Unreleased]` → `### Changed`, creating
@@ -129,6 +136,10 @@ must now invalidate state) belongs here, with its test.
 
 Never bump the version of an excluded package (`model-fit` or an `--exclude` name): the bump alone
 releases it on merge. Its entry goes under `## [Unreleased]`.
+
+A consumer whose ranges a `--on-top-of-pr` Phase 2 already moved has its dependency-move line already
+(`qv-fabric-1-validate/references/on-top-of-pr.md` step 4). Do not add a second one: under `dated`, fold
+the existing `[Unreleased]` entry into the new heading like any other; under `unreleased`, leave it.
 
 Each entry carries, in this order:
 
@@ -166,23 +177,28 @@ opening the PR. Never merge it.
 ## Phase 3c — release
 
 After the bump merged; the merge already started the releases. For each package in the release set,
-re-read its version on `origin/<base-branch>` and confirm npm does not have it yet
-(`npm view @qvac/<pkg>@<ver> version` prints nothing).
+re-read its version on `origin/<base-branch>` and confirm npm does not have it yet: it is not in
+`npm view @qvac/<pkg> versions --json`. (`npm view @qvac/<pkg>@<ver> version` exits 1 with `E404` for an
+unpublished version on npm 11, the same error a mistyped name gives.)
 
 **Ordering.** The auto-release starts every bumped package in parallel. When the RPC protocol version
 moved, `llm-llamacpp` and `ggml-rpc-server` must both reach `latest`; until both gates are approved,
 `latest` pairs mismatched protocols. Say so at the gate.
 
-1. **Find the auto-release run** for the merge commit (full 40-character sha; the `push` run acts, hourly
-   `schedule` runs are listed too) and print its row for every package:
+1. **Find the auto-release `push` run** for the merge commit (full 40-character sha) and print its row
+   for every package:
 
    ```bash
-   gh run list --repo tetherto/qvac --workflow addon-auto-release.yml --commit <merge-sha> --json databaseId,event,conclusion,url
+   gh run list --repo tetherto/qvac --workflow addon-auto-release.yml --commit <merge-sha> --event push --json databaseId,event,conclusion,url
    ```
 
-   Its log prints `<dir>@<ver>: <action> (<reason>)`. `release` means the branch was cut and the publish
-   started. `wait` means a `@qvac/*` dependency range is not on npm yet; the hourly scan starts it once
-   the dependency publishes. `skip` and `failed` carry their reason. Print
+   `--event push` matters: hourly `schedule` runs land on the same commit until `main` moves, and
+   `gh run list` shows only 20 runs. Its log prints the plan, `<dir>@<ver>: <action> (<reason>)`, before
+   any branch is cut. `release` plans to cut the branch and start the publish; `dispatch` plans to start
+   the publish on an existing branch. `wait` means a `@qvac/*` dependency range is not on npm yet; the
+   hourly scan starts it once the dependency publishes. `skip` and `failed` carry their reason. The
+   outcome is the run's step summary and any `::error title=Auto-release <dir>` line, since a planned
+   `release` can still end as `failed` or `skip`. Print
    `package | version | action | release branch | publish run | tag`, and the excluded packages with
    reasons; a row for an excluded package means it was bumped by mistake, so stop and report it.
 2. **Confirm each branch and publish run.** `release-<pkg>-<ver>` must point at `<merge-sha>`, and

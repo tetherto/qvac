@@ -5,7 +5,8 @@ write its chat template to a file.
 
 Use it when chat_format_audit cannot load a model (an architecture whose hparams
 check needs tensors): pick an audited model with the same `tokenizer.ggml.pre`,
-vocabulary size and vocabulary hash, then run the audit on that model with
+vocabulary size, vocabulary hash and eos/eot/eom token ids (end-of-generation, which
+decides LOST, depends on them), then run the audit on that model with
 TEMPLATE_FILE=<file.jinja>.
 """
 import argparse
@@ -61,8 +62,9 @@ def main():
     types = kv.get('tokenizer.ggml.token_type', [])
     vocab_hash = hashlib.sha256(('\0'.join(tokens) + '|' + ','.join(map(str, types))).encode()).hexdigest()[:16]
     tmpl = kv.get('tokenizer.chat_template', '')
-    print('arch=%s pre=%s n_vocab=%d vocab_sha=%s template_sha=%s' % (
-        kv.get('general.architecture'), kv.get('tokenizer.ggml.pre'), len(tokens), vocab_hash,
+    eog = ' '.join('%s=%s' % (k, kv.get('tokenizer.ggml.%s_token_id' % k, 'none')) for k in ('eos', 'eot', 'eom'))
+    print('arch=%s pre=%s n_vocab=%d vocab_sha=%s %s template_sha=%s' % (
+        kv.get('general.architecture'), kv.get('tokenizer.ggml.pre'), len(tokens), vocab_hash, eog,
         hashlib.sha256(tmpl.encode()).hexdigest()[:16] if tmpl else 'none'))
     if args.template_out:
         if not tmpl:

@@ -53,10 +53,11 @@ Resolve read-only and show each result. A row whose mode does not need it shows 
 | Fact | Command | Expected |
 |---|---|---|
 | tag | `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"` | absent (full run); present (every other mode) |
-| commit on the release line | `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/temp-<build>...<sha> --jq .status` | `identical` or `behind` (full run) |
+| commit on the release line | `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/refs/heads/<release-branch>...<sha> --jq .status`, where `<release-branch>` is `temp-<build>`, or `temp-<build>.<minor>` for a fix-only patch (`/qv-fabric-rollout` § Versions) | `identical` or `behind` (full run) |
 | validated ref | the overlay `portfile.cmake`'s fabric `REF` (the `REPO tetherto/qvac-fabric-llm.cpp` call, not CUTLASS's) at the Phase 1 branch head, and the branch's **newest** `Rollout-Overlay:` trailer | both equal `<fabric-commit>` (full run). If Phase 1 validated a fabric PR head that was squash- or rebase-merged, the merged commit's tree must equal the validated commit's (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .commit.tree.sha` for both); otherwise it was never validated. `--rebuild port-version`: the trailer names the registry PR and its head sha, and that head is unchanged |
 | registry published | the command below | lists `<VERSION>` (and `#<n>` for a rebuild) from `--bump-only` on |
-| npm | `npm view @qvac/fabric dist-tags.latest` and `git -C <repo> show origin/main:packages/fabric/package.json` | equal before 2b; `origin/main` one ahead before 2c |
+| npm | `npm view @qvac/fabric versions --json` and `git -C <repo> show origin/main:packages/fabric/package.json` | before 2b, the `origin/main` version is published; before 2c, it is not (the test the auto-release applies) |
+| chat-format owners | Phase 1 Step 9's chat-format findings | on a patch (no Phase 3 follows), every **new** finding has a fix PR or ticket before the 2b PR merges; ask if not |
 | overlay absent from `main` | `git -C <repo> grep -l "overlay-ports" origin/main -- "**/vcpkg-configuration.json"` | no output |
 
 ```bash
@@ -119,8 +120,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
 2. **Version.** Read `packages/fabric/package.json` on `origin/main` and compare with npm `latest`. Bump
    the **minor** when the fabric changes a struct layout, an exported signature, the RPC protocol version
    or op/type numbering (the Phase 1 ⚠️ list); bump the **patch** for a rebuild, or for a new fabric
-   version with none of those changes (see `/qv-fabric-rollout` § Versions). If `origin/main` is
-   already ahead of npm, a bump is unreleased — ask before adding another.
+   version with none of those changes (see `/qv-fabric-rollout` § Versions). If the `origin/main`
+   version is not in `npm view @qvac/fabric versions --json`, a bump is unreleased — ask before adding
+   another.
 3. **Changelog.** In `packages/fabric/CHANGELOG.md`, a `## [<ver>] - <date>` heading at the top (bracketed,
    the repo's changelog convention). Fold a populated `## [Unreleased]` block into it rather than leaving
    it above. Sections in Keep-a-Changelog order:
@@ -134,11 +136,15 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    `@qvac/fabric` from npm until Phase 3 moves them; that lockfile change is expected. Read the
    `pnpm-lock.yaml` diff: it changes only `@qvac/fabric*` entries and the importers that reference them.
    Anything else re-resolved means stop and report it.
-5. **Assert** the diff is `packages/fabric/{vcpkg.json,package.json,CHANGELOG.md}` plus `pnpm-lock.yaml`
-   (fewer for `--rebuild ci`), and that no `vcpkg-configuration.json` changed. Under `--on-top-of-pr` it
-   may also hold the consumer `package.json` files whose `@qvac/fabric*` ranges
-   [on-top-of-pr.md](../qv-fabric-1-validate/references/on-top-of-pr.md) step 4 moved, with only those
-   ranges changed in them.
+5. **Assert**, before committing, that the staged bump (`git diff --cached --stat HEAD`) is
+   `packages/fabric/{vcpkg.json,package.json,CHANGELOG.md}` plus `pnpm-lock.yaml` (fewer for
+   `--rebuild ci`), and that no `vcpkg-configuration.json` changed. `HEAD` is the `origin/main` commit
+   the branch started from, or under `--on-top-of-pr` the overlay-removal commit; against `origin/main`
+   a feature PR's own files would be counted too. Under `--on-top-of-pr` it may also hold, for each
+   consumer whose `@qvac/fabric*` ranges
+   [on-top-of-pr.md](../qv-fabric-1-validate/references/on-top-of-pr.md) step 4 moved, its
+   `package.json` with only those ranges changed, and its `CHANGELOG.md` with only the dependency-move
+   line added under `## [Unreleased]`.
 
 **`workspace-ranges` fails on a minor bump, by design.** `pr-checks.yml` runs
 `scripts/ci/check-workspace-ranges.mjs`, which fails while any consumer's `@qvac/fabric*` range excludes
@@ -164,23 +170,27 @@ Run after the bump PR has merged. Re-read `packages/fabric/package.json` on `ori
 evidence.
 
 **The release starts on its own.** `addon-auto-release.yml` (qvac#5920) runs on every `main` push that
-changes a `packages/*/package.json`, plus an hourly scan. For each `ci:addons` package with a `publish`
-target whose version went up and is not on npm yet, `.github/scripts/addon-auto-release.mjs` creates
-`release-<dir>-<ver>` at the merge commit as `github-actions[bot]` and dispatches
-`publish-npm.yml -f packages=<dir>` on it. `@qvac/fabric` qualifies and has no `@qvac/*` dependency to
-wait for. **Never push `release-fabric-<ver>` or dispatch `publish-npm.yml` yourself**: a second publish
+changes a `packages/*/package.json`. For each `ci:addons` package with a `publish` target whose version
+went up and is not on npm yet, `.github/scripts/addon-auto-release.mjs` creates `release-<dir>-<ver>` at
+the merge commit as `github-actions[bot]` and dispatches `publish-npm.yml -f packages=<dir>` on it.
+`@qvac/fabric` qualifies and has no `@qvac/*` dependency to wait for. Its hourly scan only starts release
+branches already cut and waiting for a dependency; it never finds a missed bump (that is the recovery
+below). **Never push `release-fabric-<ver>` or dispatch `publish-npm.yml` yourself**: a second publish
 run of the same commit is a duplicate, and the hourly scan skips a branch it did not cut.
 
-1. **Find the auto-release run** for the merge commit (the full 40-character sha; hourly `schedule` runs
-   on the same commit are listed too, the `push` run is the one that acts) and read its row for
-   `fabric@<ver>`:
+1. **Find the auto-release `push` run** for the merge commit (the full 40-character sha) and read its
+   row for `fabric@<ver>`:
 
    ```bash
-   gh run list --repo tetherto/qvac --workflow addon-auto-release.yml --commit <merge-sha> --json databaseId,event,conclusion,url
+   gh run list --repo tetherto/qvac --workflow addon-auto-release.yml --commit <merge-sha> --event push --json databaseId,event,conclusion,url
    ```
 
-   The log line `fabric@<ver>: release` means the branch was cut and the publish started. `skip`, `wait`
-   or `failed` carries its reason; report it.
+   `--event push` matters: hourly `schedule` runs land on the same commit until `main` moves, and
+   `gh run list` shows only 20 runs. The log line `fabric@<ver>: <action>` is the plan, printed before
+   the branch is cut: `release` (cut the branch and start the publish), `dispatch` (start the publish on
+   an existing branch), `wait`, `skip` or `failed`, with its reason. The outcome is the run's step summary
+   and any `::error title=Auto-release fabric` line, since a planned `release` can still end as `failed`
+   or `skip`; report it.
 2. **Confirm the branch and the publish run.** `git -C <repo> ls-remote --heads origin
    "refs/heads/release-fabric-<ver>"` must point at `<merge-sha>`, and
    `gh run list --repo tetherto/qvac --workflow publish-npm.yml --branch release-fabric-<ver>` must show
@@ -196,10 +206,10 @@ run of the same commit is a duplicate, and the hourly scan skips a branch it did
    manually only if the user asks after that.
 
 3. **Monitor to the gate** from a scratchpad polling script, at the gate interval and cap in
-   `/qv-fabric-rollout` § CI runs. Jobs: `select` → `logic` → `release-merge-guard fabric` and
-   `verify …` → `providers / fabric <config>` (one per build configuration, nine including three iOS) →
-   `tarball size fabric` → `publish fabric` (environment `npm`, **pauses for approval**) → `create-tag` →
-   `github-release` (runs with empty inputs for fabric and creates no release). Detect the pause with
+   `/qv-fabric-rollout` § CI runs. Jobs: `select` → `logic` → `release-merge-guard fabric` alongside
+   `providers / fabric <config>` (one per build configuration, nine including three iOS; `verify` is
+   skipped for fabric) → `tarball size fabric` → `publish fabric` (environment `npm`, **pauses for
+   approval**) → `create-tag`; `github-release` is skipped for fabric (0.34.0: run 45905018535). Detect the pause with
    `gh api repos/tetherto/qvac/actions/runs/<id>/pending_deployments`.
 4. **Checks before handing over the gate** — report each:
    - `tarball size fabric` succeeded, and its `<name>@<ver>: <n> bytes packed` lines are each at or under
@@ -232,9 +242,12 @@ run of the same commit is a duplicate, and the hourly scan skips a branch it did
    `git -C <repo> ls-remote --tags origin "refs/tags/fabric-v<ver>"`. No GitHub Release is created; that
    is expected.
 
-**Partial publish.** Platform packages publish in order and the run stops at the first failure (e.g. npm
-`E413` on an oversized tarball). Published versions cannot be replaced, and a rerun fails the same way.
-Report exactly which packages reached npm; the fix ships as the next patch through `--rebuild`.
+**Partial publish.** Platform packages publish one by one and the run stops at the first failure. The
+190,000,000-byte check runs before any of them publishes, so an oversized slice stops the run with
+nothing published. A rerun of the same run (the flaky rule below) skips each slice already on npm with
+identical contents and picks up where it stopped. A new build of the same version is refused, because its
+slices would differ from the published ones, and published versions cannot be replaced: report exactly
+which packages reached npm, and ship the fix as the next patch through `--rebuild`.
 
 **Flaky failures.** Investigate per `/qv-fabric-rollout` § CI runs. The auto-release never restarts a publish
 run that did not succeed. Ask first, then rerun with `gh run rerun <id> --failed` only after the run

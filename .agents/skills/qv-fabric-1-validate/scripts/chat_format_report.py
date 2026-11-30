@@ -15,9 +15,11 @@ Findings, per model (all scenarios merged):
                token when the addon does not render preserved tokens
   TAG-DROPPED  a special token inside a thinking tag that the format does not preserve,
                so the addon drops it from the generated text
-  NO-DIALECT   the format preserves markers, none is `<tool_call>`, and neither the
-               architecture nor the file name maps to an SDK tool dialect, so the SDK
-               falls back to `hermes` and parses none of them
+  NO-DIALECT   the format preserves markers other than its thinking tags, none is
+               `<tool_call>`, and neither the architecture nor the model name (the
+               `.meta.gguf` name: `owner__repo` for a registry model, plus the file stem
+               for a --url model) maps to an SDK tool dialect, so the SDK falls back to
+               `hermes` and parses none of them
   NOT-AUDITED  the model could not be loaded or rendered
 A NOT-AUDITED model whose template rendered on a stand-in (the fallback run with
 TEMPLATE_FILE=<model stem>.jinja, passed in the same invocation) is printed as
@@ -117,7 +119,10 @@ def main():
                 if not t['preserved']:
                     key = 'TAG-DROPPED %s in thinking tag %r (%s, not preserved)' % (t['text'], t['tag'], t['attr'])
                     findings.setdefault(key, []).append(scen)
-            strings = [p['string'] for p in row['preserved']]
+            # fabric preserves the reasoning tags too; they are not tool markers.
+            tags = {row.get('thinking_start') or ''} | set(row.get('thinking_end') or [])
+            tags = {t.strip() for t in tags if t.strip()}
+            strings = [p['string'] for p in row['preserved'] if p['string'].strip() not in tags]
             slug = model.rsplit('/', 1)[-1].lower()
             mapped = archs.get(arch) or next((d for rx, d in names if rx.search(slug)), None)
             if strings and '<tool_call>' not in strings and not mapped:
