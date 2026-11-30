@@ -35,18 +35,9 @@ export const toolDialectSchema = z.enum([
   'inkling'
 ])
 
-export const attachmentSchema = z.object({
-  path: z
-    .string()
-    .describe(
-      'Absolute or resolvable path to the attachment file (e.g., image for multimodal models).'
-    )
-})
-
 /**
  * One ordered piece of a message's `content`. A media part keeps its place in
- * the turn, so text that refers to "this image" sits next to it; `attachments`
- * cannot express that because every attachment is sent before the text.
+ * the turn, so text that refers to "this image" sits next to it.
  */
 export const historyContentPartSchema = z.discriminatedUnion('type', [
   z
@@ -237,15 +228,6 @@ const historyMessageObjectSchema = z.object({
     .describe(
       'Message content. May be `null` or omitted only on an `assistant` turn that carries `toolCalls`, as OpenAI histories send it; it then reads as an empty string. A user turn may instead pass an ordered array of text/media parts, so each image keeps its position in the turn.'
     ),
-  /**
-   * @deprecated Pass media as ordered `content` parts:
-   * `[{ type: 'text', text }, { type: 'media', path }]`.
-   */
-  attachments: z.array(attachmentSchema).optional().meta({
-    description:
-      "Deprecated. Pass media as ordered `content` parts instead: `[{ type: 'text', text }, { type: 'media', path }]`. Attachments are sent before the text, so the model cannot tell which image the text refers to.",
-    deprecated: true
-  }),
   toolCalls: z
     .array(historyToolCallSchema)
     .optional()
@@ -274,21 +256,12 @@ function refineHistoryMessage(
       path: ['content']
     })
   }
-  if (Array.isArray(message.content)) {
-    if (message.role !== 'user') {
-      ctx.addIssue({
-        code: 'custom',
-        message: '`content` parts are only valid on a user message.',
-        path: ['content']
-      })
-    }
-    if (message.attachments !== undefined && message.attachments.length > 0) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Pass media either as `attachments` or as `content` parts, not both.',
-        path: ['attachments']
-      })
-    }
+  if (Array.isArray(message.content) && message.role !== 'user') {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`content` parts are only valid on a user message.',
+      path: ['content']
+    })
   }
   if (message.toolCalls !== undefined && message.role !== 'assistant') {
     ctx.addIssue({
@@ -316,18 +289,14 @@ export const historyMessageSchema = historyMessageObjectSchema
   .superRefine(refineHistoryMessage)
   .transform(normalizeHistoryMessage)
 
-export const historyMessageWithoutAttachmentsSchema = historyMessageObjectSchema
+export const calcTokensHistoryMessageSchema = historyMessageObjectSchema
   .extend({
     content: z
       .union([z.string(), z.array(historyContentPartSchema)])
       .nullish()
       .describe(
         'Message content to count; media parts are rejected with guidance to use completion().'
-      ),
-    attachments: z
-      .array(attachmentSchema)
-      .max(0, 'calcTokens does not support attachments; use completion() for attachments.')
-      .optional()
+      )
   })
   .superRefine((message, ctx) => {
     refineHistoryMessage(message, ctx)
@@ -570,4 +539,3 @@ export type CompletionStreamResponse = z.infer<typeof completionStreamResponseSc
 export type CompletionOrchestrateRequest = z.infer<typeof completionOrchestrateRequestSchema>
 export type CompletionOrchestrateResponse = z.infer<typeof completionOrchestrateResponseSchema>
 export type ToolCallbackResult = z.infer<typeof toolCallbackResultSchema>
-export type Attachment = z.infer<typeof attachmentSchema>

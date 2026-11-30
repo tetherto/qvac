@@ -119,8 +119,7 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   const msg = message as HistoryMsg
 
   // Ordered parts reach the addon as ONE message, so text and each image share
-  // a turn. Attachments cannot express that: they are all sent before the
-  // text, which leaves the model unable to tell which image is which option.
+  // a turn.
   if (Array.isArray(msg.content)) {
     const parts = msg.content.map((part) => {
       if (part.type === 'text') return { type: 'text' as const, text: part.text }
@@ -131,20 +130,6 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
     })
     transformed.push({ role: msg.role, content: parts })
     return transformed
-  }
-
-  if (msg.attachments && msg.attachments.length > 0) {
-    for (const attachment of msg.attachments) {
-      if (!fs.existsSync(attachment.path)) {
-        throw new AttachmentNotFoundError(attachment.path)
-      }
-
-      transformed.push({
-        role: msg.role,
-        content: attachment.path,
-        type: 'media'
-      })
-    }
   }
 
   transformed.push({
@@ -168,18 +153,7 @@ function runModel(model: AnyModel, prompt: ChatHistory[], opts?: CompletionRunOp
   return model.run(prompt, opts)
 }
 
-let warnedAttachments = false
-
 export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHistory[] {
-  if (
-    !warnedAttachments &&
-    messages.some((message) => 'attachments' in message && message.attachments?.length)
-  ) {
-    warnedAttachments = true
-    logger.warn(
-      "History `attachments` is deprecated and will be removed in a future release. Pass media as ordered `content` parts: [{ type: 'text', text }, { type: 'media', path }]."
-    )
-  }
   const transformed: ChatHistory[] = []
   for (const message of messages) {
     transformed.push(...transformMessage(message))
@@ -195,7 +169,6 @@ function toCacheMessage(msg: HistoryMsg): CacheMessage {
   return {
     role: msg.role,
     content: msg.content,
-    attachments: msg.attachments ?? undefined,
     ...(msg.toolCalls && { toolCalls: msg.toolCalls }),
     ...(msg.toolCallId !== undefined && { toolCallId: msg.toolCallId }),
     ...(msg.toolName !== undefined && { toolName: msg.toolName })
