@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lineOf, packageDirOf, planPin, releasesVersion, type PinRequest } from '../scripts/update-pins'
+import { lineOf, packageDirOf, pinTag, planPin, releasesVersion, type PinRequest } from '../scripts/update-pins'
 import { parseVersionsFile, type VersionsFile } from '../src/lib/versions-file'
 
 const declaration = (lines: unknown[]): VersionsFile =>
@@ -151,5 +151,13 @@ describe('the version a release branch releases', () => {
   it('on a train branch, any version other than the one it was cut with', () => {
     expect(releasesVersion('release-train-sdk-0.26.0', 'packages/cli', '0.20.0', '0.19.2')).toBe(true)
     expect(releasesVersion('release-train-sdk-0.26.0', 'packages/cli', '0.19.2', '0.19.2')).toBe(false)
+  })
+})
+
+describe('the tag that keeps a pinned commit reachable', () => {
+  it('names the package, the line and the commit, and never reads as a release tag', () => {
+    const tag = pinTag('packages/sdk', 'v0.26', SHA_B)
+    expect(tag).toBe(`docs/sdk-v0.26-${'b'.repeat(12)}`)
+    expect(tag).not.toMatch(/^[a-z0-9-]+-v\d+\.\d+\.\d+$/)
   })
 })

@@ -45,8 +45,8 @@ the per-package flow in `docs/gitflow.md`.
   Report its URL. If it did not open, report the
   workflow run instead. Nothing in steps 7 and 8 waits on it.
 - Do not approve or merge the documentation PR. The documentation engineer
-  reviews it — that review is the only gate on the documentation side of the
-  release.
+  reviews and approves it — that review is the only gate on the documentation
+  side of the release — and it merges itself once approved.
 - Tell the user, at step 9, that the merged documentation commit is what goes
   to `promote-docs-production.yml`, and only once the versions are on npm.
   Promoting earlier publishes documentation for packages nobody can install.

@@ -388,8 +388,8 @@ PR, which carries the version bump, starts `docs-pin-update.yml`. It opens
 
 Report the PR's URL. If it did not open, report the workflow run instead, and
 re-run it from the release PR's checks. Do not approve or merge it: the
-documentation engineer reviews it, and that review is the only gate on the
-documentation side of the release.
+documentation engineer reviews and approves it, that review is the only gate
+on the documentation side of the release, and it merges itself once approved.
 
 This is the same step a release train runs at `docs/ci/RELEASE-TRAIN.md` step
 6; the only difference is that a train pins every package it moves and this

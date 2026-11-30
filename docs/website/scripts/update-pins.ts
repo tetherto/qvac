@@ -27,7 +27,10 @@
  *
  * The packages are named rather than inferred, because a release branch holds
  * every package of the monorepo and releases only some of them. Writes nothing
- * when nothing moves. `--summary` writes a Markdown description of the moves,
+ * when nothing moves. Under GitHub Actions it writes `moved=<count>` and
+ * `tags=<names>` to `$GITHUB_OUTPUT`: one tag per line it declares or moves
+ * (`pinTag`), which the workflow pushes so the pinned commit outlives its
+ * release branch. `--summary` writes a Markdown description of the moves,
  * the body of the pull request that carries them.
  */
 import { execFileSync } from 'node:child_process'
@@ -61,6 +64,17 @@ export type PinMove =
   | { kind: 'move'; version: string; from: { ref: string; sha: string } }
   | { kind: 'unchanged'; version: string; reason: string }
   | { kind: 'held-in-place'; version: string }
+
+/**
+ * The tag that keeps a pinned commit reachable once branch retention deletes
+ * its release branch: the materializer fetches a line by its SHA, and GitHub
+ * serves only commits some ref still reaches. Named like retention's own
+ * `vcpkg/<port>-<version>-pv<n>` tags, and never like a release tag
+ * (`<package>-v<x.y.z>`), which release tooling reads.
+ */
+export function pinTag(packageDir: string, version: string, sha: string): string {
+  return `docs/${path.posix.basename(packageDir)}-${version}-${sha.slice(0, 12)}`
+}
 
 /** The documentation root's package directory: `packages/sdk/docs/users` → `packages/sdk`. */
 export function packageDirOf(declaration: VersionsFile): string {
@@ -200,6 +214,7 @@ if (import.meta.main) {
   const { ref, sha, versionSha, packages, summary } = parseArgs(process.argv.slice(2))
   const forkPoint = git('merge-base', 'HEAD', sha)
   const report: string[] = []
+  const tags: string[] = []
   let moved = 0
   for (const file of readdirSync(VERSIONS_DIR).filter((name) => name.endsWith('.json')).sort()) {
     const full = path.join(VERSIONS_DIR, file)
@@ -231,11 +246,14 @@ if (import.meta.main) {
     if (move.kind === 'declare' || move.kind === 'move') {
       // Only `lines` changes; every other field keeps its place and spelling.
       writeFileSync(full, `${JSON.stringify({ ...raw, lines: next.lines }, null, 2)}\n`)
+      tags.push(pinTag(packageDir, move.version, sha))
       moved++
     }
   }
   const body = [`Documentation lines published from \`${ref}\` @ \`${sha.slice(0, 12)}\`:`, '', ...report].join('\n')
   console.log(body)
   if (summary) writeFileSync(summary, `${body}\n`)
-  if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `moved=${moved}\n`, { flag: 'a' })
+  if (process.env.GITHUB_OUTPUT) {
+    writeFileSync(process.env.GITHUB_OUTPUT, `moved=${moved}\ntags=${tags.join(' ')}\n`, { flag: 'a' })
+  }
 }

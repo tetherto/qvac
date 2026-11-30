@@ -131,14 +131,18 @@ native addon's copy has no prebuilds, so the train never links one (see
 
    If the workflow did not run, re-run it from the release PR's checks. A
    dispatch reads the versions from the train branch, so it pins only once the
-   release PR has merged. Report the
-   PR's URL. It is opened with `GITHUB_TOKEN`, which starts no pull-request
-   checks, so run "Docs Website PR Checks" on its branch by dispatch.
+   release PR has merged. Report the PR's URL. The workflow builds the site
+   with the new pins before it opens the PR, tags each pinned commit so it
+   outlives the train branch, and opens the PR as the docs pin GitHub App, so
+   the PR starts its own checks and merges itself once approved. Without the
+   App configured it opens the PR with `GITHUB_TOKEN`, which starts no checks:
+   then run "Docs Website PR Checks" on its branch by dispatch and merge it by
+   hand once approved.
 
    No documentation folder is copied, moved, or renamed: the site reads each
    line's pages from its pinned commit at build, and the package's
    documentation folder on `main` stays the next version's, where the coming
-   sprint's feature PRs write. The documentation engineer reviews and merges
+   sprint's feature PRs write. The documentation engineer reviews and approves
    the PR; that review is how the documentation side of the release is
    verified, so do not approve or merge it yourself. It lands on `main`; the
    train branch is the release's target, never documentation's. Nothing in

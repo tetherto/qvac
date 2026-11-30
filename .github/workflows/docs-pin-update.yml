@@ -22,12 +22,19 @@ run-name: Pin documentation lines from ${{ inputs.branch || github.base_ref || g
 # package, and release-train-<train>-x.y.z every package of the train
 # (.github/release-trains.json). No documentation folder is copied or renamed.
 #
-# The pull request is reviewed and merged by the documentation owner like any
-# other. It reaches production only through promote-docs-production.yml.
+# Before opening the pull request, the run builds main's site with the new
+# pins, so a pin whose commit does not materialize or render never reaches a
+# pull request. It then tags each pinned commit (update-pins.ts `pinTag`), so
+# the commit stays fetchable after branch retention deletes its release branch.
 #
-# A pull request opened with GITHUB_TOKEN starts no pull_request workflow: run
-# "Docs Website PR Checks" on its branch by workflow_dispatch, or close and
-# reopen it, before merging.
+# The pull request is opened as the docs pin GitHub App
+# (QVAC_DOCS_PIN_APP_CLIENT_ID, QVAC_DOCS_PIN_APP_PRIVATE_KEY; the App needs
+# contents and pull requests write on this repository). Opened by the App, it
+# starts its own checks, and auto-merge is enabled, so it merges once the
+# approvals it needs are in. Without the App's secrets the run falls back to
+# GITHUB_TOKEN: the pull request then starts no pull_request workflow, so run
+# "Docs Website PR Checks" on its branch by workflow_dispatch and merge it by
+# hand. It reaches production only through promote-docs-production.yml.
 
 on:
   # A release PR, which bumps the versions, is opened into a release branch.
@@ -62,10 +69,13 @@ jobs:
   pin:
     name: Pin documentation lines
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The site build with the new pins is most of the run.
+    timeout-minutes: 40
     permissions:
       contents: write
       pull-requests: write
+    env:
+      HAS_PIN_APP: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID != '' }}
     steps:
       - name: Resolve the release branch
         id: branch
@@ -86,11 +96,23 @@ jobs:
 
       # The scripts and the versions files are main's: the pin is an edit to
       # main, and nothing from the release branch runs.
+      # A pull request opened as the App starts its own checks; one opened
+      # with GITHUB_TOKEN starts none.
+      - name: Generate the docs pin App token
+        id: app-token
+        if: env.HAS_PIN_APP == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.QVAC_DOCS_PIN_APP_PRIVATE_KEY }}
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+          # Pushes the pin branch and the tags as the App when it is configured.
+          token: ${{ steps.app-token.outputs.token || github.token }}
 
       - name: Fetch the release branch
         id: head
@@ -151,13 +173,41 @@ jobs:
           bun run scripts/update-pins.ts --ref "$BRANCH" --sha "$SHA" --version-sha "$VERSION_SHA" $PACKAGE_ARGS --summary "$RUNNER_TEMP/pins.md"
           cat "$RUNNER_TEMP/pins.md" >> "$GITHUB_STEP_SUMMARY"
 
+      # The pins as main's site will build them: every pinned line is
+      # materialized from its commit and rendered, and the post-build checks
+      # run. A pin that fails here opens no pull request.
+      - name: Build the site with the new pins
+        if: steps.pins.outputs.moved != '0'
+        working-directory: docs/website
+        env:
+          # The builder caps from docs/website/docs-workflow.md, "Builder configuration".
+          TURBO_TASKS_AVAILABLE_PARALLELISM: 1
+          CIRCLE_NODE_TOTAL: 2
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: bun run build
+
+      - name: Tag the pinned commits
+        if: steps.pins.outputs.moved != '0'
+        shell: bash
+        env:
+          SHA: ${{ steps.head.outputs.sha }}
+          TAGS: ${{ steps.pins.outputs.tags }}
+        run: |
+          set -euo pipefail
+          # One tag per line pinned, all on the release branch head. A tag that
+          # already names this commit is left as it is.
+          for tag in $TAGS; do
+            git push origin "${SHA}:refs/tags/${tag}"
+          done
+
       # Re-running on the same branch head rewrites the same commit onto the
       # same pull-request branch, so a re-run after success changes nothing.
       - name: Open or update the pull request
         if: steps.pins.outputs.moved != '0'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          AS_APP: ${{ steps.app-token.outputs.token != '' }}
           BRANCH: ${{ steps.branch.outputs.name }}
         run: |
           set -euo pipefail
@@ -174,4 +224,13 @@ jobs:
             gh pr edit "$head" --title "$title" --body-file "$RUNNER_TEMP/pins.md"
           else
             gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pins.md"
+          fi
+          if [ "$AS_APP" = "true" ]; then
+            # Merges once the approvals and required checks are in. The build
+            # above already proved the pins render.
+            if ! gh pr merge "$head" --auto --squash; then
+              echo "::warning::Auto-merge could not be enabled (is it allowed on this repository?). Merge the pin PR by hand once approved."
+            fi
+          else
+            echo "::notice::Opened with GITHUB_TOKEN, so the pin PR starts no checks: dispatch \"Docs Website PR Checks\" on ${head}, then merge it once approved."
           fi

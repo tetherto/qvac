@@ -444,10 +444,23 @@ a documentation change on the same branch; a line still held in place is
 reported and left alone. When anything moved, it opens or updates one pull
 request on `main`, from `docs/pin-<branch>`, whose body lists every move.
 
-The pull request is opened with `GITHUB_TOKEN`, which starts no pull-request
-workflow: dispatch "Docs Website PR Checks" on its branch before merging. The
-documentation engineer reviews and merges it. Production waits for the
-promotion.
+Before it opens the pull request, the run builds `main`'s site with the new
+pins (`bun run build`, with the builder caps), so a pin whose commit does not
+materialize or render opens no pull request. It then pushes one tag per pinned
+line, `docs/<package>-<line>-<sha12>` (`pinTag` in `update-pins.ts`): the
+materializer fetches a line by its SHA, and GitHub serves only commits a ref
+still reaches, so the tag keeps the commit fetchable after branch retention
+deletes its release branch.
+
+The pull request is opened as the docs pin GitHub App, whose credentials are
+the `QVAC_DOCS_PIN_APP_CLIENT_ID` and `QVAC_DOCS_PIN_APP_PRIVATE_KEY` secrets;
+the App needs contents and pull requests write on the repository. Opened by the
+App, the pull request starts its own checks, and the run enables auto-merge
+(squash), so it merges once the documentation engineer and the other required
+reviewers approve. Without those secrets the run falls back to `GITHUB_TOKEN`:
+the pull request then starts no pull-request workflow, so dispatch "Docs
+Website PR Checks" on its branch and merge it by hand once approved.
+Production waits for the promotion.
 
 ### 3. The release guard and the publish workflows
 
