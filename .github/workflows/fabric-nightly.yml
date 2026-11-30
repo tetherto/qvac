@@ -9,7 +9,8 @@ name: Fabric Nightly
 #
 # The build runs with this repo's release secrets, so a head is built only when
 # the branch has a ruleset requiring approved PRs and the head is the merge of
-# a PR whose final commit an org member other than its author approved.
+# a PR whose final commit someone other than its author, with write access to
+# this repo, approved.
 #
 # To retry a red night, dispatch this workflow with force: true. Re-running
 # failed jobs only re-reports the same pr-build-test run.
@@ -79,10 +80,18 @@ jobs:
             exit 1
           fi
           read -r pr_number pr_author pr_head <<<"$pr"
-          approver=$(gh api --paginate "repos/$FABRIC_REPO/pulls/$pr_number/reviews" \
-            --jq ".[] | select(.state == \"APPROVED\" and .user.login != \"$pr_author\" and .commit_id == \"$pr_head\" and (.author_association == \"MEMBER\" or .author_association == \"OWNER\")) | .user.login" | sed -n 1p)
+          # author_association reads NONE for private org members, so check write access to this repo instead.
+          approver=""
+          for login in $(gh api --paginate "repos/$FABRIC_REPO/pulls/$pr_number/reviews" \
+            --jq ".[] | select(.state == \"APPROVED\" and .user.login != \"$pr_author\" and .commit_id == \"$pr_head\") | .user.login" | sort -u); do
+            perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '.permission' 2>/dev/null || true)
+            if [ "$perm" = admin ] || [ "$perm" = write ]; then
+              approver=$login
+              break
+            fi
+          done
           if [ -z "$approver" ]; then
-            echo "::error::$FABRIC_REPO#$pr_number has no org-member approval of its final commit from someone other than its author; not building ${sha:0:9}"
+            echo "::error::$FABRIC_REPO#$pr_number has no approval of its final commit from someone other than its author with write access to $GITHUB_REPOSITORY; not building ${sha:0:9}"
             exit 1
           fi
           echo "${sha:0:9} is $FABRIC_REPO#$pr_number by $pr_author, approved by $approver"
