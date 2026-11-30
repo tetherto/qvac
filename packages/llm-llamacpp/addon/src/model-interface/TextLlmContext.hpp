@@ -3,6 +3,7 @@
 #include <atomic>
 #include <deque>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -486,6 +487,10 @@ private:
   // GPT-OSS Harmony: <|call|> is a frame delimiter, not a stop signal
   bool isHarmonyModel_ = false;
   llama_token harmonyCallToken_ = LLAMA_TOKEN_NULL;
+
+  // The request's chat-format markers, rendered as text during generation;
+  // see `rendersTokenAsText`.
+  std::set<llama_token> preservedTokens_;
 
   // Force-opens the reasoning channel in the prompt suffix. The text mirrors
   // the template-specific visible reasoning opener so consumers see balanced
