@@ -232,7 +232,7 @@ audio parity or a performance improvement for a profile.
 CPU/ANE initial-logit parity against the native reference is still under
 validation; the measured device policies are not a claim of identical sampled
 music or faster generation. See the native engine's
-[full Core ML validation guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/audiogen/docs/minimax-coreml-validation.md).
+[full Core ML validation guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/audiogen/docs/minimax-coreml-validation.md).
 
 The example accepts `AUDIOGEN_COREML_PROFILE_DIR` and
 `AUDIOGEN_COREML_COMPUTE_UNITS` with the same explicit pair.
@@ -915,7 +915,7 @@ dispatches to the corresponding `audiogen-cpp` engine.
 - `addon/src/addon/AddonJs.hpp` — `createInstance` / `activate` / `runJob`.
 - `addon/src/model-interface/acestep/` — `AcestepModel`, wrapping the engine.
 - `addon/src/model-interface/minimax/` — desktop-only `MinimaxModel`.
-- Speech engines are compiled into each addon from the checksum-pinned source in [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built.
+- Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built.
 - The ggml runtime is the shared `@qvac/fabric` prebuild: the addon links it
   dynamically (`DT_NEEDED qvac__fabric-<host>@0.bare`) and ships no ggml of
   its own. The speech revision and checksum live in
