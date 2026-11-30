@@ -358,6 +358,9 @@ void TextLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      tmpls_.get(), inputs, renderOverrides_.reasoningEffort, modelCtx_.model);
+
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
   // struct by const value turned it into a copy of the whole formatted chat

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <inference-addon-cpp/Errors.hpp>
 #include <llama.h>
 
 #include "prime_chat_templates.hpp"
@@ -202,6 +203,48 @@ TEST(PrimeToolsPrefixTest, Qwen38CachesASystemPromptAloneUpToTheUserContent) {
         << "question: " << question << "\nprimed: " << primed->prompt
         << "\nfull: " << full;
   }
+}
+
+TEST(PrimeToolsPrefixTest, NamedEffortAppliesToPrimingAndLaterQuestions) {
+  const auto tmpls =
+      common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
+  for (auto inputs : {makeSystemOnly(), makeSystemAndTools()}) {
+    const auto defaultPrompt =
+        renderWithQuestion(tmpls.get(), QUESTIONS.front(), inputs);
+    applyReasoningEffort(tmpls.get(), inputs, "low", nullptr);
+    const auto primed =
+        renderWithoutUserTurn(tmpls.get(), inputs, FAKE_TOKENIZER);
+    ASSERT_TRUE(primed.has_value());
+    EXPECT_NE(
+        primed->prompt.find("Reasoning effort is set to low."),
+        std::string::npos);
+    EXPECT_TRUE(isTokenPrefixOf(
+        primed->prompt,
+        renderWithQuestion(tmpls.get(), QUESTIONS.front(), inputs)));
+    EXPECT_FALSE(isTokenPrefixOf(primed->prompt, defaultPrompt));
+  }
+}
+
+TEST(PrimeToolsPrefixTest, ExplicitEffortRejectsUnsupportedAndDisabledThinking) {
+  const auto tmpls =
+      common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
+  auto inputs = makeSystemOnly();
+  EXPECT_THROW(
+      applyReasoningEffort(tmpls.get(), inputs, "high", nullptr),
+      qvac_errors::StatusError);
+  inputs.enable_thinking = false;
+  EXPECT_THROW(
+      applyReasoningEffort(tmpls.get(), inputs, "low", nullptr),
+      qvac_errors::StatusError);
+  EXPECT_TRUE(inputs.chat_template_kwargs.empty());
+}
+
+TEST(PrimeToolsPrefixTest, ExplicitEffortDoesNotFallBackToLegacy) {
+  const auto tmpls =
+      common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
+  auto inputs = makeSystemOnly();
+  applyReasoningEffort(tmpls.get(), inputs, "low", nullptr);
+  EXPECT_THROW(getPrompt(tmpls.get(), inputs), qvac_errors::StatusError);
 }
 
 // GLM-5.3-Flash and DeepSeek V4 Flash render a system prompt, and its tools,

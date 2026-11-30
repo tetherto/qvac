@@ -427,6 +427,9 @@ void MtmdLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      tmpls_.get(), inputs, renderOverrides_.reasoningEffort, modelCtx_.model);
+
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
   };

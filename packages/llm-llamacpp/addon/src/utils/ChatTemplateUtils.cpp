@@ -12,6 +12,7 @@
 
 #include <inference-addon-cpp/Errors.hpp>
 #include <llama.h>
+#include <nlohmann/json.hpp>
 
 #include "addon/LlmErrors.hpp"
 #include "utils/LogSafeString.hpp"
@@ -393,6 +394,51 @@ PromptRenderResult exportParams(
 
 } // namespace
 
+void applyReasoningEffort(
+    const common_chat_templates* tmpls, common_chat_templates_inputs& inputs,
+    const std::optional<std::string>& effort, const llama_model* model) {
+  if (!effort) {
+    return;
+  }
+  using qvac_errors::general_error::InvalidArgument;
+  if (!inputs.enable_thinking) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.reasoning_effort requires reasoning_budget != 0");
+  }
+  if (!inputs.use_jinja) {
+    throw qvac_errors::StatusError(
+        InvalidArgument, "generationParams.reasoning_effort requires Jinja");
+  }
+  // GPT-OSS renders arbitrary strings, but Harmony defines only three levels.
+  const bool modelAllowsEffort = *effort == "low" || *effort == "medium" ||
+                                 *effort == "high" || !isHarmonyModel(model);
+
+  // Fabric's capability getter prefers the tool-use template, even when
+  // generation selects a different default template for a request with no tools.
+  common_chat_templates_ptr defaultTemplate;
+  if (inputs.tools.empty()) {
+    const auto toolTemplate = common_chat_templates_source(tmpls, "tool_use");
+    if (!toolTemplate.empty()) {
+      const auto source = common_chat_templates_source(tmpls);
+      if (source != toolTemplate) {
+        defaultTemplate = common_chat_templates_init(model, source);
+      }
+    }
+  }
+  const auto caps = common_chat_templates_get_caps(
+      defaultTemplate ? defaultTemplate.get() : tmpls);
+  const auto& levels = caps.at("reasoning_effort_levels");
+  const common_json value(*effort);
+  if (!modelAllowsEffort ||
+      std::find(levels.begin(), levels.end(), value) == levels.end()) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.reasoning_effort is unsupported by this chat template");
+  }
+  inputs.chat_template_kwargs["reasoning_effort"] = value.dump();
+}
+
 PromptRenderResult getPrompt(
     const struct common_chat_templates* tmpls,
     struct common_chat_templates_inputs& inputs, bool forRequest) {
@@ -439,6 +485,12 @@ PromptRenderResult getPrompt(
     firstError = e.what();
   } catch (...) {
     firstError = "unknown exception";
+  }
+
+  if (inputs.chat_template_kwargs.contains("reasoning_effort")) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "the chat template could not render the request with reasoning_effort");
   }
 
   if (!inputs.tools.empty()) {
