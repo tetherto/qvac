@@ -102,15 +102,31 @@ test('codegen keeps all TranscribePsy EU Core ML components distinct and private
 
 test('codegen gives Stable Diffusion Core ML components stable bundle-qualified names', (t) => {
   const bundles = [
-    ['2026-11-19/sd21base_unet_p6', 'SD21BASE_UNET_P6', true],
-    ['2026-11-19/sdxs_tae_decoder', 'SDXS_TAE_DECODER', true],
-    ['2026-11-19/sdxs_unet_fp16', 'SDXS_UNET_FP16', true],
-    ['2026-11-19/taesd_decoder', 'TAESD_DECODER', true],
-    ['2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1', 'SDXL_UNET_MIXED_CHUNK1', false],
-    ['2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2', 'SDXL_UNET_MIXED_CHUNK2', false],
-    ['2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1', 'SDXL_UNET_P6_CHUNK1', false],
-    ['2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2', 'SDXL_UNET_P6_CHUNK2', false],
-    ['2026-11-23/taesdxl_decoder_768', 'TAESDXL_DECODER_768', false]
+    ['2026-11-19/sd21base_unet_p6', '2026_11_19_SD21BASE_UNET_P6', true],
+    ['2026-11-19/sdxs_tae_decoder', '2026_11_19_SDXS_TAE_DECODER', true],
+    ['2026-11-19/sdxs_unet_fp16', '2026_11_19_SDXS_UNET_FP16', true],
+    ['2026-11-19/taesd_decoder', '2026_11_19_TAESD_DECODER', true],
+    [
+      '2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1',
+      '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1',
+      false
+    ],
+    [
+      '2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2',
+      '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2',
+      false
+    ],
+    [
+      '2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1',
+      '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1',
+      false
+    ],
+    [
+      '2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2',
+      '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2',
+      false
+    ],
+    ['2026-11-23/taesdxl_decoder_768', '2026_11_23_TAESDXL_DECODER_768', false]
   ] as const
   const components = [
     ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
@@ -122,7 +138,7 @@ test('codegen gives Stable Diffusion Core ML components stable bundle-qualified 
   const expected = bundles.flatMap(([bundle, prefix, hasMetadata]) =>
     (hasMetadata ? [...components, metadata] : components).map(([file, suffix]) => ({
       registryPath: `qvac_models_compiled/ggml/stable-diffusion/${bundle}.mlmodelc/${file}`,
-      name: `${prefix}_${suffix}`
+      name: `QVAC_MODELS_COMPILED_GGML_STABLE_DIFFUSION_${prefix}_MLMODELC_${suffix}`
     }))
   )
   const grouped = groupCompanionSets(
@@ -146,17 +162,54 @@ test('codegen gives Stable Diffusion Core ML components stable bundle-qualified 
   t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
 })
 
+test('codegen keeps dated copies of a diffusion Core ML bundle distinct', (t) => {
+  const grouped = groupCompanionSets(
+    ['2026-11-19', '2026-11-30'].map((date) =>
+      model({
+        registryPath: `stable-diffusion/${date}/sd21base_unet_p6.mlmodelc/model.mil`,
+        registrySource: 's3',
+        addon: 'diffusion',
+        engine: 'sdcpp-generation'
+      })
+    )
+  )
+  const names = (entries: ProcessedModel[]) =>
+    catalogModels(generateModelsFileContent(entries)).map(({ name }) => name)
+  const expected = [
+    'STABLE_DIFFUSION_2026_11_19_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
+    'STABLE_DIFFUSION_2026_11_30_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL'
+  ]
+
+  t.alike(names(grouped), expected)
+  t.alike(names(grouped.slice().reverse()), expected.slice().reverse())
+  t.alike(names(grouped.slice(0, 1)), expected.slice(0, 1))
+})
+
+test('codegen accepts a literal percent in an S3 diffusion Core ML bundle path', (t) => {
+  const grouped = groupCompanionSets([
+    model({
+      registryPath: 'stable-diffusion/sd21base_unet_50%pruned.mlmodelc/model.mil',
+      registrySource: 's3',
+      addon: 'diffusion',
+      engine: 'sdcpp-generation'
+    })
+  ])
+
+  const [entry] = catalogModels(generateModelsFileContent(grouped))
+  t.is(entry?.name, 'STABLE_DIFFUSION_SD21BASE_UNET_50_PRUNED_MLMODELC_MODEL_MIL')
+})
+
 test('codegen rejects a Core ML diffusion name collision before adding a numeric suffix', (t) => {
   const component = (registryPath: string) =>
     model({ registryPath, addon: 'diffusion', engine: 'sdcpp-generation' })
   const grouped = groupCompanionSets([
     component('org/sdxl/resolve/abc/sdxl-unet.mlmodelc/model.mil'),
-    component('org/sdxl/resolve/def/sdxl_unet.mlmodelc/model.mil')
+    component('org/sdxl/resolve/abc/sdxl_unet.mlmodelc/model.mil')
   ])
 
   t.exception(
     () => generateModelsFileContent(grouped),
-    /Core ML component name collision: SDXL_UNET_MODEL_MIL.*sdxl_unet\.mlmodelc\/model\.mil/
+    /Core ML component name collision: ORG_SDXL_RESOLVE_ABC_SDXL_UNET_MLMODELC_MODEL_MIL.*sdxl_unet\.mlmodelc\/model\.mil/
   )
 })
 
