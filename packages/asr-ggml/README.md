@@ -7,7 +7,7 @@ ggml-based ASR engines behind a single class, `ASRGgml`:
 | Engine | Native library | Good for |
 | --- | --- | --- |
 | **Whisper** | [whisper.cpp](https://github.com/ggerganov/whisper.cpp) | Multilingual offline transcription, translation, Silero-VAD-segmented live capture |
-| **Parakeet** | [parakeet-cpp](https://github.com/tetherto/qvac-fabric-speech.cpp) through the `speech-cpp` umbrella port (NVIDIA Parakeet / Sortformer / Nemotron) | Low-latency streaming ASR, native end-of-turn detection, up to 8-speaker diarization |
+| **Parakeet** | [parakeet-cpp](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech) through the `speech-cpp` umbrella port (NVIDIA Parakeet / Sortformer / Nemotron) | Low-latency streaming ASR, native end-of-turn detection, up to 8-speaker diarization |
 | **MOSS-Transcribe-Diarize** | the same parakeet engine of `speech-cpp` (OpenMOSS MOSS-Transcribe-Diarize) | One-pass transcription of whole recordings with speaker labels, timestamps and per-request hotwords (Spanish and Chinese) |
 
 This package replaces `@qvac/transcription-whispercpp` and
@@ -112,7 +112,7 @@ All runtime weights are in the GGUF, so every ggml backend runs it without
 other files. On macOS and iOS both routes and the gate also run on Core ML
 when the model's own sidecars sit next to the GGUF; the EU-sub sidecars do not
 contain its adapters and are rejected. See the
-[native conversion guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/models.md#transcribepsy)
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/models.md#transcribepsy)
 for checkpoint acquisition and conversion, and
 [Core ML encoder sidecars](#core-ml-encoder-sidecars-apple) for the bundles.
 
@@ -213,7 +213,7 @@ still re-encodes windows, so transcript accuracy can vary with window context.
 The ggml runtime is the shared `@qvac/fabric` prebuild: the addon links it
 dynamically (`DT_NEEDED qvac__fabric-<host>@0.bare`), ships no ggml of its
 own, and shares one runtime in memory with every other fabric addon in the
-process. Speech engines are compiled into each addon from the checksum-pinned source in
+process. Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only
 the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built. See
 [`packages/fabric/INTEGRATION.md`](../fabric/INTEGRATION.md).
@@ -707,7 +707,7 @@ Engine-specific segment fields:
 
 `assessFit` projects a load against the memory free right now. It reads model metadata and never weight data. The registry publishes a weightless copy of each model, and passing it answers the same as passing the model itself, so the projection can run before the model is downloaded: for parakeet a GGUF without its data, for whisper and its Silero VAD model a GGUF description of the `.bin` (its settings, vocabulary sizes and tensor list, tens of KB). It is a module export, not an instance method — nothing is loaded to call it.
 
-`assessFit` returns a Promise. Concurrent calls run one at a time. A model the fitter cannot read, or an invalid request, rejects with the engine's reason as an `InvalidArgument` error. `status` is `unknown`, with no rows, for a load the fitter cannot measure, such as one whose device memory it cannot read.
+`assessFit` returns a Promise. Concurrent calls run one at a time. A model the fitter cannot read, or an invalid request, rejects with the engine's reason as an `InvalidArgument` error. `status` is `unknown`, with no rows, for a load the fitter cannot measure, including one with an active Core ML sidecar whose memory cannot be estimated.
 
 ```js
 const ASRGgml = require('@qvac/asr-ggml')
@@ -1109,7 +1109,7 @@ in place of the three fixed encoder sidecars. An unavailable or incompatible
 shared bundle falls back to the separate sidecars, then to ggml when the GGUF
 contains encoder weights. Keep the FP32 programs for streaming and unwindowed
 runs. The engine source includes the exporter and merger described in the
-[shared-weight deployment guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/5e1e4d34ab39e86e3049590855cf3539da17e3fc/engines/parakeet/docs/transcribepsy-eu-coreml.md#shared-weight-runtime-deployment).
+[shared-weight deployment guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/transcribepsy-eu-coreml.md#shared-weight-runtime-deployment).
 
 For standard TDT, fixed-shape exports with `mel_valid_mask` isolate the
 padding on short clips. Legacy single-input sidecars still load and need
@@ -1124,7 +1124,7 @@ workload can load in the host row. Diarizer bundles are not in the model
 registry yet: export them with
 `engines/parakeet/scripts/export-nemotron-diarization-coreml.py` and
 `export-sortformer-diarizer-coreml.py`. The
-[Parakeet backends guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/backends.md#core-ml-diarizer-sidecars)
+[Parakeet backends guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/backends.md#core-ml-diarizer-sidecars)
 gives the commands and the measured speedups.
 
 `getBackendInfo().encoderOnCoreml` (with `encoderBackend: 'coreml'`) and
@@ -1143,12 +1143,12 @@ engine batches the decoder on Core ML only once a recording splits into
 enough segments; jobs without an offline transcription omit the field. The
 addon does not collect per-segment routing for streaming, so both fields are
 absent after streaming jobs. Export sidecars with
-`engines/parakeet/scripts/export-encoder-coreml.py`, preferably from an `f16`
+`engines/speech/parakeet/scripts/export-encoder-coreml.py`, preferably from an `f16`
 or `f32` GGUF (a quantized source works, but its rounding is baked into the
 sidecar every tier shares), from the
-[`qvac-fabric-speech.cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp)
+[`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp)
 tree at the ref `speech-source.json` pins; its
-[Parakeet backends guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/backends.md#core-ml-encoder-sidecar)
+[Parakeet backends guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/backends.md#core-ml-encoder-sidecar)
 has the per-model export commands. The
 [Core ML RTF lanes](#core-ml-apple-neural-engine-rtf-lanes) record what the
 TDT sidecar gains over Metal.
@@ -1161,7 +1161,7 @@ skips the ggml encoder weights once its three fixed sidecars load, which
 saves their memory and leaves no ggml fallback. Export its sidecars with
 `engines/parakeet/scripts/export-encoder-coreml-ane.py` (`--eu-route en`,
 `other` and `gate`) and `export-decoder-coreml-ane.py`; the
-[full-EU Core ML guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/transcribepsy-eu-coreml.md)
+[full-EU Core ML guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/transcribepsy-eu-coreml.md)
 has the commands for every bundle, the decoder policy and the measurements.
 
 MOSS-Transcribe-Diarize has its own switches: `MOSS_COREML_DISABLE=1` forces
@@ -1172,7 +1172,7 @@ Ultra, 1.11x with `cpu_and_gpu`); the decoder dominates a transcription, so a
 whole run gains about 5 % on the M4. Its placement is not reported in
 `getBackendInfo()` or `RuntimeStats`. Export it with
 `engines/parakeet/scripts/export-moss-transcribe-encoder-coreml.py`; see the
-[MOSS-Transcribe-Diarize guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/moss-transcribe.md#core-ml-encoder-sidecar).
+[MOSS-Transcribe-Diarize guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/moss-transcribe.md#core-ml-encoder-sidecar).
 
 ## Staging Models
 
@@ -1207,13 +1207,13 @@ hf download qvac/TranscribePsy-250M-EU-sub-coreml --local-dir models/transcribep
 
 **Full TranscribePsy EU** requires conversion of the checkpoint, adapters and
 gate from `qvac/TranscribePsy-250M-EU` following the
-[native conversion guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/models.md#transcribepsy).
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/models.md#transcribepsy).
 Load the resulting `transcribepsy-250m-eu.gguf` through `files.model` with
 `config.engine: 'parakeet'`; set `config.parakeetConfig.language` to `"auto"`,
 `"en"`, or `"other"`. No separate adapter or gate files are needed at runtime.
 Its Core ML sidecars are not published yet: on Apple, export them from the
 model's GGUF (an `f16` one keeps quantization out of the bundles) as the
-[full-EU Core ML guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/transcribepsy-eu-coreml.md)
+[full-EU Core ML guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/transcribepsy-eu-coreml.md)
 describes and keep the compiled `.mlmodelc` directories next to the GGUF under
 the names in [Core ML encoder sidecars](#core-ml-encoder-sidecars-apple).
 
@@ -1239,7 +1239,7 @@ transcripts come out as raw token IDs). Full requirements:
 
 ```bash
 python -m pip install huggingface_hub
-python <path-to-qvac-fabric-speech.cpp>/engines/parakeet/scripts/download_nemotron_diarization.py --model-dir models
+python <path-to-qvac-fabric-llm.cpp>/engines/speech/parakeet/scripts/download_nemotron_diarization.py --model-dir models
 npm run example:parakeet:nemotron-diarize -- --model models/Nemotron-3-Diarization.q8_0.gguf --audio examples/parakeet-samples/diarization-sample-16k.wav
 ```
 
