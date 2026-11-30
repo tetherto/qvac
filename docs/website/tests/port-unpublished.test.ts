@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rewrittenDiff } from '../scripts/port-unpublished'
+import { movedAway, rewrittenDiff } from '../scripts/port-unpublished'
 
 describe('porting the former unpublished content', () => {
   it('moves each diff path to the documentation root that replaced its folder', () => {
@@ -19,5 +19,16 @@ describe('porting the former unpublished content', () => {
         '+++ b/packages/rag/docs/users/index.mdx',
       ].join('\n'),
     )
+  })
+
+  it('refuses a range that includes the move, whose diff would delete the migrated pages', () => {
+    const beforeMove = new Set(['old', 'incoming'])
+    const present = (commit: string) => beforeMove.has(commit)
+    expect(movedAway(present, 'old', 'migrated')).toEqual([
+      'docs/website/content/_unpublished/sdk/next/',
+      'docs/website/content/_unpublished/cli/next/',
+      'docs/website/content/_unpublished/rag/next/',
+    ])
+    expect(movedAway(present, 'old', 'incoming')).toEqual([])
   })
 })

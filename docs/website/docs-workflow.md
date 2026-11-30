@@ -512,7 +512,7 @@ All scripts live in `docs/website/scripts/` and are designed to run with Bun.
 | `run-docs-generate.ts` | `docs:generate` | Convenience: regenerates the development line's API summary using the monorepo SDK's `package.json` version (no version bump) |
 | `write-line-redirects.ts` | -- | After `next build`: expands the documentation-line markers of `out/_redirects` |
 | `materialize-lines.ts` | `docs:materialize` | Materializes every pinned line from its commit; `--override`, `--include-dev`, and the same flags from `DOCS_MATERIALIZE_FLAGS` |
-| `port-unpublished.ts` | `docs:port-unpublished` | Applies edits made to the former `content/_unpublished/{sdk,cli,rag}/next/` between two commits onto `packages/{sdk,cli,rag}/docs/users/`, with a three-way merge. Use it after merging a branch that still edits the old folders. |
+| `port-unpublished.ts` | `docs:port-unpublished` | Applies edits made to the former `content/_unpublished/{sdk,cli,rag}/next/` between two commits onto `packages/{sdk,cli,rag}/docs/users/`, with a three-way merge: `npm run docs:port-unpublished -- <merge base> <incoming tip>`, both commits still holding the old folders. A range whose end no longer holds them includes the migration and is refused. |
 | `update-pins.ts` | -- | Pins the lines a release branch publishes in their versions files; run by `docs-pin-update.yml` |
 | `release-preview-flags.ts` | -- | The `--override` flags that preview a pull request into a release branch; run by the PR checks |
 | `generate-release-notes.ts` | `docs:generate-release-notes` | **Dormant**, kept on disk. Rendered a release-notes page of the SDK's newest line; the site publishes no such page any more. Do not call it. |

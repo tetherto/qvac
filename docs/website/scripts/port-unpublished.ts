@@ -4,14 +4,18 @@
  * roots that replaced it.
  *
  * Usage (from docs/website):
- *   bun run scripts/port-unpublished.ts <from> [<to>]
+ *   bun run scripts/port-unpublished.ts <from> <to>
  *
  * The development line of the SDK, the CLI and RAG used to live in
  * `docs/website/content/_unpublished/{sdk,cli,rag}/next/`. It now lives in
  * each package's documentation root, `packages/{sdk,cli,rag}/docs/users/`. A
- * change made to the old folder between `<from>` and `<to>` (default `HEAD`)
- * is applied to the new one with a three-way merge, so only a line both sides
- * edited conflicts.
+ * change made to the old folder between `<from>` and `<to>` is applied to the
+ * new one with a three-way merge, so only a line both sides edited conflicts.
+ *
+ * `<from>` and `<to>` are both commits that still hold the old folders: the
+ * point the incoming branch last shared with this one, and that branch's tip.
+ * A range whose end no longer holds them includes this migration, whose
+ * deletions would be replayed onto the migrated pages, so it is refused.
  *
  * Use it after merging a branch that still edits the old folder: pass the
  * commit the branch last shared with this one.
@@ -30,6 +34,23 @@ function git(args: string[], input?: string): string {
   return execFileSync('git', args, { cwd: MONOREPO, encoding: 'utf-8', input, maxBuffer: 256 * 1024 * 1024 })
 }
 
+/**
+ * The old folders a range moves away: present at `from`, absent at `to`. A
+ * diff over such a range carries the migration's own deletions.
+ */
+export function movedAway(present: (commit: string, folder: string) => boolean, from: string, to: string): string[] {
+  return MOVES.map(([old]) => old).filter((old) => present(from, old) && !present(to, old))
+}
+
+function holds(commit: string, folder: string): boolean {
+  try {
+    git(['cat-file', '-e', `${commit}:${folder.replace(/\/$/, '')}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The diff of the old folders, with every path rewritten to its new home. */
 export function rewrittenDiff(diff: string): string {
   let out = diff
@@ -38,9 +59,17 @@ export function rewrittenDiff(diff: string): string {
 }
 
 function main(): void {
-  const [from, to = 'HEAD'] = process.argv.slice(2)
-  if (!from) {
-    console.error('usage: port-unpublished.ts <from> [<to>]')
+  const [from, to] = process.argv.slice(2)
+  if (!from || !to) {
+    console.error('usage: port-unpublished.ts <from> <to>  (both commits must still hold the old folders)')
+    process.exit(2)
+  }
+  const moved = movedAway(holds, from, to)
+  if (moved.length > 0) {
+    console.error(
+      `${from}..${to} includes the move of ${moved.join(', ')}: its diff would delete the migrated pages.\n` +
+        'Pass the incoming branch: its merge base with this one, and its tip.',
+    )
     process.exit(2)
   }
   const diff = git(['diff', '--binary', '--full-index', from, to, '--', ...MOVES.map(([old]) => old)])
