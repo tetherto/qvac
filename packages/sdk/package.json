@@ -1,6 +1,6 @@
 {
   "name": "@qvac/sdk",
-  "version": "0.24.2",
+  "version": "0.25.0",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -252,9 +252,9 @@
     "@qvac/embed-llamacpp": "^0.59.1",
     "@qvac/error": "^0.1.1",
     "@qvac/ggml-rpc-server": "^0.12.1",
-    "@qvac/inference": "^0.24.2",
+    "@qvac/inference": "^0.25.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "^0.73.1",
+    "@qvac/llm-llamacpp": "^0.74.0",
     "@qvac/logging": "^0.1.0",
     "@qvac/ocr-ggml": "^0.36.1",
     "@qvac/translation-nmtcpp": "^0.28.1",
@@ -270,7 +270,7 @@
     "bare-gpu-info": "^0.1.3",
     "bare-os": "^3.6.2",
     "bare-path": "^3.0.1",
-    "bare-rpc": "^2.0.0",
+    "bare-rpc": "^2.1.0",
     "bare-sidecar": "^0.5.15",
     "bare-stow": "0.3.6",
     "bare-stow-host": "^0.2.0",
