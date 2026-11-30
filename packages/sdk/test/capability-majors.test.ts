@@ -413,6 +413,41 @@ test('a compatible request change keeps the major', function (t) {
   )
 })
 
+test('a request key the SDK still renames is not reported as removed', function (t) {
+  const published = snapshot({ request: object({ modelId: text, model_name: text }, ['modelId']) })
+  const current = snapshot({ request: object({ modelId: text, modelName: text }, ['modelId']) })
+  t.alike(findMajorProblems(published, current), [
+    'transcription@1: transcribe request: field "model_name" was removed'
+  ])
+  t.alike(
+    findMajorProblems(published, current, { transcribe: { renames: { model_name: 'modelName' } } }),
+    []
+  )
+})
+
+test('a renamed request key nested in a renamed block is still accepted', function (t) {
+  const published = snapshot({
+    request: object({ modelId: text, gen_params: object({ top_k: text }) }, ['modelId'])
+  })
+  const current = snapshot({
+    request: object({ modelId: text, genParams: object({ topK: text }) }, ['modelId'])
+  })
+  const renames = {
+    transcribe: {
+      renames: { gen_params: 'genParams' },
+      nested: { genParams: { renames: { top_k: 'topK' } } }
+    }
+  }
+  t.alike(findMajorProblems(published, current, renames), [])
+})
+
+test('x-replaced-by is a label, not a constraint', function (t) {
+  const before = object({ a: text })
+  const after = object({ a: { ...text, deprecated: true, 'x-replaced-by': 'b' } })
+  t.is(compare('request', before, after), undefined)
+  t.is(compare('response', before, after), undefined)
+})
+
 test('operation changes under the same major are reported', function (t) {
   t.alike(findMajorProblems(snapshot({}), snapshot({ optionalOperations: [] })), [
     'transcription@1: optional operation transcribeStream was removed'
