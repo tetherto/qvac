@@ -1126,8 +1126,8 @@ importers:
         specifier: ^0.28.1
         version: link:../translation-nmtcpp
       '@qvac/tts-ggml':
-        specifier: ^0.17.0
-        version: 0.17.1(@qvac/fabric-android-arm64@0.33.0)(@qvac/fabric-ios@0.33.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+        specifier: ^0.17.2
+        version: link:../tts-ggml
       '@qvac/turbovec-ggml':
         specifier: ^0.8.1
         version: 0.8.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
@@ -1939,8 +1939,8 @@ importers:
         specifier: ^0.28.1
         version: link:../translation-nmtcpp
       '@qvac/tts-ggml':
-        specifier: ^0.17.0
-        version: 0.17.1(@qvac/fabric-android-arm64@0.33.0)(@qvac/fabric-ios@0.33.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+        specifier: ^0.17.2
+        version: link:../tts-ggml
       '@qvac/turbovec-ggml':
         specifier: ^0.8.1
         version: 0.8.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
@@ -2082,7 +2082,7 @@ importers:
         version: 1.0.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-stow-target-pear-runtime:
         specifier: ^0.3.0
-        version: 0.3.0(bare-stow@0.3.10(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6))
+        version: 0.3.0(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6))
       bare-subprocess:
         specifier: ^6.1.0
         version: 6.1.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -5400,22 +5400,16 @@ packages:
   '@qvac/registry-schema@0.3.0':
     resolution: {integrity: sha512-U5+oNXh34ngCnyTRCf1cjSjZcoacM3xixsPTwXv7jTQQUdvtEownb3mb+nClb7nEc/SlJDffPEy5kFj5D2Zxjg==}
 
-  '@qvac/tts-ggml@0.17.1':
-    resolution: {integrity: sha512-aioauRvUe8SPyi274Q+xSRAucsO6+rFgeTOfxGMwDLwjqtOtiEU+beCJ87cn7Xq397WXMjoHSSULn36R+NstVA==}
-    engines: {bare: '>=1.19.0'}
+  '@qvac/turbovec-ggml@0.8.1':
+    resolution: {integrity: sha512-9XdYgpqT52cbcVf8MO2H1Lr5MuRk8VXJK7bwHuYPtWQtw6oPEYXX4VH7voibWkT9SODQTMQ6OWzSOmj2PqleRQ==}
+    engines: {bare: '>=1.24.0'}
     peerDependencies:
-      '@qvac/fabric-android-arm64': ^0.33.0
-      '@qvac/fabric-ios': ^0.33.0
-      '@qvac/tts-ggml-android-arm64': 0.17.1
-      '@qvac/tts-ggml-ios': 0.17.1
+      '@qvac/fabric-android-arm64': ^0.34.0
+      '@qvac/fabric-ios': ^0.34.0
     peerDependenciesMeta:
       '@qvac/fabric-android-arm64':
         optional: true
       '@qvac/fabric-ios':
-        optional: true
-      '@qvac/tts-ggml-android-arm64':
-        optional: true
-      '@qvac/tts-ggml-ios':
         optional: true
 
   '@react-native/asset-utils@0.88.1':
@@ -6429,8 +6423,8 @@ packages:
     resolution: {integrity: sha512-WT9xx12FJvWbBCkgfjuAeWfY40RW6BKVr2fK9UGrTEYKbvqhcaW0J9AMkA3Sj36Wgi+DUuGXYkZPxn5jVH61LA==}
     engines: {bare: '>=1.20.0'}
 
-  bare-bundle-compress@0.1.0:
-    resolution: {integrity: sha512-f3wcf0v4Ii3wfKRSeqXw1dg79493B3fKd2KT+Fugph8oFIr0UaiYfiDFjGtCWP1Blgy5gKKp+sPM4hks38QDeA==}
+  bare-bundle-compress@0.1.1:
+    resolution: {integrity: sha512-KwrzVfUsPFpVYuJon6OJ5q9gKfAgGIt1kGJywiSvBH7UYRJCbtuj6gaWCWayznQU23KTIVr2fwjZVMMgTBolCw==}
     engines: {bare: '>=1.0.0', node: ^22.21.0 || >=24.9.0}
     peerDependencies:
       bare-buffer: '*'
@@ -6450,8 +6444,8 @@ packages:
       bare-buffer: '*'
       bare-bundle: '*'
 
-  bare-bundle-lower@0.1.0:
-    resolution: {integrity: sha512-84kb2i2SHSddmjnYkRyZcuWd7vdGmQCM1gvbjRBfHFQxnj1PSlzDLpRtM9TWRRTkhlWtf9hskmLgzS7KxRw2/w==}
+  bare-bundle-lower@0.1.3:
+    resolution: {integrity: sha512-kqm8ePM+Tw6ycTxLvaaMBoNncJ5e3+HVWfk3RAPTc8i9hmZNOoi1rmeiiYkVUUC3sebNWanvkTxOCkcVj7wOzw==}
     engines: {bare: '>=1.0.0', node: ^22.21.0 || >=24.9.0}
     peerDependencies:
       bare-buffer: '*'
@@ -6933,8 +6927,8 @@ packages:
     peerDependencies:
       bare-stow: ^0.3.11
 
-  bare-stow@0.3.10:
-    resolution: {integrity: sha512-rb8Y1ijlGs9fD6QaivyDfaIjM1p2CSvNn1fYnAQXrmoBSzeBruzhD0dKw2A54amcJXbfyi6d1dnj1j9Z/aeCDA==}
+  bare-stow@0.3.11:
+    resolution: {integrity: sha512-7UHmpX1KhMqd+VXsOzWXV9AQ/yKO4qjg5UQqWIn+15vNyI6pYtoMc1A2T5MIH/svGvP3kVocLTXZ0T8JvHXGWg==}
     hasBin: true
     peerDependencies:
       bare-url: ^2.4.0
@@ -7074,8 +7068,8 @@ packages:
     resolution: {integrity: sha512-6anDbVGruQLK8m6zxlCPNkUuxXnzChT1aOmJbFRjEGn8MWZqviFP6vGi9NAnG8aRXyRAfXIGLlBJwYGa4Ylcug==}
     engines: {bare: '>=1.32.0'}
 
-  bare-unpack@1.1.4:
-    resolution: {integrity: sha512-AfRyzP59Bsm1tJWRt5be2ffmvOkagu2zJPvQKwoxmM9hLQWHWUUd+95VOSEWCUMrkEsL8GSlMTJ/LxuUI2/71A==}
+  bare-unpack@1.2.1:
+    resolution: {integrity: sha512-MVho2t6Dls97S96pEy1QF7egleZ3NwbW/qQOCzPw2vA3zZlDGPjYMCde3sNKKVVLpYmFirC4veZPa5I+LOqaPA==}
     hasBin: true
 
   bare-url@2.4.6:
@@ -16011,29 +16005,17 @@ snapshots:
       - react-native-b4a
       - sodium-javascript
 
-  '@qvac/tts-ggml@0.17.1(@qvac/fabric-android-arm64@0.33.0)(@qvac/fabric-ios@0.33.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+  '@qvac/turbovec-ggml@0.8.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)':
     dependencies:
-      '@qvac/error': 0.1.1
-      '@qvac/fabric': 0.33.0(@qvac/fabric-android-arm64@0.33.0)(@qvac/fabric-ios@0.33.0)
-      '@qvac/infer-base': 0.8.0
-      '@qvac/langdetect-text': 0.1.3
-      '@qvac/logging': 0.1.1
-      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      bare-https: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
-      bare-os: 3.9.3
-      bare-path: 3.1.1
-      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
-      bare-url: 2.5.4
+      '@qvac/fabric': 0.34.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
     optionalDependencies:
-      '@qvac/fabric-android-arm64': 0.33.0
-      '@qvac/fabric-ios': 0.33.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-pipe
-      - react-native-b4a
+      '@qvac/fabric-android-arm64': 0.34.0
+      '@qvac/fabric-darwin-arm64': 0.34.0
+      '@qvac/fabric-darwin-x64': 0.34.0
+      '@qvac/fabric-ios': 0.34.0
+      '@qvac/fabric-linux-arm64': 0.34.0
+      '@qvac/fabric-linux-x64': 0.34.0
+      '@qvac/fabric-win32-x64': 0.34.0
 
   '@react-native/asset-utils@0.88.1': {}
 
@@ -17338,7 +17320,7 @@ snapshots:
 
   bare-buffer@3.6.2: {}
 
-  bare-bundle-compress@0.1.0(bare-buffer@3.6.2)(bare-url@2.4.6):
+  bare-bundle-compress@0.1.1(bare-buffer@3.6.2)(bare-url@2.4.6):
     dependencies:
       bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       require-addon: 1.2.0(bare-url@2.4.6)
@@ -17369,7 +17351,7 @@ snapshots:
       - bare-url
       - react-native-b4a
 
-  bare-bundle-lower@0.1.0(bare-buffer@3.6.2)(bare-url@2.4.6):
+  bare-bundle-lower@0.1.3(bare-buffer@3.6.2)(bare-url@2.4.6):
     dependencies:
       bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       require-addon: 1.2.0(bare-url@2.4.6)
@@ -17587,19 +17569,6 @@ snapshots:
   bare-https@4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.4.6):
     dependencies:
       bare-http1: 4.6.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.4.6)
-      bare-tcp: 2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
-      bare-tls: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-pipe
-      - bare-url
-      - react-native-b4a
-
-  bare-https@4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4):
-    dependencies:
-      bare-http1: 4.6.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
       bare-tcp: 2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
       bare-tls: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
     transitivePeerDependencies:
@@ -18303,27 +18272,27 @@ snapshots:
       - bare-events
       - react-native-b4a
 
-  bare-stow-target-pear-runtime@0.3.0(bare-stow@0.3.10(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
+  bare-stow-target-pear-runtime@0.3.0(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
     dependencies:
-      bare-stow: 0.3.10(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+      bare-stow: 0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
 
   bare-stow-target-react-native@0.3.1(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
     dependencies:
-      bare-stow: 0.3.10(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+      bare-stow: 0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
 
-  bare-stow@0.3.10(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6):
+  bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6):
     dependencies:
       bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
-      bare-bundle-compress: 0.1.0(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-bundle-compress: 0.1.1(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-bundle-id: 1.0.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6))(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
-      bare-bundle-lower: 0.1.0(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-bundle-lower: 0.1.3(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-link: 4.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
       bare-module-traverse: 2.7.4(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-pack: 3.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
       bare-path: 3.1.2
       bare-type-stripper: 0.1.7(bare-buffer@3.6.2)(bare-url@2.4.6)
-      bare-unpack: 1.1.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-unpack: 1.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
       paparam: 1.15.0
     optionalDependencies:
       bare-url: 2.4.6
@@ -18525,12 +18494,12 @@ snapshots:
 
   bare-type@1.4.0: {}
 
-  bare-unpack@1.1.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6):
+  bare-unpack@1.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6):
     dependencies:
-      bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-path: 3.1.1
-      paparam: 1.10.1
+      paparam: 1.15.0
       promaphore: 1.0.0
     transitivePeerDependencies:
       - bare-abort-controller
