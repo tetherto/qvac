@@ -1826,6 +1826,35 @@ test('parseInklingFormat: a call quoted inside reasoning is not made', (t) => {
   t.is(result.matched, false)
 })
 
+test('parseInklingFormat: a call inside an answer block is not made', (t) => {
+  const text =
+    '<|message_model|><|content_text|>Use <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"X"}}<|end_message|>'
+  t.is(parseInklingFormat(text, pythonicTools).matched, false)
+  t.alike(
+    parseInklingFormat(
+      text + inklingCall('get_weather', { city: 'Rome' }),
+      pythonicTools
+    ).toolCalls.map((c) => c.arguments),
+    [{ city: 'Rome' }]
+  )
+})
+
+test('parseInklingFormat: real Inkling 2 Mini output with parallel calls', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>The user asks for weather in Tokyo and Paris. Need get_weather for both. Parallel independent calls. Then answer.<|end_message|>' +
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Paris"}}<|end_message|>'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.errors.length, 0)
+  t.alike(
+    result.toolCalls.map((c) => [c.name, c.arguments]),
+    [
+      ['get_weather', { city: 'Tokyo' }],
+      ['get_weather', { city: 'Paris' }]
+    ]
+  )
+})
+
 test('parseInklingFormat: header name is used when the payload has none', (t) => {
   const text =
     '<|message_model|>get_weather<|content_invoke_tool_json|>{"args":{"city":"Rome"}}<|end_message|>'

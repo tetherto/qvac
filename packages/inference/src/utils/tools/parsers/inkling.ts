@@ -11,7 +11,10 @@ export const INKLING_END = '<|end_message|>'
 
 const OBJECT_TYPE: ReadonlySet<string> = new Set(['object'])
 
-const THINKING_BLOCK_RE = /<\|content_thinking\|>[\s\S]*?(?:<\|end_message\|>|$)/g
+// Reasoning and answer blocks, as the stream frames them: a call quoted in one
+// is text. One regex, so a block's own close is never taken by an inner opener.
+const TEXT_BLOCK_RE =
+  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|$)/g
 
 // The header name is optional: the payload carries the name too.
 const CALL_RE =
@@ -25,7 +28,7 @@ export function parseInklingFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
 
-  const cleaned = text.replace(THINKING_BLOCK_RE, '')
+  const cleaned = text.replace(TEXT_BLOCK_RE, '')
   if (!cleaned.includes(INKLING_TOOL_JSON)) {
     return { matched: false, toolCalls, errors }
   }

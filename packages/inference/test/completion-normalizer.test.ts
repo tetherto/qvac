@@ -1,6 +1,7 @@
 import test from 'brittle'
 import { createCompletionNormalizer, MAX_TOOL_FRAME_CHARS } from '@/utils/completion-normalizer'
 import type { CompletionEvent, NormalizerConfig, PluginCapabilities, Tool } from '@/schemas'
+import { parseToolCalls } from '@/utils/tools'
 
 const NONE_CAPS: PluginCapabilities = {
   toolCalling: 'none',
@@ -1721,4 +1722,18 @@ test('inkling: an empty call after a header is a toolError, not content', (t) =>
   t.ok(types(events).includes('toolError'))
   t.absent(types(events).includes('toolCall'))
   t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: a call quoted in an answer block streams as content and is not made', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text =
+    '<|message_model|><|content_text|>Use <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"X"}}<|end_message|>'
+  const events = [
+    ...pushAll(n, chars(text)),
+    ...n.finish({
+      stopReason: 'eos',
+      toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+    })
+  ]
+  t.absent(types(events).includes('toolCall'))
 })
