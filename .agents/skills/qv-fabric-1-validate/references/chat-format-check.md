@@ -7,9 +7,9 @@ can pass every test and still break a model's output: Inkling 2 (fabric 12032.2.
 non-special tokens, so the markers were dropped, and the SDK had no tool dialect for
 `inkling2_loop` and fell back to `hermes`. No test failed (qvac#6055).
 
-This check runs fabric's own chat layer, built from the ref under test, on every llm model in the
-registry and on the model of every new chat format. It needs no weights: each GGUF is fetched up to
-the end of its metadata and loaded vocab-only.
+This check runs fabric's own chat layer, built from the ref under test, on every llm model the
+registry hosts on Hugging Face and on the model of every new chat format. It needs no weights: each
+GGUF is fetched up to the end of its metadata and loaded vocab-only.
 
 ## What it reports
 
@@ -32,6 +32,10 @@ it is not what breaks a format's output.
 Run it while Step 6's CI runs; it does not touch the branch. All paths below are in the session
 scratchpad; `<skill>` is this skill's directory, `<qvac>` the canonical checkout.
 
+The configure, the build and the harness run code from the ref under test, so they run with every
+token removed from their environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN`); none
+of them needs one.
+
 1. **Fabric source at the ref under test.** Extract the Step 1 tarball into a fresh directory. (Under
    `--registry-pr` the check runs only when the registry PR changes source patches — see Step 6b; then
    download `https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<VERSION>.tar.gz` the way Step 1
@@ -48,12 +52,15 @@ scratchpad; `<skill>` is this skill's directory, `<qvac>` the canonical checkout
 2. **Build `llama-common`, CPU only** (about 5 minutes; run the build in the background):
 
    ```bash
-   cmake -S <scratchpad>/fabric-src -B <scratchpad>/fabric-src/build-audit -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_BLAS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF
+   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN cmake -S <scratchpad>/fabric-src -B <scratchpad>/fabric-src/build-audit -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF
    ```
 
    ```bash
-   cmake --build <scratchpad>/fabric-src/build-audit --target llama-common -j <nproc>
+   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN cmake --build <scratchpad>/fabric-src/build-audit --target llama-common -j <nproc>
    ```
+
+   `GGML_OPENMP` defaults to ON; the audit needs no threading, and with it ON a gcc build would need
+   OpenMP on the harness link line too.
 
 3. **Compile the harness** against that tree (`F=<scratchpad>/fabric-src`, `B=$F/build-audit`, written
    out in full in the command):
@@ -67,8 +74,10 @@ scratchpad; `<skill>` is this skill's directory, `<qvac>` the canonical checkout
    ref.
 
 4. **Models.** The registry sweep, plus a `--url` for each new chat format's model (see below). The
-   cache directory can be reused across rollouts: a source pinned to a revision is fetched once, and one
-   on `/resolve/main/` (a few registry entries) is fetched again on every run.
+   cache directory can be reused across rollouts: a source pinned to a revision is fetched once per URL,
+   and one on `/resolve/main/` (a few registry entries) is fetched again on every run. Registry models not
+   hosted on Hugging Face are printed as `skipped (non-HF source)`; list them under **Not run** unless the
+   same model is audited from a Hugging Face entry.
 
    ```bash
    git -C <qvac> show origin/main:packages/registry-server/data/models.prod.json
@@ -83,7 +92,7 @@ scratchpad; `<skill>` is this skill's directory, `<qvac>` the canonical checkout
 5. **Run the harness, then the report:**
 
    ```bash
-   <scratchpad>/chat_format_audit --out <scratchpad>/chat-audit.jsonl <scratchpad>/gguf-meta/*.meta.gguf
+   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN <scratchpad>/chat_format_audit --out <scratchpad>/chat-audit.jsonl <scratchpad>/gguf-meta/*.meta.gguf
    ```
 
    ```bash
@@ -99,13 +108,16 @@ scratchpad; `<skill>` is this skill's directory, `<qvac>` the canonical checkout
    ```
 
    ```bash
-   env TEMPLATE_FILE=<scratchpad>/<failed>.jinja <scratchpad>/chat_format_audit --out <scratchpad>/chat-audit-<failed>.jsonl <scratchpad>/gguf-meta/<same-vocab>.meta.gguf
+   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN TEMPLATE_FILE=<scratchpad>/<failed>.jinja <scratchpad>/chat_format_audit --out <scratchpad>/chat-audit-<failed>.jsonl <scratchpad>/gguf-meta/<same-vocab>.meta.gguf
    ```
 
    Keep the template file named `<failed>.jinja`, after the failed model's `.meta.gguf`: the report
    matches the two by that name. Pass every audit file to the report together; it then prints the failed
    model as `covered` by its stand-in, with the stand-in's findings, and does not count it as flagged. It
-   does not compare vocabularies, so check `gguf_kv.py`'s three values yourself. A model with no
+   does not compare vocabularies, so check `gguf_kv.py`'s three values yourself. Its `NO-DIALECT`
+   verdict uses the stand-in's architecture and file name, while the SDK resolves the failed model's
+   dialect from its own: when the format preserves markers other than `<tool_call>`, check the failed
+   model's `arch` (printed by `gguf_kv.py`) and file name against `dialect.ts` too. A model with no
    same-vocabulary stand-in stays `NOT-AUDITED` and is listed under **Not run**.
 
 ## New chat formats

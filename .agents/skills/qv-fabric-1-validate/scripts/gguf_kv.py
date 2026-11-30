@@ -16,7 +16,8 @@ FMT = {0: 'B', 1: 'b', 2: 'H', 3: 'h', 4: 'I', 5: 'i', 6: 'f', 7: '?', 10: 'Q', 
 
 
 def read_kv(path):
-    data = open(path, 'rb').read()
+    with open(path, 'rb') as f:
+        data = f.read()
     if data[:4] != b'GGUF':
         raise SystemExit('%s: not a GGUF' % path)
     n_kv = struct.unpack_from('<Q', data, 16)[0]
@@ -66,7 +67,8 @@ def main():
     if args.template_out:
         if not tmpl:
             raise SystemExit('no tokenizer.chat_template in %s' % args.gguf)
-        open(args.template_out, 'w').write(tmpl)
+        with open(args.template_out, 'w') as f:
+            f.write(tmpl)
         print('template written to %s' % args.template_out)
 
 

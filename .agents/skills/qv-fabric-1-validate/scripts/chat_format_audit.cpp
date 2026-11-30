@@ -47,6 +47,11 @@ static bool hidden_by_default(const llama_vocab * vocab, llama_token t) {
     return llama_token_to_piece(vocab, t, buf, sizeof(buf), 0, false) <= 0;
 }
 
+// Token text can hold partial UTF-8; replace it rather than abort the whole sweep.
+static std::string dump(const json & j) {
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
 static json token_info(const llama_vocab * vocab, llama_token t) {
     return json{
         {"id", t},
@@ -66,7 +71,13 @@ int main(int argc, char ** argv) {
     if (const char * f = template_file) {
         std::ifstream in(f, std::ios::binary);
         override_tmpl.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        // An empty override would fall back to the model's own template under this file's name.
+        if (override_tmpl.empty()) {
+            fprintf(stderr, "TEMPLATE_FILE %s is unreadable or empty\n", f);
+            return 2;
+        }
     }
+    const std::string template_name = template_file ? template_file : "";
 
     common_chat_tool tool;
     tool.name        = "get_weather";
@@ -90,7 +101,7 @@ int main(int argc, char ** argv) {
         mp.vocab_only = true;
         llama_model * model = llama_model_load_from_file(path.c_str(), mp);
         if (!model) {
-            fprintf(out, "%s\n", json{{"model", path}, {"error", "load failed"}}.dump().c_str());
+            fprintf(out, "%s\n", dump(json{{"model", path}, {"template_file", template_name}, {"error", "load failed"}}).c_str());
             failures++;
             continue;
         }
@@ -102,7 +113,7 @@ int main(int argc, char ** argv) {
         try {
             tmpls = common_chat_templates_init(model, override_tmpl);
         } catch (const std::exception & e) {
-            fprintf(out, "%s\n", json{{"model", path}, {"arch", arch}, {"error", std::string("template init: ") + e.what()}}.dump().c_str());
+            fprintf(out, "%s\n", dump(json{{"model", path}, {"arch", arch}, {"template_file", template_name}, {"error", std::string("template init: ") + e.what()}}).c_str());
             failures++;
             llama_model_free(model);
             continue;
@@ -122,13 +133,13 @@ int main(int argc, char ** argv) {
                     in.tools = {tool};
                 }
                 json row{{"model", path}, {"arch", arch}, {"tools", (bool) with_tools}, {"thinking", (bool) thinking},
-                         {"template_file", template_file ? template_file : ""}};
+                         {"template_file", template_name}};
                 common_chat_params p;
                 try {
                     p = common_chat_templates_apply(tmpls.get(), in);
                 } catch (const std::exception & e) {
                     row["error"] = std::string("apply: ") + e.what();
-                    fprintf(out, "%s\n", row.dump().c_str());
+                    fprintf(out, "%s\n", dump(row).c_str());
                     continue;
                 }
                 row["format"]            = common_chat_format_name(p.format);
@@ -168,7 +179,7 @@ int main(int argc, char ** argv) {
                     }
                 }
                 row["tag_special_tokens"] = tag_tokens;
-                fprintf(out, "%s\n", row.dump().c_str());
+                fprintf(out, "%s\n", dump(row).c_str());
             }
         }
         llama_model_free(model);

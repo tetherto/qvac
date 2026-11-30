@@ -17,8 +17,8 @@ How to land a change to **`tetherto/qvac-fabric-llm.cpp`** (the ggml/llama.cpp f
 monorepo consumer without breaking the registry contract or shipping an untested runtime.
 
 **This skill is an index.** It runs no git, gh, vcpkg or npm action. Every executable step lives in a
-gated phase skill. `<fabric-version>` is forwarded verbatim to Phases 1 and 2; Phase 3 takes none and reads
-its target from `origin/main:packages/fabric/package.json`.
+gated phase skill. `<fabric-version>` is forwarded verbatim to Phases 1 and 2; Phase 3 takes no version and
+reads its target from `origin/main:packages/fabric/package.json`.
 
 Two version placeholders recur and are never interchangeable: `<VERSION>` is the **qvac-fabric** version
 (`12032.2.0`, the registry port and the `v<VERSION>` tag), `<ver>` is the **`@qvac/fabric`** npm version
@@ -26,7 +26,7 @@ Two version placeholders recur and are never interchangeable: `<VERSION>` is the
 
 | Phase | Skill | What it does |
 |---|---|---|
-| 1 | `/qv-fabric-1-validate <fabric-version> <fabric-ref>` | overlay port on `packages/fabric`, `DO NOT MERGE` validation PR, desktop and mobile CI for every consumer on the fabric prebuild built from that ref, and the chat-format check on every registry llm model |
+| 1 | `/qv-fabric-1-validate <fabric-version> <fabric-ref>` | overlay port on `packages/fabric`, `DO NOT MERGE` validation PR, desktop and mobile CI for every consumer on the fabric prebuild built from that ref, and the chat-format check on every registry llm model hosted on Hugging Face |
 | 2 | `/qv-fabric-2-publish <fabric-version> [<fabric-commit>]` | **2a** tag + registry PR, **2b** `@qvac/fabric` bump PR, **2c** watch the `@qvac/fabric` npm release its merge starts, **2d** close the validation PR |
 | 3 | `/qv-fabric-3-release` | **3a** preconditions, **3b** one PR moving every consumer's `@qvac/fabric*` ranges, **3c** watch the consumer npm releases its merge starts |
 
@@ -41,8 +41,8 @@ on npm yet waits and starts within the hour after it publishes. The merge is the
 decision; the phases never push release branches or dispatch `publish-npm.yml` themselves, and an excluded
 package never gets a version bump.
 
-If `<fabric-version>` was not supplied, do not invent one. Phase 1's Step 0 is the only place a version
-is derived, and it asks before using it.
+If `<fabric-version>` was not supplied, do not invent one. Only Phase 1's Step 0 proposes a new version,
+and it asks before using it; Phase 2 reads it back from Phase 1's branch.
 
 Older reports use other names: Phase A/B/C, `rollout-phase-a`/`-b`, `rollout-fabric-change`,
 `release-fabric-consumers-a`/`-b`. They map to Phases 1/2/3 above.
@@ -87,8 +87,9 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
 
 ## Versions
 
-- **qvac-fabric** is `<build>.<major>.<minor>`, where `<build>` is the upstream llama.cpp build in the
-  `temp-<build>` branch name. A rebuild of the same source publishes `<VERSION>#<port-version>` in the
+- **qvac-fabric** is `<build>.<minor>.<patch>`, where `<build>` is the upstream llama.cpp build in the
+  `temp-<build>` branch name. New fabric changes bump the minor (11739.3.0 → 11739.4.0), which is what
+  Phase 1 Step 0 proposes. A rebuild of the same source publishes `<VERSION>#<port-version>` in the
   registry without a new fabric tag.
 - **`@qvac/fabric`** is `0.x`. Bump the **minor** when the release changes a struct layout, an exported
   signature, the RPC protocol version, or op/type numbering — consumers must rebuild against the new
@@ -120,7 +121,7 @@ it before reporting any result.
   Never skip or weaken a test.
 - **A new chat format passes CI it never runs in.** Consumer tests use a fixed set of models, so a new
   format can ship with its markers dropped by llm-llamacpp or unparsed by the SDK (Inkling 2 in
-  12032.2.0, qvac#6055). Phase 1 Step 6b audits every registry llm model, and each new format's model,
+  12032.2.0, qvac#6055). Phase 1 Step 6b audits every registry llm model on Hugging Face, and each new format's model,
   with fabric's own chat layer at the ref under test.
 - **A slowdown or crash is not the fabric's until an A/B says so.** Compare against the previous fabric
   built and run by the same CI. A CI or toolchain change hits both sides of the A/B equally; a fabric

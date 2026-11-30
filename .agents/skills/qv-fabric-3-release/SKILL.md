@@ -18,6 +18,10 @@ ranges move. This skill moves them (3b) and watches their releases (3c).
 
 `@qvac/fabric` itself is released by `/qv-fabric-2-publish` Phase 2c, not here.
 
+**Placeholders in this skill:** `<fabric-ver>` is the `@qvac/fabric` npm version 3a confirmed (the
+index's `<ver>`); `<ver>` is each consumer's own version, as in `release-<pkg>-<ver>` and
+`<tagPrefix>-v<ver>`.
+
 **Merging a version bump releases it.** `addon-auto-release.yml` (qvac#5920) runs on every `main` push
 that changes a `packages/*/package.json`, plus an hourly scan. For each `ci:addons` package whose version
 went up and is not on npm, it cuts `release-<dir>-<ver>` at the merge commit as `github-actions[bot]` and
@@ -85,6 +89,11 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
 4. **Unreleased work.** `git -C <repo> log --oneline <tagPrefix>-v<npm-latest>..origin/<base-branch> --
    packages/<pkg>` lists what this release would also ship; it must be in the changelog.
 
+**Under `--release-only`** the bump has merged, so checks 2 and 3 invert: each package in the release
+set must be **ahead** of npm `latest` on `origin/<base-branch>` (one that is not has nothing to release),
+and a `release-<pkg>-<ver>` branch, if it exists, must point at the merge commit that bumped it — the
+auto-release cut it there (3c step 2). A branch at another commit is still a hard stop.
+
 Present the release set, the excluded packages with reasons, each package's current → new version, the
 fabric target and the changelog mode, and that merging a PR with version bumps starts those releases,
 then ask **Proceed** · **Correct a value** · **Abort**.
@@ -108,7 +117,8 @@ must now invalidate state) belongs here, with its test.
 
 **Changelogs** — `--changelog` decides:
 
-- `dated` — bump each package's version per `/bump-version` (`0.x` → minor) and add
+- `dated` — bump the minor of each package's `0.x` version in its `package.json` (3a shows every
+  current → new version, so the user can correct one) and add
   `## [<ver>] - <date>` at the top, folding any populated `## [Unreleased]` into it. Merging the PR
   starts every bumped package's release.
 - `unreleased` — no version changes; add the entries under `## [Unreleased]` → `### Changed`, creating
@@ -213,7 +223,8 @@ npm view @qvac/<pkg>@<ver> version dist-tags.latest dependencies
 - `latest` is `<ver>` and `dependencies["@qvac/fabric"]` is `^<fabric-ver>` — the point of the pass.
 - `bash .agents/skills/_lib/npm-public-check.sh <scratchpad>/fabric-3-public-check @qvac/<pkg>@<ver>`
   installs it without credentials; `PRIVATE` or `MISSING` after the npm cap in `/qv-fabric-rollout`
-  § CI runs is a real problem. Use `--view` (metadata only) for a package with platform slices that do not
+  § CI runs is a real problem (npm answers a restricted package with 404, so `MISSING` can mean not
+  public). Use `--view` (metadata only) for a package with platform slices that do not
   match this host.
 - `git -C <repo> ls-remote --tags origin "refs/tags/<tagPrefix>-v<ver>"` exists. No GitHub Release is
   created; that is expected.

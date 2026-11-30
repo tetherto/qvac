@@ -54,7 +54,7 @@ Resolve read-only and show each result. A row whose mode does not need it shows 
 |---|---|---|
 | tag | `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"` | absent (full run); present (every other mode) |
 | commit on the release line | `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/temp-<build>...<sha> --jq .status` | `identical` or `behind` (full run) |
-| validated ref | the overlay `portfile.cmake`'s `REF` at the Phase 1 branch head, and the branch's **newest** `Rollout-Overlay:` trailer | both equal `<fabric-commit>` (full run). If Phase 1 validated a fabric PR head that was squash- or rebase-merged, the merged commit's tree must equal the validated commit's (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .commit.tree.sha` for both); otherwise it was never validated. `--rebuild port-version`: the trailer names the registry PR and its head sha, and that head is unchanged |
+| validated ref | the overlay `portfile.cmake`'s fabric `REF` (the `REPO tetherto/qvac-fabric-llm.cpp` call, not CUTLASS's) at the Phase 1 branch head, and the branch's **newest** `Rollout-Overlay:` trailer | both equal `<fabric-commit>` (full run). If Phase 1 validated a fabric PR head that was squash- or rebase-merged, the merged commit's tree must equal the validated commit's (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .commit.tree.sha` for both); otherwise it was never validated. `--rebuild port-version`: the trailer names the registry PR and its head sha, and that head is unchanged |
 | registry published | the command below | lists `<VERSION>` (and `#<n>` for a rebuild) from `--bump-only` on |
 | npm | `npm view @qvac/fabric dist-tags.latest` and `git -C <repo> show origin/main:packages/fabric/package.json` | equal before 2b; `origin/main` one ahead before 2c |
 | overlay absent from `main` | `git -C <repo> grep -l "overlay-ports" origin/main -- "**/vcpkg-configuration.json"` | no output |
@@ -122,7 +122,7 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    version with none of those changes (see `/qv-fabric-rollout` § Versions). If `origin/main` is
    already ahead of npm, a bump is unreleased — ask before adding another.
 3. **Changelog.** In `packages/fabric/CHANGELOG.md`, a `## [<ver>] - <date>` heading at the top (bracketed,
-   or the release guard rejects it). Fold a populated `## [Unreleased]` block into it rather than leaving
+   the repo's changelog convention). Fold a populated `## [Unreleased]` block into it rather than leaving
    it above. Sections in Keep-a-Changelog order:
    - `### Breaking` — the ABI/API changes, naming each struct or signature and what consumers must do.
    - `### Added` / `### Changed` / `### Fixed` — one line per fabric PR, linked, crash and correctness
@@ -223,7 +223,9 @@ run of the same commit is a duplicate, and the hourly scan skips a branch it did
      `bash .agents/skills/_lib/npm-public-check.sh <scratchpad>/fabric-public-install @qvac/fabric@<ver>`.
 
    Large tarballs can 404 for ~15 minutes after the publish job; poll the `--view` check at the npm
-   interval and cap in `/qv-fabric-rollout` § CI runs before calling anything missing. Confirm
+   interval and cap in `/qv-fabric-rollout` § CI runs before calling anything missing. npm answers an
+   unauthenticated request for a restricted package with 404 too, so a `MISSING` that outlasts the cap
+   can mean the package is not public. Confirm
    `git -C <repo> ls-remote --tags origin "refs/tags/fabric-v<ver>"`. No GitHub Release is created; that
    is expected.
 

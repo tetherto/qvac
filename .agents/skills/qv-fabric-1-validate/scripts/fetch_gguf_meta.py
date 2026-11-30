@@ -2,13 +2,15 @@
 
 Sources, combinable:
   --registry <models.prod.json>   one main GGUF per `@qvac/llm-llamacpp` Hugging Face repo
-                                  (no drafters, no mmproj, first shard only)
+                                  (no drafters, no mmproj, first shard only); entries hosted
+                                  elsewhere are printed as `skipped (non-HF source)`
   --url <https://...gguf>         an extra GGUF, e.g. the model a new fabric chat format serves
 
-Writes <out>/<slug>.meta.gguf. A source pinned to a revision is skipped when its file
-is already there, so a cache directory can be reused across rollouts; a source on
-/resolve/main/ can change and is fetched again. Fetches only the first 24 MB, then
-64 MB when the metadata is longer. Usage:
+Writes <out>/<slug>.meta.gguf and, beside it, <slug>.meta.gguf.url with the source URL.
+A cached file is reused only when it came from the same URL and that URL is pinned to a
+revision, so a cache directory can be reused across rollouts; a source on /resolve/main/
+can change and is fetched again. Fetches only the first 24 MB, then 64 MB when the
+metadata is longer; https only. Usage:
 
     python3 -I fetch_gguf_meta.py --out <dir> [--registry <file>] [--url <url> ...]
 """
@@ -22,28 +24,44 @@ import urllib.request
 
 SKIP_TAGS = {'draft', 'dflash2', 'dspark', 'mtp'}
 STRIPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gguf_meta_only.py')
+TIMEOUT = 60
 
 
 def registry_urls(path):
-    picked = {}
-    for m in json.load(open(path)):
+    picked, skipped = {}, []
+    with open(path) as f:
+        models = json.load(f)
+    for m in models:
         if m.get('engine') != '@qvac/llm-llamacpp' or SKIP_TAGS & set(m.get('tags', [])):
             continue
         src = m['source']
         name = src.rsplit('/', 1)[-1]
-        if not src.startswith('https://huggingface.co/') or not name.endswith('.gguf'):
+        if not name.endswith('.gguf') or 'mmproj' in name.lower() or re.search(r'-0000[2-9]-of-', name):
             continue
-        if 'mmproj' in name.lower() or re.search(r'-0000[2-9]-of-', name):
+        if not src.startswith('https://huggingface.co/'):
+            skipped.append(name)
             continue
         repo = '/'.join(src.split('/')[3:5])
         picked.setdefault(repo, src.replace('/blob/', '/resolve/'))
-    return sorted(picked.items())
+    return sorted(picked.items()), sorted(set(skipped))
 
 
 def slug_for(url):
+    name = url.rsplit('/', 1)[-1]
+    if name.endswith('.gguf'):
+        name = name[:-len('.gguf')]
     if url.startswith('https://huggingface.co/'):
-        return '__'.join(url.split('/')[3:5])
-    return re.sub(r'[^A-Za-z0-9._-]+', '_', url.rsplit('/', 1)[-1])
+        # The file name keeps it apart from a registry entry of the same repo.
+        return '__'.join(url.split('/')[3:5] + [name])
+    return re.sub(r'[^A-Za-z0-9._-]+', '_', name)
+
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return None
 
 
 def main():
@@ -53,35 +71,49 @@ def main():
     ap.add_argument('--url', action='append', default=[])
     args = ap.parse_args()
 
-    sources = registry_urls(args.registry) if args.registry else []
+    sources, skipped = registry_urls(args.registry) if args.registry else ([], [])
     sources += [(slug_for(u), u) for u in args.url]
+    for name in skipped:
+        print('skipped (non-HF source)', name)
     os.makedirs(args.out, exist_ok=True)
     failed = 0
     for repo, url in sources:
         slug = repo.replace('/', '__')
         meta = os.path.join(args.out, slug + '.meta.gguf')
-        if os.path.exists(meta) and '/resolve/main/' not in url:
+        src_file = meta + '.url'
+        if not url.startswith('https://'):
+            print('FAILED', repo, url, 'not an https URL')
+            failed += 1
+            continue
+        if os.path.exists(meta) and read_text(src_file) == url and '/resolve/main/' not in url:
             print('cached', repo)
             continue
+        # A failed refetch must not leave the previous source's metadata to be audited.
+        for stale in (meta, src_file):
+            if os.path.exists(stale):
+                os.remove(stale)
         raw = os.path.join(args.out, slug + '.head')
         ok = False
         for mb in (24, 64):
-            req = urllib.request.Request(url, headers={'Range': 'bytes=0-%d' % (mb * 1024 * 1024 - 1)})
+            limit = mb * 1024 * 1024
+            req = urllib.request.Request(url, headers={'Range': 'bytes=0-%d' % (limit - 1)})
             try:
-                with urllib.request.urlopen(req) as resp, open(raw, 'wb') as f:
-                    f.write(resp.read())
+                with urllib.request.urlopen(req, timeout=TIMEOUT) as resp, open(raw, 'wb') as f:
+                    f.write(resp.read(limit))
             except OSError as e:
                 print('FAILED', repo, url, e)
                 break
             r = subprocess.run([sys.executable, '-I', STRIPPER, raw, meta], capture_output=True, text=True)
             if r.returncode == 0:
+                with open(src_file, 'w') as f:
+                    f.write(url)
                 print('ok', repo, url)
                 ok = True
                 break
         if os.path.exists(raw):
             os.remove(raw)
         failed += not ok
-    print('%d sources, %d failed' % (len(sources), failed))
+    print('%d sources, %d failed, %d skipped (non-HF source)' % (len(sources), failed, len(skipped)))
     sys.exit(1 if failed else 0)
 
 

@@ -31,7 +31,8 @@ def skip_val(data, pos, t):
 
 
 def main(src, dst):
-    data = open(src, 'rb').read()
+    with open(src, 'rb') as f:
+        data = f.read()
     if data[:4] != b'GGUF':
         raise SystemExit('%s: not a GGUF' % src)
     version, _n_tensors, n_kv = struct.unpack_from('<IQQ', data, 4)
@@ -57,7 +58,8 @@ def main(src, dst):
         raise SystemExit('%s: metadata runs past the %d downloaded bytes' % (src, len(data)))
     out = bytearray(b'GGUF' + struct.pack('<IQQ', version, 0, n_kept) + kept)
     out += b'\0' * ((-len(out)) % 32)
-    open(dst, 'wb').write(out)
+    with open(dst, 'wb') as f:
+        f.write(out)
     print('%s: %d KV, metadata %d bytes' % (dst, n_kept, pos))
 
 

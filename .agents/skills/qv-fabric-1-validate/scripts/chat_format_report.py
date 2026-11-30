@@ -70,12 +70,13 @@ def main():
 
     models = OrderedDict()
     for audit in args.audit:
-        for line in open(audit):
-            line = line.strip()
-            if line.startswith('{'):
-                row = json.loads(line)
-                key = (row['model'], row.get('template_file', ''))
-                models.setdefault(key, []).append(row)
+        with open(audit) as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith('{'):
+                    row = json.loads(line)
+                    key = (row['model'], row.get('template_file', ''))
+                    models.setdefault(key, []).append(row)
 
     def stem(path, suffix):
         name = path.rsplit('/', 1)[-1]

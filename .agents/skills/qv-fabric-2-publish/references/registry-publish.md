@@ -8,8 +8,10 @@ Step 4 the local verification, Step 5 opening the PR. Merging the registry PR is
 
 Branch `qvac-fabric-<VERSION>` from the registry's default branch.
 
-- `ports/qvac-fabric/portfile.cmake`: change `SHA512` to the tag tarball's hash. **That is the only
-  edit.** `REF v${VERSION}` is parameterized off the port's `vcpkg.json`; never write a literal tag.
+- `ports/qvac-fabric/portfile.cmake`: change `SHA512` to the tag tarball's hash, in the
+  `vcpkg_from_github` with `REPO tetherto/qvac-fabric-llm.cpp` (the CUDA block's `REPO NVIDIA/cutlass`
+  call has its own `SHA512`; leave it). **That is the only edit.** `REF v${VERSION}` is parameterized
+  off the port's `vcpkg.json`; never write a literal tag.
 - `ports/qvac-fabric/vcpkg.json`: `"version": "<VERSION>"`, and remove `port-version` if the previous
   release was a rebuild (a new version starts at 0).
 - Versions DB — never hand-edit. Pass the registry clone's absolute paths:
@@ -60,15 +62,15 @@ root that already holds an older `qvac-fabric` exits 0 in microseconds having fe
 and vcpkg's default binary cache restores an unchanged ABI without building.
 
 **Isolate the roots** under `<scratchpad>/vcpkg-verify-<VERSION>` and clear the binary sources. The
-registry and the fabric repo are both public, so the build needs no token: run it with any GitHub token
-removed from its environment (`env -u GH_TOKEN -u GITHUB_TOKEN`), since the fabric's CMake runs with
-network access. Never put a token on a command line, in a file or in output.
+registry and the fabric repo are both public, so the build needs no token: run it with every token
+removed from its environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN`), since the
+fabric's CMake runs with network access. Never put a token on a command line, in a file or in output.
 
 Host triplet from `uname -sm`: `Darwin arm64` → `arm64-osx`, `Darwin x86_64` → `x64-osx`,
 `Linux x86_64` → `x64-linux`, `Linux aarch64` → `arm64-linux`.
 
 ```bash
-env -u GH_TOKEN -u GITHUB_TOKEN vcpkg install qvac-fabric --overlay-ports=<registry-clone>/ports --triplet <host-triplet> --binarysource=clear --x-install-root=<tmp>/installed --x-buildtrees-root=<tmp>/bt --x-packages-root=<tmp>/pkg
+env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN vcpkg install qvac-fabric --overlay-ports=<registry-clone>/ports --triplet <host-triplet> --binarysource=clear --x-install-root=<tmp>/installed --x-buildtrees-root=<tmp>/bt --x-packages-root=<tmp>/pkg
 ```
 
 All three must appear in the log, each naming `<VERSION>`:

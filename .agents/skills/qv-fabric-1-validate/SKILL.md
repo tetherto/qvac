@@ -155,8 +155,10 @@ gh api repos/tetherto/qvac-registry-vcpkg/contents/ports/qvac-fabric --jq '.[].n
 
 Then make these edits, and nothing else:
 
-- `portfile.cmake`: `REF <sha>` (the tag does not exist yet) and `SHA512 <hash>`. Keep the rest of
-  `vcpkg_from_github` as the registry has it; do not add a `HEAD_REF`.
+- `portfile.cmake`: in the `vcpkg_from_github` with `REPO tetherto/qvac-fabric-llm.cpp`, `REF <sha>`
+  (the tag does not exist yet) and `SHA512 <hash>`. Keep the rest of that call as the registry has it;
+  do not add a `HEAD_REF`. The CUDA block's `vcpkg_from_github` (`REPO NVIDIA/cutlass`) has its own
+  `REF` and `SHA512`; leave it alone.
 - `vcpkg.json`: `"version": "<VERSION>"`, and drop any `port-version`.
 
 **`--registry-pr`:** copy the files from the registry PR's head sha instead (`?ref=<headRefOid>` on the
@@ -205,7 +207,8 @@ Rollout-Overlay: qvac-fabric <VERSION> ref=<fabric-ref> sha=<fabric-sha>
 ```
 
 Every later re-pin commit carries a fresh trailer for its new pin; Phase 2 reads the newest one and
-cross-checks it against the overlay `portfile.cmake`'s `REF` at the branch head. Under `--registry-pr`
+cross-checks it against the overlay `portfile.cmake`'s fabric `REF` (the `REPO tetherto/qvac-fabric-llm.cpp`
+call) at the branch head. Under `--registry-pr`
 the trailer is `Rollout-Overlay: qvac-fabric <VERSION>#<n> ref=v<VERSION> registry-pr=<n>@<head-sha>`.
 
 PR body, in this order:
@@ -283,7 +286,8 @@ Consumer tests run only the models they use, so a new or changed chat format can
 still lose its markers in the llm addon or reach the SDK with no tool dialect (Inkling 2 in 12032.2.0:
 qvac#6055). While Step 6 runs, follow [references/chat-format-check.md](references/chat-format-check.md):
 build fabric's `llama-common` from the ref under test, run `scripts/chat_format_audit.cpp` on every llm
-registry model and every new format's model (metadata only, no weights), and judge the result with
+registry model hosted on Hugging Face (the others are listed under **Not run**) and every new format's
+model (metadata only, no weights), and judge the result with
 `scripts/chat_format_report.py` against `origin/main`.
 
 - Every `LOST`, `TAG-DROPPED` and `NO-DIALECT` finding is classified **new** or **pre-existing** by
@@ -315,7 +319,7 @@ Mobile mechanics — inputs, test filters, devices, reading results — are owne
    The `merge` job that uploads every `prebuilds-*` bundle runs only when **every** build leg succeeded,
    so one failed leg removes all of them. Fix that first: the run's one `rerun --failed` (after it
    completes) rebuilds the failed legs and the bundles. If the leg fails again for a consumer reason,
-   dispatch `pr-build-test.yml -f packages=fabric,<the consumers that built>` on the same branch, once
+   ask, then dispatch `pr-build-test.yml -f packages=fabric,<the consumers that built>` on the same branch, once
    the first run has completed (same-ref dispatches cancel each other), and pass it as both run ids.
    `-f packages=fabric` alone uploads per-config artifacts only.
 2. **Dispatch per consumer and platform**, after that consumer passed desktop on at least one platform:
