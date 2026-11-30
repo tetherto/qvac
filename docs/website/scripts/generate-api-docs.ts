@@ -2,10 +2,10 @@
 /**
  * Generate the API summary MDX for one SDK version's minor series.
  *
- * Output target: the API summary of the SDK's current documentation line,
- * `content/docs/sdk/<current line>/reference/api.mdx`, resolved from the
- * version manifest. A released line is never regenerated — it is what the
- * site already serves — so there is one target and no way to name another.
+ * Output target: the API summary of the SDK's development line,
+ * `packages/sdk/docs/users/reference/api.mdx`, resolved from the SDK's
+ * versions file. A released line is never regenerated — it is what the site
+ * already serves — so there is one target and no way to name another.
  *
  * Patches never re-render or relabel the API summary: the public API is
  * frozen at the minor boundary, so a patch by definition adds nothing
