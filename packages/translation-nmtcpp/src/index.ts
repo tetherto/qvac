@@ -16,12 +16,13 @@ import {
 import { IndicProcessor } from "./third-party/indic-processor";
 
 /**
- * Opus-MT-style target-language tokens prepended to the source text for
- * specific Bergamot language pairs. The Firefox Translations en→pt model is a
- * multi-variant export that expects an explicit `>>por<<` token selecting
- * Portuguese output; without it the model can mistranslate or echo a variant
- * token. The output side strips any echoed `>>xxx<<` token (see
- * `_createStandardResponse`). Keyed by `"srcLang:dstLang"`.
+ * Opus-MT-style target-language tokens for specific Bergamot language pairs,
+ * passed to the addon as its `target_prefix`. The Firefox Translations en→pt
+ * model is a multi-variant export that expects an explicit `>>por<<` token
+ * selecting Portuguese output; without it the model can mistranslate or echo a
+ * variant token. The addon puts the token on every sentence and wrapped
+ * segment it decodes and strips an echoed one from the output. Keyed by
+ * `"srcLang:dstLang"`.
  */
 const BERGAMOT_TARGET_TOKEN_BY_PAIR: Record<string, string> = {
   "en:pt": ">>por<<",
@@ -33,6 +34,20 @@ function isAbsoluteModelPath(modelPath: string): boolean {
     /^[A-Za-z]:[\\/]/.test(modelPath) ||
     modelPath.startsWith("\\\\")
   );
+}
+
+/**
+ * Accepts `targetPrefix` as an alias of `target_prefix`; the snake_case key
+ * wins when both are set, like the GPU keys.
+ */
+function normalizeTargetPrefixAlias(config: Record<string, unknown>): void {
+  if (config.target_prefix === undefined && config.targetPrefix !== undefined) {
+    config.target_prefix = config.targetPrefix;
+  }
+  delete config.targetPrefix;
+  if (config.target_prefix !== undefined && typeof config.target_prefix !== "string") {
+    throw new TypeError("target_prefix must be a string");
+  }
 }
 
 function normalizeGpuAliases(config: Record<string, unknown>): void {
@@ -416,6 +431,7 @@ const TranslationNmtcpp: TranslationNmtcppConstructor = class TranslationNmtcpp 
         path: this._files.pivotModel,
         config: { ...this._pivotConfig },
       };
+      normalizeTargetPrefixAlias(pivotConfig.config);
 
       if (this._files.pivotSrcVocab) {
         pivotConfig.config.src_vocab = this._files.pivotSrcVocab;
@@ -492,6 +508,16 @@ const TranslationNmtcpp: TranslationNmtcppConstructor = class TranslationNmtcpp 
     // translate camelCase → snake_case here. snake_case takes precedence
     // when both are present (explicit user choice wins over alias).
     normalizeGpuAliases(otherConfig);
+    normalizeTargetPrefixAlias(otherConfig);
+    if (this._isBergamotModel() && otherConfig.target_prefix === undefined) {
+      const targetToken =
+        BERGAMOT_TARGET_TOKEN_BY_PAIR[
+          `${this._params.srcLang}:${this._params.dstLang}`
+        ];
+      if (targetToken) {
+        otherConfig.target_prefix = targetToken;
+      }
+    }
 
     const configurationParams: TranslationConfigurationParams = {
       path: this._files.model,
@@ -551,18 +577,6 @@ const TranslationNmtcpp: TranslationNmtcppConstructor = class TranslationNmtcpp 
   }
 
   /**
-   * Prepends the Opus-MT-style target-language token when the active
-   * language pair requires one (see BERGAMOT_TARGET_TOKEN_BY_PAIR).
-   */
-  private _prepareInputText(input: string): string {
-    const targetToken =
-      BERGAMOT_TARGET_TOKEN_BY_PAIR[
-        `${this._params.srcLang}:${this._params.dstLang}`
-      ];
-    return targetToken ? `${targetToken} ${input}` : input;
-  }
-
-  /**
    * Creates a response with output post-processing for language prefixes
    */
   private _createStandardResponse(): QvacResponse<string> {
@@ -587,12 +601,11 @@ const TranslationNmtcpp: TranslationNmtcppConstructor = class TranslationNmtcpp 
   private async _runStandardTranslation(
     input: string,
   ): Promise<TranslationResponse> {
-    const text = this._prepareInputText(input);
     const response = this._createStandardResponse();
     this._job.startWith(response);
 
     try {
-      await this.addon!.runJob({ type: "text", input: text });
+      await this.addon!.runJob({ type: "text", input });
     } catch (err) {
       this._job.fail(err as Error);
       throw err;
@@ -642,8 +655,6 @@ const TranslationNmtcpp: TranslationNmtcppConstructor = class TranslationNmtcpp 
         this._params.srcLang,
         this._params.dstLang,
       );
-    } else {
-      processedTexts = texts.map((text) => this._prepareInputText(text));
     }
 
     const response = this._job.start();
@@ -843,6 +854,23 @@ namespace TranslationNmtcpp {
      * app-writable path when exercising OpenCL on Android.
      */
     openclCacheDir?: string;
+
+    /**
+     * Bergamot only. Target-language tag the model picks its output language
+     * from, such as `"##PT"` for a TranslatePsy Nano en-xx pack. Bergamot
+     * decodes each sentence, and each 127-token segment of a long sentence,
+     * on its own, so the addon splits and wraps every input the same way and
+     * puts the tag on each piece; a tag written once at the start of an input
+     * would only reach its first sentence. An input that starts with its own
+     * tag of the same form (`##XX`, or `>>xxx<<`) keeps that tag on all of
+     * its pieces instead. A tag the model echoes is stripped from the output.
+     * Set automatically to `">>por<<"` for en→pt. Read once at `load()`.
+     *
+     * `targetPrefix` is the camelCase alias; `target_prefix` wins when both
+     * are set.
+     */
+    target_prefix?: string;
+    targetPrefix?: string;
 
     [key: string]: unknown;
   }

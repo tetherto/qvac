@@ -714,6 +714,73 @@ async function ensureBergamotModel() {
   return ensureBergamotModelFiles('en', 'it', destDir)
 }
 
+/**
+ * Ensures a Firefox Translations Bergamot model for `srcLang`→`dstLang`.
+ * Desktop: reuses ../../model/bergamot/<src><dst> when present.
+ * Otherwise downloads it from the Firefox Remote Settings CDN.
+ *
+ * @returns {Promise<string>} Path to the model directory
+ */
+function ensureBergamotPairModel(srcLang, dstLang) {
+  const {
+    ensureBergamotModelFiles
+  } = require('@qvac/translation-nmtcpp/lib/bergamot-model-fetcher')
+  const writableRoot = isMobile ? global.testDir || '/tmp' : path.resolve(__dirname, '../..')
+  const destDir = path.join(writableRoot, 'model', 'bergamot', `${srcLang}${dstLang}`)
+  return ensureBergamotModelFiles(srcLang, dstLang, destDir)
+}
+
+// TranslatePsy-EuroNano en-xx, Tiny variant (~18 MB), pinned to a Hub revision
+// so the test always decodes with the same weights.
+const TRANSLATEPSY_EURONANO_REVISION = '3a5e1e4e2f7001ff5cfd79785bef03cf19281b73'
+const TRANSLATEPSY_EURONANO_FILES = [
+  { name: 'model.intgemm.alphas.bin', minBytes: 10 * 1024 * 1024 },
+  { name: 'vocab.spm', minBytes: 500 * 1024 }
+]
+
+/**
+ * Ensures the TranslatePsy-EuroNano en-xx Tiny pack (intgemm model + vocab),
+ * downloading it from Hugging Face when missing. The files keep the Hub's
+ * en-xx/Tiny/intgemm layout.
+ *
+ * @returns {Promise<{ model: string, vocab: string }>} Absolute file paths
+ */
+async function ensureTranslatePsyEuroNanoEnXx() {
+  const writableRoot = isMobile ? global.testDir || '/tmp' : path.resolve(__dirname, '../..')
+  const destDir = path.join(
+    writableRoot,
+    'model',
+    'TranslatePsy-EuroNano',
+    'en-xx',
+    'Tiny',
+    'intgemm'
+  )
+  if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
+
+  for (const file of TRANSLATEPSY_EURONANO_FILES) {
+    const dest = path.join(destDir, file.name)
+    if (fs.existsSync(dest) && fs.statSync(dest).size >= file.minBytes) continue
+
+    const url =
+      'https://huggingface.co/qvac/TranslatePsy-EuroNano/resolve/' +
+      `${TRANSLATEPSY_EURONANO_REVISION}/en-xx/Tiny/intgemm/${file.name}`
+    console.log(`[translatepsy] Downloading ${url}`)
+    const fetch = require('bare-fetch')
+    const response = await fetch(url, { redirect: 'follow', follow: 5 })
+    if (!response.ok) throw new Error(`HTTP ${response.status} downloading ${url}`)
+    const buffer = Buffer.from(await response.arrayBuffer())
+    if (buffer.byteLength < file.minBytes) {
+      throw new Error(`${url} is ${buffer.byteLength} bytes, expected at least ${file.minBytes}`)
+    }
+    fs.writeFileSync(dest, buffer)
+  }
+
+  return {
+    model: path.join(destDir, 'model.intgemm.alphas.bin'),
+    vocab: path.join(destDir, 'vocab.spm')
+  }
+}
+
 // ============================================================================
 // Logger and Status Helpers
 // ============================================================================
@@ -1278,6 +1345,8 @@ module.exports = {
   // Model helpers
   ensureIndicTransModel,
   ensureBergamotModel,
+  ensureBergamotPairModel,
+  ensureTranslatePsyEuroNanoEnXx,
   copyPrestagedModel,
   linkOrCopySync,
   prestagedModelPath,

@@ -187,6 +187,17 @@ void TranslationModel::
     setBergamotParam.operator()<double>("max_length_factor", [&](double value) {
       params.max_length_factor = value;
     });
+    if (auto prefixIter = config_.find("target_prefix");
+        prefixIter != config_.end()) {
+      const auto* prefix = std::get_if<std::string>(&prefixIter->second);
+      std::string error = prefix == nullptr
+                              ? std::string("target_prefix must be a string")
+                              : bergamot_target_prefix::validate(*prefix);
+      if (!error.empty()) {
+        throw std::invalid_argument(error);
+      }
+      params.target_prefix = *prefix;
+    }
     // Extract vocab paths from config
     auto srcVocabIter = config_.find("src_vocab");
     auto dstVocabIter = config_.find("dst_vocab");
