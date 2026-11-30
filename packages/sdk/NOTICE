@@ -929,7 +929,7 @@ JavaScript Dependencies
     https://github.com/tetherto/qvac
   @qvac/langdetect-text@0.1.3
     https://github.com/tetherto/qvac
-  @qvac/llm-llamacpp@0.74.0
+  @qvac/llm-llamacpp@0.74.1
     https://github.com/tetherto/qvac
   @qvac/logging@0.1.1
     https://github.com/tetherto/qvac
