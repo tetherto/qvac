@@ -6,7 +6,8 @@
     "packages/sdk/docs/users",
     "packages/sdk/examples",
     "packages/sdk-python/examples",
-    "packages/sdk-kotlin/examples"
+    "packages/sdk-kotlin/examples",
+    "packages/inference/examples"
   ],
   "retired": [
     "v0.22",
