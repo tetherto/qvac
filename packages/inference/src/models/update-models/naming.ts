@@ -36,18 +36,13 @@ export function generateExportName({
     addon = 'llm'
   }
 
-  if (addon === 'diffusion' && /(?:^|\/)[^/]+\.(?:mlmodelc|mlpackage)\/.+$/i.test(registryPath)) {
-    // Keep the full stored path so copies under different prefixes have stable
-    // names. Registry paths can contain literal percent signs.
-    const name = registryPath
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-    if (usedNames.has(name)) {
-      throw new Error(`Core ML component name collision: ${name} for ${registryPath}`)
+  const componentName = getStableComponentName(addon, registryPath)
+  if (componentName) {
+    if (usedNames.has(componentName)) {
+      throw new Error(`Catalog component name collision: ${componentName} for ${registryPath}`)
     }
-    usedNames.add(name)
-    return name
+    usedNames.add(componentName)
+    return componentName
   }
 
   let exportName = ''
@@ -98,6 +93,46 @@ export function generateExportName({
   }
 
   return resolveCollision(exportName, quantization, usedNames)
+}
+
+function getStableComponentName(addon: string, registryPath: string): string {
+  if (addon === 'nmt') {
+    // Bergamot's metadata filename is shared by every language pack.
+    const pack = registryPath.match(/(?:^|\/)(bergamot-[^/]+(?:\/[^/]+)*)\/metadata\.json$/i)
+    return pack ? normalizeComponentName(`${pack[1]}_METADATA`) : ''
+  }
+
+  if (addon !== 'diffusion' && addon !== 'parakeet' && addon !== 'audiogen') return ''
+  const bundle = /(?:^|\/)([^/]+)\.(mlmodelc|mlpackage)\/(.+)$/i.exec(registryPath)
+  if (!bundle) return ''
+
+  const [, stem, kind, component] = bundle
+  // Preserve the existing TranscribePsy EU component names.
+  if (
+    addon === 'parakeet' &&
+    kind?.toLowerCase() === 'mlmodelc' &&
+    /^transcribepsy-250m-eu-(?:decoder|encoder-shared)$/i.test(stem!)
+  ) {
+    return normalizeComponentName(`parakeet_${stem}_${component}`)
+  }
+
+  // A date or pinned revision distinguishes builds without tying their names
+  // to the storage prefix. Use the raw path because S3 keys can contain '%'.
+  const parent = `/${registryPath.slice(0, bundle.index)}`
+  const versionedPrefix =
+    parent.match(/^.*\/(\d{4}-\d{2}-\d{2}(?:\/.*)?)$/)?.[1] ??
+    parent.match(/\/(resolve\/[^/]+(?:\/.*)?)$/)?.[1]
+  const prefix = addon === 'diffusion' ? '' : addon
+  return normalizeComponentName(
+    [prefix, versionedPrefix, stem, kind, component].filter(Boolean).join('/')
+  )
+}
+
+function normalizeComponentName(path: string): string {
+  return path
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
 }
 
 // Resolves name collisions by appending quantization or a sequential counter.
@@ -535,14 +570,6 @@ function isIndicConformer(filename: string, lowerPath: string) {
 
 function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInput): string {
   const lower = filename.toLowerCase()
-  const coremlComponent = lowerPath.match(
-    /(?:^|\/)(transcribepsy-250m-eu-(?:decoder|encoder-shared))\.mlmodelc\/(.+)$/
-  )
-  if (coremlComponent) {
-    const [, bundle, component] = coremlComponent
-    return `PARAKEET_${cleanPart(bundle!)}_${cleanPart(component!)}`
-  }
-
   const family = isIndicConformer(filename, lowerPath) ? 'INDIC_CONFORMER' : ''
 
   if (lower.includes('nemotron-3-diarization') && lower.endsWith('.gguf')) {
