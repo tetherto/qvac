@@ -1,0 +1,263 @@
+---
+name: qv-fabric-2-publish
+description: >-
+  Phase 2 of a qvac-fabric rollout. Tags the validated fabric commit, opens the vcpkg
+  registry PR, opens the @qvac/fabric version-bump PR, watches the npm release that the
+  bump's merge starts automatically up to the human approval gate, and closes the Phase 1
+  validation PR. Also handles @qvac/fabric rebuilds with no new fabric tag. Use after
+  qv-fabric-1-validate is green, or to publish a @qvac/fabric patch. Manual-only, because
+  it pushes a release tag and its bump PR releases to npm when merged.
+argument-hint: "<fabric-version> [<fabric-commit>] [--bump-only | --release-only] [--rebuild port-version|ci] [--on-top-of-pr <pr-url>]"
+disable-model-invocation: true
+---
+
+# Fabric Phase 2 — tag, registry, `@qvac/fabric` release
+
+**Prerequisites** (full run): Phase 1 is green for `<fabric-commit>` (or the user accepts the open items),
+and `v<VERSION>` does not exist yet. The other modes start later: the tag exists for `--bump-only`,
+`--release-only` and both `--rebuild` modes; `--rebuild port-version` needs a Phase 1 `--registry-pr` run
+that is green for the registry PR's head; `--rebuild ci` needs no Phase 1. `<fabric-commit>` is required
+only for a full run.
+
+**Golden rule:** never bump `default-registry.baseline`. See `/qv-fabric-rollout`.
+
+| Sub-phase | What | Output |
+|---|---|---|
+| **2a** | tag `v<VERSION>`, registry PR | the registry publishes `qvac-fabric <VERSION>` when its PR merges |
+| **2b** | `@qvac/fabric` bump PR | `packages/fabric` floor, version, changelog, lockfile |
+| **2c** | `@qvac/fabric` npm release, started by the 2b merge; watched to the gate | all platform packages and `@qvac/fabric` on npm `latest`, tag `fabric-v<ver>` |
+| **2d** | close the Phase 1 validation PR | — |
+
+## Modes
+
+| Flag | Runs | Use when |
+|---|---|---|
+| none | 2a → 2b → 2c → 2d | a new fabric version |
+| `--bump-only` | 2b → 2c → 2d | the tag exists and the registry has published `<VERSION>` |
+| `--release-only` | 2c | the bump PR has merged; watch (or recover) its npm release |
+| `--rebuild port-version` | registry rebuild (no tag) → 2b → 2c → 2d | the port recipe changed for the same source; publishes `<VERSION>#<n>` |
+| `--rebuild ci` | 2b → 2c | only the build changed (e.g. a CI toolchain fix); no registry change |
+| `--on-top-of-pr <url>` | as the mode it combines with, but 2b lands on that PR and **2d is skipped** | Phase 1 ran in that mode — read [../qv-fabric-1-validate/references/on-top-of-pr.md](../qv-fabric-1-validate/references/on-top-of-pr.md) |
+
+A mode skips work, never its checks: each skipped step is verified as done in Step 0.
+
+## Step 0 — Preflight, then ask
+
+Use given values verbatim; the version is bare (`11739.4.0`). If not given, derive in this order and
+record the source: this session (a `/qv-fabric-1-validate` run) → the validation branch's
+`vcpkg-overlays/ports/qvac-fabric/vcpkg.json` version → the newest `Rollout-Overlay:` trailer on that
+branch. Never derive a new version from the registry's latest entry, the newest tag or the current floor.
+
+Resolve read-only and show each result. A row whose mode does not need it shows `n/a (<mode>)`:
+
+| Fact | Command | Expected |
+|---|---|---|
+| tag | `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"` | absent (full run); present (every other mode) |
+| commit on the release line | `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/temp-<build>...<sha> --jq .status` | `identical` or `behind` (full run) |
+| validated ref | the overlay `portfile.cmake`'s `REF` at the Phase 1 branch head, and the branch's **newest** `Rollout-Overlay:` trailer | both equal `<fabric-commit>` (full run). If Phase 1 validated a fabric PR head that was squash- or rebase-merged, the merged commit's tree must equal the validated commit's (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .commit.tree.sha` for both); otherwise it was never validated. `--rebuild port-version`: the trailer names the registry PR and its head sha, and that head is unchanged |
+| registry published | the command below | lists `<VERSION>` (and `#<n>` for a rebuild) from `--bump-only` on |
+| npm | `npm view @qvac/fabric dist-tags.latest` and `git -C <repo> show origin/main:packages/fabric/package.json` | equal before 2b; `origin/main` one ahead before 2c |
+| overlay absent from `main` | `git -C <repo> grep -l "overlay-ports" origin/main -- "**/vcpkg-configuration.json"` | no output |
+
+```bash
+gh api repos/tetherto/qvac-registry-vcpkg/contents/versions/q-/qvac-fabric.json -H "Accept: application/vnd.github.raw" --jq '[.versions[] | "\(.version)#\(.["port-version"])"] | .[0:5]'
+```
+
+Present the values with their provenance and every `⚠`, the mode, and where each output will land, then
+ask **Proceed** · **Correct a value** · **Abort**.
+
+## Phase 2a — tag and registry
+
+### Step 1 — Tag
+
+Create `v<VERSION>` on `<fabric-commit>` in a local clone of `tetherto/qvac-fabric-llm.cpp`, then ask
+**Push tag v<VERSION>** · **Abort**. A pushed release tag is permanent.
+
+```bash
+git -C <fabric-clone> tag v<VERSION> <fabric-commit>
+```
+
+```bash
+git -C <fabric-clone> push <remote-for-tetherto> v<VERSION>
+```
+
+Then confirm the remote tag points at `<fabric-commit>` before hashing anything:
+`git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"`.
+
+Tag only a commit Phase 1 validated. If the user wants to tag before every Phase 1 item is closed, record
+which items were open when they approved.
+
+### Step 2 — SHA512 of the tag tarball
+
+```bash
+curl -fsSL https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<VERSION>.tar.gz -o <scratchpad>/fabric-tag-<VERSION>.tgz
+```
+
+```bash
+vcpkg hash <scratchpad>/fabric-tag-<VERSION>.tgz
+```
+
+It differs from the Phase 1 overlay's hash even for the same commit, because the archive's top-level
+directory is named after the ref. Do not compare them.
+
+### Steps 3–5 — Registry PR
+
+Follow [references/registry-publish.md](references/registry-publish.md): the edits (Step 3), the
+mandatory isolated local build (Step 4), and the PR (Step 5). `--rebuild port-version` uses its "Rebuild"
+section and skips Steps 1–2; the registry PR it publishes is the one Phase 1 `--registry-pr` validated, at
+the validated head.
+
+Wait for the registry PR to merge before 2b's CI can resolve the new floor.
+
+## Phase 2b — the `@qvac/fabric` bump PR
+
+Branch `chore/fabric-<ver>` from `origin/main`.
+
+1. **Floor.** In `packages/fabric/vcpkg.json`, set `version>=` on the **top-level `dependencies`**
+   `qvac-fabric` entry to `<VERSION>` (or `<VERSION>#<n>`). Parse the JSON: the entries under
+   `features.*.dependencies` select features and carry no floor. `--rebuild ci` leaves the floor alone.
+2. **Version.** Read `packages/fabric/package.json` on `origin/main` and compare with npm `latest`. Bump
+   the **minor** when the fabric changes a struct layout, an exported signature, the RPC protocol version
+   or op/type numbering (the Phase 1 ⚠️ list); bump the **patch** for a rebuild, or for a new fabric
+   version with none of those changes (see `/qv-fabric-rollout` § Versions). If `origin/main` is
+   already ahead of npm, a bump is unreleased — ask before adding another.
+3. **Changelog.** In `packages/fabric/CHANGELOG.md`, a `## [<ver>] - <date>` heading at the top (bracketed,
+   or the release guard rejects it). Fold a populated `## [Unreleased]` block into it rather than leaving
+   it above. Sections in Keep-a-Changelog order:
+   - `### Breaking` — the ABI/API changes, naming each struct or signature and what consumers must do.
+   - `### Added` / `### Changed` / `### Fixed` — one line per fabric PR, linked, crash and correctness
+     fixes first. Read each PR, not just its title.
+   - The first bullet names the dependency move: `` `qvac-fabric` dependency bumped `<old>` -> `<new>` ``.
+   - A rebuild says what changed in the build and that the source is the same.
+4. **Lockfile.** Regenerate with `pnpm install --lockfile-only`, as `CONTRIBUTING.md` describes, and
+   commit it with the bump. Consumers still on the previous caret then resolve the previous
+   `@qvac/fabric` from npm until Phase 3 moves them; that lockfile change is expected. Read the
+   `pnpm-lock.yaml` diff: it changes only `@qvac/fabric*` entries and the importers that reference them.
+   Anything else re-resolved means stop and report it.
+5. **Assert** the diff is `packages/fabric/{vcpkg.json,package.json,CHANGELOG.md}` plus `pnpm-lock.yaml`
+   (fewer for `--rebuild ci`), and that no `vcpkg-configuration.json` changed.
+
+**`workspace-ranges` fails on a minor bump, by design.** `pr-checks.yml` runs
+`scripts/ci/check-workspace-ranges.mjs`, which fails while any consumer's `@qvac/fabric*` range excludes
+the workspace version — and on a minor bump every consumer stays on the old caret until Phase 3 (the 0.34.0
+bump, qvac#6016, merged with it red). Say so in the PR body and at the push prompt; any other red check
+gates as usual. A patch bump stays inside the carets and passes.
+
+Commit subject: `chore[notask]: release @qvac/fabric <ver> with qvac-fabric <VERSION>` (the user's ticket
+replaces `[notask]`; a rebuild names what was rebuilt instead). Body: one or two lines. PR body: 🎯 Problem
+/ 📝 How / 🧪 Tested / ⚠️ Breaking; Tested is one line, a `[CI run](<url>)` link and its commit — the Phase 1
+desktop run for the same source, or a `pr-build-test.yml -f packages=fabric` dispatch on this branch. Do
+not add a consumer to that dispatch on a minor bump: its range excludes the new version, so it installs
+the previous `@qvac/fabric` from npm and tests nothing new.
+
+Show the diff and texts, then ask **Proceed** · **Abort** before pushing and opening the PR. This skill
+never merges it. Tell the user that **merging it is the release decision**: the merge starts the
+`@qvac/fabric` npm release on its own (2c), which stops only at the `npm` approval gate. Phase 2a's
+registry PR must have merged first, or the release builds against a floor the registry cannot resolve.
+
+## Phase 2c — release `@qvac/fabric` to npm
+
+Run after the bump PR has merged. Re-read `packages/fabric/package.json` on `origin/main`; a flag is not
+evidence.
+
+**The release starts on its own.** `addon-auto-release.yml` (qvac#5920) runs on every `main` push that
+changes a `packages/*/package.json`, plus an hourly scan. For each `ci:addons` package with a `publish`
+target whose version went up and is not on npm yet, `.github/scripts/addon-auto-release.mjs` creates
+`release-<dir>-<ver>` at the merge commit as `github-actions[bot]` and dispatches
+`publish-npm.yml -f packages=<dir>` on it. `@qvac/fabric` qualifies and has no `@qvac/*` dependency to
+wait for. **Never push `release-fabric-<ver>` or dispatch `publish-npm.yml` yourself**: a second publish
+run of the same commit is a duplicate, and the hourly scan skips a branch it did not cut.
+
+1. **Find the auto-release run** for the merge commit (the full 40-character sha; hourly `schedule` runs
+   on the same commit are listed too, the `push` run is the one that acts) and read its row for
+   `fabric@<ver>`:
+
+   ```bash
+   gh run list --repo tetherto/qvac --workflow addon-auto-release.yml --commit <merge-sha> --json databaseId,event,conclusion,url
+   ```
+
+   The log line `fabric@<ver>: release` means the branch was cut and the publish started. `skip`, `wait`
+   or `failed` carries its reason; report it.
+2. **Confirm the branch and the publish run.** `git -C <repo> ls-remote --heads origin
+   "refs/heads/release-fabric-<ver>"` must point at `<merge-sha>`, and
+   `gh run list --repo tetherto/qvac --workflow publish-npm.yml --branch release-fabric-<ver>` must show
+   one `workflow_dispatch` run on `<merge-sha>`.
+   **Recovery** (no auto-release run after ~10 minutes, or its row failed for a transient reason): ask,
+   then re-run the auto-release for that commit rather than cutting the branch by hand:
+
+   ```bash
+   gh workflow run addon-auto-release.yml --repo tetherto/qvac --ref main -f sha=<merge-sha>
+   ```
+
+   A `dry_run=true` input reports what it would do first. Cut the branch and dispatch `publish-npm.yml`
+   manually only if the user asks after that.
+
+3. **Monitor to the gate** from a scratchpad polling script, at the gate interval and cap in
+   `/qv-fabric-rollout` § CI runs. Jobs: `select` → `logic` → `release-merge-guard fabric` and
+   `verify …` → `providers / fabric <config>` (one per build configuration, nine including three iOS) →
+   `tarball size fabric` → `publish fabric` (environment `npm`, **pauses for approval**) → `create-tag` →
+   `github-release` (runs with empty inputs for fabric and creates no release). Detect the pause with
+   `gh api repos/tetherto/qvac/actions/runs/<id>/pending_deployments`.
+4. **Checks before handing over the gate** — report each:
+   - `tarball size fabric` succeeded, and its `<name>@<ver>: <n> bytes packed` lines are each at or under
+     **190,000,000** — the hard cap the real publish enforces after approval (`/qv-fabric-rollout`
+     § Gotchas). The job is advisory: `publish` reaches the gate even when it fails, so a failed or
+     over-cap size check is a stop, reported before the gate, never handed over. Its `maxTarballBytes`
+     warnings (200,417,383) are not the cap.
+   - The android-arm64 provider log's `Compiler found:` line for `arm64-android` is the Android NDK's
+     `clang++` (a path under `ndk/`), not the LLVM runtime clang. Anything else means slow Android
+     libraries; stop and report.
+   - Each slice's packed size is close to the previous release's (`npm view
+     @qvac/fabric-<platform>@<prev> dist.unpackedSize` for the unpacked comparison, or the previous run's
+     `bytes packed` lines). Flag any platform that moved by more than a few percent without a changelog
+     reason.
+5. **Hand off the gate.** Print the run link and the checks. **Never approve the deployment, and never
+   run `npm publish` or `npm dist-tag` yourself.**
+6. **Verify after approval.** The package list is every `Publishing <name>@<ver>` line in the `publish
+   fabric` log — the platform packages in `packages/fabric/package.json` **plus** backend packages such
+   as `@qvac/fabric-linux-x64-cuda`, which no `package.json` names. For each: `npm view <pkg>@<ver>
+   version` and `dist-tags.latest`. Check public access unauthenticated:
+   - platform and backend packages, metadata only (most do not install on this host's `os`/`cpu`):
+     `bash .agents/skills/_lib/npm-public-check.sh --view <scratchpad>/fabric-public-check <pkg>@<ver> …`;
+   - `@qvac/fabric` itself, with a real install (it pulls this host's platform package):
+     `bash .agents/skills/_lib/npm-public-check.sh <scratchpad>/fabric-public-install @qvac/fabric@<ver>`.
+
+   Large tarballs can 404 for ~15 minutes after the publish job; poll the `--view` check at the npm
+   interval and cap in `/qv-fabric-rollout` § CI runs before calling anything missing. Confirm
+   `git -C <repo> ls-remote --tags origin "refs/tags/fabric-v<ver>"`. No GitHub Release is created; that
+   is expected.
+
+**Partial publish.** Platform packages publish in order and the run stops at the first failure (e.g. npm
+`E413` on an oversized tarball). Published versions cannot be replaced, and a rerun fails the same way.
+Report exactly which packages reached npm; the fix ships as the next patch through `--rebuild`.
+
+**Flaky failures.** Investigate per `/qv-fabric-rollout` § CI runs. The auto-release never restarts a publish
+run that did not succeed. Ask first, then rerun with `gh run rerun <id> --failed` only after the run
+completes, at most once per run; it returns to the npm gate.
+
+## Phase 2d — close the validation PR
+
+Skipped under `--on-top-of-pr`: that PR is the feature PR, meant to merge, and its overlay was reverted in
+2b; re-run the sweep against `origin/main` after it merges as confirmation instead.
+
+After the registry PR has merged, show the validation PR, whether anyone else commented, and every open
+Phase 1 item, then ask **Close PR #<N> and delete its branch** · **Leave it open**. If it is already
+closed, say so. If it was merged, the overlay reached `main`: run the overlay sweep from
+[../qv-fabric-1-validate/references/on-top-of-pr.md](../qv-fabric-1-validate/references/on-top-of-pr.md)
+against `origin/main` and report it as a live problem.
+
+```bash
+gh pr close <N> --repo tetherto/qvac --delete-branch --comment "Phase 1 validation for qvac-fabric <VERSION> is complete; the overlay was scaffolding only. Closing unmerged by design."
+```
+
+## Hand off
+
+Report: tag, registry PR, bump PR, auto-release and publish runs, the published versions and sizes, and that Phase 3
+(`/qv-fabric-3-release`) can start once `@qvac/fabric@<ver>` is public. Print a Slack note if the user wants
+one; never post it yourself.
+
+## Shell discipline
+
+No heredocs, `$()`, `&&`/`||`/`;` chaining, pipes or redirects in direct commands (`CLAUDE.md`). Commit
+messages and PR bodies are written to scratchpad files and passed with `-F` / `--body-file`. Polling and
+log greps go in a scratchpad script run with `bash <file>`.
