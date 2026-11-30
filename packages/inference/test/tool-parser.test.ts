@@ -1851,3 +1851,11 @@ test('parseToolCalls: inkling dialect and the default chain both parse Inkling',
     t.alike(toolCalls[0]?.arguments, { city: 'Lima' }, `dialect=${dialect}`)
   }
 })
+
+test('parseInklingFormat: args written as a JSON string are decoded', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":"{\\"city\\":\\"Tokyo\\"}"}<|end_message|>'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.errors.length, 0)
+  t.alike(result.toolCalls[0]?.arguments, { city: 'Tokyo' })
+})

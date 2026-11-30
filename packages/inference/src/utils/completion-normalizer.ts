@@ -71,7 +71,8 @@ type DialectSpec = {
   callEndsTurn?: boolean
   // A block header whose call name sits between it and the tool opener
   // (`<|message_model|>NAME<|content_invoke_tool_json|>`). The name is held
-  // and dropped when a call follows; the header itself is always stripped.
+  // and goes into the tool frame when a call follows; the header never
+  // reaches content.
   toolHeader?: string
 }
 
@@ -389,8 +390,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return best
   }
 
-  function openToolFrame(marker: string, spec: FrameSpec, fromThinking: boolean) {
-    toolCallBuffer = marker
+  // `prefix` keeps a tool header and its call name in the buffered call.
+  function openToolFrame(marker: string, spec: FrameSpec, fromThinking: boolean, prefix = '') {
+    toolCallBuffer = prefix + marker
     activeToolFrame = spec
     toolFrameOpenedInThinking = fromThinking
     bareBodySeen = false
@@ -561,20 +563,22 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
   // What follows a tool header: a call name and a tool opener, a partial of
   // that ('pending'), or anything else (null).
-  function splitToolHeader(after: string): { opener: string; rest: string } | 'pending' | null {
+  function splitToolHeader(
+    after: string
+  ): { name: string; opener: string; rest: string } | 'pending' | null {
     const lt = after.indexOf('<|')
     const name = lt < 0 ? after : after.slice(0, lt)
     if (/\s/.test(name) || name.length > MAX_TOOL_HEADER_NAME) return null
     if (lt < 0) return 'pending'
     const tail = after.slice(lt)
     const opener = toolOpeners.find((m) => tail.startsWith(m))
-    if (opener && name) return { opener, rest: tail.slice(opener.length) }
+    if (opener && name) return { name, opener, rest: tail.slice(opener.length) }
     if (name && toolOpeners.some((m) => m.startsWith(tail))) return 'pending'
     return null
   }
 
-  // After a tool header in content: a call drops its name, anything else
-  // goes back to content without the header.
+  // After a tool header in content: a call keeps its name in the tool frame,
+  // anything else goes back to content without the header.
   function stepToolHeader(buf: string) {
     const named = splitToolHeader(buf)
     if (named === 'pending') {
@@ -582,7 +586,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       return ''
     }
     if (named) {
-      openToolFrame(named.opener, markerToEntry.get(named.opener)!.spec, false)
+      const spec = markerToEntry.get(named.opener)!.spec
+      openToolFrame(named.opener, spec, false, toolHeader + named.name)
       return named.rest
     }
     state = 'content'
@@ -604,7 +609,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           return ''
         }
         if (named) {
-          openToolFrame(named.opener, markerToEntry.get(named.opener)!.spec, false)
+          const spec = markerToEntry.get(named.opener)!.spec
+          openToolFrame(named.opener, spec, false, toolHeader + named.name)
           return named.rest
         }
         // A reasoning or answer block: the checks below decide the calls.

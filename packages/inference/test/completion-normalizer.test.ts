@@ -1698,3 +1698,18 @@ test('inkling: without tools the markers are still stripped', (t) => {
   t.absent(types(events).includes('thinkingDelta'))
   t.is(texts(events, 'contentDelta').join(''), 'Hi there')
 })
+
+test('inkling: a call named only in its header keeps the name', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"args":{"city":"Rome"}}<|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  t.is(calls.length, 1)
+  t.is(calls[0]!.call.name, 'get_weather')
+  t.alike(calls[0]!.call.arguments, { city: 'Rome' })
+  t.absent(types(events).includes('toolError'))
+  t.is(n.getAccumulated().contentText, '')
+})

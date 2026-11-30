@@ -63,7 +63,8 @@ export function parseInklingFormat(text: string, tools: Tool[]): ParserResult {
       errors.push(payloadError(raw, 'Inkling tool call has no function name'))
       continue
     }
-    const argsValue = args ?? {}
+    const argsValue =
+      typeof args === 'string' ? (readStructured(args, OBJECT_TYPE) ?? args) : (args ?? {})
     if (typeof argsValue !== 'object' || argsValue === null || Array.isArray(argsValue)) {
       errors.push(payloadError(raw, `Inkling tool call args for ${name} are not a JSON object`))
       continue
