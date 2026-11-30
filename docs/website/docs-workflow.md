@@ -425,7 +425,8 @@ None of these jobs is a required check.
 
 **Triggers:** a pull request into a `release-*` branch changes
 `packages/*/package.json` (the release PR, which bumps the versions); a push to
-a `release-*` branch changes `packages/*/docs/users/**`; or manual dispatch
+a `release-*` branch changes `packages/*/docs/users/**` or `packages/*/examples/**`
+(the paths versions files declare); or manual dispatch
 with the branch name.
 
 **What it does:** runs `scripts/update-pins.ts` from `main` against the

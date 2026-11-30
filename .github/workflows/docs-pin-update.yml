@@ -44,13 +44,18 @@ on:
       - release-*
     paths:
       - "packages/*/package.json"
-  # A change reaches a documentation root on a release branch: a documentation
-  # fix, or the release PR's own documentation.
+  # A change reaches a documentation root, or an example its pages import, on
+  # a release branch: a documentation fix, or the release PR's own changes.
   push:
     branches:
       - release-*
     paths:
       - "packages/*/docs/users/**"
+      # The examples pages import: a line is extracted from its commit with
+      # every path its versions file declares, and update-pins.ts moves the
+      # pin when any of them changed. A package that is not documented, or
+      # that the branch does not release, changes no pin.
+      - "packages/*/examples/**"
   workflow_dispatch:
     inputs:
       branch:
