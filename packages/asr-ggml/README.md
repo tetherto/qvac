@@ -213,7 +213,7 @@ still re-encodes windows, so transcript accuracy can vary with window context.
 The ggml runtime is the shared `@qvac/fabric` prebuild: the addon links it
 dynamically (`DT_NEEDED qvac__fabric-<host>@0.bare`), ships no ggml of its
 own, and shares one runtime in memory with every other fabric addon in the
-process. Speech engines are compiled into each addon from the checksum-pinned source in
+process. Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only
 the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built. See
 [`packages/fabric/INTEGRATION.md`](../fabric/INTEGRATION.md).
@@ -1143,10 +1143,10 @@ engine batches the decoder on Core ML only once a recording splits into
 enough segments; jobs without an offline transcription omit the field. The
 addon does not collect per-segment routing for streaming, so both fields are
 absent after streaming jobs. Export sidecars with
-`engines/parakeet/scripts/export-encoder-coreml.py`, preferably from an `f16`
+`engines/speech/parakeet/scripts/export-encoder-coreml.py`, preferably from an `f16`
 or `f32` GGUF (a quantized source works, but its rounding is baked into the
 sidecar every tier shares), from the
-[`qvac-fabric-speech.cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp)
+[`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp)
 tree at the ref `speech-source.json` pins; its
 [Parakeet backends guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/parakeet/docs/backends.md#core-ml-encoder-sidecar)
 has the per-model export commands. The

@@ -915,7 +915,7 @@ dispatches to the corresponding `audiogen-cpp` engine.
 - `addon/src/addon/AddonJs.hpp` — `createInstance` / `activate` / `runJob`.
 - `addon/src/model-interface/acestep/` — `AcestepModel`, wrapping the engine.
 - `addon/src/model-interface/minimax/` — desktop-only `MinimaxModel`.
-- Speech engines are compiled into each addon from the checksum-pinned source in [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built.
+- Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built.
 - The ggml runtime is the shared `@qvac/fabric` prebuild: the addon links it
   dynamically (`DT_NEEDED qvac__fabric-<host>@0.bare`) and ships no ggml of
   its own. The speech revision and checksum live in

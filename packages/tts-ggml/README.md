@@ -903,11 +903,11 @@ The MOSS sidecars, per stage against Metal with f16 models:
 | MOSS codec, streamed in 25-frame chunks | 1.03x | 1.13x |
 
 Export the sidecars from the model GGUFs with
-`engines/tts/scripts/export-supertonic-coreml.py`,
-`engines/tts/scripts/export-audio8-codec-coreml.py`,
-`engines/tts/scripts/export-chatterbox-coreml.py`, and
-`engines/tts/scripts/export-moss-{codec,sfx,speech-tokenizer}-coreml.py` from the
-[`qvac-fabric-speech.cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp)
+`engines/speech/tts/scripts/export-supertonic-coreml.py`,
+`engines/speech/tts/scripts/export-audio8-codec-coreml.py`,
+`engines/speech/tts/scripts/export-chatterbox-coreml.py`, and
+`engines/speech/tts/scripts/export-moss-{codec,sfx,speech-tokenizer}-coreml.py` from the
+[`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp)
 tree at the ref `speech-source.json` pins. Its
 [Supertonic](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/tts/docs/supertonic.md#core-ml-vocoder-sidecar),
 [Audio8](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/tts/docs/audio8.md#core-ml-codec-sidecar),
@@ -1893,14 +1893,14 @@ build becomes loadable once `npm run link:platform` (run by
 `npm run build:native`) wraps `prebuilds/<host>/` as that host's
 `@qvac/tts-ggml-<host>` package in `node_modules/`.
 
-Speech engines are compiled into each addon from the checksum-pinned source in
+Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only
 the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built.
 
 The ggml runtime is the shared `@qvac/fabric` prebuild: the addon links it
 dynamically (`DT_NEEDED qvac__fabric-<host>@0.bare`), ships no ggml of its
 own, and shares one runtime in memory with every other fabric addon in the
-process. Speech engines are compiled into each addon from the checksum-pinned source in
+process. Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only
 the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built. See
 [`packages/fabric/INTEGRATION.md`](../fabric/INTEGRATION.md).
