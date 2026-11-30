@@ -6,7 +6,7 @@
 
 - Fix the Windows JVM exiting when loading diffusion. Require `cmake-bare`
   1.9.0 or newer so addons resolve Bare symbols from the runtime library
-  when hosted inside Java.
+  when hosted inside Java ([#6049](https://github.com/tetherto/qvac/pull/6049)).
 
 ## [0.38.1] - 2026-11-24
 
