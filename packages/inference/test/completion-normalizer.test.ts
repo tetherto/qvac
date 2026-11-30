@@ -1623,3 +1623,78 @@ test('dialect thinking frames ignore tool openers and are not promoted', (t) => 
   t.is(joined(gemmaEvents, 'contentDelta'), '')
   t.is(gemmaEvents.filter((e) => e.type === 'toolCall' || e.type === 'toolError').length, 0)
 })
+
+// --- inkling ---
+
+function inklingConfig(overrides?: Partial<NormalizerConfig>) {
+  return baseConfig({
+    capabilities: TEXT_PARSE_CAPS,
+    tools: [GET_WEATHER_TOOL],
+    toolDialect: 'inkling',
+    captureThinking: true,
+    ...overrides
+  })
+}
+
+const INKLING_THINK = '<|message_model|><|content_thinking|>Need the weather.<|end_message|>'
+const INKLING_CALL =
+  '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>'
+
+function chars(text: string) {
+  return text.split('')
+}
+
+test('inkling: reasoning and answer blocks split into thinking and content', (t) => {
+  const n = createCompletionNormalizer(inklingConfig({ tools: [] }))
+  const text = INKLING_THINK + '<|message_model|><|content_text|>It is sunny.<|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  t.is(n.getAccumulated().thinkingText, 'Need the weather.')
+  t.is(n.getAccumulated().contentText, 'It is sunny.')
+  t.absent(types(events).includes('toolCall'))
+})
+
+test('inkling: a call streamed char by char leaks no name or markers', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const events = [
+    ...pushAll(n, chars(INKLING_THINK + INKLING_CALL)),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  t.is(calls.length, 1)
+  t.is(calls[0]!.call.name, 'get_weather')
+  t.alike(calls[0]!.call.arguments, { city: 'Tokyo' })
+  t.is(n.getAccumulated().contentText, '')
+  t.is(n.getAccumulated().thinkingText, 'Need the weather.')
+})
+
+test('inkling: parallel calls are both made', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const second = INKLING_CALL.replace(/Tokyo/g, 'Paris')
+  const events = [...pushAll(n, chars(INKLING_CALL + second)), ...n.finish({ stopReason: 'eos' })]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { arguments: unknown }
+  }>
+  t.alike(
+    calls.map((c) => c.call.arguments),
+    [{ city: 'Tokyo' }, { city: 'Paris' }]
+  )
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: an answer after a call makes it an example', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text = INKLING_CALL + '<|message_model|><|content_text|>Done.<|end_message|>'
+  const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'eos' })]
+  t.absent(types(events).includes('toolCall'))
+  t.ok(n.getAccumulated().contentText.endsWith('Done.'))
+})
+
+test('inkling: without tools the markers are still stripped', (t) => {
+  const n = createCompletionNormalizer(inklingConfig({ tools: [], captureThinking: false }))
+  const text = INKLING_THINK + '<|message_model|><|content_text|>Hi there<|end_message|>'
+  const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'eos' })]
+  t.absent(types(events).includes('thinkingDelta'))
+  t.is(texts(events, 'contentDelta').join(''), 'Hi there')
+})
