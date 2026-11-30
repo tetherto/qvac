@@ -86,6 +86,7 @@ extra["python"] = python
 val generateContract = tasks.register<Exec>("generateContract") {
     inputs.files(fileTree("scripts") { include("*.py") })
     inputs.file("scripts/schema-type-names.json")
+    inputs.file("scripts/released-type-names.json")
     inputs.files(fileTree(sdkDirectory.resolve("src")), fileTree(sdkDirectory.resolve("scripts/contract")))
     inputs.files(sdkDirectory.resolve("package.json"), sdkDirectory.resolve("scripts/export-contract.ts"))
     inputs.files(fileTree(projectDir.parentFile.resolve("inference/dist")))
