@@ -745,13 +745,8 @@ bool samplingChanged(
 bool applyToolGrammar(
     common_params_sampling& next, const Tokenizer& tokenize,
     const PromptRenderResult& rendered) {
-  std::set<llama_token> preserved;
-  for (const std::string& text : rendered.preservedTokens) {
-    const auto ids = tokenize(text);
-    if (ids.size() == 1) {
-      preserved.insert(ids[0]);
-    }
-  }
+  std::set<llama_token> preserved =
+      preservedTokenIds(tokenize, rendered.preservedTokens);
 
   std::vector<common_grammar_trigger> triggers;
   triggers.reserve(rendered.grammarTriggers.size());
@@ -1156,6 +1151,30 @@ bool configureTemplateDerivedSampling(
     params.sampling = std::move(next);
   }
   return changed;
+}
+
+std::set<llama_token> preservedTokenIds(
+    const Tokenizer& tokenize, const std::vector<std::string>& texts) {
+  std::set<llama_token> preserved;
+  if (!tokenize) {
+    return preserved;
+  }
+  for (const std::string& text : texts) {
+    const auto ids = tokenize(text);
+    if (ids.size() == 1) {
+      preserved.insert(ids[0]);
+    }
+  }
+  return preserved;
+}
+
+bool rendersTokenAsText(
+    bool special, const std::set<llama_token>& preserved,
+    const llama_vocab* vocab, llama_token token) {
+  // llama-server also renders a preserved end-of-generation token and strips
+  // it with its chat parser; the addon passes the text through unparsed.
+  return special ||
+         (preserved.contains(token) && !llama_vocab_is_eog(vocab, token));
 }
 
 size_t generationPromptTailLength(

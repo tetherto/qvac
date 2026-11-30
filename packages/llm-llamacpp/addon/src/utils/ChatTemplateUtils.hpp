@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -283,6 +284,26 @@ bool configureTemplateDerivedSampling(
     common_params& params, const Tokenizer& tokenize,
     const PromptRenderResult& rendered, bool toolsRequested,
     const std::optional<ReasoningTags>& fallbackReasoningTags);
+
+/**
+ * @brief The ids of a render's `preservedTokens`, keeping only strings that
+ * tokenize to a single id, as fabric's `common_sampling_add_preserved_tokens`
+ * does. Empty when @p tokenize is empty.
+ */
+[[nodiscard]] std::set<llama_token> preservedTokenIds(
+    const Tokenizer& tokenize, const std::vector<std::string>& texts);
+
+/**
+ * @brief Whether a generated token is rendered with its special-token text.
+ *
+ * As llama-server's `accept_special_token`: under @p special, or when the
+ * request's chat format preserves the token (@p preserved, from every render
+ * with or without tools), so the format's markers reach the caller. A
+ * preserved end-of-generation token stays hidden, since generation stops on it.
+ */
+[[nodiscard]] bool rendersTokenAsText(
+    bool special, const std::set<llama_token>& preserved,
+    const llama_vocab* vocab, llama_token token);
 
 /**
  * @brief The template-side view of a request's `tool_choice`.

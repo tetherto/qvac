@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Generated text keeps the special tokens the chat template marks as
+  preserved, with or without tools, as llama-server does. Inkling 2 lost its
+  `<|message_model|>`, `<|content_thinking|>`, `<|content_text|>`,
+  `<|content_invoke_tool_json|>` and `<|end_message|>` markers, so its
+  reasoning, answer and tool calls arrived as one unmarked string. Gemma 4's
+  `<|turn>` now shows too when the model emits it. A preserved
+  end-of-generation token is still not emitted.
+
 ## [0.74.0] - 2026-11-27
 
 ### Fixed

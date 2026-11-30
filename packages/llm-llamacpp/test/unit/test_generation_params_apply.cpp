@@ -11,6 +11,7 @@
 #include "utils/ChatTemplateUtils.hpp"
 
 using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
+using qvac_lib_inference_addon_llama::utils::preservedTokenIds;
 using qvac_lib_inference_addon_llama::utils::PromptRenderResult;
 using qvac_lib_inference_addon_llama::utils::reasoningBudgetSamplerBuilt;
 using qvac_lib_inference_addon_llama::utils::ReasoningTags;
@@ -336,6 +337,14 @@ TEST(
       params, stubTokenizer(), toolRender(), true, std::nullopt));
   EXPECT_EQ(params.sampling.preserved_tokens, (std::set<llama_token>{101, 102}))
       << "\"multi\" tokenizes to two ids and must be dropped";
+}
+
+TEST(PreservedTokenIdsTest, KeepsOnlySingleIdTokens) {
+  EXPECT_EQ(
+      preservedTokenIds(
+          stubTokenizer(), {"<tool_call>", "</tool_call>", "multi", "unknown"}),
+      (std::set<llama_token>{101, 102}));
+  EXPECT_TRUE(preservedTokenIds(Tokenizer{}, {"<tool_call>"}).empty());
 }
 
 TEST(TemplateDerivedSamplingTest, WordTriggerPromotedToTokenWhenSingleId) {
