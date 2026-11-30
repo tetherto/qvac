@@ -1244,8 +1244,21 @@ std::optional<ReasoningTags> historyReasoningTags(
   if (isHarmonyModel(model) || open.starts_with("<|channel|>")) {
     return std::nullopt;
   }
-  return selectReasoningTagSource(
-      open, trim(rendered.thinkingEndTag), fallback);
+  // A close tag the template also ends ordinary messages with (Inkling's
+  // `<|end_message|>`) does not mark where reasoning stops: cutting at it
+  // would move an answer into the reasoning. Left whole, as Harmony is.
+  const std::string close = trim(rendered.thinkingEndTag);
+  const std::string_view body =
+      std::string_view(rendered.prompt).ends_with(rendered.generationPrompt)
+          ? std::string_view(rendered.prompt)
+                .substr(
+                    0,
+                    rendered.prompt.size() - rendered.generationPrompt.size())
+          : std::string_view(rendered.prompt);
+  if (!close.empty() && body.find(close) != std::string_view::npos) {
+    return std::nullopt;
+  }
+  return selectReasoningTagSource(open, close, fallback);
 }
 
 } // namespace utils

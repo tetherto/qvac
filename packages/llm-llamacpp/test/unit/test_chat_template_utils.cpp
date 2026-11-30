@@ -1276,18 +1276,26 @@ TEST_F(ChatTemplateUtilsTest, HistoryReasoningTagsComeFromTheTemplate) {
   EXPECT_FALSE(historyReasoningTags(harmony.get(), nullptr, true).has_value());
 }
 
+namespace {
+
+// Selects fabric's Inkling handler (`<|message_user|>` and
+// `<|content_image|>`): every block, thinking or not, ends with
+// `<|end_message|>`.
+constexpr const char* INKLING_STYLE_TEMPLATE =
+    "{%- for m in messages -%}"
+    "{%- if m.role == 'user' -%}<|message_user|>"
+    "{%- else -%}<|message_model|>{%- endif -%}"
+    "{%- if m.content is string -%}"
+    "<|content_text|>{{ m.content }}<|end_message|>"
+    "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+    "{%- endfor -%}";
+
+} // namespace
+
 // Inkling frames thinking, text and tool calls with special tokens. The
 // render reports them as preserved without tools too, so generation can
 // render them for a request that declares none.
 TEST_F(ChatTemplateUtilsTest, GetPromptExportsInklingMarkersWithoutTools) {
-  constexpr const char* INKLING_STYLE_TEMPLATE =
-      "{%- for m in messages -%}"
-      "{%- if m.role == 'user' -%}<|message_user|>"
-      "{%- else -%}<|message_model|>{%- endif -%}"
-      "{%- if m.content is string -%}"
-      "<|content_text|>{{ m.content }}<|end_message|>"
-      "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
-      "{%- endfor -%}";
   common_chat_templates_ptr tmpls =
       common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
   common_chat_templates_inputs inputs;
@@ -1306,6 +1314,27 @@ TEST_F(ChatTemplateUtilsTest, GetPromptExportsInklingMarkersWithoutTools) {
           "<|content_text|>",
           "<|content_invoke_tool_json|>",
           "<|end_message|>"}));
+}
+
+// Inkling's thinking close, `<|end_message|>`, ends its answer blocks too, so
+// it cannot mark where reasoning stops in a replayed answer: a text-only
+// answer would move into `reasoning_content`. No tags, so history is left
+// whole, as for Harmony.
+TEST_F(
+    ChatTemplateUtilsTest, HistoryReasoningTagsSkipACloseThatEndsEveryBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  common_chat_templates_inputs inputs;
+  inputs.use_jinja = true;
+  common_chat_msg user;
+  user.role = "user";
+  user.content = "Hi";
+  inputs.messages = {user};
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  ASSERT_EQ(rendered.thinkingStartTag, "<|content_thinking|>");
+  ASSERT_EQ(rendered.thinkingEndTag, "<|end_message|>");
+
+  EXPECT_FALSE(historyReasoningTags(tmpls.get(), nullptr, true).has_value());
 }
 
 // llama-server's `accept_special_token` on a real vocabulary: a control token

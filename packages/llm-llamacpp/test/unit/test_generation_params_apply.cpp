@@ -337,9 +337,7 @@ TEST(
       params, stubTokenizer(), toolRender(), true, std::nullopt));
   EXPECT_EQ(params.sampling.preserved_tokens, (std::set<llama_token>{101, 102}))
       << "\"multi\" tokenizes to two ids and must be dropped";
-}
-
-TEST(PreservedTokenIdsTest, KeepsOnlySingleIdTokens) {
+  // The shared conversion the contexts use for the tokens they render.
   EXPECT_EQ(
       preservedTokenIds(
           stubTokenizer(), {"<tool_call>", "</tool_call>", "multi", "unknown"}),

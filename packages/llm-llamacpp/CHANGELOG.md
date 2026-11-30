@@ -10,7 +10,10 @@
   `<|content_invoke_tool_json|>` and `<|end_message|>` markers, so its
   reasoning, answer and tool calls arrived as one unmarked string. Gemma 4's
   `<|turn>` now shows too when the model emits it. A preserved
-  end-of-generation token is still not emitted
+  end-of-generation token is still not emitted. An assistant message in the
+  history is not split into reasoning and answer when its template's thinking
+  close also ends the other messages (Inkling's `<|end_message|>`), so a
+  replayed Inkling answer keeps its text
   ([#6055](https://github.com/tetherto/qvac/pull/6055)).
 
 ## [0.74.0] - 2026-11-27

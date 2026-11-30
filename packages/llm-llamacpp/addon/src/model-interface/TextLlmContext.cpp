@@ -2223,6 +2223,7 @@ void TextLlmContext::resetStateKeepingMemory(bool resetStats) {
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
   thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   requestRollback_.clear();
   llama_synchronize(modelCtx_.lctx);
   if (resetStats) {

@@ -205,7 +205,9 @@ PromptRenderResult getPrompt(
  * surrounding whitespace. Falls back to `selectReasoningTagsForModel` when the
  * template reports none, the order the reasoning detector uses. A template
  * that cannot render the probe falls back too. Harmony (gpt-oss) returns
- * `std::nullopt`: its answers are channels, which this split cannot cut.
+ * `std::nullopt`: its answers are channels, which this split cannot cut. So
+ * does a template whose close tag also ends the probe's ordinary messages
+ * (Inkling's `<|end_message|>`), since cutting at it would cut an answer.
  */
 std::optional<ReasoningTags> historyReasoningTags(
     const struct common_chat_templates* tmpls, const ::llama_model* model,
@@ -298,8 +300,9 @@ bool configureTemplateDerivedSampling(
  *
  * As llama-server's `accept_special_token`: under @p special, or when the
  * request's chat format preserves the token (@p preserved, from every render
- * with or without tools), so the format's markers reach the caller. A
- * preserved end-of-generation token stays hidden, since generation stops on it.
+ * with or without tools), so the format's markers reach the caller. Unlike
+ * llama-server, a preserved end-of-generation token stays hidden: the addon
+ * has no chat parser to strip it from the text.
  */
 [[nodiscard]] bool rendersTokenAsText(
     bool special, const std::set<llama_token>& preserved,
