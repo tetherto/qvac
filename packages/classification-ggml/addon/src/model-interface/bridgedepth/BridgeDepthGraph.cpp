@@ -262,7 +262,14 @@ T* layerNorm(ggml_context* ctx, T* x, T* w, T* b, float eps) {
   return b ? ggml_add(ctx, x, b) : x;
 }
 
-T* linear(ggml_context* ctx, T* x, T* w, T* b) {
+// nn.Linear, optionally followed by GELU (erf) or plus a residual laid out like
+// the result. Both are applied before the result is reshaped back, so MUL_MAT,
+// the bias ADD and the GELU or the residual ADD are adjacent graph nodes, which
+// the backends fuse into one kernel. The residual is the first operand, so its
+// reshape is ordered before the MUL_MAT.
+T* linear(
+    ggml_context* ctx, T* x, T* w, T* b, bool gelu = false,
+    T* residual = nullptr) {
   // Token tensors are often [C, 1 or 2, W, H]: passed as is, ne11 is tiny and
   // Metal runs one mat-vec per (W, H) slice, about 10x slower than one GEMM.
   if (ggml_is_contiguous(x) && x->ne[1] != ggml_nrows(x)) {
@@ -271,18 +278,36 @@ T* linear(ggml_context* ctx, T* x, T* w, T* b) {
     // The bias goes on the product itself, before the reshape: CUDA folds an
     // ADD that directly follows the MUL_MAT into the matmul.
     x = b ? ggml_add(ctx, x, b) : x;
-    return ggml_reshape_4d(ctx, x, x->ne[0], n1, n2, n3);
+    x = gelu ? ggml_gelu_erf(ctx, x) : x;
+    if (residual && ggml_is_contiguous(residual)) {
+      x = ggml_add(
+          ctx,
+          ggml_reshape_2d(ctx, residual, residual->ne[0], ggml_nrows(residual)),
+          x);
+      residual = nullptr;
+    }
+    x = ggml_reshape_4d(ctx, x, x->ne[0], n1, n2, n3);
+    return residual ? ggml_add(ctx, residual, x) : x;
   }
   x = ggml_mul_mat(ctx, w, x);
-  return b ? ggml_add(ctx, x, b) : x;
+  x = b ? ggml_add(ctx, x, b) : x;
+  x = gelu ? ggml_gelu_erf(ctx, x) : x;
+  return residual ? ggml_add(ctx, residual, x) : x;
 }
 
 // nn.Linear restricted to the output channels [c0, c0 + n). The rows of w and
 // b are taken as views, so a projection that holds q, k and v in one weight
-// gives them as separate tensors and nothing slices the activations.
-T* linearRows(ggml_context* ctx, T* x, T* w, T* b, int64_t c0, int64_t n) {
+// gives them as separate tensors and nothing slices the activations. The bias
+// view goes to `early`, which run() puts first in the graph: otherwise the
+// view node sits between the MUL_MAT and its bias ADD, and the backends do not
+// fuse the two.
+T* linearRows(
+    ggml_context* ctx, T* x, T* w, T* b, int64_t c0, int64_t n,
+    std::vector<T*>& early) {
   T* rows = ggml_view_2d(ctx, w, w->ne[0], n, w->nb[1], c0 * w->nb[1]);
-  return linear(ctx, x, rows, ggml_view_1d(ctx, b, n, c0 * b->nb[0]));
+  T* bias = ggml_view_1d(ctx, b, n, c0 * b->nb[0]);
+  early.push_back(bias);
+  return linear(ctx, x, rows, bias);
 }
 
 // Zero padding at the start of dim 0 or 1. Metal's PAD only pads at the end
@@ -553,6 +578,8 @@ struct BridgeDepthGraph::Impl {
   // The inputs a slot keeps for the measured size (HostConstants).
   uint64_t measuredSlotConstantBytes = 0;
   uint64_t readBufferBytes = 0;      // largest tensor, the load read buffer
+  // Weight views run() adds to the graph before anything else, see linearRows.
+  std::vector<T*> earlyNodes;
 
   int monoDepth = 12;
   int monoHeads = 6;
@@ -723,7 +750,11 @@ struct BridgeDepthGraph::Impl {
     ggml_cgraph* gf = ggml_new_graph_custom(ctx, GRAPH_SIZE, false);
     Inputs inputs;
     inputs.shapesOnly = measureOnly;
+    earlyNodes.clear();
     Outputs outs = build(ctx, inputs);
+    for (T* t : earlyNodes)
+      ggml_build_forward_expand(gf, t);
+    earlyNodes.clear();
     for (auto& [name, t] : outs) {
       t = ggml_cont(ctx, t);
       ggml_set_output(t);
@@ -911,8 +942,7 @@ struct BridgeDepthGraph::Impl {
     h = layerNorm(
         ctx, x, weight(p + "norm2.weight"), weight(p + "norm2.bias"), 1e-6f);
     h = linear(
-        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"));
-    h = ggml_gelu_erf(ctx, h);
+        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"), true);
     h = linear(
         ctx, h, weight(p + "mlp.fc2.weight"), weight(p + "mlp.fc2.bias"));
     return ggml_add(ctx, x, ggml_mul(ctx, h, weight(p + "ls2.gamma")));
@@ -1086,8 +1116,7 @@ struct BridgeDepthGraph::Impl {
         weight(p + "block.2.bias"),
         1e-6f);
     h = linear(
-        ctx, h, weight(p + "block.3.weight"), weight(p + "block.3.bias"));
-    h = ggml_gelu_erf(ctx, h);
+        ctx, h, weight(p + "block.3.weight"), weight(p + "block.3.bias"), true);
     h = linear(
         ctx, h, weight(p + "block.5.weight"), weight(p + "block.5.bias"));
     T* ls = weight(p + "layer_scale");
@@ -1284,7 +1313,8 @@ struct BridgeDepthGraph::Impl {
             weight(p + name + ".weight"),
             weight(p + name + ".bias"),
             idx * half,
-            half);
+            half,
+            earlyNodes);
       };
       return cswinAttention(
           ctx,
@@ -1298,16 +1328,19 @@ struct BridgeDepthGraph::Impl {
     T* x1 = branch(0, maskCol);
     T* x2 = branch(1, maskRow);
     T* a = concatChannels(ctx, x1, x2);
-    a = linear(ctx, a, weight(p + "proj.weight"), weight(p + "proj.bias"));
-    x = ggml_add(ctx, x, a);
+    x = linear(
+        ctx, a, weight(p + "proj.weight"), weight(p + "proj.bias"), false, x);
     T* h = layerNorm(
         ctx, x, weight(p + "norm2.weight"), weight(p + "norm2.bias"), 1e-6f);
     h = linear(
-        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"));
-    h = ggml_gelu_erf(ctx, h);
-    h = linear(
-        ctx, h, weight(p + "mlp.fc2.weight"), weight(p + "mlp.fc2.bias"));
-    return ggml_add(ctx, x, h);
+        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"), true);
+    return linear(
+        ctx,
+        h,
+        weight(p + "mlp.fc2.weight"),
+        weight(p + "mlp.fc2.bias"),
+        false,
+        x);
   }
 
   // fourier_coord_embed(coord, N_freqs=15, normalizer): coord [1, N, ...] ->
@@ -1487,8 +1520,8 @@ struct BridgeDepthGraph::Impl {
         ctx,
         corr,
         weight(pp + "corr_encoder.0.weight"),
-        weight(pp + "corr_encoder.0.bias"));
-    corr = ggml_gelu_erf(ctx, corr);
+        weight(pp + "corr_encoder.0.bias"),
+        true);
     corr = linear(
         ctx,
         corr,
@@ -1706,17 +1739,20 @@ struct BridgeDepthGraph::Impl {
     T* rDim =
         ggml_get_rows(ctx, table, idx); // [3C, Tk*Tq] = [(h, chunk, c), j, i]
     rDim = ggml_reshape_4d(ctx, rDim, dHead, 3, nHeads, tokK * tokQ);
-    auto chunk = [&](int ci) { // -> [c, h, j, i]
-      T* t = ggml_view_3d(
+    // One chunk as a strided [c, h, j, i] view, so the permute copy below is
+    // the only copy of it.
+    auto chunk = [&](int ci) {
+      return ggml_view_4d(
           ctx,
           rDim,
           dHead,
           nHeads,
-          tokK * tokQ,
+          tokK,
+          tokQ,
           rDim->nb[2],
           rDim->nb[3],
+          rDim->nb[3] * tokK,
           ci * rDim->nb[1]);
-      return ggml_reshape_4d(ctx, ggml_cont(ctx, t), dHead, nHeads, tokK, tokQ);
     };
     T* qRpe = ggml_reshape_3d(
         ctx,
@@ -1773,7 +1809,7 @@ struct BridgeDepthGraph::Impl {
   // multiple of 4, 1/8 grid of 2), and the check below guards that.
   T* crossAttention(
       ggml_context* ctx, T* x, T* context, const std::string& p, T* idx,
-      int winQ, int winK, const AlignInputs& in) {
+      int winQ, int winK, const AlignInputs& in, T* residual) {
     const int64_t mDim = x->ne[1], wDim = x->ne[2], hDim = x->ne[3];
     const int64_t wPad = (wDim + winQ - 1) / winQ * winQ,
                   hPad = (hDim + winQ - 1) / winQ * winQ;
@@ -1788,8 +1824,8 @@ struct BridgeDepthGraph::Impl {
     const int64_t cDim = q->ne[0];
     T* kvW = weight(p + "projkv.weight"); // rows (k, v)
     T* kvB = weight(p + "projkv.bias");
-    T* k = linearRows(ctx, context, kvW, kvB, 0, cDim);
-    T* v = linearRows(ctx, context, kvW, kvB, cDim, cDim);
+    T* k = linearRows(ctx, context, kvW, kvB, 0, cDim, earlyNodes);
+    T* v = linearRows(ctx, context, kvW, kvB, cDim, cDim, earlyNodes);
     const WindowOrder& orderQ = in.windows.at(winQ);
     const WindowOrder& orderK = in.windows.at(winK);
     T* qw = windowPartition(ctx, padTokens(ctx, q, wPad, hPad), winQ, orderQ);
@@ -1805,7 +1841,13 @@ struct BridgeDepthGraph::Impl {
         nullptr);
     o = cropTokens(
         ctx, windowReverse(ctx, o, mDim, wPad, hPad, winQ, orderQ), wDim, hDim);
-    return linear(ctx, o, weight(p + "proj.weight"), weight(p + "proj.bias"));
+    return linear(
+        ctx,
+        o,
+        weight(p + "proj.weight"),
+        weight(p + "proj.bias"),
+        false,
+        residual);
   }
 
   // CrossBlock: x [C, M, W, H] query side, context [C, N, W, H]; the 31-wide
@@ -1825,16 +1867,18 @@ struct BridgeDepthGraph::Impl {
         1e-6f);
     if (ctxPos)
       cn = concatChannels(ctx, cn, ctxPos);
-    x = ggml_add(
-        ctx, x, crossAttention(ctx, xn, cn, p + "attn.", idx, winQ, winK, in));
+    x = crossAttention(ctx, xn, cn, p + "attn.", idx, winQ, winK, in, x);
     T* h = layerNorm(
         ctx, x, weight(p + "norm2.weight"), weight(p + "norm2.bias"), 1e-6f);
     h = linear(
-        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"));
-    h = ggml_gelu_erf(ctx, h);
-    h = linear(
-        ctx, h, weight(p + "mlp.fc2.weight"), weight(p + "mlp.fc2.bias"));
-    return ggml_add(ctx, x, h);
+        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"), true);
+    return linear(
+        ctx,
+        h,
+        weight(p + "mlp.fc2.weight"),
+        weight(p + "mlp.fc2.bias"),
+        false,
+        x);
   }
 
   // NMP.Attention: attention among the N proposals of one pixel, no MLP.
@@ -1882,8 +1926,8 @@ struct BridgeDepthGraph::Impl {
     T* o = ggml_mul_mat(ctx, vt, kq);                      // [Dh, Nq, Hh, HW]
     o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));  // [Dh, Hh, N, HW]
     o = ggml_reshape_4d(ctx, o, cDim, nDim, wDim, hDim);
-    o = linear(ctx, o, weight(p + "proj.weight"), weight(p + "proj.bias"));
-    return ggml_add(ctx, x, o);
+    return linear(
+        ctx, o, weight(p + "proj.weight"), weight(p + "proj.bias"), false, x);
   }
 
   // SwinNMP: shifted-window attention over (pixel, proposal) tokens with the
@@ -1906,9 +1950,9 @@ struct BridgeDepthGraph::Impl {
     T* qkvB = weight(p + "attn.qkv.bias");
     T* o = rpeAttention(
         ctx,
-        linearRows(ctx, xw, qkvW, qkvB, 0, cDim),
-        linearRows(ctx, xw, qkvW, qkvB, cDim, cDim),
-        linearRows(ctx, xw, qkvW, qkvB, 2 * cDim, cDim),
+        linearRows(ctx, xw, qkvW, qkvB, 0, cDim, earlyNodes),
+        linearRows(ctx, xw, qkvW, qkvB, cDim, cDim, earlyNodes),
+        linearRows(ctx, xw, qkvW, qkvB, 2 * cDim, cDim, earlyNodes),
         weight(p + "attn.relative_position_enc_table"),
         idx,
         mask);
@@ -1921,11 +1965,14 @@ struct BridgeDepthGraph::Impl {
     T* h = layerNorm(
         ctx, x, weight(p + "norm2.weight"), weight(p + "norm2.bias"), 1e-6f);
     h = linear(
-        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"));
-    h = ggml_gelu_erf(ctx, h);
-    h = linear(
-        ctx, h, weight(p + "mlp.fc2.weight"), weight(p + "mlp.fc2.bias"));
-    return ggml_add(ctx, x, h);
+        ctx, h, weight(p + "mlp.fc1.weight"), weight(p + "mlp.fc1.bias"), true);
+    return linear(
+        ctx,
+        h,
+        weight(p + "mlp.fc2.weight"),
+        weight(p + "mlp.fc2.bias"),
+        false,
+        x);
   }
 
   // NMRF.sample_fmap: x-only bilinear sample of fmap at w - d with zeros
@@ -2002,8 +2049,8 @@ struct BridgeDepthGraph::Impl {
         ctx,
         feat,
         weight("stereo.ffn.fc1.weight"),
-        weight("stereo.ffn.fc1.bias"));
-    e = ggml_gelu_erf(ctx, e);
+        weight("stereo.ffn.fc1.bias"),
+        true);
     e = linear(
         ctx, e, weight("stereo.ffn.fc2.weight"), weight("stereo.ffn.fc2.bias"));
     T* pos = fourierEmbed(ctx, disp, in.freqs, 3.14f / normalizer);
