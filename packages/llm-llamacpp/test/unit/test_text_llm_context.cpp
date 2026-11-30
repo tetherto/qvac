@@ -108,7 +108,8 @@ TEST_F(TextLlmContextTest, NamedEffortChangesOnlyTheRequestThatSetsIt) {
       .vocab = llama_model_get_vocab(model->getModel()),
   };
   common_params params;
-  params.chat_template = qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE;
+  params.chat_template =
+      qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE;
   TextLlmContext driver(params, shared, /*seqId=*/0);
   common_chat_msg question;
   question.role = "user";

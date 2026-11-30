@@ -225,7 +225,8 @@ TEST(PrimeToolsPrefixTest, NamedEffortAppliesToPrimingAndLaterQuestions) {
   }
 }
 
-TEST(PrimeToolsPrefixTest, ExplicitEffortRejectsUnsupportedAndDisabledThinking) {
+TEST(
+    PrimeToolsPrefixTest, ExplicitEffortRejectsUnsupportedAndDisabledThinking) {
   const auto tmpls =
       common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
   auto inputs = makeSystemOnly();
