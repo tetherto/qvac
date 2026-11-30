@@ -390,3 +390,89 @@ TEST_P(NmtCppModelWrapperTest, ModelApi_Process_EmptyInput_NoThrow) {
   TranslationModel wrapper(getValidModelPath());
   EXPECT_NO_THROW(wrapper.process(make_empty_input()));
 }
+
+// ============================================================================
+// Long input: inputs longer than the encoder context, or whose translation is
+// longer than the decoder context, are translated sentence by sentence instead
+// of coming back empty or with sentences missing.
+// ============================================================================
+
+namespace {
+
+int countDanda(const std::string& text) {
+  const std::string danda = "\xE0\xA5\xA4"; // U+0964
+  int count = 0;
+  for (size_t pos = text.find(danda); pos != std::string::npos;
+       pos = text.find(danda, pos + danda.size())) {
+    ++count;
+  }
+  return count;
+}
+
+// Twelve sentences, more than 256 tokens.
+const std::string kLongParagraph =
+    "The village library opened its doors again last spring after being closed "
+    "for nearly three years because of repairs to the roof. "
+    "Dr. Meera Rao, who has run the library since it was founded, said that "
+    "more than four hundred families signed up during the first month. "
+    "Children now come every afternoon to read comic books, finish their "
+    "homework and borrow picture books for their younger brothers and sisters. "
+    "On weekends the main hall is used for free classes in computers, sewing "
+    "and basic accounting for small shop owners. "
+    "A group of retired teachers volunteers there twice a week to help "
+    "students prepare for their school examinations. "
+    "The library also started a small mobile service that carries books by "
+    "bicycle to farms that are far from the main road. "
+    "Last month the district council promised to pay for new shelves, better "
+    "lighting and a reading corner for people who cannot see well. "
+    "Many parents say that the library has become the safest and quietest "
+    "place in the village for their children to spend time. "
+    "Some older residents visit every morning simply to read the newspapers "
+    "and talk with their friends over a cup of tea. "
+    "The librarian hopes to add a section of books in local languages so that "
+    "more grandparents can read stories to their grandchildren. "
+    "Next year the library plans to hold its first book fair, inviting authors "
+    "and publishers from the nearby towns. "
+    "Everyone involved agrees that a building full of books has changed the "
+    "daily life of the village in ways nobody expected.";
+
+std::string translateLongParagraph(int64_t beamSize) {
+  TranslationModel wrapper(
+      qvac_lib_inference_addon_nmt::test_indic::getValidModelPath());
+  wrapper.setConfig({{"beamsize", beamSize}});
+  wrapper.load();
+  return std::any_cast<std::string>(
+      wrapper.process(std::string("eng_Latn hin_Deva ") + kLongParagraph));
+}
+
+} // namespace
+
+TEST(NmtIndicLongInput, SplitIntoSentences) {
+  using Sentences = std::vector<std::string>;
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("One. Two! Three? Four"),
+      (Sentences{"One.", "Two!", "Three?", "Four"}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Dr. Rao met J. K. Singh at 3.5 km. They talked."),
+      (Sentences{"Dr. Rao met J. K. Singh at 3.5 km.", "They talked."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "It costs 5 rupees, e.g. today. done"),
+      (Sentences{"It costs 5 rupees, e.g. today. done"}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xE0\xA4\x95\xE0\xA5\xA4 \xE0\xA4\x96\xE0\xA5\xA4"),
+      (Sentences{"\xE0\xA4\x95\xE0\xA5\xA4", "\xE0\xA4\x96\xE0\xA5\xA4"}));
+  EXPECT_TRUE(TranslationModel::splitIntoSentences("   ").empty());
+}
+
+TEST(NmtIndicLongInput, LongParagraphKeepsEverySentenceWithBeamSearch) {
+  const std::string output = translateLongParagraph(4);
+  EXPECT_EQ(countDanda(output), 12) << output;
+}
+
+TEST(NmtIndicLongInput, LongParagraphKeepsEverySentenceWithGreedyDecoding) {
+  const std::string output = translateLongParagraph(1);
+  EXPECT_EQ(countDanda(output), 12) << output;
+}

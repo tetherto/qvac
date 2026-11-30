@@ -414,6 +414,10 @@ struct nmt_state {
 
   std::vector<int32_t> decoder_inputs;
   std::string result_all;
+
+  // False when the last nmt_full stopped because the decoder ran out of room
+  // (n_decoder_ctx) before end of sentence, so result_all is cut short.
+  bool output_complete = true;
 };
 
 struct nmt_context_params {
@@ -512,7 +516,15 @@ struct nmt_context {
 
 int nmt_encode(struct nmt_context* ctx);
 
+// nmt_full returns this when the tokenized input does not fit in the encoder
+// context (n_encoder_ctx); nothing is translated.
+constexpr int kNmtErrInputTooLong = -2;
+
 int nmt_full(struct nmt_context* ctx, const char* inputText);
+
+// After nmt_full returns 0: false when the output was cut short because the
+// decoder reached n_decoder_ctx before end of sentence.
+bool nmtOutputComplete(struct nmt_context* ctx);
 
 int nmtTokenCount(struct nmt_context* ctx, const char* text);
 

@@ -150,6 +150,14 @@ static int nmt_process_chunk(struct nmt_context* ctx) {
   int max_tokens = 50;
   max_tokens = ctx->model.config.max_length > 0 ? ctx->model.config.max_length
                                                 : max_tokens;
+  // The self-attention KV cache holds n_decoder_ctx positions. Decoding past
+  // it fails (greedy) or silently drops beams (beam search), so stop there and
+  // report the output as incomplete instead.
+  const int decoder_capacity = ctx->model.hparams.n_decoder_ctx;
+  const bool capped_by_capacity = max_tokens >= decoder_capacity;
+  if (capped_by_capacity) {
+    max_tokens = decoder_capacity;
+  }
 
   t_start_us = get_time_us();
 
@@ -162,6 +170,13 @@ static int nmt_process_chunk(struct nmt_context* ctx) {
 
   if (result != 0) {
     return result;
+  }
+
+  const auto& out_tokens = ctx->state->decoder_inputs;
+  const bool ended_with_eos = !out_tokens.empty() && out_tokens.back() == 2;
+  if (!ended_with_eos && capped_by_capacity &&
+      static_cast<int>(out_tokens.size()) >= max_tokens) {
+    state->output_complete = false;
   }
 
   ctx->state->t_decode_us += get_time_us() - t_start_us;
@@ -196,27 +211,39 @@ int nmt_full(struct nmt_context* ctx, const char* input_text) {
   token_log << "]";
   QLOG(qvac_lib_inference_addon_cpp::logger::Priority::INFO, token_log.str());
 
-  for (size_t i = 0; i < state->text_tokens.size() -
-                             (state->text_tokens.back() == 0 ? 1 : 0);) {
-    state->text_tokens_begin = i;
-    const size_t remaining_tokens = state->text_tokens.size() - i;
-    state->tokens_to_process = static_cast<int32_t>(std::min(
-        remaining_tokens,
-        static_cast<size_t>(ctx->model.hparams.n_encoder_ctx)));
+  state->output_complete = true;
 
-    int result = nmt_process_chunk(ctx);
-    if (result != 0) {
-      QLOG(
-          qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
-          "Failed to process chunk");
-      return result;
-    }
+  const size_t n_tokens =
+      state->text_tokens.size() - (state->text_tokens.back() == 0 ? 1 : 0);
+  if (n_tokens > static_cast<size_t>(ctx->model.hparams.n_encoder_ctx)) {
+    // Splitting the token stream here would cut words and drop the language
+    // tags and end-of-sentence token, so let the caller split the text.
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::WARNING,
+        "Input has " + std::to_string(n_tokens) +
+            " tokens, more than the encoder context of " +
+            std::to_string(ctx->model.hparams.n_encoder_ctx));
+    return kNmtErrInputTooLong;
+  }
 
-    // Advance by the number of tokens we just processed.
-    i += state->tokens_to_process + 1;
+  state->text_tokens_begin = 0;
+  state->tokens_to_process = static_cast<int32_t>(std::min(
+      state->text_tokens.size(),
+      static_cast<size_t>(ctx->model.hparams.n_encoder_ctx)));
+
+  int result = nmt_process_chunk(ctx);
+  if (result != 0) {
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
+        "Failed to process chunk");
+    return result;
   }
 
   return 0;
+}
+
+bool nmtOutputComplete(struct nmt_context* ctx) {
+  return ctx->state->output_complete;
 }
 
 // NOLINTEND
