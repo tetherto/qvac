@@ -16,10 +16,6 @@ QVAC SDK 0.25.1 moves the SDK onto `@qvac/inference` 0.25.1. A chat seeded with 
 
 A model loaded by URL whose file has no GGUF header, such as a whisper.cpp `.bin`, failed to load again offline with `PartialDownloadOfflineError`, even when the cached file was complete. A download that passes verification and matches the size the server announced now records that it is complete, and an offline load uses the cached file when the record matches its size. A truncated file is still refused. Files cached before this release are recorded on their next online load.
 
-### A failed BCI transcription stream keeps the worker's error code
-
-When the worker ends a BCI transcription stream with an error, the `TranscriptionFailedError` it raises now carries the worker's error as its `cause`, so the original error code is available to the caller.
-
 ## Dependencies
 
 ### `bare-rpc` 2.1 and `@qvac/llm-llamacpp` 0.74
