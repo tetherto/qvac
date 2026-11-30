@@ -5,13 +5,14 @@ description: Retrieval-augmented generation with embeddings and a vector index.
 schemaType: HowTo
 ---
 
-<Callout type="info">
-  The SDK no longer manages documents for RAG. This page builds retrieval from
-  `embed()` and the vector index. For a managed document store with chunking,
-  ingestion and search, use the standalone
-  [`@qvac/rag`](https://www.npmjs.com/package/@qvac/rag) package. Coming from
-  the `rag*` functions of SDK 0.24 and earlier? See [Migrate from the SDK RAG
-  API](/resources/rag-migration).
+<Callout type="warn">
+  **RAG moved to its own package.** The `rag*` functions (`ragIngest`,
+  `ragSearch`, and the rest) are removed in this version — the managed document
+  store now lives in [`@qvac/rag`](/rag). Embeddings and the vector index stay
+  in the SDK, so you can still build retrieval from
+  [`embed()`](/sdk/reference/api#embed) and
+  [`createVectorIndex()`](/sdk/reference/api#createvectorindex), as this page
+  shows. See the [migration guide](/rag/migration) to move off `rag*`.
 </Callout>
 
 ## Overview
@@ -49,6 +50,12 @@ Regarding vector storage, you may use:
   the embedding dimensionality produced by your model (e.g., GTE Large
   embeddings used in the example are 1024‑dimensional).
 </Callout>
+
+### Managed retrieval with `@qvac/rag`
+
+Both options above leave the document store, the chunking, and the query loop to you. [`@qvac/rag`](/rag) is a separate npm package that supplies all three out of the box: it keeps documents in a Corestore, chunks and embeds them on ingest, and returns the matching chunks from a single `search()` call.
+
+It is JavaScript and TypeScript only, and it does not depend on `@qvac/sdk` — you pass embeddings in through a port, which can wrap the SDK's [`embed()`](/sdk/reference/api#embed). Choose it when you want a document store you don't have to build; stay on this page when you already have one, or when you work in Python or Kotlin. See the [RAG collection](/rag) for what it adds.
 
 ## Examples
 
@@ -109,6 +116,8 @@ A fresh TurboVec index attempts TQ+ calibration before encoding its first succes
 
 Staged search is off for every new or loaded index. Use `await index.setStagedSearch({ enabled: true })` to trade recall for faster queries, or pass `false` to score every vector. On supported hosts, staged search applies at 32,768 or more vectors and a dimension divisible by 32. Other dimensions and indexes loaded from v3 snapshots retain the setting but search every vector. `index.stagedSearch` reports the setting, which is not saved in snapshots. Generic `F32`, `Q8`, and `Q4` storage reject staged search controls.
 
+#### IVF search
+
 IVF (Inverted File Index) search groups the vectors into lists and scans only the lists closest to each query. Turn it on with `await index.setIvf({ nLists, nProbe })`, where `nLists` is the number of lists to build and `nProbe` is the number each search scans. Pass `null` to turn it off. IVF is off on every new or loaded index, and snapshots don't save the setting.
 
 IVF trades recall for speed. A higher `nProbe` finds more of the true nearest vectors but searches slower. The speedup depends on the storage. A large `F32` index can search many times faster. On `TURBOVEC_Q4` and `TURBOVEC_Q2` storage the gain varies with the index. Measure it on your data.
@@ -158,6 +167,14 @@ The following script turns IVF on for a small `F32` index, compares a probed sea
 </Tabs>
 
 External index providers may not support these controls. Their `calibrated`, `stagedSearch` and `ivf` properties are then `undefined`, and `setStagedSearch()` and `setIvf()` reject with `VectorIndexFailedError`. The Python and Kotlin SDKs report a missing `ivf` as `null`, the same value as IVF turned off. In those SDKs, the only way to tell that a provider doesn't support IVF is that `setIvf()` rejects.
+
+#### Cancelling vector index calls
+
+In the JavaScript and TypeScript SDK, pass the pending operation's `requestId` to `cancel({ requestId })`. A call cancelled while it waits behind other calls on the same index skips the native operation. A `dispose()` runs even when it is cancelled, so the index is always released.
+
+With the built-in TurboVec provider, a search, `contains()` or snapshot load that is already running rejects with `InferenceCancelledError` at once, and its result is discarded. Later calls on the same index wait for that native work to finish. External providers without active cancellation support may wait for the current call to finish.
+
+An add, remove, write, `setStagedSearch()` or `setIvf()` that has already started can't be undone part-way. It runs to the end and returns its result, even after a cancel. So a cancelled call that rejects with `InferenceCancelledError` never changed the index. A change counts as started once the calls before it have returned, even if it then waits for the native work of a cancelled search.
 
 ### External vector DB
 

@@ -69,10 +69,16 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  *
  *   Cannot be combined with `tools` (tools already constrain output via their parameter schema).
  * @param params.prefill - Evaluate the prompt and tools without generating an answer. Requires an enabled kvCache and at least one message (from history or `modelConfig.system_prompt`); cannot force tool_choice. Await final before sending the question with the same prefix.
+ * @param params.seedFrom - Optional name of another caller-managed cache to start this chat from, such as a
+ *   system prompt and tools primed with `prefill`. On the first turn of a chat whose `kvCache` key has no
+ *   cache yet, the model reads that cache and reuses the prefix it shares with the prompt, so only the rest is
+ *   processed; the source is never written. Ignored once the chat has a cache. Requires a string `kvCache`
+ *   other than `seedFrom`. Refused when no cache of that name exists for this model and system prompt, or
+ *   when the model was not loaded with `cache_share_across_keys: true`, which is off by default.
  * @param params.kvCache - Optional KV cache configuration. Cache files are organized hierarchically:
  *   - Structure: `{kvCacheKey}/{modelFolder}/{configHash}.bin`
- *   - `modelFolder` hashes the model and its load config, leaving out settings that do not change the cache contents
- *     (`cache_share_across_keys`, `openclCacheDir`, `verbosity`, `cache_ram_mib`)
+ *   - `modelFolder` hashes the model and its load config, ignoring settings that do not change the cache contents:
+ *     `cache_share_across_keys` and `verbosity` count as their defaults when sent, `openclCacheDir` and `cache_ram_mib` are left out
  *   - `configHash` hashes the system prompt
  *   - `true`: Auto-generate cache key based on conversation history
  *   - `"custom-key"`: Use provided string as cache key for manual session management
@@ -223,6 +229,7 @@ export function completion(params: CompletionParams): CompletionRun {
         history: params.history.map((message) => ({ ...message, content: message.content ?? '' })),
         kvCache: params.kvCache,
         prefill: params.prefill,
+        seedFrom: params.seedFrom,
         tools: allTools.length > 0 ? allTools : undefined,
         toolSearch: params.toolSearch,
         stream: params.stream ?? true,
