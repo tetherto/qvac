@@ -1298,6 +1298,9 @@ const SIZE_COSYVOICE_VOICE = { minSize: 1_000, maxSize: 100_000_000 }
 const SIZE_COSYVOICE_VOCAB = { minSize: 10_000, maxSize: 50_000_000 }
 const SIZE_COSYVOICE_MERGES = { minSize: 10_000, maxSize: 50_000_000 }
 
+const SPEECH_REVISION_HINT =
+  ' Check out the qvac-fabric-llm.cpp revision pinned in cmake/qvac-addon/speech-source.json first.'
+
 const COSYVOICE_FILES = [
   {
     name: 'cosyvoice3-llm-q8_0.gguf',
@@ -1400,6 +1403,7 @@ async function ensureCosyvoiceModel(options = {}) {
     ' Assemble one offline with ' +
       'qvac-fabric-llm.cpp/engines/speech/tts/scripts/assemble-cosyvoice3-model.py.'
   )
+  console.log(SPEECH_REVISION_HINT)
   return { success: false, modelDir: requestedDir, targetDir: requestedDir }
 }
 
@@ -1476,6 +1480,7 @@ async function ensureCosyvoiceCloneModels(options = {}) {
     ' Convert offline with qvac-fabric-llm.cpp/engines/speech/tts/scripts/' +
       'convert-s3tokenizer-v3-to-gguf.py and convert-campplus-to-gguf.py.'
   )
+  console.log(SPEECH_REVISION_HINT)
   return { success: false, modelDir: requestedDir, targetDir: requestedDir }
 }
 
