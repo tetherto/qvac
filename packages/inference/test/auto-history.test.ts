@@ -2,6 +2,7 @@ import test from 'brittle'
 import { buildAutoCacheSaveHistory, getAutoCacheLookupHistory } from '@/utils/cache/auto-history'
 import { buildFinalFromEvents } from '@/utils/aggregate-events'
 import { normalizeAssistantCacheContent } from '@/utils/cache-normalize'
+import { createCompletionNormalizer } from '@/utils/completion-normalizer'
 
 test('auto kv-cache history: next-turn lookup matches prior saved turn', (t) => {
   const firstTurnHistory = [
@@ -202,16 +203,57 @@ test('auto kv-cache history: lookup leaves non-assistant messages untouched', (t
   t.is(lookup[1].content, userContent)
 })
 
-test('auto kv-cache history: Inkling turns normalize to their answer on save and lookup', (t) => {
-  const turn1 = [{ role: 'user', content: 'What is the capital of France?' }]
-  const raw =
-    '<|message_model|><|content_thinking|>Recall capitals.<|end_message|>' +
-    '<|message_model|><|content_text|>Paris<|end_message|>'
+const INKLING_THINK = '<|message_model|><|content_thinking|>Recall.<|end_message|>'
+const inklingAnswer = (text: string) => `<|message_model|><|content_text|>${text}<|end_message|>`
 
+// Raw Inkling turns and the answer the stream emits as content for each.
+const INKLING_CASES: Array<[string, string, string]> = [
+  ['reasoning and answer', INKLING_THINK + inklingAnswer('Paris'), 'Paris'],
+  [
+    'newline between answers',
+    INKLING_THINK + inklingAnswer('A') + '\n' + inklingAnswer('B'),
+    'A\nB'
+  ],
+  [
+    'answer marker inside reasoning',
+    '<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>' +
+      inklingAnswer('Paris'),
+    'Paris'
+  ],
+  [
+    'tool text block',
+    INKLING_THINK +
+      '<|message_model|><|content_invoke_tool_text|>ran it<|end_message|>' +
+      inklingAnswer('Done'),
+    'ran itDone'
+  ],
+  ['answer cut off', INKLING_THINK + '<|message_model|><|content_text|>Partial ans', 'Partial ans'],
+  ['reasoning cut off', '<|message_model|><|content_thinking|>still thinking', '']
+]
+
+test('auto kv-cache history: Inkling turns normalize to the streamed answer', (t) => {
+  for (const [name, raw, answer] of INKLING_CASES) {
+    t.is(normalizeAssistantCacheContent(raw), answer, name)
+
+    const n = createCompletionNormalizer({
+      capabilities: { toolCalling: 'none', thinkingFraming: 'thinkTags' },
+      tools: [],
+      captureThinking: true,
+      emitRawDeltas: false,
+      toolDialect: 'inkling'
+    })
+    n.push(raw)
+    n.finish({ stopReason: 'eos' })
+    t.is(normalizeAssistantCacheContent(n.getAccumulated().contentText), answer, `${name}: stream`)
+  }
+})
+
+test('auto kv-cache history: an Inkling turn saves the key its answer looks up', (t) => {
+  const turn1 = [{ role: 'user', content: 'Two capitals?' }]
+  const raw = INKLING_THINK + inklingAnswer('Paris') + '\n' + inklingAnswer('Rome')
   const saved = buildAutoCacheSaveHistory(turn1, raw)
-  t.is(saved[saved.length - 1].content, 'Paris')
 
-  for (const content of [raw, 'Paris']) {
+  for (const content of [raw, 'Paris\nRome']) {
     const lookup = getAutoCacheLookupHistory([
       ...turn1,
       { role: 'assistant', content },
@@ -219,4 +261,9 @@ test('auto kv-cache history: Inkling turns normalize to their answer on save and
     ])
     t.is(JSON.stringify(lookup), JSON.stringify(saved))
   }
+})
+
+test('auto kv-cache history: text quoting the Inkling header is kept', (t) => {
+  const text = 'The header is <|message_model|>.'
+  t.is(normalizeAssistantCacheContent(text), text)
 })
