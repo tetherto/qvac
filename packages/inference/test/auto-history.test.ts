@@ -201,3 +201,22 @@ test('auto kv-cache history: lookup leaves non-assistant messages untouched', (t
   t.is(lookup[0].content, '  sys  ')
   t.is(lookup[1].content, userContent)
 })
+
+test('auto kv-cache history: Inkling turns normalize to their answer on save and lookup', (t) => {
+  const turn1 = [{ role: 'user', content: 'What is the capital of France?' }]
+  const raw =
+    '<|message_model|><|content_thinking|>Recall capitals.<|end_message|>' +
+    '<|message_model|><|content_text|>Paris<|end_message|>'
+
+  const saved = buildAutoCacheSaveHistory(turn1, raw)
+  t.is(saved[saved.length - 1].content, 'Paris')
+
+  for (const content of [raw, 'Paris']) {
+    const lookup = getAutoCacheLookupHistory([
+      ...turn1,
+      { role: 'assistant', content },
+      { role: 'user', content: 'And Germany?' }
+    ])
+    t.is(JSON.stringify(lookup), JSON.stringify(saved))
+  }
+})
