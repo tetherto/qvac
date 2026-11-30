@@ -1,0 +1,31 @@
+{
+  "package": "@qvac/cli",
+  "kind": "product",
+  "path": "/cli",
+  "paths": [
+    "packages/cli/docs/users"
+  ],
+  "retired": [
+    "v0.18",
+    "v0.17",
+    "v0.16",
+    "v0.15",
+    "v0.14",
+    "v0.13",
+    "v0.12"
+  ],
+  "lines": [
+    {
+      "version": "v0.21",
+      "inPlace": true
+    },
+    {
+      "version": "v0.20",
+      "inPlace": true
+    },
+    {
+      "version": "v0.19",
+      "inPlace": true
+    }
+  ]
+}

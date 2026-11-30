@@ -11,6 +11,7 @@ import {
 } from '../scripts/lib/link-validator'
 import {
   DOCUMENTED_SOFTWARE,
+  declaredSoftware,
   getCurrentLine,
   getDocumentedSoftware,
   isCurrentLineFolder,
@@ -173,25 +174,23 @@ describe('docs link integrity', () => {
 // ---------------------------------------------------------------------------
 // The development line of each collection: the tree the build never sees.
 //
-// It sits outside `content/docs/`, so no page of it is rendered and no link in
-// it is followed until the cutoff copies it into the collection — on the one
-// PR of the release that cannot wait. These checks are what report a break on
-// the PR that wrote it instead.
+// It lives in its package, outside `content/docs/`, so a production build
+// renders none of it and follows none of its links. These checks are what
+// report a break on the PR that wrote it.
 // ---------------------------------------------------------------------------
 
 describe('the development line, which the build does not see', () => {
-  const collections = DOCUMENTED_SOFTWARE.filter(
-    (software) => software.kind === 'collection',
-  ).map((software) => software.path.slice(1))
+  // Each product's development line is its documentation root, the first of
+  // the paths its versions file declares.
+  const collections = declaredSoftware()
+    .filter(({ declaration }) => declaration.kind === 'product')
+    .map(({ declaration }) => ({
+      slug: declaration.path.slice(1),
+      root: declaration.paths[0],
+    }))
 
-  describe.each(collections)('%s', (slug) => {
-    const lineDir = path.join(
-      WEBSITE_DIR,
-      'content',
-      '_unpublished',
-      slug,
-      'next',
-    )
+  describe.each(collections)('$slug', ({ slug, root }) => {
+    const lineDir = path.join(WEBSITE_DIR, '..', '..', root)
     it('has no broken internal links', async () => {
       const broken = await validateDevelopmentLine(slug, lineDir, DOCS_BASE)
       const details = broken.map((b) => `  ${b.source} → ${b.target}`).join('\n')

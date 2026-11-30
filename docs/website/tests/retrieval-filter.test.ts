@@ -19,10 +19,10 @@ import {
  * every line, no other line of that page's own collection is reachable.
  */
 
-const SDK = documentedSoftwareOfKind('collection').find(
+const SDK = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/sdk',
 )!;
-const CLI = documentedSoftwareOfKind('collection').find(
+const CLI = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/cli',
 )!;
 
@@ -31,7 +31,7 @@ const SDK_OLDER = SDK.versions.find(
   (version) => version.version !== SDK_CURRENT,
 )!.version;
 const CLI_CURRENT = versionOfFolder(getCurrentLine(CLI)!.folder);
-const RAG = documentedSoftwareOfKind('collection').find(
+const RAG = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/rag',
 )!;
 const RAG_CURRENT = versionOfFolder(getCurrentLine(RAG)!.folder);
