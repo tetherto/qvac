@@ -36,6 +36,22 @@ export function generateExportName({
     addon = 'llm'
   }
 
+  const coremlComponent =
+    addon === 'diffusion'
+      ? registryPath.match(/(?:^|\/)([^/]+)\.(?:mlmodelc|mlpackage)\/(.+)$/i)
+      : null
+  if (coremlComponent) {
+    // The bundle already carries the model, variant and chunk. Include the
+    // relative component path to distinguish nested files with the same basename.
+    const [, bundle, component] = coremlComponent
+    const name = cleanPart(decodeURIComponent(`${bundle}/${component}`)).replace(/^_+|_+$/g, '')
+    if (usedNames.has(name)) {
+      throw new Error(`Core ML component name collision: ${name} for ${registryPath}`)
+    }
+    usedNames.add(name)
+    return name
+  }
+
   let exportName = ''
 
   const filename = decodeURIComponent(registryPath.split('/').pop() || registryPath)

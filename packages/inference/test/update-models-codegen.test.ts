@@ -100,6 +100,66 @@ test('codegen keeps all TranscribePsy EU Core ML components distinct and private
   )
 })
 
+test('codegen gives Stable Diffusion Core ML components stable bundle-qualified names', (t) => {
+  const bundles = [
+    ['2026-11-19/sd21base_unet_p6', 'SD21BASE_UNET_P6', true],
+    ['2026-11-19/sdxs_tae_decoder', 'SDXS_TAE_DECODER', true],
+    ['2026-11-19/sdxs_unet_fp16', 'SDXS_UNET_FP16', true],
+    ['2026-11-19/taesd_decoder', 'TAESD_DECODER', true],
+    ['2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1', 'SDXL_UNET_MIXED_CHUNK1', false],
+    ['2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2', 'SDXL_UNET_MIXED_CHUNK2', false],
+    ['2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1', 'SDXL_UNET_P6_CHUNK1', false],
+    ['2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2', 'SDXL_UNET_P6_CHUNK2', false],
+    ['2026-11-23/taesdxl_decoder_768', 'TAESDXL_DECODER_768', false]
+  ] as const
+  const components = [
+    ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
+    ['coremldata.bin', 'COREMLDATA_BIN'],
+    ['model.mil', 'MODEL_MIL'],
+    ['weights/weight.bin', 'WEIGHTS_WEIGHT_BIN']
+  ] as const
+  const metadata = ['metadata.json', 'METADATA_JSON'] as const
+  const expected = bundles.flatMap(([bundle, prefix, hasMetadata]) =>
+    (hasMetadata ? [...components, metadata] : components).map(([file, suffix]) => ({
+      registryPath: `qvac_models_compiled/ggml/stable-diffusion/${bundle}.mlmodelc/${file}`,
+      name: `${prefix}_${suffix}`
+    }))
+  )
+  const grouped = groupCompanionSets(
+    expected.map(({ registryPath }) =>
+      model({
+        registryPath,
+        registrySource: 's3',
+        addon: 'diffusion',
+        engine: 'sdcpp-generation',
+        quantization: '',
+        params: ''
+      })
+    )
+  )
+  const output = generateModelsFileContent(grouped)
+  const entries = (source: string) =>
+    catalogModels(source).map(({ registryPath, name }) => ({ registryPath, name }))
+
+  t.alike(entries(output), expected)
+  t.alike(entries(generateModelsFileContent(grouped.slice().reverse())), expected.slice().reverse())
+  t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
+})
+
+test('codegen rejects a Core ML diffusion name collision before adding a numeric suffix', (t) => {
+  const component = (registryPath: string) =>
+    model({ registryPath, addon: 'diffusion', engine: 'sdcpp-generation' })
+  const grouped = groupCompanionSets([
+    component('org/sdxl/resolve/abc/sdxl-unet.mlmodelc/model.mil'),
+    component('org/sdxl/resolve/def/sdxl_unet.mlmodelc/model.mil')
+  ])
+
+  t.exception(
+    () => generateModelsFileContent(grouped),
+    /Core ML component name collision: SDXL_UNET_MODEL_MIL.*sdxl_unet\.mlmodelc\/model\.mil/
+  )
+})
+
 test('codegen catalogs Core ML source-package files without public model exports', (t) => {
   const paths = [
     'acestep/vae-decoder.mlpackage/Manifest.json',
