@@ -9,9 +9,9 @@ import {
   extractInternalLinks,
   contentPathsOfLink,
 } from '../scripts/lib/link-validator'
+import { developmentLineDir } from '../scripts/lib/release-shared'
 import {
   DOCUMENTED_SOFTWARE,
-  declaredSoftware,
   getCurrentLine,
   getDocumentedSoftware,
   isCurrentLineFolder,
@@ -127,7 +127,13 @@ describe('contentPathsOfLink', () => {
 
 describe('docs link integrity', () => {
   it('has no broken internal links', async () => {
-    const broken = await validateLinks(DOCS_BASE, DOCS_BASE)
+    // A `preview` materialized for `--include-dev` is the development line,
+    // checked by its own suite below; its links target the line it will
+    // become, not the tree it sits in.
+    const broken = (await validateLinks(DOCS_BASE, DOCS_BASE)).filter(
+      (link) => !/^[^/]+\/preview\//.test(link.source) ||
+        !fs.existsSync(path.join(DOCS_BASE, link.source.split('/').slice(0, 2).join('/'), '.materialized')),
+    )
     if (broken.length > 0) {
       const details = broken
         .map((b) => `  ${b.source} → ${b.target}`)
@@ -174,23 +180,19 @@ describe('docs link integrity', () => {
 // ---------------------------------------------------------------------------
 // The development line of each collection: the tree the build never sees.
 //
-// It lives in its package, outside `content/docs/`, so a production build
-// renders none of it and follows none of its links. These checks are what
-// report a break on the PR that wrote it.
+// It sits outside `content/docs/`, so no page of it is rendered and no link in
+// it is followed until the cutoff copies it into the collection — on the one
+// PR of the release that cannot wait. These checks are what report a break on
+// the PR that wrote it instead.
 // ---------------------------------------------------------------------------
 
 describe('the development line, which the build does not see', () => {
-  // Each product's development line is its documentation root, the first of
-  // the paths its versions file declares.
-  const collections = declaredSoftware()
-    .filter(({ declaration }) => declaration.kind === 'product')
-    .map(({ declaration }) => ({
-      slug: declaration.path.slice(1),
-      root: declaration.paths[0],
-    }))
+  const collections = DOCUMENTED_SOFTWARE.filter(
+    (software) => software.kind === 'product',
+  ).map((software) => software.path.slice(1))
 
-  describe.each(collections)('$slug', ({ slug, root }) => {
-    const lineDir = path.join(WEBSITE_DIR, '..', '..', root)
+  describe.each(collections)('%s', (slug) => {
+    const lineDir = developmentLineDir(slug)
     it('has no broken internal links', async () => {
       const broken = await validateDevelopmentLine(slug, lineDir, DOCS_BASE)
       const details = broken.map((b) => `  ${b.source} → ${b.target}`).join('\n')
