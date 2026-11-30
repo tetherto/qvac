@@ -232,7 +232,7 @@ audio parity or a performance improvement for a profile.
 CPU/ANE initial-logit parity against the native reference is still under
 validation; the measured device policies are not a claim of identical sampled
 music or faster generation. See the native engine's
-[full Core ML validation guide](https://github.com/tetherto/qvac-fabric-speech.cpp/blob/master/engines/audiogen/docs/minimax-coreml-validation.md).
+[full Core ML validation guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/audiogen/docs/minimax-coreml-validation.md).
 
 The example accepts `AUDIOGEN_COREML_PROFILE_DIR` and
 `AUDIOGEN_COREML_COMPUTE_UNITS` with the same explicit pair.
