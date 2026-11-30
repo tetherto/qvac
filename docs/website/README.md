@@ -135,8 +135,11 @@ redirect rules; finish with `npm run build` and `bun run vitest run`.
 
 The lines published before the migration are still declared `inPlace` and
 served from `content/docs/<collection>/`. When the first pinned line becomes
-current, rename the in-place current folder from `(vX.Y)` to `vX.Y` in the
-same pull request; retire the in-place lines as they age out.
+current, the pin run renames the in-place current folder from `(vX.Y)` to
+`vX.Y` and drops the `(latest)` marker from its titles, in the pin PR; retire
+the in-place lines as they age out. A pinned line that is no longer current
+loses the marker when it is materialized, since its commit keeps the one it
+had then.
 
 ## CDN configuration (Sevalla)
 

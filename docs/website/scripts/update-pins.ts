@@ -34,8 +34,9 @@
  * the body of the pull request that carries them.
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
+import { dropCurrencyMarkers } from './lib/line-titles'
 import {
   compareLineVersions,
   isPinnedLine,
@@ -57,6 +58,8 @@ export interface PinRequest {
   releasesVersion: boolean
   /** Whether a declared path differs between `from` and `sha`. */
   changedSince: (from: string) => boolean
+  /** The package's version at another commit, or `null` when it cannot be read there. */
+  versionAt?: (sha: string) => string | null
 }
 
 export type PinMove =
@@ -74,6 +77,23 @@ export type PinMove =
  */
 export function pinTag(packageDir: string, version: string, sha: string): string {
   return `docs/${path.posix.basename(packageDir)}-${version}-${sha.slice(0, 12)}`
+}
+
+/**
+ * The folder of the line a declaration pushes down, when that line is still
+ * held in place: the in-place current line keeps its folder group,
+ * `content/docs/<path>/(vX.Y)/`, until a newer line is declared first, and
+ * from then on is served as `vX.Y/`. A pinned line needs no rename: the
+ * materializer writes it under whichever folder its position calls for.
+ */
+export function demotedInPlaceFolder(
+  declaration: VersionsFile,
+  next: VersionsFile,
+): { from: string; to: string } | null {
+  const previous = declaration.lines[0]
+  if (!previous || isPinnedLine(previous) || next.lines[0]?.version === previous.version) return null
+  const base = `content/docs${declaration.path}`
+  return { from: `${base}/(${previous.version})`, to: `${base}/${previous.version}` }
 }
 
 /** The documentation root's package directory: `packages/sdk/docs/users` → `packages/sdk`. */
@@ -106,12 +126,32 @@ export function releasesVersion(ref: string, packageDir: string, packageVersion:
   return packageVersion !== forkedVersion
 }
 
-function olderBranch(candidate: string, current: string): boolean {
-  const a = branchVersion(candidate)
-  const b = branchVersion(current)
-  if (!a || !b) return false
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]
-  return false
+/** Negative when `a` is the older `x.y.z`. */
+function compareReleases(a: number[], b: number[]): number {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]
+  return 0
+}
+
+function semver(version: string): number[] | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
+  return match ? match.slice(1).map(Number) : null
+}
+
+/**
+ * Whether the request would replace a pin with an older release of the same
+ * package. The package's own versions are compared: a train branch names only
+ * its anchor's version, so a CLI pinned from `release-train-sdk-0.26.0` and
+ * then patched on `release-cli-0.22.1` would otherwise read as a step back.
+ * The branch names decide only when the pinned commit cannot be read.
+ */
+function olderRelease(request: PinRequest, existing: { ref: string; sha: string }): boolean {
+  const pinned = request.versionAt?.(existing.sha)
+  const a = semver(request.packageVersion)
+  const b = pinned ? semver(pinned) : null
+  if (a && b) return compareReleases(a, b) < 0
+  const fromRef = branchVersion(request.ref)
+  const toRef = branchVersion(existing.ref)
+  return fromRef !== null && toRef !== null && compareReleases(fromRef, toRef) < 0
 }
 
 /** What pinning a release does to one versions file, and the file that results. */
@@ -134,8 +174,8 @@ export function planPin(declaration: VersionsFile, request: PinRequest): { move:
   if (existing.ref === request.ref && existing.sha === request.sha) {
     return { move: { kind: 'unchanged', version, reason: 'already pinned to this commit' }, next: declaration }
   }
-  if (olderBranch(request.ref, existing.ref)) {
-    return { move: { kind: 'unchanged', version, reason: `${existing.ref} is a later patch branch` }, next: declaration }
+  if (olderRelease(request, existing)) {
+    return { move: { kind: 'unchanged', version, reason: `${existing.ref} releases a later patch` }, next: declaration }
   }
   if (existing.ref === request.ref && !request.changedSince(existing.sha)) {
     return { move: { kind: 'unchanged', version, reason: 'no documented path changed' }, next: declaration }
@@ -241,6 +281,10 @@ if (import.meta.main) {
       packageVersion,
       releasesVersion: releasesVersion(ref, packageDir, packageVersion, forkedVersion),
       changedSince: (from) => changedBetween(from, sha, declaration.paths),
+      versionAt: (at) => {
+        const pinnedManifest = readAt(at, `${packageDir}/package.json`)
+        return pinnedManifest ? (JSON.parse(pinnedManifest) as { version: string }).version : null
+      },
     })
     report.push(describe(declaration, move, ref, sha))
     if (move.kind === 'declare' || move.kind === 'move') {
@@ -248,6 +292,16 @@ if (import.meta.main) {
       writeFileSync(full, `${JSON.stringify({ ...raw, lines: next.lines }, null, 2)}\n`)
       tags.push(pinTag(packageDir, move.version, sha))
       moved++
+      // The in-place current line stops being current: its folder loses the
+      // group parentheses and its titles their `(latest)` marker, in the same
+      // change as the pin, or the site cannot build the new manifest.
+      const demoted = demotedInPlaceFolder(declaration, next)
+      if (demoted && existsSync(path.join(WEBSITE, demoted.from))) {
+        git('mv', path.join('docs/website', demoted.from), path.join('docs/website', demoted.to))
+        const relabelled = await dropCurrencyMarkers(path.join(WEBSITE, demoted.to))
+        if (relabelled.length > 0) git('add', '--', ...relabelled)
+        report.push(`- ${declaration.package} ${declaration.lines[0].version}: no longer current, its in-place folder renamed to \`${demoted.to}\`.`)
+      }
     }
   }
   const body = [`Documentation lines published from \`${ref}\` @ \`${sha.slice(0, 12)}\`:`, '', ...report].join('\n')

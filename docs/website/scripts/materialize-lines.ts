@@ -37,6 +37,7 @@ import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import { declaredSoftware } from '../src/lib/versions'
 import { isPinnedLine, type VersionsFile } from '../src/lib/versions-file'
+import { dropCurrencyMarkers } from './lib/line-titles'
 
 export const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..')
 export const MONOREPO_ROOT = path.resolve(WEBSITE_ROOT, '../..')
@@ -307,6 +308,10 @@ async function publishPageTree(line: PlannedLine, snapshot: string, websiteRoot:
 
   await fs.mkdir(softwareDir, { recursive: true })
   await fs.cp(path.join(snapshot, line.software.paths[0]), target, { recursive: true })
+  // A page's title marks its series `(latest)` while its line is current, and
+  // the commit a line is pinned to keeps the marker it had then. A line served
+  // behind a newer one drops it here.
+  if (line.folder !== DEV_FOLDER && !line.folder.startsWith('(')) await dropCurrencyMarkers(target)
   await fs.writeFile(path.join(target, MARKER), describe(line.source))
   await fs.writeFile(path.join(target, '.gitignore'), '*\n')
 }

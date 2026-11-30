@@ -444,6 +444,11 @@ a documentation change on the same branch; a line still held in place is
 reported and left alone. When anything moved, it opens or updates one pull
 request on `main`, from `docs/pin-<branch>`, whose body lists every move.
 
+When the new line is the newest and the line before it is still held in
+place, the run renames that line's folder from `(vX.Y)` to `vX.Y` and drops
+the `(latest)` marker from its titles, in the same pull request: the manifest
+no longer calls it current, so the build expects the plain folder.
+
 Before it opens the pull request, the run builds `main`'s site with the new
 pins (`bun run build`, with the builder caps), so a pin whose commit does not
 materialize or render opens no pull request. It then pushes one tag per pinned

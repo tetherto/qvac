@@ -216,7 +216,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -B "$head"
-          git add docs/website/versions
+          # The pins, and the rename of an in-place line they push down
+          # (update-pins.ts stages it). Materialized folders ignore themselves.
+          git add docs/website/versions docs/website/content/docs
           { echo "$title"; echo; cat "$RUNNER_TEMP/pins.md"; } > "$RUNNER_TEMP/message.txt"
           git commit --quiet -F "$RUNNER_TEMP/message.txt"
           git push --force origin "$head"

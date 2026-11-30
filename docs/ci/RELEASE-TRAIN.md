@@ -108,7 +108,9 @@ native addon's copy has no prebuilds, so the train never links one (see
    ```
 
    The diff must change the page body, not only its title: a one-line diff
-   means TypeDoc did not re-run. When the release PR merges, that change moves
+   means TypeDoc did not re-run. The generator also points the line's
+   `Release Notes` sidebar entry (`reference/meta.json`) at the new minor's
+   GitHub release. When the release PR merges, that change moves
    the documentation pin to the merge commit (step 6), so the published line
    carries the new summary.
 

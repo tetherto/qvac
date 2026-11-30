@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lineOf, packageDirOf, pinTag, planPin, releasesVersion, type PinRequest } from '../scripts/update-pins'
+import { demotedInPlaceFolder, lineOf, packageDirOf, pinTag, planPin, releasesVersion, type PinRequest } from '../scripts/update-pins'
 import { parseVersionsFile, type VersionsFile } from '../src/lib/versions-file'
 
 const declaration = (lines: unknown[]): VersionsFile =>
@@ -64,7 +64,24 @@ describe('pinning a release', () => {
       declaration([{ version: 'v0.24', ref: 'release-sdk-0.24.2', sha: SHA_A }]),
       request({ ref: 'release-sdk-0.24.1', packageVersion: '0.24.1' }),
     )
-    expect(move).toMatchObject({ kind: 'unchanged', reason: 'release-sdk-0.24.2 is a later patch branch' })
+    expect(move).toMatchObject({ kind: 'unchanged', reason: 'release-sdk-0.24.2 releases a later patch' })
+  })
+
+  it('moves a pin from a train branch to a later patch of the package, whatever the train is named', () => {
+    // CLI 0.22.0 shipped on the SDK train, whose branch names the engine's 0.26.0.
+    const { move } = planPin(
+      declaration([{ version: 'v0.22', ref: 'release-train-sdk-0.26.0', sha: SHA_A }]),
+      request({ ref: 'release-cli-0.22.1', packageVersion: '0.22.1', versionAt: () => '0.22.0' }),
+    )
+    expect(move).toMatchObject({ kind: 'move', version: 'v0.22' })
+  })
+
+  it('reads the pinned commit before the branch names to refuse an older release', () => {
+    const { move } = planPin(
+      declaration([{ version: 'v0.22', ref: 'release-cli-0.22.1', sha: SHA_A }]),
+      request({ ref: 'release-train-sdk-0.27.0', packageVersion: '0.22.0', versionAt: () => '0.22.1' }),
+    )
+    expect(move).toMatchObject({ kind: 'unchanged', reason: 'release-cli-0.22.1 releases a later patch' })
   })
 
   it('never moves the previous line onto a new branch cut before its bump', () => {
@@ -159,5 +176,26 @@ describe('the tag that keeps a pinned commit reachable', () => {
     const tag = pinTag('packages/sdk', 'v0.26', SHA_B)
     expect(tag).toBe(`docs/sdk-v0.26-${'b'.repeat(12)}`)
     expect(tag).not.toMatch(/^[a-z0-9-]+-v\d+\.\d+\.\d+$/)
+  })
+})
+
+describe('the line a new pin pushes down', () => {
+  it('is renamed out of its folder group when it is still held in place', () => {
+    const before = declaration([{ version: 'v0.25', inPlace: true }, { version: 'v0.24', inPlace: true }])
+    const { next } = planPin(before, request({ ref: 'release-sdk-0.26.0', packageVersion: '0.26.0' }))
+    expect(demotedInPlaceFolder(before, next)).toEqual({
+      from: 'content/docs/sdk/(v0.25)',
+      to: 'content/docs/sdk/v0.25',
+    })
+  })
+
+  it('needs no rename when it is pinned, or when the new line is not the newest', () => {
+    const pinned = declaration([{ version: 'v0.26', ref: 'release-sdk-0.26.0', sha: SHA_A }])
+    const { next } = planPin(pinned, request({ ref: 'release-sdk-0.27.0', packageVersion: '0.27.0' }))
+    expect(demotedInPlaceFolder(pinned, next)).toBeNull()
+
+    const inPlace = declaration([{ version: 'v0.25', inPlace: true }])
+    const older = planPin(inPlace, request({ ref: 'release-sdk-0.24.3', packageVersion: '0.24.3' }))
+    expect(demotedInPlaceFolder(inPlace, older.next)).toBeNull()
   })
 })
