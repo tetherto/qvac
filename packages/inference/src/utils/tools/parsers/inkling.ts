@@ -11,14 +11,10 @@ export const INKLING_END = '<|end_message|>'
 
 const OBJECT_TYPE: ReadonlySet<string> = new Set(['object'])
 
-// Reasoning and answer blocks, as the stream frames them: a call quoted in one
-// is text. One regex, so a block's own close is never taken by an inner opener.
-const TEXT_BLOCK_RE =
-  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|$)/g
-
-// The header name is optional: the payload carries the name too.
-const CALL_RE =
-  /(?:<\|message_model\|>([^<]*))?<\|content_invoke_tool_json\|>([\s\S]*?)(?=<\|end_message\|>|<\|message_model\|>|<\|content_model_end_sampling\|>|$)/g
+// One left-to-right scan over reasoning/answer blocks and calls: a call quoted
+// in a block is text, and markup inside a call's JSON stays part of the call.
+const BLOCK_OR_CALL_RE =
+  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|$)|(?:<\|message_model\|>([^<]*))?<\|content_invoke_tool_json\|>([\s\S]*?)(?=<\|end_message\|>|<\|message_model\|>|<\|content_model_end_sampling\|>|$)/g
 
 function payloadError(raw: string, message: string): ToolCallError {
   return { code: 'PARSE_ERROR', message, raw }
@@ -28,16 +24,16 @@ export function parseInklingFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
 
-  const cleaned = text.replace(TEXT_BLOCK_RE, '')
-  if (!cleaned.includes(INKLING_TOOL_JSON)) {
+  if (!text.includes(INKLING_TOOL_JSON)) {
     return { matched: false, toolCalls, errors }
   }
 
-  for (const m of cleaned.matchAll(CALL_RE)) {
+  for (const m of text.matchAll(BLOCK_OR_CALL_RE)) {
+    if (m[2] === undefined) continue
     const raw = m[0]
     const headerName = m[1]?.trim() ?? ''
-    const payload = m[2]!.trim()
-    const closed = cleaned.startsWith(INKLING_END, m.index + raw.length)
+    const payload = m[2].trim()
+    const closed = text.startsWith(INKLING_END, m.index + raw.length)
 
     let parsed: unknown
     try {

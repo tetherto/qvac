@@ -1839,6 +1839,18 @@ test('parseInklingFormat: a call inside an answer block is not made', (t) => {
   )
 })
 
+test('parseInklingFormat: Inkling markup inside a JSON string stays in the argument', (t) => {
+  const result = parseInklingFormat(
+    inklingCall('get_weather', { city: '<|content_text|>Rome' }),
+    pythonicTools
+  )
+  t.is(result.errors.length, 0)
+  t.alike(
+    result.toolCalls.map((c) => c.arguments),
+    [{ city: '<|content_text|>Rome' }]
+  )
+})
+
 test('parseInklingFormat: real Inkling 2 Mini output with parallel calls', (t) => {
   const text =
     '<|message_model|><|content_thinking|>The user asks for weather in Tokyo and Paris. Need get_weather for both. Parallel independent calls. Then answer.<|end_message|>' +
