@@ -17,6 +17,7 @@ export function matchToolDialectFromName(
   if (/gpt[_-]?oss/.test(tag)) return 'harmony'
   if (/deepseek[-_. ]?v(?:4|3[._-]?2)(?![0-9])/.test(tag)) return 'dsml'
   if (/lfm[_-]?\d/.test(tag)) return 'pythonic'
+  if (/inkling/.test(tag)) return 'inkling'
   return undefined
 }
 
@@ -29,7 +30,9 @@ const ARCHITECTURE_DIALECTS = new Map<string, ToolDialect>([
   ['deepseek32', 'dsml'],
   ['deepseek4', 'dsml'],
   ['lfm2', 'pythonic'],
-  ['lfm2moe', 'pythonic']
+  ['lfm2moe', 'pythonic'],
+  ['inkling2', 'inkling'],
+  ['inkling2_loop', 'inkling']
 ])
 
 /**
