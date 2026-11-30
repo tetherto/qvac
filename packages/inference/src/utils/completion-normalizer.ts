@@ -571,14 +571,16 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function splitToolHeader(
     after: string
   ): { name: string; opener: string; rest: string } | 'pending' | null {
-    const lt = after.indexOf('<|')
+    const lt = after.indexOf('<')
     const name = lt < 0 ? after : after.slice(0, lt)
-    if (/\s/.test(name) || name.length > MAX_TOOL_HEADER_NAME) return null
+    // Whitespace around the name is allowed, as the full-text parser trims it.
+    const bare = name.trim()
+    if (/\s/.test(bare) || name.length > MAX_TOOL_HEADER_NAME) return null
     if (lt < 0) return 'pending'
     const tail = after.slice(lt)
     const opener = toolOpeners.find((m) => tail.startsWith(m))
-    if (opener && name) return { name, opener, rest: tail.slice(opener.length) }
-    if (name && toolOpeners.some((m) => m.startsWith(tail))) return 'pending'
+    if (opener && bare) return { name, opener, rest: tail.slice(opener.length) }
+    if (bare && toolOpeners.some((m) => m.startsWith(tail))) return 'pending'
     return null
   }
 

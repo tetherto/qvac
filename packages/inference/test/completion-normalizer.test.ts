@@ -1737,3 +1737,27 @@ test('inkling: a call quoted in an answer block streams as content and is not ma
   ]
   t.absent(types(events).includes('toolCall'))
 })
+
+test('inkling: whitespace around a header name keeps both calls', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +
+    '<|message_model|>get_weather <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Paris"}}<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const n = createCompletionNormalizer(inklingConfig())
+    const events = [
+      ...pushAll(n, tokens),
+      ...n.finish({
+        stopReason: 'eos',
+        toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+      })
+    ]
+    const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+      call: { arguments: unknown }
+    }>
+    t.alike(
+      calls.map((c) => c.call.arguments),
+      [{ city: 'Tokyo' }, { city: 'Paris' }]
+    )
+    t.is(n.getAccumulated().contentText, '')
+  }
+})
