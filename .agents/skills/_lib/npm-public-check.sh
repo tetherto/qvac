@@ -19,8 +19,10 @@
 # carry the user's auth token. With the token in scope a private package installs
 # fine and the check passes for the wrong reason. Every npm call therefore runs
 # with HOME, --prefix and --userconfig pointed at the work dir's bare registry-only
-# .npmrc, --globalconfig at an empty file there, and npm_config_* variables unset,
-# so it is genuinely unauthenticated.
+# .npmrc, --globalconfig at an empty file there, and every npm_config_* variable
+# removed from its environment (including per-registry ones such as
+# npm_config_//registry.npmjs.org/:_authToken, which `unset` cannot name), so it is
+# genuinely unauthenticated. Other variables, such as proxy settings, are kept.
 #
 # npm answers an unauthenticated request for a restricted package with 404, so
 # MISSING can mean "not public" as well as "not published yet".
@@ -80,11 +82,14 @@ GLOBALRC="$WORK/global.npmrc"
 : > "$GLOBALRC"
 
 # npm_config_* variables override every config file, the user config path included.
-for VAR in $(compgen -e); do
+# Some are not valid shell names (npm_config_//<registry>/:_authToken), so `unset`
+# cannot remove them: drop them with `env -u` on each npm and node call instead.
+CLEAN_ENV=(env)
+while IFS= read -r VAR; do
   case "$VAR" in
-    [Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_*) unset "$VAR" ;;
+    [Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_*) CLEAN_ENV+=(-u "$VAR") ;;
   esac
-done
+done < <(compgen -e)
 
 failed=0
 declare -a RESULTS=()
@@ -102,7 +107,7 @@ for SPEC in "$@"; do
   printf 'registry=%s/\n' "$REGISTRY" > "$DIR/.npmrc"
 
   if [ "$MODE" = "view" ]; then
-    if HOME="$DIR" npm view "$SPEC" version \
+    if "${CLEAN_ENV[@]}" HOME="$DIR" npm view "$SPEC" version \
           --prefix "$DIR" \
           --registry "$REGISTRY" \
           --userconfig "$DIR/.npmrc" \
@@ -113,7 +118,7 @@ for SPEC in "$@"; do
       ok=1
     fi
   else
-    HOME="$DIR" npm install \
+    "${CLEAN_ENV[@]}" HOME="$DIR" npm install \
         --prefix "$DIR" \
         --registry "$REGISTRY" \
         --userconfig "$DIR/.npmrc" \
@@ -123,7 +128,7 @@ for SPEC in "$@"; do
         "$SPEC" >"$DIR/install.log" 2>&1
     ok=$?
     if [ "$ok" -eq 0 ]; then
-      GOT="$(HOME="$DIR" node -e 'try{process.stdout.write(require(process.argv[1]).version)}catch(e){}' "$DIR/node_modules/$NAME/package.json" 2>/dev/null)"
+      GOT="$("${CLEAN_ENV[@]}" HOME="$DIR" node -e 'try{process.stdout.write(require(process.argv[1]).version)}catch(e){}' "$DIR/node_modules/$NAME/package.json" 2>/dev/null)"
     fi
   fi
 

@@ -62,9 +62,10 @@ root that already holds an older `qvac-fabric` exits 0 in microseconds having fe
 and vcpkg's default binary cache restores an unchanged ABI without building.
 
 **Isolate the roots** under `<scratchpad>/vcpkg-verify-<VERSION>` and clear the binary sources. The
-registry and the fabric repo are both public, so the build needs no token: run it with every token
-removed from its environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN`), since the
-fabric's CMake runs with network access. Never put a token on a command line, in a file or in output.
+registry and the fabric repo are both public, so the build needs no token: run it with the token
+variables removed from its environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN`),
+since the fabric's CMake runs with network access. That is not a sandbox: the `gh` keyring, the ssh
+agent and token files under `~` stay reachable. Never put a token on a command line, in a file or in output.
 
 Host triplet from `uname -sm`: `Darwin arm64` → `arm64-osx`, `Darwin x86_64` → `x64-osx`,
 `Linux x86_64` → `x64-linux`, `Linux aarch64` → `arm64-linux`.

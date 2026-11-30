@@ -135,7 +135,10 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    `pnpm-lock.yaml` diff: it changes only `@qvac/fabric*` entries and the importers that reference them.
    Anything else re-resolved means stop and report it.
 5. **Assert** the diff is `packages/fabric/{vcpkg.json,package.json,CHANGELOG.md}` plus `pnpm-lock.yaml`
-   (fewer for `--rebuild ci`), and that no `vcpkg-configuration.json` changed.
+   (fewer for `--rebuild ci`), and that no `vcpkg-configuration.json` changed. Under `--on-top-of-pr` it
+   may also hold the consumer `package.json` files whose `@qvac/fabric*` ranges
+   [on-top-of-pr.md](../qv-fabric-1-validate/references/on-top-of-pr.md) step 4 moved, with only those
+   ranges changed in them.
 
 **`workspace-ranges` fails on a minor bump, by design.** `pr-checks.yml` runs
 `scripts/ci/check-workspace-ranges.mjs`, which fails while any consumer's `@qvac/fabric*` range excludes

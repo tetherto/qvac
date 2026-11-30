@@ -89,7 +89,9 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
 
 - **qvac-fabric** is `<build>.<minor>.<patch>`, where `<build>` is the upstream llama.cpp build in the
   `temp-<build>` branch name. New fabric changes bump the minor (11739.3.0 → 11739.4.0), which is what
-  Phase 1 Step 0 proposes. A rebuild of the same source publishes `<VERSION>#<port-version>` in the
+  Phase 1 Step 0 proposes. A fix-only release on top of an existing tag, cut from that tag's line
+  (11739.2.0 + one fix → 11739.2.1, from `temp-11739.2`), bumps the patch. A rebuild of the same
+  source publishes `<VERSION>#<port-version>` in the
   registry without a new fabric tag.
 - **`@qvac/fabric`** is `0.x`. Bump the **minor** when the release changes a struct layout, an exported
   signature, the RPC protocol version, or op/type numbering — consumers must rebuild against the new

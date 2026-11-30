@@ -65,7 +65,9 @@ Run after the registry has published `<VERSION>`, before the bump.
    One commit and nothing else touching those paths → `git revert --no-commit <sha>`. Anything else (re-pins,
    a removal, a conflicting revert) → remove explicitly: `git rm -r vcpkg-overlays/ports/qvac-fabric` and
    Edit the `overlay-ports` key out of each config. Say which method was used and why. Commit the
-   removal before the sweep (a revert keeps git's `Revert "…"` message); the bump is the second commit.
+   removal before the sweep; the bump is the second commit. After the revert, `git commit --no-edit`
+   keeps git's `Revert "…"` message. After the explicit removal, `git add` the edited configs and
+   `git commit -F <scratchpad>/<msg-file>` with `chore[notask]: remove the qvac-fabric <VERSION> validation overlay`.
 3. Sweep, against the merge base (`git merge-base origin/main HEAD`, substituted as `<BASE>`):
 
    | Check | Passes when |

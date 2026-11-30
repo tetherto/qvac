@@ -8,9 +8,10 @@ Sources, combinable:
 
 Writes <out>/<slug>.meta.gguf and, beside it, <slug>.meta.gguf.url with the source URL.
 A cached file is reused only when it came from the same URL and that URL is pinned to a
-revision, so a cache directory can be reused across rollouts; a source on /resolve/main/
-can change and is fetched again. Fetches only the first 24 MB, then 64 MB when the
-metadata is longer; https only. Usage:
+revision; a source on /resolve/main/ can change and is fetched again. Metadata for any
+source not in this run is pruned, so <out>/*.meta.gguf is exactly this run's models.
+Fetches only the first 24 MB, then 64 MB when the metadata is longer; https only,
+redirects included. Usage:
 
     python3 -I fetch_gguf_meta.py --out <dir> [--registry <file>] [--url <url> ...]
 """
@@ -20,11 +21,32 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 SKIP_TAGS = {'draft', 'dflash2', 'dspark', 'mtp'}
 STRIPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gguf_meta_only.py')
 TIMEOUT = 60
+META, URL_SUFFIX = '.meta.gguf', '.url'
+
+
+class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith('https://'):
+            raise urllib.error.HTTPError(newurl, code, 'redirect to a non-https URL refused', headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnlyRedirect())
+
+
+def prune(out, keep):
+    """Remove metadata of sources not in this run, so the harness glob sees only these."""
+    for name in sorted(os.listdir(out)):
+        base = name[:-len(URL_SUFFIX)] if name.endswith(META + URL_SUFFIX) else name
+        if base.endswith(META) and base not in keep:
+            os.remove(os.path.join(out, name))
+            print('pruned', name)
 
 
 def registry_urls(path):
@@ -76,11 +98,12 @@ def main():
     for name in skipped:
         print('skipped (non-HF source)', name)
     os.makedirs(args.out, exist_ok=True)
+    prune(args.out, {repo.replace('/', '__') + META for repo, _ in sources})
     failed = 0
     for repo, url in sources:
         slug = repo.replace('/', '__')
-        meta = os.path.join(args.out, slug + '.meta.gguf')
-        src_file = meta + '.url'
+        meta = os.path.join(args.out, slug + META)
+        src_file = meta + URL_SUFFIX
         if not url.startswith('https://'):
             print('FAILED', repo, url, 'not an https URL')
             failed += 1
@@ -98,7 +121,7 @@ def main():
             limit = mb * 1024 * 1024
             req = urllib.request.Request(url, headers={'Range': 'bytes=0-%d' % (limit - 1)})
             try:
-                with urllib.request.urlopen(req, timeout=TIMEOUT) as resp, open(raw, 'wb') as f:
+                with OPENER.open(req, timeout=TIMEOUT) as resp, open(raw, 'wb') as f:
                     f.write(resp.read(limit))
             except OSError as e:
                 print('FAILED', repo, url, e)

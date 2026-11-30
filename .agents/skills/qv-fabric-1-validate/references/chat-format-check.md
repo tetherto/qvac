@@ -32,9 +32,10 @@ it is not what breaks a format's output.
 Run it while Step 6's CI runs; it does not touch the branch. All paths below are in the session
 scratchpad; `<skill>` is this skill's directory, `<qvac>` the canonical checkout.
 
-The configure, the build and the harness run code from the ref under test, so they run with every
-token removed from their environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN`); none
-of them needs one.
+The configure, the build and the harness run code from the ref under test, so they run with the token
+variables removed from their environment (`env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN`);
+none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent and token files under
+`~` stay reachable.
 
 1. **Fabric source at the ref under test.** Extract the Step 1 tarball into a fresh directory. (Under
    `--registry-pr` the check runs only when the registry PR changes source patches — see Step 6b; then
@@ -74,8 +75,9 @@ of them needs one.
    ref.
 
 4. **Models.** The registry sweep, plus a `--url` for each new chat format's model (see below). The
-   cache directory can be reused across rollouts: a source pinned to a revision is fetched once per URL,
-   and one on `/resolve/main/` (a few registry entries) is fetched again on every run. Registry models not
+   cache directory can be reused: a source pinned to a revision is fetched once per URL, one on
+   `/resolve/main/` (a few registry entries) is fetched again on every run, and metadata of any source not
+   in this run is pruned, so the Step 5 glob audits exactly this run's models. Registry models not
    hosted on Hugging Face are printed as `skipped (non-HF source)`; list them under **Not run** unless the
    same model is audited from a Hugging Face entry.
 

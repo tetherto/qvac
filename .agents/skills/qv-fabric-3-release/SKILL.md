@@ -90,9 +90,11 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
    packages/<pkg>` lists what this release would also ship; it must be in the changelog.
 
 **Under `--release-only`** the bump has merged, so checks 2 and 3 invert: each package in the release
-set must be **ahead** of npm `latest` on `origin/<base-branch>` (one that is not has nothing to release),
-and a `release-<pkg>-<ver>` branch, if it exists, must point at the merge commit that bumped it — the
-auto-release cut it there (3c step 2). A branch at another commit is still a hard stop.
+set must have an unpublished version on `origin/<base-branch>` (not in
+`npm view @qvac/<pkg> versions --json`, the test the auto-release applies, so a renumbered package
+passes too; one already published has nothing to release). A `release-<pkg>-<ver>` branch, if it
+exists, must point at the merge commit that bumped it — the auto-release cut it there (3c step 2). A
+branch at another commit is still a hard stop.
 
 Present the release set, the excluded packages with reasons, each package's current → new version, the
 fabric target and the changelog mode, and that merging a PR with version bumps starts those releases,
@@ -164,7 +166,8 @@ opening the PR. Never merge it.
 ## Phase 3c — release
 
 After the bump merged; the merge already started the releases. For each package in the release set,
-re-read its version on `origin/<base-branch>` and confirm it is ahead of npm `latest`.
+re-read its version on `origin/<base-branch>` and confirm npm does not have it yet
+(`npm view @qvac/<pkg>@<ver> version` prints nothing).
 
 **Ordering.** The auto-release starts every bumped package in parallel. When the RPC protocol version
 moved, `llm-llamacpp` and `ggml-rpc-server` must both reach `latest`; until both gates are approved,
