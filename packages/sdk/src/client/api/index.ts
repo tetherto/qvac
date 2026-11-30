@@ -4,7 +4,7 @@ export { batchCompletion } from './batch-completion'
 export { completion } from './completion-stream'
 export { deleteCache } from './delete-cache'
 export { calcTokens, type CalcTokensClientParams } from './calc-tokens'
-export { unloadModel } from './unload-model'
+export { unloadModel, type UnloadModelResult } from './unload-model'
 export { loggingStream } from './logging-stream'
 export { subscribeServerLogs, type ServerLogHandler } from './subscribe-logs'
 export { heartbeat } from './heartbeat'
@@ -15,26 +15,22 @@ export { finetune, type FinetuneHandle } from './finetune'
 export { translate } from './translate'
 export { cancel } from './cancel'
 export {
-  ragChunk,
-  ragIngest,
-  ragSaveEmbeddings,
-  ragSearch,
-  ragDeleteEmbeddings,
-  ragReindex,
-  ragListWorkspaces,
-  ragCloseWorkspace,
-  ragDeleteWorkspace
-} from './rag'
-export { createVectorIndex, loadVectorIndex, type VectorIndex } from './vector-index'
+  createVectorIndex,
+  loadVectorIndex,
+  type VectorIndex,
+  type VectorIndexOperation
+} from './vector-index'
 export { textToSpeech, textToSpeechStream } from './text-to-speech'
 export { getModelInfo } from './get-model-info'
 export { getLoadedModelInfo } from './get-loaded-model-info'
 export { getSystemResources } from './get-system-resources'
+export { getRuntimeCapabilities } from './get-runtime-capabilities'
 export { assessModelFit } from './assess-model-fit'
 export { ocr } from './ocr'
 export { invokePlugin, invokePluginStream } from './invoke-plugin'
 export { diffusion, type DiffusionProgressTick } from './diffusion'
 export { classify } from './classify'
+export { estimateDisparity } from './estimate-disparity'
 export { video, type VideoProgressTick } from './video'
 export { upscale } from './upscale'
 export { worldCreateScene, worldStep } from './world'

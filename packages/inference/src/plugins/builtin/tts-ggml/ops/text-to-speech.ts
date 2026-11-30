@@ -1,3 +1,4 @@
+import type { PluginHandlerContext } from '@/schemas/plugin'
 import { getMossJobOptions } from './moss-options'
 import type { AbortSignal } from 'bare-abort-controller'
 import { getModel } from '@/runtime/model-registry'
@@ -69,7 +70,10 @@ function rethrowUnlessCancelled(error: unknown, signal: AbortSignal) {
   if (!signal.aborted) throw error
 }
 
-export async function* textToSpeech(params: TtsRequest): AsyncGenerator<TtsOpYield, TtsOpResult> {
+export async function* textToSpeech(
+  params: TtsRequest,
+  context?: PluginHandlerContext
+): AsyncGenerator<TtsOpYield, TtsOpResult> {
   const request = ttsRequestSchema.parse(params)
   const {
     modelId,
@@ -106,7 +110,13 @@ export async function* textToSpeech(params: TtsRequest): AsyncGenerator<TtsOpYie
     )
   }
 
-  await using ctx = await bindTtsCancel(model, modelId, request.requestId)
+  await using ctx = await bindTtsCancel(
+    model,
+    modelId,
+    request.requestId,
+    request.sessionId,
+    context
+  )
   if (ctx.signal.aborted) return { ...buildStreamResult(0), cancelled: true }
 
   // Resolved inside the request context: an uncached remote reference
@@ -114,7 +124,8 @@ export async function* textToSpeech(params: TtsRequest): AsyncGenerator<TtsOpYie
   const voiceJobOptions = await resolveVoiceJobOptions(request, {
     signal: ctx.signal,
     scope: ctx.scope,
-    requestId: ctx.requestId
+    requestId: ctx.requestId,
+    sessionId: ctx.sessionId
   })
   if (voiceJobOptions === null) return { ...buildStreamResult(0), cancelled: true }
 
@@ -150,6 +161,7 @@ export async function* textToSpeech(params: TtsRequest): AsyncGenerator<TtsOpYie
       try {
         for await (const data of response.iterate()) {
           if (await cancelIfAborted(model, ctx.signal)) continue
+          ctx.touch()
           // lunte-disable-next-line eqeqeq -- `!= null` intentionally matches null and undefined
           if (data.outputArray != null) {
             sampleRate ??= data.sampleRate
@@ -227,6 +239,7 @@ export async function* textToSpeech(params: TtsRequest): AsyncGenerator<TtsOpYie
     try {
       for await (const data of response.iterate()) {
         if (await cancelIfAborted(model, ctx.signal)) continue
+        ctx.touch()
         sampleRate ??= data.sampleRate
         if (data.text !== undefined) replyText = data.text
         if (data.speechTokenIds !== undefined) {

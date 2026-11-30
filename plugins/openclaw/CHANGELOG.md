@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.5.1]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/openclaw-plugin/v/0.5.1
+
+This patch corrects the install command in the README, which fails on OpenClaw 2026.11.5 and newer, and aligns the plugin's dependency ranges with `@qvac/cli` 0.21 and `@qvac/ai-sdk-provider` 0.13. Plugin code is unchanged.
+
+## Bug Fixes
+
+### The documented install command works on OpenClaw 2026.11.5 and newer
+
+OpenClaw 2026.11.5 resolves a bare package name on ClawHub only. The plugin is published to npm, so the install command in the README failed with `Package not found on ClawHub.` The README now uses the `npm:` prefix.
+
+**Before:**
+
+```bash
+openclaw plugins install @qvac/openclaw-plugin --force --accept-capabilities
+```
+
+**After:**
+
+```bash
+openclaw plugins install npm:@qvac/openclaw-plugin --force --accept-capabilities
+```
+
+## Dependency Alignment
+
+Installs now resolve `@qvac/ai-sdk-provider@^0.13.0` and `@qvac/cli@^0.21.0`. A 0.x caret range does not cross a minor, so the 0.5.0 ranges would not install CLI 0.21 or provider 0.13.
+
+## [0.5.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/openclaw-plugin/v/0.5.0
+
+This release lets an OpenClaw session keep its KV cache across tool calls, and moves the plugin onto `@qvac/cli` 0.20 and `@qvac/ai-sdk-provider` 0.12.1.
+
+## Features
+
+### Each session keeps its cache across tool calls
+
+Every model in the plugin catalog now sets `compat.supportsPromptCacheKey`, so OpenClaw sends its session id as `prompt_cache_key` with every chat request, and `qvac serve` 0.20 uses it to name the session's KV cache. Before, the cache was found by hashing the message history, which stops matching once the history ends in a tool call, so every step of an agent loop re-read the whole prompt. With a 34k-token prompt on Qwen3.5 9B, the step after a tool result went from 106.5 s to 1.85 s.
+
+Nothing needs configuring. Requests without the key keep the automatic cache.
+
+## Dependency Alignment
+
+Installs now resolve `@qvac/ai-sdk-provider@^0.12.1` and `@qvac/cli@^0.20.0`. A 0.x caret range does not cross a minor, so `@qvac/cli@^0.19.0` would not install 0.20, which is the first CLI that accepts the key on `/v1/chat/completions`. The plugin manifest version is now 0.5.0, matching the package.
+
+## [0.4.3]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/openclaw-plugin/v/0.4.3
+
+This patch moves the OpenClaw plugin onto `@qvac/cli` 0.19 and `@qvac/ai-sdk-provider` 0.12.0. Plugin behavior is unchanged.
+
+## Dependency Alignment
+
+Installs now resolve:
+
+- `@qvac/ai-sdk-provider@^0.12.0` for the shared model catalog
+- `@qvac/cli@^0.19.0` for `qvac serve --openai --no-default`
+
+A 0.x caret range does not cross a minor, so `@qvac/cli@^0.18.0` would not install 0.19. The plugin manifest version is now 0.4.3, matching the package.
+
+`@qvac/cli` 0.19 changes the default `qvac serve` port from 11434 to 11435. The plugin starts its own serve on a free port by default and connects to the port that serve reports, so no configuration change is needed.
+
 ## [0.4.2]
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/openclaw-plugin/v/0.4.2

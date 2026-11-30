@@ -7,13 +7,18 @@ import { clearPlugins, registerPlugin } from '@/plugins'
 import { send, close } from '@/dispatch'
 import { createVectorIndex, loadVectorIndex } from '@/api/vector-index'
 import {
+  addVectors,
   disposeAllVectorIndexes,
+  disposeVectorIndex,
   getOpenVectorIndexCount,
+  removeVectors,
   resolveVectorIndexPath
 } from '@/runtime/vector-index-registry'
+import { handleCloseSession, handleOpenSession } from '@/handlers/session'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { storageFromBitWidth } from '@/plugins/turbovec-backend'
 import {
+  InferenceCancelledError,
   RequestValidationFailedError,
   VectorIndexFailedError,
   VectorIndexInvalidVectorsError,
@@ -23,6 +28,8 @@ import {
 import type { Response } from '@/schemas/index'
 import { makeFakePlugin } from './fixtures/fake-plugin'
 import { observableIndexProvider, registerProviderPlugin } from './fixtures/turbovec-provider'
+import { handleVectorIndex } from '@/handlers/vector-index'
+import { getRequestRegistry } from '@/runtime/index'
 
 // Keep the storage-root lock out of the real home, as dispatch.test.ts does.
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-test-${os.pid()}`)
@@ -31,6 +38,8 @@ type Provider = ReturnType<typeof observableIndexProvider>
 type ProviderCalls = Provider['calls']
 type ProviderFailures = Provider['failures']
 type ProviderFailRemoveId = Provider['failRemoveId']
+type ProviderLastIvfArgs = Provider['lastIvfArgs']
+type ProviderGates = Provider['gates']
 
 function tempSnapshotPath(suffix: string) {
   return path.join(os.tmpdir(), `qvac-vector-index-${os.pid()}-${suffix}.qvi`)
@@ -40,14 +49,18 @@ async function withProvider(
   run: (
     calls: ProviderCalls,
     failures: ProviderFailures,
-    failRemoveId: ProviderFailRemoveId
-  ) => Promise<void>
+    failRemoveId: ProviderFailRemoveId,
+    lastIvfArgs: ProviderLastIvfArgs,
+    gates: ProviderGates
+  ) => Promise<void>,
+  options: { ivf?: boolean; sync?: boolean } = {}
 ) {
   clearPlugins()
-  const { provider, calls, failures, failRemoveId } = observableIndexProvider()
+  const { provider, calls, failures, failRemoveId, lastIvfArgs, gates } =
+    observableIndexProvider(options)
   registerProviderPlugin('test-vector-index-provider', provider)
   try {
-    await run(calls, failures, failRemoveId)
+    await run(calls, failures, failRemoveId, lastIvfArgs, gates)
   } finally {
     failures.dispose = false
     await disposeAllVectorIndexes()
@@ -77,6 +90,329 @@ test('storageFromBitWidth: maps unambiguous widths and leaves 4 bits undefined',
   t.is(storageFromBitWidth(2), 'turbovec-q2')
   t.is(storageFromBitWidth(4), undefined, 'q4 and turbovec-q4 share a bit width')
   t.is(storageFromBitWidth(undefined), undefined)
+})
+
+// A cancel that lands while the native open is in flight: the call reports
+// the cancel and the index it opened is released, since no caller holds its id.
+for (const operation of ['create', 'load'] as const) {
+  test(`vectorIndex: a ${operation} cancelled during the native open is released and reported cancelled`, async (t) => {
+    await withProvider(async (calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+      const open = deferred()
+      gates[operation] = () => open.promise
+      const requestId = `vi-cancel-${operation}`
+      const pending = handleVectorIndex(
+        operation === 'create'
+          ? { type: 'vectorIndex', operation, dim: 2, storage: 'f32', requestId }
+          : { type: 'vectorIndex', operation, path: tempSnapshotPath('cancelled-load'), requestId }
+      )
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      t.is(getRequestRegistry().cancel({ requestId }), 1, 'the open is in flight and cancellable')
+      open.resolve()
+      await expectRejects(t, () => pending, InferenceCancelledError, 'the open reports the cancel')
+      // A cancelled load frees its index once the open ends; shutdown waits for that.
+      await disposeAllVectorIndexes()
+      t.is(calls[operation], 1)
+      t.is(calls.dispose, 1, 'the index the cancelled caller opened is released')
+      t.is(getOpenVectorIndexCount(), 0)
+    })
+  })
+}
+
+test('vectorIndex: an index opened after a cancel stays registered when its dispose fails', async (t) => {
+  await withProvider(async (calls, failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const open = deferred()
+    gates.load = () => open.promise
+    const requestId = 'vi-cancel-load-dispose-fails'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'load',
+      path: tempSnapshotPath('cancelled-load-dispose-fails'),
+      requestId
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    t.is(getRequestRegistry().cancel({ requestId }), 1)
+    await expectRejects(t, () => pending, InferenceCancelledError, 'the load reports the cancel')
+    failures.dispose = true
+    open.resolve()
+    await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    t.is(calls.dispose, 1, 'the index that opened after the cancel was disposed')
+    t.is(getOpenVectorIndexCount(), 1, 'the index stays registered after the failed dispose')
+
+    failures.dispose = false
+    await disposeAllVectorIndexes()
+    t.is(calls.dispose, 2, 'shutdown disposes the index again')
+    t.is(getOpenVectorIndexCount(), 0)
+  })
+})
+
+test('vectorIndex: a search cancelled while the provider runs reports the cancel', async (t) => {
+  await withProvider(async (_calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const index = await createVectorIndex({ dim: 2 })
+    await index.add({ ids: ['1'], vectors: [[1, 0]] })
+    const search = deferred()
+    gates.search = () => search.promise
+    const requestId = 'vi-cancel-search'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'search',
+      indexId: index.indexId,
+      queries: [[1, 0]],
+      k: 1,
+      requestId
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    t.is(getRequestRegistry().cancel({ requestId }), 1, 'the search is in flight and cancellable')
+    search.resolve()
+    await expectRejects(t, () => pending, InferenceCancelledError, 'the search reports the cancel')
+  })
+})
+
+test('vectorIndex: a provider failure that races a cancel keeps its own error', async (t) => {
+  await withProvider(async (_calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const index = await createVectorIndex({ dim: 2 })
+    await index.add({ ids: ['1'], vectors: [[1, 0]] })
+    const search = deferred()
+    gates.search = async () => {
+      await search.promise
+      throw new Error('disk full')
+    }
+    const requestId = 'vi-cancel-search-fails'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'search',
+      indexId: index.indexId,
+      queries: [[1, 0]],
+      k: 1,
+      requestId
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    t.is(getRequestRegistry().cancel({ requestId }), 1, 'the search is in flight and cancellable')
+    search.resolve()
+    try {
+      await pending
+      t.fail('the failed search should reject')
+    } catch (error) {
+      t.ok(error instanceof VectorIndexFailedError, 'the failure is not reported as a cancel')
+      t.ok((error as Error).message.includes('disk full'), 'the native message is kept')
+    }
+  })
+})
+
+test('vector index: an active search can reject before the provider finishes', async (t) => {
+  await withProvider(async (_calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const index = await createVectorIndex({ dim: 2 })
+    const started = deferred()
+    const finish = deferred()
+    gates.search = (options) => {
+      const signal = options?.signal
+      return new Promise<void>((resolve, reject) => {
+        const abort = () => reject(signal?.reason)
+        signal?.addEventListener('abort', abort, { once: true })
+        void finish.promise.then(() => {
+          signal?.removeEventListener('abort', abort)
+          resolve()
+        })
+        started.resolve()
+      })
+    }
+    const requestId = 'vi-cancel-active-search'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'search',
+      indexId: index.indexId,
+      queries: [[1, 0]],
+      k: 1,
+      requestId
+    })
+    let error: unknown
+    const settled = pending.catch((cause: unknown) => {
+      error = cause
+    })
+    try {
+      await Promise.race([started.promise, pending])
+      t.is(getRequestRegistry().cancel({ requestId }), 1)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      t.ok(error instanceof InferenceCancelledError, 'cancellation reaches the active provider')
+    } finally {
+      finish.resolve()
+      await settled
+    }
+  })
+})
+
+test('vector index: an active load rejects at once and shutdown waits for it', async (t) => {
+  await withProvider(async (calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const started = deferred()
+    const finish = deferred()
+    gates.load = async () => {
+      started.resolve()
+      await finish.promise
+    }
+    const requestId = 'vi-cancel-active-load'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'load',
+      path: tempSnapshotPath('aborted-active-load'),
+      requestId
+    })
+    let shutDown = false
+    try {
+      await Promise.race([started.promise, pending])
+      t.is(getRequestRegistry().cancel({ requestId }), 1)
+      await expectRejects(
+        t,
+        () => pending,
+        InferenceCancelledError,
+        'the load reports the cancel before the native load ends'
+      )
+      const shutdown = disposeAllVectorIndexes().then(() => {
+        shutDown = true
+      })
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      t.is(shutDown, false, 'shutdown waits for the native load')
+      finish.resolve()
+      await shutdown
+    } finally {
+      finish.resolve()
+    }
+    t.is(calls.load, 1)
+    t.is(calls.dispose, 1, 'the index that opened after the cancel is freed')
+    t.is(getOpenVectorIndexCount(), 0)
+  })
+})
+
+test('vector index: a search cancelled during the warm-up prepares again next time', async (t) => {
+  await withProvider(async (calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const index = await createVectorIndex({ dim: 2 })
+    await index.add({ ids: ['1'], vectors: [[1, 0]] })
+    const started = deferred()
+    gates.prepare = (options) => {
+      const signal = options?.signal
+      if (!signal) return Promise.reject(new Error('the warm-up got no signal'))
+      return new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        started.resolve()
+      })
+    }
+    const requestId = 'vi-cancel-prepare'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'search',
+      indexId: index.indexId,
+      queries: [[1, 0]],
+      k: 1,
+      requestId
+    })
+    await Promise.race([started.promise, pending])
+    t.is(getRequestRegistry().cancel({ requestId }), 1)
+    await expectRejects(t, () => pending, InferenceCancelledError, 'the search reports the cancel')
+    t.is(calls.prepare, 0, 'the aborted warm-up never reached the index')
+    gates.prepare = null
+    const [nearest] = await index.search({ query: [1, 0], k: 1 })
+    t.is(nearest?.id, '1')
+    t.is(calls.prepare, 1, 'the next search runs the warm-up again')
+  })
+})
+
+test('vectorIndex: a dispose cancelled before it begins still releases the index', async (t) => {
+  await withProvider(async (calls) => {
+    const index = await createVectorIndex({ dim: 2 })
+    const requestId = 'vi-cancel-before-dispose'
+    t.is(
+      getRequestRegistry().cancel({ requestId }),
+      0,
+      'the cancel lands before the dispose begins'
+    )
+    const response = await handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'dispose',
+      indexId: index.indexId,
+      requestId
+    })
+    t.is(response.operation, 'dispose')
+    t.is(calls.dispose, 1)
+    t.is(getOpenVectorIndexCount(), 0)
+  })
+})
+
+test('vector index: a removal cancelled while it runs finishes the batch', async (t) => {
+  await withProvider(async (calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+    const index = await createVectorIndex({ dim: 2 })
+    await index.add({
+      ids: ['1', '2', '3'],
+      vectors: [
+        [1, 0],
+        [0, 1],
+        [1, 1]
+      ]
+    })
+    const started = deferred()
+    const finish = deferred()
+    gates.remove = async (id) => {
+      if (id === 1n) {
+        started.resolve()
+        await finish.promise
+      }
+    }
+    const requestId = 'vi-cancel-active-remove'
+    const pending = handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'remove',
+      indexId: index.indexId,
+      ids: ['1', '2', '3'],
+      requestId
+    })
+    try {
+      await Promise.race([started.promise, pending])
+      t.is(getRequestRegistry().cancel({ requestId }), 1)
+    } finally {
+      finish.resolve()
+    }
+    const response = await pending
+    t.alike(
+      response.operation === 'remove' && response.removed,
+      [true, true, true],
+      'the removal reports every id it removed'
+    )
+    t.is(calls.remove, 3, 'the started batch runs to the end')
+    t.alike(await index.contains({ ids: ['1', '2', '3'] }), [false, false, false])
+  })
+})
+
+test('vector index: an IVF build cancelled while it runs finishes and reports the lists', async (t) => {
+  await withProvider(
+    async (_calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      const started = deferred()
+      const finish = deferred()
+      gates.buildIvf = async () => {
+        started.resolve()
+        await finish.promise
+      }
+      const requestId = 'vi-cancel-active-build'
+      const pending = handleVectorIndex({
+        type: 'vectorIndex',
+        operation: 'setIvf',
+        indexId: index.indexId,
+        ivf: { nLists: 1, nProbe: 1 },
+        requestId
+      })
+      try {
+        await Promise.race([started.promise, pending])
+        t.is(getRequestRegistry().cancel({ requestId }), 1)
+      } finally {
+        finish.resolve()
+      }
+      const response = await pending
+      t.alike(
+        response.operation === 'setIvf' && response.ivf,
+        { nLists: 1, nProbe: 1, built: true },
+        'the build reports the lists it built'
+      )
+    },
+    { ivf: true }
+  )
 })
 
 test('createVectorIndex: rejects when no plugin provides a vector index', async (t) => {
@@ -155,6 +491,42 @@ test('vector index: create, add, search, contains, remove, dispose round trip', 
       'a disposed index is gone from the worker'
     )
   })
+})
+
+test('vector index: a provider with synchronous index methods still works', async (t) => {
+  await withProvider(
+    async (calls, failures) => {
+      const index = await createVectorIndex({ dim: 4, storage: 'q8' })
+      await index.add({
+        ids: [1, 2],
+        vectors: [
+          [1, 0, 0, 0],
+          [0, 1, 0, 0]
+        ]
+      })
+      const hits = await index.search({ query: [1, 0, 0, 0], k: 1 })
+      t.alike(
+        hits.map((hit) => hit.id),
+        ['1']
+      )
+      t.alike(await index.contains({ ids: [1, 3] }), [true, false])
+      t.alike(await index.remove({ ids: [2] }), [true])
+      await index.write({ path: tempSnapshotPath('sync') })
+      t.is(calls.write, 1)
+
+      failures.search = true
+      await expectRejects(
+        t,
+        () => index.search({ query: [1, 0, 0, 0], k: 1 }),
+        VectorIndexFailedError,
+        'a synchronous throw still surfaces as VectorIndexFailedError'
+      )
+
+      await index.dispose()
+      t.is(calls.dispose, 1)
+    },
+    { sync: true }
+  )
 })
 
 test('vector index: row length mismatches fail before any request is sent', async (t) => {
@@ -294,6 +666,33 @@ test('vector index: worker cleanup disposes every open index', async (t) => {
     t.is(calls.dispose, 2)
     await disposeAllVectorIndexes()
     t.is(calls.dispose, 2, 'a second cleanup is a no-op')
+  })
+})
+
+test('vector index: closing a session disposes the indexes it opened and no others', async (t) => {
+  await withProvider(async (calls) => {
+    const sessionId = 'vi-session-close'
+    handleOpenSession({ type: 'openSession', sessionId })
+    const created = await handleVectorIndex({
+      type: 'vectorIndex',
+      operation: 'create',
+      dim: 2,
+      storage: 'f32',
+      sessionId
+    })
+    if (created.operation !== 'create') return t.fail(`create replied ${created.operation}`)
+    const owned = await createVectorIndex({ dim: 2 })
+    t.is(getOpenVectorIndexCount(), 2)
+
+    await handleCloseSession({ type: 'closeSession', sessionId })
+    t.is(calls.dispose, 1, 'the session index is released')
+    t.is(getOpenVectorIndexCount(), 1)
+    t.is(
+      (await disposeVectorIndex({ indexId: created.indexId })).disposed,
+      false,
+      'the session index is gone'
+    )
+    t.alike(await owned.contains({ ids: ['1'] }), [false], "the owner's index stays usable")
   })
 })
 
@@ -443,6 +842,50 @@ test('vector index: a failed remove reports how many ids it applied', async (t) 
       'the id before the failure is gone and the rest are untouched'
     )
     t.is(getOpenVectorIndexCount(), 1, 'the index survives a partial remove')
+  })
+})
+
+for (const sync of [false, true]) {
+  test(`vector index: an add or remove followed by a dispose still reports success (sync: ${sync})`, async (t) => {
+    await withProvider(
+      async () => {
+        const added = await createVectorIndex({ dim: 2 })
+        const [add] = await Promise.all([
+          addVectors({ indexId: added.indexId, ids: ['1'], vectors: [[1, 0]] }),
+          disposeVectorIndex({ indexId: added.indexId })
+        ])
+        t.is(add.length, 1, 'the add reports the length it produced')
+
+        const removed = await createVectorIndex({ dim: 2 })
+        await removed.add({ ids: ['1'], vectors: [[1, 0]] })
+        const [remove] = await Promise.all([
+          removeVectors({ indexId: removed.indexId, ids: ['1'] }),
+          disposeVectorIndex({ indexId: removed.indexId })
+        ])
+        t.alike(remove.removed, [true])
+        t.is(remove.length, 0, 'the remove reports the length it produced')
+      },
+      { sync }
+    )
+  })
+}
+
+test('vector index: a contains queued during a remove sees the whole batch removed', async (t) => {
+  await withProvider(async () => {
+    const index = await createVectorIndex({ dim: 2 })
+    await index.add({
+      ids: ['1', '2'],
+      vectors: [
+        [1, 0],
+        [0, 1]
+      ]
+    })
+    const [removed, present] = await Promise.all([
+      index.remove({ ids: ['1', '2'] }),
+      index.contains({ ids: ['1', '2'] })
+    ])
+    t.alike(removed, [true, true])
+    t.alike(present, [false, false], 'the contains runs before or after the batch, never inside it')
   })
 })
 
@@ -620,4 +1063,309 @@ test('vector index: the worker rejects a non-boolean staged search setting', asy
       'validation runs before the provider is reached'
     )
   })
+})
+
+test('vector index: setIvf builds lists that search then probes', async (t) => {
+  await withProvider(
+    async (calls, _failures, _failRemoveId, lastIvfArgs) => {
+      const index = await createVectorIndex({ dim: 2 })
+      t.is(index.ivf, null, 'IVF starts off on a provider that supports it')
+      const loaded = await loadVectorIndex({ path: 'ivf.qvi' })
+      t.is(loaded.ivf, null, 'a loaded index starts with IVF off')
+      await loaded.dispose()
+      await index.add({
+        ids: ['1', '2', '3'],
+        vectors: [
+          [1, 0],
+          [0, 1],
+          [1, 1]
+        ]
+      })
+
+      const result = await index.setIvf({ nLists: 2, nProbe: 1 })
+      const built = { nLists: 2, nProbe: 1, built: true }
+      t.alike(result, { ivf: built })
+      t.alike(index.ivf, built, 'the handle reports the new state')
+      t.is(calls.buildIvf, 1, 'setIvf builds right away')
+      t.is(lastIvfArgs.nLists, 2)
+      t.is(lastIvfArgs.nIter, 0, 'an omitted nIter builds with the initial centroids only')
+
+      const hits = await index.search({ query: [1, 0], k: 5 })
+      t.alike(
+        hits.map((hit) => hit.id),
+        ['1', '2', '3'],
+        'a single query returns one flat hit list without padding'
+      )
+      t.is(calls.searchIvf, 1, 'search probes the IVF lists')
+      t.is(calls.search, 0, 'search skips the full scan')
+      t.is(lastIvfArgs.nProbe, 1, 'search probes the configured number of lists')
+
+      const rows = await index.search({
+        queries: [
+          [0, 1],
+          [1, 0]
+        ],
+        k: 1,
+        nProbe: 2
+      })
+      t.is(rows.length, 2, 'multi-query search returns one list per query')
+      t.is(lastIvfArgs.nProbe, 2, 'a per-call nProbe overrides the setting')
+      t.is(index.ivf?.nProbe, 1, 'the override leaves the setting alone')
+
+      await index.setIvf({ nLists: 2, nProbe: 3 })
+      t.is(calls.buildIvf, 1, 'a new probe count alone keeps the built lists')
+      await index.search({ query: [1, 0], k: 1 })
+      t.is(lastIvfArgs.nProbe, 3)
+      await index.setIvf({ nLists: 2, nProbe: 3, nIter: 5 })
+      t.is(calls.buildIvf, 2, 'a new iteration count rebuilds')
+      t.is(lastIvfArgs.nIter, 5, 'nIter reaches the provider')
+      t.alike(index.ivf, { nLists: 2, nProbe: 3, nIter: 5, built: true })
+    },
+    { ivf: true }
+  )
+})
+
+test('vector index: a mutation makes search scan in full until setIvf builds again', async (t) => {
+  await withProvider(
+    async (calls) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({
+        ids: ['1', '2'],
+        vectors: [
+          [1, 0],
+          [0, 1]
+        ]
+      })
+      await index.setIvf({ nLists: 2, nProbe: 1 })
+
+      await index.add({ ids: ['3'], vectors: [[1, 1]] })
+      t.alike(index.ivf, { nLists: 2, nProbe: 1, built: false }, 'add reports stale IVF state')
+      const preparedBeforeSearch = calls.prepare
+      t.is((await index.search({ query: [1, 0], k: 5, nProbe: 2 })).length, 3)
+      t.is(calls.searchIvf, 0, 'stale lists are never probed')
+      t.is(calls.search, 1, 'search falls back to the full scan, nProbe included')
+      t.is(calls.prepare, preparedBeforeSearch + 1, 'the fallback prepares the changed index')
+
+      await index.setIvf({ nLists: 2, nProbe: 1 })
+      t.is(calls.buildIvf, 2, 'the same settings rebuild stale lists')
+      t.is(index.ivf?.built, true)
+      await index.search({ query: [1, 0], k: 1 })
+      t.is(calls.searchIvf, 1, 'search probes again after the rebuild')
+
+      t.alike(await index.remove({ ids: ['9'] }), [false])
+      t.is(index.ivf?.built, true, 'removing an absent id keeps the lists')
+      await index.remove({ ids: ['3'] })
+      t.is(index.ivf?.built, false, 'remove reports stale IVF state')
+
+      await index.dispose()
+      await expectRejects(
+        t,
+        () => index.setIvf({ nLists: 2, nProbe: 1 }),
+        VectorIndexNotFoundError,
+        'a disposed index rejects setIvf'
+      )
+    },
+    { ivf: true }
+  )
+})
+
+test('vector index: an add racing an IVF build leaves the lists stale', async (t) => {
+  await withProvider(
+    async (calls) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({
+        ids: ['1', '2'],
+        vectors: [
+          [1, 0],
+          [0, 1]
+        ]
+      })
+
+      const [set] = await Promise.all([
+        index.setIvf({ nLists: 2, nProbe: 1 }),
+        index.add({ ids: ['3'], vectors: [[1, 1]] })
+      ])
+      t.is(set.ivf?.built, true, 'the build reports the lists it built')
+      t.is(index.ivf?.built, false, 'the add that ran after it marks them stale')
+      t.is((await index.search({ query: [1, 0], k: 5 })).length, 3)
+      t.is(calls.searchIvf, 0, 'stale lists are never probed')
+
+      const [, hits] = await Promise.all([
+        index.remove({ ids: ['3'] }),
+        index.search({ query: [1, 0], k: 5 })
+      ])
+      t.is(hits.length, 2, 'a search queued behind a remove sees it applied')
+      t.is(calls.searchIvf, 0)
+    },
+    { ivf: true }
+  )
+})
+
+test('vector index: a contains batch is answered as one operation', async (t) => {
+  await withProvider(async () => {
+    const index = await createVectorIndex({ dim: 2 })
+    const [present] = await Promise.all([
+      index.contains({ ids: ['1', '1'] }),
+      index.add({ ids: ['1'], vectors: [[1, 0]] })
+    ])
+    t.alike(present, [false, false], 'the add lands after the whole batch')
+  })
+})
+
+test('vector index: a call cancelled while it waits behind a build never runs', async (t) => {
+  await withProvider(
+    async (calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      const build = deferred()
+      gates.buildIvf = () => build.promise
+      const building = index.setIvf({ nLists: 1, nProbe: 1 })
+      // Let the build reach the index and wait on its gate.
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      const requestId = 'vi-cancel-queued-search'
+      const searching = handleVectorIndex({
+        type: 'vectorIndex',
+        operation: 'search',
+        indexId: index.indexId,
+        queries: [[1, 0]],
+        k: 1,
+        requestId
+      })
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      t.is(getRequestRegistry().cancel({ requestId }), 1, 'the search is waiting and cancellable')
+      await expectRejects(
+        t,
+        () => searching,
+        InferenceCancelledError,
+        'the waiting search reports the cancel without waiting for the build'
+      )
+      build.resolve()
+      await building
+      t.is(index.ivf?.built, true, 'the build it waited behind still finishes')
+      t.is(calls.prepare + calls.search + calls.searchIvf, 0, 'the cancelled search never ran')
+    },
+    { ivf: true }
+  )
+})
+
+test('vector index: setIvf(null) turns IVF off and nProbe then rejects', async (t) => {
+  await withProvider(
+    async (calls) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      await index.setIvf({ nLists: 1, nProbe: 1 })
+
+      t.alike(await index.setIvf(null), { ivf: null })
+      t.is(index.ivf, null)
+      await index.search({ query: [1, 0], k: 1 })
+      t.is(calls.searchIvf, 0, 'search scans in full while IVF is off')
+      t.is(calls.search, 1)
+      await expectRejects(
+        t,
+        () => index.search({ query: [1, 0], k: 1, nProbe: 1 }),
+        VectorIndexFailedError,
+        'nProbe without IVF is a coded error'
+      )
+      t.is(calls.search, 1, 'the refused search never reaches the provider')
+
+      await index.setIvf({ nLists: 1, nProbe: 1 })
+      t.is(calls.buildIvf, 2, 'turning IVF back on builds again')
+    },
+    { ivf: true }
+  )
+})
+
+test('vector index: a failed IVF build falls back to the full scan', async (t) => {
+  await withProvider(
+    async (calls, failures, _failRemoveId, lastIvfArgs) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      await index.setIvf({ nLists: 1, nProbe: 1 })
+      failures.buildIvf = true
+      await expectRejects(
+        t,
+        () => index.setIvf({ nLists: 2, nProbe: 2 }),
+        VectorIndexFailedError,
+        'the build failure is a coded error'
+      )
+      failures.buildIvf = false
+      const previous = { nLists: 1, nProbe: 1, built: true }
+      t.alike(index.ivf, previous, 'the handle keeps the last reported state')
+      // The native index may drop its lists when a build fails, so the worker
+      // stops probing them.
+      await index.search({ query: [1, 0], k: 1 })
+      t.is(calls.searchIvf, 0, 'search never probes lists from before the failed build')
+      t.is(calls.search, 1, 'search falls back to the full scan')
+      await index.add({ ids: ['2'], vectors: [[0, 1]] })
+      t.alike(index.ivf, { ...previous, built: false }, 'the worker kept the earlier settings')
+      await index.setIvf({ nLists: 1, nProbe: 1 })
+      t.is(calls.buildIvf, 3, 'the earlier settings build again')
+      await index.search({ query: [1, 0], k: 1 })
+      t.is(calls.searchIvf, 1, 'search probes the rebuilt lists')
+      t.is(lastIvfArgs.nProbe, 1)
+    },
+    { ivf: true }
+  )
+})
+
+test('vector index: providers without IVF report undefined and reject IVF calls', async (t) => {
+  await withProvider(async (calls) => {
+    const index = await createVectorIndex({ dim: 2 })
+    t.is(index.ivf, undefined)
+    await index.add({ ids: ['1'], vectors: [[1, 0]] })
+    t.is(index.ivf, undefined, 'add reports no IVF state')
+    await expectRejects(
+      t,
+      () => index.setIvf({ nLists: 1, nProbe: 1 }),
+      VectorIndexFailedError,
+      'setIvf reports a coded error'
+    )
+    try {
+      await index.search({ query: [1, 0], k: 1, nProbe: 1 })
+      t.fail('nProbe should reject')
+    } catch (error) {
+      t.ok(error instanceof VectorIndexFailedError, 'nProbe reports a coded error')
+      t.ok(
+        error instanceof Error && error.message.includes('does not support IVF search'),
+        'the error names the missing support instead of pointing to setIvf()'
+      )
+    }
+    t.is(calls.prepare, 0, 'the refused search runs no warm-up')
+    t.is((await index.search({ query: [1, 0], k: 1 })).length, 1, 'plain search still works')
+  })
+})
+
+test('vector index: IVF arguments are validated before the provider is reached', async (t) => {
+  await withProvider(
+    async (calls) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await expectRejects(
+        t,
+        () => index.search({ query: [1], k: 1, nProbe: 1 }),
+        RequestValidationFailedError,
+        'the client rejects a query of the wrong length'
+      )
+      await expectRejects(
+        t,
+        () => index.setIvf({ nLists: 0, nProbe: 1 }),
+        RequestValidationFailedError,
+        'the worker rejects a non-positive list count'
+      )
+      await expectRejects(
+        t,
+        () => index.setIvf({ nLists: 1, nProbe: 0 }),
+        RequestValidationFailedError,
+        'the worker rejects a non-positive probe count'
+      )
+      await expectRejects(
+        t,
+        () => index.search({ query: [1, 0], k: 1, nProbe: 0 }),
+        RequestValidationFailedError,
+        'the worker rejects a non-positive per-call probe count'
+      )
+      t.is(calls.buildIvf, 0)
+      t.is(calls.search + calls.searchIvf, 0)
+    },
+    { ivf: true }
+  )
 })

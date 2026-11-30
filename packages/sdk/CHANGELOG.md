@@ -1,5 +1,1356 @@
 # Changelog
 
+## [0.25.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk/v/0.25.0
+
+QVAC SDK 0.25.0 makes a shared runtime safer to hand to several callers: it reports the capability contracts it serves, limits a session to the permissions it was granted, and enforces deadlines on requests. It adds stereo depth, IVF search on vector indexes, Core ML paths for Stable Diffusion, Qwen3.5 and TranscribePsy EU, and new translation packs. The RAG API is removed in favor of the standalone `@qvac/rag` package, and every addon moves to the fabric 0.34 set. The Python and Kotlin clients ship at the same version and their changes are listed under their own headings.
+
+## Breaking Changes
+
+### The RAG API is removed
+
+`ragChunk`, `ragIngest`, `ragSaveEmbeddings`, `ragSearch`, `ragDeleteEmbeddings`, `ragReindex`, `ragListWorkspaces`, `ragCloseWorkspace` and `ragDeleteWorkspace` are removed. Retrieval now lives in the standalone `@qvac/rag` package, which you install and drive yourself. The SDK no longer bundles it.
+
+**Before:**
+
+```typescript
+import { ragIngest, ragSearch } from '@qvac/sdk'
+
+await ragIngest({ modelId, workspace: 'docs', documents })
+const hits = await ragSearch({ modelId, workspace: 'docs', query, topK: 5 })
+```
+
+**After:**
+
+```typescript
+import Corestore from 'corestore'
+import { createRag } from '@qvac/rag'
+
+const corestore = new Corestore('./rag/docs') // one folder per workspace
+const rag = createRag({ corestore, embeddings: port }) // port: see below
+await rag.ready()
+await rag.createNamespace({ name: 'docs', space: port.space }) // once
+await rag.ingest({ namespace: 'docs', documents: [{ id: 'intro', text }] })
+const hits = await rag.search({ scope: { namespace: 'docs' }, query, k: 5 })
+await rag.close()
+await corestore.close()
+```
+
+`@qvac/rag` takes its embeddings through a port: any object with `space`, `embedDocuments` and `embedQuery`. You can back it with `embed` and `embedBatch`, with a remote API, or skip it by ingesting vectors you computed yourself.
+
+```typescript
+import { embed, embedBatch, loadModel, GTE_LARGE_FP16 } from '@qvac/sdk'
+import type { EmbeddingsPort } from '@qvac/rag'
+
+const modelId = await loadModel({ modelSrc: GTE_LARGE_FP16 })
+
+const port: EmbeddingsPort = {
+  // Describes the vectors; a namespace only accepts vectors from its space.
+  space: {
+    model: 'gte-large-fp16',
+    revision: '1',
+    dimensions: 1024,
+    metric: 'cosine',
+    normalized: false,
+    documentEncoding: '',
+    queryEncoding: '',
+    preprocessing: 'none'
+  },
+  async embedDocuments(texts) {
+    const { embedding } = await embedBatch({ modelId, inputs: texts })
+    return Float32Array.from(embedding.flat())
+  },
+  async embedQuery(text) {
+    const { embedding } = await embed({ modelId, text })
+    return Float32Array.from(embedding)
+  }
+}
+```
+
+Each removed function has a counterpart in `@qvac/rag` 0.11:
+
+| Removed                                    | `@qvac/rag`                                                                                                                                          |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ragIngest`                                | `ingest({ namespace, documents: [{ id, text }] })`; `chunkOpts` moves to `createRag({ chunking })`, `onProgress` to `ingest(params, { onProgress })` |
+| `ragSaveEmbeddings`                        | `ingest` with `{ id, spaceId, chunks: [{ content, embedding }] }`; no port needed                                                                    |
+| `ragChunk`                                 | `ingest` chunks text itself; for chunks only, use `rag-extract/chunk`                                                                                |
+| `ragSearch`                                | `search({ scope: { namespace }, query, k })`, or `{ vector, spaceId }` instead of `query`                                                            |
+| `ragDeleteEmbeddings`                      | `deleteDocuments({ namespace, documentIds })`                                                                                                        |
+| `ragReindex`                               | Not needed. The index follows every write and rebuilds itself                                                                                        |
+| `ragCloseWorkspace`                        | `rag.close()`, then `corestore.close()`                                                                                                              |
+| `ragListWorkspaces` / `ragDeleteWorkspace` | List or delete your Corestore folders                                                                                                                |
+
+`@qvac/rag` stores its data in a Corestore that you create and close. A Corestore locks its folder, so keep one per storage folder and share it inside the process.
+
+These are removed with the functions:
+
+- The `Rag*` types, `RAG_ERROR_CODES`, `RAGWorkspaceBusyError`, and the error codes `RAG_SAVE_FAILED` (52800) through `RAG_WORKSPACE_BUSY` (52812).
+- The `'rag'` cancel kind, the `ragTurbovec` config key, and the `rag:hyperdb` log namespace.
+
+The vector index API (`createVectorIndex`, `loadVectorIndex`) stays.
+
+### Every addon runs on fabric 0.34
+
+0.24.0 shipped the fabric 0.28 addon set. This release moves every addon to `@qvac/fabric` `^0.34.0`. The speech addons (`@qvac/asr-ggml`, `@qvac/tts-ggml`, `@qvac/audiogen-ggml`, `@qvac/bci-whispercpp`) no longer ship their own ggml build and load their backends from the shared fabric runtime too. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC is on protocol 119: a remote `@qvac/ggml-rpc-server` host must run 0.12.1 or newer to serve this client.
+
+| Addon                       | 0.24.0    | 0.25.0    |
+| --------------------------- | --------- | --------- |
+| `@qvac/asr-ggml`            | `^0.12.0` | `^0.14.1` |
+| `@qvac/audiogen-ggml`       | `^0.10.1` | `^0.12.1` |
+| `@qvac/bci-whispercpp`      | `^0.15.0` | `^0.17.1` |
+| `@qvac/classification-ggml` | `^0.36.0` | `^0.43.1` |
+| `@qvac/diffusion-cpp`       | `^0.35.0` | `^0.38.0` |
+| `@qvac/embed-llamacpp`      | `^0.56.0` | `^0.59.1` |
+| `@qvac/ggml-rpc-server`     | `^0.9.0`  | `^0.12.1` |
+| `@qvac/llm-llamacpp`        | `^0.70.0` | `^0.73.1` |
+| `@qvac/ocr-ggml`            | `^0.33.0` | `^0.36.1` |
+| `@qvac/translation-nmtcpp`  | `^0.25.0` | `^0.28.1` |
+| `@qvac/tts-ggml`            | `^0.15.0` | `^0.17.2` |
+| `@qvac/turbovec-ggml`       | `^0.5.0`  | `^0.8.1`  |
+| `@qvac/vla-ggml`            | `^0.36.0` | `^0.39.1` |
+
+Mobile apps pin the fabric platform packages to the same version, and an app that only uses speech now needs them as well.
+
+**Before:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.28.0",
+  "@qvac/fabric-ios": "0.28.0"
+}
+```
+
+**After:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.34.0",
+  "@qvac/fabric-ios": "0.34.0"
+}
+```
+
+The new addon set changes four behaviors:
+
+- A model loaded with `parallel >= 2` and `ctx_size: 0` gives each request a `parallel`-th of the auto-fitted context. An unset `ctx_size` uses the 1024-token default and splits as before. Set `ctx_size` to `parallel` times the per-request size to keep the old size.
+- Cache files saved with `parallel >= 2` by this version cannot be restored by older versions.
+- A MegaLoc load with an explicit OpenCL `backend` fails. Omit `backend` or pick another device.
+- `spec_type: 'draft-dflash'` drafts 5 tokens per step instead of 3 when `spec_draft_n_max` is unset. Set `spec_draft_n_max: 3` to keep the old default. `'draft-mtp'` still defaults to 3.
+
+**Before:**
+
+```typescript
+// parallel: 4 on a model trained on 32768 tokens: each request gets 32768
+await loadModel({ modelSrc, modelType: 'llm', modelConfig: { parallel: 4, ctx_size: 0 } })
+```
+
+**After:**
+
+```typescript
+// with ctx_size: 0 each request gets 8192; this keeps it at 32768
+await loadModel({ modelSrc, modelType: 'llm', modelConfig: { parallel: 4, ctx_size: 4 * 32768 } })
+```
+
+### Model fit is judged on shared memory
+
+A model's `status` from `assessModelFit` now includes a shared-pool check. When its device rows share one memory pool, such as a Metal GPU or an integrated GPU plus the CPU, and together take more than 90% of that pool's free memory, the model is `does-not-fit` even when each device fits alone. A row alone in its pool, such as a discrete GPU, keeps the engine's answer. The load-time check uses the same rule, so `modelFitPolicy: 'refuse'` now refuses such a load.
+
+**Before:**
+
+```typescript
+const { verdict, models } = await assessModelFit({
+  models: [{ modelSrc: QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL, modelConfig: { ctx_size: 8192 } }]
+})
+// verdict 'fits', models[0].status 'fits' on a 24 GB Mac:
+// MTL0 and CPU rows each fit, 19.2 GiB needed of 17.7 GiB free in the host pool
+```
+
+**After:**
+
+```typescript
+const { verdict, models } = await assessModelFit({
+  models: [{ modelSrc: QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL, modelConfig: { ctx_size: 8192 } }]
+})
+// verdict 'does-not-fit', models[0].status 'does-not-fit', with models[0].reason naming the pool:
+// the MTL0 and CPU rows share the host pool and take more than 90% of its free memory
+```
+
+### Parakeet TDT streams decode in 30-second windows
+
+To stop words being lost between short decode windows, a Parakeet TDT push stream, such as `transcribeStream` on Parakeet TDT v3, now decodes in 30-second windows by default. An explicit `chunkMs` or `streamingChunkMs` below `30000` fails when the session starts. The size of the audio you write is independent of the decode window, so small PCM writes still work. First text arrives after one decode window plus the right lookahead, or when a shorter recording ends.
+
+**Before:**
+
+```typescript
+const session = await transcribeStream({
+  modelId,
+  parakeetStreamingConfig: { chunkMs: 5000 }
+})
+```
+
+**After:**
+
+```typescript
+// omit chunkMs, or set it to 30000
+const session = await transcribeStream({
+  modelId,
+  parakeetStreamingConfig: {}
+})
+```
+
+### Python client
+
+The RAG request is removed with the SDK's RAG API: the `rag` and `rag_with_progress` stubs, the `RagRequest` and `RagResponse` models, and `RagWorkspaceBusyError` are gone. Embed with `embed` and search with `vector_index`; `examples/rag_turbovec_ivf.py` shows the whole flow. The package now needs `pydantic>=2.7`.
+
+**Before:**
+
+```python
+from tetherto.qvac_sdk import RagRequest, rag
+
+response = await rag(client.transport, RagRequest.model_validate({...}))
+```
+
+**After:**
+
+```python
+from tetherto.qvac_sdk import EmbedRequest, VectorIndexRequest, embed, vector_index
+```
+
+### Kotlin client
+
+`client.retrieval` and `QvacRetrieval` are removed with the SDK's RAG API, together with the generated `RagRequest`, `RagResponse` and `RagProgressResponse` types. Embed with the SDK and search with `client.vectorIndex(...)`; `examples/src/RagTurbovecIvf.kt` shows the whole flow.
+
+**Before:**
+
+```kotlin
+val response = client.retrieval.execute(request) // request: RagRequest
+```
+
+**After:**
+
+```kotlin
+val found = client.vectorIndex(
+    VectorIndexRequest.Search(VectorIndexRequestSearch(indexId = indexId, queries = listOf(queryVector), k = 5)),
+) as VectorIndexResponse.Search
+```
+
+## New APIs
+
+### Capability contracts and runtime capabilities
+
+`CAPABILITY_CONTRACTS` names the operations the runtime can serve as versioned contracts, such as `transcription` or `completion`. `getRuntimeCapabilities()`, on the client and on a session handle, lists the contracts the registered plugins provide, with the major version of each. It reads plugin registration only, so it loads no model. A consumer released separately from the runtime can check what it needs before it calls.
+
+```typescript
+import { CAPABILITY_CONTRACTS, getRuntimeCapabilities } from '@qvac/sdk'
+
+const capabilities = await getRuntimeCapabilities()
+// [{ id: 'transcription', version: 1, operations: ['transcribe'], partialOperations: ['transcribeStream'] }, ...]
+const { id, version } = CAPABILITY_CONTRACTS.transcription
+const ok = capabilities.some((c) => c.id === id && c.version === version)
+```
+
+`operations` lists what every provider of the contract implements, and `partialOperations` lists optional operations only some providers implement. A custom plugin declares its contracts with the new optional `provides` field; `CAPABILITY_CONTRACTS` is also exported from `@qvac/sdk/plugin-utils`. A contract QVAC does not define needs a dotted ID, such as `acme.diarization`, and its operation lists. A plugin without `provides` is not listed and is called as before.
+
+### Capability grants for sessions
+
+`openSession` takes an optional `grant`: a list of permissions, one per operation, named `<contract ID>/<operation>`, or `runtime/<operation>` for an operation the runtime serves itself. A harness can hand a session to a skill runner and limit it to, say, transcription. A session without a grant is unrestricted, as before, and an empty grant allows only operations that need no permission. The grant is fixed for the life of the session and is readable as `session.grant`.
+
+```typescript
+import { openSession, capabilityPermissions, CAPABILITY_CONTRACTS } from '@qvac/sdk'
+
+const skills = openSession({
+  name: 'skill-runner',
+  grant: ['transcription/transcribe', ...capabilityPermissions(CAPABILITY_CONTRACTS.translation)]
+})
+await skills.transcribe({ modelId, audioChunk }) // allowed
+await skills.transcribeStream({ modelId }) // CapabilityNotGrantedError
+```
+
+A grant that names a permission the runtime does not have fails the open with `SessionGrantInvalidError`. `capabilityPermissions()` lists every operation of a contract, and `RUNTIME_PERMISSION_OPERATIONS` lists the runtime's own. A permission carries no major version, and a contract that gains an optional operation does not widen an existing grant.
+
+### Deadlines the runtime enforces
+
+The worker can bound a request with `queueMs`, `idleMs`, `runMs` and, for a model load, `loadMs`. On a shared runtime this stops a stalled request from holding its model's slot while other sessions queue behind it. Nothing is bounded unless you set it. Set defaults in the config under `deadlines`, keyed by capability contract ID, and shorten them for one call with `rpcOptions.deadline`. A call can shorten a configured value and never lengthens it.
+
+```typescript
+const run = completion({
+  modelId,
+  history,
+  stream: true,
+  rpcOptions: { deadline: { queueMs: 10_000, idleMs: 90_000, runMs: 600_000 } }
+})
+// rejects with DeadlineExceededError { boundary: 'idle', timeoutMs: 90000, capability: 'completion' }
+```
+
+```json
+{
+  "deadlines": {
+    "capabilities": {
+      "default": { "queueMs": 120000, "idleMs": 60000 },
+      "video-generation": { "idleMs": null }
+    },
+    "load": { "loadMs": 300000 }
+  }
+}
+```
+
+`DeadlineExceededError` (`DEADLINE_EXCEEDED`, 52425) names the boundary that passed: `queue`, `load`, `run` or `idle`. Downloads and vector index operations take no deadline.
+
+### Stereo depth with BridgeDepth
+
+The new `ggml-stereo-depth` model type runs BridgeDepth on a rectified left and right image pair. `estimateDisparity()` takes JPEG or PNG bytes, or packed RGB with `width`, `height` and `channels: 3`, and returns a row-major `Float32Array` disparity map at the input size. Each side must be 32 to 4096 pixels.
+
+```typescript
+import { loadModel, estimateDisparity, unloadModel } from '@qvac/sdk'
+
+const modelId = await loadModel({
+  modelSrc: '/models/bridgedepth-vits-f32.gguf',
+  modelType: 'ggml-stereo-depth'
+})
+
+const { width, height, disparity, stats } = await estimateDisparity({
+  modelId,
+  left: fs.readFileSync('left.png'),
+  right: fs.readFileSync('right.png')
+})
+
+// depth (m) = focalPx * baselineMeters / disparity
+const centre = disparity[(height >> 1) * width + (width >> 1)]
+await unloadModel({ modelId })
+```
+
+The plugin is exported as `@qvac/sdk/ggml-stereo-depth/plugin` (`PLUGIN_STEREO_DEPTH`) and is part of the default plugin set. `cancel({ modelId, kind: 'stereoDepth' })` drops a queued request and discards a running one's result.
+
+### IVF search on vector indexes
+
+A vector index search scores every stored vector, so latency grows with the index. `setIvf()` groups the entries into lists, and `search()` then scans only the lists nearest each query. It trades some recall for speed: a higher `nProbe` misses fewer true neighbors and costs more.
+
+```typescript
+import { createVectorIndex, VectorIndexStorage } from '@qvac/sdk'
+
+await using index = await createVectorIndex({ dim: 768, storage: VectorIndexStorage.TURBOVEC_Q4 })
+await index.add({ ids, vectors })
+
+await index.setIvf({ nLists: 64, nProbe: 8 })
+console.log(index.ivf) // { nLists: 64, nProbe: 8, built: true }
+
+const hits = await index.search({ query, k: 10 })
+const wider = await index.search({ query, k: 10, nProbe: 32 }) // per-call override
+
+await index.setIvf(null) // back to a full scan
+```
+
+An add or a remove sets `ivf.built` to `false`, and searches scan every vector until the next `setIvf()`. Snapshots do not save the setting, so IVF is off on every new or loaded index.
+
+### Why a model fit is unknown
+
+Each model result from `assessModelFit` now carries a `reason` when its status is `unknown`, and when it is `does-not-fit` because devices sharing one pool overflow it. A load the engine cannot assess, such as a companion file on its own, throws `MODEL_FIT_REJECTED` (52213).
+
+```typescript
+const result = await assessModelFit({
+  models: [
+    { modelSrc: TTS_EN_SUPERTONIC_Q8_0, modelConfig: { ttsEngine: 'supertonic', language: 'en' } }
+  ]
+})
+result.models[0].reason // 'the engine fitter could not size this load'
+
+try {
+  await assessModelFit({ models: [{ modelSrc: MMPROJ_QWEN3_8_27B_MULTIMODAL_F16 }] })
+} catch (error) {
+  error.code // 52213, MODEL_FIT_REJECTED
+}
+```
+
+### Ordered content parts replace history attachments
+
+`attachments` on a history message is deprecated. Attachments are sent before the text, so the model cannot tell which image the text refers to. Ordered `content` parts keep each image where you place it. Requests that use `attachments` still work and log one deprecation warning.
+
+```typescript
+// Deprecated: every image is sent before the text
+{ role: 'user', content: 'Compare these.', attachments: [{ path: a }, { path: b }] }
+
+// Ordered parts: each image stays where the text refers to it
+{
+  role: 'user',
+  content: [
+    { type: 'text', text: 'Compare ' },
+    { type: 'media', path: a },
+    { type: 'text', text: ' with ' },
+    { type: 'media', path: b }
+  ]
+}
+```
+
+### Language models: Core ML FFN and new speculative decoding types
+
+Qwen3.5 can run part of each prompt-processing FFN through a Core ML sidecar on macOS and iOS, with decode on Metal. The first load exports and compiles the sidecar.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: QWEN3_5_2B_MULTIMODAL_Q4_K_M,
+  modelType: 'llm',
+  modelConfig: {
+    'coreml-ffn': true,
+    'coreml-ffn-cache': '/path/to/app/cache/coreml-ffn', // optional
+    'coreml-ffn-split': '3072x1' // optional override of the automatic split
+  }
+})
+```
+
+`spec_type` accepts `'draft-dspark'`, and `'auto'` to read the type from the draft model. Both need a `draftModelSrc`, and so does `'draft-dflash'`; a load without one is now rejected before the model downloads.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD,
+  modelType: 'llm',
+  modelConfig: {
+    spec_type: 'draft-dspark', // or 'auto'
+    draftModelSrc: DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0
+  }
+})
+```
+
+### Image and video generation
+
+Stable Diffusion 1.x and 2.x, SDXS included, can run the UNet and the tiny-autoencoder decoder on Core ML on macOS and iOS. `taesdModelSrc` works on every platform.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: SD_V2_1_1B_Q8_0,
+  modelType: 'diffusion',
+  modelConfig: {
+    prediction: 'eps', // the SD 2.1-base sidecar predicts epsilon
+    coremlUnetModelSrc: '/models/sd21base_unet_p6.mlmodelc',
+    taesdModelSrc: '/models/taesd.safetensors',
+    coremlTaeDecoderModelSrc: '/models/taesd_decoder.mlmodelc'
+  }
+})
+```
+
+The diffusion addon now picks faster settings for supported model and GPU pairs on its own. `performance_profile: 'off'` keeps the baseline settings. The three `performance_max_*` limits declare the largest video output and must be set together.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: LTX_2_3_22B_Q5_K_M,
+  modelType: 'diffusion',
+  modelConfig: {
+    mode: 'video',
+    // ...LTX-2 companion sources
+    performance_profile: 'auto', // the default
+    performance_max_width: 512,
+    performance_max_height: 320,
+    performance_max_frames: 97
+  }
+})
+```
+
+### Translation: TranslatePsy-AfriNano and -EuroNano
+
+The multilingual Bergamot packs TranslatePsy-AfriNano and TranslatePsy-EuroNano load without workarounds. The vocabulary is found beside the model, the Amharic, Hausa, Igbo, Lingala, Somali, Swahili, Yoruba and Zulu language codes are accepted, and the `##<TO>` target tag an English-to-X pack needs is added for you.
+
+```typescript
+import { loadModel, translate } from '@qvac/sdk'
+
+// Local Hugging Face download: vocab.spm is found beside the model, ##SW is added for you.
+const modelId = await loadModel({
+  modelSrc: '/models/TranslatePsy-AfriNano/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+  modelType: 'nmt',
+  modelConfig: { engine: 'Bergamot', from: 'en', to: 'sw' }
+})
+
+// A renamed or bundled copy of an en-xx pack: opt in explicitly.
+await loadModel({
+  modelSrc: '/app/assets/afri-en/model.intgemm.alphas.bin',
+  modelType: 'nmt',
+  modelConfig: { engine: 'Bergamot', from: 'en', to: 'yo', targetTag: true }
+})
+```
+
+### Transcription: TranscribePsy EU on Core ML
+
+On macOS and iOS, `PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0` now stages its published Core ML bundles beside the GGUF. The new `decoderUsedCoreml` stat reports whether the run decoded on Core ML, and `ASR_BACKEND_IDS` gains `WebGPU` (5).
+
+```typescript
+import { loadModel, transcribe, PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0 } from '@qvac/sdk'
+
+const modelId = await loadModel({
+  modelSrc: PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0,
+  modelType: 'parakeet-transcription',
+  modelConfig: { language: 'auto' }
+})
+
+const call = transcribe({ modelId, audioChunk: '/path/to/recording.wav' })
+const stats = await call.stats
+stats?.encoderUsedCoreml // 1 when this run encoded on Core ML
+stats?.decoderUsedCoreml // 1 when every transcription decoded on the Core ML decoder
+```
+
+### Python client
+
+The Python client gains runtime capabilities, session grants and deadlines. `with_deadline()` wraps a transport, so every wrapper and generated stub works through it unchanged.
+
+```python
+from tetherto.qvac_sdk import (
+    CapabilityId,
+    GetRuntimeCapabilitiesRequest,
+    completion,
+    get_runtime_capabilities,
+    with_deadline,
+)
+
+# Capability contracts the runtime provides
+response = await get_runtime_capabilities(client.transport, GetRuntimeCapabilitiesRequest())
+provided = {(c.id, c.version) for c in response.capabilities}
+ok = (CapabilityId.transcription.value, 1) in provided
+
+# A session limited to the listed permissions
+session = await client.open_session("skill-runner", grant=["transcription/transcribe"])
+session.grant  # ("transcription/transcribe",); None when unrestricted
+
+# Deadlines the runtime enforces
+bounded = with_deadline(client.transport, queue_ms=10_000, idle_ms=90_000)
+run = completion(bounded, model_id=model_id, history=history)
+```
+
+The new errors are `DeadlineExceededError`, `CapabilityNotGrantedError` and `SessionGrantInvalidError`. IVF search is the `setIvf` operation of the `vector_index` request:
+
+```python
+ivf_set = await vector_index(
+    client.transport,
+    VectorIndexRequest.model_validate(
+        {
+            "type": "vectorIndex",
+            "operation": "setIvf",
+            "indexId": index_id,
+            "ivf": {"nLists": 4, "nProbe": 1},
+        }
+    ),
+)
+ivf_set.root.ivf  # n_lists, n_probe, built
+```
+
+### Kotlin client
+
+The Kotlin client gains the same three features, and each request type that registers work takes a `deadline`.
+
+```kotlin
+import io.tether.qvac.sdk.declares
+import io.tether.qvac.sdk.generated.schema.CapabilityId
+import io.tether.qvac.sdk.openSession
+import io.tether.qvac.sdk.system
+
+// Capability contracts the runtime provides
+val capabilities = client.system.runtimeCapabilities()
+val ok = capabilities.declares(CapabilityId.TRANSCRIPTION, 1L)
+
+// A session limited to the listed permissions
+val session = client.openSession(name = "skill-runner", grant = listOf("transcription/transcribe"))
+session.grant // null when unrestricted
+
+// Deadlines the runtime enforces
+val request = CompletionStreamRequest(
+    modelId = modelId,
+    history = history,
+    deadline = RequestDeadline(queueMs = 10_000, idleMs = 90_000),
+)
+
+// IVF search on a vector index
+val ivfSet = client.vectorIndex(
+    VectorIndexRequest.SetIvf(
+        VectorIndexRequestSetIvf(indexId = indexId, ivf = VectorIndexIvfSettings(nLists = 4, nProbe = 1)),
+    ),
+) as VectorIndexResponse.SetIvf
+```
+
+`QvacAttachment`, `QvacMessage.attachments` and `QvacMessage.user(content, attachments)` are deprecated in favor of ordered parts, and `QvacCapability.STEREO_DEPTH` is added to the runtime profile.
+
+```kotlin
+QvacMessage.user(
+    listOf(
+        QvacContentPart.Text("Compare "),
+        QvacContentPart.Media(a),
+        QvacContentPart.Text(" with "),
+        QvacContentPart.Media(b),
+    ),
+)
+```
+
+## Features
+
+- **Malformed tool calls are recovered.** Tool-call arguments are repaired against the tool's schema before validation: an object sent as a JSON string, a wrapped `arguments` key, and scalar or enum values that only differ in form. Bare `<function=NAME>` blocks for declared tools are recovered in the hermes and qwen35 dialects. A call followed by more prose, in dialects whose template ends the turn at a call, is shown as text and not run.
+- **Vector index calls can be cancelled.** `cancel({ requestId })` or a session close now removes a queued vector index call and stops a running search. A mutation that has started runs to the end. A cancelled call rejects with `InferenceCancelledError`.
+- **More models are sized by `assessModelFit`.** MobileNet classification, MegaLoc image embeddings and BridgeDepth now return a verdict instead of `unknown`. A relative model path is resolved before it is sized, and a downloaded catalog model is sized from its files.
+
+## Bug Fixes
+
+- `unloadModel({ clearStorage: true })` on a sharded model loaded from a local path removed the whole folder. It now removes only the model's own files.
+- On Windows, a sharded HTTP model URL with `..\` segments in a shard name could be written outside the model cache. Such a name is now refused with `PathTraversalError` before any request.
+- A KV cache file the addon cannot load used to fail every completion on that key. The file is now removed so the next request starts cold, and an oversized file raises `ContextOverflowError`.
+- Large base64 fields, such as a 512x512 VLA camera image, could fail validation or throw a `RangeError`. Base64 is now checked in one pass with no size limit from the regex engine.
+- A cached registry model that fails its size or checksum check is downloaded again, and the reason is now logged as a warning that names the file.
+- The registry client printed its log to the console regardless of `loggerConsoleOutput`. It now prints only when that setting is on.
+- When the worker failed before it signalled ready, `WorkerStartupError` said only that it failed. Its message now includes the worker's own error.
+- The model fit check now passes `image-max-megapixels` to the language model fitter, so the fit request carries the same image limit as the load.
+- `npm install @qvac/sdk` could fail with `ERESOLVE` after `bare-stow-target-react-native@0.3.1` was published, because that version needs a newer `bare-stow` than the SDK pins. The SDK now pins `bare-stow-target-react-native` to `0.3.0`.
+
+## Model Changes
+
+### Added
+
+**Language models**
+
+- `BOTPSY_0_8B_TOOL_CALLING_BF16`
+- `BOTPSY_0_8B_TOOL_CALLING_Q4_K_M`
+- `BOTPSY_0_8B_TOOL_CALLING_Q8_0`
+- `DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD`
+- `MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16`
+- `DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0` (DSpark draft model)
+- `QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M`
+- `INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M`
+- `MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16`
+- `INKLING2_MINI_26B_A3B_DSPARK_Q8_0` (DSpark draft model)
+- `INKLING2_MINI_26B_A3B_DFLASH2_Q8_0` (DFlash2 draft model)
+- `TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0` (pairs with the existing `MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0`)
+- `TERNARY_BONSAI_2_5_27B_MTP_Q2_0` (external MTP head)
+
+**Image generation**
+
+- `MOSS_IMAGE_SFT_5B_BF16`
+- `MOSS_IMAGE_SFT_TOKENIZER`
+- `MOSS_IMAGE_VAE`
+- `TAESD_VAE`
+- `TAESDXL_VAE`
+
+Constants for models QVAC trains now start with `QVAC_`. No existing constant was renamed or removed.
+
+## [0.24.2]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk/v/0.24.2
+
+Use 0.24.2 in place of 0.24.1. `@qvac/sdk@0.24.1` was published without its built files (`dist`), so it installs but cannot be loaded. 0.24.2 is the same release with the files in place; the changes below are the ones 0.24.1 was meant to deliver.
+
+QVAC SDK 0.24.2 moves the SDK onto `@qvac/inference` 0.24.2. Existing chats keep their KV cache when prompt-cache sharing is turned on, including for loads that send `verbosity`, and the engine is on `bare-https` 4. The Python and Kotlin clients are released at the same version.
+
+## Bug Fixes
+
+### Chats keep their KV cache when `cache_share_across_keys` is turned on
+
+Turning on `cache_share_across_keys`, which `seedFrom` requires, used to move every chat to a new cache folder. The next turn of each existing chat missed its cache and reprocessed its whole history. The cache folder name no longer depends on that setting, so existing cache files are found with no migration.
+
+The folder name also ignores other settings that do not change what a cache file holds. A `verbosity` sent at load counts as its default `0`, and `openclCacheDir` and `cache_ram_mib` are left out, so changing any of them later keeps the folder. A caller that puts a versioned path in `openclCacheDir` no longer replays every chat on each upgrade. A load that omits `verbosity` and one that sends it still get different folders, as in 0.24.0.
+
+`deleteCache({ kvCacheKey, modelId })` still removes the right folder, including from a process that never loaded the model.
+
+### Which loads keep their folder from 0.24.0
+
+A load with sharing off, `verbosity` omitted or `0`, and neither `openclCacheDir` nor `cache_ram_mib` keeps the folder it had on 0.24.0. That covers the SDK defaults and callers that send `verbosity: 0` on every load.
+
+A load that already had `cache_share_across_keys` on, sent a non-zero `verbosity`, or sent `openclCacheDir` or `cache_ram_mib` moves to a new folder once. The next turn of each of its chats reprocesses the history once, and the old folder stays on disk. `deleteCache` with that model id no longer reaches it; `deleteCache` with only the `kvCacheKey` still removes it.
+
+## Dependencies
+
+### `@qvac/inference` 0.24.2 and `bare-https` 4
+
+The SDK now depends on `@qvac/inference@^0.24.2` and `@qvac/tts-ggml@^0.15.2`. Both are on `bare-https` 4, so an install still carries a single `bare-tls` version.
+
+## [0.24.1]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk/v/0.24.1
+
+QVAC SDK 0.24.1 moves the SDK onto `@qvac/inference` 0.24.1. Existing chats keep their KV cache when prompt-cache sharing is turned on, including for loads that send `verbosity`, and the engine is on `bare-https` 4. The Python and Kotlin clients are released at the same version.
+
+## Bug Fixes
+
+### Chats keep their KV cache when `cache_share_across_keys` is turned on
+
+Turning on `cache_share_across_keys`, which `seedFrom` requires, used to move every chat to a new cache folder. The next turn of each existing chat missed its cache and reprocessed its whole history. The cache folder name no longer depends on that setting, so existing cache files are found with no migration.
+
+The folder name also ignores other settings that do not change what a cache file holds. A `verbosity` sent at load counts as its default `0`, and `openclCacheDir` and `cache_ram_mib` are left out, so changing any of them later keeps the folder. A caller that puts a versioned path in `openclCacheDir` no longer replays every chat on each upgrade. A load that omits `verbosity` and one that sends it still get different folders, as in 0.24.0.
+
+`deleteCache({ kvCacheKey, modelId })` still removes the right folder, including from a process that never loaded the model.
+
+### Which loads keep their folder from 0.24.0
+
+A load with sharing off, `verbosity` omitted or `0`, and neither `openclCacheDir` nor `cache_ram_mib` keeps the folder it had on 0.24.0. That covers the SDK defaults and callers that send `verbosity: 0` on every load.
+
+A load that already had `cache_share_across_keys` on, sent a non-zero `verbosity`, or sent `openclCacheDir` or `cache_ram_mib` moves to a new folder once. The next turn of each of its chats reprocesses the history once, and the old folder stays on disk. `deleteCache` with that model id no longer reaches it; `deleteCache` with only the `kvCacheKey` still removes it.
+
+## Dependencies
+
+### `@qvac/inference` 0.24.1 and `bare-https` 4
+
+The SDK now depends on `@qvac/inference@^0.24.1` and `@qvac/tts-ggml@^0.15.2`. Both are on `bare-https` 4, so an install still carries a single `bare-tls` version.
+
+## [0.24.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk/v/0.24.0
+
+QVAC SDK 0.24.0 lets several callers share one runtime through sessions, with per-caller model leases and cancellation. It adds multimodal and image embeddings, chat seeding from an existing prompt cache, token counting, resumable downloads, and many new transcription, speech, music and image controls. The worker now runs on bare-stow, which changes how it is bundled and started. The Python and Kotlin clients ship at the same version and gain the same features.
+
+## Breaking Changes
+
+### The worker runs on bare-stow
+
+The SDK worker is now packaged and started with bare-stow, on the Bare that ships with `bare-sidecar`. A Node.js or Electron app on the default worker, with no bundle step, needs no code change unless it uses one of the errors or settings below. Apps that bundle the worker must bundle again.
+
+**All Node.js and Electron apps**
+
+- A failed start rejects with `WORKER_STARTUP_FAILED` instead of `RPC_INIT_TIMEOUT`. `WorkerStartupError` is thrown directly, and its `workerExited` field is replaced by `exitCode`, `exitSignal` and `timedOut`.
+- `rpcInitTimeoutMs` covers the whole start and defaults to 60 seconds. It used to cover the handshake only, at 30 seconds. `QVAC_RPC_INIT_TIMEOUT_MS` and `bareRuntimeVersion` are removed.
+- The worker runs on `bare-sidecar`'s Bare, not `bare-runtime`. Move any override that pinned `bare-runtime`.
+
+**Apps that bundle the worker** (`qvac bundle sdk`, `bundleSdk`, the Electron Forge plugin)
+
+- Bundle again after upgrading. The output is now the `qvac/worker/` folder. The Forge plugin and `npx expo prebuild` do this for you.
+- Bundling needs Node.js `^22.21.0 || >=24.9.0`. Bundling for another desktop host needs that host's addon packages, for example `@qvac/fabric-darwin-x64`.
+- With pnpm or bun's isolated linker, add `bare-stow-runtime` and `bare-stow-host` to the app's dependencies, plus `bare-sidecar` for desktop, `react-native-bare-kit` for React Native or `bare-path` for Pear. Yarn needs `nodeLinker: node-modules`.
+- `bundleSdk` drops `checkEngines` and returns `entryPath`, `outputDir` and `verification` instead of `entryPaths` and `manifestPath`. In `@qvac/sdk/commands`, `RuntimeGroup` is `PlatformRuntime` and `EnginesUpgrade` is removed. `verifyBundle` drops the `bareRuntimeVersion` and `configPath` options and returns `runtimes`, one per platform, instead of `runtime`.
+
+**Before:**
+
+```typescript
+// Custom worker entry
+import { initializeWorker, ensureRPCSetup } from '@qvac/sdk/worker-lifecycle'
+
+// bundleSdk callers
+const result = await bundleSdk({ hosts, checkEngines: false })
+result.entryPaths.worker
+```
+
+**After:**
+
+```typescript
+// Custom worker entry
+import { startWorker } from '@qvac/sdk/worker'
+export default (ipc, ready) => startWorker(ipc, ready, { plugins: [llmPlugin] })
+
+// bundleSdk callers
+const result = await bundleSdk({ target: 'bare-sidecar', hosts })
+result.entryPath
+```
+
+**Expo and React Native.** Expo SDK 58 or newer is required (was 54). The peer ranges are `>=58.0.0` for `expo-build-properties`, `expo-device`, `expo-file-system` and `expo-modules-core`, and `^0.17.1` for `react-native-bare-kit`. Run `npx expo prebuild` again. `@qvac/sdk/worker.mobile.bundle` is now `@qvac/sdk/worker.mobile`.
+
+**Pear.** Install `bare-stow-target-pear-runtime`, bundle with `--target pear-runtime`, and call `usePearRuntime(pear)` from `@qvac/sdk/pear` instead of importing `@qvac/sdk/pear-pre`. `pear-pipe` is no longer a peer dependency.
+
+**Removed error codes.** `RPC_INIT_TIMEOUT` (50204), `PEAR_WORKER_ENTRY_REQUIRED` (50606), `WORKER_PLUGINS_NOT_REGISTERED` (50608), `BARE_PACK_NOT_INSTALLED` (50610), `BARE_PACK_ERROR` (50611) and `BARE_RUNTIME_BINARY_NOT_FOUND` (50614).
+
+### No system message unless you configure one
+
+The SDK no longer adds "You are a helpful assistant." to a completion that carries no system message. The model now sees exactly the history you send, which changes the output of every completion that relied on the default.
+
+**Before:**
+
+```typescript
+const modelId = await loadModel({ modelSrc, modelType: 'llm' })
+
+completion({ modelId, history: [{ role: 'user', content: 'What is the capital of France?' }] })
+// payload: [{ role: 'system', content: 'You are a helpful assistant.' }, { role: 'user', ... }]
+```
+
+**After:**
+
+```typescript
+// payload: [{ role: 'user', ... }]
+
+// To keep the previous prompt, set it at load:
+await loadModel({
+  modelSrc,
+  modelType: 'llm',
+  modelConfig: { system_prompt: 'You are a helpful assistant.' }
+})
+```
+
+### A prefill needs at least one message
+
+`prefill: true` with an empty history used to prime the default system message. With that default gone there is nothing to prime, so the request is rejected.
+
+**Before:**
+
+```typescript
+await completion({ modelId, history: [], tools, kvCache: true, prefill: true }).final
+// primed "You are a helpful assistant." + tools
+```
+
+**After:**
+
+```typescript
+// throws RequestValidationFailedError: prefill needs at least one message
+await completion({ modelId, history: [], tools, kvCache: true, prefill: true }).final
+
+// supply the message in history...
+await completion({
+  modelId,
+  history: [{ role: 'system', content: '...' }],
+  tools,
+  kvCache: true,
+  prefill: true
+}).final
+// ...or set it at load
+await loadModel({ ...options, modelConfig: { tools: true, system_prompt: '...' } })
+```
+
+### Model fit reports per-device memory
+
+`assessModelFit` now returns what each engine addon measured: the memory every model takes on each device, and the pools the verdict was judged on. The `execution` and `policy` inputs are gone, the verdict values are renamed, and the estimator fields are removed. `@qvac/inference/model-resource-profiles` is removed.
+
+**Before:**
+
+```typescript
+const fit = await assessModelFit({ models, execution: 'concurrent', policy })
+// {
+//   verdict: 'likely-fits' | 'likely-too-large' | 'unknown',
+//   basis, execution, evidence, budget, floorBytes, reasons, assumptions,
+//   models: [{ name, verdict, evidence, floorBytes, estimatorVersion, device, reasons }]
+// }
+
+const { fitProbe } = await getLoadedModelInfo({ modelId })
+// { verdict: 'fit' | 'does-not-fit' | 'unknown', basis, engine, reason, message, plan, projection }
+```
+
+**After:**
+
+```typescript
+const fit = await assessModelFit({ models })
+// {
+//   verdict: 'fits' | 'does-not-fit' | 'unknown',
+//   pools: [{ id, unified, usedBytes, freeBytes?, totalBytes? }],
+//   models: [{
+//     status: 'fits' | 'does-not-fit' | 'unknown',
+//     devices: [{ id, name, unified, usedBytes, freeBytes?, totalBytes? }], // host last; [] when unknown
+//     stats: { ctxSize, gpuLayers } | {}
+//   }]
+// }
+
+const { fitProbe } = await getLoadedModelInfo({ modelId })
+// { verdict, pools, models } for that one load
+```
+
+A custom plugin with a fitter must return the new per-model shape from `assessFit`.
+
+**Remote RPC servers.** the RPC protocol moves from 112 to 116, and a client must match the server. Remote RPC servers need `@qvac/ggml-rpc-server` 0.9.1 or newer; a server on 0.9.0 or earlier is refused. Upgrade every remote RPC server together with this release.
+
+```bash
+npm install @qvac/ggml-rpc-server@^0.9.1
+```
+
+### `unloadModel` resolves with a result, and stale model handles throw
+
+With caller sessions, unloading releases the caller's hold on a model and reports whether the model actually left memory. Code that typed the call as `Promise<void>`, or mocked `diffusion`, `ocr` or `upscale` results, needs the new members.
+
+**Before:**
+
+```typescript
+const unload = (modelId: string): Promise<void> => unloadModel({ modelId })
+
+const diffusionMock: typeof diffusion = () => ({ progressStream, outputs, stats })
+```
+
+**After:**
+
+```typescript
+const unload = async (modelId: string): Promise<void> => {
+  await unloadModel({ modelId }) // resolves with UnloadModelResult { released, unloaded }
+}
+
+const diffusionMock: typeof diffusion = () => ({ requestId: 'r-1', progressStream, outputs, stats })
+```
+
+After `close()` or a worker crash, a call that names a `modelId` loaded on the stopped runtime throws `ModelHandleInvalidatedError` (50209). In 0.23 the SDK restarted the worker and returned its not-found error. Load the model again and use the new id.
+
+### EmbeddingGemma-300M constants point at the Dense-layer models
+
+`EMBEDDINGGEMMA_300M_F32` is removed. `EMBEDDINGGEMMA_300M_BF16`, `EMBEDDINGGEMMA_300M_Q4_0` and `EMBEDDINGGEMMA_300M_Q8_0` keep their names but now resolve to the Dense-layer model files. Embeddings from the updated constants differ from those of the old files, so re-ingest any RAG workspace that was built with an earlier EmbeddingGemma-300M constant.
+
+**Before:**
+
+```typescript
+import { EMBEDDINGGEMMA_300M_F32 } from '@qvac/sdk'
+```
+
+**After:**
+
+```typescript
+import { EMBEDDINGGEMMA_300M_BF16 } from '@qvac/sdk'
+```
+
+### The MobileNet classifier loads from the registry
+
+The classifier weights are no longer bundled with the addon. Name the model when you load it.
+
+**Before:**
+
+```typescript
+const modelId = await loadModel({ modelType: 'ggml-classification' })
+```
+
+**After:**
+
+```typescript
+import { MOBILENETV3_3CLASS_V3_FP16 } from '@qvac/sdk'
+
+const modelId = await loadModel({
+  modelSrc: MOBILENETV3_3CLASS_V3_FP16,
+  modelType: 'ggml-classification'
+})
+```
+
+### Text and media reach the model in the order you wrote them
+
+A user turn that mixed text and media used to be reordered: every image first, then the text joined together. The parts now reach the model in their original order, which changes the prompt of any turn that interleaves them.
+
+**Before:** a turn with `[text A, image A, text B, image B]` reached the model as `[image A, image B, text A + text B]`.
+
+**After:** the same turn reaches the model as `[text A, image A, text B, image B]`.
+
+### Streaming timeouts are enforced
+
+`rpcOptions.timeout` on a streaming call now applies to each chunk and throws `OperationTimeoutError`. In 0.23 it never fired on streams. A timeout on a unary call now also cancels the request on the worker. Raise or remove a timeout that was sized for the old behaviour.
+
+### Python client
+
+Every section above applies to Python as well, since it drives the same worker. These are specific to the client.
+
+**`assess_model_fit` drops `execution` and `policy`.**
+
+```python
+# Before
+result = await assess_model_fit(t, models=models, execution="concurrent", policy=policy)
+result.models[0].verdict  # 'likely-fits' | 'likely-too-large' | 'unknown'
+
+# After: execution= and policy= raise TypeError
+result = await assess_model_fit(t, models=models)
+result.verdict  # 'fits' | 'does-not-fit' | 'unknown'
+result.pools
+result.models[0].status
+```
+
+**`EmbedRequest` fields move under `.root`.** The keyword constructor is unchanged; `request.model_id` becomes `request.root.model_id`.
+
+**Worker start.** The client needs Linux with glibc 2.34 or newer (not musl), macOS 13 or newer, or Windows. A worker that fails to start raises `WorkerStartupError`, and a rejected config raises `SetConfigFailedError`; `connect()` no longer raises `RuntimeError` or `asyncio.TimeoutError` for these. The start timeout follows `rpcInitTimeoutMs` and defaults to 60 seconds. `QVAC_BARE_PATH` takes `bare-sidecar`'s Bare.
+
+**The MobileNet classifier needs a source.**
+
+```python
+from tetherto.qvac_sdk.models import MOBILENETV3_3CLASS_V3_FP16
+
+model_id = await load_model(t, model_src=MOBILENETV3_3CLASS_V3_FP16, model_type="ggml-classification")
+```
+
+**Raw text-to-speech frames carry `pcm`.** `text_to_speech` and `text_to_speech_stream` still return samples in `buffer`. Code that reads raw frames gets an empty `buffer` and the samples as base64 16-bit PCM in `pcm`.
+
+### Kotlin client
+
+**Android.** `AndroidBareKitTransport.connect(context, assetName)` is now `connect(context)`; the second positional parameter is `homeDirectory`, so pass it by name. The app needs `compileSdk` 36 or newer and `ndk { abiFilters += "arm64-v8a" }`. The MobileNet weights are no longer packaged in the runtime: load `Models.MOBILENETV3_3CLASS_V3_FP16`.
+
+**Desktop JVM.** `JvmBareRpcTransport` and its worker helpers are removed, and the published JVM zip no longer runs a worker. Build the experimental `:jvm-barekit` module and use `JvmBareKitTransport.connect()`.
+
+**Generated request types.** `EmbedRequest` is a sealed type, and history content is a union:
+
+```kotlin
+// Before
+EmbedRequest(modelId = "m", text = EmbedRequestText.Variant1("hi"), requestId = "embed-1")
+CompletionStreamRequestHistoryItem(role = "user", content = "Hello")
+
+// After
+EmbedRequest.EmbedTextRequest(
+    EmbedTextRequest(modelId = "m", text = EmbedTextRequestText.Variant1("hi"), requestId = "embed-1"),
+)
+CompletionStreamRequestHistoryItem(
+    role = "user",
+    content = CompletionStreamRequestHistoryItemContent.Variant1("Hello"),
+)
+```
+
+The `QvacEmbeddings.embed(...)` and `QvacMessage` convenience APIs are unchanged.
+
+**Model fit.** `AssessModelFitRequest` takes only `models`, the verdict values are `FITS`, `DOESNOTFIT` and `UNKNOWN`, and the result carries `pools` and, per model, `status`, `devices` and `stats`.
+
+**Errors and dependencies.** The `QvacKnownException` subclasses for the removed error codes are gone; catch `QvacWorkerStartException`. The transitive `bare-rpc-kotlin` moves to v0.6.0 and its package is `to.holepunch.bare.rpc` (was `to.holepunch.barerpc`). An exhaustive `when` over `QvacCapability`, `ModelType`, `PluginId` or a generated request union needs a branch for the new values.
+
+## New APIs
+
+### Caller sessions, model leases and scoped cancellation
+
+Several independent callers can now share one runtime without stepping on each other. `openSession()` returns a session with the same API as the top-level functions. Each session holds its own lease on the models it loads and can cancel only its own requests. A model leaves memory when its last lease is released.
+
+```typescript
+import { openSession, close } from '@qvac/sdk'
+
+const a = openSession({ name: 'harness' })
+const b = openSession({ name: 'skill-runner' })
+
+const modelId = await a.loadModel({ modelSrc: QWEN3_600M_INST_Q4 })
+await b.loadModel({ modelSrc: QWEN3_600M_INST_Q4 }) // same modelId, second lease
+
+const run = a.completion({ modelId, history, stream: true })
+await b.cancel({ requestId: run.requestId }) // cancelled: 0, run continues
+await a.cancel({ requestId: run.requestId }) // cancels
+
+await a.unloadModel({ modelId }) // { released: true, unloaded: false }, model stays for b
+await a.close() // releases a's remaining leases
+await close() // owner shutdown, ends b
+```
+
+More calls can be cancelled: `diffusion`, `classify`, `ocr`, `upscale`, `vla`, `invokePlugin`, `invokePluginStream` and every `VectorIndex` method now expose a `requestId`. `LoadedModelInfo` reports `leaseCount`. Session misuse has its own errors, among them `SessionNotOpenError`, `ModelLeasedError` and `OwnerOnlyError`.
+
+### Multimodal and image embeddings
+
+EmbeddingGemma 2 embeds text, images and audio into one space, and MegaLoc embeds images for place recognition. `embedBatch` returns one vector per input, and `embed({ modelId, input })` embeds a single input.
+
+```typescript
+import {
+  embedBatch,
+  loadModel,
+  EMBEDDINGGEMMA_2_Q8_0,
+  MMPROJ_EMBEDDINGGEMMA_2_Q8_0
+} from '@qvac/sdk'
+
+const modelId = await loadModel({
+  modelType: 'llamacpp-embedding',
+  modelSrc: EMBEDDINGGEMMA_2_Q8_0,
+  modelConfig: { projectionModelSrc: MMPROJ_EMBEDDINGGEMMA_2_Q8_0 }
+})
+
+const { embedding } = await embedBatch({
+  modelId,
+  inputs: [
+    'task: search result | query: an elephant',
+    [{ media: { type: 'filePath', value: '/path/to/elephant.jpg' } }]
+  ]
+})
+```
+
+```typescript
+// MegaLoc: one image, one vector
+const megalocId = await loadModel({
+  modelSrc: MEGALOC_F16,
+  modelType: ModelType.ggmlImageEmbedding
+})
+const { embedding } = await embed({ modelId: megalocId, input: { image: jpegOrPngBytes } })
+```
+
+`embed({ text: string[] })` and `embed({ inputs })` still work but are deprecated in favour of `embedBatch`.
+
+### Seeding a chat from an existing cache
+
+A new conversation can start from the prompt cache of another one, so a long shared prefix such as a system prompt and tool list is evaluated once. Enable prefix sharing at load, prime a base cache, then name it with `seedFrom`.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc,
+  modelType: 'llm',
+  modelConfig: { cache_share_across_keys: true }
+})
+
+await completion({
+  modelId,
+  history: systemAndTools,
+  stream: false,
+  kvCache: 'base',
+  prefill: true
+}).final
+
+completion({
+  modelId,
+  history: [...systemAndTools, { role: 'user', content: 'First question' }],
+  stream: true,
+  kvCache: 'chat-2',
+  seedFrom: 'base'
+})
+```
+
+### Counting tokens and limiting tool search
+
+`calcTokens` returns how many tokens a history and tool list take on a loaded model, before you send it. Completion requests can also cap how many tool definitions one `tool_search` call loads.
+
+```typescript
+const tokens = await calcTokens({
+  modelId,
+  history: [{ role: 'user', content: 'Summarize this document.' }],
+  tools
+})
+
+const run = completion({
+  modelId,
+  tools,
+  toolSearch: { defaultLimit: 1, maxLimit: 2 },
+  history,
+  stream: true
+})
+```
+
+### Ordered text and media content
+
+History content can be a list of text and media parts.
+
+```typescript
+import { completion, type HistoryContentPart } from '@qvac/sdk'
+
+const content: HistoryContentPart[] = [
+  { type: 'text', text: 'Image A: ' },
+  { type: 'media', path: '/images/a.jpg' },
+  { type: 'text', text: '\nImage B: ' },
+  { type: 'media', path: '/images/b.jpg' },
+  { type: 'text', text: '\nWhich image is a newspaper?' }
+]
+
+completion({ modelId, history: [{ role: 'user', content }], stream: true })
+```
+
+### Transcription controls and metadata
+
+Whisper exposes prompt, GPU and diarization controls at load, and its segments report language, no-speech probability, speaker turns and token timings.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: './ggml-small.bin',
+  modelType: 'whisper',
+  modelConfig: {
+    language: 'auto',
+    token_timestamps: true,
+    tdrz_enable: true,
+    initial_prompt: 'QVAC',
+    carry_initial_prompt: true,
+    contextParams: { use_gpu: true, 'main-gpu': 'dedicated' }
+  }
+})
+
+for (const segment of await transcribe({ modelId, audioChunk: 'meeting.wav', metadata: true })) {
+  console.log(segment.language, segment.noSpeechProb, segment.speakerTurnNext, segment.tokens)
+}
+```
+
+Parakeet gains backend selection, speaker attribution, an encoder prewarm at load, and an energy-based voice activity detector that can be tuned at load or per streaming session.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: PARAKEET_UNIFIED_0_6B_Q8_0,
+  modelType: 'parakeet-transcription',
+  modelConfig: {
+    backend: 'cpu',
+    prewarm: true,
+    streamingEnergyVad: true,
+    speakerAttribution: { modelSrc: PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0, padSegmentMs: 250 }
+  }
+})
+
+for (const { speakerId, startMs, endMs, text } of await transcribe({
+  modelId,
+  audioChunk,
+  metadata: true
+})) {
+  console.log(speakerId, startMs, endMs, text)
+}
+```
+
+MOSS transcription accepts an explicit `backend` and reports encoder, prefill and decode timings with token counts. Voice activity events carry a `timestamp`. TranscribePsy-250M-EU (`PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0`) covers 25 European languages; set `language` to `'en'`, `'other'` or `'auto'`.
+
+### Text-to-speech: chunked output and engine controls
+
+`textToSpeech` results expose `chunkStream`, which yields `Int16Array` chunks as the engine produces them.
+
+```typescript
+const result = textToSpeech({ modelId, text })
+for await (const chunk of result.chunkStream) {
+  const sampleRate = await result.sampleRate
+  play(chunk, sampleRate)
+}
+```
+
+Every engine can name its backend (`backend: 'CUDA0'`) instead of asking for "the GPU". Chatterbox exposes sampling and prosody controls, Supertonic exposes chunk streaming, precision and external voices, Parler and the LavaSR enhancer can run on Core ML, CosyVoice3 takes a per-request `instruct` and returns `speechTokenIds` for replay, Audio8 can switch the cloned voice per request, and MOSS exposes token budgets and separate text and audio samplers. Stats report `firstAudioMs` and the engines' stage timings.
+
+### Music generation: streamed and encoded output
+
+`audioGen` results expose `chunkStream` next to the existing `audio` promise, and can return the run as an encoded file.
+
+```typescript
+const run = audioGen({ modelId, caption: 'ambient electronic music', outputFormat: 'flac' })
+
+for await (const samples of run.chunkStream) player.write(samples)
+
+const file = await run.encoded // undefined when no outputFormat was named
+if (file) await writeFile(`track.${file.extension}`, file.data)
+```
+
+ACE-Step can name its pipeline backend and its language-model backend independently, MiniMax-Music3 can run through Core ML on macOS, and stats report `gpuFallbackReason` so a GPU fallback can be told apart from a slow run.
+
+### Image generation
+
+Qwen-Image-2.1-Turbo is supported, with `custom_sigmas` on the request. MOSS-Image renders from a JSON layout prompt and takes its text encoder's tokenizer through `tokenizerSrc`. FLUX.3 Image Klein is supported.
+
+```typescript
+const { outputs } = diffusion({
+  modelId,
+  prompt: 'A red ceramic teapot on a wooden table.',
+  width: 512,
+  height: 512,
+  sampling_method: 'euler',
+  cfg_scale: 1,
+  custom_sigmas: [1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0],
+  seed: 42
+})
+```
+
+### Downloads resume, and processes share the registry
+
+Cancelling a registry download now pauses it: the blocks already fetched are kept and the next load resumes. `deleteCache({ modelSrc })` discards a paused or cached download.
+
+```typescript
+cancel({ requestId }) // pause: blocks kept, next load resumes
+await deleteCache({ modelSrc: QWEN3_600M_INST_Q4.src })
+```
+
+Separate QVAC processes can share the model registry store. A registry query exposes a `requestId` so it can be cancelled, and rejects with `ModelRegistryBusyError` when another process holds the store for too long.
+
+```typescript
+import { modelRegistrySearch, cancel, ModelRegistryBusyError } from '@qvac/sdk'
+
+const search = modelRegistrySearch({ addon: 'llm' })
+stopButton.onclick = () => cancel({ requestId: search.requestId })
+
+try {
+  const models = await search
+} catch (err) {
+  if (err instanceof ModelRegistryBusyError) console.log(err.holder, err.waitedMs)
+}
+```
+
+### Hardware: AMD NPU and integrated GPU memory
+
+`device: 'npu'` runs an LLM on the AMD XDNA NPU, and completion stats report `backendDevice: 'npu'`. `getSystemResources` reports `dedicatedMemoryTotalBytes` and `dedicatedMemoryUsedBytes` per GPU, which for an integrated GPU is its carve-out of system memory.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: QWEN3_5_0_8B_MULTIMODAL_Q4_K_M,
+  modelType: 'llm',
+  modelConfig: { device: 'npu' }
+})
+```
+
+### Vector index calibration and staged search
+
+```typescript
+import { createVectorIndex, VectorIndexStorage } from '@qvac/sdk'
+
+await using index = await createVectorIndex({ dim: 2048, storage: VectorIndexStorage.TURBOVEC_Q4 })
+console.log(index.calibrated)
+await index.setStagedSearch({ enabled: true })
+```
+
+The TurboVec maximum dimension is 16384, up from 1024.
+
+### Bundling for more targets
+
+`bundleSdk` and `qvac bundle sdk` take a `target` (`bare-sidecar`, `react-native`, `pear-runtime` or `bare-kit`) and a `language` (`javascript`, `python` or `kotlin`), so one command packages the worker for a desktop app, a phone app, a Pear app, a Python app or a Kotlin app.
+
+```typescript
+const result = await bundleSdk({ target: 'bare-sidecar', hosts })
+// { target, hosts, language, entryPath, outputDir, bundlePath, plugins, addons, verification, ... }
+```
+
+### Python client
+
+`Client.open_session()` brings caller sessions to Python. Pass `session.transport` wherever a function takes a transport.
+
+```python
+from tetherto.qvac_sdk import Client, cancel, completion, load_model, unload_model
+from tetherto.qvac_sdk.models import QWEN3_600M_INST_Q4
+
+async with Client() as client:
+    harness = await client.open_session(name="harness")
+    skill_runner = await client.open_session(name="skill-runner")
+
+    model_id = await load_model(harness.transport, model_src=QWEN3_600M_INST_Q4)
+    await load_model(skill_runner.transport, model_src=QWEN3_600M_INST_Q4)  # same id, second lease
+
+    run = completion(
+        harness.transport,
+        model_id=model_id,
+        history=[{"role": "user", "content": "Write a long essay about the history of Rome."}],
+    )
+    await cancel(skill_runner.transport, request_id=run.request_id)  # not its request: the run continues
+    await cancel(harness.transport, request_id=run.request_id)  # cancels
+
+    await unload_model(harness.transport, model_id)  # the model stays for skill_runner
+    await skill_runner.close()
+    await harness.close()
+```
+
+Also new:
+
+- `completion(seed_from=...)` and `completion(tool_search={"default_limit": 1, "max_limit": 2})`.
+- `calc_tokens` and `embed_batch` as generated stubs, and `EmbedRequest(inputs=[...])` for text and media parts.
+- `delete_cache(model_src=...)` and `ModelRegistryBusyError`.
+- History `content` as a list of `{"type": "text"}` and `{"type": "media"}` parts.
+- Typed worker errors: `WorkerStartupError`, `WorkerCrashedError`, `WorkerShutdownError` and `SetConfigFailedError`.
+- `Client(worker_path=...)` accepts a folder written by `qvac bundle sdk --language python`.
+- Generated stubs always send their constant labels, so `HeartbeatRequest()` needs no `type=`.
+
+### Kotlin client
+
+`client.openSession()` brings caller sessions to Kotlin. A session has the same `models`, `completion`, `speech`, `vision`, `media` and `embeddings` accessors as the client.
+
+```kotlin
+val harness = client.openSession(name = "harness")
+val skillRunner = client.openSession(name = "skill-runner")
+
+val model = Models.QWEN3_600M_INST_Q4
+val loaded = harness.models.load(source = model.src, modelType = model.engine, modelName = model.name)
+val modelId = loaded.modelId ?: error(loaded.error ?: "loadModel failed")
+skillRunner.models.load(source = model.src, modelType = model.engine, modelName = model.name) // second lease
+
+val run = harness.completion.run(
+    modelId = modelId,
+    history = listOf(QvacMessage.user("Write a long essay about the history of Rome.")),
+)
+run.cancel()
+
+val unloaded = harness.models.unload(modelId) // released = true, unloaded = false
+skillRunner.close()
+harness.close()
+```
+
+Also new:
+
+- Ordered content with `QvacMessage.user(listOf(QvacContentPart.Text(...), QvacContentPart.Media(...)))`.
+- `QvacCompletionOptions.seedFrom` and `toolSearch`, and `QvacTool.deferLoading` and `group` for deferred tools with `orchestrate()`.
+- `calcTokens`, `embedBatch` and the multimodal `EmbedRequest` variants. Of the published Android profiles, only the all-in-one `qvac-sdk-android` carries the image-embedding plugin.
+- `requestId` on media and vision runs.
+- An experimental desktop JVM host, `JvmBareKitTransport`, built from the repository's `:jvm-barekit` module.
+- About 100 runnable examples in `packages/sdk-kotlin/examples/`.
+
+Each `sdk-v<version>` GitHub release carries one Maven repository zip per Android runtime profile plus the JVM client. Extract a zip and point a `maven { url = uri(...) }` repository at the folder.
+
+## Bug Fixes
+
+- **Completion output.** A model's stop reason is preserved, an open `<think>` block ends at a tool call, a reasoning-only answer is returned as content, and the framing newlines around reasoning and the answer are dropped.
+- **Tools.** UTF-8 in tool callback results is preserved. `tool_search` loads only strong matches, and an exact tool name loads that tool alone.
+- **Downloads.** Separate processes no longer corrupt or delete each other's model downloads, and `deleteCache` waits for a download the same process just cancelled. Sharded GGUF models load without a `tensors.txt` file.
+- **Platforms.** Reranking runs on the CPU on Pixel phones, mobile bundles stay on Bare 1.36, and the `bare-fs` floor is raised so Windows can reopen on-disk stores.
+- **Model fit.** Crash markers left by a fitter now expire.
+- **Worker.** Close, bundle, verify and host-transport defects in the bare-stow worker are fixed, and the Electron Forge plugin supports Electron Forge 8.
+- **Python client.** Generated methods send their default constant labels.
+
+## Model Changes
+
+### Added
+
+- **Embeddings:** `EMBEDDINGGEMMA_2_Q8_0`, `MMPROJ_EMBEDDINGGEMMA_2_Q8_0`, `MEGALOC_F16`, `MEGALOC_MIXED`
+- **LLM:** `GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD`, `MMPROJ_GLM_5_3_FLASH_320B_A18B_MULTIMODAL_BF16`, `QWEN3_5_9B_DFLASH_Q8_0` (a DFlash drafter for speculative decoding with Qwen3.5 9B)
+- **Transcription:** `PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0`, `PARAKEET_MOSAIC_Q4_0_Q8_0`, `PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S`, `PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K`
+- **Text-to-speech:** `TTS_LM_MULTILINGUAL_AUDIO8_Q4_0`
+- **Music generation:** `AUDIOGEN_ACESTEP_V15_TURBO_BF16`, `AUDIOGEN_ACESTEP_V15_TURBO_F16`
+- **Classification:** `MOBILENETV3_3CLASS_V3_FP16`
+
+### Updated
+
+- `EMBEDDINGGEMMA_300M_BF16`, `EMBEDDINGGEMMA_300M_Q4_0` and `EMBEDDINGGEMMA_300M_Q8_0` now resolve to the Dense-layer model files. Re-ingest RAG workspaces built with the earlier files.
+
+### Removed
+
+- `EMBEDDINGGEMMA_300M_F32`. Use `EMBEDDINGGEMMA_300M_BF16`.
+
 ## [0.23.0]
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk/v/0.23.0

@@ -26,16 +26,23 @@ await model.destroy()
 
 `infer()` takes two JPEG/PNG buffers, or two packed RGB buffers with one shared
 `{ width, height, channels: 3 }`. Both views must have the same size, each side
-between 32 and 2048 pixels and at most about 2 MP in total: after padding to a
-multiple of 16, `(height / 8) * (width / 8)` must be at most 32767. 1920 x 1080
-fits, 2048 x 1088 does not. Larger inputs are rejected with an error, because
-ggml aborts the process on them on Metal, and on CUDA and Vulkan at 2048 x 2048.
-Inputs are padded on the top and the right by edge replication and the result is
-cropped back, as in the original `InputPadder`. The model authors recommend
-downsampling inputs above 720p; the graph memory grows with the pixel count.
+between 32 and 4096 pixels; other sizes are rejected with an error.
 
-Backend selection, `backendsDir`, `load()`, `unload()`, `destroy()` and the
-runtime statistics behave as for [MegaLoc](megaloc.md). `cpu_fallback_nodes`
+The model runs on at most 1280 x 720, or 720 x 1280 for a portrait pair. The
+model authors recommend downsampling inputs above 720p, for speed and for
+accuracy, and the graph memory grows with the pixel count, the same both ways
+round. A larger pair is scaled by one factor to fit inside that box, with the bilinear sampling of the cv2 resize
+the upstream `demo.py` uses (within 1 of it per 8-bit value), and
+the disparity is resized back to the input size and multiplied by the input
+width over the model width, so `width`, `height` and the values stay in input
+pixels. A side the scaling would take below 32 stays at 32. A pair inside the
+box runs at its own size. Inputs are padded on the top and the right by
+edge replication and the result is cropped back, as in the original
+`InputPadder`.
+
+BridgeDepth selects a GPU, an integrated GPU, then the CPU, and accepts an
+explicit device name through `backend`. See [MegaLoc](megaloc.md) for
+`backendsDir`, lifecycle methods and runtime statistics. `cpu_fallback_nodes`
 counts compute nodes the scheduler placed on the CPU while a GPU was selected.
 On Metal, CUDA and Vulkan it is 0. OpenCL has no kernel for the `roll` and
 `top_k` ops this graph uses, so on OpenCL those nodes run on the CPU, with
@@ -48,9 +55,16 @@ on a synthetic 100 x 200 pair. The DPN picks two disparity proposals per pixel
 with a top-k over 40 candidates, most of which tie at the same masked value.
 torch.topk keeps the lowest tied index and this port does the same: a tie
 choice that changes from pixel to pixel costs accuracy, one fixed rule does
-not. Metal, and Vulkan on devices with fp16 or coopmat2, stage F32 matrix
-products in half precision, so they sit slightly further from the reference
-than CPU and CUDA.
+not.
+
+The CPU runs F32 throughout. Every GPU backend runs parts of the graph in half
+precision: the linear weights are held as F16 on the device, converted at
+load so the GGUF does not change; the convs run as F16 direct convs on CUDA
+and Vulkan, and through an F16 im2col on the other GPU backends; the ViT
+attention runs fused where the backend supports it. `depth_feature_down` and
+the DPN prior projection stay F32. So the GPU backends sit slightly further
+from the reference than the CPU: the tests hold the CPU to 99.9% of pixels
+within 0.05 px of the reference and a GPU to 99% within 0.2 px.
 
 The CUDA backend uses the CUDA 13 runtime installed on the host
 (`libcudart.so.13`, `libcublas.so.13`, `libcublasLt.so.13` on Linux); Fabric

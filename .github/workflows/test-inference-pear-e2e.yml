@@ -1,7 +1,7 @@
 name: QVAC Inference Pear e2e
 
 # Runs @qvac/inference in a Pear app's in-process Bare thread on the latest
-# pear-runtime and Bare. Gates publish-inference.yml and the sdk release train.
+# pear-runtime and Bare. Gates publish-npm.yml's inference release and the sdk release train.
 # To release against last-known-good versions, set the PEAR_E2E_*_VERSION
 # repository variables.
 
@@ -108,14 +108,14 @@ jobs:
 
       - name: Download inference dist artifact
         if: inputs.dist-artifact != ''
-        uses: ./.github/actions/download-release-artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
         with:
           name: ${{ inputs.dist-artifact }}
           path: ${{ env.WORKDIR }}/dist/
 
       - name: Download train tarballs
         if: inputs.tarballs-artifact != ''
-        uses: ./.github/actions/download-release-artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
         with:
           name: ${{ inputs.tarballs-artifact }}
           path: train-tarballs/

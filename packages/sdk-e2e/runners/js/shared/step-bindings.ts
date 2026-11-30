@@ -33,9 +33,6 @@ import {
   modelRegistryList,
   modelRegistrySearch,
   ocr,
-  ragCloseWorkspace,
-  ragDeleteWorkspace,
-  ragIngest,
   rerank,
   resume,
   state,
@@ -52,14 +49,45 @@ import {
   worldCreateScene,
   worldStep,
   AUDIOGEN_INPUT_SAMPLE_RATE,
-  AUDIOGEN_INPUT_CHANNELS
+  AUDIOGEN_INPUT_CHANNELS,
+  type VectorIndexIvfSettings
 } from '@qvac/sdk'
 import { StepIncompleteError, type CollectMode, type StepBindings } from '@qvac/test-suite'
 import type { ResourceManager } from './resource-manager.js'
 import { unitVectors, cosineAtLeast, moreSimilarThan } from './vector-checks.js'
 import { decodeWavToMonoF32, f32ToLeBytes } from './wav-pcm.js'
+import { sdkIndexProvider } from './rag-index-provider.js'
 
 /** How the shared step interpreter reaches this SDK. */
+
+// Loaded on the first `ragLocal` call, so a @qvac/rag that fails to load fails only the rag cases.
+let localRag: Promise<(op: string, params?: Record<string, unknown>) => Promise<unknown>> | null =
+  null
+
+async function createLocalRag() {
+  const { createRagOps } = await import('rag-e2e-plugin/ops')
+  return createRagOps({
+    // TurboVec's binding only loads under Bare, so rag here searches the SDK's index.
+    indexProvider: sdkIndexProvider(),
+    fs: fs.promises,
+    root: os.tmpdir(),
+    join: (...parts) => path.join(...parts),
+    async removeDir(dir) {
+      await fs.promises.rm(dir, { recursive: true, force: true })
+    },
+    async listDir(dir) {
+      try {
+        return await fs.promises.readdir(dir)
+      } catch {
+        return []
+      }
+    },
+    async embed(modelId, text) {
+      const { embedding } = await embed({ modelId, text })
+      return embedding
+    }
+  })
+}
 
 /** Contract method name -> the SDK function that serves it. */
 const CALLS: Record<string, (params: never) => Promise<unknown>> = {
@@ -139,16 +167,7 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { closed: true }
   },
 
-  // --- rag and vector index ------------------------------------------------
-  ragIngest: (params) => ragIngest(params),
-  ragCloseWorkspace: async (params) => {
-    await ragCloseWorkspace(params)
-    return { closed: true }
-  },
-  ragDeleteWorkspace: async (params) => {
-    await ragDeleteWorkspace(params)
-    return { deleted: true }
-  },
+  // --- vector index ------------------------------------------------------
   // The vector index is a handle API: `createVectorIndex` hands back an object with methods on it,
   // and a step can only name a method and pass data.
   createVectorIndex: async (params) => describeIndex(await createVectorIndex(params)),
@@ -158,21 +177,44 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     const index = vectorIndex(p.indexId)
     const added = await index.add({ ids: p.ids as never, vectors: p.vectors })
     // The wire response carries the post-add state; the handle keeps it off the method result.
-    return { ...added, calibrated: index.calibrated, stagedSearch: index.stagedSearch }
+    return {
+      ...added,
+      calibrated: index.calibrated,
+      stagedSearch: index.stagedSearch,
+      ivf: index.ivf
+    }
   },
   vectorIndexSetStagedSearch: async (params: never) => {
     const p = params as { indexId: string; enabled: boolean }
     return await vectorIndex(p.indexId).setStagedSearch({ enabled: p.enabled })
   },
+  vectorIndexSetIvf: async (params: never) => {
+    const p = params as { indexId: string; ivf: VectorIndexIvfSettings | null }
+    return await vectorIndex(p.indexId).setIvf(p.ivf)
+  },
   vectorIndexSearch: async (params: never) => {
-    const p = params as { indexId: string; query: number[]; k: number }
-    return { results: await vectorIndex(p.indexId).search({ query: p.query, k: p.k }) }
+    const p = params as { indexId: string; query: number[]; k: number; nProbe?: number }
+    const index = vectorIndex(p.indexId)
+    return {
+      results: await index.search({
+        query: p.query,
+        k: p.k,
+        ...(p.nProbe !== undefined && { nProbe: p.nProbe })
+      })
+    }
   },
   vectorIndexRemove: async (params: never) => {
     const p = params as { indexId: string; ids: unknown[] }
     const index = vectorIndex(p.indexId)
     const removed = await index.remove({ ids: p.ids as never })
-    return { removed, length: index.length }
+    // Like add, the post-remove state lives on the handle, not the method result.
+    return {
+      removed,
+      length: index.length,
+      calibrated: index.calibrated,
+      stagedSearch: index.stagedSearch,
+      ivf: index.ivf
+    }
   },
   vectorIndexContains: async (params: never) => {
     const p = params as { indexId: string; ids: unknown[] }
@@ -197,6 +239,16 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
 
   // --- plugins -------------------------------------------------------------
   invokePlugin: async (params) => ({ result: await invokePlugin(params) }),
+
+  // --- @qvac/rag in this process ---------------------------------------------
+  // The same ops the `rag-e2e-plugin` runs in the worker, here on Node with an embeddings
+  // port over the SDK's `embed()`, the way an app uses @qvac/rag beside the SDK. The
+  // result sits under `result`, as it does for `invokePlugin`.
+  ragLocal: async (params: never) => {
+    const p = params as { op: string; params?: Record<string, unknown> }
+    localRag ??= createLocalRag()
+    return { result: await (await localRag)(p.op, p.params) }
+  },
 
   // --- transcription sessions ----------------------------------------------
   //
@@ -782,7 +834,8 @@ const describeIndex = (index: Awaited<ReturnType<typeof createVectorIndex>>) => 
     storage: index.storage,
     length: index.length,
     calibrated: index.calibrated,
-    stagedSearch: index.stagedSearch
+    stagedSearch: index.stagedSearch,
+    ivf: index.ivf
   }
 }
 
@@ -2027,7 +2080,10 @@ const ASSERTIONS: Record<
   }
 }
 
-export function createStepBindings(resources: ResourceManager): StepBindings {
+/** `endTest` is typed here too: published `@qvac/test-suite` up to 0.15.0 lacks it and never calls it. */
+export function createStepBindings(
+  resources: ResourceManager
+): StepBindings & { endTest(): Promise<void> } {
   return {
     async useModel(deps) {
       const ids: string[] = []
@@ -2095,7 +2151,16 @@ export function createStepBindings(resources: ResourceManager): StepBindings {
       if (!call) {
         throw new StepIncompleteError(`SDK method "${method}" is not wired into these bindings yet`)
       }
-      return call(params as never)
+      const value = await call(params as never)
+      // Step loads bypass `useModel`; tell the resource manager who owns the model.
+      if (method === 'loadModel') {
+        const modelId = (value as { modelId?: unknown } | null)?.modelId
+        if (typeof modelId === 'string') resources.adoptTestLoad(modelId)
+      } else if (method === 'unloadModel') {
+        const modelId = (params as { modelId?: unknown } | null)?.modelId
+        if (typeof modelId === 'string') resources.released(modelId)
+      }
+      return value
     },
 
     async modelSource(dep) {
@@ -2140,6 +2205,10 @@ export function createStepBindings(resources: ResourceManager): StepBindings {
 
     async evictAllExcept(keep) {
       await resources.evictExcept([...keep])
+    },
+
+    async endTest() {
+      await resources.releaseTestScope()
     }
   }
 }

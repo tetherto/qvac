@@ -11,18 +11,28 @@ import {
   type OperationEvent
 } from '@/schemas/index'
 import { loadModel } from '@/plugins/ops/load-model'
+import { withModelWorkLock } from '@/runtime/model-work-lock'
 import { createResolveSession } from '@/handlers/load-model/resolve-session'
 import { nowMs, generateProfileId } from '@/profiling/clock'
 import { getModelEntry, updateModelConfig } from '@/runtime/model-registry'
-import { generateShortHash, canonicalConfigString, transformConfigForReload } from '@/utils/index'
+import {
+  generateShortHash,
+  canonicalConfigString,
+  kvCacheIdentityConfig,
+  recordKvCacheDirId,
+  transformConfigForReload
+} from '@/utils/index'
 import { buildDownloadProfilingFields } from '@/handlers/load-model/types'
 import { readBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import {
   ConfigReloadNotSupportedError,
   InferenceCancelledError,
+  ModelLeasedError,
+  ModelReconfiguredError,
   ModelTypeMismatchError,
   ModelNotFoundError,
   ModelLoadFailedError,
+  ModelRegistryBusyError,
   PluginLoadConfigValidationFailedError,
   PluginNotFoundError
 } from '@/errors/index'
@@ -31,6 +41,7 @@ import { formatZodError } from '@/utils/zod-error'
 import { getPlugin } from '@/plugins/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
+import { resolveSessionId } from '@/runtime/session-id'
 
 const logger = getEngineLogger()
 
@@ -55,6 +66,7 @@ export async function handleLoadModel(
   const profilingEnabled = profilingMeta?.enabled !== false && !!profilingMeta
 
   const requestId = request.requestId ?? generateRandomRequestId()
+  const sessionId = resolveSessionId(request)
   // The handler `modelId` is derived from the config hash below — it
   // isn't known until after `resolveConfig` runs. The registry context
   // is opened with `modelId: undefined` so a cancel-by-modelId fired
@@ -62,6 +74,7 @@ export async function handleLoadModel(
   // half-built entry). Cancel-by-`requestId` works from `begin(...)` on.
   await using ctx = await getRequestRegistry().begin({
     requestId,
+    sessionId,
     kind: 'loadModel'
   })
   const log = withRequestContext(getEngineLogger(), ctx)
@@ -94,7 +107,8 @@ export async function handleLoadModel(
       requestBinding: {
         signal: ctx.signal,
         scope: ctx.scope,
-        requestId
+        requestId,
+        sessionId
       },
       security: { requireHttpChecksum, requireSecureTransport }
     })
@@ -127,15 +141,21 @@ export async function handleLoadModel(
     // (`plugin.createModel(...)` / `model.load(false)`) does not accept
     // an abort signal, so cancel is honored at gates: here, if cancel
     // arrived during download / resolveConfig, and inside `loadModel`
-    // after its fit check. Both surface `InferenceCancelledError`
-    // before sinking time into the addon work.
+    // after its fit check and again after the native load, where the
+    // loaded model is unloaded instead of registered.
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
     }
+    ctx.startLoadDeadline()
 
     const configStr = canonicalConfigString(request.modelConfig)
     const modelHashInput = `${request.modelType}:${modelSrc}:${configStr}`
     const modelId = generateShortHash(modelHashInput)
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(request.modelConfig))
+    await recordKvCacheDirId(
+      modelId,
+      generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)
+    )
 
     let pluginArtifacts: Record<string, string> = {}
     if (pluginResolveResult) {
@@ -172,19 +192,11 @@ export async function handleLoadModel(
       },
       {
         ...(profilingEnabled && { collectTiming: true }),
-        request: { signal: ctx.signal, requestId }
+        request: { signal: ctx.signal, requestId },
+        sessionId
       }
     )
 
-    // Load phase soft-cancel limitation: `plugin.createModel(...)` and
-    // `model.load(false)` ran without a signal. A cancel that arrived
-    // during the load phase has just landed in the registry but the
-    // model is now loaded and registered. Surface
-    // `InferenceCancelledError` so the caller's promise rejects
-    // consistently — even though the model state is the "loaded"
-    // post-condition. The orphan-model edge case is a known
-    // limitation that requires a per-load cancel surface on the addon
-    // to fix end-to-end.
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
     }
@@ -240,6 +252,9 @@ export async function handleLoadModel(
       log.info(`loadModel cancelled requestId=${requestId}`)
       throw error
     }
+    if (error instanceof ModelReconfiguredError) throw error
+    // Typed so callers can tell another process has the registry.
+    if (error instanceof ModelRegistryBusyError) throw error
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',
@@ -250,49 +265,85 @@ export async function handleLoadModel(
 }
 
 async function handleConfigReload(request: ReloadConfigRequest): Promise<LoadModelResponse> {
-  const { modelId, modelType, modelConfig } = request
-
+  // Registered like a load, so a cancel by id reaches a reload still waiting
+  // for the lock, and a session close waits for a running reload before it
+  // releases the session's leases.
+  const requestId = request.requestId ?? generateRandomRequestId()
+  await using ctx = await getRequestRegistry().begin({
+    requestId,
+    sessionId: resolveSessionId(request),
+    kind: 'loadModel'
+  })
+  // A reload downloads nothing, so its load deadline covers all of it.
+  ctx.startLoadDeadline()
   try {
-    const entry = getModelEntry(modelId)
-    if (!entry) {
-      throw new ModelNotFoundError(modelId)
-    }
-
-    const storedModelType = entry.local.modelType
-    const normalizedRequestType = normalizeModelType(modelType)
-    if (storedModelType !== normalizedRequestType) {
-      throw new ModelTypeMismatchError(storedModelType, normalizedRequestType)
-    }
-
-    const model = entry.local.model
-    const currentConfig = entry.local.config
-
-    if (typeof model.reload !== 'function') {
-      throw new ConfigReloadNotSupportedError(modelId)
-    }
-
-    const mergedConfig = {
-      ...(currentConfig as Record<string, unknown>),
-      ...(modelConfig as Record<string, unknown>)
-    }
-
-    const reloadConfig = transformConfigForReload(storedModelType, mergedConfig)
-
-    await model.reload(reloadConfig)
-    updateModelConfig(modelId, mergedConfig)
-
-    return {
-      type: 'loadModel',
-      success: true,
-      modelId
-    }
+    // Under the same lock as a load of this id: a session loading the same
+    // configuration waits until the reload is done instead of taking a lease
+    // on a model whose configuration is changing.
+    return await withModelWorkLock(
+      request.modelId,
+      () => {
+        if (ctx.signal.aborted) throw new InferenceCancelledError(requestId)
+        return reloadConfig(request)
+      },
+      { signal: ctx.signal, requestId }
+    )
   } catch (error) {
+    // A refused reload and a cancel are typed errors the client reacts to,
+    // not a generic `success: false` envelope.
+    if (error instanceof ModelLeasedError || error instanceof InferenceCancelledError) throw error
     logger.error('Error reloading config:', error)
     return {
       type: 'loadModel',
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
+  }
+}
+
+async function reloadConfig(request: ReloadConfigRequest): Promise<LoadModelResponse> {
+  const { modelId, modelType, modelConfig } = request
+
+  const entry = getModelEntry(modelId)
+  if (!entry) {
+    throw new ModelNotFoundError(modelId)
+  }
+
+  const storedModelType = entry.local.modelType
+  const normalizedRequestType = normalizeModelType(modelType)
+  if (storedModelType !== normalizedRequestType) {
+    throw new ModelTypeMismatchError(storedModelType, normalizedRequestType)
+  }
+
+  const model = entry.local.model
+  const currentConfig = entry.local.config
+
+  if (typeof model.reload !== 'function') {
+    throw new ConfigReloadNotSupportedError(modelId)
+  }
+
+  // A reload mutates the one shared native model, so it is refused while
+  // any other session depends on the current configuration.
+  const sessionId = resolveSessionId(request)
+  const otherLeases = Array.from(entry.leases).filter((id) => id !== sessionId).length
+  if (otherLeases > 0) {
+    throw new ModelLeasedError(modelId, otherLeases)
+  }
+
+  const mergedConfig = {
+    ...(currentConfig as Record<string, unknown>),
+    ...(modelConfig as Record<string, unknown>)
+  }
+
+  const nativeConfig = transformConfigForReload(storedModelType, mergedConfig)
+
+  await model.reload(nativeConfig)
+  updateModelConfig(modelId, mergedConfig)
+
+  return {
+    type: 'loadModel',
+    success: true,
+    modelId
   }
 }
 

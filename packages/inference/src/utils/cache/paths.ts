@@ -9,7 +9,7 @@ import { generateShortHash } from '@/utils/formatting'
 import { getSingleFileCacheName } from '@/utils/cache/layout'
 import { getEngineLogger } from '@/logging/index'
 import { nowMs } from '@/profiling/index'
-import { resolveClearStorageTarget } from '@/utils/clear-storage'
+import { resolveClearStorageTarget, isCacheShardPath } from '@/utils/clear-storage'
 
 const logger = getEngineLogger()
 
@@ -105,6 +105,16 @@ export function getSingleFileCachePath(registryPath: string): string {
   )
 }
 
+/** Whether `path` is a file of `expectedSize` bytes. Reads the size only, never the content. */
+export async function hasFileOfSize(path: string, expectedSize: number): Promise<boolean> {
+  if (expectedSize <= 0) return false
+  try {
+    return (await fsPromises.stat(path)).size === expectedSize
+  } catch {
+    return false
+  }
+}
+
 /**
  * Get full path to specific shard file
  * Returns: cache/sharded/<hyperdriveKey>/<shardFilename>
@@ -112,6 +122,13 @@ export function getSingleFileCachePath(registryPath: string): string {
 export function getShardPath(hyperdriveKey: string, shardFilename: string): string {
   const shardDir = getShardedModelCacheDir(hyperdriveKey)
   return validateAndJoinPath(shardDir, shardFilename)
+}
+
+/**
+ * Marker written next to a verified HTTP download, holding its size.
+ */
+export function completeMarkerPath(modelPath: string): string {
+  return `${modelPath}.complete`
 }
 
 /**
@@ -123,6 +140,21 @@ export function getClearStorageTarget(modelPath: string): {
   kind: 'file' | 'directory'
 } {
   return resolveClearStorageTarget(modelPath, getModelsCacheDir())
+}
+
+/**
+ * Returns the deletion targets for `clearStorage` on a sharded model: its
+ * cache directory when it lives in the QVAC cache, otherwise only its files.
+ */
+export function getShardedClearStorageTargets(
+  modelPath: string,
+  modelFiles: readonly string[]
+): { path: string; kind: 'file' | 'directory' }[] {
+  const shardDir = path.dirname(modelPath)
+  if (isCacheShardPath(modelPath, getModelsCacheDir(), path.sep)) {
+    return [{ path: shardDir, kind: 'directory' }]
+  }
+  return modelFiles.map((name) => ({ path: path.join(shardDir, name), kind: 'file' as const }))
 }
 
 /**

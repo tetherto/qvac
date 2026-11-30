@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { modelSrcInputSchema, type ModelSrcInput } from './model-src-utils'
+import { trackedRequestSchema } from './request-base'
 
 // Chatterbox multilingual supported languages (23). The engines support
 // different language sets, so the language enum is validated per engine.
@@ -221,7 +222,7 @@ const TTS_MAX_FRAMES_DESC =
 // Same wording as the transcription and llama.cpp configs — these are the
 // generic ggml backend-loading knobs, not TTS-specific ones.
 const TTS_BACKENDS_DIR_DESC =
-  'Directory scanned as given for dynamically-loaded ggml backend `.so` files. Unset scans the directory the native module was loaded from.'
+  'Directory scanned as given for dynamically-loaded ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
 const TTS_OPENCL_CACHE_DIR_DESC =
   "Persistent directory for ggml-opencl's compiled-program cache (Android only)."
 const TTS_BACKEND_DESC =
@@ -1874,6 +1875,7 @@ export const ttsRequestSchema = z
     ...ttsClientParamsShape,
     type: z.literal('textToSpeech')
   })
+  .extend(trackedRequestSchema.shape)
   .superRefine(refineTtsRequest)
 
 // Mirrors @qvac/tts-ggml's `RuntimeStats`, using the same field names as the
@@ -2101,6 +2103,7 @@ export const textToSpeechStreamRequestSchema = z
     ...textToSpeechStreamRequestBaseShape,
     type: z.literal('textToSpeechStream')
   })
+  .extend(trackedRequestSchema.shape)
   .superRefine(refineTextToSpeechStreamRequest)
 
 export const textToSpeechStreamResponseSchema = z.object({

@@ -5,8 +5,10 @@ import { getRequestRegistry } from '@/runtime/request-context'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { EmbedFailedError, InferenceCancelledError, InvalidResponseError } from '@/errors/index'
 import { decodeBase64 } from '@/utils/encoding'
+import { rawRgbDimensions } from '@/schemas/raw-rgb'
 import { nowMs } from '@/profiling/index'
 import { attachModelExecutionMs, forwardModelExecution } from '@/profiling/model-execution'
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import {
   embedRequestSchema,
   embedBatchRequestSchema,
@@ -18,11 +20,11 @@ import {
   type ImageEmbeddingStats
 } from '@/schemas/index'
 
-export async function embed(request: EmbedRequest) {
+export async function embed(request: EmbedRequest, context?: PluginHandlerContext) {
   const parsed = embedRequestSchema.parse(request)
   const inputs = parsed.input !== undefined ? [parsed.input] : parsed.inputs
   if (inputs === undefined) throw new EmbedFailedError('MegaLoc accepts images, not text')
-  const result = await runImages(parsed, inputs)
+  const result = await runImages(parsed, inputs, context)
   return forwardModelExecution(
     {
       type: 'embed' as const,
@@ -34,9 +36,9 @@ export async function embed(request: EmbedRequest) {
   )
 }
 
-export async function embedBatch(request: EmbedBatchRequest) {
+export async function embedBatch(request: EmbedBatchRequest, context?: PluginHandlerContext) {
   const parsed = embedBatchRequestSchema.parse(request)
-  const result = await runImages(parsed, parsed.inputs)
+  const result = await runImages(parsed, parsed.inputs, context)
   return forwardModelExecution(
     {
       type: 'embedBatch' as const,
@@ -67,12 +69,7 @@ function toImageSource(input: EmbedWireInput): ImageSource {
 // Loads one image at a time so a batch never holds every decoded image in memory.
 async function loadImage(source: ImageSource) {
   if (source.kind === 'image') {
-    const { image, width, height, channels } = source.input
-    const dimensions =
-      width !== undefined && height !== undefined && channels !== undefined
-        ? { width, height, channels }
-        : undefined
-    return { image: decodeBase64(image), dimensions }
+    return { image: decodeBase64(source.input.image), dimensions: rawRgbDimensions(source.input) }
   }
   const { type, value } = source.media
   if (type === 'base64') return { image: decodeBase64(value), dimensions: undefined }
@@ -87,13 +84,16 @@ async function loadImage(source: ImageSource) {
 }
 
 async function runImages(
-  request: { modelId: string; requestId?: string | undefined },
-  inputs: EmbedWireInput[]
+  request: { modelId: string; requestId?: string | undefined; sessionId?: string | undefined },
+  inputs: EmbedWireInput[],
+  context: PluginHandlerContext | undefined
 ) {
-  const { modelId, requestId } = request
+  const { modelId, requestId, sessionId } = request
   const sources = inputs.map(toImageSource)
   await using ctx = await getRequestRegistry().begin({
     requestId: requestId ?? generateRandomRequestId(),
+    sessionId,
+    ...requestParent(context),
     kind: 'imageEmbedding',
     modelId
   })

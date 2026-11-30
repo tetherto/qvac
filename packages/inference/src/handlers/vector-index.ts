@@ -1,9 +1,13 @@
+import type { AbortSignal } from 'bare-abort-controller'
 import {
   vectorIndexRequestSchema,
   type VectorIndexRequest,
   type VectorIndexResponse
 } from '@/schemas/index'
 import { profileReplyHandler, registerOperationMetrics } from '@/profiling/index'
+import { getRequestRegistry } from '@/runtime/index'
+import { generateRandomRequestId } from '@/runtime/request-id'
+import { InferenceCancelledError } from '@/errors/index'
 import {
   addVectors,
   containsVectors,
@@ -12,9 +16,12 @@ import {
   loadVectorIndex,
   removeVectors,
   searchVectors,
+  setVectorIndexIvf,
   setVectorIndexStagedSearch,
   writeVectorIndex
 } from '@/runtime/vector-index-registry'
+
+type ParsedVectorIndexRequest = ReturnType<typeof vectorIndexRequestSchema.parse>
 
 registerOperationMetrics<{ operation?: string }, { length?: number; results?: unknown[] }>({
   op: 'vectorIndex',
@@ -36,28 +43,74 @@ export async function handleVectorIndex(request: VectorIndexRequest): Promise<Ve
 
 async function handleVectorIndexInternal(input: VectorIndexRequest): Promise<VectorIndexResponse> {
   const request = vectorIndexRequestSchema.parse(input)
+  // Registered so a cancel or session close reaches the call and a caller
+  // can see it in the registry.
+  await using ctx = await getRequestRegistry().begin({
+    requestId: request.requestId ?? generateRandomRequestId(),
+    sessionId: request.sessionId,
+    kind: 'vectorIndex'
+  })
+  // A dispose still runs: skipping it would leave the index open until its
+  // session closes.
+  if (ctx.signal.aborted && request.operation !== 'dispose') {
+    throw new InferenceCancelledError(ctx.requestId)
+  }
+  try {
+    return await runOperation(request, ctx.requestId, ctx.signal)
+  } catch (error) {
+    // Preserve provider failures that race with cancellation.
+    if (ctx.signal.aborted && error === ctx.signal.reason) {
+      throw new InferenceCancelledError(ctx.requestId)
+    }
+    throw error
+  }
+}
+
+async function runOperation(
+  request: ParsedVectorIndexRequest,
+  requestId: string,
+  signal: AbortSignal
+): Promise<VectorIndexResponse> {
+  const base = { type: 'vectorIndex' as const, requestId }
   switch (request.operation) {
-    case 'create':
-      return { type: 'vectorIndex', operation: 'create', ...(await createVectorIndex(request)) }
-    case 'load':
-      return { type: 'vectorIndex', operation: 'load', ...(await loadVectorIndex(request)) }
+    case 'create': {
+      const opened = await createVectorIndex(request)
+      if (signal.aborted) {
+        await disposeVectorIndex(opened)
+        throw new InferenceCancelledError(requestId)
+      }
+      return { ...base, operation: 'create', ...opened }
+    }
+    case 'load': {
+      const opened = await loadVectorIndex(request, signal)
+      if (signal.aborted) {
+        await disposeVectorIndex(opened)
+        throw new InferenceCancelledError(requestId)
+      }
+      return { ...base, operation: 'load', ...opened }
+    }
     case 'add':
-      return { type: 'vectorIndex', operation: 'add', ...addVectors(request) }
-    case 'search':
-      return { type: 'vectorIndex', operation: 'search', ...searchVectors(request) }
+      return { ...base, operation: 'add', ...(await addVectors(request, signal)) }
+    case 'search': {
+      const found = await searchVectors(request, signal)
+      if (signal.aborted) throw new InferenceCancelledError(requestId)
+      return { ...base, operation: 'search', ...found }
+    }
     case 'remove':
-      return { type: 'vectorIndex', operation: 'remove', ...removeVectors(request) }
+      return { ...base, operation: 'remove', ...(await removeVectors(request, signal)) }
     case 'contains':
-      return { type: 'vectorIndex', operation: 'contains', ...containsVectors(request) }
+      return { ...base, operation: 'contains', ...(await containsVectors(request, signal)) }
     case 'write':
-      return { type: 'vectorIndex', operation: 'write', ...(await writeVectorIndex(request)) }
+      return { ...base, operation: 'write', ...(await writeVectorIndex(request, signal)) }
     case 'setStagedSearch':
       return {
-        type: 'vectorIndex',
+        ...base,
         operation: 'setStagedSearch',
-        ...setVectorIndexStagedSearch(request)
+        ...(await setVectorIndexStagedSearch(request, signal))
       }
+    case 'setIvf':
+      return { ...base, operation: 'setIvf', ...(await setVectorIndexIvf(request, signal)) }
     case 'dispose':
-      return { type: 'vectorIndex', operation: 'dispose', ...disposeVectorIndex(request) }
+      return { ...base, operation: 'dispose', ...(await disposeVectorIndex(request)) }
   }
 }

@@ -3,6 +3,7 @@ import { toolSchema, toolSearchOptionsSchema } from '@/schemas/tools'
 import { TOOL_SEARCH_NAME } from '@/utils/tools/defer'
 import { completionEventSchema } from '@/schemas/completion-event'
 import { REASONING_BUDGET_MAX } from '@/schemas/llamacpp-config'
+import { trackedRequestSchema } from '@/schemas/request-base'
 
 export { completionStatsSchema, type CompletionStats } from '@/schemas/completion-event'
 
@@ -233,10 +234,15 @@ const historyMessageObjectSchema = z.object({
     .describe(
       'Message content. May be `null` or omitted only on an `assistant` turn that carries `toolCalls`, as OpenAI histories send it; it then reads as an empty string. A user turn may instead pass an ordered array of text/media parts, so each image keeps its position in the turn.'
     ),
-  attachments: z
-    .array(attachmentSchema)
-    .optional()
-    .describe('Optional file attachments for multimodal models.'),
+  /**
+   * @deprecated Pass media as ordered `content` parts:
+   * `[{ type: 'text', text }, { type: 'media', path }]`.
+   */
+  attachments: z.array(attachmentSchema).optional().meta({
+    description:
+      "Deprecated. Pass media as ordered `content` parts instead: `[{ type: 'text', text }, { type: 'media', path }]`. Attachments are sent before the text, so the model cannot tell which image the text refers to.",
+    deprecated: true
+  }),
   toolCalls: z
     .array(historyToolCallSchema)
     .optional()
@@ -460,6 +466,7 @@ export const completionStreamRequestSchema = completionClientParamsBaseSchema
   .extend({
     type: z.literal('completionStream')
   })
+  .extend(trackedRequestSchema.shape)
   .superRefine(refinePrefill)
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
@@ -493,6 +500,7 @@ export const completionOrchestrateRequestSchema = completionClientParamsBaseSche
           'the next turn. Defaults to 8.'
       )
   })
+  .extend(trackedRequestSchema.shape)
   .superRefine(refinePrefill)
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)

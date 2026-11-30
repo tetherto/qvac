@@ -1,6 +1,5 @@
 import { closeRpcResources } from '@/handlers/rpc-server'
 import { initEnv, type EnvOptions } from '@/runtime/env'
-import { closeAllRagInstances } from '@/rag/index'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
 import { unloadAllModels } from '@/runtime/model-registry'
@@ -12,6 +11,7 @@ import {
 } from '@/runtime/logging-stream-registry'
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
+import { clearSessions } from '@/runtime/session-registry'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
 import { destroyResourceCollector, initializeResourceCollector } from '@/resources/instance'
@@ -67,7 +67,7 @@ function clearRegistries(): void {
 /**
  * Run the shared cleanup body: clear plugin registries (each addon's
  * `releaseLogger` frees env-bound `js_ref_t` state), unload all loaded models
- * (each addon's `destroyInstance`), and close infra (swarm, RAG, downloads,
+ * (each addon's `destroyInstance`), and close infra (swarm, downloads,
  * registry client). Idempotent. Does not release the cache lock.
  */
 async function runCleanup(): Promise<void> {
@@ -75,10 +75,12 @@ async function runCleanup(): Promise<void> {
   if (cleanupRan) return
   cleanupPromise = (async () => {
     destroyResourceCollector()
+    // Root shutdown ends every caller session; their models go with
+    // `unloadAllModels` below and their requests with the engine.
+    clearSessions()
     clearRegistries()
     await Promise.allSettled([
       disposeAllVectorIndexes(),
-      closeAllRagInstances(),
       cleanupDownloads(),
       unloadAllModels(),
       closeRegistryClient()

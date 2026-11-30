@@ -5,26 +5,42 @@ import type {
   CanonicalModelType,
   ProfilingRequestMeta,
   QvacConfig,
-  RPCOptions,
-  AbortableRPCOptions
+  AbortableRPCOptions,
+  AbortSignalLike
 } from '@/schemas/index'
 import {
   normalizeModelType,
   PROFILING_KEY,
   createErrorResponse,
-  requestSchema
+  requestSchema,
+  UNTRACKED_REQUEST_TYPES
 } from '@/schemas/index'
 import { z } from 'zod'
 import { formatZodError } from '@/utils/zod-error'
 import os from 'bare-os'
 import Buffer from 'bare-buffer'
-import { PassThrough, type Readable } from 'bare-stream'
+import { PassThrough } from 'bare-stream'
 import { registry } from '@/registry'
 import type { HandlerEntry, StreamHandler, StreamHandlerContext } from '@/handlers/types'
 import { handlerSupportsProgress, selectHandler } from '@/selection'
 import { assertLifecycleAllowed } from '@/runtime/runtime-lifecycle'
-import { resolveModelConfig, setConfig, setRuntimeContext, isConfigSet } from '@/runtime/state'
+import {
+  resolveModelConfig,
+  setConfig,
+  setRuntimeContext,
+  isConfigSet,
+  getConfig
+} from '@/runtime/state'
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
+import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
+import { assertSessionGrant } from '@/runtime/session-grants'
+import { getRequestRegistry } from '@/runtime/request-context'
+import { generateRandomRequestId } from '@/runtime/request-id'
+import {
+  DeadlineClock,
+  resolveDeadline,
+  warnUnprovidedDeadlineCapabilities
+} from '@/runtime/deadlines'
 import { getAllPlugins } from '@/plugins/index'
 import { hasRpcServerProvider } from '@/rpc/provider'
 import { resolveConfig } from '@/config/resolve-config'
@@ -91,6 +107,7 @@ async function initializeConfig(): Promise<void> {
 async function performReady(gen: number): Promise<void> {
   initialize()
   await initializeConfig()
+  warnUnprovidedDeadlineCapabilities(getConfig(), getAllPlugins(), logger)
   // Mark ready only while this generation is current — a `close()` during the
   // await bumps it past this now-superseded init.
   if (gen === generation) ready = true
@@ -197,7 +214,157 @@ function prepareRequest<T extends Request>(request: T): Request {
   if (profilingMeta !== undefined) {
     ;(validated as Record<PropertyKey, unknown>)[PROFILING_KEY] = profilingMeta
   }
+  assertRequestSessionAllowed(validated)
   return validated
+}
+
+// A request runs as the session it names, or as the owner when it names none.
+// The session handlers validate their own `sessionId`: open registers a new id
+// and close removes one, so neither can require it to be open already. A
+// session may not run the operations reserved for the owner, nor, when it was
+// opened with a grant, an operation the grant does not cover.
+function assertRequestSessionAllowed(request: Request): void {
+  if (request.type === 'openSession' || request.type === 'closeSession') return
+  assertWireSessionOpen(request)
+  assertOwnerOperation(request)
+  assertSessionGrant(request)
+}
+
+/**
+ * The host aborts `signal` when the caller cancels this request over the
+ * transport or the connection ends. The signal becomes the parent of the work
+ * the request registers under its `requestId`, so the abort stops that work
+ * whether it has begun or not. A request that registers work and came without
+ * an id gets one here, so its handler registers under an id the binding knows.
+ * Returns a function that removes the binding; call it once the request has
+ * finished.
+ */
+function bindTransportSignal(request: Request, signal: AbortSignalLike | undefined): () => void {
+  const tracked = request as { type: string; requestId?: string; sessionId?: string }
+  if (!signal || UNTRACKED_REQUEST_TYPES.has(tracked.type)) return () => {}
+  tracked.requestId ??= generateRandomRequestId()
+  return getRequestRegistry().bindTransportSignal(tracked.requestId, tracked.sessionId, signal)
+}
+
+interface OpenDeadline {
+  clock: DeadlineClock
+  close: () => void
+}
+
+/**
+ * Starts the deadlines the runtime configuration and the call set for this
+ * request, and binds them to the request the handler is about to register.
+ * `streaming` says the caller receives responses as they are produced, which
+ * starts the idle deadline at admission. Returns `undefined` when nothing
+ * bounds the request. Close the result once the request has finished.
+ */
+function openDeadline(request: Request, streaming: boolean): OpenDeadline | undefined {
+  const resolved = resolveDeadline(request, getConfig())
+  if (!resolved) return undefined
+  const tracked = request as {
+    requestId?: string
+    sessionId?: string
+    modelId?: string
+  }
+  tracked.requestId ??= generateRandomRequestId()
+  const clock = new DeadlineClock(
+    resolved.limits,
+    { requestId: tracked.requestId, capability: resolved.capability, modelId: tracked.modelId },
+    { idleFromAdmission: streaming }
+  )
+  const unbind = getRequestRegistry().bindDeadline(tracked.requestId, tracked.sessionId, clock)
+  clock.start()
+  return {
+    clock,
+    close: () => {
+      unbind()
+      clock.close()
+    }
+  }
+}
+
+/**
+ * The handler's result, or the deadline's error at the moment the deadline
+ * passes. The handler is not waited for after that: it was aborted and its
+ * result, if one arrives, is dropped.
+ */
+async function replyWithinDeadline<T>(
+  work: Promise<T>,
+  clock: DeadlineClock | undefined
+): Promise<T> {
+  if (!clock) return work
+  try {
+    return await clock.within(work)
+  } catch (error) {
+    throw clock.error ?? error
+  }
+}
+
+/**
+ * The handler's responses, ending with the deadline's error at the moment a
+ * deadline passes. Each response restarts the idle deadline.
+ */
+async function* streamWithinDeadline<T>(
+  source: AsyncGenerator<T>,
+  clock: DeadlineClock | undefined
+): AsyncGenerator<T> {
+  if (!clock) {
+    yield* source
+    return
+  }
+  let expired = false
+  try {
+    while (true) {
+      const result = await clock.within(source.next())
+      if (result.done) return
+      clock.touch()
+      yield result.value
+    }
+  } catch (error) {
+    if (clock.error === undefined) throw error
+    expired = true
+    throw clock.error
+  } finally {
+    const closing = source.return(undefined)
+    if (expired) {
+      // return() queues behind the pending next(); waiting would hold the error back.
+      void closing.catch(() => {})
+    } else {
+      await closing
+    }
+  }
+}
+
+/**
+ * The caller's input, with the idle deadline stopped for as long as the handler
+ * waits for the next chunk. A caller that pauses between chunks is not a stall.
+ *
+ * A handler that asks for its next chunk before it has finished the one
+ * before, as whisper streaming and sentence-accumulating text-to-speech do, is
+ * waiting for nearly the whole time its input is open. The idle deadline
+ * detects no stall in such a handler until the input ends; its run deadline
+ * does.
+ */
+async function* inputWithinDeadline(
+  input: AsyncIterable<Buffer>,
+  clock: DeadlineClock
+): AsyncGenerator<Buffer> {
+  const chunks = input[Symbol.asyncIterator]()
+  try {
+    while (true) {
+      clock.awaitInput()
+      let next: IteratorResult<Buffer>
+      try {
+        next = await chunks.next()
+      } finally {
+        clock.inputArrived()
+      }
+      if (next.done) return
+      yield next.value
+    }
+  } finally {
+    await chunks.return?.()
+  }
 }
 
 function invokeHandler(request: Request, handler: HandlerEntry['handler']): HandlerResult {
@@ -258,14 +425,16 @@ async function* streamWithProgress(
   if (handlerError) throw handlerError
 }
 
+/** `options.signal` aborting cancels the request; see `bindTransportSignal`. */
 export async function send<T extends Request>(
   request: T,
-  _options?: RPCOptions
+  options?: AbortableRPCOptions
 ): Promise<Response> {
   await ensureReady(
     request.type === 'startRpcServer' ||
       request.type === 'stopRpcServer' ||
       request.type === 'discoverRpcServers' ||
+      request.type === 'getRuntimeCapabilities' ||
       (request.type === 'cancel' && request.operation === 'request')
   )
   assertLifecycleAllowed(request)
@@ -274,19 +443,30 @@ export async function send<T extends Request>(
   const entry = getHandlerEntry(processed.type)
   const handler = selectHandler(entry)
 
-  // Plugin capabilities profile themselves inside plugin dispatch. Everything
-  // else is timed here so the `profiler` covers every operation. Profiling is a
-  // no-op unless enabled.
-  if (entry.pluginOp) {
-    return (await invokeHandler(processed, handler)) as Response
+  const unbindTransportSignal = bindTransportSignal(processed, options?.signal)
+  const deadline = openDeadline(processed, false)
+  try {
+    // Plugin capabilities profile themselves inside plugin dispatch. Everything
+    // else is timed here so the `profiler` covers every operation. Profiling is
+    // a no-op unless enabled.
+    const work = entry.pluginOp
+      ? Promise.resolve(invokeHandler(processed, handler) as Promise<Response> | Response)
+      : profileReplyHandler(
+          { op: processed.type, request: processed },
+          () => invokeHandler(processed, handler) as Promise<Response>
+        )
+    return await replyWithinDeadline(work, deadline?.clock)
+  } finally {
+    unbindTransportSignal()
+    deadline?.close()
   }
-  return profileReplyHandler(
-    { op: processed.type, request: processed },
-    () => invokeHandler(processed, handler) as Promise<Response>
-  )
 }
 
-/** `options.signal` ends the stream only for a handler with `endsOnAbort`. */
+/**
+ * `options.signal` aborting cancels the request (see `bindTransportSignal`)
+ * and ends the stream of a handler with `endsOnAbort`, which registers no
+ * request.
+ */
 export async function* stream<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
@@ -300,6 +480,8 @@ export async function* stream<T extends Request>(
   const signal = entry.endsOnAbort ? options?.signal : undefined
   if (signal?.aborted) return
   const context: StreamHandlerContext = signal ? { signal } : {}
+  const unbindTransportSignal = bindTransportSignal(processed, options?.signal)
+  const deadline = openDeadline(processed, true)
 
   async function* run(): AsyncGenerator<Response> {
     if (handlerSupportsProgress(entry, processed)) {
@@ -314,11 +496,15 @@ export async function* stream<T extends Request>(
     }
   }
 
-  // See `send`: plugin capabilities are timed elsewhere.
-  if (entry.pluginOp) {
-    yield* run()
-  } else {
-    yield* profileStreamHandler({ op: processed.type, request: processed }, run)
+  try {
+    // See `send`: plugin capabilities are timed elsewhere.
+    const responses = entry.pluginOp
+      ? run()
+      : profileStreamHandler({ op: processed.type, request: processed }, run)
+    yield* streamWithinDeadline(responses, deadline?.clock)
+  } finally {
+    unbindTransportSignal()
+    deadline?.close()
   }
 }
 
@@ -337,9 +523,10 @@ export interface DuplexSession {
   responseStream: DuplexReadable
 }
 
+/** `options.signal` aborting cancels the request; see `bindTransportSignal`. */
 export async function duplex<T extends Request>(
   request: T,
-  _options?: RPCOptions
+  options?: AbortableRPCOptions
 ): Promise<DuplexSession> {
   await ensureReady()
   assertLifecycleAllowed(request)
@@ -355,18 +542,31 @@ export async function duplex<T extends Request>(
 
   const duplexHandler = entry.handler as (
     req: Request,
-    stream: Readable
+    input: AsyncIterable<Buffer>
   ) => AsyncGenerator<Response>
 
+  const unbindTransportSignal = bindTransportSignal(processed, options?.signal)
+  const deadline = openDeadline(processed, true)
+  // `completionOrchestrate` reads tool results ahead of its model turns and
+  // registers each wait for one on its own, so only a plugin's input is wrapped.
+  const callerInput = inputStream as unknown as AsyncIterable<Buffer>
+  const handlerInput =
+    deadline && entry.pluginOp ? inputWithinDeadline(callerInput, deadline.clock) : callerInput
   void (async () => {
     try {
-      for await (const response of duplexHandler(processed, inputStream)) {
+      const responses = streamWithinDeadline(
+        duplexHandler(processed, handlerInput),
+        deadline?.clock
+      )
+      for await (const response of responses) {
         outputStream.write(JSON.stringify(response) + '\n', 'utf-8')
       }
     } catch (error) {
       inputStream.destroy()
       outputStream.write(JSON.stringify(createErrorResponse(error)) + '\n', 'utf-8')
     } finally {
+      unbindTransportSignal()
+      deadline?.close()
       outputStream.end()
     }
   })()
