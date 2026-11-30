@@ -331,8 +331,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: ^0.74.0
-        version: 0.74.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: ^0.74.1
+        version: 0.74.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/ocr-ggml':
         specifier: ^0.36.1
         version: 0.36.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
@@ -759,8 +759,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: ^0.74.0
-        version: 0.74.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: ^0.74.1
+        version: 0.74.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/logging':
         specifier: ^0.1.0
         version: 0.1.1
@@ -3858,8 +3858,8 @@ packages:
   '@qvac/langdetect-text@0.1.3':
     resolution: {integrity: sha512-VDvheNdJSmzdeHy/2GyYhPs76y26/n2v7/99sTJgQXJvmUuBIlfy0T4EK52w2eWeQAnmmBW7aQ9nGV/UF8m1Uw==}
 
-  '@qvac/llm-llamacpp@0.74.0':
-    resolution: {integrity: sha512-yBAdIiAUkxJ+x9vMrpUA2fRoj1HtBVh4UaGtD0Q66rGELVLxYaB1pbRu2y2a5+cTBh+3nI85sGeU5cdQVQ20fg==}
+  '@qvac/llm-llamacpp@0.74.1':
+    resolution: {integrity: sha512-d7UnyaXHh/nf+WPwkZjASZB0pNcqbtqa3ZIJe2yWN2MyrFN4dz7lZZJERoe4WfaJaDcO8nvSMMtY+dtVmoa3lQ==}
     engines: {bare: '>=1.24.0'}
     peerDependencies:
       '@qvac/fabric-android-arm64': ^0.34.0
@@ -14317,7 +14317,7 @@ snapshots:
     dependencies:
       tinyld: 1.3.4
 
-  '@qvac/llm-llamacpp@0.74.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+  '@qvac/llm-llamacpp@0.74.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
     dependencies:
       '@qvac/fabric': 0.34.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
       '@qvac/infer-base': 0.8.0

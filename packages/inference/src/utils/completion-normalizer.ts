@@ -13,6 +13,12 @@ import {
   bareFunctionBodyStart,
   bareFunctionNameLength
 } from '@/utils/tools/parsers/qwen35'
+import {
+  INKLING_END,
+  INKLING_HEADER,
+  INKLING_THINKING,
+  INKLING_TOOL_JSON
+} from '@/utils/tools/parsers/inkling'
 import { createHeldToolCalls } from '@/utils/held-tool-calls'
 
 type NormalizerState =
@@ -22,6 +28,7 @@ type NormalizerState =
   | 'contentFraming'
   | 'afterThinkingTool'
   | 'afterTool'
+  | 'toolHeader'
 
 type FrameSpec = {
   open: string
@@ -62,7 +69,15 @@ type DialectSpec = {
   contentDropTokens?: readonly string[]
   // The template ends the turn at a call, so text after one makes it an example.
   callEndsTurn?: boolean
+  // A block header whose call name sits between it and the tool opener
+  // (`<|message_model|>NAME<|content_invoke_tool_json|>`). The name is held
+  // and goes into the tool frame when a call follows; the header never
+  // reaches content.
+  toolHeader?: string
 }
+
+// Longest call name held after a tool header before it is released as text.
+const MAX_TOOL_HEADER_NAME = 128
 
 type Dialect = NonNullable<NormalizerConfig['toolDialect']>
 
@@ -124,6 +139,18 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
       ...DSML_INVOKE_FRAMES
     ],
     callEndsTurn: true
+  },
+  inkling: {
+    toolFrames: [{ open: INKLING_TOOL_JSON, close: INKLING_END }],
+    thinkingFrames: [{ open: INKLING_THINKING, close: INKLING_END }],
+    contentFrames: [
+      { open: '<|content_text|>', close: INKLING_END },
+      { open: '<|content_invoke_tool_text|>', close: INKLING_END },
+      { open: '<|content_tool_error|>', close: INKLING_END }
+    ],
+    dropTokens: [INKLING_END, '<|content_model_end_sampling|>'],
+    toolHeader: INKLING_HEADER,
+    callEndsTurn: true
   }
 }
 
@@ -163,6 +190,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // Tool frame: buffer keeps the open + close markers in place so
   // `parseToolCalls` can match its own dialect markers.
   let toolCallBuffer = ''
+  // Length of a tool header kept ahead of the frame opener in the buffer.
+  let toolFramePrefixLen = 0
   let activeToolFrame: FrameSpec | null = null
   let bareBodySeen = false
 
@@ -215,6 +244,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   let contentFramingTail = ''
   let afterThinkingToolTail = ''
   let afterToolTail = ''
+  let toolHeaderTail = ''
 
   const streamedToolCallKeys = new Set<string>()
 
@@ -236,6 +266,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   const contentFrames: readonly FrameSpec[] = dialectSpec.contentFrames ?? []
   const dropTokens: readonly string[] = dialectSpec.dropTokens ?? []
   const contentDropTokens: readonly string[] = dialectSpec.contentDropTokens ?? []
+  const toolHeader = dialectSpec.toolHeader
 
   const markerToEntry = new Map<string, { kind: FrameKind; spec: FrameSpec }>()
   const dropTokenSet = new Set<string>()
@@ -257,6 +288,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     dropTokenSet.add(t)
     contentMarkers.push(t)
   }
+  if (toolHeader) contentMarkers.push(toolHeader)
 
   function nextSeq() {
     return seq++
@@ -360,8 +392,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return best
   }
 
-  function openToolFrame(marker: string, spec: FrameSpec, fromThinking: boolean) {
-    toolCallBuffer = marker
+  // `prefix` keeps a tool header and its call name in the buffered call.
+  function openToolFrame(marker: string, spec: FrameSpec, fromThinking: boolean, prefix = '') {
+    toolCallBuffer = prefix + marker
+    toolFramePrefixLen = prefix.length
     activeToolFrame = spec
     toolFrameOpenedInThinking = fromThinking
     bareBodySeen = false
@@ -372,10 +406,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function takeToolFrame() {
     const taken = {
       raw: toolCallBuffer + toolFramingTail,
+      prefixLen: toolFramePrefixLen,
       frame: activeToolFrame,
       openedInThinking: toolFrameOpenedInThinking
     }
     toolCallBuffer = ''
+    toolFramePrefixLen = 0
     toolFramingTail = ''
     activeToolFrame = null
     toolFrameOpenedInThinking = false
@@ -383,14 +419,14 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   }
 
   function flushToolBuffer(events: CompletionEvent[], closed: boolean) {
-    const { raw, frame, openedInThinking } = takeToolFrame()
+    const { raw, prefixLen, frame, openedInThinking } = takeToolFrame()
 
     if (!frame) return
 
     // Empty-payload guard. Strip frame markers and check the inner is
     // non-empty; surface a toolError on empty payloads so the literal
     // markers don't leak into contentDelta.
-    let inner = raw
+    let inner = raw.slice(prefixLen)
     if (inner.startsWith(frame.open)) inner = inner.slice(frame.open.length)
     if (inner.endsWith(frame.close)) {
       inner = inner.slice(0, inner.length - frame.close.length)
@@ -493,6 +529,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         return afterThinkingToolTail
       case 'afterTool':
         return afterToolTail
+      case 'toolHeader':
+        return toolHeaderTail
     }
   }
 
@@ -528,6 +566,41 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     pushContent(events, normalizeContent(raw))
   }
 
+  // What follows a tool header: a call name and a tool opener, a partial of
+  // that ('pending'), or anything else (null).
+  function splitToolHeader(
+    after: string
+  ): { name: string; opener: string; rest: string } | 'pending' | null {
+    const lt = after.indexOf('<')
+    const name = lt < 0 ? after : after.slice(0, lt)
+    // Whitespace around the name is allowed, as the full-text parser trims it.
+    const bare = name.trim()
+    if (/\s/.test(bare) || name.length > MAX_TOOL_HEADER_NAME) return null
+    if (lt < 0) return 'pending'
+    const tail = after.slice(lt)
+    const opener = toolOpeners.find((m) => tail.startsWith(m))
+    if (opener && bare) return { name, opener, rest: tail.slice(opener.length) }
+    if (bare && toolOpeners.some((m) => m.startsWith(tail))) return 'pending'
+    return null
+  }
+
+  // After a tool header in content: a call keeps its name in the tool frame,
+  // anything else goes back to content without the header.
+  function stepToolHeader(buf: string) {
+    const named = splitToolHeader(buf)
+    if (named === 'pending') {
+      toolHeaderTail = buf
+      return ''
+    }
+    if (named) {
+      const spec = markerToEntry.get(named.opener)!.spec
+      openToolFrame(named.opener, spec, false, toolHeader + named.name)
+      return named.rest
+    }
+    state = 'content'
+    return buf
+  }
+
   function stepAfterTool(events: CompletionEvent[], buf: string) {
     let rest = buf
     for (;;) {
@@ -536,6 +609,23 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       trailingCalls.pad(rest.slice(0, rest.length - trimmed.length))
       rest = trimmed
       if (!trimmed) return ''
+      if (toolHeader && trimmed.startsWith(toolHeader)) {
+        const named = splitToolHeader(trimmed.slice(toolHeader.length))
+        if (named === 'pending') {
+          afterToolTail = rest
+          return ''
+        }
+        if (named) {
+          const spec = markerToEntry.get(named.opener)!.spec
+          openToolFrame(named.opener, spec, false, toolHeader + named.name)
+          return named.rest
+        }
+        // A reasoning or answer block: the checks below decide the calls.
+        if (trimmed.startsWith(toolHeader + '<|')) {
+          rest = trimmed.slice(toolHeader.length)
+          continue
+        }
+      }
       const opener = toolOpeners.find((m) => trimmed.startsWith(m))
       if (opener) {
         // The next frame joins the held group; the text after it decides them all.
@@ -723,8 +813,14 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     contentFramingTail = ''
     afterThinkingToolTail = ''
     afterToolTail = ''
+    toolHeaderTail = ''
 
     while (buf.length > 0) {
+      if (state === 'toolHeader') {
+        buf = stepToolHeader(buf)
+        continue
+      }
+
       if (state === 'afterTool') {
         buf = stepAfterTool(events, buf)
         continue
@@ -772,6 +868,11 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       if (hit) {
         emitContent(events, buf.slice(0, hit.idx))
         buf = buf.slice(hit.idx + hit.marker.length)
+
+        if (hit.marker === toolHeader) {
+          if (toolFrames.length > 0) state = 'toolHeader'
+          continue
+        }
 
         if (dropTokenSet.has(hit.marker)) {
           // Glue token between frames — strip and stay in content state.
@@ -832,6 +933,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     } else if (state === 'contentFraming' && contentFramingTail) {
       emitContent(events, contentFramingTail)
       contentFramingTail = ''
+    } else if (state === 'toolHeader') {
+      if (toolHeaderTail) emitContent(events, toolHeaderTail)
+      toolHeaderTail = ''
+      state = 'content'
     }
   }
 
