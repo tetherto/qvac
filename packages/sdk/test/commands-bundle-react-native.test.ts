@@ -98,7 +98,10 @@ test('a React Native bundle for JavaScriptCore imports the default of CommonJS a
       "BertInterface.kind = 'bert';\nexports.BertInterface = BertInterface;\n"
   )
   const entry = path.join(dir, 'app', 'entry.mjs')
-  writeFile(entry, "import { kind } from 'addon-pkg'\nexport default function start() {\n  return kind\n}\n")
+  writeFile(
+    entry,
+    "import { kind } from 'addon-pkg'\nexport default function start() {\n  return kind\n}\n"
+  )
 
   const bundle = await stowBundle(
     entry,
