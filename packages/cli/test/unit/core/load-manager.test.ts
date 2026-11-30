@@ -4,6 +4,7 @@ import { createModelRegistry } from '@/serve/core/model-registry'
 import {
   createLoadManager,
   ModelLoadTimeoutError,
+  shareKvCacheByDefault,
   type LoadModelFn
 } from '@/serve/core/load-manager'
 import { createLogger } from '@/logger'
@@ -126,6 +127,14 @@ describe('load-manager', () => {
     }
     await createLoadManager(reg, logger, OPTS, () => load).load('llm')
     assert.deepEqual(seen[0]?.modelConfig, {})
+  })
+
+  it('shares by default only on an unauthenticated loopback bind', () => {
+    assert.equal(shareKvCacheByDefault('127.0.0.1', undefined), true)
+    assert.equal(shareKvCacheByDefault('[::1]', undefined), true)
+    assert.equal(shareKvCacheByDefault('127.0.0.1', 'secret'), false)
+    assert.equal(shareKvCacheByDefault('0.0.0.0', undefined), false)
+    assert.equal(shareKvCacheByDefault('192.168.1.5', 'secret'), false)
   })
 
   it('loads an idle model to READY', async () => {

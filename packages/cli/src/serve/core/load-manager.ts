@@ -8,6 +8,7 @@ import type { ModelFitPolicy } from '@qvac/sdk/schemas'
 import type { ModelRegistry } from '@/serve/core/model-registry'
 import type { Logger } from '@/logger'
 import { isLifecycleBlockedError } from '@/serve/core/lifecycle'
+import { isLoopbackHost } from '@/serve/core/cors'
 
 /** SDK loader, overridable in tests. `@qvac/sdk`'s `loadModel` is heavily
  * overloaded; this is the shape serve calls it with (free-form `modelType`
@@ -54,9 +55,14 @@ export interface LoadManagerOptions {
 
 const LLM_SDK_TYPES = new Set(['llm', 'llamacpp-completion'])
 
-// A loopback server has one user, so sharing reveals nothing the cache
-// directory doesn't already, and lets a turn after a tool call reuse the
-// previous turn's prefix.
+// Sharing lets a client probe, via `cached_tokens` or timing, whether another
+// client sent a prompt prefix. Default it on only for an unauthenticated
+// loopback bind, the single-user setup; an API key means a proxy or several
+// clients are expected.
+export function shareKvCacheByDefault(host: string, apiKey: string | undefined): boolean {
+  return isLoopbackHost(host) && apiKey === undefined
+}
+
 export function loadModelConfig(
   sdkType: string,
   config: Record<string, unknown>,

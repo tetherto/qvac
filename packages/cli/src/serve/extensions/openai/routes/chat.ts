@@ -192,8 +192,9 @@ or validate is dropped, so the response carries \`finish_reason: "stop"\` and no
 
 **KV cache**: every request caches its conversation prefix automatically, so a
 plain follow-up turn only prefills the new tail. That lookup misses after a tool
-call, so off loopback an agent loop re-reads the whole prompt on each step. A
-loopback server loads LLMs with \`cacheShareAcrossKeys: true\` (unless their
+call, so without cache sharing an agent loop re-reads the whole prompt on each
+step. A loopback server with no API key loads LLMs with
+\`cacheShareAcrossKeys: true\` (unless their
 config sets it); there a request with \`tools\` and no key skips the automatic
 key and starts from the prefix the previous turn left in memory. That state
 does not survive a restart, and alternating conversations can evict it. To keep the cache
