@@ -29,7 +29,7 @@ class QvacCapabilitiesTest {
         )
         val client = QvacClient(transport)
 
-        val modelConfig = buildJsonObject { put("ctx_size", 2048) }
+        val modelConfig = buildJsonObject { put("ctxSize", 2048) }
         val result = client.models.load(
             source = "registry://qwen",
             modelType = "llamacpp-completion",
@@ -119,7 +119,7 @@ class QvacCapabilitiesTest {
                 put("capabilities", buildJsonArray {
                     add(buildJsonObject {
                         put("id", "fine-tuning")
-                        put("version", 1)
+                        put("version", 2)
                         put("operations", buildJsonArray { add("finetune") })
                         put("partialOperations", buildJsonArray {})
                     })
@@ -129,8 +129,8 @@ class QvacCapabilitiesTest {
         val response = QvacClient(transport).system.runtimeCapabilities()
 
         assertEquals("fine-tuning", CapabilityId.FINE_TUNING.wireId)
-        assertTrue(response.declares(CapabilityId.FINE_TUNING, 1L))
-        assertFalse(response.declares(CapabilityId.FINE_TUNING, 2L))
+        assertTrue(response.declares(CapabilityId.FINE_TUNING, 2L))
+        assertFalse(response.declares(CapabilityId.FINE_TUNING, 1L))
         assertFalse(response.declares(CapabilityId.TRANSCRIPTION, 1L))
     }
 

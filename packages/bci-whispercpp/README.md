@@ -85,7 +85,7 @@ VCPKG_ROOT=/path/to/vcpkg npm run build
 The ggml runtime is the shared `@qvac/fabric` prebuild, a dependency of this
 package: the addon links it dynamically (`DT_NEEDED qvac__fabric-<host>@0.bare`),
 ships no ggml of its own, and shares one runtime in memory with every other
-fabric addon in the process. Speech engines are compiled into each addon from the checksum-pinned source in
+fabric addon in the process. Speech engines are compiled into each addon from the checksum-pinned `engines/speech` tree of [`qvac-fabric-llm.cpp`](https://github.com/tetherto/qvac-fabric-llm.cpp) declared in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), using only
 the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built. See [`packages/fabric/INTEGRATION.md`](../fabric/INTEGRATION.md).
 
