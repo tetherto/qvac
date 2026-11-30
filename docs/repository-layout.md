@@ -24,7 +24,7 @@ Legend:
 | ocr-ggml | Optical Character Recognition (OCR) addon (EasyOCR pipeline) on the GGML backend | Addon |
 | rag | JavaScript library for Retrieval-Augmented Generation (RAG) with document ingestion, vector search, and LLM integration | Addon |
 | transcription-parakeet | Speech-to-text (ASR) and Sortformer speaker-diarization addon using NVIDIA Parakeet models | Addon |
-| transcription-whispercpp | Whisper-based audio transcription addon via `qvac-fabric-speech.cpp` | Addon |
+| transcription-whispercpp | Whisper-based audio transcription addon via the whisper.cpp engine in `qvac-fabric-llm.cpp` | Addon |
 | translation-nmtcpp | Native C++ addon for translation using either `qvac-fabric-llm.cpp` or [Bergamot](https://browser.mt) | Addon |
 | tts-ggml | Text-to-Speech (TTS) addon wrapping the Chatterbox and Supertonic engines on the GGML backend | Addon |
 | vla-ggml | Vision-Language-Action (VLA) inference addon on the GGML backend | Addon |
@@ -38,4 +38,4 @@ Legend:
 | qvac-ci | CI utilities for the QVAC monorepo | Tool |
 | registry-server | Distributed model registry server for downloading AI models and contributing new ones | Tool |
 | test-suite | Distributed MQTT test-orchestration framework (`qvac-test` CLI) driving e2e suites across desktop, Electron, Snap, Android, and iOS consumers | Tool |
-| sdk-e2e | Private, unpublished e2e suite for the SDK clients: the client-neutral test catalog, the JS and Python runners, and the cross-client conformance corpus | Tool |
+| sdk-e2e | Private, unpublished e2e suite for the SDK clients: the client-neutral test catalog and its JS, Python and Kotlin runners | Tool |

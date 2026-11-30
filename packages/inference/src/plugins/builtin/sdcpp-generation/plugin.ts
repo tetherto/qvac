@@ -1,12 +1,14 @@
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import ImgStableDiffusion, {
   EsrganUpscaler,
   VideoStableDiffusion,
-  assessFit as diffusionAssessFit
+  assessFit as diffusionAssessFit,
+  type SdConfig
 } from '@qvac/diffusion-cpp'
 import {
   definePlugin,
   defineHandler,
-  sdcppConfigSchema,
+  sdcppLoadConfigSchema,
   diffusionRequestSchema,
   diffusionStreamResponseSchema,
   videoRequestSchema,
@@ -29,7 +31,7 @@ import { createStreamLogger, registerAddonLogger, getEngineLogger } from '@/logg
 import { ModelLoadFailedError } from '@/errors/index'
 import { isMobile } from '@/runtime/state'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
-import { diffusion } from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
+import { diffusion, markCoremlUnetModel } from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
 import {
   markLtxVideoModel,
   markH3VideoModel,
@@ -53,6 +55,7 @@ import {
 } from '@/plugins/builtin/sdcpp-generation/load-files'
 import { toEsrganAddonConfig } from '@/plugins/builtin/sdcpp-generation/upscaler-config'
 import { splitWorldConfig } from '@/plugins/builtin/sdcpp-generation/world-config'
+import { coremlSidecarRefusal } from '@/plugins/builtin/sdcpp-generation/coreml'
 
 // Wait for op cleanup before emitting completion.
 async function* withCompletionFrame<TChunk, TResult>(
@@ -87,6 +90,9 @@ type DiffusionArtifactKey =
   | 'esrganModelPath'
   | 'taehvModelPath'
   | 'seedScenePath'
+  | 'taesdModelPath'
+  | 'coremlUnetModelPath'
+  | 'coremlTaeDecoderModelPath'
 
 /**
  * Stable-diffusion.cpp plugin for image diffusion, upscaling, and Wan video.
@@ -98,7 +104,7 @@ export const diffusionPlugin = definePlugin({
   modelType: ModelType.sdcppGeneration,
   displayName: 'Image Generation & Upscaling (stable-diffusion.cpp)',
   addonPackage: ADDON_DIFFUSION,
-  loadConfigSchema: sdcppConfigSchema,
+  loadConfigSchema: sdcppLoadConfigSchema,
   fitRequest: sdcppFitRequest,
   assessFit: diffusionAssessFit,
 
@@ -141,6 +147,9 @@ export const diffusionPlugin = definePlugin({
           'modelConfig.llmModelSrc (Qwen3.5) and modelConfig.vaeModelSrc.'
       )
     }
+    // Checked before any companion download, the sidecars being platform-bound.
+    const coremlRefusal = coremlSidecarRefusal(cfg, ctx.platform)
+    if (coremlRefusal) throw new ModelLoadFailedError(coremlRefusal)
     // A high-noise expert only has somewhere to go in the Wan 2.2 A14B video
     // layout: every other mode builds a model with no second-expert slot, and
     // embeddingsConnectorsModelSrc selects LTX-2 instead. Check it ahead of the
@@ -196,13 +205,13 @@ export const diffusionPlugin = definePlugin({
       // Where world has a nested equivalent, name it — the rest just say so.
       const worldEquivalent: Record<string, string> = {
         device: 'world.backend',
-        'main-gpu': 'world.backend',
+        mainGpu: 'world.backend',
         backend: 'world.backend',
         threads: 'world.threads',
-        offload_to_cpu: 'world.offloadParamsToCpu',
-        params_backend: 'world.paramsBackend',
-        max_vram: 'world.maxVram',
-        stream_layers: 'world.streamLayers',
+        offloadToCpu: 'world.offloadParamsToCpu',
+        paramsBackend: 'world.paramsBackend',
+        maxVram: 'world.maxVram',
+        streamLayers: 'world.streamLayers',
         verbosity: 'world.verbosity'
       }
       const unsupported = Object.keys(cfg).filter(
@@ -260,6 +269,9 @@ export const diffusionPlugin = definePlugin({
       embeddingsConnectorsModelSrc,
       taehvModelSrc,
       sceneSrc,
+      taesdModelSrc,
+      coremlUnetModelSrc,
+      coremlTaeDecoderModelSrc,
       upscaler,
       ...rest
     } = cfg
@@ -303,7 +315,7 @@ export const diffusionPlugin = definePlugin({
     // World does not either, but it REJECTS the field above rather than dropping
     // it silently, so it cannot reach here.
     const effectiveUpscaler = cfg.mode === 'video' ? undefined : upscaler
-    const { model_src: esrganModelSrc, ...upscalerRuntime } = effectiveUpscaler ?? {}
+    const { modelSrc: esrganModelSrc, ...upscalerRuntime } = effectiveUpscaler ?? {}
     const runtimeConfig = {
       ...rest,
       ...(effectiveUpscaler && { upscaler: upscalerRuntime })
@@ -324,7 +336,10 @@ export const diffusionPlugin = definePlugin({
       embeddingsConnectorsModelSrc,
       esrganModelSrc,
       taehvModelSrc,
-      sceneSrc
+      sceneSrc,
+      taesdModelSrc,
+      coremlUnetModelSrc,
+      coremlTaeDecoderModelSrc
     }
     const hasSources = Object.values(sources).some(Boolean)
 
@@ -348,7 +363,10 @@ export const diffusionPlugin = definePlugin({
       embeddingsConnectorsModelPath,
       esrganModelPath,
       taehvModelPath,
-      seedScenePath
+      seedScenePath,
+      taesdModelPath,
+      coremlUnetModelPath,
+      coremlTaeDecoderModelPath
     ] = await Promise.all([
       clipLModelSrc ? resolve(clipLModelSrc) : undefined,
       clipGModelSrc ? resolve(clipGModelSrc) : undefined,
@@ -364,7 +382,10 @@ export const diffusionPlugin = definePlugin({
       embeddingsConnectorsModelSrc ? resolve(embeddingsConnectorsModelSrc) : undefined,
       esrganModelSrc ? resolve(esrganModelSrc) : undefined,
       taehvModelSrc ? resolve(taehvModelSrc) : undefined,
-      sceneSrc ? resolve(sceneSrc) : undefined
+      sceneSrc ? resolve(sceneSrc) : undefined,
+      taesdModelSrc ? resolve(taesdModelSrc) : undefined,
+      coremlUnetModelSrc ? resolve(coremlUnetModelSrc) : undefined,
+      coremlTaeDecoderModelSrc ? resolve(coremlTaeDecoderModelSrc) : undefined
     ])
 
     return {
@@ -384,7 +405,10 @@ export const diffusionPlugin = definePlugin({
         ...(embeddingsConnectorsModelPath && { embeddingsConnectorsModelPath }),
         ...(esrganModelPath && { esrganModelPath }),
         ...(taehvModelPath && { taehvModelPath }),
-        ...(seedScenePath && { seedScenePath })
+        ...(seedScenePath && { seedScenePath }),
+        ...(taesdModelPath && { taesdModelPath }),
+        ...(coremlUnetModelPath && { coremlUnetModelPath }),
+        ...(coremlTaeDecoderModelPath && { coremlTaeDecoderModelPath })
       }
     }
   },
@@ -394,13 +418,15 @@ export const diffusionPlugin = definePlugin({
     const config = (modelConfig ?? {}) as SdcppConfig
 
     // no multi-gpu on mobile
-    if (isMobile()) {
-      const stripped = stripMultiGpuKeys(config)
+    const forHost = (nativeConfig: SdConfig) => {
+      if (!isMobile()) return nativeConfig
+      const stripped = stripMultiGpuKeys(nativeConfig)
       if (stripped.length > 0) {
         getEngineLogger().warn(
           `[${ModelType.sdcppGeneration}:${modelId}] Multi-GPU parameters (${stripped.join(', ')}) are not supported on mobile (single-GPU device) — removing from config; model will load with single-GPU defaults`
         )
       }
+      return nativeConfig
     }
 
     // Reject early with a clear error instead of letting the native addon fail
@@ -455,7 +481,7 @@ export const diffusionPlugin = definePlugin({
       const files = videoFilesFor(modelPath, artifacts)
       const model = new VideoStableDiffusion({
         files,
-        config: videoConfigFor(config),
+        config: forHost(videoConfigFor(config)),
         logger,
         opts: { stats: true }
       })
@@ -465,16 +491,24 @@ export const diffusionPlugin = definePlugin({
       return { model }
     }
 
+    const files = imageFilesFor(modelPath, artifacts)
     const model = new ImgStableDiffusion({
-      files: imageFilesFor(modelPath, artifacts),
-      config: imageConfigFor(config),
+      files,
+      config: forHost(imageConfigFor(config)),
       logger,
       opts: { stats: true }
     })
+    if (files.coremlUnet) markCoremlUnetModel(model)
 
     return { model }
   },
 
+  provides: [
+    CAPABILITY_CONTRACTS.imageGeneration,
+    CAPABILITY_CONTRACTS.imageUpscaling,
+    CAPABILITY_CONTRACTS.videoGeneration,
+    CAPABILITY_CONTRACTS.worldSimulation
+  ],
   handlers: {
     diffusionStream: defineHandler({
       requestSchema: diffusionRequestSchema,

@@ -1,6 +1,14 @@
 import type { TestDefinition } from '@qvac/test-suite'
 
 /**
+ * Host OSes where an engine's fitter may answer `unknown` for this load. On
+ * Apple, `@qvac/tts-ggml` 0.17.2 and `@qvac/audiogen-ggml` 0.12.1 return an
+ * unsized fit (`coreml-memory-estimate-unavailable`) when a Core ML sidecar is
+ * active. A measured verdict still passes there.
+ */
+type UnsizedOn = ('darwin' | 'ios')[]
+
+/**
  * `assessModelFit` against the registry's weightless description of a load,
  * before any weights exist locally. Each case assesses the load the resource
  * manager would run for that dep, so the assessment and the load stay the same
@@ -12,10 +20,15 @@ import type { TestDefinition } from '@qvac/test-suite'
  * `dependency: 'none'` keeps these out of the bootstrap download set: a stub is
  * tens of KB, and nothing here loads a model.
  */
-function assessCase(family: string, dep: string, measured: boolean): TestDefinition {
+function assessCase(
+  family: string,
+  dep: string,
+  measured: boolean,
+  unsizedOn?: UnsizedOn
+): TestDefinition {
   return {
     testId: `model-fit-${family}`,
-    params: { dep, measured },
+    params: { dep, measured, ...(unsizedOn && { unsizedOn }) },
     expectation: { validation: 'type', expectedType: 'string' },
     suites: ['smoke'],
     // The stub comes off the registry, so one unresponsive peer decides the
@@ -25,11 +38,31 @@ function assessCase(family: string, dep: string, measured: boolean): TestDefinit
   }
 }
 
+/**
+ * `assessModelFit` for an engine whose fitter reads the model files and no
+ * registry description. It answers only once `loadModel` has downloaded them,
+ * so the case declares its dep to have them on disk and must reach a verdict.
+ */
+function filesOnlyCase(family: string, dep: string): TestDefinition {
+  return {
+    testId: `model-fit-${family}`,
+    params: { dep, measured: true },
+    expectation: { validation: 'type', expectedType: 'string' },
+    suites: ['smoke'],
+    metadata: { category: 'model-fit', dependency: dep, estimatedDurationMs: 20000 }
+  }
+}
+
 /** The fit check the load itself ran, read back off the resident model. */
-function probeCase(family: string, dep: string, measured: boolean): TestDefinition {
+function probeCase(
+  family: string,
+  dep: string,
+  measured: boolean,
+  unsizedOn?: UnsizedOn
+): TestDefinition {
   return {
     testId: `model-fit-probe-${family}`,
-    params: { dep, measured },
+    params: { dep, measured, ...(unsizedOn && { unsizedOn }) },
     expectation: { validation: 'type', expectedType: 'string' },
     metadata: { category: 'model-fit', dependency: dep, estimatedDurationMs: 15000 }
   }
@@ -38,7 +71,7 @@ function probeCase(family: string, dep: string, measured: boolean): TestDefiniti
 export const modelFitLlm = assessCase('llm', 'llm', true)
 export const modelFitEmbeddings = assessCase('embeddings', 'embeddings', true)
 export const modelFitParakeet = assessCase('parakeet', 'parakeet-tdt', true)
-export const modelFitAudiogen = assessCase('audiogen', 'audiogen-turbo', true)
+export const modelFitAudiogen = assessCase('audiogen', 'audiogen-turbo', true, ['darwin'])
 export const modelFitDiffusion = assessCase('diffusion', 'diffusion', true)
 export const modelFitOcr = assessCase('ocr', 'ocr', true)
 
@@ -49,12 +82,14 @@ export const modelFitOcr = assessCase('ocr', 'ocr', true)
 export const modelFitTtsChatterbox = assessCase('tts-chatterbox', 'tts-chatterbox', true)
 export const modelFitTtsParler = assessCase('tts-parler', 'tts-parler', true)
 export const modelFitTtsCosyvoice = assessCase('tts-cosyvoice3', 'tts-cosyvoice3', true)
-export const modelFitTtsAudio8 = assessCase('tts-audio8', 'tts-audio8', true)
+export const modelFitTtsAudio8 = assessCase('tts-audio8', 'tts-audio8', true, ['darwin', 'ios'])
 export const modelFitTtsSupertonic = assessCase('tts-supertonic', 'tts-supertonic', true)
 
 export const modelFitWhisper = assessCase('whisper', 'whisper', true)
 export const modelFitBci = assessCase('bci', 'bci', true)
-export const modelFitTranslation = assessCase('translation', 'bergamot-en-fr', false)
+export const modelFitTranslation = filesOnlyCase('translation', 'bergamot-en-fr')
+export const modelFitClassification = filesOnlyCase('classification', 'classification')
+export const modelFitImageEmbedding = filesOnlyCase('image-embedding', 'image-embedding')
 
 export const modelFitProbeLlm = probeCase('llm', 'llm', true)
 export const modelFitProbeEmbeddings = probeCase('embeddings', 'embeddings', true)
@@ -62,7 +97,7 @@ export const modelFitProbeParakeet = probeCase('parakeet', 'parakeet-tdt', true)
 export const modelFitProbeWhisper = probeCase('whisper', 'whisper', true)
 export const modelFitProbeBci = probeCase('bci', 'bci', true)
 export const modelFitProbeTts = probeCase('tts-chatterbox', 'tts-chatterbox', true)
-export const modelFitProbeAudiogen = probeCase('audiogen', 'audiogen-turbo', true)
+export const modelFitProbeAudiogen = probeCase('audiogen', 'audiogen-turbo', true, ['darwin'])
 export const modelFitProbeDiffusion = probeCase('diffusion', 'diffusion', true)
 export const modelFitProbeDiffusionEsrgan = probeCase(
   'diffusion-esrgan',
@@ -72,6 +107,8 @@ export const modelFitProbeDiffusionEsrgan = probeCase(
 export const modelFitProbeUpscaler = probeCase('upscaler', 'upscaler', true)
 export const modelFitProbeOcr = probeCase('ocr', 'ocr', true)
 export const modelFitProbeTranslation = probeCase('translation', 'bergamot-en-fr', true)
+export const modelFitProbeClassification = probeCase('classification', 'classification', true)
+export const modelFitProbeImageEmbedding = probeCase('image-embedding', 'image-embedding', true)
 
 /**
  * Two measured engines assessed as one set, so their rows from two addons are
@@ -101,7 +138,9 @@ export const modelFitAssessTests = [
   modelFitOcr,
   modelFitWhisper,
   modelFitBci,
-  modelFitTranslation
+  modelFitTranslation,
+  modelFitClassification,
+  modelFitImageEmbedding
 ]
 
 export const modelFitProbeTests = [
@@ -116,7 +155,9 @@ export const modelFitProbeTests = [
   modelFitProbeDiffusionEsrgan,
   modelFitProbeUpscaler,
   modelFitProbeOcr,
-  modelFitProbeTranslation
+  modelFitProbeTranslation,
+  modelFitProbeClassification,
+  modelFitProbeImageEmbedding
 ]
 
 export const modelFitTests = [...modelFitAssessTests, modelFitTogether, ...modelFitProbeTests]
