@@ -2,7 +2,7 @@
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/inference/v/0.25.1
 
-QVAC Inference 0.25.1 fixes two things: a chat seeded with `seedFrom` now starts from the primed cache it names, and a cached model without a GGUF header loads offline. It also accepts `@qvac/llm-llamacpp` 0.74.
+QVAC Inference 0.25.1 fixes two things: a chat seeded with `seedFrom` now starts from the primed cache it names, and a cached model without a GGUF header loads offline. It also requires `@qvac/llm-llamacpp` 0.74.
 
 ## Bug Fixes
 
