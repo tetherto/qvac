@@ -219,7 +219,8 @@ test('toNativeGenerationParams: every key reaches the addon under its native nam
       frequencyPenalty: 0.1,
       presencePenalty: 0.3,
       repeatPenalty: 1.2,
-      reasoningBudget: 0,
+      reasoningBudget: 128,
+      reasoningEffort: 'low',
       toolChoice: 'required',
       parallelToolCalls: false
     }),
@@ -232,7 +233,8 @@ test('toNativeGenerationParams: every key reaches the addon under its native nam
       frequency_penalty: 0.1,
       presence_penalty: 0.3,
       repeat_penalty: 1.2,
-      reasoning_budget: 0,
+      reasoning_budget: 128,
+      reasoning_effort: 'low',
       tool_choice: 'required',
       parallel_tool_calls: false
     }

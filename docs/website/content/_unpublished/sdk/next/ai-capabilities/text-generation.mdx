@@ -357,6 +357,20 @@ You create and manage the MCP client, connect it to one or more MCP servers, and
 MCP is available in the JS/TS client only. The integration lives in the client, not in the worker, so the Python and Kotlin clients cannot reach it.
 </Callout>
 
+### Set reasoning effort
+
+Pass `generationParams.reasoningEffort` to select a named reasoning level for one completion. The active llama.cpp chat template determines which levels are available. For example, GPT-OSS supports `low`, `medium`, and `high`. An unsupported level returns an error. Omit the setting to use the model's default.
+
+```ts
+const result = await completion({
+  modelId,
+  history: [{ role: 'user', content: 'Explain the tradeoffs.' }],
+  generationParams: { reasoningEffort: 'low' }
+})
+```
+
+Use `generationParams.reasoningBudget` to cap reasoning tokens where supported. An explicit effort requires a nonzero budget. If you prefill a conversation, use the same effort on the follow-up to reuse the rendered prefix.
+
 ### Count tokens before generation
 
 Use `calcTokens()` with a loaded language model to estimate prompt size without starting a generation job:
@@ -371,7 +385,7 @@ const tokens = await calcTokens({
 
 When neither `history` nor enabled tools are supplied, `text` is counted as raw text. Otherwise, the SDK renders the prompt with the loaded model's chat template, adds the model's configured system prompt when the history has none, and appends `text` as the final user turn. Load the model with `modelConfig: { tools: true }` for tool definitions to be counted; otherwise they are ignored and text-only input remains raw. Pass the same `toolSearch` limits to `calcTokens()` and `completion()` when using deferred tools. Media content and attachments are not supported. The call returns a number and can run while the model is generating.
 
-The count uses every supplied tool and the reasoning setting from model load. If `completion()` uses a named `generationParams.toolChoice` or overrides `generationParams.reasoningBudget` for one request, that request can render a different prompt and report a different `promptTokens` value.
+The count uses every supplied tool and the reasoning setting from model load. A completion that sets `generationParams.toolChoice`, `generationParams.reasoningBudget`, or `generationParams.reasoningEffort` can render a different prompt and report a different `promptTokens` value.
 
 ### KV cache
 
