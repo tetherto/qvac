@@ -4,9 +4,9 @@
 
 ### Documentation
 
-- The XDNA NPU note lists the weight types the fused decode layers take, and
-  says that a model outside them loads and decodes on the host CPU, instead of
-  failing at the first decode
+- The README's XDNA NPU note lists the weight types the fused decode layers
+  take, and says that a model outside them loads and decodes on the host CPU,
+  instead of failing at the first decode
   ([#5640](https://github.com/tetherto/qvac/pull/5640)).
 
 ## [0.74.0] - 2026-11-27
