@@ -114,6 +114,10 @@ public:
   }
 
   [[nodiscard]] int gpuDeviceForTesting() const { return gpuDevice_; }
+
+  [[nodiscard]] nmt_context* nmtContextForTesting() const {
+    return nmtCtx_.get();
+  }
 #endif
 
 private:

@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inputs longer than the encoder context are no longer cut into token chunks
   that skipped one token at each boundary and lost the language tags.
 - A failed translation pass now throws instead of returning an empty string.
+- Beam search adds its output tokens to `totalTokens` instead of replacing
+  the count, like greedy decoding and the timers, so the stats of a request
+  translated sentence by sentence cover every pass.
 
 ## [0.28.1] - 2026-11-27
 
