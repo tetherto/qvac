@@ -707,8 +707,23 @@ internal inline fun <reified T> wireEnum(field: String, value: String): T = try 
 
 internal inline fun <reified T> Json.wireName(value: T): String = encodeToJsonElement(value).jsonPrimitive.content
 
-private fun String.normalizeAssistantCacheContent(): String {
-    return replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
+// Same rules as the TypeScript and Python clients' cache-content normalizer.
+private val inklingMarkup = Regex(
+    "<\\|content_(thinking|invoke_tool_json|text|invoke_tool_text|tool_error)\\|>([\\s\\S]*?)(?:<\\|end_message\\|>|\\z)" +
+        "|<\\|message_model\\|>(?:[^<]*(?=<\\|content_invoke_tool_json\\|>))?" +
+        "|<\\|end_message\\|>|<\\|content_model_end_sampling\\|>",
+)
+
+private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match ->
+    when (match.groups[1]?.value) {
+        null, "thinking", "invoke_tool_json" -> ""
+        else -> match.groups[2]?.value.orEmpty()
+    }
+}
+
+internal fun String.normalizeAssistantCacheContent(): String {
+    val content = if (trimStart().startsWith("<|message_model|>")) inklingAnswer() else this
+    return content.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
         .replace(Regex("<think>[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
         .trim()
 }
