@@ -177,12 +177,20 @@ jobs:
           if [[ "$BRANCH" =~ ^temp-([0-9]+)$ ]] && [[ "$version" != "${BASH_REMATCH[1]}."* ]]; then
             echo "::warning::building $BRANCH with the $version registry port; a fabric build failure may come from the port, not the fabric commit"
           fi
-          if [ "$(grep -cE '^\s*REF ' "$port/portfile.cmake")" != 1 ] || [ "$(grep -cE '^\s*SHA512 ' "$port/portfile.cmake")" != 1 ]; then
-            echo "::error::the registry portfile no longer has exactly one REF and one SHA512 line"
-            exit 1
-          fi
           sha512=$(curl -fsSL --retry 3 "https://github.com/$FABRIC_REPO/archive/$SHA.tar.gz" | sha512sum | cut -d' ' -f1)
-          sed -i -E "s#^(\s*)REF .*#\1REF $SHA#; s#^(\s*)SHA512 .*#\1SHA512 $sha512#" "$port/portfile.cmake"
+          # Only the fabric download changes; the port also fetches other sources (CUTLASS).
+          awk -v repo="$FABRIC_REPO" -v ref="$SHA" -v sha512="$sha512" '
+            $1 == "REPO" && $2 == repo { blk = 1; repos++ }
+            blk && $1 == "REF" { sub(/REF .*/, "REF " ref); refs++ }
+            blk && $1 == "SHA512" { sub(/SHA512 .*/, "SHA512 " sha512); shas++ }
+            blk && /^[[:space:]]*\)/ { blk = 0 }
+            { print }
+            END { if (repos != 1 || refs != 1 || shas != 1) exit 1 }
+          ' "$port/portfile.cmake" > "$port/portfile.cmake.new" || {
+            echo "::error::the registry portfile no longer has one $FABRIC_REPO download with one REF and one SHA512"
+            exit 1
+          }
+          mv "$port/portfile.cmake.new" "$port/portfile.cmake"
           cfg=packages/fabric/vcpkg-configuration.json
           jq '."overlay-ports" = ((."overlay-ports" // []) + ["./vcpkg-overlays/ports"] | unique)' "$cfg" > "$cfg.tmp"
           mv "$cfg.tmp" "$cfg"
