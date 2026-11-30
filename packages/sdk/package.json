@@ -254,7 +254,7 @@
     "@qvac/ggml-rpc-server": "^0.12.1",
     "@qvac/inference": "^0.25.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "^0.74.0",
+    "@qvac/llm-llamacpp": "^0.74.1",
     "@qvac/logging": "^0.1.0",
     "@qvac/ocr-ggml": "^0.36.1",
     "@qvac/translation-nmtcpp": "^0.28.1",
