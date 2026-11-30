@@ -4,8 +4,6 @@ import {
   documentedSoftwareOfKind,
   getCurrentLine,
   getDocumentedSoftware,
-  getVersionForPath,
-  isCurrentLineFolder,
   versionOfFolder,
   type DocumentedVersion,
 } from '@/lib/versions';
@@ -431,54 +429,6 @@ export function buildCustomTree(pageTree: Root): Node[] {
       collectionRoots(collection, pageTree),
     ),
     ...inventoryVersionRoots(),
-  ];
-}
-
-/**
- * A tree scoped to whatever the page at `slug` needs: one collection and, for
- * a versioned collection, one line. The home page (empty slug) gets the full
- * tree because it sits outside every collection.
- *
- * Putting this in the slug-level layout means each static page carries only
- * its own sidebar data in the RSC payload, instead of every collection's
- * every line. The saving grows with the number of version lines the site
- * publishes.
- */
-export function buildScopedTree(pageTree: Root, slug?: string[]): Node[] {
-  if (!slug || slug.length === 0) return buildCustomTree(pageTree);
-
-  const prefix = `/${slug[0]}`;
-  const collection = COLLECTIONS.find((c) => c.path === prefix);
-  if (!collection) return buildCustomTree(pageTree);
-
-  if (collection.children) {
-    return collectionRoots(collection, pageTree);
-  }
-
-  const software = getDocumentedSoftware(collection.path);
-  if (!software) return collectionRoots(collection, pageTree);
-
-  const current = getCurrentLine(software);
-  const pathname = `/${slug.join('/')}`;
-  const resolved = getVersionForPath(pathname);
-  const targetLine = resolved?.version ?? current;
-
-  if (!targetLine) return collectionRoots(collection, pageTree);
-
-  const folder = collection.path.slice(1);
-  return [
-    {
-      name: collection.name,
-      description: collection.description,
-      type: 'folder' as const,
-      root: true,
-      index: {
-        type: 'page' as const,
-        name: 'Overview',
-        url: lineIndexUrl(collection, targetLine, current),
-      },
-      children: lineChildren(pageTree, `${folder}/${targetLine.folder}`),
-    },
   ];
 }
 
