@@ -11,6 +11,7 @@ interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: number
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 }
 
 type ResponseFormat =
@@ -750,6 +751,26 @@ export const completionReasoningBudgetUnrestricted = createCompletionTest(
   { validation: 'type', expectedType: 'string' }
 )
 
+export const completionReasoningEffortUnsupported = createCompletionTest(
+  'completion-reasoning-effort-unsupported',
+  {
+    history: [{ role: 'user', content: 'What is 2+2?' }],
+    stream: false,
+    generationParams: { reasoningEffort: 'low', predict: 32 }
+  },
+  { validation: 'throws-error', errorContains: 'reasoning_effort is unsupported' },
+  {
+    steps: [
+      { useModel: { deps: ['llm'], as: 'model' } },
+      {
+        callError: { method: 'completion', collect: 'text', params: completionCall(), as: 'err' }
+      },
+      { project: { from: '$err', path: 'message', as: 'message' } },
+      { assert: { on: '$message', use: 'expectation' } }
+    ]
+  }
+)
+
 // Validates that stopReason "length" is emitted when the token budget is
 // exhausted before EOS. Uses a tiny predict budget against a prompt that
 // would produce far more tokens if unconstrained.
@@ -1061,6 +1082,7 @@ export const completionTests = [
   completionResponseFormatWithToolsRejected,
   completionReasoningBudgetDisabled,
   completionReasoningBudgetUnrestricted,
+  completionReasoningEffortUnsupported,
   completionStats,
   completionStopReasonLength,
   completionContextBoundaryStop,

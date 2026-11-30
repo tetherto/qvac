@@ -98,6 +98,12 @@ export const generationParamsSchema = z
       .describe(
         "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
       ),
+    reasoningEffort: z
+      .enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional()
+      .describe(
+        'Named reasoning effort for this completion. Supported levels depend on the active llama.cpp chat template. Omit to use the template default. The model must have reasoning enabled.'
+      ),
     toolChoice: z
       .string()
       .min(1)

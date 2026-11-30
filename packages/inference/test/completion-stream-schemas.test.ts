@@ -35,6 +35,15 @@ test('generationParamsSchema: accepts reasoningBudget -1 and 0', (t) => {
   t.is(generationParamsSchema.safeParse({ reasoningBudget: 0 }).success, true)
 })
 
+test('generationParamsSchema: accepts named reasoningEffort levels', (t) => {
+  for (const reasoningEffort of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {
+    t.is(generationParamsSchema.safeParse({ reasoningEffort }).success, true, reasoningEffort)
+  }
+  for (const reasoningEffort of ['none', 'med', '', 128]) {
+    t.is(generationParamsSchema.safeParse({ reasoningEffort }).success, false)
+  }
+})
+
 test('generationParamsSchema: accepts positive reasoningBudget (token cap)', (t) => {
   t.is(generationParamsSchema.safeParse({ reasoningBudget: 1 }).success, true)
   t.is(generationParamsSchema.safeParse({ reasoningBudget: 128 }).success, true)
