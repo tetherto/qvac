@@ -415,7 +415,8 @@ void applyReasoningEffort(
                                  *effort == "high" || !isHarmonyModel(model);
 
   // Fabric's capability getter prefers the tool-use template, even when
-  // generation selects a different default template for a request with no tools.
+  // generation selects a different default template for a request with no
+  // tools.
   common_chat_templates_ptr defaultTemplate;
   if (inputs.tools.empty()) {
     const auto toolTemplate = common_chat_templates_source(tmpls, "tool_use");
@@ -434,7 +435,8 @@ void applyReasoningEffort(
       std::find(levels.begin(), levels.end(), value) == levels.end()) {
     throw qvac_errors::StatusError(
         InvalidArgument,
-        "generationParams.reasoning_effort is unsupported by this chat template");
+        "generationParams.reasoning_effort is unsupported by this chat "
+        "template");
   }
   inputs.chat_template_kwargs["reasoning_effort"] = value.dump();
 }
