@@ -1713,3 +1713,12 @@ test('inkling: a call named only in its header keeps the name', (t) => {
   t.absent(types(events).includes('toolError'))
   t.is(n.getAccumulated().contentText, '')
 })
+
+test('inkling: an empty call after a header is a toolError, not content', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text = '<|message_model|>get_weather<|content_invoke_tool_json|><|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  t.ok(types(events).includes('toolError'))
+  t.absent(types(events).includes('toolCall'))
+  t.is(n.getAccumulated().contentText, '')
+})

@@ -190,6 +190,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // Tool frame: buffer keeps the open + close markers in place so
   // `parseToolCalls` can match its own dialect markers.
   let toolCallBuffer = ''
+  // Length of a tool header kept ahead of the frame opener in the buffer.
+  let toolFramePrefixLen = 0
   let activeToolFrame: FrameSpec | null = null
   let bareBodySeen = false
 
@@ -393,6 +395,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // `prefix` keeps a tool header and its call name in the buffered call.
   function openToolFrame(marker: string, spec: FrameSpec, fromThinking: boolean, prefix = '') {
     toolCallBuffer = prefix + marker
+    toolFramePrefixLen = prefix.length
     activeToolFrame = spec
     toolFrameOpenedInThinking = fromThinking
     bareBodySeen = false
@@ -403,10 +406,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function takeToolFrame() {
     const taken = {
       raw: toolCallBuffer + toolFramingTail,
+      prefixLen: toolFramePrefixLen,
       frame: activeToolFrame,
       openedInThinking: toolFrameOpenedInThinking
     }
     toolCallBuffer = ''
+    toolFramePrefixLen = 0
     toolFramingTail = ''
     activeToolFrame = null
     toolFrameOpenedInThinking = false
@@ -414,14 +419,14 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   }
 
   function flushToolBuffer(events: CompletionEvent[], closed: boolean) {
-    const { raw, frame, openedInThinking } = takeToolFrame()
+    const { raw, prefixLen, frame, openedInThinking } = takeToolFrame()
 
     if (!frame) return
 
     // Empty-payload guard. Strip frame markers and check the inner is
     // non-empty; surface a toolError on empty payloads so the literal
     // markers don't leak into contentDelta.
-    let inner = raw
+    let inner = raw.slice(prefixLen)
     if (inner.startsWith(frame.open)) inner = inner.slice(frame.open.length)
     if (inner.endsWith(frame.close)) {
       inner = inner.slice(0, inner.length - frame.close.length)
