@@ -126,7 +126,7 @@ The fitter covers `llamacpp-completion`, `llamacpp-embedding`, `whispercpp-trans
 
 Everywhere else the assessment falls back to the computed floor: `likely-too-large` when the weights alone exceed the budget, `unknown` otherwise. That covers `onnx-tts`, `ggml-vla` and `ggml-classification`, a translation model not yet downloaded, MOSS-Speech, a diffusion `world` load without a pre-built `sceneSrc`, a load naming an ESRGAN checkpoint not yet downloaded, sharded models, multimodal completion loads naming a projection model, and any source whose registry description cannot be fetched.
 
-The longer treatment, including how a GPU changes which memory the budget measures, lives in [`packages/sdk/docs/assess-model-fit.md`](https://github.com/tetherto/qvac/blob/main/packages/sdk/docs/assess-model-fit.md#supported-surface).
+The longer treatment, including how a GPU changes which memory the budget measures, lives in [`packages/sdk/docs/assess-model-fit.md`](https://github.com/tetherto/qvac/blob/sdk-v0.23.0/packages/sdk/docs/assess-model-fit.md#supported-surface).
 
 ## Load-time probe
 
