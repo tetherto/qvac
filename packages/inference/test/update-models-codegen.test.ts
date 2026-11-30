@@ -209,6 +209,28 @@ test('codegen accepts a literal percent in an S3 diffusion Core ML bundle path',
   t.is(entry?.name, 'SD21BASE_UNET_50_PRUNED_MLMODELC_MODEL_MIL')
 })
 
+test('codegen keeps Core ML components with uppercase bundle extensions private', (t) => {
+  const grouped = groupCompanionSets([
+    model({
+      registryPath: 'stable-diffusion/unet.MLMODELC/model.mil',
+      addon: 'diffusion',
+      engine: 'sdcpp-generation'
+    }),
+    model({
+      registryPath: 'stable-diffusion/unet.MLPACKAGE/Manifest.json',
+      addon: 'diffusion',
+      engine: 'sdcpp-generation'
+    })
+  ])
+  const output = generateModelsFileContent(grouped)
+
+  t.alike(
+    catalogModels(output).map(({ name }) => name),
+    ['UNET_MLMODELC_MODEL_MIL', 'UNET_MLPACKAGE_MANIFEST_JSON']
+  )
+  t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
+})
+
 test('codegen rejects stable component name collisions before adding a numeric suffix', (t) => {
   const cases = [
     ['diffusion', 'sdcpp-generation', 'resolve/abc', 'sdxl-unet.mlmodelc/model.mil'],

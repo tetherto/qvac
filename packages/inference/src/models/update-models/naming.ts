@@ -1,5 +1,6 @@
 import { getAddonFromEngine } from '../../surface'
 import type { ModelRegistryEngine } from '../../surface'
+import { COREML_BUNDLE_COMPONENT_RE } from './companions'
 import { detectShardedModel } from './shards'
 import type { ExportNameInput } from './types'
 
@@ -103,7 +104,7 @@ function getStableComponentName(addon: string, registryPath: string): string {
   }
 
   if (addon !== 'diffusion' && addon !== 'parakeet' && addon !== 'audiogen') return ''
-  const bundle = /(?:^|\/)([^/]+)\.(mlmodelc|mlpackage)\/(.+)$/i.exec(registryPath)
+  const bundle = COREML_BUNDLE_COMPONENT_RE.exec(registryPath)
   if (!bundle) return ''
 
   const [, stem, kind, component] = bundle
