@@ -105,6 +105,57 @@ class ContractTypesTest(unittest.TestCase):
         graph = TypeGraph({"$defs": {"A": {"title": "A", "type": "object", "properties": {"forbidden": {"not": {}}, "ok": {"type": "string"}}}}})
         self.assertNotIn("val `forbidden`", graph.render())
 
+    def test_legacy_keys_become_trailing_deprecated_aliases(self):
+        schema = {"$defs": {"A": {"title": "A", "type": "object", "required": ["ctxSize"], "properties": {
+            "ctxSize": {"type": "integer"}, "mainGpu": {"type": "string"}}}}}
+        text = TypeGraph(schema, legacy_keys={"A": {"ctx_size": "ctxSize", "main-gpu": "mainGpu"}}).render()
+        body = text.split("data class A(")[1].split("\n)")[0].splitlines()[1:]
+        self.assertEqual([
+            '    @SerialName("ctxSize") val `ctxSize`: Long,',
+            '    @SerialName("mainGpu") val `mainGpu`: String? = null,',
+            '    @Deprecated("Use ctxSize.", ReplaceWith("ctxSize"))',
+            '    @SerialName("ctx_size") val `ctx_size`: Long? = null,',
+            '    @Deprecated("Use mainGpu.", ReplaceWith("mainGpu"))',
+            '    @SerialName("main-gpu") val `maingpu`: String? = null,',
+        ], body)
+
+    def test_deprecated_response_aliases_read_their_replacement(self):
+        schema = {"$defs": {"A": {"title": "A", "type": "object", "required": ["globalSteps", "global_steps"], "properties": {
+            "globalSteps": {"type": "integer"},
+            "global_steps": {"type": "integer", "deprecated": True, "x-replaced-by": "globalSteps"}}}}}
+        text = TypeGraph(schema).render()
+        body = text.split("data class A(")[1].split("\n}")[0].splitlines()[1:]
+        self.assertEqual([
+            '    @SerialName("globalSteps") val `globalSteps`: Long,',
+            ') {',
+            '    @Deprecated("Use globalSteps.", ReplaceWith("globalSteps"))',
+            '    val `global_steps`: Long get() = `globalSteps`',
+        ], body)
+        self.assertNotIn('@SerialName("global_steps")', text)
+        self.assertIn("@JsonIgnoreUnknownKeys\n@Serializable\ndata class A(", text)
+
+    def test_only_classes_with_response_aliases_ignore_unknown_keys(self):
+        schema = {"$defs": {"A": {"title": "A", "type": "object", "properties": {"value": {"type": "string"}}}}}
+        self.assertNotIn("@JsonIgnoreUnknownKeys", TypeGraph(schema).render())
+
+    def test_legacy_keys_fail_on_unknown_types_and_keys(self):
+        schema = {"$defs": {"A": {"title": "A", "type": "object", "properties": {"ctxSize": {"type": "integer"}}}}}
+        with self.assertRaisesRegex(ValueError, "unknown types"):
+            TypeGraph(schema, legacy_keys={"B": {"ctx_size": "ctxSize"}})
+        with self.assertRaisesRegex(ValueError, "missing"):
+            TypeGraph(schema, legacy_keys={"A": {"n_ctx": "nCtx"}})
+
+    def test_shared_type_needs_the_same_legacy_keys_everywhere(self):
+        def request(title):
+            return {"title": title, "type": "object", "properties": {"params": {
+                "title": title + "Params", "type": "object", "properties": {"topP": {"type": "number"}}}}}
+        schema = {"$defs": {"A": request("ARequest"), "B": request("BRequest")}}
+        with self.assertRaisesRegex(ValueError, "differ"):
+            TypeGraph(schema, legacy_keys={"ARequestParams": {"top_p": "topP"}})
+        text = TypeGraph(schema, legacy_keys={"ARequestParams": {"top_p": "topP"},
+                                              "BRequestParams": {"top_p": "topP"}}).render()
+        self.assertEqual(1, text.count('@SerialName("top_p")'))
+
     def test_nullable_required_field_is_nullable(self):
         graph = TypeGraph({"$defs": {"A": {"title": "A", "type": "object", "properties": {"value": {"type": ["string", "null"]}}, "required": ["value"]}}})
         self.assertIn("val `value`: String?", graph.render())
@@ -116,6 +167,21 @@ class ContractTypesTest(unittest.TestCase):
         text = graph.render()
         self.assertIn('    @Deprecated("Use new.")\n    @SerialName("old")', text)
         self.assertNotIn('@Deprecated("Use new.")\n    @SerialName("new")', text)
+
+    def test_released_type_names_replace_new_names_of_their_kind(self):
+        schema = {"$defs": {"A": {"title": "A", "type": "object", "properties": {
+            "tileSize": {"type": "object", "properties": {"x": {"type": "integer"}}},
+            "mainGpu": {"enum": ["auto"]}}}}}
+        graph = TypeGraph(schema, released_names={"ATileSize": {"object": "ATile_size"},
+                                                  "AMainGpu": {"enum": "AMaingpu"}})
+        self.assertEqual({"A", "ATile_size", "AMaingpu"}, set(graph.types))
+        self.assertIn("val `tileSize`: ATile_size? = null", graph.render())
+
+    def test_released_type_name_that_matches_no_type_fails(self):
+        schema = {"$defs": {"A": {"title": "A", "type": "object", "properties": {
+            "tileSize": {"type": "object", "properties": {"x": {"type": "integer"}}}}}}}
+        with self.assertRaisesRegex(ValueError, "match no type"):
+            TypeGraph(schema, released_names={"ATileSize": {"union": "ATile_size"}})
 
 
 if __name__ == "__main__":
