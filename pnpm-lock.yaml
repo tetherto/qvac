@@ -13,21 +13,6 @@ overrides:
   '@qvac/asr-ggml-darwin-arm64': '-'
   '@qvac/asr-ggml-darwin-x64': '-'
   '@qvac/asr-ggml-win32-x64': '-'
-  '@qvac/tts-ggml-linux-x64': '-'
-  '@qvac/tts-ggml-linux-arm64': '-'
-  '@qvac/tts-ggml-darwin-arm64': '-'
-  '@qvac/tts-ggml-darwin-x64': '-'
-  '@qvac/tts-ggml-win32-x64': '-'
-  '@qvac/audiogen-ggml-linux-x64': '-'
-  '@qvac/audiogen-ggml-linux-arm64': '-'
-  '@qvac/audiogen-ggml-darwin-arm64': '-'
-  '@qvac/audiogen-ggml-darwin-x64': '-'
-  '@qvac/audiogen-ggml-win32-x64': '-'
-  '@qvac/diffusion-cpp@0.38.1>@qvac/diffusion-cpp-linux-x64': '-'
-  '@qvac/diffusion-cpp@0.38.1>@qvac/diffusion-cpp-linux-arm64': '-'
-  '@qvac/diffusion-cpp@0.38.1>@qvac/diffusion-cpp-darwin-arm64': '-'
-  '@qvac/diffusion-cpp@0.38.1>@qvac/diffusion-cpp-darwin-x64': '-'
-  '@qvac/diffusion-cpp@0.38.1>@qvac/diffusion-cpp-win32-x64': '-'
   llvm-runtime-resources-darwin>require-asset: ^1.2.4
   llvm-runtime-resources-linux>require-asset: ^1.2.4
   llvm-runtime-resources-win32>require-asset: ^1.2.4
@@ -323,7 +308,7 @@ importers:
         version: 0.14.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/audiogen-ggml':
         specifier: ^0.12.1
-        version: 0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        version: 0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-darwin-arm64@0.34.0)(@qvac/fabric-darwin-x64@0.34.0)(@qvac/fabric-ios@0.34.0)(@qvac/fabric-linux-arm64@0.34.0)(@qvac/fabric-linux-x64@0.34.0)(@qvac/fabric-win32-x64@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/bci-whispercpp':
         specifier: ^0.17.1
         version: 0.17.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -356,7 +341,7 @@ importers:
         version: 0.28.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/tts-ggml':
         specifier: ^0.17.2
-        version: 0.17.2(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+        version: 0.17.2(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-darwin-arm64@0.34.0)(@qvac/fabric-darwin-x64@0.34.0)(@qvac/fabric-ios@0.34.0)(@qvac/fabric-linux-arm64@0.34.0)(@qvac/fabric-linux-x64@0.34.0)(@qvac/fabric-win32-x64@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
       '@qvac/turbovec-ggml':
         specifier: ^0.8.1
         version: 0.8.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
@@ -745,7 +730,7 @@ importers:
         version: 0.14.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/audiogen-ggml':
         specifier: ^0.12.1
-        version: 0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        version: 0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-darwin-arm64@0.34.0)(@qvac/fabric-darwin-x64@0.34.0)(@qvac/fabric-ios@0.34.0)(@qvac/fabric-linux-arm64@0.34.0)(@qvac/fabric-linux-x64@0.34.0)(@qvac/fabric-win32-x64@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/bci-whispercpp':
         specifier: ^0.17.1
         version: 0.17.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -787,7 +772,7 @@ importers:
         version: 0.28.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/tts-ggml':
         specifier: ^0.17.2
-        version: 0.17.2(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+        version: 0.17.2(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-darwin-arm64@0.34.0)(@qvac/fabric-darwin-x64@0.34.0)(@qvac/fabric-ios@0.34.0)(@qvac/fabric-linux-arm64@0.34.0)(@qvac/fabric-linux-x64@0.34.0)(@qvac/fabric-win32-x64@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
       '@qvac/turbovec-ggml':
         specifier: ^0.8.1
         version: 0.8.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
@@ -3628,6 +3613,63 @@ packages:
       '@qvac/fabric-ios':
         optional: true
 
+  '@qvac/audiogen-ggml-darwin-arm64@0.12.1':
+    resolution: {integrity: sha512-Ua4h+IxcNE8aOw1ZHXudVLCFJy0sGc33QpSZwzTRaNjNOZOMdwlE/n6BAvVMYhv0TmRK01L4pdY57lQ41KkOHg==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [arm64]
+    os: [darwin]
+    peerDependencies:
+      '@qvac/fabric-darwin-arm64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-darwin-arm64':
+        optional: true
+
+  '@qvac/audiogen-ggml-darwin-x64@0.12.1':
+    resolution: {integrity: sha512-Bp6YOaPlmWQt7mH59UVUobQn1Ck7iUYG/7sMA837hDrtyN4U+fBn0GmDHKJzYb4O00aAf0srdrDnCkSV4HcKJw==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [x64]
+    os: [darwin]
+    peerDependencies:
+      '@qvac/fabric-darwin-x64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-darwin-x64':
+        optional: true
+
+  '@qvac/audiogen-ggml-linux-arm64@0.12.1':
+    resolution: {integrity: sha512-yIijeJoJ9WGPNbzxgAQjaOeNHlddLNoWT4i6ECrX3HsYNxFEId+WHc/3+JMJWjmV2+ZxsfAFrEa8xL43U5/f6w==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+    peerDependencies:
+      '@qvac/fabric-linux-arm64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-linux-arm64':
+        optional: true
+
+  '@qvac/audiogen-ggml-linux-x64@0.12.1':
+    resolution: {integrity: sha512-Cn2BVnNr82yK0HsnKSGsza/vn1zsavueQz8smvKBaZ/Hww3lVWe4cXxVipPsOvj/ekEF4FrIAREcLi0YU+x4sg==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+    peerDependencies:
+      '@qvac/fabric-linux-x64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-linux-x64':
+        optional: true
+
+  '@qvac/audiogen-ggml-win32-x64@0.12.1':
+    resolution: {integrity: sha512-cPSbkE3g1T2X/Kx3oPIZkP8oac5pU7SfVX9oTvkNyH52XleOiyu5mtz/D2TjznVtzKv6js4SEzlK+e+MeKXNkw==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [x64]
+    os: [win32]
+    peerDependencies:
+      '@qvac/fabric-win32-x64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-win32-x64':
+        optional: true
+
   '@qvac/audiogen-ggml@0.12.1':
     resolution: {integrity: sha512-ueWqRNvMq3qgNE0040fBbUBSV4z0cHYAC2/Lw5jnidRbnHshuRBizAOT6IK99bcyjrKkZW/MkGaXk5C7FrXLOw==}
     engines: {bare: '>=1.19.0'}
@@ -3676,6 +3718,38 @@ packages:
 
   '@qvac/diagnostics@0.1.2':
     resolution: {integrity: sha512-rpNekTUH3uIHPFqRRWcWXEHzW2CZbJJodLfCecVSkzvVXCOm5SLnlP2sxGVTWL7Q/umD68jnTiHMr4h6tP+jUw==}
+
+  '@qvac/diffusion-cpp-darwin-arm64@0.38.1':
+    resolution: {integrity: sha512-R8b0e5T2h3VrXuHKgIZD/OvPIqFRmppHNQJMh4o1SfBAH8L5lQzAVdmnDFlo7YXaRv7NxqaOxAFHQxR/xP+sKA==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@qvac/diffusion-cpp-darwin-x64@0.38.1':
+    resolution: {integrity: sha512-v6okhOt94CjyV8GzbnQsyTs1DfwwR4A3pE8bBx8gz6P3StulxQZ/9x9TxScHu4HFeJoHnDaVWcYL3K0hZ+ETXg==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@qvac/diffusion-cpp-linux-arm64@0.38.1':
+    resolution: {integrity: sha512-6YK3KRRJ9ibRGQ6FCddXYEEJe/EC/5VkTEQAX+RmmWnlpMeQH4DJCkkzjrYatm6Afvh00FOWgKENMlvGNipd1A==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@qvac/diffusion-cpp-linux-x64@0.38.1':
+    resolution: {integrity: sha512-KejyhUDFBfLPwdSIQjDmZQFQ37eIrPi1XGHRygKu8M+glqObTmbs8V4X/907sCL5NxbeRon71UJCLlz62CKjcw==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@qvac/diffusion-cpp-win32-x64@0.38.1':
+    resolution: {integrity: sha512-OqAtU9M3j7YgV8O7fNzYmsttkM/nLVPYU2cnR2tO0NM65ySI/QpoFrTOlQO+NMXG7eXiq9fmtnI8JYvRrLtJAQ==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [win32]
 
   '@qvac/diffusion-cpp@0.38.1':
     resolution: {integrity: sha512-jdOwxjqsSGuaOo5Ck8bxz31YDfczoWy5TW+3YdtYhXb8xlgDqBFiLkIiLANJvOzBGGHR9j2ph/+fgSbgfbaEIQ==}
@@ -3845,6 +3919,63 @@ packages:
       '@qvac/fabric-ios':
         optional: true
       bare-fetch:
+        optional: true
+
+  '@qvac/tts-ggml-darwin-arm64@0.17.2':
+    resolution: {integrity: sha512-q9oHJZMqHsiBCT7y/KZZTW/lNWIkCWs2RNm6sVp767FBxWBzFyRrQeWjvwjFuMiNpMKgKnICI55oRMcg+I7JAQ==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [arm64]
+    os: [darwin]
+    peerDependencies:
+      '@qvac/fabric-darwin-arm64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-darwin-arm64':
+        optional: true
+
+  '@qvac/tts-ggml-darwin-x64@0.17.2':
+    resolution: {integrity: sha512-OwVCKIlMhWqAscwTv3X3QyuoaY+/pzyqHruSANsquWBE7kxE8pJC0EHyTkJI7BANW/Jg2NZ/t6GKWtoqqrR6wQ==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [x64]
+    os: [darwin]
+    peerDependencies:
+      '@qvac/fabric-darwin-x64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-darwin-x64':
+        optional: true
+
+  '@qvac/tts-ggml-linux-arm64@0.17.2':
+    resolution: {integrity: sha512-aCwBBsZxfsfh262wcJvMbC7qmAh/NFv0aMRlus1k92gPXmafGGWdObC466HDj64/Cqn6DT6jXzTqOdCTYe4IOg==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+    peerDependencies:
+      '@qvac/fabric-linux-arm64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-linux-arm64':
+        optional: true
+
+  '@qvac/tts-ggml-linux-x64@0.17.2':
+    resolution: {integrity: sha512-ejXX863oWIvZNK0l5APd2koF7ODsXKdkLRO24utSYB9FgOf1FTCzwVYWUekjWyVQcyZEz2WD4K6Wk6iJdzsexg==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+    peerDependencies:
+      '@qvac/fabric-linux-x64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-linux-x64':
+        optional: true
+
+  '@qvac/tts-ggml-win32-x64@0.17.2':
+    resolution: {integrity: sha512-M/qS6CuxswMdEcGSw7goIWpk0JDyz6zWGfU/RWPdzxNRhm6VNpplIs9BS26fX5hGmIgh25n2b+MVztvW7CUCkQ==}
+    engines: {bare: '>=1.19.0'}
+    cpu: [x64]
+    os: [win32]
+    peerDependencies:
+      '@qvac/fabric-win32-x64': ^0.34.0
+    peerDependenciesMeta:
+      '@qvac/fabric-win32-x64':
         optional: true
 
   '@qvac/tts-ggml@0.17.2':
@@ -13942,7 +14073,32 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  '@qvac/audiogen-ggml@0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+  '@qvac/audiogen-ggml-darwin-arm64@0.12.1(@qvac/fabric-darwin-arm64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.34.0
+    optional: true
+
+  '@qvac/audiogen-ggml-darwin-x64@0.12.1(@qvac/fabric-darwin-x64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-darwin-x64': 0.34.0
+    optional: true
+
+  '@qvac/audiogen-ggml-linux-arm64@0.12.1(@qvac/fabric-linux-arm64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-linux-arm64': 0.34.0
+    optional: true
+
+  '@qvac/audiogen-ggml-linux-x64@0.12.1(@qvac/fabric-linux-x64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-linux-x64': 0.34.0
+    optional: true
+
+  '@qvac/audiogen-ggml-win32-x64@0.12.1(@qvac/fabric-win32-x64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-win32-x64': 0.34.0
+    optional: true
+
+  '@qvac/audiogen-ggml@0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-darwin-arm64@0.34.0)(@qvac/fabric-darwin-x64@0.34.0)(@qvac/fabric-ios@0.34.0)(@qvac/fabric-linux-arm64@0.34.0)(@qvac/fabric-linux-x64@0.34.0)(@qvac/fabric-win32-x64@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
     dependencies:
       '@qvac/error': 0.1.1
       '@qvac/fabric': 0.34.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
@@ -13954,9 +14110,19 @@ snapshots:
       bare-path: 3.1.1
       bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
     optionalDependencies:
+      '@qvac/audiogen-ggml-darwin-arm64': 0.12.1(@qvac/fabric-darwin-arm64@0.34.0)
+      '@qvac/audiogen-ggml-darwin-x64': 0.12.1(@qvac/fabric-darwin-x64@0.34.0)
+      '@qvac/audiogen-ggml-linux-arm64': 0.12.1(@qvac/fabric-linux-arm64@0.34.0)
+      '@qvac/audiogen-ggml-linux-x64': 0.12.1(@qvac/fabric-linux-x64@0.34.0)
+      '@qvac/audiogen-ggml-win32-x64': 0.12.1(@qvac/fabric-win32-x64@0.34.0)
       '@qvac/fabric-android-arm64': 0.34.0
       '@qvac/fabric-ios': 0.34.0
     transitivePeerDependencies:
+      - '@qvac/fabric-darwin-arm64'
+      - '@qvac/fabric-darwin-x64'
+      - '@qvac/fabric-linux-arm64'
+      - '@qvac/fabric-linux-x64'
+      - '@qvac/fabric-win32-x64'
       - bare-abort-controller
       - bare-buffer
       - react-native-b4a
@@ -14030,12 +14196,33 @@ snapshots:
       which-runtime: 1.4.0
     optional: true
 
+  '@qvac/diffusion-cpp-darwin-arm64@0.38.1':
+    optional: true
+
+  '@qvac/diffusion-cpp-darwin-x64@0.38.1':
+    optional: true
+
+  '@qvac/diffusion-cpp-linux-arm64@0.38.1':
+    optional: true
+
+  '@qvac/diffusion-cpp-linux-x64@0.38.1':
+    optional: true
+
+  '@qvac/diffusion-cpp-win32-x64@0.38.1':
+    optional: true
+
   '@qvac/diffusion-cpp@0.38.1':
     dependencies:
       '@qvac/infer-base': 0.8.0
       '@qvac/logging': 0.1.1
       bare-os: 3.9.3
       bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/diffusion-cpp-darwin-arm64': 0.38.1
+      '@qvac/diffusion-cpp-darwin-x64': 0.38.1
+      '@qvac/diffusion-cpp-linux-arm64': 0.38.1
+      '@qvac/diffusion-cpp-linux-x64': 0.38.1
+      '@qvac/diffusion-cpp-win32-x64': 0.38.1
 
   '@qvac/embed-llamacpp@0.59.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)':
     dependencies:
@@ -14283,7 +14470,32 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  '@qvac/tts-ggml@0.17.2(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+  '@qvac/tts-ggml-darwin-arm64@0.17.2(@qvac/fabric-darwin-arm64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.34.0
+    optional: true
+
+  '@qvac/tts-ggml-darwin-x64@0.17.2(@qvac/fabric-darwin-x64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-darwin-x64': 0.34.0
+    optional: true
+
+  '@qvac/tts-ggml-linux-arm64@0.17.2(@qvac/fabric-linux-arm64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-linux-arm64': 0.34.0
+    optional: true
+
+  '@qvac/tts-ggml-linux-x64@0.17.2(@qvac/fabric-linux-x64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-linux-x64': 0.34.0
+    optional: true
+
+  '@qvac/tts-ggml-win32-x64@0.17.2(@qvac/fabric-win32-x64@0.34.0)':
+    optionalDependencies:
+      '@qvac/fabric-win32-x64': 0.34.0
+    optional: true
+
+  '@qvac/tts-ggml@0.17.2(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-darwin-arm64@0.34.0)(@qvac/fabric-darwin-x64@0.34.0)(@qvac/fabric-ios@0.34.0)(@qvac/fabric-linux-arm64@0.34.0)(@qvac/fabric-linux-x64@0.34.0)(@qvac/fabric-win32-x64@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
     dependencies:
       '@qvac/error': 0.1.1
       '@qvac/fabric': 0.34.0(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)
@@ -14300,7 +14512,17 @@ snapshots:
     optionalDependencies:
       '@qvac/fabric-android-arm64': 0.34.0
       '@qvac/fabric-ios': 0.34.0
+      '@qvac/tts-ggml-darwin-arm64': 0.17.2(@qvac/fabric-darwin-arm64@0.34.0)
+      '@qvac/tts-ggml-darwin-x64': 0.17.2(@qvac/fabric-darwin-x64@0.34.0)
+      '@qvac/tts-ggml-linux-arm64': 0.17.2(@qvac/fabric-linux-arm64@0.34.0)
+      '@qvac/tts-ggml-linux-x64': 0.17.2(@qvac/fabric-linux-x64@0.34.0)
+      '@qvac/tts-ggml-win32-x64': 0.17.2(@qvac/fabric-win32-x64@0.34.0)
     transitivePeerDependencies:
+      - '@qvac/fabric-darwin-arm64'
+      - '@qvac/fabric-darwin-x64'
+      - '@qvac/fabric-linux-arm64'
+      - '@qvac/fabric-linux-x64'
+      - '@qvac/fabric-win32-x64'
       - bare-abort-controller
       - bare-buffer
       - bare-events
