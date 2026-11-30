@@ -39,11 +39,12 @@ the per-package flow in `docs/gitflow.md`.
   and confirm the page body changed, not only its title.
 - Open both PRs with `qv-sdk-pr-create`: one release PR, one backmerge, for the
   whole train.
-- Do not open the documentation pin PR yourself. Opening the release PR
-  starts `docs-pin-update.yml`, which opens it into `main` for each package
-  the train moves that has a versions file under `docs/website/versions/`.
-  Report its URL. If it did not open, report the
-  workflow run instead. Nothing in steps 7 and 8 waits on it.
+- Do not open the documentation pin PR yourself. Merging the release PR
+  (step 7) starts `docs-pin-update.yml`, which opens it into `main` for each
+  package the train moves that has a versions file under
+  `docs/website/versions/`. Report its URL. If it did not open, report the
+  workflow run, and dispatch it with the train branch. Nothing in steps 7 and
+  8 waits on it.
 - Do not approve or merge the documentation PR. The documentation engineer
   reviews and approves it — that review is the only gate on the documentation
   side of the release — and it merges itself once approved.

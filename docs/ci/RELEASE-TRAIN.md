@@ -110,9 +110,8 @@ native addon's copy has no prebuilds, so the train never links one (see
    The diff must change the page body, not only its title: a one-line diff
    means TypeDoc did not re-run. The generator also points the line's
    `Release Notes` sidebar entry (`reference/meta.json`) at the new minor's
-   GitHub release. When the release PR merges, that change moves
-   the documentation pin to the merge commit (step 6), so the published line
-   carries the new summary.
+   GitHub release. When the release PR merges, the documentation pin lands on
+   the merge commit (step 6), so the published line carries the new summary.
 
 6. Cut `release-train-<train>-<anchor version>` from `upstream/main`. Open the
    release PR into it from a head not named `release-*`, and the backmerge PR
@@ -120,20 +119,20 @@ native addon's copy has no prebuilds, so the train never links one (see
    backmerge keeps `main`'s `pnpm-workspace.yaml` and regenerates
    `pnpm-lock.yaml` from it.
 
-   The documentation site has one step here, and it starts on its own. Opening
-   the release PR starts `docs-pin-update.yml`. The train branch still carries
-   the versions it was cut with; the release PR carries the new ones, so the
-   workflow reads them from the PR's head. It pins the line of each
+   The documentation site has one step, and it starts on its own when the
+   release PR merges (step 7). That merge brings the new versions onto the
+   train branch and starts `docs-pin-update.yml`, which pins the line of each
    package the train moves that has a versions file under
    [`docs/website/versions/`](../website/versions/), and opens one PR into `main` with the edits:
    - a minor release declares its line, `v<x.y>`, first in `lines`, with `ref`
-     the train branch and `sha` its head;
+     the train branch and `sha` the merge commit;
    - a patch release moves its minor's existing line to the train branch, and
      declares no line.
 
-   If the workflow did not run, re-run it from the release PR's checks. A
-   dispatch reads the versions from the train branch, so it pins only once the
-   release PR has merged. Report the PR's URL. The workflow builds the site
+   The pin lands on the commit the packages publish from, with the API summary
+   the release PR regenerated, and a release PR that is never merged opens no
+   pin PR. If the workflow did not run, dispatch it with the train branch.
+   Report the PR's URL. The workflow builds the site
    with the new pins before it opens the PR, tags each pinned commit so it
    outlives the train branch, and opens the PR as the docs pin GitHub App, so
    the PR starts its own checks and merges itself once approved. Without the
@@ -148,7 +147,7 @@ native addon's copy has no prebuilds, so the train never links one (see
    the PR; that review is how the documentation side of the release is
    verified, so do not approve or merge it yourself. It lands on `main`; the
    train branch is the release's target, never documentation's. Nothing in
-   steps 1 to 8 waits on it, and it touches no package. A documentation fix
+   steps 7 and 8 waits on it, and it touches no package. A documentation fix
    merged into the train branch later moves the pin the same way.
 
    Skipping this step is the one option that is not available: the version

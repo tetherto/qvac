@@ -3,14 +3,12 @@
  * Publish documentation lines from a release branch by pinning them.
  *
  * Usage:
- *   bun run scripts/update-pins.ts --ref <release-branch> --sha <commit> [--version-sha <commit>] --package <dir>... [--summary <file>]
+ *   bun run scripts/update-pins.ts --ref <release-branch> --sha <commit> --package <dir>... [--summary <file>]
  *
  * For each documented software whose package directory (`packages/<dir>`) is
- * named, reads the package's version at `--version-sha` (default `<commit>`)
- * and edits its versions file. A release PR passes its head there: at the cut
- * the release branch still carries the version it forked from main with, and
- * the PR is what brings the new one. The pin itself is always `<commit>`, the
- * release branch's head. The version must be the one the branch releases: the
+ * named, reads the package's version at `<commit>`, the release branch's head
+ * once its release PR has merged, and edits its versions file. The version
+ * must be the one the branch releases: the
  * `x.y.z` of a `release-<package>-x.y.z` name, or, on a train branch, whose
  * name carries only the anchor's version, any version other than the one at
  * the fork point (the merge base of `<commit>` and the checkout, main):
@@ -222,10 +220,9 @@ function describe(declaration: VersionsFile, move: PinMove, ref: string, sha: st
   }
 }
 
-function parseArgs(argv: string[]): { ref: string; sha: string; versionSha: string; packages: string[]; summary: string | null } {
+function parseArgs(argv: string[]): { ref: string; sha: string; packages: string[]; summary: string | null } {
   let ref = ''
   let sha = ''
-  let versionSha = ''
   let summary: string | null = null
   const packages: string[] = []
   for (let i = 0; i < argv.length; i += 2) {
@@ -233,25 +230,23 @@ function parseArgs(argv: string[]): { ref: string; sha: string; versionSha: stri
     if (value === undefined) throw new Error(`${flag} needs a value`)
     if (flag === '--ref') ref = value
     else if (flag === '--sha') sha = value
-    else if (flag === '--version-sha') versionSha = value
     else if (flag === '--package') packages.push(value)
     else if (flag === '--summary') summary = value
     else throw new Error(`unknown argument '${flag}'`)
   }
   if (!ref || !sha || packages.length === 0) {
-    throw new Error('usage: update-pins.ts --ref <branch> --sha <commit> [--version-sha <commit>] --package <dir>... [--summary <file>]')
+    throw new Error('usage: update-pins.ts --ref <branch> --sha <commit> --package <dir>... [--summary <file>]')
   }
   return {
     ref,
     sha: git('rev-parse', `${sha}^{commit}`),
-    versionSha: git('rev-parse', `${versionSha || sha}^{commit}`),
     packages,
     summary,
   }
 }
 
 if (import.meta.main) {
-  const { ref, sha, versionSha, packages, summary } = parseArgs(process.argv.slice(2))
+  const { ref, sha, packages, summary } = parseArgs(process.argv.slice(2))
   const forkPoint = git('merge-base', 'HEAD', sha)
   const report: string[] = []
   const tags: string[] = []
@@ -263,7 +258,7 @@ if (import.meta.main) {
     if (declaration.repo) continue
     const packageDir = packageDirOf(declaration)
     if (!packages.includes(path.posix.basename(packageDir))) continue
-    const manifest = readAt(versionSha, `${packageDir}/package.json`)
+    const manifest = readAt(sha, `${packageDir}/package.json`)
     if (!manifest) {
       report.push(`- ${declaration.package}: no \`${packageDir}/package.json\` at this commit; nothing pinned.`)
       continue

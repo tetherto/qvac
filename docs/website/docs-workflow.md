@@ -423,17 +423,17 @@ None of these jobs is a required check.
 
 **File:** `.github/workflows/docs-pin-update.yml`
 
-**Triggers:** a pull request into a `release-*` branch changes
-`packages/*/package.json` (the release PR, which bumps the versions); a push to
-a `release-*` branch changes `packages/*/docs/users/**` or `packages/*/examples/**`
-(the paths versions files declare); or manual dispatch
-with the branch name.
+**Triggers:** a push to a `release-*` branch that changes
+`packages/*/package.json` (the merge of the release PR, which bumps the
+versions), `packages/*/docs/users/**` or `packages/*/examples/**` (the paths
+versions files declare); or manual dispatch with the branch name.
 
 **What it does:** runs `scripts/update-pins.ts` from `main` against the
 branch head, for the packages the branch releases — its name's package, or
-every package of a release train. A release PR's versions are read from the
-PR's head, because the branch still carries the versions it was cut with;
-the pin is always the branch head. No PR code runs. A version that is not the
+every package of a release train. The versions are read from the branch,
+which carries the release's own once its release PR has merged; the pin is
+the branch head, the commit the packages publish from. A release PR that is
+never merged opens no pin PR. A version that is not the
 one the branch releases never moves a line pinned to another branch, so a
 branch read before its bump cannot take over the previous line. A
 `release-<package>-x.y.z` branch releases the `x.y.z` its name gives, which

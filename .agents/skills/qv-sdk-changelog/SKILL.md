@@ -377,17 +377,17 @@ A patch keeps the summary of its minor; the generator refuses a line already
 released.
 
 A release publishes the documentation line written for it by pinning it in
-the package's versions file. Do not open that PR yourself. Opening the release
+the package's versions file. Do not open that PR yourself. Merging the release
 PR, which carries the version bump, starts `docs-pin-update.yml`. It opens
 **one** PR into `main`, separate from the release PR:
 
 - a minor release declares its line first in `lines`:
-  `{ "version": "v<x.y>", "ref": "release-<package>-<x.y.z>", "sha": "<head sha>" }`;
+  `{ "version": "v<x.y>", "ref": "release-<package>-<x.y.z>", "sha": "<merge commit>" }`;
 - a patch release moves its minor's existing line to the new release branch and
   its head, and declares no line.
 
 Report the PR's URL. If it did not open, report the workflow run instead, and
-re-run it from the release PR's checks. Do not approve or merge it: the
+dispatch it with the release branch. Do not approve or merge it: the
 documentation engineer reviews and approves it, that review is the only gate
 on the documentation side of the release, and it merges itself once approved.
 
@@ -491,7 +491,7 @@ Before completing:
 - [ ] Versions sorted in descending semver order
 - [ ] No duplicated versions
 - [ ] Root file is deterministic (fully regenerated)
-- [ ] For a package with a versions file: the documentation pin PR opened by `docs-pin-update.yml` once the release PR was opened, its URL reported, neither approved nor merged
+- [ ] For a package with a versions file: the documentation pin PR opened by `docs-pin-update.yml` once the release PR merged, its URL reported, neither approved nor merged
 - [ ] Org remote (`upstream` when that is tetherto/qvac) is the push target, not the fork
 
 ## References
