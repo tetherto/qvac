@@ -724,7 +724,7 @@ The recommended shape is the same `"model": "<SDK_CONSTANT>"` shorthand used els
 }
 ```
 
-**Optional full `config`** uses the same **flat** Whisper keys as other `serve.models` Whisper entries (see [changelog example](./changelog/0.2.2/api.md): `language`, `threads`, `strategy`, … alongside `contextParams` / `miscConfig` if needed). You may also nest tuning under `whisperConfig`; for **`whispercpp-audio-translation` only**, those keys are merged to the top level before load.
+**Optional full `config`** uses the same **flat** Whisper keys as other `serve.models` Whisper entries (see [changelog example](../../../changelog/0.2.2/api.md): `language`, `threads`, `strategy`, … alongside `contextParams` / `miscConfig` if needed). You may also nest tuning under `whisperConfig`; for **`whispercpp-audio-translation` only**, those keys are merged to the top level before load.
 
 **Example with extra Whisper tuning (flat keys, same style as transcriptions):**
 

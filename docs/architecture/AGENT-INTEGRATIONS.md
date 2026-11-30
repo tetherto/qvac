@@ -356,7 +356,7 @@ Before opening or updating PRs for this stack:
 
 ## Related references
 
-- `packages/cli/docs/serve/` — `qvac serve` reference: shared config in `README.md`, per-extension routes in `default.md` and `openai.md`.
+- `packages/cli/docs/contributors/serve/` — `qvac serve` reference: shared config in `README.md`, per-extension routes in `default.md` and `openai.md`.
 - `docs/architecture/ARCHITECTURE.md` — SDK architecture.
 - `.cursor/rules/agent-integrations.mdc` — Cursor-local quick reference for this stack.
 - `.cursor/rules/sdk/main.mdc` — SDK coding conventions.
