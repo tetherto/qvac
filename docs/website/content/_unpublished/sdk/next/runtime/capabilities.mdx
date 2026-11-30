@@ -25,29 +25,29 @@ The list is sorted by `id` and then `version`. A session handle has the same met
 
 ## Contracts
 
-A contract groups the operations whose schemas share a core. QVAC defines these contracts, all at major 1:
+A contract groups the operations whose schemas share a core. QVAC defines these contracts:
 
-| ID | Operations | Optional operations |
-| --- | --- | --- |
-| `completion` | `completionStream` | `batchCompletionStream`, `calcTokens` |
-| `fine-tuning` | `finetune` | |
-| `translation` | `translate` | |
-| `embedding` | `embed`, `embedBatch` | |
-| `reranking` | `rerank` | |
-| `decision` | `decide` | |
-| `classification` | `classify` | |
-| `transcription` | `transcribe` | `transcribeStream` |
-| `bci-transcription` | `bciTranscribe` | `bciTranscribeStream` |
-| `text-to-speech` | `textToSpeech` | `textToSpeechStream` |
-| `ocr` | `ocrStream` | |
-| `stereo-depth-estimation` | `estimateDisparity` | |
-| `image-generation` | `diffusionStream` | |
-| `image-upscaling` | `upscaleStream` | |
-| `video-generation` | `videoStream` | |
-| `world-simulation` | `worldStepStream`, `worldSceneStream` | |
-| `audio-generation` | `audioGenStream` | `audioEditStream` |
-| `audio-understanding` | `audioUnderstand` | |
-| `vision-language-action` | `vlaRun`, `vlaHparams`, `vlaSetEmbodiment` | |
+| ID | Major | Operations | Optional operations |
+| --- | --- | --- | --- |
+| `completion` | 1 | `completionStream` | `batchCompletionStream`, `calcTokens` |
+| `fine-tuning` | 2 | `finetune` | |
+| `translation` | 1 | `translate` | |
+| `embedding` | 1 | `embed`, `embedBatch` | |
+| `reranking` | 1 | `rerank` | |
+| `decision` | 1 | `decide` | |
+| `classification` | 1 | `classify` | |
+| `transcription` | 1 | `transcribe` | `transcribeStream` |
+| `bci-transcription` | 1 | `bciTranscribe` | `bciTranscribeStream` |
+| `text-to-speech` | 1 | `textToSpeech` | `textToSpeechStream` |
+| `ocr` | 1 | `ocrStream` | |
+| `stereo-depth-estimation` | 1 | `estimateDisparity` | |
+| `image-generation` | 1 | `diffusionStream` | |
+| `image-upscaling` | 1 | `upscaleStream` | |
+| `video-generation` | 1 | `videoStream` | |
+| `world-simulation` | 1 | `worldStepStream`, `worldSceneStream` | |
+| `audio-generation` | 1 | `audioGenStream` | `audioEditStream` |
+| `audio-understanding` | 1 | `audioUnderstand` | |
+| `vision-language-action` | 1 | `vlaRun`, `vlaHparams`, `vlaSetEmbodiment` | |
 
 A contract with a dotted ID, such as `acme.diarization`, is defined by a third-party plugin rather than by QVAC. A third-party plugin can also provide a QVAC contract.
 
