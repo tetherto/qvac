@@ -72,7 +72,7 @@ export function groupCompanionSets(models: ProcessedModel[]): ProcessedModel[] {
   })
 }
 
-const COREML_BUNDLE_COMPONENT_RE = /(?:^|\/)[^/]+\.(?:mlmodelc|mlpackage)\//
+export const COREML_BUNDLE_COMPONENT_RE = /(?:^|\/)([^/]+)\.(mlmodelc|mlpackage)\/(.+)$/i
 
 function markCoremlBundleComponents(models: ProcessedModel[], companionKeys: Set<string>): void {
   for (const model of models) {

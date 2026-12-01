@@ -1,6 +1,7 @@
 import test from 'brittle'
 import { createCompletionNormalizer, MAX_TOOL_FRAME_CHARS } from '@/utils/completion-normalizer'
 import type { CompletionEvent, NormalizerConfig, PluginCapabilities, Tool } from '@/schemas'
+import { parseToolCalls } from '@/utils/tools'
 
 const NONE_CAPS: PluginCapabilities = {
   toolCalling: 'none',
@@ -1622,4 +1623,141 @@ test('dialect thinking frames ignore tool openers and are not promoted', (t) => 
   ]
   t.is(joined(gemmaEvents, 'contentDelta'), '')
   t.is(gemmaEvents.filter((e) => e.type === 'toolCall' || e.type === 'toolError').length, 0)
+})
+
+// --- inkling ---
+
+function inklingConfig(overrides?: Partial<NormalizerConfig>) {
+  return baseConfig({
+    capabilities: TEXT_PARSE_CAPS,
+    tools: [GET_WEATHER_TOOL],
+    toolDialect: 'inkling',
+    captureThinking: true,
+    ...overrides
+  })
+}
+
+const INKLING_THINK = '<|message_model|><|content_thinking|>Need the weather.<|end_message|>'
+const INKLING_CALL =
+  '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>'
+
+function chars(text: string) {
+  return text.split('')
+}
+
+test('inkling: reasoning and answer blocks split into thinking and content', (t) => {
+  const n = createCompletionNormalizer(inklingConfig({ tools: [] }))
+  const text = INKLING_THINK + '<|message_model|><|content_text|>It is sunny.<|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  t.is(n.getAccumulated().thinkingText, 'Need the weather.')
+  t.is(n.getAccumulated().contentText, 'It is sunny.')
+  t.absent(types(events).includes('toolCall'))
+})
+
+test('inkling: a call streamed char by char leaks no name or markers', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const events = [
+    ...pushAll(n, chars(INKLING_THINK + INKLING_CALL)),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  t.is(calls.length, 1)
+  t.is(calls[0]!.call.name, 'get_weather')
+  t.alike(calls[0]!.call.arguments, { city: 'Tokyo' })
+  t.is(n.getAccumulated().contentText, '')
+  t.is(n.getAccumulated().thinkingText, 'Need the weather.')
+})
+
+test('inkling: parallel calls are both made', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const second = INKLING_CALL.replace(/Tokyo/g, 'Paris')
+  const events = [...pushAll(n, chars(INKLING_CALL + second)), ...n.finish({ stopReason: 'eos' })]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { arguments: unknown }
+  }>
+  t.alike(
+    calls.map((c) => c.call.arguments),
+    [{ city: 'Tokyo' }, { city: 'Paris' }]
+  )
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: an answer after a call makes it an example', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text = INKLING_CALL + '<|message_model|><|content_text|>Done.<|end_message|>'
+  const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'eos' })]
+  t.absent(types(events).includes('toolCall'))
+  t.ok(n.getAccumulated().contentText.endsWith('Done.'))
+})
+
+test('inkling: without tools the markers are still stripped', (t) => {
+  const n = createCompletionNormalizer(inklingConfig({ tools: [], captureThinking: false }))
+  const text = INKLING_THINK + '<|message_model|><|content_text|>Hi there<|end_message|>'
+  const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'eos' })]
+  t.absent(types(events).includes('thinkingDelta'))
+  t.is(texts(events, 'contentDelta').join(''), 'Hi there')
+})
+
+test('inkling: a call named only in its header keeps the name', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"args":{"city":"Rome"}}<|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  t.is(calls.length, 1)
+  t.is(calls[0]!.call.name, 'get_weather')
+  t.alike(calls[0]!.call.arguments, { city: 'Rome' })
+  t.absent(types(events).includes('toolError'))
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: an empty call after a header is a toolError, not content', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text = '<|message_model|>get_weather<|content_invoke_tool_json|><|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  t.ok(types(events).includes('toolError'))
+  t.absent(types(events).includes('toolCall'))
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: a call quoted in an answer block streams as content and is not made', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text =
+    '<|message_model|><|content_text|>Use <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"X"}}<|end_message|>'
+  const events = [
+    ...pushAll(n, chars(text)),
+    ...n.finish({
+      stopReason: 'eos',
+      toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+    })
+  ]
+  t.absent(types(events).includes('toolCall'))
+})
+
+test('inkling: whitespace around a header name keeps both calls', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +
+    '<|message_model|>get_weather <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Paris"}}<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const n = createCompletionNormalizer(inklingConfig())
+    const events = [
+      ...pushAll(n, tokens),
+      ...n.finish({
+        stopReason: 'eos',
+        toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+      })
+    ]
+    const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+      call: { arguments: unknown }
+    }>
+    t.alike(
+      calls.map((c) => c.call.arguments),
+      [{ city: 'Tokyo' }, { city: 'Paris' }]
+    )
+    t.is(n.getAccumulated().contentText, '')
+  }
 })

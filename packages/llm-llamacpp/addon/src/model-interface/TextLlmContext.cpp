@@ -167,6 +167,10 @@ void TextLlmContext::initializeCommonState() {
 
   // An empty `chat_template` uses the template embedded in the GGUF.
   tmpls_ = common_chat_templates_init(modelCtx_.model, params_.chat_template);
+  if (params_.use_jinja) {
+    reasoningEffortLevels_ =
+        loadReasoningEffortLevels(tmpls_.get(), modelCtx_.model);
+  }
   historyReasoningTags_ =
       qvac_lib_inference_addon_llama::utils::historyReasoningTags(
           tmpls_.get(), modelCtx_.model, params_.use_jinja);
@@ -358,6 +362,9 @@ void TextLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
   // struct by const value turned it into a copy of the whole formatted chat
@@ -379,6 +386,9 @@ void TextLlmContext::tokenizeChat(
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // From every render, as llama-server's chat session does, so the format's
+  // markers reach the caller with or without tools.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -810,7 +820,7 @@ void TextLlmContext::syncPosition(llama_pos currentPos) {
 }
 
 void TextLlmContext::onPrefillComplete(
-    llama_pos currentPos, size_t prefillTokenCount) {
+    llama_pos currentPos, size_t prefillKvCells) {
   nPast_ = currentPos;
   prefillComplete_ = true;
   // The prompt is decoded: a new generation starts (llama-server's
@@ -1254,8 +1264,11 @@ SequenceStepResult TextLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty()) {
     emitOutputPiece(outputCallback, completeChars);
@@ -2217,6 +2230,7 @@ void TextLlmContext::resetStateKeepingMemory(bool resetStats) {
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
   thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   requestRollback_.clear();
   llama_synchronize(modelCtx_.lctx);
   if (resetStats) {

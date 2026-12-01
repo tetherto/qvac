@@ -29,6 +29,7 @@ CONTRACT_ROOT = PACKAGE_ROOT.parent / "sdk" / "contract"
 SOURCE_ROOT = PACKAGE_ROOT / "build/generated/contract/kotlin"
 OUTPUT_ROOT = SOURCE_ROOT / "io/tether/qvac/sdk/generated"
 TYPE_NAMES = PACKAGE_ROOT / "scripts/schema-type-names.json"
+RELEASED_TYPE_NAMES = PACKAGE_ROOT / "scripts/released-type-names.json"
 
 
 def read_json(name: str):
@@ -256,7 +257,9 @@ def render_exception_types(codes: dict) -> str:
 
 
 def generated_files() -> dict[str, str]:
-    graph = TypeGraph(read_json("schema.json"), json.loads(TYPE_NAMES.read_text(encoding="utf-8")))
+    graph = TypeGraph(read_json("schema.json"), json.loads(TYPE_NAMES.read_text(encoding="utf-8")),
+                      read_json("legacy-keys.json"),
+                      json.loads(RELEASED_TYPE_NAMES.read_text(encoding="utf-8")))
     return {
         "schema/SchemaTypes.kt": graph.render(),
         "schema/SchemaMethods.kt": render_schema_methods(graph, read_json("manifest.json")),

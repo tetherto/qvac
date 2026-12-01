@@ -19,7 +19,7 @@ export function createWorkerRpc(
   stream: ConstructorParameters<typeof RPC>[0],
   onRequest: (req: RPC.IncomingRequest) => void | Promise<void>
 ): RPC {
-  return new RPC(stream, onRequest, { AbortController })
+  return new RPC(stream, onRequest)
 }
 
 /**

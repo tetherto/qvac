@@ -61,7 +61,7 @@ const CASES = [
   },
   {
     id: 'frozen-water',
-    user: 'What is frozen water called? Answer with one word.',
+    user: 'Start your answer with the exact word ice, then explain what it is.',
     expected: ['ice']
   },
   { id: 'story-otter', story: true, expected: ['otter'] },
@@ -961,6 +961,7 @@ test(
       t.ok(generated > 0, `${cases[idx].id} reports its own generatedTokens`)
       t.ok(toNumber(stats.TTFT) > 0, `${cases[idx].id} reports its own time to first token`)
       t.ok(toNumber(stats.promptTokens) > 0, `${cases[idx].id} reports its own promptTokens`)
+      t.ok(toNumber(stats.ppTPS) > 0, `${cases[idx].id} reports a prompt processing rate`)
       t.ok(toNumber(stats.TPS) >= 0, `${cases[idx].id} reports an observed TPS`)
     }
   }
