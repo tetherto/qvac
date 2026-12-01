@@ -4329,7 +4329,21 @@
     "licenseId": "openrail++",
     "quantization": "Q4_0",
     "params": "1B",
-    "tags": ["generation", "diffusion"]
+    "tags": ["generation", "diffusion"],
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF/resolve/12ddc22724f6da35f0b6006e459fae66eaf56931/stable-diffusion-v2-1-Q8_0.gguf",
+    "deprecationReason": "Stores the GroupNorm and LayerNorm scales at 4 bits, so images drift from Q8_0; it is also slower than Q8_0 on Adreno OpenCL. Use the Q8_0 file."
+  },
+  {
+    "source": "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/3144d898d61492f8382ffcabec055733fc5b2a0e/sdxs-512-tinySDdistilled_Q8_0.gguf",
+    "engine": "@qvac/diffusion-cpp",
+    "description": "SDXS-512-DreamShaper one-step model",
+    "notes": "Quantized version of https://huggingface.co/IDKiro/sdxs-512-dreamshaper (single-file checkpoint https://huggingface.co/akleine/sdxs-512). One step at CFG 1 with its built-in tiny autoencoder; about 2 s per 512x512 image on an Adreno 830 GPU.",
+    "licenseId": "openrail++",
+    "quantization": "Q8_0",
+    "params": "0.4B",
+    "tags": ["generation", "diffusion", "sdxs"],
+    "link": "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/analytics/coremldata.bin",
