@@ -278,8 +278,9 @@ jobs:
           RUN_ID: ${{ needs.prepare.outputs.run_id }}
         run: |
           set -uo pipefail
-          timeout 340m bash .github/scripts/fabric-nightly.sh wait "$RUN_ID"
-          rc=$?
+          # Actions runs bash with -e, so capture the timeout's 124 instead of exiting on it.
+          rc=0
+          timeout 340m bash .github/scripts/fabric-nightly.sh wait "$RUN_ID" || rc=$?
           if [ "$rc" = 124 ]; then
             echo "pending=true" >> "$GITHUB_OUTPUT"
             exit 0
