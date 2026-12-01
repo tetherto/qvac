@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.75.0] - 2026-12-01
+
+### Added
+
+- Set `generationParams.reasoning_effort` to choose a named reasoning level
+  for one request on models with compatible chat templates. Leave it out to
+  use the template’s default. An explicit unsupported level returns an error.
+  The separate `reasoning_budget` setting can cap reasoning tokens
+  ([#6052](https://github.com/tetherto/qvac/pull/6052)).
+
+### Documentation
+
+- The README's XDNA NPU note lists the weight types the fused decode layers
+  take, and says that a model outside them loads and decodes on the host CPU,
+  instead of failing at the first decode
+  ([#5640](https://github.com/tetherto/qvac/pull/5640)).
+
 ## [0.74.1] - 2026-11-30
 
 ### Fixed

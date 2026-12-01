@@ -19,6 +19,17 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - Map `coreml-memory-estimate-unavailable` to an `unknown` fit result with no
   device rows instead of throwing `InternalError` on Apple.
 
+### Changed
+
+- The README is now a short overview in the structure shared by the speech
+  packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): the engine guides
+  `whisper.md`, `parakeet.md` and `moss-transcribe.md`, plus `api.md`,
+  `configuration.md`, `models.md`, `streaming.md`, `gpu-and-backends.md`,
+  `assessing-fit.md`, `error-codes.md`, `installation.md` and `development.md`.
+  The npm package now includes `docs/`. The `run()` buffer cap section now
+  gives Parakeet's own limit and error code (`BUFFER_LIMIT_EXCEEDED` 24017)
+  next to Whisper's (6015).
+
 ## [0.14.1] - 2026-11-27
 
 ### Changed

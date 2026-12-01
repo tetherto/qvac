@@ -128,6 +128,10 @@ void MtmdLlmContext::initializeCommonState() {
 
   // An empty `chat_template` uses the template embedded in the GGUF.
   tmpls_ = common_chat_templates_init(modelCtx_.model, params_.chat_template);
+  if (params_.use_jinja) {
+    reasoningEffortLevels_ =
+        loadReasoningEffortLevels(tmpls_.get(), modelCtx_.model);
+  }
   historyReasoningTags_ =
       qvac_lib_inference_addon_llama::utils::historyReasoningTags(
           tmpls_.get(), modelCtx_.model, params_.use_jinja);
@@ -427,6 +431,9 @@ void MtmdLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
   };
