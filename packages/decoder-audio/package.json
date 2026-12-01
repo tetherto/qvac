@@ -36,7 +36,8 @@
     "index.d.ts",
     "test/mobile",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "docs"
   ],
   "exports": {
     "./package": "./package.json",
