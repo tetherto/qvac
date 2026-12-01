@@ -21,6 +21,7 @@ The package exposes four JS entry points:
 - [Platform packages](#platform-packages)
 - [Building From Source](#building-from-source)
 - [Core ML sidecars on Apple](#core-ml-sidecars-on-apple)
+- [Stable Diffusion on Android](#stable-diffusion-on-android)
 - [Downloading Models](#downloading-models)
 - [Examples](#examples)
 - [Image API](#image-api)
@@ -294,6 +295,25 @@ for exporting compatible artifacts. The package's `test/integration/coreml.test.
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
 The on-device mobile suite does not currently stage these sidecars.
+
+## Stable Diffusion on Android
+
+These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
+512x512 on a Galaxy S25 (Adreno 830, OpenCL).
+
+- **Tiny autoencoder (`files.taesd`, opt-in).** The full SD VAE takes 8-12 s to
+  decode one image, longer than a whole one-step generation. The tiny
+  autoencoder (`taesd.safetensors` from madebyollin/taesd, in the model
+  registry) decodes the same latent in about 0.7 s, with softer fine detail.
+  The addon keeps the full VAE unless you pass it.
+- **Flash attention for the diffusion model (`diffusion_fa`, default `true`).**
+  Keep it on: without it, CFG UNet steps are about 2.6x slower and SD 2.1 at
+  768x768 runs out of memory.
+- **Q8_0 rather than Q4_0.** Convolution weights stay F16 in both, so Q4_0 is
+  not faster. Q4_0 files that also quantize the normalization weights drift
+  from Q8_0 or produce noise.
+- **One-step models.** SDXS-512 (built-in tiny autoencoder) takes about 2 s per
+  image. Models that need 20 CFG steps take 1.5-2.5 minutes per image.
 
 ## Downloading Models
 

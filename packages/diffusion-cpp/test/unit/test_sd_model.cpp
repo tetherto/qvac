@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "model-interface/SdModel.hpp"
+#include "sd_model_test_access.hpp"
 #include "test_common.hpp"
 
 using namespace qvac_lib_inference_addon_sd;
@@ -30,6 +31,18 @@ TEST_F(SdModelTest, DestroyUnloadedModelIsNoop) {
   SdCtxConfig config{};
   // Destructor on a never-loaded model must not crash.
   EXPECT_NO_THROW({ SdModel model(std::move(config)); });
+}
+
+TEST_F(SdModelTest, DefaultConfigRunsDiffusionWithFlashAttention) {
+  SdCtxConfig config{};
+  applySdCtxHandlers(config, {{"device", "cpu"}});
+  SdModel model(std::move(config));
+  SdModelTestAccess::inspectCtxParams(model, [](const sd_ctx_params_t& params) {
+    EXPECT_TRUE(params.diffusion_flash_attn);
+    EXPECT_TRUE(params.flash_attn_mode == nullptr ||
+                params.flash_attn_mode[0] == '\0')
+        << "a flash_attn_mode overrides diffusion_flash_attn";
+  });
 }
 
 TEST_F(SdModelTest, FitEnforcesDeclaredBoundsWithDefaultFrameCount) {
