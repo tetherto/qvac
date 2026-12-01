@@ -45,7 +45,9 @@ is its own:
   or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which
   is how tools such as `qvac serve` set their own. Without one it is `default`.
   `@scope/name` is stored as `scope+name`. Apps with the same name share one set
-  of links and KV caches. The name never decides whether an app starts.
+  of links and KV caches, so set `appName` when the default is the launcher
+  rather than the app, such as `uvicorn`, `ipykernel_launcher` or `MainKt`. The
+  name never decides whether an app starts.
 - **Run folders.** Each process takes the lowest `run/<n>` no other process
   holds, with an OS lock the OS frees when the process exits, so an app with one
   process returns to the same folder and stores on every start. The registry
@@ -71,11 +73,21 @@ is its own:
   when it last ran. It can remove one app's links and stores, a model for every
   app, or partial downloads nobody is writing. A running app is skipped unless
   `force` is set, and a loaded model always stays. `qvac storage` wraps it.
+  Every process holds a shared lock, `models/.locks/cleanup.lock`, while it
+  resolves a model, since a downloaded file has no link until it is linked; the
+  cleanup needs that lock exclusively and skips with `downloading` otherwise.
+  An app's processes likewise hold `apps/.locks/<app>.lock` while they run, and
+  removing the app needs it exclusively, so the app cannot start halfway
+  through. An app records the custom `cacheDirectory` folders it used, and
+  removing it clears its links in each.
 - **Older SDKs.** Apps on SDK 0.22–0.24 keep using `models/` as before and hold
   no links. An app on this SDK links an existing file on first use, so nothing
   is migrated, but a removal from a new app can take a file an older app still
   uses, which it then downloads again. Their registry store and KV caches stay
-  directly under `<home>/.qvac`.
+  directly under `<home>/.qvac`, in `registry-corestore/`, `corestore/`,
+  `kv-cache/` and `kv-cache-dir-ids/`. An app on this SDK starts with empty KV
+  caches and does not read or remove those folders; delete them by hand once no
+  older app is left.
 
 ## Shared models directory
 

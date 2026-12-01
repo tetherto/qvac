@@ -1,5 +1,7 @@
 import fs, { promises as fsPromises } from 'bare-fs'
+import os from 'bare-os'
 import path from 'bare-path'
+import type { AbortSignal } from 'bare-abort-controller'
 import {
   appFolderName,
   getAppDir,
@@ -11,6 +13,7 @@ import {
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { generateShortHash } from '@/utils/formatting'
 import { getEngineLogger } from '@/logging/index'
+import { DownloadCancelledError, ModelLoadFailedError } from '@/errors/index'
 
 const logger = getEngineLogger()
 
@@ -30,6 +33,8 @@ const LINK_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 
 const NO_WRITE_CODES = new Set(['EACCES', 'EROFS'])
 const MARK_WAIT_MS = 5_000
 const MARK_POLL_MS = 50
+const LOCK_DIR_NAME = '.locks'
+const CLEANUP_LOCK_FILE = 'cleanup.lock'
 
 /** In-use marks on a model's units, held while the model is loaded. */
 export interface ModelFilesHold {
@@ -162,8 +167,9 @@ async function linkFile(shared: string, link: string): Promise<void> {
   if (linkStats && isCurrentLink(sharedStats, linkStats)) return
 
   await fsPromises.mkdir(path.dirname(link), { recursive: true })
-  // Built under a temporary name and renamed over the link, so a link is never half made.
-  const temporary = `${link}.${tempCounter++}-${Date.now()}${TEMP_LINK_SUFFIX}`
+  // Built under a temporary name and renamed over the link, so a link is never
+  // half made. The pid keeps processes of one app off each other's names.
+  const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
   try {
     if (copyMode) {
       await fsPromises.copyFile(shared, temporary)
@@ -178,6 +184,8 @@ async function linkFile(shared: string, link: string): Promise<void> {
         logger.warn(`⚠️ This filesystem has no hard links; apps copy model files instead`, {
           code
         })
+        // The copy an earlier process made is judged only now that copies are known to be in use.
+        if (linkStats && isCurrentLink(sharedStats, linkStats)) return
         await fsPromises.copyFile(shared, temporary)
       }
     }
@@ -282,8 +290,9 @@ export async function holdUnits(units: readonly string[]): Promise<ModelFilesHol
       }
       if (lock === 'unsupported') break
       if (Date.now() >= deadline) {
-        logger.warn(`Could not mark ${unit} as in use; it is being removed`)
-        break
+        // Loading without the mark would leave the model open to removal.
+        for (const fd of fds) unlockAndClose(fd)
+        throw new ModelLoadFailedError(`${unit} is being removed; try again`)
       }
       await sleep(MARK_POLL_MS)
     }
@@ -296,6 +305,55 @@ export async function holdUnits(units: readonly string[]): Promise<ModelFilesHol
       released = true
       for (const fd of fds) unlockAndClose(fd)
     }
+  }
+}
+
+function cleanupLockPath(modelsDir: string): string {
+  return path.join(modelsDir, LOCK_DIR_NAME, CLEANUP_LOCK_FILE)
+}
+
+/**
+ * Held while a model is resolved and linked. Until it is linked, a downloaded
+ * file has no link to keep it, so the cleanup takes this exclusively and waits
+ * for no one: see `claimModelsForCleanup`.
+ */
+export async function holdModelsWhileResolving(signal?: AbortSignal): Promise<() => void> {
+  const file = cleanupLockPath(getConfiguredCacheDir())
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+  } catch {}
+  for (;;) {
+    if (signal?.aborted) throw new DownloadCancelledError()
+    const lock = tryLockFile(file, true)
+    if (typeof lock === 'number') return once(() => unlockAndClose(lock))
+    if (lock === 'unsupported') return () => {}
+    await sleep(MARK_POLL_MS)
+  }
+}
+
+/**
+ * Take the models folder for a cleanup, or `null` while any process is
+ * resolving a model into it.
+ */
+export function claimModelsForCleanup(
+  modelsDir: string = getConfiguredCacheDir()
+): (() => void) | null {
+  const file = cleanupLockPath(modelsDir)
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+  } catch {}
+  const lock = tryLockFile(file, false)
+  if (lock === 'held') return null
+  if (lock === 'unsupported') return () => {}
+  return once(() => unlockAndClose(lock))
+}
+
+function once(fn: () => void): () => void {
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    fn()
   }
 }
 
@@ -336,13 +394,16 @@ export async function removeUnitForApp(
   const appFolder = options.appFolder ?? appFolderName(getAppName())
   const modelsDir = options.modelsDir ?? getConfiguredCacheDir()
   const mark = inUseMarkPath(appFolder, modelsDir, unit)
-  const claim = tryLockFile(mark, false, false)
+  // Created if missing: a load that starts during the removal then waits for it.
+  try {
+    fs.mkdirSync(path.dirname(mark), { recursive: true })
+  } catch {}
+  const claim = tryLockFile(mark, false)
   if (claim === 'held') return 'in-use'
   try {
-    await fsPromises.rm(fromUnit(getAppLinksDir(appFolder, modelsDir), unit), {
-      recursive: true,
-      force: true
-    })
+    const link = fromUnit(getAppLinksDir(appFolder, modelsDir), unit)
+    await fsPromises.rm(link, { recursive: true, force: true })
+    await removeStaleTempLinks(link)
     const remaining = await removeUnlinked(
       fromUnit(modelsDir, unit),
       options.removePartials === true
@@ -351,6 +412,23 @@ export async function removeUnitForApp(
   } finally {
     // The mark file stays: a holder may have it open, and a new file would not carry its lock.
     if (typeof claim === 'number') unlockAndClose(claim)
+  }
+}
+
+// A process that died while linking leaves its temporary name behind, which
+// would keep the shared file's link count up for good.
+async function removeStaleTempLinks(link: string): Promise<void> {
+  const dir = path.dirname(link)
+  const prefix = `${path.basename(link)}.`
+  let names: string[]
+  try {
+    names = (await fsPromises.readdir(dir)) as string[]
+  } catch {
+    return
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !name.endsWith(TEMP_LINK_SUFFIX)) continue
+    await fsPromises.rm(path.join(dir, name), { force: true })
   }
 }
 

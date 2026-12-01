@@ -1,16 +1,19 @@
 import fs from 'bare-fs'
+import os from 'bare-os'
 import path from 'bare-path'
 import fsx from 'fs-native-extensions'
 import { getQvacPath } from '@/utils/qvac-paths'
 import { getAppFolderName } from '@/utils/cache/layout'
 import { getConfig, getConfiguredCacheDir } from '@/runtime/state'
 import { getEngineLogger } from '@/logging/index'
+import { CleanupStorageFailedError } from '@/errors/index'
 
 const logger = getEngineLogger()
 
 // <home>/.qvac/models/                 model files, shared by every app
 // <home>/.qvac/apps/<app>/             links to the app's models, KV caches
 // <home>/.qvac/apps/<app>/run/<n>/     one running process: registry and Hyperdrive stores
+// <home>/.qvac/apps/.locks/<app>.lock  held by every process of the app while it runs
 //
 // With a custom cacheDirectory the links sit in <cacheDirectory>/.apps/<app>/,
 // on the same disk as the files they link.
@@ -19,12 +22,15 @@ export const DEFAULT_APP_NAME = 'default'
 
 const APP_INFO_FILE = 'app.json'
 const RUN_LOCK_FILE = '.lock'
+const APP_LOCK_DIR = '.locks'
 const MAX_RUN_SLOTS = 1024
 
 /** What `app.json` in an app's folder records. */
 export interface AppInfo {
   name: string
   lastRunAt?: string | undefined
+  /** Custom model folders the app has linked into, which hold its links. */
+  modelsDirs?: string[] | undefined
 }
 
 interface RunSlot {
@@ -33,6 +39,7 @@ interface RunSlot {
   dir: string
   /** `null` when the filesystem cannot lock: the slot is then used unlocked. */
   fd: number | null
+  appLock: number | null
 }
 
 let slot: RunSlot | null = null
@@ -111,39 +118,93 @@ export function getRunPath(...subPaths: string[]): string {
 export function releaseRunSlot(): void {
   if (!slot) return
   if (slot.fd !== null) unlockAndClose(slot.fd)
+  if (slot.appLock !== null) unlockAndClose(slot.appLock)
   slot = null
 }
 
-function takeRunSlot(appDir: string): RunSlot {
-  const runRoot = path.join(appDir, 'run')
-  fs.mkdirSync(runRoot, { recursive: true })
-  for (let index = 0; index < MAX_RUN_SLOTS; index++) {
-    const dir = path.join(runRoot, String(index))
-    fs.mkdirSync(dir, { recursive: true })
-    const lock = tryLockFile(path.join(dir, RUN_LOCK_FILE), false)
-    if (lock === 'held') continue
-    const taken: RunSlot = { appDir, index, dir, fd: lock === 'unsupported' ? null : lock }
-    if (lock === 'unsupported') {
-      logger.warn(`Cannot lock ${dir}; a second process of this app would share its stores`)
-    }
-    onRunSlotTaken(taken)
-    return taken
+function appLockPath(appDir: string): string {
+  return path.join(path.dirname(appDir), APP_LOCK_DIR, `${path.basename(appDir)}.lock`)
+}
+
+function lockApp(appDir: string, shared: boolean): number | 'held' | 'unsupported' {
+  const file = appLockPath(appDir)
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+  } catch {}
+  return tryLockFile(file, shared)
+}
+
+/**
+ * Take an app's storage for removal: no process of it runs, and none can start
+ * until this is released. `null` while one runs. The lock sits outside the
+ * app's folder, so removing the folder does not remove it.
+ */
+export function claimAppForRemoval(appDir: string): (() => void) | null {
+  if (slot?.appDir === appDir) return null
+  const lock = lockApp(appDir, false)
+  if (lock === 'held') return null
+  if (lock === 'unsupported') return isAppRunning(appDir) ? null : () => {}
+  if (isAppRunning(appDir)) {
+    unlockAndClose(lock)
+    return null
   }
-  throw new Error(`Every run folder of ${appDir} is in use`)
+  return () => unlockAndClose(lock)
+}
+
+function takeRunSlot(appDir: string): RunSlot {
+  // Before anything is created in the app's folder: a removal in progress would take it too.
+  const appLock = lockApp(appDir, true)
+  if (appLock === 'held') {
+    throw new CleanupStorageFailedError(`The storage of ${appDir} is being removed; try again`)
+  }
+  const heldAppLock = appLock === 'unsupported' ? null : appLock
+  try {
+    const runRoot = path.join(appDir, 'run')
+    fs.mkdirSync(runRoot, { recursive: true })
+    for (let index = 0; index < MAX_RUN_SLOTS; index++) {
+      const dir = path.join(runRoot, String(index))
+      fs.mkdirSync(dir, { recursive: true })
+      const lock = tryLockFile(path.join(dir, RUN_LOCK_FILE), false)
+      if (lock === 'held') continue
+      const taken: RunSlot = {
+        appDir,
+        index,
+        dir,
+        fd: lock === 'unsupported' ? null : lock,
+        appLock: heldAppLock
+      }
+      if (lock === 'unsupported') {
+        logger.warn(`Cannot lock ${dir}; a second process of this app would share its stores`)
+      }
+      onRunSlotTaken(taken)
+      return taken
+    }
+    throw new CleanupStorageFailedError(`Every run folder of ${appDir} is in use`)
+  } catch (error) {
+    if (heldAppLock !== null) unlockAndClose(heldAppLock)
+    throw error
+  }
 }
 
 function onRunSlotTaken(taken: RunSlot): void {
   // Scene packs belong to the session that wrote them, and any left here were
   // left by a process that ended without unloading.
   fs.rmSync(path.join(taken.dir, 'world-scenes'), { recursive: true, force: true })
-  writeAppInfo(taken.appDir, { name: getAppName(), lastRunAt: new Date().toISOString() })
+  const modelsDirs = new Set(readAppInfo(taken.appDir)?.modelsDirs ?? [])
+  const modelsDir = getConfiguredCacheDir()
+  if (!isDefaultModelsDir(modelsDir)) modelsDirs.add(path.resolve(modelsDir))
+  writeAppInfo(taken.appDir, {
+    name: getAppName(),
+    lastRunAt: new Date().toISOString(),
+    ...(modelsDirs.size > 0 && { modelsDirs: [...modelsDirs] })
+  })
   logger.debug(`Using run folder ${taken.dir}`)
 }
 
 /** Record the app's name and when it last ran, for the cleanup listing. */
 function writeAppInfo(appDir: string, info: AppInfo): void {
   const file = path.join(appDir, APP_INFO_FILE)
-  const temporary = `${file}.${Date.now()}.tmp`
+  const temporary = `${file}.${os.pid()}.tmp`
   try {
     fs.writeFileSync(temporary, JSON.stringify(info))
     fs.renameSync(temporary, file)
@@ -160,7 +221,10 @@ export function readAppInfo(appDir: string): AppInfo | null {
     if (typeof parsed.name !== 'string') return null
     return {
       name: parsed.name,
-      ...(typeof parsed.lastRunAt === 'string' && { lastRunAt: parsed.lastRunAt })
+      ...(typeof parsed.lastRunAt === 'string' && { lastRunAt: parsed.lastRunAt }),
+      ...(Array.isArray(parsed.modelsDirs) && {
+        modelsDirs: parsed.modelsDirs.filter((dir): dir is string => typeof dir === 'string')
+      })
     }
   } catch {
     return null

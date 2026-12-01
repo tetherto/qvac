@@ -12,10 +12,9 @@ export function attachModelFileHolds(modelId: string, taken: ModelFilesHold[]): 
   holds.set(modelId, taken)
 }
 
-/** Release a model's marks. Returns the units they covered. */
-export function releaseModelFileHolds(modelId: string): string[] {
+/** Release a model's marks. */
+export function releaseModelFileHolds(modelId: string): void {
   const taken = holds.get(modelId) ?? []
   holds.delete(modelId)
   for (const hold of taken) hold.release()
-  return [...new Set(taken.flatMap((hold) => hold.units))]
 }

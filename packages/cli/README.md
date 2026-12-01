@@ -200,6 +200,14 @@ qvac storage remove-partials          # partial downloads nobody is writing
 | `--force` | `remove-app`, `remove-model`: also act on running apps. Loaded models stay |
 | `--json`  | Output the result as JSON                                                  |
 
+Nothing is removed while any app is downloading a model; run the command again
+once the download ends.
+
+Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly
+under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and
+`corestore/`. `qvac storage` does not list them. Once no app on those versions
+is left, delete those four folders by hand.
+
 ### `configure`
 
 Interactively build a `qvac.config.json` with a starter `serve.models`, so you can go

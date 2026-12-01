@@ -42,7 +42,12 @@ import {
 } from '@/errors/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { getEngineLogger } from '@/logging/index'
-import { linkModelPath, restoreSharedNames, SharedFileGoneError } from '@/utils/cache/model-links'
+import {
+  holdModelsWhileResolving,
+  linkModelPath,
+  restoreSharedNames,
+  SharedFileGoneError
+} from '@/utils/cache/model-links'
 
 type ResolveMode = 'base' | 'stats'
 
@@ -439,7 +444,34 @@ async function resolveAndLink(
   fallbackSrc: string | undefined,
   security: DownloadSecurityOptions | undefined
 ): Promise<ResolveResult> {
-  await restoreSharedNames()
+  const releaseModels = await holdModelsWhileResolving(signal)
+  try {
+    await restoreSharedNames()
+    return await resolveAndLinkHeld(
+      modelSrc,
+      progressCallback,
+      seed,
+      mode,
+      signal,
+      hooks,
+      fallbackSrc,
+      security
+    )
+  } finally {
+    releaseModels()
+  }
+}
+
+async function resolveAndLinkHeld(
+  modelSrc: unknown,
+  progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
+  seed: boolean | undefined,
+  mode: ResolveMode,
+  signal: AbortSignal | undefined,
+  hooks: DownloadHooks | undefined,
+  fallbackSrc: string | undefined,
+  security: DownloadSecurityOptions | undefined
+): Promise<ResolveResult> {
   for (let attempt = 0; ; attempt++) {
     const colocated: string[] = []
     const result = await resolveModelPathInner(

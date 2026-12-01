@@ -1,7 +1,9 @@
 import test from 'brittle'
 import fs from 'bare-fs'
 import path from 'bare-path'
+import os from 'bare-os'
 import {
+  claimAppForRemoval,
   getAppDir,
   getAppLinksDir,
   getAppName,
@@ -10,7 +12,7 @@ import {
   unlockAndClose
 } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
-import { linkModelPath, sharedRelPath } from '@/utils/cache/model-links'
+import { holdModelsWhileResolving, linkModelPath, sharedRelPath } from '@/utils/cache/model-links'
 import {
   listAppStorage,
   removeAppStorage,
@@ -152,6 +154,66 @@ test('removePartials: removes partial downloads unless a download is running', a
   const idle = await removeIdlePartials()
   t.ok(idle.partials >= 1)
   t.absent(fs.existsSync(partial))
+})
+
+test('cleanup: nothing leaves the models folder while a model is being resolved', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('arriving.gguf')
+  const partial = `${sharedFile('arriving-next.gguf')}.part`
+  fs.writeFileSync(partial, 'half')
+  addApp('old-app', [shared])
+  const unit = sharedRelPath(shared)!
+  const release = await holdModelsWhileResolving()
+
+  t.alike((await removeModelForAllApps(unit)).skipped, [{ model: unit, reason: 'downloading' }])
+  t.alike((await removeIdlePartials()).skipped, [{ reason: 'downloading' }])
+  t.alike((await removeAppStorage('old-app')).skipped, [
+    { appName: 'old-app', reason: 'downloading' }
+  ])
+  t.ok(fs.existsSync(shared))
+  t.ok(fs.existsSync(partial))
+  t.ok(fs.existsSync(getAppDir('old-app')), 'the app keeps its folder until its links can go')
+
+  release()
+  t.alike((await removeAppStorage('old-app')).removed, [unit])
+  t.absent(fs.existsSync(getAppDir('old-app')))
+})
+
+test('removeApp: the app cannot start while its storage is being removed', async (t) => {
+  const home = useTempHome(t)
+  const release = claimAppForRemoval(getAppDir('leaving-app'))
+  t.ok(release)
+
+  const blocked = startChild(t, 'registry', home, 'leaving-app', 0)
+  await waitUntil(() => fs.existsSync(blocked.resultFile))
+  t.absent(blocked.result().ok, 'refused while the removal holds the app')
+
+  release!()
+  const started = startChild(t, 'registry', home, 'leaving-app', 20_000)
+  await waitUntil(() => fs.existsSync(started.resultFile))
+  t.ok(started.result().ok)
+  t.is(claimAppForRemoval(getAppDir('leaving-app')), null, 'and a running app cannot be claimed')
+})
+
+test('removeApp: links in a custom models folder the app used go too', async (t) => {
+  useTempHome(t)
+  const custom = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-custom-models-'))
+  t.teardown(() => fs.rmSync(custom, { recursive: true, force: true }))
+  const shared = path.join(custom, 'custom.gguf')
+  fs.writeFileSync(shared, 'model bytes')
+  const link = path.join(getAppLinksDir('old-app', custom), 'custom.gguf')
+  fs.mkdirSync(path.dirname(link), { recursive: true })
+  fs.linkSync(shared, link)
+  fs.mkdirSync(getAppDir('old-app'), { recursive: true })
+  fs.writeFileSync(
+    path.join(getAppDir('old-app'), 'app.json'),
+    JSON.stringify({ name: 'old-app', modelsDirs: [custom] })
+  )
+
+  const outcome = await removeAppStorage('old-app')
+  t.alike(outcome.removed, ['custom.gguf'])
+  t.absent(fs.existsSync(shared))
+  t.absent(fs.existsSync(path.join(custom, '.apps', 'old-app')))
 })
 
 test('handler: replies with the apps, and rejects a path outside the models folder', async (t) => {

@@ -130,6 +130,18 @@ test('remove: the file stays while another app links it, and goes with the last 
   t.absent(fs.existsSync(`${shared}.complete`), 'with its marker')
 })
 
+test('remove: a temporary link a dead process left does not keep the file', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('half-linked.gguf')
+  const linked = await linkModelPath(shared)
+  linked.hold.release()
+  fs.linkSync(shared, `${linked.path}.4242-0.qvac-link`)
+
+  t.is(await removeUnitForApp(sharedRelPath(shared)!), 'removed')
+  t.absent(fs.existsSync(shared))
+  t.absent(fs.existsSync(`${linked.path}.4242-0.qvac-link`))
+})
+
 test('remove: a file that only older SDKs used, with no links, is removed', async (t) => {
   useTempHome(t)
   const shared = sharedFile('legacy-only.gguf')

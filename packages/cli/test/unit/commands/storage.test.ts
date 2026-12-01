@@ -39,7 +39,8 @@ describe('storage: removal outcome', () => {
       skipped: [
         { appName: 'busy', reason: 'running' },
         { appName: 'me', model: 'x.gguf', reason: 'in-use' },
-        { reason: 'downloading' }
+        { reason: 'downloading' },
+        { appName: 'old', reason: 'downloading' }
       ]
     })
     assert.equal(
@@ -49,7 +50,8 @@ describe('storage: removal outcome', () => {
         'Removed 2 partial download(s)',
         'Skipped busy: the app is running (pass --force)',
         'Skipped me: x.gguf: the model is loaded',
-        'Skipped partial downloads: a download is running'
+        'Skipped partial downloads: a download is running',
+        'Skipped old: a model is being downloaded; try again after it'
       ].join('\n')
     )
   })

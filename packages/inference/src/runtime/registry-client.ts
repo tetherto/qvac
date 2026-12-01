@@ -43,9 +43,32 @@ export async function getRegistryClient(
   opening ??= openStore().finally(() => {
     opening = null
   })
-  const opened = await opening
-  if (options.signal?.aborted) throw cancelled()
+  const opened = await untilAborted(opening, options.signal, cancelled)
   return opened.client
+}
+
+// A cancelled caller stops waiting; the open carries on for the others.
+function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+  cancelled: () => Error
+): Promise<T> {
+  if (!signal) return work
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(cancelled())
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        if (signal.aborted) reject(cancelled())
+        else resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+    )
+  })
 }
 
 async function openStore(): Promise<OpenStore> {
@@ -71,8 +94,14 @@ async function openStore(): Promise<OpenStore> {
     resume: () => client.resume()
   }
   registerCorestore(lifecycle, { label: 'registry-client', createdAt: Date.now() })
-  // Opened by work that began before a suspend: it would otherwise sync in the background.
-  if (getLifecycleState() !== 'active') await client.suspend()
+  try {
+    // Opened by work that began before a suspend: it would otherwise sync in the background.
+    if (getLifecycleState() !== 'active') await client.suspend()
+  } catch (error) {
+    unregisterCorestore(lifecycle)
+    await client.close().catch(() => {})
+    throw error
+  }
   store = { client, lifecycle }
   logger.info('✅ Registry client ready')
   return store

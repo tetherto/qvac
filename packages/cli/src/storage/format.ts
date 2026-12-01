@@ -38,6 +38,7 @@ function formatSkip(skip: Skip): string {
   const subject = [skip.appName, skip.model].filter(Boolean).join(': ')
   if (skip.reason === 'running') return `Skipped ${subject}: the app is running (pass --force)`
   if (skip.reason === 'in-use') return `Skipped ${subject}: the model is loaded`
+  if (subject) return `Skipped ${subject}: a model is being downloaded; try again after it`
   return 'Skipped partial downloads: a download is running'
 }
 

@@ -2,6 +2,7 @@ import fs, { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import {
   appFolderName,
+  claimAppForRemoval,
   getAppDir,
   getAppLinksDir,
   getAppName,
@@ -16,6 +17,7 @@ import {
 } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
+  claimModelsForCleanup,
   listAppUnits,
   removeUnitForApp,
   sharedRelPath,
@@ -28,6 +30,7 @@ import { CleanupStorageFailedError } from '@/errors/index'
 const logger = getEngineLogger()
 
 const LOCK_DIR_NAME = '.locks'
+const CLEANUP_LOCK_FILE = 'cleanup.lock'
 
 export interface AppStorageEntry {
   appName: string
@@ -81,27 +84,53 @@ export async function listAppStorage(): Promise<AppStorageEntry[]> {
 /**
  * Remove one app's links and stores. A running app is skipped unless `force`
  * is set; then its loaded models and the run folders its processes hold stay.
+ * Nothing is removed from a models folder while a model is being resolved into it.
  */
 export async function removeAppStorage(appName: string, force = false): Promise<CleanupOutcome> {
   const outcome: CleanupOutcome = { removed: [], skipped: [], partials: 0 }
   const folder = appFolderName(appName)
   const appDir = getAppDir(folder)
-  const running = isAppRunning(appDir)
-  if (running && !force) {
+  // Held to the end, so the app cannot start while its folder is removed.
+  const releaseApp = claimAppForRemoval(appDir)
+  if (!releaseApp && !force) {
     outcome.skipped.push({ appName, reason: 'running' })
     return outcome
   }
 
-  for (const { unit } of await listAppUnits(folder)) {
-    const result = await removeUnitForApp(unit, { appFolder: folder })
-    if (result === 'in-use') outcome.skipped.push({ appName, model: unit, reason: 'in-use' })
-    else if (result === 'removed') outcome.removed.push(unit)
-  }
-  for (const runDir of listRunDirs(appDir)) removeRunDir(runDir)
+  try {
+    const modelsDirs = new Set([
+      path.resolve(getConfiguredCacheDir()),
+      ...(readAppInfo(appDir)?.modelsDirs ?? [])
+    ])
+    for (const modelsDir of modelsDirs) {
+      const releaseModels = claimModelsForCleanup(modelsDir)
+      if (!releaseModels) {
+        outcome.skipped.push({ appName, reason: 'downloading' })
+        continue
+      }
+      try {
+        for (const { unit } of await listAppUnits(folder, modelsDir)) {
+          const result = await removeUnitForApp(unit, { appFolder: folder, modelsDir })
+          if (result === 'in-use') outcome.skipped.push({ appName, model: unit, reason: 'in-use' })
+          else if (result === 'removed') outcome.removed.push(unit)
+        }
+      } finally {
+        releaseModels()
+      }
+    }
+    for (const runDir of listRunDirs(appDir)) removeRunDir(runDir)
 
-  if (!running && outcome.skipped.length === 0) {
-    await fsPromises.rm(appDir, { recursive: true, force: true })
-    await fsPromises.rm(path.dirname(getAppLinksDir(folder)), { recursive: true, force: true })
+    if (releaseApp && outcome.skipped.length === 0) {
+      for (const modelsDir of modelsDirs) {
+        await fsPromises.rm(path.dirname(getAppLinksDir(folder, modelsDir)), {
+          recursive: true,
+          force: true
+        })
+      }
+      await fsPromises.rm(appDir, { recursive: true, force: true })
+    }
+  } finally {
+    releaseApp?.()
   }
   logger.info(`🧹 Removed the storage of app ${appName}`)
   return outcome
@@ -110,46 +139,63 @@ export async function removeAppStorage(appName: string, force = false): Promise<
 /**
  * Remove a model for every app: each app's link to it, then its files. An app
  * that is running keeps its link unless `force` is set, and a process that has
- * the model loaded always keeps it.
+ * the model loaded always keeps it. Nothing is removed while a model is being
+ * resolved: a download's finished files have no link yet to keep them.
  */
 export async function removeModelForAllApps(model: string, force = false): Promise<CleanupOutcome> {
   const outcome: CleanupOutcome = { removed: [], skipped: [], partials: 0 }
   const modelsDir = getConfiguredCacheDir()
   const unit = toUnit(model, modelsDir)
   const current = appFolderName(getAppName())
-
-  for (const app of await listAppStorage()) {
-    if (app.current || !app.models.some((linked) => linked.unit === unit)) continue
-    if (app.running && !force) {
-      outcome.skipped.push({ appName: app.appName, model: unit, reason: 'running' })
-      continue
-    }
-    if ((await removeUnitForApp(unit, { appFolder: app.folder })) === 'in-use') {
-      outcome.skipped.push({ appName: app.appName, model: unit, reason: 'in-use' })
-    }
+  const releaseModels = claimModelsForCleanup(modelsDir)
+  if (!releaseModels) {
+    outcome.skipped.push({ model: unit, reason: 'downloading' })
+    return outcome
   }
-  // Last, as this app: also removes files that only older SDKs used, which hold no links.
-  const result = await removeUnitForApp(unit, { appFolder: current })
-  if (result === 'in-use') {
-    outcome.skipped.push({ appName: getAppName(), model: unit, reason: 'in-use' })
-  } else if (result === 'removed') {
-    outcome.removed.push(unit)
+
+  try {
+    for (const app of await listAppStorage()) {
+      if (app.current || !app.models.some((linked) => linked.unit === unit)) continue
+      if (app.running && !force) {
+        outcome.skipped.push({ appName: app.appName, model: unit, reason: 'running' })
+        continue
+      }
+      if ((await removeUnitForApp(unit, { appFolder: app.folder })) === 'in-use') {
+        outcome.skipped.push({ appName: app.appName, model: unit, reason: 'in-use' })
+      }
+    }
+    // Last, as this app: also removes files that only older SDKs used, which hold no links.
+    const result = await removeUnitForApp(unit, { appFolder: current })
+    if (result === 'in-use') {
+      outcome.skipped.push({ appName: getAppName(), model: unit, reason: 'in-use' })
+    } else if (result === 'removed') {
+      outcome.removed.push(unit)
+    }
+  } finally {
+    releaseModels()
   }
   logger.info(`🧹 Removed ${unit} for every app it could`)
   return outcome
 }
 
 /**
- * Remove partial downloads that nobody is writing. Every download holds a lock
- * under `.locks/` while it runs, so nothing is removed while any lock is held.
+ * Remove partial downloads that nobody is writing. Nothing is removed while a
+ * model is being resolved, or while an older SDK, which only takes the
+ * per-download locks under `.locks/`, holds one of them.
  */
 export async function removeIdlePartials(): Promise<CleanupOutcome> {
   const outcome: CleanupOutcome = { removed: [], skipped: [], partials: 0 }
   const modelsDir = getConfiguredCacheDir()
   const lockDir = path.join(modelsDir, LOCK_DIR_NAME)
+  const releaseModels = claimModelsForCleanup(modelsDir)
+  if (!releaseModels) {
+    outcome.skipped.push({ reason: 'downloading' })
+    return outcome
+  }
   const held: number[] = []
   try {
     for (const name of listFiles(lockDir)) {
+      if (name === CLEANUP_LOCK_FILE) continue
       const lock = tryLockFile(path.join(lockDir, name), false, false)
       if (lock === 'held') {
         outcome.skipped.push({ reason: 'downloading' })
@@ -163,6 +209,7 @@ export async function removeIdlePartials(): Promise<CleanupOutcome> {
     }
   } finally {
     for (const fd of held) unlockAndClose(fd)
+    releaseModels()
   }
   if (outcome.partials > 0) logger.info(`🧹 Removed ${outcome.partials} partial download(s)`)
   return outcome
@@ -202,7 +249,7 @@ function listFolders(dir: string): string[] {
         isDirectory(): boolean
       }>
     )
-      .filter((entry) => entry.isDirectory())
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
       .map((entry) => entry.name)
   } catch {
     return []

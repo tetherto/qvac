@@ -1,6 +1,8 @@
 import test from 'brittle'
 import fs from 'bare-fs'
 import path from 'bare-path'
+import { AbortController } from 'bare-abort-controller'
+import { QVACRegistryClient } from '@qvac/registry-client'
 import {
   appFolderName,
   getAppDir,
@@ -85,6 +87,32 @@ test('registry store: processes of one app each open their own store without wai
     t.is(path.dirname(path.dirname(runDir)), getAppDir(), 'under the same app')
     t.ok(isRunDirHeld(runDir), 'held while the process runs')
   }
+})
+
+test('registry store: a cancelled caller stops waiting for the store to open', async (t) => {
+  useTempHome(t)
+  let finishOpen!: () => void
+  const opened = new Promise<void>((resolve) => {
+    finishOpen = resolve
+  })
+  const proto = QVACRegistryClient.prototype as unknown as Record<string, unknown>
+  const original = proto['_open']
+  proto['_open'] = async function (this: { corestore: { ready(): Promise<void> } }) {
+    await this.corestore.ready()
+    await opened
+  }
+  t.teardown(() => {
+    proto['_open'] = original
+  })
+
+  const controller = new AbortController()
+  const cancelled = getRegistryClient({ signal: controller.signal })
+  const other = getRegistryClient()
+  controller.abort(undefined)
+  await t.exception(cancelled, 'rejects while the store is still opening')
+
+  finishOpen()
+  t.ok(await other, 'the open carries on for the other caller')
 })
 
 test('registry store: another app opens its own store beside this one', async (t) => {

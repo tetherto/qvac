@@ -52,6 +52,8 @@ export interface ResolveSession {
   cancelAll(): void
   /** The in-use marks on every model file resolved so far, handed to the caller. */
   takeFileHolds(): ModelFilesHold[]
+  /** Release the marks still here, and any a resolve still running takes later. */
+  releaseFileHolds(): void
 }
 
 export function createResolveSession(options: ResolveSessionOptions): ResolveSession {
@@ -60,13 +62,15 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
   const resolveResults: ResolveResult[] = []
   const activeDownloadKeys = new Set<string>()
   let fileHolds: ModelFilesHold[] = []
+  let holdsReleased = false
 
   const downloadHooks: DownloadHooks = {
     onDownloadKey(key: string) {
       activeDownloadKeys.add(key)
     },
     onModelFilesHeld(hold: ModelFilesHold) {
-      fileHolds.push(hold)
+      if (holdsReleased) hold.release()
+      else fileHolds.push(hold)
     },
     ...(requestBinding !== undefined && { requestBinding })
   }
@@ -159,11 +163,17 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
     return taken
   }
 
+  function releaseFileHolds() {
+    holdsReleased = true
+    for (const hold of takeFileHolds()) hold.release()
+  }
+
   return {
     resolvePrimaryModelPath,
     createResolveContext,
     getAggregateResult,
     cancelAll,
-    takeFileHolds
+    takeFileHolds,
+    releaseFileHolds
   }
 }

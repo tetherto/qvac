@@ -267,7 +267,7 @@ export async function handleLoadModel(
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   } finally {
-    for (const hold of resolveSession?.takeFileHolds() ?? []) hold.release()
+    resolveSession?.releaseFileHolds()
   }
 }
 
