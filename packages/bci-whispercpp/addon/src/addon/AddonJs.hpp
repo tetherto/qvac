@@ -136,6 +136,7 @@ struct FitDevice {
 struct FitResult {
   std::string status;
   std::vector<FitDevice> devices;
+  std::optional<std::string> reason;
 };
 
 // The PCI bus ID when the backend reports one, so the same GPU matches across
@@ -184,10 +185,11 @@ inline FitDevice fitDevice(
 // request or model file the fitter refuses rejects as an invalid argument, and
 // any other failure as an internal one.
 inline FitResult unsizedOrThrow(const std::string& reason) {
-  if (reason == "measurement-failed" ||
+  if (reason == "coreml-memory-estimate-unavailable" ||
+      reason == "measurement-failed" ||
       reason == "memory-capacity-unavailable" ||
       reason == "backend-memory-unavailable") {
-    return FitResult{"unknown", {}};
+    return FitResult{"unknown", {}, reason};
   }
   const bool invalid = reason == "invalid-arguments" ||
                        reason == "model-unreadable" ||
@@ -345,6 +347,9 @@ inline js_value_t* fitResultObject(js_env_t* env, const FitResult& fit) {
   }
   result.setProperty(env, "devices", devices);
   result.setProperty(env, "stats", js::Object::create(env));
+  if (fit.reason.has_value()) {
+    result.setProperty(env, "reason", js::String::create(env, *fit.reason));
+  }
   return result;
 }
 
