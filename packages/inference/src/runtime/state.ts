@@ -7,7 +7,9 @@ import {
   ConfigAlreadySetError
 } from '@/errors/index'
 import type { QvacConfig, RuntimeContext, CanonicalModelType } from '@/schemas/index'
+import { renameLegacyConfigKeys } from '@/schemas/legacy-keys'
 import { getEngineLogger, setGlobalConsoleOutput, setGlobalLogLevel } from '@/logging/index'
+import { warnLegacyKey } from '@/runtime/legacy-keys'
 
 export {
   CANONICAL_TO_ALIAS,
@@ -42,8 +44,7 @@ const configRegistry: QvacConfig = {
   registryDownloadMaxRetries: undefined,
   registryStreamTimeoutMs: undefined,
   fitStubBudgetMs: undefined,
-  deviceDefaults: undefined,
-  ragTurbovec: undefined
+  deviceDefaults: undefined
 }
 
 let configIsSet = false
@@ -142,15 +143,13 @@ export function setConfig(config: QvacConfig) {
   }
 
   if (config.deviceDefaults !== undefined && config.deviceDefaults !== null) {
-    configRegistry.deviceDefaults = config.deviceDefaults
+    configRegistry.deviceDefaults = renameLegacyConfigKeys(config, warnLegacyKey).deviceDefaults
     logger.info(`✅ Device defaults configured: ${config.deviceDefaults.length} pattern(s)`)
   }
 
-  if (config.ragTurbovec !== undefined && config.ragTurbovec !== null) {
-    configRegistry.ragTurbovec = config.ragTurbovec
-    logger.info(
-      `✅ New RAG workspaces will use ${config.ragTurbovec ? 'TurboVec' : 'HyperDB'} (ragTurbovec: ${config.ragTurbovec})`
-    )
+  if (config.deadlines !== undefined && config.deadlines !== null) {
+    configRegistry.deadlines = config.deadlines
+    logger.info('✅ Request deadlines configured')
   }
 
   // Mark config as set - now it's immutable

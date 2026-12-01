@@ -2,14 +2,14 @@ import type { Step, TestDefinition } from '@qvac/test-suite'
 import type { ToolDialect } from './wire-types.js'
 
 interface GenerationParams {
-  temp?: number
+  temperature?: number
   seed?: number
   predict?: number
 }
 
 interface JsonSchemaResponseFormat {
   type: 'json_schema'
-  json_schema: {
+  jsonSchema: {
     name: string
     schema: Record<string, unknown>
     strict?: boolean
@@ -20,8 +20,7 @@ interface BatchPrompt {
   id?: string
   history: Array<{
     role: string
-    content: string
-    attachments?: Array<{ path: string }>
+    content: string | Array<{ type: 'text'; text: string } | { type: 'media'; path: string }>
   }>
   generationParams?: GenerationParams
   responseFormat?: JsonSchemaResponseFormat
@@ -102,10 +101,10 @@ function createBatchCompletionTest(
   }
 }
 
-const deterministic: GenerationParams = { temp: 0, seed: 42, predict: 16 }
+const deterministic: GenerationParams = { temperature: 0, seed: 42, predict: 16 }
 const markerDeterministic: GenerationParams = { ...deterministic, predict: 32 }
 const visionDeterministic: GenerationParams = {
-  temp: 0,
+  temperature: 0,
   seed: 42,
   predict: 128
 }
@@ -114,7 +113,7 @@ const ELEPHANT_IMAGE_TERMS = ['elephant', 'tusk', 'trunk']
 function markerResponseFormat(marker: string) {
   return {
     type: 'json_schema',
-    json_schema: {
+    jsonSchema: {
       name: 'BatchMarker',
       strict: true,
       schema: {
@@ -284,7 +283,7 @@ export const batchCompletionToolCalling = createBatchCompletionTest(
             }
           }
         ],
-        generationParams: { temp: 0, seed: 42, predict: 96 }
+        generationParams: { temperature: 0, seed: 42, predict: 96 }
       },
       {
         id: 'plain',
@@ -322,8 +321,10 @@ const visionMixedPrompts = (image: string) => [
     history: [
       {
         role: 'user',
-        content: 'What animal is in this image? Reply with one word.',
-        attachments: [{ path: image }]
+        content: [
+          { type: 'media' as const, path: image },
+          { type: 'text' as const, text: 'What animal is in this image? Reply with one word.' }
+        ]
       }
     ],
     generationParams: visionDeterministic
@@ -375,8 +376,10 @@ export const batchCompletionVisionMissingImage = createBatchCompletionTest(
         history: [
           {
             role: 'user',
-            content: 'What is in this image?',
-            attachments: [{ path: 'shared-test-data/images/nonexistent.jpg' }]
+            content: [
+              { type: 'media', path: 'shared-test-data/images/nonexistent.jpg' },
+              { type: 'text', text: 'What is in this image?' }
+            ]
           }
         ],
         generationParams: visionDeterministic

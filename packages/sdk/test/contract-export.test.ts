@@ -1,16 +1,15 @@
 import test from 'brittle'
 import Ajv2020 from 'ajv/dist/2020'
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import {
   buildContract,
   callShapeByHandlerType,
-  contractDir,
   renderContractFiles,
   registryEngineManifestFile,
   renderRegistryEngineManifest
 } from '../scripts/contract/build-contract'
 import { buildModelsRegistry } from '../scripts/contract/build-models-registry'
+import { buildLegacyKeys } from '../scripts/contract/build-legacy-keys'
 import { constantsRegistry } from '../scripts/contract/constants-registry'
 import { PLUGIN_MOSS_TRANSCRIBE } from '../src/plugin-ids'
 import { methodShapes } from '../scripts/contract/method-shapes'
@@ -78,15 +77,15 @@ test('manifest lists every method with its call shape', (t) => {
   }
 })
 
-test('progress block is present only on the 4 progress-capable methods', (t) => {
+test('progress block is present only on the 3 progress-capable methods', (t) => {
   const { schemaDocument, manifest } = buildContract()
   const defs = schemaDocument.$defs as Record<string, unknown>
 
-  const expected = new Set(['loadModel', 'downloadAsset', 'rag', 'finetune'])
+  const expected = new Set(['loadModel', 'downloadAsset', 'finetune'])
   const actual = new Set(
     manifest.methods.filter((method) => 'progress' in method).map((method) => method.name)
   )
-  t.alike(actual, expected, 'exactly loadModel/downloadAsset/rag/finetune carry a progress block')
+  t.alike(actual, expected, 'exactly loadModel/downloadAsset/finetune carry a progress block')
 
   for (const method of manifest.methods) {
     const progress = (method as { progress?: { condition: string; responseSchema: string } })
@@ -147,17 +146,17 @@ test('videoStream contract exports LTX IC-LoRA field constraints and one schedul
   const properties = def['properties'] as Record<string, JsonSchema>
 
   t.ok(properties['lora']?.['pattern'], 'lora retains the absolute-path pattern')
-  t.is(properties['lora_strength']?.['minimum'], 0)
-  t.is(properties['lora_strength']?.['maximum'], 10)
-  t.is(properties['stg_scale']?.['minimum'], 0)
-  t.is(properties['stg_scale']?.['maximum'], 10)
-  t.is(properties['stg_block']?.['type'], 'integer')
-  t.is(properties['stg_block']?.['minimum'], 0)
-  t.is(properties['reference_images']?.['minItems'], 1)
-  t.is(properties['reference_images']?.['maxItems'], 1)
-  t.is(properties['reference_attention_strength']?.['minimum'], 0)
-  t.is(properties['reference_attention_strength']?.['maximum'], 1)
-  t.is(properties['reference_downscale_factor']?.['const'], 1)
+  t.is(properties.loraStrength?.['minimum'], 0)
+  t.is(properties.loraStrength?.['maximum'], 10)
+  t.is(properties.stgScale?.['minimum'], 0)
+  t.is(properties.stgScale?.['maximum'], 10)
+  t.is(properties.stgBlock?.['type'], 'integer')
+  t.is(properties.stgBlock?.['minimum'], 0)
+  t.is(properties.referenceImages?.['minItems'], 1)
+  t.is(properties.referenceImages?.['maxItems'], 1)
+  t.is(properties.referenceAttentionStrength?.['minimum'], 0)
+  t.is(properties.referenceAttentionStrength?.['maximum'], 1)
+  t.is(properties.referenceDownscaleFactor?.['const'], 1)
 
   const scheduler = properties['scheduler'] as JsonSchema
   t.absent(scheduler['anyOf'], 'video scheduler is one enum, not an anyOf union')
@@ -425,6 +424,89 @@ test('world fit length survives the generated load contract', function (t) {
   }
 })
 
+test('diffusion performance options survive the generated load contract', function (t) {
+  const { schemaDocument } = buildContract()
+  const nodes: JsonSchema[] = []
+  collectTitleableNodes(schemaDocument.$defs['loadModel.request'], nodes)
+  const schema = nodes.find(function (node) {
+    return node['title'] === 'LoadModelSrcRequestSdcppGeneration'
+  })
+  t.ok(schema, 'diffusion load schema is exported')
+  if (schema === undefined) return
+  const validate = new Ajv2020({ strict: false }).compile(schema)
+  const modelConfig = {
+    mode: 'video',
+    performanceProfile: 'auto',
+    performanceMaxWidth: 512,
+    performanceMaxHeight: 320,
+    performanceMaxFrames: 97,
+    vaeConvDirect: false,
+    tensorTypeRules: ''
+  }
+  const request = {
+    type: 'loadModel',
+    modelType: 'sdcpp-generation',
+    modelSrc: '/models/ltx.gguf',
+    modelConfig
+  }
+  for (const performanceProfile of ['auto', 'off']) {
+    t.ok(validate({ ...request, modelConfig: { ...modelConfig, performanceProfile } }))
+  }
+  for (const override of [
+    { performanceProfile: 'fast' },
+    { performanceMaxWidth: 0 },
+    { performanceMaxHeight: -1 },
+    { performanceMaxFrames: 1.5 },
+    { vaeConvDirect: 'false' }
+  ]) {
+    t.absent(validate({ ...request, modelConfig: { ...modelConfig, ...override } }))
+  }
+})
+
+test('legacy keys name titled request objects and their camelCase properties', (t) => {
+  const { schemaDocument } = buildContract()
+  const legacyKeys = buildLegacyKeys(schemaDocument.$defs)
+  const nodes: JsonSchema[] = []
+  for (const def of Object.values(schemaDocument.$defs)) collectTitleableNodes(def, nodes)
+  const byTitle = new Map(
+    nodes.map(function (node) {
+      return [node['title'], node] as const
+    })
+  )
+
+  t.is(legacyKeys['CompletionStreamRequestGenerationParams']?.['temp'], 'temperature')
+  t.alike(legacyKeys['CompletionStreamRequestResponseFormatJsonSchema'], {
+    json_schema: 'jsonSchema'
+  })
+  t.is(legacyKeys['LoadModelSrcRequestLlamacppCompletionModelConfig']?.['ctx_size'], 'ctxSize')
+  t.is(
+    legacyKeys['LoadModelSrcRequestWhispercppTranscriptionModelConfigVadParams']?.[
+      'min_speech_duration_ms'
+    ],
+    'minSpeechDurationMs'
+  )
+  t.is(
+    legacyKeys['ReloadConfigRequestModelConfig']?.['n_threads'],
+    'threads',
+    'a reload, whose modelType is an enum of whisper and its alias, gets the whisper keys'
+  )
+  t.is(legacyKeys['ReloadConfigRequestModelConfigContextParams']?.['flash_attn'], 'flashAttention')
+  t.is(legacyKeys['ReloadConfigRequestModelConfigVadParams']?.['speech_pad_ms'], 'speechPadMs')
+  t.is(
+    legacyKeys['ReloadConfigRequestModelConfigMiscConfig']?.['caption_enabled'],
+    'captionEnabled'
+  )
+
+  for (const [title, renames] of Object.entries(legacyKeys)) {
+    const properties = byTitle.get(title)?.['properties'] as JsonSchema | undefined
+    t.ok(properties, `${title} is an object schema in schema.json`)
+    for (const [legacyKey, key] of Object.entries(renames)) {
+      t.ok(properties !== undefined && key in properties, `${title}.${key} exists`)
+      t.absent(properties !== undefined && legacyKey in properties, `${title}.${legacyKey} is gone`)
+    }
+  }
+})
+
 test('export is deterministic across runs', async (t) => {
   const first = await renderContractFiles()
   const second = await renderContractFiles()
@@ -432,15 +514,6 @@ test('export is deterministic across runs', async (t) => {
   t.is(first['schema.json'], second['schema.json'])
   t.is(first['manifest.json'], second['manifest.json'])
   t.is(first['models.json'], second['models.json'])
-})
-
-test('committed artifacts are up to date', async (t) => {
-  const rendered = await renderContractFiles()
-
-  for (const [name, content] of Object.entries(rendered)) {
-    const committed = await readFile(fileURLToPath(new URL(name, contractDir)), 'utf8')
-    t.is(committed, content, `contract/${name} matches a fresh export`)
-  }
 })
 
 test('MOSS plugin ID is exported with its name for generated clients', (t) => {

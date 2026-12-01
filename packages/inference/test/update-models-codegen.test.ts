@@ -52,11 +52,213 @@ test('codegen emits registry strings as data', (t) => {
   t.is(entry.engine, 'llamacpp-completion')
 })
 
+test('codegen keeps all TranscribePsy EU Core ML components distinct and private', (t) => {
+  const root = 'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/'
+  const bundles = [
+    ['decoder', 'DECODER'],
+    ['encoder-shared', 'ENCODER_SHARED']
+  ] as const
+  const components = [
+    ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
+    ['coremldata.bin', 'COREMLDATA_BIN'],
+    ['model.mil', 'MODEL_MIL'],
+    ['weights/weight.bin', 'WEIGHTS_WEIGHT_BIN']
+  ] as const
+  const paths = bundles.flatMap(([bundle]) =>
+    components.map(([file]) => `${root}transcribepsy-250m-eu-${bundle}.mlmodelc/${file}`)
+  )
+  const primary = model({
+    registryPath: 'qvac_models_compiled/ggml/transcribepsy/2026-11-09/transcribepsy-250m-eu.gguf',
+    registrySource: 's3',
+    modelId: 'transcribepsy-250m-eu.gguf',
+    addon: 'parakeet',
+    engine: 'parakeet-transcription',
+    quantization: 'q8_0',
+    params: '250M'
+  })
+  const grouped = groupCompanionSets([
+    primary,
+    ...paths.map((registryPath) => model({ ...primary, registryPath, quantization: '' }))
+  ])
+  const output = generateModelsFileContent(grouped)
+
+  t.alike(
+    catalogModels(output).map((entry) => entry.registryPath),
+    [primary.registryPath, ...paths]
+  )
+  t.alike(
+    catalogModels(output)
+      .slice(1)
+      .map((entry) => entry.name),
+    bundles.flatMap(([, bundleName]) =>
+      components.map(([, fileName]) => `PARAKEET_TRANSCRIBEPSY_250M_EU_${bundleName}_${fileName}`)
+    )
+  )
+  t.alike(
+    [...output.matchAll(/^export const (PARAKEET_\w+) =/gm)].map((match) => match[1]),
+    ['PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0']
+  )
+})
+
+test('codegen gives Stable Diffusion Core ML components stable bundle-qualified names', (t) => {
+  const bundles = [
+    ['2026-11-19/sd21base_unet_p6', '2026_11_19_SD21BASE_UNET_P6', true],
+    ['2026-11-19/sdxs_tae_decoder', '2026_11_19_SDXS_TAE_DECODER', true],
+    ['2026-11-19/sdxs_unet_fp16', '2026_11_19_SDXS_UNET_FP16', true],
+    ['2026-11-19/taesd_decoder', '2026_11_19_TAESD_DECODER', true],
+    [
+      '2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1',
+      '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1',
+      false
+    ],
+    [
+      '2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2',
+      '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2',
+      false
+    ],
+    [
+      '2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1',
+      '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1',
+      false
+    ],
+    [
+      '2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2',
+      '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2',
+      false
+    ],
+    ['2026-11-23/taesdxl_decoder_768', '2026_11_23_TAESDXL_DECODER_768', false]
+  ] as const
+  const components = [
+    ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
+    ['coremldata.bin', 'COREMLDATA_BIN'],
+    ['model.mil', 'MODEL_MIL'],
+    ['weights/weight.bin', 'WEIGHTS_WEIGHT_BIN']
+  ] as const
+  const metadata = ['metadata.json', 'METADATA_JSON'] as const
+  const expected = bundles.flatMap(([bundle, prefix, hasMetadata]) =>
+    (hasMetadata ? [...components, metadata] : components).map(([file, suffix]) => ({
+      registryPath: `qvac_models_compiled/ggml/stable-diffusion/${bundle}.mlmodelc/${file}`,
+      name: `${prefix}_MLMODELC_${suffix}`
+    }))
+  )
+  const grouped = groupCompanionSets(
+    expected.map(({ registryPath }) =>
+      model({
+        registryPath,
+        registrySource: 's3',
+        addon: 'diffusion',
+        engine: 'sdcpp-generation',
+        quantization: '',
+        params: ''
+      })
+    )
+  )
+  const output = generateModelsFileContent(grouped)
+  const entries = (source: string) =>
+    catalogModels(source).map(({ registryPath, name }) => ({ registryPath, name }))
+
+  t.alike(entries(output), expected)
+  t.alike(entries(generateModelsFileContent(grouped.slice().reverse())), expected.slice().reverse())
+  t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
+})
+
+test('codegen keeps dated copies of a diffusion Core ML bundle distinct', (t) => {
+  const grouped = groupCompanionSets(
+    ['2026-11-19', '2026-11-30'].map((date) =>
+      model({
+        registryPath: `stable-diffusion/${date}/sd21base_unet_p6.mlmodelc/model.mil`,
+        registrySource: 's3',
+        addon: 'diffusion',
+        engine: 'sdcpp-generation'
+      })
+    )
+  )
+  const names = (entries: ProcessedModel[]) =>
+    catalogModels(generateModelsFileContent(entries)).map(({ name }) => name)
+  const expected = [
+    '2026_11_19_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
+    '2026_11_30_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL'
+  ]
+
+  t.alike(names(grouped), expected)
+  t.alike(names(grouped.slice().reverse()), expected.slice().reverse())
+  t.alike(names(grouped.slice(0, 1)), expected.slice(0, 1))
+  t.alike(
+    names(
+      grouped.map((entry) => ({
+        ...entry,
+        registryPath: `new/storage/2025-01-01/${entry.registryPath}`
+      }))
+    ),
+    expected,
+    'moving the storage prefix leaves names stable'
+  )
+})
+
+test('codegen accepts a literal percent in an S3 diffusion Core ML bundle path', (t) => {
+  const grouped = groupCompanionSets([
+    model({
+      registryPath: 'stable-diffusion/sd21base_unet_50%pruned.mlmodelc/model.mil',
+      registrySource: 's3',
+      addon: 'diffusion',
+      engine: 'sdcpp-generation'
+    })
+  ])
+
+  const [entry] = catalogModels(generateModelsFileContent(grouped))
+  t.is(entry?.name, 'SD21BASE_UNET_50_PRUNED_MLMODELC_MODEL_MIL')
+})
+
+test('codegen keeps Core ML components with uppercase bundle extensions private', (t) => {
+  const grouped = groupCompanionSets([
+    model({
+      registryPath: 'stable-diffusion/unet.MLMODELC/model.mil',
+      addon: 'diffusion',
+      engine: 'sdcpp-generation'
+    }),
+    model({
+      registryPath: 'stable-diffusion/unet.MLPACKAGE/Manifest.json',
+      addon: 'diffusion',
+      engine: 'sdcpp-generation'
+    })
+  ])
+  const output = generateModelsFileContent(grouped)
+
+  t.alike(
+    catalogModels(output).map(({ name }) => name),
+    ['UNET_MLMODELC_MODEL_MIL', 'UNET_MLPACKAGE_MANIFEST_JSON']
+  )
+  t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
+})
+
+test('codegen rejects stable component name collisions before adding a numeric suffix', (t) => {
+  const cases = [
+    ['diffusion', 'sdcpp-generation', 'resolve/abc', 'sdxl-unet.mlmodelc/model.mil'],
+    ['parakeet', 'parakeet-transcription', '2026-10-23', 'parakeet-encoder.mlmodelc/model.mil'],
+    ['audiogen', 'audiogen-ggml', '2026-10-28', 'vae-decoder.mlpackage/Manifest.json'],
+    ['nmt', 'nmtcpp-translation', 'bergamot-azen', 'build-1/metadata.json']
+  ] as const
+  for (const [addon, engine, prefix, path] of cases) {
+    const grouped = groupCompanionSets(
+      [path, path.replace('-', '_')].map((component) =>
+        model({ registryPath: `${prefix}/${component}`, addon, engine })
+      )
+    )
+    t.exception(
+      () => generateModelsFileContent(grouped),
+      /Catalog component name collision:/,
+      addon
+    )
+  }
+})
+
 test('codegen catalogs Core ML source-package files without public model exports', (t) => {
   const paths = [
     'acestep/vae-decoder.mlpackage/Manifest.json',
     'acestep/vae-decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel',
-    'acestep/vae-decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin'
+    'acestep/vae-decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin',
+    'acestep/vae-decoder.mlmodelc/model.mil',
+    'acestep/vae-decoder.mlmodelc/weights/weight.bin'
   ]
   const primary = model({
     registryPath: 'acestep/acestep-v15-turbo-F16.gguf',
@@ -81,6 +283,46 @@ test('codegen catalogs Core ML source-package files without public model exports
     1,
     'only the GGUF has a public constant'
   )
-  t.absent(output.includes('export const AUDIOGEN_MANIFEST ='))
-  t.absent(output.includes('export const AUDIOGEN_MODEL ='))
+  t.alike(
+    catalogModels(output).map(({ name }) => name),
+    [
+      'AUDIOGEN_ACESTEP_V15_TURBO_F16',
+      'AUDIOGEN_VAE_DECODER_MLPACKAGE_MANIFEST_JSON',
+      'AUDIOGEN_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_MODEL_MLMODEL',
+      'AUDIOGEN_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_WEIGHTS_WEIGHT_BIN',
+      'AUDIOGEN_VAE_DECODER_MLMODELC_MODEL_MIL',
+      'AUDIOGEN_VAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN'
+    ]
+  )
+})
+
+test('codegen keeps Bergamot metadata private and names it by language pack and build', (t) => {
+  const pack = (directory: string, pair: string) => [
+    model({
+      registryPath: `registry/bergamot/${directory}/model.${pair}.intgemm.alphas.bin`,
+      addon: 'nmt',
+      engine: 'nmtcpp-translation'
+    }),
+    model({
+      registryPath: `registry/bergamot/${directory}/metadata.json`,
+      addon: 'nmt',
+      engine: 'nmtcpp-translation'
+    })
+  ]
+  const grouped = groupCompanionSets([
+    ...pack('bergamot-azen/2025-12-18', 'azen'),
+    ...pack('bergamot-been/2025-12-18', 'been')
+  ])
+  const names = (entries: ProcessedModel[]) =>
+    catalogModels(generateModelsFileContent(entries)).map(({ name }) => name)
+  const expected = [
+    'BERGAMOT_AZ_EN',
+    'BERGAMOT_AZEN_2025_12_18_METADATA',
+    'BERGAMOT_BE_EN',
+    'BERGAMOT_BEEN_2025_12_18_METADATA'
+  ]
+
+  t.alike(names(grouped), expected)
+  t.alike(names(grouped.slice().reverse()), expected.slice().reverse())
+  t.absent(/^export const \w+_METADATA =/m.test(generateModelsFileContent(grouped)))
 })

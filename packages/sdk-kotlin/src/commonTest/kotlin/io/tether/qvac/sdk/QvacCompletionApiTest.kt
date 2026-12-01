@@ -89,6 +89,23 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun cacheableContentIsTheInklingAnswer() {
+        val think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+        fun answer(text: String) = "<|message_model|><|content_text|>$text<|end_message|>"
+        val cases = listOf(
+            think + answer("Paris") to "Paris",
+            think + answer("A") + "\n" + answer("B") to "A\nB",
+            "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>" +
+                answer("Paris") to "Paris",
+            think + "<|message_model|><|content_text|>Partial\n" to "Partial",
+            "The header is <|message_model|>." to "The header is <|message_model|>.",
+        )
+        for ((raw, expected) in cases) {
+            assertEquals(expected, raw.normalizeAssistantCacheContent())
+        }
+    }
+
+    @Test
     fun cancelledCompletionRejectsFinalWithPartialResult() = runTest {
         val client = QvacClient(
             ApiTransport(
@@ -259,7 +276,7 @@ class QvacCompletionApiTest {
         )
         val history = listOf(
             QvacMessage.system("be brief"),
-            QvacMessage.user("what is this?", listOf(QvacAttachment("/image.png"))),
+            QvacMessage.user(listOf(QvacContentPart.Text("what is this?"), QvacContentPart.Media("/image.png"))),
         )
         val tools = listOf(
             QvacTool(
@@ -567,6 +584,20 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun deprecatedAttachmentsStillReachTheWire() = runTest {
+        val history = sentPayload(listOf(QvacMessage.user("what is this?", listOf(QvacAttachment("/a.jpg")))))
+            .getValue("history").jsonArray.single().jsonObject
+
+        assertEquals(JsonPrimitive("what is this?"), history["content"])
+        assertEquals(
+            buildJsonArray { add(buildJsonObject { put("path", "/a.jpg") }) },
+            history["attachments"],
+        )
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
     fun invalidPartsAreRejected() {
         val parts = listOf(QvacContentPart.Text("hi"))
         assertFailsWith<IllegalArgumentException> { QvacMessage("assistant", "", parts = parts) }
