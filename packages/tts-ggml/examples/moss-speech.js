@@ -19,8 +19,8 @@
  * Expects the MOSS-Speech language model (moss-speech-q8_0.gguf or
  * moss-speech-bf16.gguf) and its codec (moss-speech-codec-f16.gguf) under:
  *   models/
- * Produce them with engines/tts/scripts/convert-moss-speech-to-gguf.py and
- * convert-moss-speech-codec-to-gguf.py in qvac-fabric-speech.cpp until they
+ * Produce them with engines/speech/tts/scripts/convert-moss-speech-to-gguf.py and
+ * convert-moss-speech-codec-to-gguf.py in qvac-fabric-llm.cpp until they
  * are published to the model registry. Desktop only; use a GPU.
  */
 

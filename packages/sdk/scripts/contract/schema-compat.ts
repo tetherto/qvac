@@ -35,6 +35,7 @@ const ANNOTATIONS = new Set([
   'examples',
   '$comment',
   'x-enum-varnames',
+  'x-replaced-by',
   // Read by the field rules, not compared as a constraint.
   'x-strict'
 ])

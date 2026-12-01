@@ -141,7 +141,7 @@ test('the default plugin set reports every QVAC contract at major 1', function (
       },
       { id: 'decision', version: 1, operations: ['decide'], partialOperations: [] },
       { id: 'embedding', version: 1, operations: ['embed', 'embedBatch'], partialOperations: [] },
-      { id: 'fine-tuning', version: 1, operations: ['finetune'], partialOperations: [] },
+      { id: 'fine-tuning', version: 2, operations: ['finetune'], partialOperations: [] },
       {
         id: 'image-generation',
         version: 1,

@@ -1,0 +1,50 @@
+{
+  "DiffusionStreamRequestVaeTileSize": {
+    "union": "DiffusionStreamRequestVae_tile_size"
+  },
+  "LoadModelSrcRequestLlamacppCompletionModelConfigFitTarget": {
+    "union": "LoadModelSrcRequestLlamacppCompletionModelConfigFittarget"
+  },
+  "LoadModelSrcRequestLlamacppCompletionModelConfigFlashAttention": {
+    "enum": "LoadModelSrcRequestLlamacppCompletionModelConfigFlashAttn"
+  },
+  "LoadModelSrcRequestLlamacppCompletionModelConfigMainGpu": {
+    "union": "LoadModelSrcRequestLlamacppCompletionModelConfigMaingpu"
+  },
+  "LoadModelSrcRequestLlamacppCompletionModelConfigMoeCacheMib": {
+    "union": "LoadModelSrcRequestLlamacppCompletionModelConfigMoecachemib"
+  },
+  "LoadModelSrcRequestLlamacppCompletionModelConfigPrefetchWeights": {
+    "union": "LoadModelSrcRequestLlamacppCompletionModelConfigPrefetchweights"
+  },
+  "LoadModelSrcRequestLlamacppDecisionModelConfigFlashAttention": {
+    "enum": "LoadModelSrcRequestLlamacppDecisionModelConfigFlashAttn"
+  },
+  "LoadModelSrcRequestLlamacppDecisionModelConfigMainGpu": {
+    "union": "LoadModelSrcRequestLlamacppDecisionModelConfigMaingpu"
+  },
+  "LoadModelSrcRequestLlamacppRerankModelConfigFlashAttention": {
+    "enum": "LoadModelSrcRequestLlamacppRerankModelConfigFlashAttn"
+  },
+  "LoadModelSrcRequestLlamacppRerankModelConfigMainGpu": {
+    "union": "LoadModelSrcRequestLlamacppRerankModelConfigMaingpu"
+  },
+  "LoadModelSrcRequestSdcppGenerationModelConfigMainGpu": {
+    "union": "LoadModelSrcRequestSdcppGenerationModelConfigMaingpu"
+  },
+  "LoadModelSrcRequestSdcppGenerationModelConfigMaxVram": {
+    "union": "LoadModelSrcRequestSdcppGenerationModelConfigMax_vram"
+  },
+  "LoadModelSrcRequestSdcppGenerationModelConfigUpscalerModelSrc": {
+    "union": "LoadModelSrcRequestSdcppGenerationModelConfigUpscalerModel_src"
+  },
+  "LoadModelSrcRequestWhispercppTranscriptionModelConfigContextParamsMainGpu": {
+    "union": "LoadModelSrcRequestWhispercppTranscriptionModelConfigContextParamsMaingpu"
+  },
+  "ReloadConfigRequestModelConfigContextParamsMainGpu": {
+    "union": "ReloadConfigRequestModelConfigContextParamsMaingpu"
+  },
+  "VideoStreamRequestVaeTileSize": {
+    "union": "VideoStreamRequestVae_tile_size"
+  }
+}
