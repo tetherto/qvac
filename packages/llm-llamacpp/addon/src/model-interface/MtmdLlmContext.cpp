@@ -447,6 +447,8 @@ void MtmdLlmContext::tokenizeChat(
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // See TextLlmContext::tokenizeChat.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -1139,8 +1141,11 @@ LlmContext::GenerateResponseResult MtmdLlmContext::generateResponse(
     common_sampler_accept(smpl_.get(), tokenId, true);
     --nRemain;
 
-    std::string tokenStr =
-        common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+    std::string tokenStr = common_token_to_piece(
+        modelCtx_.lctx,
+        tokenId,
+        rendersTokenAsText(
+            params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
     if (outputCallback) {
       std::string completeChars = utf8Buffer_.addToken(tokenStr);
       if (!completeChars.empty()) {
@@ -1447,6 +1452,7 @@ void MtmdLlmContext::resetStateKeepingMemory(bool resetStats) {
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
   thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   llama_synchronize(modelCtx_.lctx);
   if (resetStats) {
     llama_perf_context_reset(modelCtx_.lctx);
@@ -2535,8 +2541,11 @@ SequenceStepResult MtmdLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty() && outputCallback) {
     outputCallback(completeChars);

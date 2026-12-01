@@ -799,13 +799,8 @@ bool samplingChanged(
 bool applyToolGrammar(
     common_params_sampling& next, const Tokenizer& tokenize,
     const PromptRenderResult& rendered) {
-  std::set<llama_token> preserved;
-  for (const std::string& text : rendered.preservedTokens) {
-    const auto ids = tokenize(text);
-    if (ids.size() == 1) {
-      preserved.insert(ids[0]);
-    }
-  }
+  std::set<llama_token> preserved =
+      preservedTokenIds(tokenize, rendered.preservedTokens);
 
   std::vector<common_grammar_trigger> triggers;
   triggers.reserve(rendered.grammarTriggers.size());
@@ -1212,6 +1207,30 @@ bool configureTemplateDerivedSampling(
   return changed;
 }
 
+std::set<llama_token> preservedTokenIds(
+    const Tokenizer& tokenize, const std::vector<std::string>& texts) {
+  std::set<llama_token> preserved;
+  if (!tokenize) {
+    return preserved;
+  }
+  for (const std::string& text : texts) {
+    const auto ids = tokenize(text);
+    if (ids.size() == 1) {
+      preserved.insert(ids[0]);
+    }
+  }
+  return preserved;
+}
+
+bool rendersTokenAsText(
+    bool special, const std::set<llama_token>& preserved,
+    const llama_vocab* vocab, llama_token token) {
+  // llama-server also renders a preserved end-of-generation token and strips
+  // it with its chat parser; the addon passes the text through unparsed.
+  return special ||
+         (preserved.contains(token) && !llama_vocab_is_eog(vocab, token));
+}
+
 size_t generationPromptTailLength(
     llama_context* lctx, const std::string& generationPrompt,
     const std::vector<llama_token>& promptTokens) {
@@ -1279,8 +1298,25 @@ std::optional<ReasoningTags> historyReasoningTags(
   if (isHarmonyModel(model) || open.starts_with("<|channel|>")) {
     return std::nullopt;
   }
-  return selectReasoningTagSource(
-      open, trim(rendered.thinkingEndTag), fallback);
+  // A close tag the template also ends ordinary messages with (Inkling's
+  // `<|end_message|>`) does not mark where reasoning stops: cutting at it
+  // would move an answer into the reasoning. Left whole, as Harmony is. Only
+  // a close after the probe's user text and before the generation prompt
+  // counts: a default system prompt may name the tag pair (SmolLM3), and a
+  // generation prompt may close an empty thinking block.
+  const std::string close = trim(rendered.thinkingEndTag);
+  const std::string_view prompt(rendered.prompt);
+  const std::string_view body =
+      prompt.ends_with(rendered.generationPrompt)
+          ? prompt.substr(0, prompt.size() - rendered.generationPrompt.size())
+          : prompt;
+  if (const size_t userAt = body.rfind(user.content);
+      !close.empty() && userAt != std::string_view::npos &&
+      body.find(close, userAt + user.content.size()) !=
+          std::string_view::npos) {
+    return std::nullopt;
+  }
+  return selectReasoningTagSource(open, close, fallback);
 }
 
 } // namespace utils

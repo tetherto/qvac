@@ -382,6 +382,9 @@ void TextLlmContext::tokenizeChat(
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // From every render, as llama-server's chat session does, so the format's
+  // markers reach the caller with or without tools.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -1257,8 +1260,11 @@ SequenceStepResult TextLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty()) {
     emitOutputPiece(outputCallback, completeChars);
@@ -2220,6 +2226,7 @@ void TextLlmContext::resetStateKeepingMemory(bool resetStats) {
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
   thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   requestRollback_.clear();
   llama_synchronize(modelCtx_.lctx);
   if (resetStats) {
