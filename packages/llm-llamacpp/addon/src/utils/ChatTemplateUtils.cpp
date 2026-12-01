@@ -394,9 +394,42 @@ PromptRenderResult exportParams(
 
 } // namespace
 
+ReasoningEffortLevels loadReasoningEffortLevels(
+    const common_chat_templates* tmpls, const llama_model* model) {
+  const bool harmony = isHarmonyModel(model);
+  const auto readLevels = [harmony](const common_chat_templates* templates) {
+    auto levels = common_chat_templates_get_caps(templates)
+                      .at("reasoning_effort_levels")
+                      .get<std::vector<std::string>>();
+    // GPT-OSS renders arbitrary strings, but Harmony defines three levels.
+    if (harmony) {
+      std::erase_if(levels, [](const std::string& level) {
+        return level != "low" && level != "medium" && level != "high";
+      });
+    }
+    return levels;
+  };
+  ReasoningEffortLevels levels{
+      .defaultLevels = readLevels(tmpls), .toolUseLevels = std::nullopt};
+
+  // Fabric reports tool-use caps when that template is available. If it
+  // differs from the default, probe the default once at load.
+  const auto toolSource = common_chat_templates_source(tmpls, "tool_use");
+  if (!toolSource.empty()) {
+    const auto defaultSource = common_chat_templates_source(tmpls);
+    if (defaultSource != toolSource) {
+      const auto defaultTemplate =
+          common_chat_templates_init(model, defaultSource);
+      levels.toolUseLevels = std::move(levels.defaultLevels);
+      levels.defaultLevels = readLevels(defaultTemplate.get());
+    }
+  }
+  return levels;
+}
+
 void applyReasoningEffort(
-    const common_chat_templates* tmpls, common_chat_templates_inputs& inputs,
-    const std::optional<std::string>& effort, const llama_model* model) {
+    const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
+    const std::optional<std::string>& effort) {
   if (!effort) {
     return;
   }
@@ -410,35 +443,16 @@ void applyReasoningEffort(
     throw qvac_errors::StatusError(
         InvalidArgument, "generationParams.reasoning_effort requires Jinja");
   }
-  // GPT-OSS renders arbitrary strings, but Harmony defines only three levels.
-  const bool modelAllowsEffort = *effort == "low" || *effort == "medium" ||
-                                 *effort == "high" || !isHarmonyModel(model);
-
-  // Fabric's capability getter prefers the tool-use template, even when
-  // generation selects a different default template for a request with no
-  // tools.
-  common_chat_templates_ptr defaultTemplate;
-  if (inputs.tools.empty()) {
-    const auto toolTemplate = common_chat_templates_source(tmpls, "tool_use");
-    if (!toolTemplate.empty()) {
-      const auto source = common_chat_templates_source(tmpls);
-      if (source != toolTemplate) {
-        defaultTemplate = common_chat_templates_init(model, source);
-      }
-    }
-  }
-  const auto caps = common_chat_templates_get_caps(
-      defaultTemplate ? defaultTemplate.get() : tmpls);
-  const auto& levels = caps.at("reasoning_effort_levels");
-  const common_json value(*effort);
-  if (!modelAllowsEffort ||
-      std::find(levels.begin(), levels.end(), value) == levels.end()) {
+  const auto& activeLevels = !inputs.tools.empty() && levels.toolUseLevels
+                                 ? *levels.toolUseLevels
+                                 : levels.defaultLevels;
+  if (std::ranges::find(activeLevels, *effort) == activeLevels.end()) {
     throw qvac_errors::StatusError(
         InvalidArgument,
         "generationParams.reasoning_effort is unsupported by this chat "
         "template");
   }
-  inputs.chat_template_kwargs["reasoning_effort"] = value.dump();
+  inputs.chat_template_kwargs["reasoning_effort"] = common_json(*effort).dump();
 }
 
 PromptRenderResult getPrompt(

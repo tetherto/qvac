@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <gguf.h>
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
 #include <llama.h>
@@ -208,10 +211,11 @@ TEST(PrimeToolsPrefixTest, Qwen38CachesASystemPromptAloneUpToTheUserContent) {
 TEST(PrimeToolsPrefixTest, NamedEffortAppliesToPrimingAndLaterQuestions) {
   const auto tmpls =
       common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
+  const auto levels = loadReasoningEffortLevels(tmpls.get(), nullptr);
   for (auto inputs : {makeSystemOnly(), makeSystemAndTools()}) {
     const auto defaultPrompt =
         renderWithQuestion(tmpls.get(), QUESTIONS.front(), inputs);
-    applyReasoningEffort(tmpls.get(), inputs, "low", nullptr);
+    applyReasoningEffort(levels, inputs, "low");
     const auto primed =
         renderWithoutUserTurn(tmpls.get(), inputs, FAKE_TOKENIZER);
     ASSERT_TRUE(primed.has_value());
@@ -229,22 +233,96 @@ TEST(
     PrimeToolsPrefixTest, ExplicitEffortRejectsUnsupportedAndDisabledThinking) {
   const auto tmpls =
       common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
+  const auto levels = loadReasoningEffortLevels(tmpls.get(), nullptr);
   auto inputs = makeSystemOnly();
   EXPECT_THROW(
-      applyReasoningEffort(tmpls.get(), inputs, "high", nullptr),
-      qvac_errors::StatusError);
+      applyReasoningEffort(levels, inputs, "high"), qvac_errors::StatusError);
   inputs.enable_thinking = false;
   EXPECT_THROW(
-      applyReasoningEffort(tmpls.get(), inputs, "low", nullptr),
-      qvac_errors::StatusError);
+      applyReasoningEffort(levels, inputs, "low"), qvac_errors::StatusError);
   EXPECT_TRUE(inputs.chat_template_kwargs.empty());
+}
+
+TEST(PrimeToolsPrefixTest, ExplicitEffortRequiresJinja) {
+  const auto tmpls =
+      common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
+  const auto levels = loadReasoningEffortLevels(tmpls.get(), nullptr);
+  auto inputs = makeSystemOnly();
+  inputs.use_jinja = false;
+  EXPECT_THROW(
+      applyReasoningEffort(levels, inputs, "low"), qvac_errors::StatusError);
+  EXPECT_TRUE(inputs.chat_template_kwargs.empty());
+}
+
+TEST(PrimeToolsPrefixTest, DualTemplateHarmonyModelUsesRequestTemplateLevels) {
+  constexpr const char* defaultSource =
+      "{% if reasoning_effort in ['low', 'xhigh'] %}"
+      "default:{{ reasoning_effort }}{% endif %}"
+      "{% for m in messages %}{{ m.content }}{% endfor %}";
+  constexpr const char* toolSource =
+      "{% if reasoning_effort == 'high' %}tool:{{ reasoning_effort }}{% endif "
+      "%}"
+      "{% for t in tools %}{{ t.function.name }}{% endfor %}"
+      "{% for m in messages %}{{ m.content }}{% endfor %}";
+
+  // Only metadata is needed for Fabric's real template and architecture lookup.
+  const auto timestamp =
+      std::chrono::steady_clock::now().time_since_epoch().count();
+  const auto path = std::filesystem::path(testing::TempDir()) /
+                    ("qvac-effort-" + std::to_string(timestamp) + ".gguf");
+  const std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf(
+      gguf_init_empty(), gguf_free);
+  ASSERT_NE(gguf, nullptr);
+  gguf_set_val_str(gguf.get(), "general.architecture", "gpt-oss");
+  gguf_set_val_str(gguf.get(), "tokenizer.ggml.model", "none");
+  gguf_set_val_str(gguf.get(), "tokenizer.chat_template", defaultSource);
+  gguf_set_val_str(gguf.get(), "tokenizer.chat_template.tool_use", toolSource);
+  ASSERT_TRUE(gguf_write_to_file(gguf.get(), path.string().c_str(), true));
+  auto params = llama_model_default_params();
+  params.vocab_only = true;
+  const std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
+      llama_model_load_from_file(path.string().c_str(), params),
+      llama_model_free);
+  std::filesystem::remove(path);
+  ASSERT_NE(model, nullptr);
+
+  const auto tmpls = common_chat_templates_init(model.get(), "");
+  const auto levels = loadReasoningEffortLevels(tmpls.get(), model.get());
+  auto withoutTools = makeSystemOnly();
+  auto withTools = makeSystemAndTools();
+  EXPECT_THROW(
+      applyReasoningEffort(levels, withoutTools, "high"),
+      qvac_errors::StatusError);
+  EXPECT_THROW(
+      applyReasoningEffort(levels, withTools, "low"), qvac_errors::StatusError);
+  EXPECT_THROW(
+      applyReasoningEffort(levels, withoutTools, "xhigh"),
+      qvac_errors::StatusError);
+
+  applyReasoningEffort(levels, withoutTools, "low");
+  applyReasoningEffort(levels, withTools, "high");
+  EXPECT_NE(
+      renderWithQuestion(tmpls.get(), QUESTIONS.front(), withoutTools)
+          .find("default:low"),
+      std::string::npos);
+  EXPECT_NE(
+      renderWithQuestion(tmpls.get(), QUESTIONS.front(), withTools)
+          .find("tool:high"),
+      std::string::npos);
+
+  const auto nonHarmony = common_chat_templates_init(nullptr, defaultSource);
+  EXPECT_NO_THROW(applyReasoningEffort(
+      loadReasoningEffortLevels(nonHarmony.get(), nullptr),
+      withoutTools,
+      "xhigh"));
 }
 
 TEST(PrimeToolsPrefixTest, ExplicitEffortDoesNotFallBackToLegacy) {
   const auto tmpls =
       common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
   auto inputs = makeSystemOnly();
-  applyReasoningEffort(tmpls.get(), inputs, "low", nullptr);
+  applyReasoningEffort(
+      loadReasoningEffortLevels(tmpls.get(), nullptr), inputs, "low");
   try {
     static_cast<void>(getPrompt(tmpls.get(), inputs));
     FAIL() << "expected an explicit effort to forbid legacy fallback";
