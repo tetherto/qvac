@@ -124,7 +124,8 @@ const NO_NPU_RE = /No NPU device found; falling back to the GPU backend order, t
 const XDNA_BUFFER_RE = /\bXDNA\w*\s+model buffer size\s*=/i
 // Fabric logs one of these, once per process, when the decode leaves the fused
 // layers: a misfit warning (host decode) or a refusal.
-const FUSED_MISFIT_RE = /the fused decode layers (read|take)|unsupported fused weight set|needs the .*-bit activation layout/i
+const FUSED_MISFIT_RE =
+  /the fused decode layers (read|take)|unsupported fused weight set|needs the .*-bit activation layout/i
 // Fabric falls back to the host when its kernels are missing or stale, and the
 // output stays correct, so these are what show the NPU had kernels to run.
 const KERNELS_FOUND_RE = /GEMM geometries: decode=gemm_/

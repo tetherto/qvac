@@ -51,6 +51,7 @@ struct GenerationParams {
   // applied to `params_.reasoning_budget` for the duration of the request and
   // restored on completion.
   std::optional<int> reasoning_budget;
+  std::optional<std::string> reasoning_effort;
   // OpenAI-style tool choice for a request that carries tools: "auto"
   // (default), "none", "required", or the name of one declared function
   // (restricts the call to that function). Consumed at prompt render time,
@@ -74,7 +75,9 @@ struct GenerationParams {
 /// The render-time subset of a request's `GenerationParams`.
 inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
   return RenderOverrides{
-      .toolChoice = p.tool_choice, .parallelToolCalls = p.parallel_tool_calls};
+      .toolChoice = p.tool_choice,
+      .parallelToolCalls = p.parallel_tool_calls,
+      .reasoningEffort = p.reasoning_effort};
 }
 
 struct CommonSamplerDeleter {
