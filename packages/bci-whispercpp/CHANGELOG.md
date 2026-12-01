@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The README is now a short overview in the structure shared by the speech
+  packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): `api.md`,
+  `configuration.md`, `models.md`, `gpu-and-backends.md`, `assessing-fit.md`,
+  `error-codes.md`, `development.md`, `architecture.md` and `glossary.md`. The
+  npm package now includes `docs/`. The batch example and output shape now
+  flatten `response.await()` with `flattenSegments()`, since it resolves to
+  one array of segments per output batch.
+
 ## [0.17.1] - 2026-11-27
 
 ### Changed

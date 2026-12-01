@@ -1,5 +1,9 @@
 # Pocket TTS
 
+This page covers Pocket TTS in `@qvac/tts-ggml`: the model bundle, addon
+usage, supported controls, memory preflight, validation and measured
+performance.
+
 Pocket is an English TTS engine implemented in the Fabric speech library.
 The native library and `@qvac/tts-ggml` addon support CPU, Metal, CUDA,
 Vulkan and OpenCL. CPU remains the default; set `config.useGPU: true`
@@ -82,6 +86,7 @@ LavaSR settings are rejected instead of silently ignored.
 
 `config.useGPU` and `nGpuLayers` must agree when supplied together.
 Reloading preserves the selected backend unless it is explicitly changed.
+Runtime stats identify the backend actually selected.
 
 ### Memory preflight
 

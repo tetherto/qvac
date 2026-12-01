@@ -714,6 +714,164 @@ async function ensureBergamotModel() {
   return ensureBergamotModelFiles('en', 'it', destDir)
 }
 
+/**
+ * Ensures a Firefox Translations Bergamot model for `srcLang`→`dstLang`.
+ * Desktop: reuses ../../model/bergamot/<src><dst> when present.
+ * Otherwise downloads it from the Firefox Remote Settings CDN.
+ *
+ * @returns {Promise<string>} Path to the model directory
+ */
+function ensureBergamotPairModel(srcLang, dstLang) {
+  const {
+    ensureBergamotModelFiles
+  } = require('@qvac/translation-nmtcpp/lib/bergamot-model-fetcher')
+  const writableRoot = isMobile ? global.testDir || '/tmp' : path.resolve(__dirname, '../..')
+  const destDir = path.join(writableRoot, 'model', 'bergamot', `${srcLang}${dstLang}`)
+  return ensureBergamotModelFiles(srcLang, dstLang, destDir)
+}
+
+// TranslatePsy-EuroNano en-xx, Tiny variant (~18 MB), pinned to a Hub revision
+// so the test always decodes with the same weights. Size and SHA-256 are the
+// Hub's LFS metadata for that revision; a cached or downloaded file must match
+// both.
+const TRANSLATEPSY_EURONANO_REVISION = '3a5e1e4e2f7001ff5cfd79785bef03cf19281b73'
+const TRANSLATEPSY_EURONANO_FILES = [
+  {
+    name: 'model.intgemm.alphas.bin',
+    size: 17141227,
+    sha256: '646c87844fd9917e929feed627ec7f21b245f7bfded5442b61dc8b4b1b1e68dd'
+  },
+  {
+    name: 'vocab.spm',
+    size: 805231,
+    sha256: 'f76ce75a335872f27c812c7d122051f923565b5111adc36f207a15be4cbc9a51'
+  }
+]
+
+// SHA-256 round constants (FIPS 180-4).
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+])
+
+/**
+ * SHA-256 of `bytes` as lowercase hex. The package has no crypto dependency,
+ * and Bare has no built-in hash, so the test helpers carry their own.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+function sha256Hex(bytes) {
+  const bitLength = bytes.length * 8
+  const padded = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6)
+  padded.set(bytes)
+  padded[bytes.length] = 0x80
+  const view = new DataView(padded.buffer)
+  view.setUint32(padded.length - 8, Math.floor(bitLength / 0x100000000))
+  view.setUint32(padded.length - 4, bitLength >>> 0)
+
+  const hash = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+  ])
+  const w = new Uint32Array(64)
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n))
+  for (let offset = 0; offset < padded.length; offset += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4)
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1
+    }
+    let [a, b, c, d, e, f, g, h] = hash
+    for (let i = 0; i < 64; i++) {
+      const t1 =
+        (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + SHA256_K[i] + w[i]) |
+        0
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
+      h = g
+      g = f
+      f = e
+      e = (d + t1) | 0
+      d = c
+      c = b
+      b = a
+      a = (t1 + t2) | 0
+    }
+    hash[0] += a
+    hash[1] += b
+    hash[2] += c
+    hash[3] += d
+    hash[4] += e
+    hash[5] += f
+    hash[6] += g
+    hash[7] += h
+  }
+  return Array.from(hash, (word) => word.toString(16).padStart(8, '0')).join('')
+}
+
+/** Whether the file at `filePath` has the pinned size and SHA-256. */
+function matchesPin(filePath, pin) {
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).size !== pin.size) return false
+  return sha256Hex(fs.readFileSync(filePath)) === pin.sha256
+}
+
+/**
+ * Ensures the TranslatePsy-EuroNano en-xx Tiny pack (intgemm model + vocab),
+ * downloading it from Hugging Face when missing or when a cached file does not
+ * match the pinned revision. A download lands in a temporary file and is
+ * renamed into place only once it matches, so the native loader never sees a
+ * partial or foreign file. The files keep the Hub's en-xx/Tiny/intgemm layout.
+ *
+ * @returns {Promise<{ model: string, vocab: string }>} Absolute file paths
+ */
+async function ensureTranslatePsyEuroNanoEnXx() {
+  const writableRoot = isMobile ? global.testDir || '/tmp' : path.resolve(__dirname, '../..')
+  const destDir = path.join(
+    writableRoot,
+    'model',
+    'TranslatePsy-EuroNano',
+    'en-xx',
+    'Tiny',
+    'intgemm'
+  )
+  if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
+
+  for (const file of TRANSLATEPSY_EURONANO_FILES) {
+    const dest = path.join(destDir, file.name)
+    if (matchesPin(dest, file)) continue
+    if (fs.existsSync(dest)) {
+      console.log(
+        `[translatepsy] ${file.name} does not match the pinned revision; downloading it again`
+      )
+    }
+
+    const url =
+      'https://huggingface.co/qvac/TranslatePsy-EuroNano/resolve/' +
+      `${TRANSLATEPSY_EURONANO_REVISION}/en-xx/Tiny/intgemm/${file.name}`
+    const partial = `${dest}.download`
+    // Retries dropped connections; HTTP errors fail at once.
+    await downloadFile(url, partial)
+    if (!matchesPin(partial, file)) {
+      fs.unlinkSync(partial)
+      throw new Error(
+        `${url} does not match the pinned ${file.size}-byte file with SHA-256 ${file.sha256}`
+      )
+    }
+    fs.renameSync(partial, dest)
+  }
+
+  return {
+    model: path.join(destDir, 'model.intgemm.alphas.bin'),
+    vocab: path.join(destDir, 'vocab.spm')
+  }
+}
+
 // ============================================================================
 // Logger and Status Helpers
 // ============================================================================
@@ -1278,6 +1436,8 @@ module.exports = {
   // Model helpers
   ensureIndicTransModel,
   ensureBergamotModel,
+  ensureBergamotPairModel,
+  ensureTranslatePsyEuroNanoEnXx,
   copyPrestagedModel,
   linkOrCopySync,
   prestagedModelPath,

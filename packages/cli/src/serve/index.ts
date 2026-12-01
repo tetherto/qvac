@@ -14,7 +14,12 @@ import {
 } from '@/serve/core/startup'
 import { createModelRegistry } from '@/serve/core/model-registry'
 import { createEphemeralFilesStore } from '@/serve/core/stores/ephemeral-files'
-import { createLoadManager, defaultLoadFn, type LoadModelFn } from '@/serve/core/load-manager'
+import {
+  createLoadManager,
+  defaultLoadFn,
+  shareKvCacheByDefault,
+  type LoadModelFn
+} from '@/serve/core/load-manager'
 import { preloadModels, shouldRefuseStart } from '@/serve/core/lifecycle'
 import { createSdkWarnings } from '@/serve/core/sdk-warnings'
 import type { QvacContext } from '@/serve/core/context'
@@ -109,7 +114,11 @@ async function buildServerParts(
   const loadManager = createLoadManager(
     registry,
     logger,
-    { concurrency: serveConfig.load.concurrency, timeoutMs: serveConfig.load.timeoutMs },
+    {
+      concurrency: serveConfig.load.concurrency,
+      timeoutMs: serveConfig.load.timeoutMs,
+      shareKvCacheAcrossKeys: shareKvCacheByDefault(options.host, apiKey)
+    },
     () => overrideRef.current ?? loadWithSdkWarnings
   )
 
