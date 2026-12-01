@@ -488,6 +488,33 @@ TEST(NmtIndicLongInput, SplitIntoSentences) {
       TranslationModel::splitIntoSentences(
           "\xE0\xA4\x95\xE0\xA5\xA4 \xE0\xA4\x96\xE0\xA5\xA4"),
       (Sentences{"\xE0\xA4\x95\xE0\xA5\xA4", "\xE0\xA4\x96\xE0\xA5\xA4"}));
+  // Double danda, as the preprocessing leaves it after transliteration.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xE0\xA4\x95 \xE0\xA5\xA5 \xE0\xA4\x96 \xE0\xA5\xA4"),
+      (Sentences{"\xE0\xA4\x95 \xE0\xA5\xA5", "\xE0\xA4\x96 \xE0\xA5\xA4"}));
+  // Urdu, Kashmiri and Sindhi: Arabic full stop and question mark.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xDB\x8C\xDB\x81 \xDB\x94 \xDA\xA9\xDB\x8C\xD8\xA7 \xD8\x9F "
+          "\xD8\xAA\xDB\x8C\xD8\xB3\xD8\xB1\xD8\xA7 \xDB\x94"),
+      (Sentences{
+          "\xDB\x8C\xDB\x81 \xDB\x94",
+          "\xDA\xA9\xDB\x8C\xD8\xA7 \xD8\x9F",
+          "\xD8\xAA\xDB\x8C\xD8\xB3\xD8\xB1\xD8\xA7 \xDB\x94"}));
+  // Santali: Ol Chiki mucaad and double mucaad.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xE1\xB1\xB1 \xE1\xB1\xBE \xE1\xB1\xA2 \xE1\xB1\xBF \xE1\xB1\xA0"),
+      (Sentences{
+          "\xE1\xB1\xB1 \xE1\xB1\xBE",
+          "\xE1\xB1\xA2 \xE1\xB1\xBF",
+          "\xE1\xB1\xA0"}));
+  // Manipuri: Meetei Mayek cheikhei.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xEA\xAF\x83 \xEA\xAF\xAB \xEA\xAF\x91 \xEA\xAF\xAB"),
+      (Sentences{"\xEA\xAF\x83 \xEA\xAF\xAB", "\xEA\xAF\x91 \xEA\xAF\xAB"}));
   EXPECT_TRUE(TranslationModel::splitIntoSentences("   ").empty());
 }
 

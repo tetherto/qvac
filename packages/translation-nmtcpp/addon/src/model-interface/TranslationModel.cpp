@@ -582,7 +582,19 @@ bool TranslationModel::translateOnce(
 
 std::vector<std::string>
 TranslationModel::splitIntoSentences(const std::string& text) {
-  static const std::string kDanda = "\xE0\xA5\xA4"; // U+0964
+  // Sentence ends that the IndicTrans2 preprocessing passes through: danda
+  // and double danda (every Brahmic script is transliterated to Devanagari),
+  // the Arabic full stop and question mark (Urdu, Kashmiri and Sindhi in
+  // Perso-Arabic script), the Ol Chiki mucaad (Santali) and the Meetei Mayek
+  // cheikhei (Manipuri).
+  static const std::vector<std::string> kMultiByteTerminators = {
+      "\xE0\xA5\xA4",  // U+0964 DEVANAGARI DANDA
+      "\xE0\xA5\xA5",  // U+0965 DEVANAGARI DOUBLE DANDA
+      "\xDB\x94",      // U+06D4 ARABIC FULL STOP
+      "\xD8\x9F",      // U+061F ARABIC QUESTION MARK
+      "\xE1\xB1\xBE",  // U+1C7E OL CHIKI PUNCTUATION MUCAAD
+      "\xE1\xB1\xBF",  // U+1C7F OL CHIKI PUNCTUATION DOUBLE MUCAAD
+      "\xEA\xAF\xAB"}; // U+ABEB MEETEI MAYEK CHEIKHEI
   // Words that end in '.' without ending a sentence.
   static const std::vector<std::string> kAbbreviations = {
       "Dr",  "Mr",  "Mrs", "Ms", "Prof", "Sr",  "Jr", "St",  "Mt",  "vs",
@@ -626,8 +638,13 @@ TranslationModel::splitIntoSentences(const std::string& text) {
     size_t terminatorEnd = 0;
     if (text[i] == '.' || text[i] == '!' || text[i] == '?') {
       terminatorEnd = i + 1;
-    } else if (text.compare(i, kDanda.size(), kDanda) == 0) {
-      terminatorEnd = i + kDanda.size();
+    } else {
+      for (const std::string& terminator : kMultiByteTerminators) {
+        if (text.compare(i, terminator.size(), terminator) == 0) {
+          terminatorEnd = i + terminator.size();
+          break;
+        }
+      }
     }
     if (terminatorEnd == 0 || terminatorEnd >= text.size() ||
         !isSpace(text[terminatorEnd])) {
