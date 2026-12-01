@@ -8,10 +8,10 @@ const crypto = require('hypercore-crypto')
 const IdEnc = require('hypercore-id-encoding')
 const ReseedTracker = require('../../lib/reseed-tracker')
 
-const quietLogger = { info () {}, warn () {}, error () {} }
+const quietLogger = { info() {}, warn() {}, error() {} }
 const BLOCKS = 10
 
-async function setup (t, peerKeyPair) {
+async function setup(t, peerKeyPair) {
   const dir = await tmp(t)
   const writer = new Hypercore(path.join(dir, 'writer'))
   await writer.ready()
@@ -43,7 +43,14 @@ test('ReseedTracker ignores a non-blind peer that announces blocks it does not h
   const { writer, peer } = await setup(t, crypto.keyPair())
 
   // Announce the full range without holding any block.
-  peer.replicator.peers[0].wireRange.send({ drop: false, start: 0, length: writer.length })
+  const wirePeer = peer.replicator.peers[0]
+  if (typeof wirePeer.wireRange?.send !== 'function') {
+    t.fail(
+      'hypercore internal peer.wireRange.send is missing; this test forges a range message through it'
+    )
+    return
+  }
+  wirePeer.wireRange.send({ drop: false, start: 0, length: writer.length })
   await new Promise((resolve) => setTimeout(resolve, 100))
 
   t.is(peer.contiguousLength, 0, 'peer holds no blocks')
