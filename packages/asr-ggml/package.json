@@ -145,7 +145,8 @@
     "LICENSE",
     "NOTICE",
     "test-support.js",
-    "test-support.d.ts"
+    "test-support.d.ts",
+    "docs"
   ],
   "repository": {
     "type": "git",

@@ -7,8 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Bergamot `target_prefix` config (camelCase alias `targetPrefix`, also
+  accepted in `pivotConfig`) ([#6037](https://github.com/tetherto/qvac/pull/6037)).
+  Multilingual models such as TranslatePsy-EuroNano en-xx pick their output
+  language from a tag (`##DE`). Bergamot decodes each sentence and each wrapped
+  segment of a long sentence on its own, so a tag written once at the start of
+  an input only reached its first piece. With `target_prefix` set, the addon
+  splits and wraps inputs itself and tags every piece. An input that starts
+  with its own tag of the same form keeps it, so one batch can mix targets.
+  `load()` rejects a prefix with whitespace or one too long for a Bergamot
+  segment.
+
 ### Fixed
 
+- en→pt (Firefox Translations) put `>>por<<` only on the first sentence of an
+  input, and later sentences echoed it into the output
+  ([#6037](https://github.com/tetherto/qvac/pull/6037)). The wrapper now passes
+  it as `target_prefix`, so every sentence and wrapped segment is tagged.
+- A Bergamot `runBatch()` with an empty or whitespace-only entry returned no
+  translations for the whole batch. Each blank entry now translates to `''` in
+  its own place and the other entries are translated
+  ([#6037](https://github.com/tetherto/qvac/pull/6037)).
 - Long inputs no longer come back empty or with sentences missing on the
   GGML backend. When an input is longer than the encoder context, or its
   translation would pass the decoder context (`n_decoder_ctx`, 256 for

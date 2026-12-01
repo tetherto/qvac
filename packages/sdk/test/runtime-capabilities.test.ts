@@ -1,6 +1,7 @@
 import test from 'brittle'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CAPABILITY_CONTRACTS } from '@qvac/inference/surface'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -24,9 +25,17 @@ test('the default worker reports every QVAC contract, to the owner and to a sess
 
   const capabilities = await getRuntimeCapabilities()
   t.is(capabilities.length, 19, 'one entry per QVAC contract')
-  t.ok(
-    capabilities.every((capability) => capability.version === 1),
-    'every contract is at major 1'
+  t.alike(
+    capabilities.map(({ id, version }) => [id, version]).sort(),
+    Object.values(CAPABILITY_CONTRACTS)
+      .map(({ id, version }) => [id, version])
+      .sort(),
+    'every contract is at the major QVAC defines for it'
+  )
+  t.is(
+    capabilities.find((capability) => capability.id === 'fine-tuning')?.version,
+    2,
+    'fine-tuning is at major 2'
   )
   t.alike(
     capabilities.find((capability) => capability.id === 'transcription'),

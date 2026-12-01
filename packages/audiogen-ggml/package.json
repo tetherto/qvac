@@ -109,7 +109,8 @@
     "CHANGELOG.md",
     "NOTICE",
     "LICENSE",
-    "examples/generate-with-backends.js"
+    "examples/generate-with-backends.js",
+    "docs"
   ],
   "license": "Apache-2.0",
   "repository": {
