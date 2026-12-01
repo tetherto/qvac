@@ -183,7 +183,18 @@ Tools without `defer_loading` behave exactly as before.
 `/v1/chat/completions` caches each conversation's prefix automatically, which
 covers plain follow-up turns. That lookup matches on the message history and
 misses once the history ends in a tool call and its results, so an agent loop
-re-reads the whole prompt on every step. `/v1/responses` has no automatic cache.
+re-reads the whole prompt on every step, unless cache sharing is on.
+`/v1/responses` has no automatic cache.
+
+On a loopback bind with no API key, serve loads LLMs with
+`cacheShareAcrossKeys: true` unless the model's `config` sets it. There a
+keyless chat request with `tools`, and any keyless Responses request, starts
+from the prompt prefix the model holds in memory, so the turn after a tool call
+reuses the previous turn. That state does not survive a restart, and
+conversations that alternate on one model can evict each other; name a session
+for either case. If other users on the machine can reach the server, start it
+with `--api-key`, which keeps sharing off for every model whose `config` does
+not set `cacheShareAcrossKeys: true`.
 
 Both endpoints accept a named cache session, which survives tool calls. Name it
 with one of, in order of precedence:
@@ -724,7 +735,7 @@ The recommended shape is the same `"model": "<SDK_CONSTANT>"` shorthand used els
 }
 ```
 
-**Optional full `config`** uses the same **flat** Whisper keys as other `serve.models` Whisper entries (see [changelog example](../../../changelog/0.2.2/api.md): `language`, `threads`, `strategy`, … alongside `contextParams` / `miscConfig` if needed). You may also nest tuning under `whisperConfig`; for **`whispercpp-audio-translation` only**, those keys are merged to the top level before load.
+**Optional full `config`** uses the same **flat** Whisper keys as other `serve.models` Whisper entries (see [changelog example](./changelog/0.2.2/api.md): `language`, `threads`, `strategy`, … alongside `contextParams` / `miscConfig` if needed). You may also nest tuning under `whisperConfig`; for **`whispercpp-audio-translation` only**, those keys are merged to the top level before load.
 
 **Example with extra Whisper tuning (flat keys, same style as transcriptions):**
 

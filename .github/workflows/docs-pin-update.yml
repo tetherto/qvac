@@ -23,10 +23,15 @@ run-name: Pin documentation lines from ${{ inputs.branch || github.ref_name }}
 # package, and release-train-<train>-x.y.z every package of the train
 # (.github/release-trains.json). No documentation folder is copied or renamed.
 #
-# Before opening the pull request, the run builds main's site with the new
-# pins, so a pin whose commit does not materialize or render never reaches a
-# pull request. It then tags each pinned commit (update-pins.ts `pinTag`), so
-# the commit stays fetchable after branch retention deletes its release branch.
+# Two jobs, so the token that can write never meets the release branch's
+# content. `pin` holds a read-only token and persists no credentials: it edits
+# the versions files and builds main's site with the new pins, which renders
+# the release branch's pages and transpiles its examples, so a pin whose commit
+# does not materialize or render never reaches a pull request. It hands the pin
+# commit to `publish` as a patch. `publish` runs no project code: it mints the
+# write token, tags each pinned commit (update-pins.ts `pinTag`) so the commit
+# stays fetchable after branch retention deletes its release branch, applies
+# the patch, and opens the pull request.
 #
 # The pull request is opened as the docs pin GitHub App
 # (QVAC_DOCS_PIN_APP_CLIENT_ID, QVAC_DOCS_PIN_APP_PRIVATE_KEY; the App needs
@@ -72,10 +77,13 @@ jobs:
     # The site build with the new pins is most of the run.
     timeout-minutes: 40
     permissions:
-      contents: write
-      pull-requests: write
-    env:
-      HAS_PIN_APP: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID != '' }}
+      contents: read
+    outputs:
+      moved: ${{ steps.pins.outputs.moved }}
+      tags: ${{ steps.pins.outputs.tags }}
+      sha: ${{ steps.head.outputs.sha }}
+      main: ${{ steps.head.outputs.main }}
+      branch: ${{ steps.branch.outputs.name }}
     steps:
       - name: Resolve the release branch
         id: branch
@@ -95,24 +103,14 @@ jobs:
           echo "name=$BRANCH" >> "$GITHUB_OUTPUT"
 
       # The scripts and the versions files are main's: the pin is an edit to
-      # main, and nothing from the release branch runs.
-      # A pull request opened as the App starts its own checks; one opened
-      # with GITHUB_TOKEN starts none.
-      - name: Generate the docs pin App token
-        id: app-token
-        if: env.HAS_PIN_APP == 'true'
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID }}
-          private-key: ${{ secrets.QVAC_DOCS_PIN_APP_PRIVATE_KEY }}
-
+      # main, and nothing from the release branch runs as a script. No
+      # credentials are persisted: the build below renders the release
+      # branch's content.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
         with:
           ref: main
           fetch-depth: 0
-          persist-credentials: true
-          # Pushes the pin branch and the tags as the App when it is configured.
-          token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: false
 
       - name: Fetch the release branch
         id: head
@@ -123,6 +121,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
           echo "sha=$(git rev-parse "refs/remotes/origin/${BRANCH}")" >> "$GITHUB_OUTPUT"
+          echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: List the packages the branch releases
         id: packages
@@ -176,14 +175,79 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=2048
         run: bun run build
 
-      - name: Tag the pinned commits
+      # The pins, and the rename of an in-place line they push down
+      # (update-pins.ts stages it), as one commit. Materialized folders ignore
+      # themselves.
+      - name: Commit the pin
         if: steps.pins.outputs.moved != '0'
         shell: bash
         env:
-          SHA: ${{ steps.head.outputs.sha }}
-          TAGS: ${{ steps.pins.outputs.tags }}
+          BRANCH: ${{ steps.branch.outputs.name }}
         run: |
           set -euo pipefail
+          title="docs: pin the documentation lines of ${BRANCH}"
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
+            add docs/website/versions docs/website/content/docs
+          { echo "$title"; echo; cat "$RUNNER_TEMP/pins.md"; } > "$RUNNER_TEMP/message.txt"
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -F "$RUNNER_TEMP/message.txt"
+          mkdir -p "$RUNNER_TEMP/pin"
+          git format-patch --binary -1 --stdout > "$RUNNER_TEMP/pin/pin.patch"
+          cp "$RUNNER_TEMP/pins.md" "$RUNNER_TEMP/pin/pins.md"
+
+      - name: Hand the pin to the publish job
+        if: steps.pins.outputs.moved != '0'
+        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          name: docs-pin
+          path: ${{ runner.temp }}/pin
+          retention-days: 1
+
+  publish:
+    name: Tag the pinned commits and open the pin PR
+    needs: pin
+    if: needs.pin.outputs.moved != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      HAS_PIN_APP: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID != '' }}
+    steps:
+      # A pull request opened as the App starts its own checks; one opened
+      # with GITHUB_TOKEN starts none. Nothing in this job runs project code.
+      - name: Generate the docs pin App token
+        id: app-token
+        if: env.HAS_PIN_APP == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.QVAC_DOCS_PIN_APP_PRIVATE_KEY }}
+
+      # The same main the pin job edited, so the patch applies as built.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ needs.pin.outputs.main }}
+          persist-credentials: true
+          # Pushes the tags and the pin branch as the App when it is configured.
+          token: ${{ steps.app-token.outputs.token || github.token }}
+
+      - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          name: docs-pin
+          path: ${{ runner.temp }}/pin
+
+      - name: Tag the pinned commits
+        shell: bash
+        env:
+          SHA: ${{ needs.pin.outputs.sha }}
+          TAGS: ${{ needs.pin.outputs.tags }}
+        run: |
+          set -euo pipefail
+          # Pushing a ref needs its commit here; the release branch head is
+          # already on the remote, so only the ref is sent.
+          git fetch --no-tags --depth=1 origin "$SHA"
           # One tag per line pinned, all on the release branch head. A tag that
           # already names this commit is left as it is.
           for tag in $TAGS; do
@@ -193,12 +257,11 @@ jobs:
       # Re-running on the same branch head rewrites the same commit onto the
       # same pull-request branch, so a re-run after success changes nothing.
       - name: Open or update the pull request
-        if: steps.pins.outputs.moved != '0'
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           AS_APP: ${{ steps.app-token.outputs.token != '' }}
-          BRANCH: ${{ steps.branch.outputs.name }}
+          BRANCH: ${{ needs.pin.outputs.branch }}
         run: |
           set -euo pipefail
           head="docs/pin-${BRANCH}"
@@ -206,20 +269,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -B "$head"
-          # The pins, and the rename of an in-place line they push down
-          # (update-pins.ts stages it). Materialized folders ignore themselves.
-          git add docs/website/versions docs/website/content/docs
-          { echo "$title"; echo; cat "$RUNNER_TEMP/pins.md"; } > "$RUNNER_TEMP/message.txt"
-          git commit --quiet -F "$RUNNER_TEMP/message.txt"
+          git am --quiet "$RUNNER_TEMP/pin/pin.patch"
           git push --force origin "$head"
           if [ -n "$(gh pr list --head "$head" --base main --state open --json number --jq '.[0].number')" ]; then
-            gh pr edit "$head" --title "$title" --body-file "$RUNNER_TEMP/pins.md"
+            gh pr edit "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/pins.md"
           else
-            gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pins.md"
+            gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/pins.md"
           fi
           if [ "$AS_APP" = "true" ]; then
-            # Merges once the approvals and required checks are in. The build
-            # above already proved the pins render.
+            # Merges once the approvals and required checks are in. The pin job
+            # already proved the pins render.
             if ! gh pr merge "$head" --auto --squash; then
               echo "::warning::Auto-merge could not be enabled (is it allowed on this repository?). Merge the pin PR by hand once approved."
             fi
