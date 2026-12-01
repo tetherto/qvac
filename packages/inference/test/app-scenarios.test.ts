@@ -3,7 +3,7 @@ import fs, { promises as fsPromises } from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import { QVACRegistryClient } from '@qvac/registry-client'
-import { getAppLinksDir, getAppName } from '@/runtime/app-storage'
+import { getAppLinksDir, getAppName, getLinksRoot } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
   isUnitInUse,
@@ -258,17 +258,28 @@ test('a filesystem without hard links: each app keeps its own copy', async (t) =
 })
 
 test('links that cannot be written: the model loads from the shared folder', async (t) => {
-  const appsRoot = path.join(os.tmpdir(), `qvac-read-only-${Date.now()}-${counter++}`)
-  fs.mkdirSync(appsRoot, { recursive: true })
-  fs.chmodSync(appsRoot, 0o555)
+  useTempHome(t)
+  const readOnly = path.join(os.tmpdir(), `qvac-read-only-${Date.now()}-${counter++}`)
+  fs.mkdirSync(readOnly, { recursive: true })
+  fs.chmodSync(readOnly, 0o555)
+  // The links root depends on the models folder; set it aside and put a read-only one in its place.
+  const linksRoot = getLinksRoot()
+  const aside = `${linksRoot}.aside-${counter++}`
+  const hadRoot = fs.existsSync(linksRoot)
+  if (hadRoot) fs.renameSync(linksRoot, aside)
+  fs.mkdirSync(path.dirname(linksRoot), { recursive: true })
+  fs.symlinkSync(readOnly, linksRoot)
   t.teardown(() => {
-    fs.chmodSync(appsRoot, 0o755)
-    fs.rmSync(appsRoot, { recursive: true, force: true })
+    fs.rmSync(linksRoot, { force: true })
+    if (hadRoot) fs.renameSync(aside, linksRoot)
+    fs.chmodSync(readOnly, 0o755)
+    fs.rmSync(readOnly, { recursive: true, force: true })
     resetModelLinksForTest()
   })
-  const home = useTempHome(t)
-  fs.mkdirSync(path.join(home, '.qvac'), { recursive: true })
-  fs.symlinkSync(appsRoot, path.join(home, '.qvac', 'apps'))
+  if (isWritable(readOnly)) {
+    t.comment('skipped: this user can write a read-only folder')
+    return
+  }
   const shared = sharedFile('read-only.gguf')
 
   const linked = await linkModelPath(shared)
@@ -276,3 +287,14 @@ test('links that cannot be written: the model loads from the shared folder', asy
   t.is(linked.path, shared)
   t.is(nlink(shared), 1)
 })
+
+function isWritable(dir: string): boolean {
+  const probe = path.join(dir, '.probe')
+  try {
+    fs.writeFileSync(probe, '')
+    fs.rmSync(probe)
+    return true
+  } catch {
+    return false
+  }
+}
