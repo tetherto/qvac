@@ -18,12 +18,13 @@ import {
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
   claimModelsForCleanup,
+  isModelUnit,
   listAppUnits,
   removeUnitForApp,
   sharedRelPath,
-  unitOf,
   type LinkedUnit
 } from '@/utils/cache/model-links'
+import { getQvacPath } from '@/utils/qvac-paths'
 import { getEngineLogger } from '@/logging/index'
 import { CleanupStorageFailedError } from '@/errors/index'
 
@@ -41,7 +42,12 @@ export interface AppStorageEntry {
   running: boolean
   /** The app this process runs as. */
   current: boolean
-  models: LinkedUnit[]
+  models: AppStorageModel[]
+}
+
+export interface AppStorageModel extends LinkedUnit {
+  /** The models folder holding it, when not this engine's. */
+  modelsDir?: string | undefined
 }
 
 export type CleanupSkipReason = 'running' | 'in-use' | 'downloading'
@@ -65,17 +71,24 @@ export async function listAppStorage(): Promise<AppStorageEntry[]> {
   const current = appFolderName(getAppName())
   const appsRoot = getAppsRoot()
   const folders = new Set([...listFolders(appsRoot), ...listFolders(getLinksRoot())])
+  const configured = path.resolve(getConfiguredCacheDir())
   const apps: AppStorageEntry[] = []
   for (const folder of [...folders].sort()) {
     const appDir = path.join(appsRoot, folder)
     const info = readAppInfo(appDir)
+    const models: AppStorageModel[] = []
+    for (const modelsDir of modelsDirsOf(info)) {
+      for (const linked of await listAppUnits(folder, modelsDir)) {
+        models.push(modelsDir === configured ? linked : { ...linked, modelsDir })
+      }
+    }
     apps.push({
       appName: info?.name ?? folder,
       folder,
       ...(info?.lastRunAt !== undefined && { lastRunAt: info.lastRunAt }),
       running: isAppRunning(appDir),
       current: folder === current,
-      models: await listAppUnits(folder)
+      models
     })
   }
   return apps
@@ -98,10 +111,7 @@ export async function removeAppStorage(appName: string, force = false): Promise<
   }
 
   try {
-    const modelsDirs = new Set([
-      path.resolve(getConfiguredCacheDir()),
-      ...(readAppInfo(appDir)?.modelsDirs ?? [])
-    ])
+    const modelsDirs = modelsDirsOf(readAppInfo(appDir))
     for (const modelsDir of modelsDirs) {
       const releaseModels = claimModelsForCleanup(modelsDir)
       if (!releaseModels) {
@@ -137,14 +147,25 @@ export async function removeAppStorage(appName: string, force = false): Promise<
 }
 
 /**
- * Remove a model for every app: each app's link to it, then its files. An app
+ * Remove a model for every app: each app's link to it, then its files. `modelsDir`
+ * picks a models folder other than this engine's, as the listing gives it. An app
  * that is running keeps its link unless `force` is set, and a process that has
  * the model loaded always keeps it. Nothing is removed while a model is being
  * resolved: a download's finished files have no link yet to keep them.
  */
-export async function removeModelForAllApps(model: string, force = false): Promise<CleanupOutcome> {
+export async function removeModelForAllApps(
+  model: string,
+  force = false,
+  modelsDir: string = getConfiguredCacheDir()
+): Promise<CleanupOutcome> {
   const outcome: CleanupOutcome = { removed: [], skipped: [], partials: 0 }
-  const modelsDir = getConfiguredCacheDir()
+  const configured = path.resolve(getConfiguredCacheDir())
+  const apps = await listAppStorage()
+  modelsDir = path.resolve(modelsDir)
+  const known = new Set([configured, ...apps.flatMap((app) => app.models.map((m) => m.modelsDir))])
+  if (!known.has(modelsDir)) {
+    throw new CleanupStorageFailedError(`${modelsDir} is not a models folder an app links into`)
+  }
   const unit = toUnit(model, modelsDir)
   const current = appFolderName(getAppName())
   const releaseModels = claimModelsForCleanup(modelsDir)
@@ -154,18 +175,21 @@ export async function removeModelForAllApps(model: string, force = false): Promi
   }
 
   try {
-    for (const app of await listAppStorage()) {
-      if (app.current || !app.models.some((linked) => linked.unit === unit)) continue
+    for (const app of apps) {
+      const links = app.models.some(
+        (linked) => linked.unit === unit && (linked.modelsDir ?? configured) === modelsDir
+      )
+      if (app.current || !links) continue
       if (app.running && !force) {
         outcome.skipped.push({ appName: app.appName, model: unit, reason: 'running' })
         continue
       }
-      if ((await removeUnitForApp(unit, { appFolder: app.folder })) === 'in-use') {
+      if ((await removeUnitForApp(unit, { appFolder: app.folder, modelsDir })) === 'in-use') {
         outcome.skipped.push({ appName: app.appName, model: unit, reason: 'in-use' })
       }
     }
     // Last, as this app: also removes files that only older SDKs used, which hold no links.
-    const result = await removeUnitForApp(unit, { appFolder: current })
+    const result = await removeUnitForApp(unit, { appFolder: current, modelsDir })
     if (result === 'in-use') {
       outcome.skipped.push({ appName: getAppName(), model: unit, reason: 'in-use' })
     } else if (result === 'removed') {
@@ -217,10 +241,21 @@ export async function removeIdlePartials(): Promise<CleanupOutcome> {
 
 function toUnit(model: string, modelsDir: string): string {
   const rel = sharedRelPath(path.join(modelsDir, model), modelsDir)
-  if (rel === null || unitOf(rel) !== rel) {
+  if (rel === null || !isModelUnit(rel, modelsDir)) {
     throw new CleanupStorageFailedError(`${model} is not a model in the shared models folder`)
   }
   return rel
+}
+
+// This engine's models folder, the default one, and the custom ones the app recorded.
+function modelsDirsOf(info: { modelsDirs?: string[] | undefined } | null): string[] {
+  return [
+    ...new Set([
+      path.resolve(getConfiguredCacheDir()),
+      path.resolve(getQvacPath('models')),
+      ...(info?.modelsDirs ?? []).map((dir) => path.resolve(dir))
+    ])
+  ]
 }
 
 async function findPartials(dir: string, isRoot = true): Promise<string[]> {

@@ -25,6 +25,19 @@ describe('storage: listing', () => {
     assert.match(text, /^old-app — 0 models, 0 B$/m)
   })
 
+  it("names a model's custom models folder, for remove-model", () => {
+    const text = formatApps([
+      {
+        appName: 'custom-app',
+        folder: 'custom-app',
+        running: false,
+        current: false,
+        models: [{ model: 'abc_model.gguf', bytes: 0, modelsDir: '/data/models' }]
+      }
+    ])
+    assert.match(text, /^ +0 B {2}abc_model\.gguf {2}\(--models-dir \/data\/models\)$/m)
+  })
+
   it('says when no app keeps storage', () => {
     assert.equal(formatApps([]), 'No app keeps storage here yet.')
   })

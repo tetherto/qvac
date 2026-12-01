@@ -42,14 +42,22 @@ Examples:
     .command('remove-model')
     .description('Remove a model for every app')
     .argument('<model>', 'The model, as the listing names it')
+    .option('--models-dir <dir>', "The model's models folder, as the listing gives it")
     .option('--force', 'Also drop the links of running apps; loaded models stay')
     .option('--json', 'Output the result as JSON')
-    .action(async (model: string, options: { force?: boolean; json?: boolean }) => {
-      await run({
-        params: { action: 'removeModel', model, force: options.force === true },
-        json: options.json
-      })
-    })
+    .action(
+      async (model: string, options: { modelsDir?: string; force?: boolean; json?: boolean }) => {
+        await run({
+          params: {
+            action: 'removeModel',
+            model,
+            ...(options.modelsDir !== undefined && { modelsDir: options.modelsDir }),
+            force: options.force === true
+          },
+          json: options.json
+        })
+      }
+    )
 
   storage
     .command('remove-partials')

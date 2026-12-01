@@ -230,3 +230,52 @@ test('handler: replies with the apps, and rejects a path outside the models fold
   t.absent(refused.success)
   t.ok(refused.error?.includes('not a model'))
 })
+
+test('removeModel: refuses a folder of many models and a user folder', async (t) => {
+  useTempHome(t)
+  const modelsDir = getConfiguredCacheDir()
+  const key = `many-${Date.now()}-${counter++}`
+  const shard = path.join(modelsDir, 'sharded', key, 'm-00001-of-00001.gguf')
+  fs.mkdirSync(path.dirname(shard), { recursive: true })
+  fs.writeFileSync(shard, 'shard')
+  const linked = await linkModelPath(shard)
+  t.teardown(() => linked.hold.release())
+  const userDir = path.join(modelsDir, `mine-${Date.now()}-${counter++}`)
+  fs.mkdirSync(userDir, { recursive: true })
+  fs.writeFileSync(path.join(userDir, 'model.gguf'), 'mine')
+  t.teardown(() => fs.rmSync(userDir, { recursive: true, force: true }))
+
+  for (const model of ['sharded', 'sets', 'onnx', path.basename(userDir), `sharded/${key}/x`]) {
+    await t.exception(() => removeModelForAllApps(model, true), /not a model/, model)
+  }
+  t.ok(fs.existsSync(linked.path), "the loaded model's link stays")
+  t.ok(fs.existsSync(path.join(userDir, 'model.gguf')))
+})
+
+test("list and removeModel: a model in another app's custom models folder", async (t) => {
+  useTempHome(t)
+  const custom = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-custom-models-'))
+  t.teardown(() => fs.rmSync(custom, { recursive: true, force: true }))
+  const shared = path.join(custom, 'custom.gguf')
+  fs.writeFileSync(shared, 'model bytes')
+  const link = path.join(getAppLinksDir('custom-app', custom), 'custom.gguf')
+  fs.mkdirSync(path.dirname(link), { recursive: true })
+  fs.linkSync(shared, link)
+  fs.mkdirSync(getAppDir('custom-app'), { recursive: true })
+  fs.writeFileSync(
+    path.join(getAppDir('custom-app'), 'app.json'),
+    JSON.stringify({ name: 'custom-app', modelsDirs: [custom] })
+  )
+
+  const app = (await listAppStorage()).find((entry) => entry.appName === 'custom-app')
+  t.alike(app?.models, [{ unit: 'custom.gguf', bytes: 11, modelsDir: path.resolve(custom) }])
+
+  await t.exception(
+    () => removeModelForAllApps('custom.gguf', false, os.tmpdir()),
+    /not a models folder/,
+    'only a folder an app links into'
+  )
+  const outcome = await removeModelForAllApps('custom.gguf', false, custom)
+  t.alike(outcome.removed, ['custom.gguf'])
+  t.absent(fs.existsSync(shared) || fs.existsSync(link))
+})

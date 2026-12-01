@@ -19,7 +19,9 @@ function formatApp(app: App): string {
     ` — ${app.models.length} model${app.models.length === 1 ? '' : 's'}, ${formatBytes(total)}`
   ].join('')
   const models = app.models.map(
-    (model) => `  ${formatBytes(model.bytes).padStart(9)}  ${model.model}`
+    (model) =>
+      `  ${formatBytes(model.bytes).padStart(9)}  ${model.model}` +
+      (model.modelsDir ? `  (--models-dir ${model.modelsDir})` : '')
   )
   return [header, ...models].join('\n')
 }

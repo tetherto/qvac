@@ -20,7 +20,11 @@ export async function handleCleanupStorage(
     if (request.action === 'removeApp') {
       outcome = await removeAppStorage(request.appName, request.force === true)
     } else if (request.action === 'removeModel') {
-      outcome = await removeModelForAllApps(request.model, request.force === true)
+      outcome = await removeModelForAllApps(
+        request.model,
+        request.force === true,
+        request.modelsDir
+      )
     } else if (request.action === 'removePartials') {
       outcome = await removeIdlePartials()
     }
@@ -51,6 +55,10 @@ function toResponseApps(apps: AppStorageEntry[]): CleanupStorageResponse['apps']
     ...(app.lastRunAt !== undefined && { lastRunAt: app.lastRunAt }),
     running: app.running,
     current: app.current,
-    models: app.models.map(({ unit, bytes }) => ({ model: unit, bytes }))
+    models: app.models.map(({ unit, bytes, modelsDir }) => ({
+      model: unit,
+      bytes,
+      ...(modelsDir !== undefined && { modelsDir })
+    }))
   }))
 }

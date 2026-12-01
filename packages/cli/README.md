@@ -195,10 +195,11 @@ qvac storage remove-model <model>     # a model for every app, named as the list
 qvac storage remove-partials          # partial downloads nobody is writing
 ```
 
-| Flag      | Description                                                                |
-| --------- | -------------------------------------------------------------------------- |
-| `--force` | `remove-app`, `remove-model`: also act on running apps. Loaded models stay |
-| `--json`  | Output the result as JSON                                                  |
+| Flag                 | Description                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `--force`            | `remove-app`, `remove-model`: also act on running apps. Loaded models stay          |
+| `--models-dir <dir>` | `remove-model`: the model's custom models folder, which the listing shows beside it |
+| `--json`             | Output the result as JSON                                                           |
 
 Nothing is removed while any app is downloading a model; run the command again
 once the download ends.

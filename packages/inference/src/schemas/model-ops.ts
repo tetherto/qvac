@@ -74,6 +74,11 @@ export const cleanupStorageRequestSchema = z.union([
         .string()
         .min(1)
         .describe('A model as the listing names it, relative to the models folder'),
+      modelsDir: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("The model's models folder, as the listing gives it; defaults to this engine's"),
       force: z.boolean().optional().describe('Also drop the links of running apps')
     })
     .extend(sessionScopedRequestSchema.shape)
@@ -87,7 +92,11 @@ export const cleanupStorageRequestSchema = z.union([
 export const appStorageModelSchema = z
   .object({
     model: z.string().describe('The model, relative to the models folder'),
-    bytes: z.number().int().nonnegative()
+    bytes: z.number().int().nonnegative(),
+    modelsDir: z
+      .string()
+      .optional()
+      .describe("The models folder holding it, when not this engine's")
   })
   .meta({ title: 'AppStorageModel' })
 

@@ -107,6 +107,23 @@ export function managedRelPath(
   return parts.length >= 3 && FOLDER_UNITS.has(parts[0]!) ? rel : null
 }
 
+/**
+ * Whether `unit` names one model the engine keeps in the shared folder: not a
+ * folder such as `sharded` that holds many, nor a user's own folder.
+ */
+export function isModelUnit(unit: string, modelsDir: string = getConfiguredCacheDir()): boolean {
+  const parts = unit.split('/')
+  if (parts.length === 2) return FOLDER_UNITS.has(parts[0]!)
+  if (parts.length !== 1 || FOLDER_UNITS.has(unit) || SHARD_FILENAME_PATTERN.test(unit)) {
+    return false
+  }
+  try {
+    return !fs.statSync(path.join(modelsDir, unit)).isDirectory()
+  } catch {
+    return true
+  }
+}
+
 /** The unit a shared file belongs to. */
 export function unitOf(rel: string): string {
   const parts = rel.split('/')
