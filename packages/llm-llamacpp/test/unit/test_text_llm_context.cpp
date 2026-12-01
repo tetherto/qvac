@@ -14,6 +14,7 @@
 #include "model-interface/CacheLedger.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/TextLlmContext.hpp"
+#include "prime_chat_templates.hpp"
 #include "test_common.hpp"
 #include "test_internal_peers.hpp"
 
@@ -96,6 +97,35 @@ TEST_F(TextLlmContextTest, Constructor) {
   }
 
   EXPECT_TRUE(model->isLoaded());
+}
+
+TEST_F(TextLlmContextTest, NamedEffortChangesOnlyTheRequestThatSetsIt) {
+  const auto model = createModel();
+  ASSERT_NE(model, nullptr);
+  LlmModelContext shared{
+      .model = model->getModel(),
+      .lctx = model->getContext(),
+      .vocab = llama_model_get_vocab(model->getModel()),
+  };
+  common_params params;
+  params.chat_template =
+      qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE;
+  TextLlmContext driver(params, shared, /*seqId=*/0);
+  common_chat_msg question;
+  question.role = "user";
+  question.content = "What is two plus two?";
+  const auto render = [&] {
+    return driver.preparePrefill({question}, {}, {}, {}, false, true).tokens;
+  };
+
+  const auto defaultTokens = render();
+  ASSERT_FALSE(defaultTokens.empty());
+  GenerationParams overrides;
+  overrides.reasoning_effort = "low";
+  driver.setRenderOverrides(renderOverridesFrom(overrides));
+  EXPECT_NE(render(), defaultTokens);
+  driver.setRenderOverrides({});
+  EXPECT_EQ(render(), defaultTokens);
 }
 
 TEST_F(TextLlmContextTest, LoadCacheReportsMissForEmptyKey) {

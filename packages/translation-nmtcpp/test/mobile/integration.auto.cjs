@@ -3,6 +3,10 @@ require('./integration-runtime.cjs')
 
 /* global runIntegrationModule */
 
+async function runBergamotTargetPrefix (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/bergamot-target-prefix.test.js', options)
+}
+
 async function runBergamot (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/bergamot.test.js', options)
 }
