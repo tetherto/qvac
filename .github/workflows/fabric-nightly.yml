@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Run even when the head is older than 24 hours or already tagged."
+        description: "Run even when the head is older than 26 hours or already tagged."
         type: boolean
         default: false
 
@@ -64,35 +64,6 @@ jobs:
           fi
           read -r sha committed < <(gh api "repos/$FABRIC_REPO/commits/$branch" --jq '"\(.sha) \(.commit.committer.date)"')
 
-          # Without a PR-required rule, a direct push can sit under an approved merge.
-          reviews=$(gh api "repos/$FABRIC_REPO/rules/branches/$branch" \
-            --jq '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count] | max // 0')
-          if [ "$reviews" -lt 1 ]; then
-            echo "::error::$FABRIC_REPO $branch has no ruleset requiring an approved PR; not building it"
-            exit 1
-          fi
-          pr=$(gh api "repos/$FABRIC_REPO/commits/$sha/pulls" \
-            --jq "[.[] | select(.merged_at != null and .base.ref == \"$branch\" and .merge_commit_sha == \"$sha\")][0] | if . == null then empty else \"\(.number) \(.user.login) \(.head.sha)\" end")
-          if [ -z "$pr" ]; then
-            echo "::error::$branch head ${sha:0:9} is not the merge commit of a merged PR into $branch; not building it"
-            exit 1
-          fi
-          read -r pr_number pr_author pr_head <<<"$pr"
-          # author_association reads NONE for private org members, so check write access to this repo instead.
-          approver=""
-          for login in $(gh api --paginate "repos/$FABRIC_REPO/pulls/$pr_number/reviews" \
-            --jq ".[] | select(.state == \"APPROVED\" and .user.login != \"$pr_author\" and .commit_id == \"$pr_head\") | .user.login" | sort -u); do
-            perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '.permission' 2>/dev/null || true)
-            if [ "$perm" = admin ] || [ "$perm" = write ]; then
-              approver=$login
-              break
-            fi
-          done
-          if [ -z "$approver" ]; then
-            echo "::error::$FABRIC_REPO#$pr_number has no approval of its final commit from someone other than its author with write access to $GITHUB_REPOSITORY; not building ${sha:0:9}"
-            exit 1
-          fi
-          echo "${sha:0:9} is $FABRIC_REPO#$pr_number by $pr_author, approved by $approver"
           # Tags follow the branch's build line (temp-11739 -> v11739.x.y), so a
           # newly rotated branch has no tag yet rather than the previous line's.
           pattern='v*'
@@ -120,6 +91,39 @@ jobs:
           if [ "$FORCE" = "true" ] && [ "$run" = "false" ]; then
             run=true
             reason="forced ($reason)"
+          fi
+
+          # Trust checks only on nights that build, so a quiet night skips instead of going red.
+          if [ "$run" = "true" ]; then
+            # Without a PR-required rule, a direct push can sit under an approved merge.
+            reviews=$(gh api "repos/$FABRIC_REPO/rules/branches/$branch" \
+              --jq '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count] | max // 0')
+            if [ "$reviews" -lt 1 ]; then
+              echo "::error::$FABRIC_REPO $branch has no ruleset requiring an approved PR; not building it"
+              exit 1
+            fi
+            pr=$(gh api "repos/$FABRIC_REPO/commits/$sha/pulls" \
+              --jq "[.[] | select(.merged_at != null and .base.ref == \"$branch\" and .merge_commit_sha == \"$sha\")][0] | if . == null then empty else \"\(.number) \(.user.login) \(.head.sha)\" end")
+            if [ -z "$pr" ]; then
+              echo "::error::$branch head ${sha:0:9} is not the merge commit of a merged PR into $branch; not building it"
+              exit 1
+            fi
+            read -r pr_number pr_author pr_head <<<"$pr"
+            # author_association reads NONE for private org members, so check write access to this repo instead.
+            approver=""
+            for login in $(gh api --paginate "repos/$FABRIC_REPO/pulls/$pr_number/reviews" \
+              --jq ".[] | select(.state == \"APPROVED\" and .user.login != \"$pr_author\" and .commit_id == \"$pr_head\") | .user.login" | sort -u); do
+              perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '.permission' 2>/dev/null || true)
+              if [ "$perm" = admin ] || [ "$perm" = write ]; then
+                approver=$login
+                break
+              fi
+            done
+            if [ -z "$approver" ]; then
+              echo "::error::$FABRIC_REPO#$pr_number has no approval of its final commit from someone other than its author with write access to $GITHUB_REPOSITORY; not building ${sha:0:9}"
+              exit 1
+            fi
+            echo "${sha:0:9} is $FABRIC_REPO#$pr_number by $pr_author, approved by $approver"
           fi
 
           echo "$branch ${sha:0:9} (latest tag ${tag:-none}): run=$run, $reason"
