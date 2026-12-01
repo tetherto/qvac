@@ -3,6 +3,8 @@ export {
   batchCompletion,
   completion,
   deleteCache,
+  cleanupStorage,
+  type CleanupStorageParams,
   calcTokens,
   type CalcTokensClientParams,
   loadModel,
@@ -386,6 +388,9 @@ export { MODEL_TYPES, ModelType } from '@qvac/inference/surface'
 export * from '@qvac/inference/models'
 
 export { SUPPORTED_AUDIO_FORMATS } from '@qvac/inference/surface'
+
+// Where an app's storage sits under `<home>/.qvac/apps/`.
+export { getAppFolderName } from '@qvac/inference/surface'
 
 // Error classes that clients need for `instanceof` checks on rejected
 // promises. `InferenceCancelledError` rides the standard `QvacError`

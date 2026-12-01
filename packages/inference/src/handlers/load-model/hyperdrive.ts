@@ -7,7 +7,7 @@ import Hyperdrive from 'hyperdrive'
 import type { Entry } from 'hyperdrive'
 import { type Readable, type Writable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   getModelsCacheDir,
   generateShortHash,
@@ -72,7 +72,7 @@ interface ProgressContext {
 }
 
 function getCorestoreDir(hyperdriveKey: string): string {
-  return getQvacPath('corestore', hyperdriveKey)
+  return getRunPath('corestore', hyperdriveKey)
 }
 
 async function setupHyperdrive(

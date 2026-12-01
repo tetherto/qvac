@@ -1,0 +1,70 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { formatApps, formatBytes, formatOutcome } from '@/storage/format'
+
+const apps = [
+  {
+    appName: '@qvac/cli',
+    folder: 'qvac+cli',
+    lastRunAt: '2026-12-01T10:00:00.000Z',
+    running: true,
+    current: true,
+    models: [{ model: 'abc_Qwen3-0.6B-Q4_0.gguf', bytes: 1536 }]
+  },
+  { appName: 'old-app', folder: 'old-app', running: false, current: false, models: [] }
+]
+
+describe('storage: listing', () => {
+  it('shows each app with its state, last run and models', () => {
+    const text = formatApps(apps)
+    assert.match(
+      text,
+      /^@qvac\/cli \(this command, running\) — last ran 2026-12-01T10:00:00.000Z — 1 model, 1.5 KB$/m
+    )
+    assert.match(text, /^ +1.5 KB {2}abc_Qwen3-0.6B-Q4_0.gguf$/m)
+    assert.match(text, /^old-app — 0 models, 0 B$/m)
+  })
+
+  it('says when no app keeps storage', () => {
+    assert.equal(formatApps([]), 'No app keeps storage here yet.')
+  })
+})
+
+describe('storage: removal outcome', () => {
+  it('names what left the disk and why the rest stayed', () => {
+    const text = formatOutcome({
+      apps: [],
+      removed: ['abc_model.gguf'],
+      partials: 2,
+      skipped: [
+        { appName: 'busy', reason: 'running' },
+        { appName: 'me', model: 'x.gguf', reason: 'in-use' },
+        { reason: 'downloading' }
+      ]
+    })
+    assert.equal(
+      text,
+      [
+        'Removed from disk: abc_model.gguf',
+        'Removed 2 partial download(s)',
+        'Skipped busy: the app is running (pass --force)',
+        'Skipped me: x.gguf: the model is loaded',
+        'Skipped partial downloads: a download is running'
+      ].join('\n')
+    )
+  })
+
+  it('explains a removal that freed no disk', () => {
+    assert.match(
+      formatOutcome({ apps: [], removed: [], partials: 0, skipped: [] }),
+      /other apps still use/
+    )
+  })
+})
+
+describe('storage: sizes', () => {
+  it('formats bytes', () => {
+    assert.equal(formatBytes(0), '0 B')
+    assert.equal(formatBytes(1024 * 1024 * 3.5), '3.5 MB')
+  })
+})

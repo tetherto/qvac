@@ -354,6 +354,25 @@ export function acceptsLegacyFlatCache(addon: RegistryItem['addon']): boolean {
   return addon === 'nmt'
 }
 
+const MAX_APP_FOLDER_LENGTH = 100
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+
+/**
+ * The folder an app's storage sits in under `<home>/.qvac/apps/`. `@scope/name`
+ * becomes `scope+name`, characters unsafe in a path become `_`, and a name that
+ * could escape the folder or is reserved on Windows gets a `_` prefix.
+ */
+export function getAppFolderName(appName: string): string {
+  let folder = appName.trim()
+  const scoped = /^@([^/]+)\/(.+)$/.exec(folder)
+  if (scoped) folder = `${scoped[1]}+${scoped[2]}`
+  folder = folder.replace(/[^A-Za-z0-9._+-]/g, '_')
+  if (folder === '' || folder.startsWith('.') || WINDOWS_RESERVED_NAME.test(folder)) {
+    folder = `_${folder}`
+  }
+  return folder.slice(0, MAX_APP_FOLDER_LENGTH)
+}
+
 /** A single-file model's name in the models cache directory. */
 export function getSingleFileCacheName(
   registryPath: string,

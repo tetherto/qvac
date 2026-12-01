@@ -1,6 +1,7 @@
 import type { SourceType } from '@/schemas/index'
 import type { AbortSignal } from 'bare-abort-controller'
 import type { DisposableScope } from '@/runtime/disposable-scope'
+import type { ModelFilesHold } from '@/utils/cache/model-links'
 
 /**
  * Per-call overrides for HTTP download security. Each field, when set, takes
@@ -63,6 +64,14 @@ export interface DownloadHooks {
    * joined on the same `downloadKey` until the last subscriber leaves.
    */
   requestBinding?: DownloadRequestBinding
+  /**
+   * Takes the in-use mark on a resolved model's files, to release once the
+   * model is unloaded. Without it the mark is released as soon as the model is
+   * linked.
+   */
+  onModelFilesHeld?: (hold: ModelFilesHold) => void
+  /** Other shared files the resolved model is loaded beside, such as a legacy flat companion set. */
+  onColocatedFiles?: (files: string[]) => void
 }
 
 export interface LoadModelProfilingMeta {

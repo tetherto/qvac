@@ -789,6 +789,18 @@ export class PartialDownloadOfflineError extends QvacErrorBase {
 
 // ============== Cache Operation Errors ==============
 
+export class CleanupStorageFailedError extends QvacErrorBase {
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED,
+        details ? [details] : undefined,
+        cause
+      )
+    )
+  }
+}
+
 export class DeleteCacheFailedError extends QvacErrorBase {
   constructor(details?: string, cause?: unknown) {
     super(

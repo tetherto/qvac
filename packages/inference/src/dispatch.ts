@@ -34,6 +34,7 @@ import {
   getConfig
 } from '@/runtime/state'
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
+import { getRunDir } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -106,9 +107,19 @@ async function initializeConfig(): Promise<void> {
   setRuntimeContext(runtimeContext)
 }
 
+// Taken once the app name is known, so the app counts as running from its first request.
+function takeRunFolder(): void {
+  try {
+    getRunDir()
+  } catch (error) {
+    logger.warn('Could not take a run folder for this process', { error })
+  }
+}
+
 async function performReady(gen: number): Promise<void> {
   initialize()
   await initializeConfig()
+  takeRunFolder()
   warnUnprovidedDeadlineCapabilities(getConfig(), getAllPlugins(), logger)
   // Mark ready only while this generation is current — a `close()` during the
   // await bumps it past this now-superseded init.

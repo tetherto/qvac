@@ -1,0 +1,117 @@
+import test from 'brittle'
+import fs from 'bare-fs'
+import path from 'bare-path'
+import {
+  appFolderName,
+  getAppDir,
+  getAppName,
+  getRunDir,
+  isAppRunning,
+  isRunDirHeld,
+  readAppInfo,
+  releaseRunSlot
+} from '@/runtime/app-storage'
+import { startChild, stubRegistryOpen, useTempHome, waitUntil } from './fixtures/app-home'
+import { getRegistryClient } from '@/runtime/registry-client'
+import { getKVCacheDir } from '@/utils/cache/paths'
+import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
+
+test('appFolderName: maps an app name to a safe folder', (t) => {
+  t.is(appFolderName('my-app'), 'my-app')
+  t.is(appFolderName('@qvac/cli'), 'qvac+cli', 'a scoped package keeps its scope')
+  t.is(appFolderName('my app/../x'), 'my_app_.._x', 'separators and spaces become _')
+  t.is(appFolderName('..'), '_..', 'dot names cannot escape apps/')
+  t.is(appFolderName('.hidden'), '_.hidden')
+  t.is(appFolderName('CON'), '_CON', 'Windows device names are not used as folders')
+  t.is(appFolderName('a'.repeat(300)).length, 100, 'a long name is shortened')
+})
+
+test('run folder: a process takes the lowest free one and records when the app ran', async (t) => {
+  useTempHome(t)
+  const runDir = getRunDir()
+  t.is(path.basename(runDir), '0')
+  t.is(path.dirname(path.dirname(runDir)), getAppDir())
+  t.ok(isRunDirHeld(runDir), 'this process holds it')
+  t.ok(isAppRunning(getAppDir()), 'the app counts as running')
+
+  const info = readAppInfo(getAppDir())
+  t.is(info?.name, getAppName())
+  t.ok(info?.lastRunAt && Date.now() - Date.parse(info.lastRunAt) < 60_000, 'last run is recorded')
+
+  releaseRunSlot()
+  t.absent(isRunDirHeld(runDir), 'released')
+  t.absent(isAppRunning(getAppDir()))
+  t.is(getRunDir(), runDir, 'the same process returns to the same folder')
+})
+
+test('run folder: scene packs a crashed process left are cleared when the folder is taken', async (t) => {
+  useTempHome(t)
+  const leftover = path.join(getAppDir(), 'run', '0', 'world-scenes', 'orphan.safetensors')
+  fs.mkdirSync(path.dirname(leftover), { recursive: true })
+  fs.writeFileSync(leftover, 'x')
+  getRunDir()
+  t.absent(fs.existsSync(leftover))
+})
+
+test('KV caches sit under the app', async (t) => {
+  useTempHome(t)
+  t.is(getKVCacheDir(), path.join(getAppDir(), 'kv-cache'))
+})
+
+test('registry store: processes of one app each open their own store without waiting', async (t) => {
+  const home = useTempHome(t)
+  stubRegistryOpen(t)
+  const app = getAppName()
+
+  await getRegistryClient()
+  const ownRunDir = getRunDir()
+  t.ok(
+    fs.existsSync(path.join(ownRunDir, 'registry-corestore', DEFAULT_REGISTRY_CORE_KEY)),
+    'the store sits in the run folder'
+  )
+
+  const started = Date.now()
+  const first = startChild(t, 'registry', home, app, 20_000)
+  const second = startChild(t, 'registry', home, app, 20_000)
+  await waitUntil(() => fs.existsSync(first.resultFile) && fs.existsSync(second.resultFile))
+  t.ok(Date.now() - started < 15_000, 'neither waited for the other')
+
+  const a = first.result()
+  const b = second.result()
+  t.ok(a.ok && b.ok, `both opened their store (${a.error ?? ''}${b.error ?? ''})`)
+  const runDirs = new Set([ownRunDir, a.runDir, b.runDir])
+  t.is(runDirs.size, 3, 'each process has its own run folder')
+  for (const runDir of [a.runDir!, b.runDir!]) {
+    t.is(path.dirname(path.dirname(runDir)), getAppDir(), 'under the same app')
+    t.ok(isRunDirHeld(runDir), 'held while the process runs')
+  }
+})
+
+test('registry store: another app opens its own store beside this one', async (t) => {
+  const home = useTempHome(t)
+  stubRegistryOpen(t)
+  await getRegistryClient()
+
+  const other = startChild(t, 'registry', home, 'other-app', 20_000)
+  await waitUntil(() => fs.existsSync(other.resultFile))
+  const result = other.result()
+  t.ok(result.ok, result.error)
+  t.is(result.runDir, path.join(getAppDir('other-app'), 'run', '0'))
+  t.ok(isAppRunning(getAppDir('other-app')))
+})
+
+test('run folder: a second process of the app takes the next one, freed when it exits', async (t) => {
+  const home = useTempHome(t)
+  getRunDir()
+  const child = startChild(t, 'registry', home, getAppName(), 300)
+  stubRegistryOpen(t)
+  await waitUntil(() => fs.existsSync(child.resultFile))
+  const runDir = child.result().runDir!
+  t.is(path.basename(runDir), '1')
+  await child.exited
+  t.absent(isRunDirHeld(runDir), 'the OS freed it when the process exited')
+  t.ok(
+    fs.existsSync(path.join(runDir, 'registry-corestore')),
+    'its store stays for the next process'
+  )
+})

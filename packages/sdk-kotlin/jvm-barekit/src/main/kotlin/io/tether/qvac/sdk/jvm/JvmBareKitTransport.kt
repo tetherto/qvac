@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import to.holepunch.bare.kit.Worklet
@@ -139,7 +140,8 @@ class JvmBareKitTransport private constructor(
                     transport.call(
                         buildJsonObject {
                             put("type", "__init_config")
-                            if (config.isNotEmpty()) put("config", config)
+                            val withName = withDefaultAppName(config)
+                            if (withName.isNotEmpty()) put("config", withName)
                             put("runtimeContext", desktopRuntimeContext(runtimeContext))
                             put("homeDir", homeDirectory)
                         },
@@ -177,6 +179,33 @@ class JvmBareKitTransport private constructor(
                 osName.contains("mac") || osName.contains("darwin") -> "darwin"
                 osName.contains("win") -> "win32"
                 else -> "linux"
+            }
+        }
+
+        /** `config` with `appName` set to [defaultAppName] when it sets none. */
+        internal fun withDefaultAppName(
+            config: JsonObject,
+            appName: String? = defaultAppName(),
+        ): JsonObject {
+            if (config.containsKey("appName") || appName == null) return config
+            return JsonObject(config + ("appName" to JsonPrimitive(appName)))
+        }
+
+        /**
+         * The name this app's storage goes under when the config sets none:
+         * `QVAC_APP_NAME`, else the jar or main class the JVM was launched with.
+         */
+        internal fun defaultAppName(
+            fromEnv: String? = System.getenv("QVAC_APP_NAME"),
+            command: String? = System.getProperty("sun.java.command"),
+        ): String? {
+            fromEnv?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            val launched = command?.trim()?.split(Regex("\\s+"))?.firstOrNull()
+            if (launched.isNullOrEmpty()) return null
+            return if (launched.endsWith(".jar")) {
+                launched.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".jar")
+            } else {
+                launched
             }
         }
 

@@ -46,6 +46,85 @@ export const deleteCacheResponseSchema = z.object({
 export type DeleteCacheRequest = z.infer<typeof deleteCacheRequestSchema>
 export type DeleteCacheResponse = z.infer<typeof deleteCacheResponseSchema>
 
+// ============== Cleanup storage ==============
+
+const cleanupStorageRequestBase = {
+  type: z.literal('cleanupStorage')
+}
+
+export const cleanupStorageRequestSchema = z.union([
+  z
+    .object({ ...cleanupStorageRequestBase, action: z.literal('list') })
+    .extend(sessionScopedRequestSchema.shape)
+    .meta({ title: 'CleanupStorageListRequest' }),
+  z
+    .object({
+      ...cleanupStorageRequestBase,
+      action: z.literal('removeApp'),
+      appName: z.string().min(1).describe('The app whose links and stores to remove'),
+      force: z.boolean().optional().describe('Also remove what a running app does not hold')
+    })
+    .extend(sessionScopedRequestSchema.shape)
+    .meta({ title: 'CleanupStorageRemoveAppRequest' }),
+  z
+    .object({
+      ...cleanupStorageRequestBase,
+      action: z.literal('removeModel'),
+      model: z
+        .string()
+        .min(1)
+        .describe('A model as the listing names it, relative to the models folder'),
+      force: z.boolean().optional().describe('Also drop the links of running apps')
+    })
+    .extend(sessionScopedRequestSchema.shape)
+    .meta({ title: 'CleanupStorageRemoveModelRequest' }),
+  z
+    .object({ ...cleanupStorageRequestBase, action: z.literal('removePartials') })
+    .extend(sessionScopedRequestSchema.shape)
+    .meta({ title: 'CleanupStorageRemovePartialsRequest' })
+])
+
+export const appStorageModelSchema = z
+  .object({
+    model: z.string().describe('The model, relative to the models folder'),
+    bytes: z.number().int().nonnegative()
+  })
+  .meta({ title: 'AppStorageModel' })
+
+export const appStorageSchema = z
+  .object({
+    appName: z.string(),
+    folder: z.string().describe("The app's folder under apps/"),
+    lastRunAt: z.string().optional().describe('ISO time the app last started'),
+    running: z.boolean(),
+    current: z.boolean().describe('The app this engine runs as'),
+    models: z.array(appStorageModelSchema)
+  })
+  .meta({ title: 'AppStorage' })
+
+export const cleanupStorageSkipSchema = z
+  .object({
+    reason: z.enum(['running', 'in-use', 'downloading']),
+    appName: z.string().optional(),
+    model: z.string().optional()
+  })
+  .meta({ title: 'CleanupStorageSkip' })
+
+export const cleanupStorageResponseSchema = z.object({
+  type: z.literal('cleanupStorage'),
+  success: z.boolean(),
+  error: z.string().optional(),
+  apps: z.array(appStorageSchema).optional(),
+  removed: z.array(z.string()).optional().describe('Models no app links any more, gone from disk'),
+  skipped: z.array(cleanupStorageSkipSchema).optional(),
+  partials: z.number().int().nonnegative().optional()
+})
+
+export type CleanupStorageRequest = z.infer<typeof cleanupStorageRequestSchema>
+export type CleanupStorageResponse = z.infer<typeof cleanupStorageResponseSchema>
+export type AppStorage = z.infer<typeof appStorageSchema>
+export type CleanupStorageSkip = z.infer<typeof cleanupStorageSkipSchema>
+
 // ============== Unload model ==============
 
 export const unloadModelParamsSchema = z.object({

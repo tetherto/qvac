@@ -1,0 +1,170 @@
+import test from 'brittle'
+import fs from 'bare-fs'
+import path from 'bare-path'
+import {
+  getAppDir,
+  getAppLinksDir,
+  getAppName,
+  getRunDir,
+  tryLockFile,
+  unlockAndClose
+} from '@/runtime/app-storage'
+import { getConfiguredCacheDir } from '@/runtime/state'
+import { linkModelPath, sharedRelPath } from '@/utils/cache/model-links'
+import {
+  listAppStorage,
+  removeAppStorage,
+  removeIdlePartials,
+  removeModelForAllApps
+} from '@/utils/cache/storage-cleanup'
+import { handleCleanupStorage } from '@/handlers/cleanup-storage'
+import { startChild, useTempHome, waitUntil } from './fixtures/app-home'
+
+let counter = 0
+
+function sharedFile(name: string): string {
+  const file = path.join(getConfiguredCacheDir(), `${Date.now()}-${counter++}-${name}`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'model bytes')
+  return file
+}
+
+/** Give another app storage the way its engine would: a record of its last run and links. */
+function addApp(app: string, linked: string[]): void {
+  const appDir = getAppDir(app)
+  fs.mkdirSync(path.join(appDir, 'run', '0', 'registry-corestore'), { recursive: true })
+  fs.writeFileSync(
+    path.join(appDir, 'app.json'),
+    JSON.stringify({ name: app, lastRunAt: '2026-01-01T00:00:00.000Z' })
+  )
+  for (const shared of linked) {
+    const link = path.join(getAppLinksDir(app), ...sharedRelPath(shared)!.split('/'))
+    fs.mkdirSync(path.dirname(link), { recursive: true })
+    fs.linkSync(shared, link)
+  }
+}
+
+async function linkHere(shared: string): Promise<void> {
+  const linked = await linkModelPath(shared)
+  linked.hold.release()
+}
+
+test('list: every app with what it links and when it last ran', async (t) => {
+  useTempHome(t)
+  getRunDir()
+  const shared = sharedFile('listed.gguf')
+  await linkHere(shared)
+  addApp('old-app', [shared])
+
+  const apps = await listAppStorage()
+  const current = apps.find((app) => app.current)!
+  t.is(current.appName, getAppName())
+  t.ok(current.running, 'this app is running')
+  t.alike(
+    current.models.find((model) => model.unit === sharedRelPath(shared)),
+    { unit: sharedRelPath(shared)!, bytes: 11 },
+    'its model is listed with its size'
+  )
+
+  const old = apps.find((app) => app.folder === 'old-app')!
+  t.is(old.lastRunAt, '2026-01-01T00:00:00.000Z')
+  t.absent(old.running)
+  t.is(old.models.length, 1)
+})
+
+test('removeApp: drops its links and stores; models only it used leave the disk', async (t) => {
+  useTempHome(t)
+  const onlyOld = sharedFile('only-old.gguf')
+  const both = sharedFile('both.gguf')
+  await linkHere(both)
+  addApp('old-app', [onlyOld, both])
+
+  const outcome = await removeAppStorage('old-app')
+  t.alike(outcome.skipped, [])
+  t.alike(outcome.removed, [sharedRelPath(onlyOld)])
+  t.absent(fs.existsSync(onlyOld))
+  t.ok(fs.existsSync(both), 'a model this app still uses stays')
+  t.absent(fs.existsSync(getAppDir('old-app')), 'its folder and stores are gone')
+})
+
+test('removeApp: a running app is skipped unless forced', async (t) => {
+  const home = useTempHome(t)
+  const shared = sharedFile('running.gguf')
+  const child = startChild(t, 'registry', home, 'busy-app', 20_000)
+  await waitUntil(() => fs.existsSync(child.resultFile))
+  addApp('busy-app', [shared])
+
+  const skipped = await removeAppStorage('busy-app')
+  t.alike(skipped.skipped, [{ appName: 'busy-app', reason: 'running' }])
+  t.ok(fs.existsSync(shared))
+
+  const forced = await removeAppStorage('busy-app', true)
+  t.alike(forced.removed, [sharedRelPath(shared)])
+  t.ok(fs.existsSync(child.result().runDir!), 'the run folder its process holds stays')
+})
+
+test('removeModel: removes it for every app, skipping running apps unless forced', async (t) => {
+  const home = useTempHome(t)
+  const shared = sharedFile('everyone.gguf')
+  await linkHere(shared)
+  addApp('idle-app', [shared])
+  const child = startChild(t, 'registry', home, 'busy-app', 20_000)
+  await waitUntil(() => fs.existsSync(child.resultFile))
+  addApp('busy-app', [shared])
+  const unit = sharedRelPath(shared)!
+
+  const first = await removeModelForAllApps(unit)
+  t.alike(first.skipped, [{ appName: 'busy-app', model: unit, reason: 'running' }])
+  t.ok(fs.existsSync(shared), 'the running app still links it')
+  t.absent(fs.existsSync(path.join(getAppLinksDir('idle-app'), unit)))
+
+  const forced = await removeModelForAllApps(unit, true)
+  t.alike(forced.removed, [unit])
+  t.absent(fs.existsSync(shared))
+})
+
+test('removeModel: a model this app has loaded stays', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('loaded.gguf')
+  const linked = await linkModelPath(shared)
+  t.teardown(() => linked.hold.release())
+  const unit = sharedRelPath(shared)!
+
+  const outcome = await removeModelForAllApps(unit, true)
+  t.is(outcome.skipped[0]?.reason, 'in-use')
+  t.ok(fs.existsSync(shared))
+})
+
+test('removePartials: removes partial downloads unless a download is running', async (t) => {
+  useTempHome(t)
+  const partial = `${sharedFile('paused.gguf')}.part`
+  fs.writeFileSync(partial, 'half')
+  const lockDir = path.join(getConfiguredCacheDir(), '.locks')
+  fs.mkdirSync(lockDir, { recursive: true })
+  const lock = tryLockFile(path.join(lockDir, `busy-${counter++}.lock`), false)
+  t.ok(typeof lock === 'number')
+
+  const busy = await removeIdlePartials()
+  t.alike(busy.skipped, [{ reason: 'downloading' }])
+  t.ok(fs.existsSync(partial))
+
+  unlockAndClose(lock as number)
+  const idle = await removeIdlePartials()
+  t.ok(idle.partials >= 1)
+  t.absent(fs.existsSync(partial))
+})
+
+test('handler: replies with the apps, and rejects a path outside the models folder', async (t) => {
+  useTempHome(t)
+  const listed = await handleCleanupStorage({ type: 'cleanupStorage', action: 'list' })
+  t.ok(listed.success)
+  t.ok(Array.isArray(listed.apps))
+
+  const refused = await handleCleanupStorage({
+    type: 'cleanupStorage',
+    action: 'removeModel',
+    model: '../outside.gguf'
+  })
+  t.absent(refused.success)
+  t.ok(refused.error?.includes('not a model'))
+})

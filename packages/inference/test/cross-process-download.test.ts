@@ -32,7 +32,7 @@ import {
 import { handleDeleteCache } from '@/handlers/delete-cache'
 import { getShardedModelCacheDir, getSingleFileCachePath } from '@/utils/cache/paths'
 import { parsePatternBasedShardUrl } from '@/utils/shard-utils'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getRunDir } from '@/runtime/app-storage'
 import { initEnv } from '@/runtime/env'
 import { models, QWEN3_600M_INST_Q4, type RegistryItem } from '@/models/registry/index'
 import {
@@ -173,13 +173,8 @@ function readResult(resultFile: string): ChildResult {
 // Points the SDK home at a temp directory for one test.
 function useTempSdkHome(t: { teardown(fn: () => void): void }): string {
   const home = makeTempDir('home')
-  const argv = Bare.argv.slice()
-  Bare.argv.length = 0
-  Bare.argv.push('', '', JSON.stringify({ HOME_DIR: home }))
-  initEnv()
+  initEnv({ homeDir: home })
   t.teardown(() => {
-    Bare.argv.length = 0
-    Bare.argv.push(...argv)
     initEnv()
     fs.rmSync(home, { recursive: true, force: true })
   })
@@ -880,8 +875,9 @@ test('downloadModelFromHyperdrive: waits for another process, never exposes a pa
   const driveKey = drive.key.toString('hex')
   await drive.close()
   await store.close()
-  fs.mkdirSync(path.dirname(getQvacPath('corestore', driveKey)), { recursive: true })
-  fs.renameSync(seedDir, getQvacPath('corestore', driveKey))
+  const driveStore = path.join(getRunDir(), 'corestore', driveKey)
+  fs.mkdirSync(path.dirname(driveStore), { recursive: true })
+  fs.renameSync(seedDir, driveStore)
 
   const modelPath = path.join(cacheDir, `${generateShortHash(`${driveKey}/model.gguf`)}_model.gguf`)
   const { exited } = startChild([

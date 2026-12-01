@@ -29,11 +29,57 @@ rules from the same module, `src/utils/cache/layout.ts`.
 The current schemas and handlers are authoritative for supported fields and model
 types. Do not maintain a second field inventory here.
 
+## Storage layout
+
+Model files are shared by every app on a machine. Everything else an app keeps
+is its own:
+
+```text
+<home>/.qvac/models/                model files, shared by every app
+<home>/.qvac/apps/<app>/            per app: links to its models, KV caches
+<home>/.qvac/apps/<app>/run/<n>/    per running process: registry and Hyperdrive stores
+```
+
+- **App name.** `appName` in the config names the app. The SDK defaults it to
+  the package name on Node and Electron, the entry script on Python and the jar
+  or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which
+  is how tools such as `qvac serve` set their own. Without one it is `default`.
+  `@scope/name` is stored as `scope+name`. Apps with the same name share one set
+  of links and KV caches. The name never decides whether an app starts.
+- **Run folders.** Each process takes the lowest `run/<n>` no other process
+  holds, with an OS lock the OS frees when the process exits, so an app with one
+  process returns to the same folder and stores on every start. The registry
+  store sits there and stays open until the engine closes, so no process waits
+  on another's registry work. A paused registry or Hyperdrive download resumes
+  from the store that started it. Scene packs a crashed process left in its run
+  folder are cleared when the next process takes it.
+- **Links.** Downloading or loading a model hard links its files into
+  `apps/<app>/models/` at the same relative paths, and the model loads through
+  the link. A shard, companion-set or legacy ONNX folder is linked file by file,
+  so addons still find the files side by side. With a custom `cacheDirectory`
+  the links sit inside it, in `.apps/<app>/models/`, on the same disk. On a
+  filesystem without hard links each app copies the files instead. If an older
+  SDK removes a shared file this app still links, the next resolve puts the
+  shared name back from the link.
+- **Removal.** `deleteCache({ modelSrc })`, `unloadModel({ clearStorage: true })`
+  and the cleanup share one removal path: it drops this app's link, then removes
+  each shared file whose only remaining name is its shared one. The OS keeps the
+  link count, so it survives crashes. A model any process of the app has loaded
+  is never removed: a load holds a shared lock under `apps/<app>/in-use/` until
+  the model leaves memory, and a removal needs that lock exclusively.
+- **Cleanup.** `cleanupStorage()` lists every app with the models it links and
+  when it last ran. It can remove one app's links and stores, a model for every
+  app, or partial downloads nobody is writing. A running app is skipped unless
+  `force` is set, and a loaded model always stays. `qvac storage` wraps it.
+- **Older SDKs.** Apps on SDK 0.22–0.24 keep using `models/` as before and hold
+  no links. An app on this SDK links an existing file on first use, so nothing
+  is migrated, but a removal from a new app can take a file an older app still
+  uses, which it then downloads again. Their registry store and KV caches stay
+  directly under `<home>/.qvac`.
+
 ## Shared models directory
 
-Several engine processes can share one models directory, for example an app,
-`qvac sdk serve` and a TUI. The download manager joins downloads only within one
-process, so downloads are also coordinated on disk:
+Downloads into the shared folder are coordinated between processes:
 
 - A download writes to `<file>.part` beside its final path and is renamed into
   place only after its size and checksum checks pass. A file at a model path is a
@@ -50,16 +96,14 @@ process, so downloads are also coordinated on disk:
   lock cannot be created fails instead of running unlocked, so every process
   sharing a models directory needs write access to `.locks/`.
 - Cache checks never delete a mismatched file; the download that follows
-  replaces it. Cancelling with `clearCache` deletes only the partial file, or the
-  shard or companion-set directory, that the cancelled download was writing
-  while it held the lock.
+  replaces it, and a link to the old copy is rebuilt on its next use. Cancelling
+  with `clearCache` deletes only the partial file, or the shard or companion-set
+  directory, that the cancelled download was writing while it held the lock.
 - `deleteCache` for a registry model takes the same locks without waiting for
   other processes. It is refused while another process downloads the model or a
   model sharing its files, and downloads in other processes wait while it
   deletes. A download this process cancelled keeps its lock until its cleanup
   ends, so `deleteCache` waits up to 10 seconds for it.
-- Engines released before this layout write in place and take no lock. Sharing a
-  models directory with one is safer than before but not fully protected.
 
 ## Integrity verification reuse
 
@@ -73,6 +117,7 @@ without usable identity metadata are always hashed. Moving a verified `.part`
 file into place keeps its digest when the file is unchanged since it was hashed,
 because the rename itself can update the change time.
 The digest cache is bounded and is not persisted: the first verification after a
-process restart reads the file again. HTTP cache freshness behavior is unchanged.
+process restart reads the file again. Linking or unlinking a model, by any app,
+changes its change time, so a running app hashes it again on its next load. HTTP cache freshness behavior is unchanged.
 This detects filesystem-visible changes; detecting silent corruption that leaves
 all file metadata unchanged requires a fresh hash (for example after restart).

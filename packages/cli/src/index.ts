@@ -8,12 +8,17 @@ import { registerDoctorCommand } from '@/doctor/command'
 import { registerFitCommand } from '@/fit/command'
 import { registerOpenAiCommand } from '@/openai/command'
 import { registerServeCommand } from '@/serve/command'
+import { registerStorageCommand } from '@/storage/command'
+import { CLI_APP_NAME } from '@/app-name'
 import { registerVerifyCommand } from '@/verify/command'
 
 const require = createRequire(import.meta.url)
 const pkg = require('../package.json') as { version: string }
 
 function setupCli(): void {
+  // The CLI keeps its own model links and stores, whatever project it runs in.
+  process.env['QVAC_APP_NAME'] ??= CLI_APP_NAME
+
   const program = new Command()
 
   program
@@ -28,6 +33,7 @@ function setupCli(): void {
   registerVerifyCommand(program)
   registerOpenAiCommand(program)
   registerServeCommand(program)
+  registerStorageCommand(program)
 
   program.parse()
 }

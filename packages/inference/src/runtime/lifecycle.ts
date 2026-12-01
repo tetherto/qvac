@@ -13,6 +13,7 @@ import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/log
 import { clearPlugins } from '@/plugins/index'
 import { clearSessions } from '@/runtime/session-registry'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
+import { releaseRunSlot } from '@/runtime/app-storage'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
 import { destroyResourceCollector, initializeResourceCollector } from '@/resources/instance'
 
@@ -127,6 +128,7 @@ export async function close(): Promise<void> {
     throw error
   } finally {
     releaseCacheLock()
+    releaseRunSlot()
     initialized = false
     cleanupRan = false
   }

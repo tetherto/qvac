@@ -79,6 +79,8 @@ async function buildServerParts(
   const configPath = findConfigFile(options.projectRoot, options.config)
   const rawConfig = configPath ? ((await loadConfig(configPath)) as Record<string, unknown>) : {}
   const typedConfig = rawConfig as Parameters<typeof parseServeConfig>[0]
+  // The SDK worker takes a configured appName first; the KV cache sweeper follows it.
+  if (typeof rawConfig['appName'] === 'string') process.env['QVAC_APP_NAME'] = rawConfig['appName']
   // Every registered extension validates its own `serve.<name>` block, whether
   // or not it is mounted.
   const serveConfig = parseServeConfig(typedConfig, options, EXTENSIONS)

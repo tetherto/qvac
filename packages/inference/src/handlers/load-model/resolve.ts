@@ -38,11 +38,11 @@ import {
   ModelFileNotFoundError,
   ModelLoadFailedError,
   ModelNotFoundError,
-  ModelRegistryBusyError,
   SeedingNotSupportedError
 } from '@/errors/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { getEngineLogger } from '@/logging/index'
+import { linkModelPath, restoreSharedNames, SharedFileGoneError } from '@/utils/cache/model-links'
 
 type ResolveMode = 'base' | 'stats'
 
@@ -192,8 +192,6 @@ export async function resolveRegistryModel(params: {
     if (params.hasFallback) {
       return params.resolveFallback()
     }
-    // Already says what is wrong and how to act on it.
-    if (error instanceof ModelRegistryBusyError) throw error
     const isCorrectnessError =
       error instanceof ChecksumValidationFailedError ||
       error instanceof ModelNotFoundError ||
@@ -394,7 +392,7 @@ export async function resolveModelPath(
   fallbackSrc?: string,
   security?: DownloadSecurityOptions
 ): Promise<string> {
-  const result = await resolveModelPathInner(
+  const result = await resolveAndLink(
     modelSrc,
     progressCallback,
     seed,
@@ -416,7 +414,7 @@ export async function resolveModelPathWithStats(
   fallbackSrc?: string,
   security?: DownloadSecurityOptions
 ): Promise<ResolveResult> {
-  return resolveModelPathInner(
+  return resolveAndLink(
     modelSrc,
     progressCallback,
     seed,
@@ -426,4 +424,48 @@ export async function resolveModelPathWithStats(
     fallbackSrc,
     security
   )
+}
+
+// Resolves to the shared folder, then links the result into this app and
+// returns the link. A shared file removed before it is linked is resolved again
+// once, which downloads it again.
+async function resolveAndLink(
+  modelSrc: unknown,
+  progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
+  seed: boolean | undefined,
+  mode: ResolveMode,
+  signal: AbortSignal | undefined,
+  hooks: DownloadHooks | undefined,
+  fallbackSrc: string | undefined,
+  security: DownloadSecurityOptions | undefined
+): Promise<ResolveResult> {
+  await restoreSharedNames()
+  for (let attempt = 0; ; attempt++) {
+    const colocated: string[] = []
+    const result = await resolveModelPathInner(
+      modelSrc,
+      progressCallback,
+      seed,
+      mode,
+      signal,
+      {
+        ...hooks,
+        onColocatedFiles: (files) => {
+          colocated.push(...files)
+          hooks?.onColocatedFiles?.(files)
+        }
+      },
+      fallbackSrc,
+      security
+    )
+    try {
+      const linked = await linkModelPath(result.path, colocated)
+      if (hooks?.onModelFilesHeld) hooks.onModelFilesHeld(linked.hold)
+      else linked.hold.release()
+      return { ...result, path: linked.path }
+    } catch (error) {
+      if (!(error instanceof SharedFileGoneError) || attempt > 0) throw error
+      logger.info(`${error.sharedPath} was removed while resolving; resolving it again`)
+    }
+  }
 }

@@ -1,0 +1,254 @@
+import fs from 'bare-fs'
+import path from 'bare-path'
+import fsx from 'fs-native-extensions'
+import { getQvacPath } from '@/utils/qvac-paths'
+import { getAppFolderName } from '@/utils/cache/layout'
+import { getConfig, getConfiguredCacheDir } from '@/runtime/state'
+import { getEngineLogger } from '@/logging/index'
+
+const logger = getEngineLogger()
+
+// <home>/.qvac/models/                 model files, shared by every app
+// <home>/.qvac/apps/<app>/             links to the app's models, KV caches
+// <home>/.qvac/apps/<app>/run/<n>/     one running process: registry and Hyperdrive stores
+//
+// With a custom cacheDirectory the links sit in <cacheDirectory>/.apps/<app>/,
+// on the same disk as the files they link.
+
+export const DEFAULT_APP_NAME = 'default'
+
+const APP_INFO_FILE = 'app.json'
+const RUN_LOCK_FILE = '.lock'
+const MAX_RUN_SLOTS = 1024
+
+/** What `app.json` in an app's folder records. */
+export interface AppInfo {
+  name: string
+  lastRunAt?: string | undefined
+}
+
+interface RunSlot {
+  appDir: string
+  index: number
+  dir: string
+  /** `null` when the filesystem cannot lock: the slot is then used unlocked. */
+  fd: number | null
+}
+
+let slot: RunSlot | null = null
+
+/** The app name in use: the configured `appName`, or `default`. */
+export function getAppName(): string {
+  return getConfig().appName ?? DEFAULT_APP_NAME
+}
+
+/** The folder an app name is stored under. */
+export function appFolderName(name: string): string {
+  return getAppFolderName(name)
+}
+
+/** `<home>/.qvac/apps`: every app's folder. */
+export function getAppsRoot(): string {
+  return getQvacPath('apps')
+}
+
+/** `<home>/.qvac/apps/<app>` for this process's app, or the named one. */
+export function getAppDir(appFolder: string = appFolderName(getAppName())): string {
+  return path.join(getAppsRoot(), appFolder)
+}
+
+/**
+ * Where apps keep their links into `modelsDir`: beside the shared folder by
+ * default, inside a custom one as `.apps`.
+ */
+export function getLinksRoot(modelsDir: string = getConfiguredCacheDir()): string {
+  return isDefaultModelsDir(modelsDir) ? getAppsRoot() : path.join(modelsDir, '.apps')
+}
+
+/** The folder holding an app's links, mirroring the shared folder's layout. */
+export function getAppLinksDir(
+  appFolder: string = appFolderName(getAppName()),
+  modelsDir: string = getConfiguredCacheDir()
+): string {
+  return path.join(getLinksRoot(modelsDir), appFolder, 'models')
+}
+
+function isDefaultModelsDir(modelsDir: string): boolean {
+  return path.resolve(modelsDir) === path.resolve(getQvacPath('models'))
+}
+
+export function getKvCacheRoot(): string {
+  return path.join(getAppDir(), 'kv-cache')
+}
+
+export function getKvCacheDirIdsRoot(): string {
+  return path.join(getAppDir(), 'kv-cache-dir-ids')
+}
+
+/**
+ * This process's run folder, `apps/<app>/run/<n>`, taken on first use: the
+ * lowest one no other process holds. The OS frees it when the process exits,
+ * so an app with one process returns to the same folder, and its stores, on
+ * every start.
+ */
+export function getRunDir(): string {
+  const appDir = getAppDir()
+  if (slot?.appDir !== appDir) {
+    releaseRunSlot()
+    slot = takeRunSlot(appDir)
+  }
+  return slot.dir
+}
+
+/** A subfolder of this process's run folder, created if missing. */
+export function getRunPath(...subPaths: string[]): string {
+  const dir = path.join(getRunDir(), ...subPaths)
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+/** Release the run folder. Its stores stay for the next process to take. */
+export function releaseRunSlot(): void {
+  if (!slot) return
+  if (slot.fd !== null) unlockAndClose(slot.fd)
+  slot = null
+}
+
+function takeRunSlot(appDir: string): RunSlot {
+  const runRoot = path.join(appDir, 'run')
+  fs.mkdirSync(runRoot, { recursive: true })
+  for (let index = 0; index < MAX_RUN_SLOTS; index++) {
+    const dir = path.join(runRoot, String(index))
+    fs.mkdirSync(dir, { recursive: true })
+    const lock = tryLockFile(path.join(dir, RUN_LOCK_FILE), false)
+    if (lock === 'held') continue
+    const taken: RunSlot = { appDir, index, dir, fd: lock === 'unsupported' ? null : lock }
+    if (lock === 'unsupported') {
+      logger.warn(`Cannot lock ${dir}; a second process of this app would share its stores`)
+    }
+    onRunSlotTaken(taken)
+    return taken
+  }
+  throw new Error(`Every run folder of ${appDir} is in use`)
+}
+
+function onRunSlotTaken(taken: RunSlot): void {
+  // Scene packs belong to the session that wrote them, and any left here were
+  // left by a process that ended without unloading.
+  fs.rmSync(path.join(taken.dir, 'world-scenes'), { recursive: true, force: true })
+  writeAppInfo(taken.appDir, { name: getAppName(), lastRunAt: new Date().toISOString() })
+  logger.debug(`Using run folder ${taken.dir}`)
+}
+
+/** Record the app's name and when it last ran, for the cleanup listing. */
+function writeAppInfo(appDir: string, info: AppInfo): void {
+  const file = path.join(appDir, APP_INFO_FILE)
+  const temporary = `${file}.${Date.now()}.tmp`
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(info))
+    fs.renameSync(temporary, file)
+  } catch (error) {
+    logger.debug(`Could not record ${file}`, { error })
+    fs.rmSync(temporary, { force: true })
+  }
+}
+
+export function readAppInfo(appDir: string): AppInfo | null {
+  try {
+    const raw = fs.readFileSync(path.join(appDir, APP_INFO_FILE), 'utf-8') as string
+    const parsed = JSON.parse(raw) as Partial<AppInfo>
+    if (typeof parsed.name !== 'string') return null
+    return {
+      name: parsed.name,
+      ...(typeof parsed.lastRunAt === 'string' && { lastRunAt: parsed.lastRunAt })
+    }
+  } catch {
+    return null
+  }
+}
+
+/** The run folders of an app, by index. */
+export function listRunDirs(appDir: string): string[] {
+  const runRoot = path.join(appDir, 'run')
+  let names: string[]
+  try {
+    names = fs.readdirSync(runRoot) as string[]
+  } catch {
+    return []
+  }
+  return names
+    .filter((name) => /^\d+$/.test(name))
+    .sort((a, b) => Number(a) - Number(b))
+    .map((name) => path.join(runRoot, name))
+}
+
+/** Whether a process holds this run folder, this one included. */
+export function isRunDirHeld(runDir: string): boolean {
+  if (slot?.dir === runDir) return true
+  const lock = tryLockFile(path.join(runDir, RUN_LOCK_FILE), false, false)
+  if (typeof lock === 'number') {
+    unlockAndClose(lock)
+    return false
+  }
+  return lock === 'held'
+}
+
+/** An app counts as running while a process holds one of its run folders. */
+export function isAppRunning(appDir: string): boolean {
+  return listRunDirs(appDir).some(isRunDirHeld)
+}
+
+/**
+ * Remove a run folder no process holds, with its stores. False while a process
+ * holds it.
+ */
+export function removeRunDir(runDir: string): boolean {
+  if (slot?.dir === runDir) return false
+  const lock = tryLockFile(path.join(runDir, RUN_LOCK_FILE), false, false)
+  if (lock === 'held') return false
+  // Closed first: Windows cannot remove a folder holding an open file.
+  if (typeof lock === 'number') unlockAndClose(lock)
+  fs.rmSync(runDir, { recursive: true, force: true })
+  return true
+}
+
+/**
+ * Open `file` and lock it without waiting. A number is the locked descriptor;
+ * `held` means another descriptor has a conflicting lock; `unsupported` that
+ * the file cannot be opened or locked here.
+ */
+export function tryLockFile(
+  file: string,
+  shared: boolean,
+  create = true
+): number | 'held' | 'unsupported' {
+  let fd: number
+  try {
+    // Not 'a': Windows refuses to lock a handle opened for append only.
+    fd = fs.openSync(file, create ? 'a+' : 'r+')
+  } catch {
+    return 'unsupported'
+  }
+  try {
+    if (fsx.tryLock(fd, { shared })) return fd
+    closeQuietly(fd)
+    return 'held'
+  } catch {
+    closeQuietly(fd)
+    return 'unsupported'
+  }
+}
+
+export function unlockAndClose(fd: number): void {
+  // Unlock before closing: Windows may release a closed handle's lock late.
+  try {
+    fsx.unlock(fd)
+  } catch {}
+  closeQuietly(fd)
+}
+
+function closeQuietly(fd: number): void {
+  try {
+    fs.closeSync(fd)
+  } catch {}
+}

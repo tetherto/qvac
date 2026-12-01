@@ -107,6 +107,17 @@ qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxS
 
 See [`qvac fit`](#qvac-fit) for the options, the output, and the exit codes.
 
+## Storage cleanup
+
+Model files are shared by every QVAC app on a machine. Each app links the models it uses, and a model leaves the disk only once no app links it. `qvac storage` lists every app with the models it links and when it last ran, and removes an app's storage, a model for every app, or partial downloads nobody is writing. A running app is skipped unless you pass `--force`, and a loaded model always stays. It wraps the SDK's `cleanupStorage()`.
+
+```bash
+qvac storage
+qvac storage remove-app my-old-app
+qvac storage remove-model <model>
+qvac storage remove-partials
+```
+
 ## Reference
 
 Run `qvac --help` to see all available commands and `qvac <command> --help` for command-specific options.
