@@ -472,9 +472,11 @@ Production waits for the promotion.
 
 A documentation-only change — every path under `packages/*/docs/users/`, as
 `.github/scripts/lib/docs-only.mjs` classifies it — moves no version.
-`pr-release-guard.yml` exempts such a pull request from the version-bump and
-changelog checks, and the publish workflows ignore `packages/*/docs/users/**`
-in their push triggers, so merging one publishes no package. It reaches the
+The `release-guard` job of `sdk-checks.yml` exempts such a pull request from
+the version-bump and changelog checks, and the publish workflows ignore
+`packages/*/docs/users/**` in their push triggers, so merging one publishes no
+package. `.nxignore` keeps those paths out of nx's project graph, so such a
+pull request selects no package and runs none of their checks. It reaches the
 site through the pin update.
 
 ### 4. Promote docs to production (manual)
