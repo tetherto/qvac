@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.75.0] - 2026-12-01
+
+### Added
+
+- Set `generationParams.reasoning_effort` to choose a named reasoning level
+  for one request on models with compatible chat templates. Leave it out to
+  use the template’s default. An explicit unsupported level returns an error.
+  The separate `reasoning_budget` setting can cap reasoning tokens
+  ([#6052](https://github.com/tetherto/qvac/pull/6052)).
 
 ### Documentation
 
