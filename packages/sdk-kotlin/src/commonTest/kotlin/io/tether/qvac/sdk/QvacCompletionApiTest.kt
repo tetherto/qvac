@@ -89,6 +89,23 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun cacheableContentIsTheInklingAnswer() {
+        val think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+        fun answer(text: String) = "<|message_model|><|content_text|>$text<|end_message|>"
+        val cases = listOf(
+            think + answer("Paris") to "Paris",
+            think + answer("A") + "\n" + answer("B") to "A\nB",
+            "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>" +
+                answer("Paris") to "Paris",
+            think + "<|message_model|><|content_text|>Partial\n" to "Partial",
+            "The header is <|message_model|>." to "The header is <|message_model|>.",
+        )
+        for ((raw, expected) in cases) {
+            assertEquals(expected, raw.normalizeAssistantCacheContent())
+        }
+    }
+
+    @Test
     fun cancelledCompletionRejectsFinalWithPartialResult() = runTest {
         val client = QvacClient(
             ApiTransport(

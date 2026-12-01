@@ -21,6 +21,7 @@ export { completionStatsSchema, type CompletionStats } from '@/schemas/completio
  * - `"gemma4"`:   `<|tool_call>call:NAME{key:<|"|>val<|"|>,...}<tool_call|>`
  * - `"dsml"`:     `<｜DSML｜tool_calls><｜DSML｜invoke name="NAME"><｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`
  *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4)
+ * - `"inkling"`:  `<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>`
  */
 export const toolDialectSchema = z.enum([
   'hermes',
@@ -29,7 +30,8 @@ export const toolDialectSchema = z.enum([
   'harmony',
   'qwen35',
   'gemma4',
-  'dsml'
+  'dsml',
+  'inkling'
 ])
 
 export const attachmentSchema = z.object({
