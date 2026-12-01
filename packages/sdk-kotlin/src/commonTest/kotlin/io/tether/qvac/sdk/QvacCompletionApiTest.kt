@@ -98,6 +98,8 @@ class QvacCompletionApiTest {
             "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>" +
                 answer("Paris") to "Paris",
             think + "<|message_model|><|content_text|>Partial\n" to "Partial",
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!") to "Hello!",
+            "<|message_model|><|content_text|>A" + answer("B") to "AB",
             "The header is <|message_model|>." to "The header is <|message_model|>.",
         )
         for ((raw, expected) in cases) {

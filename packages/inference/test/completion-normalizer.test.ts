@@ -1798,6 +1798,15 @@ test('inkling: a block marker inside a reasoning block without a header stays re
   }
 })
 
+test('inkling: a call quoted with its header inside an answer block is made', (t) => {
+  const text = '<|message_model|><|content_text|>Use ' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.content, 'Use ')
+  }
+})
+
 test('inkling: whitespace around a header name keeps both calls', (t) => {
   const text =
     '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +

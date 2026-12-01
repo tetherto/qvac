@@ -597,6 +597,11 @@ def test_cacheable_content_is_the_inkling_answer():
             "Paris",
         ),
         (think + "<|message_model|><|content_text|>Partial\n", "Partial"),
+        (
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!"),
+            "Hello!",
+        ),
+        ("<|message_model|><|content_text|>A" + answer("B"), "AB"),
         ("The header is <|message_model|>.", "The header is <|message_model|>."),
     ]
     for raw, expected in cases:

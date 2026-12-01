@@ -709,7 +709,7 @@ internal inline fun <reified T> Json.wireName(value: T): String = encodeToJsonEl
 
 // Same rules as the TypeScript and Python clients' cache-content normalizer.
 private val inklingMarkup = Regex(
-    "<\\|content_(thinking|invoke_tool_json|text|invoke_tool_text|tool_error)\\|>([\\s\\S]*?)(?:<\\|end_message\\|>|\\z)" +
+    "<\\|content_(thinking|invoke_tool_json|text|invoke_tool_text|tool_error)\\|>([\\s\\S]*?)(?:<\\|end_message\\|>|(?=<\\|message_model\\|>)|\\z)" +
         "|<\\|message_model\\|>(?:[^<]*(?=<\\|content_invoke_tool_json\\|>))?" +
         "|<\\|end_message\\|>|<\\|content_model_end_sampling\\|>",
 )
