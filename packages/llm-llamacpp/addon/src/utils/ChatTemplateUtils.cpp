@@ -403,7 +403,7 @@ ReasoningEffortLevels loadReasoningEffortLevels(
     std::vector<std::string> levels;
     levels.reserve(reportedLevels.size());
     for (const auto& level : reportedLevels) {
-      auto name = level.get<std::string>();
+      std::string name = level;
       // GPT-OSS renders arbitrary strings, but Harmony defines three levels.
       if (!harmony || name == "low" || name == "medium" || name == "high") {
         levels.push_back(std::move(name));
