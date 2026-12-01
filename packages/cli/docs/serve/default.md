@@ -193,7 +193,7 @@ curl -X DELETE http://localhost:11435/qvac/v1/kv_cache
 ```
 
 > **Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV
-> cache, `~/.qvac/apps/@qvac+cli/kv-cache`, is shared by every `qvac` process under the same
+> cache, `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every `qvac` process under the same
 > home directory. This reclaims their automatic caches too, the same scope the automatic sweep
 > acts on. Other apps keep their own caches.
 

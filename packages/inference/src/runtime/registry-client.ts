@@ -3,6 +3,7 @@ import { QVACRegistryClient } from '@qvac/registry-client'
 import { getRunPath } from '@/runtime/app-storage'
 import {
   getLifecycleState,
+  onResume,
   registerCorestore,
   unregisterCorestore,
   type SuspendableStore
@@ -95,8 +96,7 @@ async function openStore(): Promise<OpenStore> {
   }
   registerCorestore(lifecycle, { label: 'registry-client', createdAt: Date.now() })
   try {
-    // Opened by work that began before a suspend: it would otherwise sync in the background.
-    if (getLifecycleState() !== 'active') await client.suspend()
+    await matchLifecycle(client)
   } catch (error) {
     unregisterCorestore(lifecycle)
     await client.close().catch(() => {})
@@ -105,6 +105,24 @@ async function openStore(): Promise<OpenStore> {
   store = { client, lifecycle }
   logger.info('✅ Registry client ready')
   return store
+}
+
+// A store registered during a transition may have missed it: a suspend that
+// already took its snapshot, or a resume that ran before this store suspended.
+async function matchLifecycle(client: QVACRegistryClient): Promise<void> {
+  const state = getLifecycleState()
+  if (state !== 'suspending' && state !== 'suspended') return
+  await client.suspend()
+  const after = getLifecycleState()
+  if (after === 'active') await client.resume()
+  else if (after === 'resuming') {
+    const stop = onResume(() => {
+      stop()
+      client.resume().catch((error: unknown) => {
+        logger.warn('Registry client could not resume', { error })
+      })
+    })
+  }
 }
 
 // A failed open never reaches the client's own close, so release what it had

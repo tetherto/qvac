@@ -19,13 +19,45 @@ import { getKVCacheDir } from '@/utils/cache/paths'
 import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
 
 test('appFolderName: maps an app name to a safe folder', (t) => {
-  t.is(appFolderName('my-app'), 'my-app')
+  t.is(appFolderName('my-app'), 'my-app', 'a package name is its own folder')
   t.is(appFolderName('@qvac/cli'), 'qvac+cli', 'a scoped package keeps its scope')
-  t.is(appFolderName('my app/../x'), 'my_app_.._x', 'separators and spaces become _')
-  t.is(appFolderName('..'), '_..', 'dot names cannot escape apps/')
-  t.is(appFolderName('.hidden'), '_.hidden')
-  t.is(appFolderName('CON'), '_CON', 'Windows device names are not used as folders')
+  t.is(appFolderName('my_script.py'), 'my_script.py')
+
+  const hashed = /^[A-Za-z0-9._+-]+-[0-9a-f]{16}$/
+  for (const name of ['my app/../x', '..', '.hidden', 'CON', 'con.txt', 'App.', 'MyApp', '']) {
+    const folder = appFolderName(name)
+    t.ok(hashed.test(folder), `${JSON.stringify(name)} -> ${folder}`)
+    t.absent(folder.startsWith('.'), 'never a dot folder')
+  }
   t.is(appFolderName('a'.repeat(300)).length, 100, 'a long name is shortened')
+  t.is(appFolderName('MyApp'), appFolderName(' MyApp '), 'surrounding spaces are ignored')
+})
+
+test('appFolderName: distinct names never share a folder', (t) => {
+  const names = [
+    'my app.py',
+    'my_app.py',
+    'MyApp',
+    'myapp',
+    'qvac+cli',
+    '@qvac/cli',
+    '.hidden',
+    '_.hidden',
+    'a'.repeat(300),
+    'a'.repeat(299) + 'b',
+    'com.example.Main',
+    'com.example.main',
+    'app.',
+    'app'
+  ]
+  const folders = new Map<string, string>()
+  for (const name of names) {
+    const folder = appFolderName(name)
+    // Compared without case: macOS and Windows folders ignore it.
+    const key = folder.toLowerCase()
+    t.absent(folders.has(key), `${name} and ${folders.get(key)} share ${folder}`)
+    folders.set(key, name)
+  }
 })
 
 test('run folder: a process takes the lowest free one and records when the app ran', async (t) => {

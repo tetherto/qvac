@@ -355,22 +355,44 @@ export function acceptsLegacyFlatCache(addon: RegistryItem['addon']): boolean {
 }
 
 const MAX_APP_FOLDER_LENGTH = 100
-const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+const APP_NAME_PART = /^[a-z0-9_-](?:[a-z0-9._-]*[a-z0-9_-])?$/
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i
 
 /**
- * The folder an app's storage sits in under `<home>/.qvac/apps/`. `@scope/name`
- * becomes `scope+name`, characters unsafe in a path become `_`, and a name that
- * could escape the folder or is reserved on Windows gets a `_` prefix.
+ * The folder an app's storage sits in under `<home>/.qvac/apps/`. A lowercase
+ * package name is its own folder, and `@scope/name` becomes `scope+name`. Any
+ * other name keeps a readable, path-safe prefix followed by a hash of the name,
+ * so names that differ only in case or unsafe characters never share a folder.
  */
 export function getAppFolderName(appName: string): string {
-  let folder = appName.trim()
-  const scoped = /^@([^/]+)\/(.+)$/.exec(folder)
-  if (scoped) folder = `${scoped[1]}+${scoped[2]}`
-  folder = folder.replace(/[^A-Za-z0-9._+-]/g, '_')
-  if (folder === '' || folder.startsWith('.') || WINDOWS_RESERVED_NAME.test(folder)) {
-    folder = `_${folder}`
+  const name = appName.trim()
+  const scoped = /^@([^/]+)\/([^/]+)$/.exec(name)
+  const parts = scoped ? [scoped[1]!, scoped[2]!] : [name]
+  const readable = parts.join('+')
+  if (
+    readable.length <= MAX_APP_FOLDER_LENGTH &&
+    parts.every((part) => APP_NAME_PART.test(part) && !WINDOWS_RESERVED_NAME.test(part))
+  ) {
+    return readable
   }
-  return folder.slice(0, MAX_APP_FOLDER_LENGTH)
+  const hash = `-${fnv1a(name)}`
+  const prefix = readable
+    .replace(/[^A-Za-z0-9._+-]/g, '_')
+    .replace(/^\./, '_')
+    .slice(0, MAX_APP_FOLDER_LENGTH - hash.length)
+  return `${prefix || '_'}${hash}`
+}
+
+// Pure on purpose: this module stays free of bare-crypto.
+function fnv1a(input: string): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193
+  for (let index = 0; index < input.length; index++) {
+    const code = input.charCodeAt(index)
+    a = Math.imul(a ^ code, 0x01000193) >>> 0
+    b = Math.imul(b ^ code, 0x5bd1e995) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
 }
 
 /** A single-file model's name in the models cache directory. */

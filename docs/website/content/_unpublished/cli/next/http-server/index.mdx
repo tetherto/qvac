@@ -328,7 +328,7 @@ Response:
 A failed delete returns `500 kv_cache_reclaim_failed`.
 
 <Callout type="info">
-**Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV cache, `~/.qvac/apps/@qvac+cli/kv-cache`, is shared by every `qvac` process under the same home directory. This reclaims their automatic caches too, the same scope the automatic sweep acts on. Other apps keep their own caches.
+**Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV cache, `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every `qvac` process under the same home directory. This reclaims their automatic caches too, the same scope the automatic sweep acts on. Other apps keep their own caches.
 </Callout>
 
 This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore under the deprecated `qvac serve openai`, which implies it.

@@ -44,10 +44,13 @@ is its own:
   the package name on Node and Electron, the entry script on Python and the jar
   or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which
   is how tools such as `qvac serve` set their own. Without one it is `default`.
-  `@scope/name` is stored as `scope+name`. Apps with the same name share one set
-  of links and KV caches, so set `appName` when the default is the launcher
-  rather than the app, such as `uvicorn`, `ipykernel_launcher` or `MainKt`. The
-  name never decides whether an app starts.
+  A lowercase package name is its own folder and `@scope/name` is stored as
+  `scope+name`; any other name gets a readable prefix and a hash of the name,
+  so names differing only in case or punctuation stay apart. Apps with the
+  same name share one set of links and KV caches, so set `appName` when the
+  default is the launcher rather than the app, such as `uvicorn`,
+  `ipykernel_launcher` or `MainKt`. The name never decides whether an app
+  starts.
 - **Run folders.** Each process takes the lowest `run/<n>` no other process
   holds, with an OS lock the OS frees when the process exits, so an app with one
   process returns to the same folder and stores on every start. The registry

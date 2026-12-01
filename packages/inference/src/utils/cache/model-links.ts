@@ -12,6 +12,7 @@ import {
 } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { generateShortHash } from '@/utils/formatting'
+import { SHARD_FILENAME_PATTERN } from '@/utils/cache/layout'
 import { getEngineLogger } from '@/logging/index'
 import { DownloadCancelledError, ModelLoadFailedError } from '@/errors/index'
 
@@ -66,6 +67,13 @@ export class SharedFileGoneError extends Error {
   }
 }
 
+class CannotWriteLinksError extends Error {
+  constructor(cause: unknown) {
+    super("Cannot create this app's links folder", { cause })
+    this.name = 'CannotWriteLinksError'
+  }
+}
+
 let copyMode = false
 let cannotLinkWarned = false
 let tempCounter = 0
@@ -83,6 +91,22 @@ export function sharedRelPath(
   return parts.join('/')
 }
 
+/**
+ * The place of a file the engine itself keeps in the shared folder: a single
+ * model file at its top level, or a file of a folder unit. `null` for anything
+ * else, such as a user's own model folder, which is loaded where it is.
+ */
+export function managedRelPath(
+  sharedPath: string,
+  modelsDir: string = getConfiguredCacheDir()
+): string | null {
+  const rel = sharedRelPath(sharedPath, modelsDir)
+  if (rel === null) return null
+  const parts = rel.split('/')
+  if (parts.length === 1) return SHARD_FILENAME_PATTERN.test(rel) ? null : rel
+  return parts.length >= 3 && FOLDER_UNITS.has(parts[0]!) ? rel : null
+}
+
 /** The unit a shared file belongs to. */
 export function unitOf(rel: string): string {
   const parts = rel.split('/')
@@ -97,20 +121,21 @@ function fromUnit(base: string, unit: string): string {
 /**
  * Link a resolved model into this app and take its in-use mark. `colocated`
  * names other shared files the model is loaded beside, such as a legacy flat
- * companion set. Paths outside the shared folder are returned unchanged.
+ * companion set. Paths the engine does not keep in the shared folder are
+ * returned unchanged.
  */
 export async function linkModelPath(
   sharedPath: string,
   colocated: readonly string[] = []
 ): Promise<LinkedModel> {
   const modelsDir = getConfiguredCacheDir()
-  const rel = sharedRelPath(sharedPath, modelsDir)
+  const rel = managedRelPath(sharedPath, modelsDir)
   if (rel === null) return { path: sharedPath, hold: emptyHold() }
 
   const units = [
     ...new Set(
       [sharedPath, ...colocated]
-        .map((file) => sharedRelPath(file, modelsDir))
+        .map((file) => managedRelPath(file, modelsDir))
         .filter((file): file is string => file !== null)
         .map(unitOf)
     )
@@ -149,7 +174,9 @@ async function linkUnit(shared: string, link: string): Promise<boolean> {
     }
     return true
   } catch (error) {
-    if (!NO_WRITE_CODES.has(errorCode(error) ?? '')) throw error
+    if (!(error instanceof CannotWriteLinksError) && !NO_WRITE_CODES.has(errorCode(error) ?? '')) {
+      throw error
+    }
     if (!cannotLinkWarned) {
       cannotLinkWarned = true
       logger.warn(`⚠️ Cannot write this app's model links; loading from the shared folder`, {
@@ -166,7 +193,12 @@ async function linkFile(shared: string, link: string): Promise<void> {
   const linkStats = await statOrNull(link)
   if (linkStats && isCurrentLink(sharedStats, linkStats)) return
 
-  await fsPromises.mkdir(path.dirname(link), { recursive: true })
+  try {
+    await fsPromises.mkdir(path.dirname(link), { recursive: true })
+  } catch (error) {
+    // bare-fs reports a parent it may not write as ENOENT.
+    throw new CannotWriteLinksError(error)
+  }
   // Built under a temporary name and renamed over the link, so a link is never
   // half made. The pid keeps processes of one app off each other's names.
   const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
@@ -190,9 +222,10 @@ async function linkFile(shared: string, link: string): Promise<void> {
       }
     }
     await fsPromises.rename(temporary, link)
-  } catch (error) {
+  } finally {
+    // Also after a rename: one between two names of the same file, as when
+    // another process made the same link first, leaves both names in place.
     await fsPromises.rm(temporary, { force: true }).catch(() => {})
-    throw error
   }
 }
 

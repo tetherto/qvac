@@ -19,7 +19,7 @@ import { releaseModelFileHolds } from '@/runtime/model-file-holds'
 import {
   removeUnitForApp,
   sharedPathForLink,
-  sharedRelPath,
+  managedRelPath,
   unitOf
 } from '@/utils/cache/model-links'
 
@@ -97,7 +97,7 @@ async function unloadModelLocked(params: UnloadModelParams): Promise<UnloadModel
 }
 
 async function clearModelStorage(modelPath: string): Promise<void> {
-  const rel = sharedRelPath(sharedPathForLink(modelPath) ?? modelPath)
+  const rel = managedRelPath(sharedPathForLink(modelPath) ?? modelPath)
   if (rel !== null) {
     const unit = unitOf(rel)
     const result = await removeUnitForApp(unit)
