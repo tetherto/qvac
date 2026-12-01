@@ -103,14 +103,22 @@ that ends mid-sample is rejected.
 
 ### `run()` buffer cap
 
-> **Buffer cap (`run()` only):** every chunk of one `run()` call is normalized
-> to Float32 and batched into a single native `process()` call. The cap is
-> 500 MiB of **caller-supplied** audio — ≈4.55 h of 16 kHz mono `s16le` (the
-> default byte format) or ≈2.27 h of 16 kHz mono `f32le`, which needs no
-> expansion on the way to native. Exceeding it raises `BUFFER_LIMIT_EXCEEDED`
-> (6015), whose message names the source format the budget is denominated in.
-> For longer captures use `runStreaming()`, which feeds the engine as audio
-> arrives, or split into sequential `run()` calls.
+Every chunk of one `run()` call is normalized to Float32 and batched into a
+single native `process()` call. Whisper and Parakeet both cap that buffer at
+500 MiB, but they count it differently and raise different errors:
+
+- **Whisper** counts **caller-supplied** audio: ≈4.55 h of 16 kHz mono
+  `s16le` (the default byte format) or ≈2.27 h of 16 kHz mono `f32le`, which
+  needs no expansion on the way to native. Exceeding it raises
+  `BUFFER_LIMIT_EXCEEDED` (6015), whose message names the source format the
+  budget is denominated in.
+- **Parakeet** counts the normalized Float32 audio, so its cap is ≈2.27 h of
+  16 kHz mono whatever the input byte format; `s16le` input reaches it at half
+  the caller-supplied bytes Whisper allows. Exceeding it raises Parakeet's
+  `BUFFER_LIMIT_EXCEEDED` (24017).
+
+For longer captures use `runStreaming()`, which feeds the engine as audio
+arrives, or split into sequential `run()` calls.
 
 ## Output payloads
 

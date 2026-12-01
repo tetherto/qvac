@@ -26,7 +26,7 @@ Or simply:
 npm run coverage
 ```
 
-Coverage reports are generated in the 'coverage/unit/' directory. Open the corresponding `index.html` file in your browser to view the detailed report.
+The HTML report is written to `coverage/html/index.html`; open it in your browser to view the detailed report. `coverage/unit/` holds the raw coverage data the report is built from.
 
 ## Reporting issues
 

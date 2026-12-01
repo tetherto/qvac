@@ -24,6 +24,5 @@ Then install the package as shown in the [README](../README.md#installation).
 
 ## Dependencies
 
-- inference-addon-cpp: C++ addon framework
-- FFmpeg: Audio decoding engine
+- `bare-ffmpeg`: the native FFmpeg addon that does the decoding
 - Bare Runtime (latest): JavaScript runtime

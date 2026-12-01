@@ -4,6 +4,9 @@ This page covers the two ways to stream audio: sentence streaming with
 `runStreaming()` and native chunk streaming with `streamChunkTokens`. Support
 differs by engine; see the Streaming column of the
 [capability matrix](models.md#capability-matrix) and each engine guide.
+Audio8 has its own native mode: with `streamOutput: true` it emits PCM as
+codec windows finish and does not accept `streamChunkTokens`; see
+[Audio8 streaming](audio8.md#streaming).
 
 ## Sentence streaming
 

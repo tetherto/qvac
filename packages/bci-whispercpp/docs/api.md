@@ -56,11 +56,12 @@ Use this when you have the full neural signal up-front. `transcribe()` accepts t
 
 ```js
 const fs = require('bare-fs')
+const { flattenSegments } = require('@qvac/bci-whispercpp/util')
 
 const response = await bci.transcribeFile('./signal.bin')
 // or: const response = await bci.transcribe(new Uint8Array(fs.readFileSync('./signal.bin')))
 
-const segments = await response.await()
+const segments = flattenSegments(await response.await())
 const text = segments.map(s => s.text).join('').trim()
 console.log(text)
 
@@ -98,13 +99,15 @@ Only one stream may be active at a time. `response.stats` is **not** populated f
 
 ## Output shape
 
-`response.await()` resolves to an array of segments; `response.onUpdate(cb)` receives the same shape per emission:
+Each update is one output batch: an array of segments. `response.onUpdate(cb)` receives one batch per call:
 
 ```js
 [
   { text: ' How does it keep the cost down?', start: 0, end: 280, toAppend: false, id: 0 }
 ]
 ```
+
+`response.await()` resolves to every batch of the job in order, so its result is an array of these arrays, not a flat list of segments. Pass it through `flattenSegments()` from `@qvac/bci-whispercpp/util` to get one segment list; reading `.text` on the raw result reads it from an array and yields an empty transcript.
 
 In streaming `delta` mode each segment is annotated with `windowStartTimestep`. In `full` mode the array contains a single `{ text }` entry.
 

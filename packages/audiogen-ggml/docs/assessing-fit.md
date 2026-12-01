@@ -45,8 +45,10 @@ limit, and a load whose unified rows together take more than the limit less
 the margin does not fit. A limit of 0 means the app has none left.
 
 `status` is `unknown`, with no rows, for a load the fitter cannot size:
-MiniMax-Music3 with Core ML stages, which have no memory estimate, or a load
-whose memory the engine fails to measure.
+MiniMax-Music3 with Core ML stages, or ACE-Step with an active Core ML VAE
+sidecar (the engine reports `coreml-memory-estimate-unavailable`), since Core ML
+stages have no memory estimate, or a load whose memory the engine fails to
+measure.
 
 ## Options
 

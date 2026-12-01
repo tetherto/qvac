@@ -72,8 +72,8 @@ Use this package directly when you build against the addon-level Bare API.
 | LavaSR | Denoiser, enhancer | Post-processing: denoise, 48 kHz bandwidth extension | [LavaSR](docs/lavasr.md) |
 
 The addon only opens local model files: `npm run download-models:registry`
-downloads the Chatterbox, Supertonic and Parler models, and the other engines
-are staged from locally converted files. See [Models](docs/models.md) for
+downloads the Chatterbox, Supertonic, Parler and Audio8 models, and the other
+engines are staged from locally converted files. See [Models](docs/models.md) for
 choosing a model, the file layouts and conversion.
 
 ## Supported platforms

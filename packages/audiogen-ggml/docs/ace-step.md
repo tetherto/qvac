@@ -340,5 +340,7 @@ On Apple builds (see [Core ML on Apple](gpu-and-backends.md#core-ml-on-apple)),
 an ACE-Step VAE sidecar is discovered next to its GGUF: `vae-BF16.gguf` uses
 `vae-decoder.mlmodelc` (the native resolver removes the quantization suffix). Absent
 sidecars retain the native VAE route. Its existing native failure/fallback
-policy is unchanged. ACE-Step preflight sizes the native ggml VAE route;
-it does not include the additional Core ML sidecar allocations.
+policy is unchanged. The sidecar's memory has no estimate: while it is active,
+the native fitter reports `coreml-memory-estimate-unavailable` and
+`assessFit()` returns `status: 'unknown'` with no rows. See
+[Assessing fit](assessing-fit.md).
