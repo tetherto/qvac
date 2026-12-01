@@ -1078,7 +1078,9 @@ async function generatePackageJson(
   // react-native-performance-toolkit is pinned too because the iOS build patches
   // its Swift source verbatim (see patchPerformanceToolkitIosMemoryBuffer /
   // EXPECTED_PERFORMANCE_TOOLKIT_VERSION); an unexpected version silently breaks
-  // that patch. Nitro must match react-native, or it never installs on iOS.
+  // that patch. react-native-nitro-modules declares `react-native: *`, so npm
+  // won't flag a Nitro too old for our react-native (it then never installs on
+  // iOS); recheck it on every react-native bump.
   const pinned = [
     'react',
     'react-native',
