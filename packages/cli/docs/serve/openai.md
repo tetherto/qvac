@@ -193,7 +193,8 @@ from the prompt prefix the model holds in memory, so the turn after a tool call
 reuses the previous turn. That state does not survive a restart, and
 conversations that alternate on one model can evict each other; name a session
 for either case. If other users on the machine can reach the server, start it
-with `--api-key`, which turns sharing off for every model.
+with `--api-key`, which keeps sharing off for every model whose `config` does
+not set `cacheShareAcrossKeys: true`.
 
 Both endpoints accept a named cache session, which survives tool calls. Name it
 with one of, in order of precedence:
