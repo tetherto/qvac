@@ -35,6 +35,12 @@ await model.destroy()
 BridgeDepth weights are supplied separately; the package includes a local
 conversion script and does not download or redistribute the GGUF.
 
+## CleanPose object pose
+
+`CleanPose` estimates rotation, translation, and size from a preprocessed
+RGB crop and its corresponding depth points. Use a local CleanPose GGUF.
+See the [CleanPose guide](docs/cleanpose.md) for input formats and conversion.
+
 ## Check model fit
 
 `assessFit` checks whether a MobileNet, MegaLoc or BridgeDepth GGUF fits in the

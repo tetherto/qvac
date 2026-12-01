@@ -20,7 +20,9 @@ set(TEST_SOURCES
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelFit.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
   megaloc_test.cpp
+  cleanpose_test.cpp
   bridgedepth_test.cpp
   footprint_test.cpp
   fit_test.cpp
