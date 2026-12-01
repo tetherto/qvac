@@ -167,6 +167,8 @@ test('matchToolDialectFromArchitecture: maps llama.cpp architectures', (t) => {
     ['deepseek4', 'dsml'],
     ['lfm2', 'pythonic'],
     ['lfm2moe', 'pythonic'],
+    ['inkling2', 'inkling'],
+    ['inkling2_loop', 'inkling'],
     ['qwen3', undefined],
     ['llama', undefined],
     ['deepseek2', undefined],
