@@ -1,5 +1,6 @@
 import { getAddonFromEngine } from '../../surface'
 import type { ModelRegistryEngine } from '../../surface'
+import { COREML_BUNDLE_COMPONENT_RE } from './companions'
 import { detectShardedModel } from './shards'
 import type { ExportNameInput } from './types'
 
@@ -36,6 +37,15 @@ export function generateExportName({
     addon = 'llm'
   }
 
+  const componentName = getStableComponentName(addon, registryPath)
+  if (componentName) {
+    if (usedNames.has(componentName)) {
+      throw new Error(`Catalog component name collision: ${componentName} for ${registryPath}`)
+    }
+    usedNames.add(componentName)
+    return componentName
+  }
+
   let exportName = ''
 
   const filename = decodeURIComponent(registryPath.split('/').pop() || registryPath)
@@ -65,6 +75,14 @@ export function generateExportName({
 
   exportName = exportName.replace(/^_+|_+$/g, '').replace(/_+/g, '_')
 
+  // Models QVAC trained carry the shared `qvac` tag. Prefix their names so they
+  // stay apart from the upstream builds they were tuned from.
+  if (tags.includes('qvac')) {
+    exportName = exportName.startsWith('MMPROJ_')
+      ? `MMPROJ_QVAC_${exportName.slice('MMPROJ_'.length)}`
+      : `QVAC_${exportName}`
+  }
+
   // Add suffix for metadata files (tensors.txt are shard metadata, not actual models)
   if (lowerFilename.endsWith('.tensors.txt')) {
     exportName = `${exportName}_TENSORS`
@@ -76,6 +94,46 @@ export function generateExportName({
   }
 
   return resolveCollision(exportName, quantization, usedNames)
+}
+
+function getStableComponentName(addon: string, registryPath: string): string {
+  if (addon === 'nmt') {
+    // Bergamot's metadata filename is shared by every language pack.
+    const pack = registryPath.match(/(?:^|\/)(bergamot-[^/]+(?:\/[^/]+)*)\/metadata\.json$/i)
+    return pack ? normalizeComponentName(`${pack[1]}_METADATA`) : ''
+  }
+
+  if (addon !== 'diffusion' && addon !== 'parakeet' && addon !== 'audiogen') return ''
+  const bundle = COREML_BUNDLE_COMPONENT_RE.exec(registryPath)
+  if (!bundle) return ''
+
+  const [, stem, kind, component] = bundle
+  // Preserve the existing TranscribePsy EU component names.
+  if (
+    addon === 'parakeet' &&
+    kind?.toLowerCase() === 'mlmodelc' &&
+    /^transcribepsy-250m-eu-(?:decoder|encoder-shared)$/i.test(stem!)
+  ) {
+    return normalizeComponentName(`parakeet_${stem}_${component}`)
+  }
+
+  // A date or pinned revision distinguishes builds without tying their names
+  // to the storage prefix. Use the raw path because S3 keys can contain '%'.
+  const parent = `/${registryPath.slice(0, bundle.index)}`
+  const versionedPrefix =
+    parent.match(/^.*\/(\d{4}-\d{2}-\d{2}(?:\/.*)?)$/)?.[1] ??
+    parent.match(/\/(resolve\/[^/]+(?:\/.*)?)$/)?.[1]
+  const prefix = addon === 'diffusion' ? '' : addon
+  return normalizeComponentName(
+    [prefix, versionedPrefix, stem, kind, component].filter(Boolean).join('/')
+  )
+}
+
+function normalizeComponentName(path: string): string {
+  return path
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
 }
 
 // Resolves name collisions by appending quantization or a sequential counter.
@@ -257,6 +315,9 @@ function generateVadName({ filename, tagType, tagName }: BaseNameInput): string 
 function generateNmtName(input: BaseNameInput): string {
   const { lowerPath, lowerFilename } = input
 
+  const translatePsyNano = generateNmtTranslatePsyNanoName(input)
+  if (translatePsyNano) return translatePsyNano
+
   if (lowerPath.includes('salamandra') || lowerFilename.includes('salamandra')) {
     return generateNmtSalamandraName(input)
   }
@@ -269,6 +330,36 @@ function generateNmtName(input: BaseNameInput): string {
 
   const nameParts = [input.modelName, input.quantization].filter((p) => p && p !== '')
   return `NMT_${nameParts.map(cleanPart).join('_')}`
+}
+
+// TranslatePsy-AfriNano / -EuroNano publish one multilingual Bergamot pack per
+// direction and size, all with the same pair-less filenames
+// (`<repo>/resolve/<sha>/<en-xx|xx-en>/<Base|BaseMemory|Tiny>/intgemm/model.intgemm.alphas.bin`
+// beside `vocab.spm` and `lex.50.50.<enxx|xxen>.s2t.bin`), so the name comes from
+// the path: TRANSLATEPSY_AFRINANO_EN_XX_BASE, its _VOCAB / _LEX companions, etc.
+const TRANSLATEPSY_NANO_PATH_RE =
+  /(?:^|\/)translatepsy-(afrinano|euronano)\/(?:.+\/)?(en-xx|xx-en)\/(base|basememory|tiny)\/intgemm\/[^/]+$/
+const TRANSLATEPSY_NANO_SIZES: Record<string, string> = {
+  base: 'BASE',
+  basememory: 'BASE_MEMORY',
+  tiny: 'TINY'
+}
+
+function generateNmtTranslatePsyNanoName({ lowerPath, lowerFilename }: BaseNameInput): string {
+  const match = lowerPath.match(TRANSLATEPSY_NANO_PATH_RE)
+  if (!match?.[1] || !match[2] || !match[3]) return ''
+
+  let suffix = ''
+  if (lowerFilename === 'vocab.spm') {
+    suffix = '_VOCAB'
+  } else if (lowerFilename.startsWith('lex.')) {
+    suffix = '_LEX'
+  } else if (lowerFilename !== 'model.intgemm.alphas.bin') {
+    suffix = `_${cleanPart(lowerFilename.replace(/\.\w+$/, ''))}`
+  }
+
+  const direction = match[2] === 'en-xx' ? 'EN_XX' : 'XX_EN'
+  return `TRANSLATEPSY_${match[1].toUpperCase()}_${direction}_${TRANSLATEPSY_NANO_SIZES[match[3]]}${suffix}`
 }
 
 function generateNmtSalamandraName({ filename }: BaseNameInput): string {
@@ -447,6 +538,10 @@ function generateDiffusionName({
     }
     return `${name}_VAE`
   }
+
+  // A tokenizer (tagged 'tokenizer') is named after its model like a VAE,
+  // since its filename is generic
+  if (tags.includes('tokenizer')) return `${cleanPart(modelName)}_TOKENIZER`
 
   // Extract family name from filename
   let family = filename

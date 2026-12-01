@@ -184,6 +184,25 @@ test('buildFinalFromEvents: cacheableAssistantContent strips think blocks and tr
   t.is(final.cacheableAssistantContent, 'Paris.')
 })
 
+test('buildFinalFromEvents: cacheableAssistantContent is the Inkling answer', (t) => {
+  const think = '<|message_model|><|content_thinking|>Recall.<|end_message|>'
+  const answer = (text: string) => `<|message_model|><|content_text|>${text}<|end_message|>`
+  const cases: Array<[string, string]> = [
+    [think + answer('Paris'), 'Paris'],
+    [think + answer('A') + '\n' + answer('B'), 'A\nB'],
+    [
+      '<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>' +
+        answer('Paris'),
+      'Paris'
+    ],
+    ['The header is <|message_model|>.', 'The header is <|message_model|>.']
+  ]
+  for (const [fullText, expected] of cases) {
+    const events: CompletionEvent[] = [{ type: 'completionDone', seq: 0, raw: { fullText } }]
+    t.is(buildFinalFromEvents(events, new Map()).final.cacheableAssistantContent, expected)
+  }
+})
+
 test('buildFinalFromEvents: cacheableAssistantContent falls back to contentText when raw absent', (t) => {
   const events: CompletionEvent[] = [
     { type: 'contentDelta', seq: 0, text: '  just content  ' },

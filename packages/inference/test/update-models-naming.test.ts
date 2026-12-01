@@ -419,6 +419,44 @@ test('llm: does not duplicate params already present in the model name', (t) => 
 })
 
 // ---------------------------------------------------------------------------
+// LLM: models QVAC trained (`qvac` tag)
+// ---------------------------------------------------------------------------
+
+const qvacToolCallingTags = ['generation', 'tool-calling', 'qwen3.5', 'instruct', 'qvac']
+const qvacToolCallingRepo =
+  'am17an/Qwen3.5-9B-toolcall-preview-GGUF/resolve/02fe3b87e1c2ccd5989edadbde131a33bb3ae601'
+
+test('llm: the qvac tag prefixes the export name with QVAC_', (t) => {
+  const name = (tags: string[]): string =>
+    generateExportName({
+      path: `${qvacToolCallingRepo}/Qwen3.5-9B-9b-v5s1-imat-Q4_K_M.gguf`,
+      engine: 'llamacpp-completion',
+      name: '',
+      quantization: 'q4_k_m',
+      params: '9B',
+      tags,
+      usedNames: new Set<string>()
+    })
+
+  t.is(name(qvacToolCallingTags), 'QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M')
+  t.is(name(qvacToolCallingTags.filter((tag) => tag !== 'qvac')), 'QWEN3_5_9B_TOOL_CALLING_Q4_K_M')
+})
+
+test('llm: a qvac-tagged projector keeps MMPROJ_ ahead of QVAC_', (t) => {
+  const exportName = generateExportName({
+    path: `${qvacToolCallingRepo}/mmproj-Qwen3.5-9B-F16.gguf`,
+    engine: 'llamacpp-completion',
+    name: '',
+    quantization: 'f16',
+    params: '9B',
+    tags: qvacToolCallingTags,
+    usedNames: new Set<string>()
+  })
+
+  t.is(exportName, 'MMPROJ_QVAC_QWEN3_5_9B_TOOL_CALLING_F16')
+})
+
+// ---------------------------------------------------------------------------
 // LLM: Llama 3.2 (tag strips engine suffix for version recovery)
 // ---------------------------------------------------------------------------
 
@@ -1729,6 +1767,31 @@ test('diffusion: VAE type selection does not depend on tag order or noise tags',
   t.is(ltxVae('audio_vae.safetensors', ['vae', 'VAE', 'audio']), 'LTX_2_3_AUDIO_VAE')
 })
 
+test('diffusion: MOSS-Image tokenizer.json — tokenizer tag names it after the model', (t) => {
+  const coreKey = Buffer.from('ee'.repeat(32), 'hex')
+
+  const { model, exportName } = processAndName({
+    path: 'OpenMOSS-Team/MOSS-Image-SFT/resolve/f972bd4b4b9e3852133cc5da954d87bc32cd8fb9/tokenizer/tokenizer.json',
+    source: 'hf',
+    engine: '@qvac/diffusion-cpp',
+    license: 'Apache-2.0',
+    name: '',
+    sizeBytes: 19989325,
+    sha256: 'ee'.repeat(32),
+    tags: ['tokenizer'],
+    blobBinding: {
+      coreKey,
+      blockOffset: 900,
+      blockLength: 10,
+      byteOffset: 9000000,
+      byteLength: 19989325
+    }
+  })
+
+  t.is(model.addon, 'diffusion')
+  t.is(exportName, 'MOSS_IMAGE_SFT_TOKENIZER')
+})
+
 // ---------------------------------------------------------------------------
 // Parakeet: English CTC vs Indic Conformer CTC
 // ---------------------------------------------------------------------------
@@ -1841,16 +1904,21 @@ test('parakeet: Mosaic GGUF names include the model and compact variant', (t) =>
   }
 })
 
-test('parakeet: Mosaic directory names do not rename Core ML components', (t) => {
+test('parakeet: Mosaic and Mosaic Compact have distinct Core ML component names', (t) => {
   const components = [
-    { path: 'analytics/coremldata.bin', expected: 'PARAKEET_COREMLDATA' },
-    { path: 'coremldata.bin', expected: 'PARAKEET_COREMLDATA' },
-    { path: 'model.mil', expected: 'PARAKEET_MODEL' },
-    { path: 'weights/weight.bin', expected: 'PARAKEET_WEIGHT' }
-  ]
+    ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
+    ['coremldata.bin', 'COREMLDATA_BIN'],
+    ['model.mil', 'MODEL_MIL'],
+    ['weights/weight.bin', 'WEIGHTS_WEIGHT_BIN']
+  ] as const
+  const bundles = [
+    ['parakeet-mosaic', 'PARAKEET_MOSAIC'],
+    ['parakeet-mosaic-compact', 'PARAKEET_MOSAIC_COMPACT']
+  ] as const
+  const usedNames = new Set<string>()
 
-  for (const stem of ['parakeet-mosaic', 'parakeet-mosaic-compact']) {
-    for (const { path, expected } of components) {
+  for (const [stem, bundle] of bundles) {
+    for (const [path, suffix] of components) {
       t.is(
         generateExportName({
           path: `qvac_models_compiled/ggml/parakeet/2026-10-23/${stem}-encoder.mlmodelc/${path}`,
@@ -1859,9 +1927,9 @@ test('parakeet: Mosaic directory names do not rename Core ML components', (t) =>
           quantization: '',
           params: '0.6B',
           tags: [],
-          usedNames: new Set()
+          usedNames
         }),
-        expected
+        `PARAKEET_2026_10_23_${bundle}_ENCODER_MLMODELC_${suffix}`
       )
     }
   }

@@ -13,7 +13,6 @@ import { calcTokensTests } from './calc-tokens-tests.js'
 import { transcriptionTests } from './transcription-tests.js'
 import { transcribeStreamEventsTests } from './transcribe-stream-events-tests.js'
 import { embeddingTests } from './embedding-tests.js'
-import { ragTests } from './rag-tests.js'
 import { vectorIndexTests } from './vector-index-tests.js'
 import { translationIndicTransTests } from './translation-indictrans-tests.js'
 import { translationBergamotTests } from './translation-bergamot-tests.js'
@@ -42,6 +41,7 @@ import { bciTests } from './bci-tests.js'
 import { visionTests } from './vision-tests.js'
 import { downloadTests } from './download-tests.js'
 import { downloadResilienceTests } from './download-resilience-tests.js'
+import { pathTraversalTests } from './path-traversal-tests.js'
 import { diffusionTests } from './diffusion-tests.js'
 import { worldTests } from './world-tests.js'
 import { audioGenTests } from './audio-gen-tests.js'
@@ -54,6 +54,7 @@ import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
 import { vlaTests } from './vla-tests.js'
 import { pluginTests } from './plugin-tests.js'
+import { qvacRagTests } from './qvac-rag-tests.js'
 import { snapStorageTests } from './snap-storage-tests.js'
 import { systemResourcesTests } from './system-resources-tests.js'
 
@@ -103,7 +104,7 @@ export const modelLoadLlmLoadModeNone: TestDefinition = {
   testId: 'model-load-llm-load-mode-none',
   params: { loadMode: 'none' },
   expectation: { validation: 'type', expectedType: 'string' },
-  steps: loadsWithConfig('llm', { verbosity: 0, ctx_size: 2048, load_mode: '$params.loadMode' }),
+  steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, loadMode: '$params.loadMode' }),
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -117,7 +118,7 @@ export const modelLoadLlmNpuDevice: TestDefinition = {
   testId: 'model-load-llm-npu-device',
   params: {},
   expectation: { validation: 'type', expectedType: 'string' },
-  steps: loadsWithConfig('llm', { verbosity: 0, ctx_size: 2048, device: 'npu' }),
+  steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, device: 'npu' }),
   finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
@@ -175,12 +176,12 @@ export const modelLoadLlmPromptCacheKeys: TestDefinition = {
   expectation: { validation: 'type', expectedType: 'string' },
   steps: loadsWithConfig('llm', {
     verbosity: 0,
-    ctx_size: 2048,
-    cache_checkpoints: '$params.cacheCheckpoints',
-    cache_checkpoints_max_bytes: '$params.cacheCheckpointsMaxBytes',
-    cache_checkpoint_storage: '$params.cacheCheckpointStorage',
-    cache_ram_mib: '$params.cacheRamMib',
-    cache_share_across_keys: '$params.cacheShareAcrossKeys'
+    ctxSize: 2048,
+    cacheCheckpoints: '$params.cacheCheckpoints',
+    cacheCheckpointsMaxBytes: '$params.cacheCheckpointsMaxBytes',
+    cacheCheckpointStorage: '$params.cacheCheckpointStorage',
+    cacheRamMib: '$params.cacheRamMib',
+    cacheShareAcrossKeys: '$params.cacheShareAcrossKeys'
   }),
   metadata: {
     category: 'model',
@@ -201,7 +202,7 @@ export const modelLoadLlmCacheCheckpointsOutOfRangeRejected: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { cache_checkpoints: '$params.cacheCheckpoints' }
+          modelConfig: { cacheCheckpoints: '$params.cacheCheckpoints' }
         },
         as: 'err'
       }
@@ -402,7 +403,7 @@ export const modelSwitchLlm: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { verbosity: 0, ctx_size: 2048 }
+          modelConfig: { verbosity: 0, ctxSize: 2048 }
         },
         as: 'loaded'
       }
@@ -431,7 +432,7 @@ export const modelReloadAfterError: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { verbosity: 0, ctx_size: 2048 }
+          modelConfig: { verbosity: 0, ctxSize: 2048 }
         },
         as: 'loaded'
       }
@@ -457,7 +458,7 @@ export const modelLoadInferredType: TestDefinition = {
     {
       call: {
         method: 'loadModel',
-        params: { modelSrc: '$src.modelSrc', modelConfig: { verbosity: 0, ctx_size: 2048 } },
+        params: { modelSrc: '$src.modelSrc', modelConfig: { verbosity: 0, ctxSize: 2048 } },
         as: 'loaded'
       }
     },
@@ -595,10 +596,7 @@ const catalog: TestDefinition[] = [
   ...embeddingTests,
   ...embeddingGemma2Tests,
 
-  // RAG tests
-  ...ragTests,
-
-  // Vector index tests (embed + TurboVec index, no RAG workspace)
+  // Vector index tests (embed + TurboVec index)
   ...vectorIndexTests,
 
   // Translation: IndicTrans2 (EN↔HI)
@@ -668,6 +666,9 @@ const catalog: TestDefinition[] = [
   // Download resilience: survive suspend/resume + network drop (QVAC-21225)
   ...downloadResilienceTests,
 
+  // Sources and names that would resolve outside the cache are refused
+  ...pathTraversalTests,
+
   // Diffusion tests
   ...diffusionTests,
 
@@ -705,6 +706,9 @@ const catalog: TestDefinition[] = [
 
   // Custom plugin system tests (custom-echo-plugin, error paths)
   ...pluginTests,
+
+  // @qvac/rag with a real embeddings model, in the worker (Bare) and in the consumer (Node)
+  ...qvacRagTests,
 
   // Strict Snap storage-path conformance
   ...snapStorageTests,

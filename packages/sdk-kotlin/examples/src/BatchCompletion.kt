@@ -18,8 +18,8 @@
 //
 // The prompts are built from the generated request types, so a misspelled field
 // or a wrong type is a compile error rather than a worker validation error.
-// Each prompt may also carry `tools`, `attachments` or `responseFormat`, as in
-// the JS example; they are left out here to keep the run fast.
+// Each prompt may also carry `tools`, media `content` parts or `responseFormat`,
+// as in the JS example; they are left out here to keep the run fast.
 //
 // RUN: ./gradlew -p examples run -Pexample=BatchCompletion
 
@@ -58,7 +58,7 @@ private val PROMPTS = listOf(
             ),
         ),
         generationParams = BatchCompletionStreamRequestPromptsItemGenerationParams(
-            temp = 0.0,
+            temperature = 0.0,
             seed = 42.0,
             predict = 16.0,
         ),
@@ -73,7 +73,7 @@ fun main(): Unit = runBlocking {
         modelId = client.loadWithProgress(
             Models.LLAMA_3_2_1B_INST_Q4_0,
             modelConfig = buildJsonObject {
-                put("ctx_size", 4096)
+                put("ctxSize", 4096)
                 put("parallel", 4)
             },
         )

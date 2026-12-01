@@ -9,7 +9,7 @@ import { requestSchema, responseSchema } from '@/schemas/common'
 const prompt = {
   id: 'first',
   history: [{ role: 'user', content: 'Reply with APPLE only.' }],
-  generationParams: { temp: 0, seed: 42 },
+  generationParams: { temperature: 0, seed: 42 },
   responseFormat: { type: 'text' as const }
 }
 
@@ -47,7 +47,7 @@ test('batchCompletionClientParamsSchema: accepts batch prompts', (t) => {
   t.is(result.success, true)
 })
 
-test('batchCompletionClientParamsSchema: accepts multimodal attachments', (t) => {
+test('batchCompletionClientParamsSchema: accepts media content parts', (t) => {
   const result = batchCompletionClientParamsSchema.safeParse({
     modelId: 'vision',
     prompts: [
@@ -56,8 +56,10 @@ test('batchCompletionClientParamsSchema: accepts multimodal attachments', (t) =>
         history: [
           {
             role: 'user',
-            content: 'What animal is in this image?',
-            attachments: [{ path: '/tmp/elephant.jpg' }]
+            content: [
+              { type: 'media', path: '/tmp/elephant.jpg' },
+              { type: 'text', text: 'What animal is in this image?' }
+            ]
           }
         ]
       }
@@ -185,8 +187,8 @@ test('batchCompletionStreamResponseSchema: stats is optional', (t) => {
   t.is(batchCompletionStreamResponseSchema.safeParse(response).success, true)
 })
 
-test('batchCompletionClientParamsSchema: a demanding tool_choice needs the prompt tools', (t) => {
-  const required = { ...prompt, generationParams: { tool_choice: 'required' } }
+test('batchCompletionClientParamsSchema: a demanding toolChoice needs the prompt tools', (t) => {
+  const required = { ...prompt, generationParams: { toolChoice: 'required' } }
   t.is(
     batchCompletionClientParamsSchema.safeParse({ modelId: 'm', prompts: [required] }).success,
     false,
@@ -202,7 +204,7 @@ test('batchCompletionClientParamsSchema: a demanding tool_choice needs the promp
   t.is(
     batchCompletionClientParamsSchema.safeParse({
       modelId: 'm',
-      prompts: [{ ...prompt, tools: [tool], generationParams: { tool_choice: 'get_time' } }]
+      prompts: [{ ...prompt, tools: [tool], generationParams: { toolChoice: 'get_time' } }]
     }).success,
     false,
     'name not among the prompt tools'

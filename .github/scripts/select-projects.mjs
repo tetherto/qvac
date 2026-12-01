@@ -64,6 +64,7 @@ const METADATA = {
   prebuildExtraDirs: ['publish'],
   secrets: ['test:integration', 'test:backend', 'benchmark', 'test:mobile', 'cpp:tests', 'cache:models'],
   // A model directory no manifest lists: { path, keyFiles }, relative to the package; cache:models fills it.
+  // { path, plan: true } instead: the target plans its own models (_desktop.yml).
   modelCache: ['test:integration'],
   baseline: ['cpp:tests'],
   perfReport: ['test:integration'],
@@ -91,14 +92,16 @@ export const SECRETS = [
 ]
 // platformPackages publishes one npm package per platform before the meta; nameTransform renames the GPR build;
 // githubRelease names the GitHub release created after the npm publish; releaseGuard checks the release PR
-// (pr-checks.yml); releaseNotes needs the version's CHANGELOG section before the npm publish.
+// (pr-checks.yml); releaseNotes needs the version's CHANGELOG section before the npm publish; maxTarballBytes warns on a
+// platform package packed over that many bytes and publishes it first.
 const PUBLISH_KEYS = [
   'tagPrefix',
   'platformPackages',
   'nameTransform',
   'githubRelease',
   'releaseGuard',
-  'releaseNotes'
+  'releaseNotes',
+  'maxTarballBytes'
 ]
 const MOBILE_KEYS = [
   'devicefarmProject',
@@ -214,15 +217,24 @@ export function checkMetadata(project, target) {
       `${project.name} ${target}: metadata.secrets takes ${SECRETS.join(', ')}, found ${unknownSecrets.join(', ')}`
     )
   if (meta.modelCache) {
-    const { path, keyFiles, ...extra } = meta.modelCache
-    if (typeof path !== 'string' || !Array.isArray(keyFiles) || !keyFiles.length || Object.keys(extra).length)
-      throw new Error(`${project.name} ${target}: metadata.modelCache takes path and a non-empty keyFiles`)
+    const { path, keyFiles, plan, ...extra } = meta.modelCache
+    const keyed = Array.isArray(keyFiles) && keyFiles.length > 0 && plan === undefined
+    const planned = plan === true && keyFiles === undefined
+    if (typeof path !== 'string' || !(keyed || planned) || Object.keys(extra).length)
+      throw new Error(
+        `${project.name} ${target}: metadata.modelCache takes path and either a non-empty keyFiles or plan: true`
+      )
   }
   if (meta.publish) {
     const extra = Object.keys(meta.publish).filter((k) => !PUBLISH_KEYS.includes(k))
     if (extra.length)
       throw new Error(
         `${project.name} ${target}: metadata.publish takes ${PUBLISH_KEYS.join(', ')}, found ${extra.join(', ')}`
+      )
+    const max = meta.publish.maxTarballBytes
+    if (max !== undefined && !(Number.isSafeInteger(max) && max > 0 && meta.publish.platformPackages))
+      throw new Error(
+        `${project.name} ${target}: metadata.publish.maxTarballBytes is a positive byte count and needs platformPackages`
       )
   }
   return meta
@@ -267,26 +279,6 @@ export function parseRunnerLabels(yaml) {
   )
 }
 
-// The gate's status key is the pr-gate-merge.yml filter key whose first path is the package (packages/<dir> or
-// plugins/<dir>); later paths are dependencies.
-export function gateKeys(gateYaml) {
-  const keys = {}
-  let key = null
-  for (const line of gateYaml.split('\n')) {
-    const k = line.match(/^ {12}([a-z0-9-]+):\s*$/)
-    if (k) {
-      key = k[1]
-      continue
-    }
-    const p = line.match(/^ {14}- "([^"]+)"/)
-    if (!p || !key) continue
-    const dir = p[1].match(/^(?:packages|plugins)\/([^/]+)\/\*\*$/)
-    if (dir) keys[dir[1]] ??= key
-    key = null
-  }
-  return keys
-}
-
 // A build with configurations builds native prebuilds; one without is a JavaScript build, which gets no build row and
 // no prebuilds to restore, and which the publish groups run before packing.
 export const nativeBuild = (n) =>
@@ -294,18 +286,19 @@ export const nativeBuild = (n) =>
 export const jsBuild = (n) => Boolean(n.data.targets.build) && !nativeBuild(n)
 
 // configs, when set, keeps only those configurations: a mobile dispatch runs its one platform. prLabels and baseRef
-// route the configurations that declare ci.labels; see routeLabelled.
+// route the configurations that declare ci.labels; see routeLabelled. releasedProviders builds consumers against
+// their providers' installed npm release: no provider rows for them, and no provider prebuilds to restore.
 export function select({
   graph,
   affected,
   targets,
   labels,
-  gate,
   configs = [],
   prLabels = [],
   baseRef = '',
   dispatch = false,
-  tags = [TAG]
+  tags = [TAG],
+  releasedProviders = false
 }) {
   // tags names the groups a workflow serves.
   const tagged = Object.values(graph.nodes).filter((n) => n.data.tags?.some((t) => tags.includes(t)))
@@ -315,20 +308,14 @@ export function select({
   const common = (n) => {
     const dir = n.data.root.split('/').pop()
     const slug = slugOf(n)
-    // Without a key no status is posted, and Merge Guard waits for one until its deadline. Only builds and C++ tests
-    // post one, so a package with neither needs no key.
-    if (!gate[dir] && (nativeBuild(n) || n.data.targets['cpp:tests']))
-      throw new Error(
-        `${n.name}: no pr-gate-merge.yml filter starts with "${n.data.root}/**", so it has no Merge Guard key`
-      )
     const providers = providersOf(graph, n.name)
     return {
       slug,
       npm: npmName(n),
-      key: gate[dir] ?? '',
+      key: dir,
       // The npm name whose platform packages provide the addon's symbols, and the slugs whose prebuilds it restores.
       provider: providers.length ? npmName(graph.nodes[providers[0]]) : '',
-      providers: providers.map((p) => graph.nodes[p].data.root.split('/').pop()),
+      providers: releasedProviders ? [] : providers.map((p) => graph.nodes[p].data.root.split('/').pop()),
       targets: ['build'],
       // A package without a native build has no prebuilds to restore.
       hasBuild: nativeBuild(n),
@@ -387,7 +374,7 @@ export function select({
       'cpp:lint:providers': lint
     }
     for (const [name, consumers] of Object.entries(feeds))
-      out.matrices[name] = providerRows(graph, consumers, { labels, common })
+      out.matrices[name] = providerRows(graph, releasedProviders ? [] : consumers, { labels, common })
     // A selected provider's own build rows move into its provider rows, so each configuration builds once.
     const id = (r) => `${r.project}@${r.config}`
     for (const [name, into] of [
@@ -494,6 +481,20 @@ export function combine(matrices, spec = '') {
 
 const git = (args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).trim()
+
+// Whether a changed path matches one of the globs (* within a directory, ** across them).
+export function touchesAny(globs, paths) {
+  const res = globs.map(
+    (g) =>
+      new RegExp(
+        `^${g
+          .split('**')
+          .map((part) => part.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*'))
+          .join('.*')}$`
+      )
+  )
+  return paths.some((p) => res.some((re) => re.test(p)))
+}
 const ZERO = /^0+$/
 
 // Which commits a run compares. A pull request, on either PR event, is compared from its common ancestor with the
@@ -590,7 +591,8 @@ const byName = (graph, names) =>
     .map((n) => n.name)
 
 function main(env) {
-  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
+  // A workflow_run build passes its PR's event, rebuilt from the API; any other run reads its own.
+  const event = JSON.parse(env.PR_EVENT || readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
   const targets = env.TARGETS.split(/[\s,]+/).filter(Boolean)
   const unknown = targets.filter((t) => !TARGETS.includes(t))
   if (unknown.length) throw new Error(`not standard targets: ${unknown.join(', ')}`)
@@ -644,6 +646,15 @@ function main(env) {
       )
     }
   }
+  // Shared CI files belong to no package, so nx affects none; a caller that lists them checks every package, as main's
+  // Merge Guard ran sanity checks across every addon for them.
+  const allOn = (env.ALL_ON || '').split(/[\s,]+/).filter(Boolean)
+  if (affected !== null && allOn.length && compared.base) {
+    if (touchesAny(allOn, git(['diff', '--name-only', compared.base, compared.head]).split('\n'))) {
+      console.log('::notice::shared CI files changed; selecting every tagged package')
+      affected = null
+    }
+  }
   const labels = parseRunnerLabels(
     readFileSync('.github/workflows/reusable-runner-names.yml', 'utf8')
   )
@@ -665,7 +676,7 @@ function main(env) {
     dispatch: !pr && env.GITHUB_EVENT_NAME === 'workflow_dispatch',
     tags: (env.TAGS || TAG).split(/[\s,]+/).filter(Boolean),
     configs: (env.CONFIGS || '').split(/[\s,]+/).filter(Boolean),
-    gate: gateKeys(readFileSync('.github/workflows/pr-gate-merge.yml', 'utf8'))
+    releasedProviders: env.RELEASED_PROVIDERS === 'true'
   })
   Object.assign(result.matrices, combine(result.matrices, env.COMBINE))
   for (const [t, r] of Object.entries(result.matrices))

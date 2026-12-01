@@ -5,6 +5,7 @@ import { parseHarmonyFormat } from '@/utils/tools/parsers/harmony'
 import { parseQwen35Format } from '@/utils/tools/parsers/qwen35'
 import { parseGemma4NativeFormat } from '@/utils/tools/parsers/gemma4native'
 import { parseDsmlFormat } from '@/utils/tools/parsers/dsml'
+import { parseInklingFormat } from '@/utils/tools/parsers/inkling'
 const weatherTool: Tool = {
   type: 'function',
   name: 'weather',
@@ -561,12 +562,26 @@ test('parseHarmonyFormat: hyphenated function names parse', (t) => {
 // Complete frame whose payload fails JSON.parse: matched=true (the parser
 // recognised its format) but the call surfaces as a PARSE_ERROR rather than
 // a silently dropped frame.
-test('parseHarmonyFormat: complete frame with malformed JSON surfaces PARSE_ERROR', (t) => {
+test('parseHarmonyFormat: complete frame with repairable JSON is repaired', (t) => {
   const text = `<|channel|>commentary to=functions.get_weather <|constrain|>json<|message|>{"city":"Tokyo",}<|call|>`
+  const result = parseHarmonyFormat(text, pythonicTools)
+  t.is(result.errors.length, 0)
+  t.alike(result.toolCalls[0]?.arguments, { city: 'Tokyo' })
+})
+
+test('parseHarmonyFormat: complete frame with unrepairable JSON surfaces PARSE_ERROR', (t) => {
+  const text = `<|channel|>commentary to=functions.get_weather <|constrain|>json<|message|>{city Tokyo<|call|>`
   const result = parseHarmonyFormat(text, pythonicTools)
   t.is(result.matched, true)
   t.is(result.toolCalls.length, 0)
   t.is(result.errors.length, 1)
+  t.is(result.errors[0]?.code, 'PARSE_ERROR')
+})
+
+test('parseHarmonyFormat: an unclosed frame is not repaired into a call', (t) => {
+  const text = `<|channel|>commentary to=functions.get_weather <|constrain|>json<|message|>{"city":"Tok`
+  const result = parseHarmonyFormat(text, pythonicTools)
+  t.is(result.toolCalls.length, 0)
   t.is(result.errors[0]?.code, 'PARSE_ERROR')
 })
 
@@ -862,6 +877,19 @@ test("parseQwen35Format: integer param '1.5' (non-integer) surfaces PARSE_ERROR"
   t.is(result.errors[0]?.code, 'PARSE_ERROR')
 })
 
+test('parseQwen35Format: array param missing its closer is repaired', (t) => {
+  const typedTool: Tool = {
+    type: 'function',
+    name: 'typed',
+    description: 'typed',
+    parameters: { type: 'object', properties: { tags: { type: 'array' } } }
+  }
+  const text = `<tool_call><function=typed><parameter=tags>[1,2</parameter></function></tool_call>`
+  const result = parseQwen35Format(text, [typedTool])
+  t.is(result.errors.length, 0)
+  t.alike(result.toolCalls[0]?.arguments, { tags: [1, 2] })
+})
+
 test('parseQwen35Format: malformed array param surfaces PARSE_ERROR (no raw-string fallback)', (t) => {
   const typedTool: Tool = {
     type: 'function',
@@ -873,7 +901,7 @@ test('parseQwen35Format: malformed array param surfaces PARSE_ERROR (no raw-stri
       required: ['count']
     }
   }
-  const text = `<tool_call><function=typed><parameter=count>1</parameter><parameter=tags>[1,2</parameter></function></tool_call>`
+  const text = `<tool_call><function=typed><parameter=count>1</parameter><parameter=tags>not a list</parameter></function></tool_call>`
   const result = parseQwen35Format(text, [typedTool])
   t.is(result.matched, true)
   t.is(result.toolCalls.length, 0)
@@ -1749,4 +1777,126 @@ test('union coercion: no branch accepts the value → PARSE_ERROR', (t) => {
   const result = parseQwen35Format(text, [tool])
   t.is(result.toolCalls.length, 0)
   t.is(result.errors[0]?.code, 'PARSE_ERROR')
+})
+
+// --- inkling ---
+
+function inklingCall(name: string, args: Record<string, unknown>) {
+  return `<|message_model|>${name}<|content_invoke_tool_json|>${JSON.stringify({ name, args })}<|end_message|>`
+}
+
+test('matchToolDialectFromName: Inkling variants → inkling', (t) => {
+  const cases: Array<[string | undefined, string]> = [
+    ['INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M', '/cache/abc_Inkling-2-Mini-UD-Q4_K_M.gguf'],
+    [undefined, '/cache/abc_Inkling-2-Mini-UD-Q2_K_XL.gguf']
+  ]
+  for (const [name, path] of cases) {
+    t.is(matchToolDialectFromName(name, path), 'inkling', `name=${name} path=${path}`)
+  }
+})
+
+test('parseInklingFormat: reasoning, an answer block and a call', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>Need the weather.<|end_message|>' +
+    '<|message_model|><|content_text|>Checking.<|end_message|>' +
+    inklingCall('get_weather', { city: 'Tokyo' })
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.matched, true)
+  t.is(result.errors.length, 0)
+  t.is(result.toolCalls.length, 1)
+  t.is(result.toolCalls[0]?.name, 'get_weather')
+  t.alike(result.toolCalls[0]?.arguments, { city: 'Tokyo' })
+})
+
+test('parseInklingFormat: parallel calls in order', (t) => {
+  const text =
+    inklingCall('get_weather', { city: 'Tokyo' }) + inklingCall('get_weather', { city: 'Paris' })
+  const result = parseInklingFormat(text, pythonicTools)
+  t.alike(
+    result.toolCalls.map((c) => c.arguments),
+    [{ city: 'Tokyo' }, { city: 'Paris' }]
+  )
+})
+
+test('parseInklingFormat: a call quoted inside reasoning is not made', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>I could emit <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"X"}}<|end_message|>' +
+    '<|message_model|><|content_text|>No call.<|end_message|>'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.matched, false)
+})
+
+test('parseInklingFormat: a call inside an answer block is not made', (t) => {
+  const text =
+    '<|message_model|><|content_text|>Use <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"X"}}<|end_message|>'
+  t.is(parseInklingFormat(text, pythonicTools).matched, false)
+  t.alike(
+    parseInklingFormat(
+      text + inklingCall('get_weather', { city: 'Rome' }),
+      pythonicTools
+    ).toolCalls.map((c) => c.arguments),
+    [{ city: 'Rome' }]
+  )
+})
+
+test('parseInklingFormat: Inkling markup inside a JSON string stays in the argument', (t) => {
+  const result = parseInklingFormat(
+    inklingCall('get_weather', { city: '<|content_text|>Rome' }),
+    pythonicTools
+  )
+  t.is(result.errors.length, 0)
+  t.alike(
+    result.toolCalls.map((c) => c.arguments),
+    [{ city: '<|content_text|>Rome' }]
+  )
+})
+
+test('parseInklingFormat: real Inkling 2 Mini output with parallel calls', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>The user asks for weather in Tokyo and Paris. Need get_weather for both. Parallel independent calls. Then answer.<|end_message|>' +
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Paris"}}<|end_message|>'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.errors.length, 0)
+  t.alike(
+    result.toolCalls.map((c) => [c.name, c.arguments]),
+    [
+      ['get_weather', { city: 'Tokyo' }],
+      ['get_weather', { city: 'Paris' }]
+    ]
+  )
+})
+
+test('parseInklingFormat: header name is used when the payload has none', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"args":{"city":"Rome"}}<|end_message|>'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.toolCalls[0]?.name, 'get_weather')
+  t.alike(result.toolCalls[0]?.arguments, { city: 'Rome' })
+})
+
+test('parseInklingFormat: malformed payload → PARSE_ERROR', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.matched, true)
+  t.is(result.toolCalls.length, 0)
+  t.is(result.errors[0]?.code, 'PARSE_ERROR')
+})
+
+test('parseToolCalls: inkling dialect and the default chain both parse Inkling', (t) => {
+  const text = inklingCall('get_weather', { city: 'Lima' })
+  for (const dialect of ['inkling', undefined] as const) {
+    const { toolCalls, errors } = parseToolCalls(text, pythonicTools, dialect)
+    t.is(errors.length, 0, `dialect=${dialect}`)
+    t.alike(toolCalls[0]?.arguments, { city: 'Lima' }, `dialect=${dialect}`)
+  }
+})
+
+test('parseInklingFormat: args written as a JSON string are decoded', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":"{\\"city\\":\\"Tokyo\\"}"}<|end_message|>'
+  const result = parseInklingFormat(text, pythonicTools)
+  t.is(result.errors.length, 0)
+  t.alike(result.toolCalls[0]?.arguments, { city: 'Tokyo' })
 })
