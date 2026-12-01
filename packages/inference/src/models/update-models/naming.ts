@@ -1,6 +1,6 @@
 import { getAddonFromEngine } from '../../surface'
 import type { ModelRegistryEngine } from '../../surface'
-import { COREML_BUNDLE_COMPONENT_RE } from './companions'
+import { parseCoremlComponentPath } from './coreml-builds'
 import { detectShardedModel } from './shards'
 import type { ExportNameInput } from './types'
 
@@ -103,30 +103,20 @@ function getStableComponentName(addon: string, registryPath: string): string {
     return pack ? normalizeComponentName(`${pack[1]}_METADATA`) : ''
   }
 
-  if (addon !== 'diffusion' && addon !== 'parakeet' && addon !== 'audiogen') return ''
-  const bundle = COREML_BUNDLE_COMPONENT_RE.exec(registryPath)
+  // The catalog keeps one build per Core ML bundle (see coreml-builds.ts), so
+  // the name leaves out the storage prefix and the build. Use the raw path
+  // because S3 keys can contain '%'.
+  const bundle = parseCoremlComponentPath(registryPath)
   if (!bundle) return ''
 
-  const [, stem, kind, component] = bundle
-  // Preserve the existing TranscribePsy EU component names.
-  if (
-    addon === 'parakeet' &&
-    kind?.toLowerCase() === 'mlmodelc' &&
-    /^transcribepsy-250m-eu-(?:decoder|encoder-shared)$/i.test(stem!)
-  ) {
-    return normalizeComponentName(`parakeet_${stem}_${component}`)
-  }
-
-  // A date or pinned revision distinguishes builds without tying their names
-  // to the storage prefix. Use the raw path because S3 keys can contain '%'.
-  const parent = `/${registryPath.slice(0, bundle.index)}`
-  const versionedPrefix =
-    parent.match(/^.*\/(\d{4}-\d{2}-\d{2}(?:\/.*)?)$/)?.[1] ??
-    parent.match(/\/(resolve\/[^/]+(?:\/.*)?)$/)?.[1]
+  const { subdirs, stem, kind, component } = bundle
   // The addon leads so families stay apart and no name starts with a digit.
-  return normalizeComponentName(
-    [addon, versionedPrefix, stem, kind, component].filter(Boolean).join('/')
+  // A leading part the bundle name already starts with is not repeated.
+  const stemName = `${normalizeComponentName(stem)}_`
+  const qualifiers = [addon, ...subdirs].filter(
+    (part) => !stemName.startsWith(`${normalizeComponentName(part)}_`)
   )
+  return normalizeComponentName([...qualifiers, stem, kind, component].join('/'))
 }
 
 function normalizeComponentName(path: string): string {

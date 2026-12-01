@@ -1929,7 +1929,7 @@ test('parakeet: Mosaic and Mosaic Compact have distinct Core ML component names'
           tags: [],
           usedNames
         }),
-        `PARAKEET_2026_10_23_${bundle}_ENCODER_MLMODELC_${suffix}`
+        `${bundle}_ENCODER_MLMODELC_${suffix}`
       )
     }
   }
