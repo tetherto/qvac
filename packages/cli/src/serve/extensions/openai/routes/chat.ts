@@ -252,7 +252,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           `${prepared.tools ? ` tools=${prepared.tools.length}` : ''}` +
           `${prepared.generationParams ? ` genParams=${JSON.stringify(prepared.generationParams)}` : ''}` +
           `${prepared.responseFormat ? ` responseFormat=${prepared.responseFormat.type}` : ''}` +
-          `${prepared.kvCache !== undefined ? ' kvCache=named' : ''}`
+          `${prepared.kvCache !== undefined ? ' kvCache=named' : prepared.sdkKvCache === undefined ? ' kvCache=none' : ''}`
       )
 
       await withNamedKvCache(prepared.kvCache, reply.raw, app.qvac.logger, async () => {

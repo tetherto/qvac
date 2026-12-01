@@ -82,7 +82,9 @@ addressable via GET / DELETE / input_items.
 precedence. Keys must be nonempty strings of at most 512 UTF-8 bytes and are
 SHA-256 hashed before filesystem use. Reuse the key with the same conversation's
 growing history on every request; \`previous_response_id\` and \`store\` do not
-select a cache session. Without a key, Responses remains uncached. These caches
+select a cache session. Without a key, Responses gets no cache of its own; on a
+loopback model that shares across keys it still reuses the prefix the model
+holds in memory. These caches
 follow the automatic cache's retention (24-hour idle TTL, 4 GiB LRU quota) and
 \`DELETE /qvac/v1/kv_cache\` reclaims them. On a keyed request, SDK cache
 occupancy is reported as \`usage.qvac_cache_tokens\` (also in the final SSE
