@@ -292,6 +292,13 @@ endif()
 # EXPORTS have nowhere to resolve from (LNK2001).
 if(QVAC_FABRIC_SHARED_CORE)
   target_link_libraries(${qvac-fabric} PRIVATE ggml::ggml-vector-index)
+  if(WIN32)
+    # Keep a real import so loading Fabric also loads the vector-index DLL.
+    # An unused import library is discarded, and addons in other package
+    # directories rely on Fabric to preload this shared dependency.
+    target_link_options(${qvac-fabric}_module PRIVATE
+      "/INCLUDE:__imp_ggml_vec_index_free")
+  endif()
 endif()
 if(UNIX)
   foreach(_ggml_static ggml::ggml ggml::ggml-base ggml::ggml-vector-index)
