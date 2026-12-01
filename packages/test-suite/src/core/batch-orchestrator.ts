@@ -908,6 +908,11 @@ export class BatchOrchestrator {
           else if (fs.statSync(memNdjsonPath).size === 0) reason = `${memNdjsonPath} is empty`
         } catch {}
         console.log(`📉 Memory: skipped (${reason})`)
+        // The consumer's own logs only reach the artifacts; surface the gap in
+        // the job summary so a broken memory poller doesn't go unnoticed.
+        if (process.env.GITHUB_ACTIONS === 'true') {
+          console.log(`::warning title=No app memory collected::${reason}`)
+        }
       }
     } catch (error) {
       console.error('\n⚠️  Failed to generate reports:', error)

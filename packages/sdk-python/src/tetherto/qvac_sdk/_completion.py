@@ -32,13 +32,33 @@ ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _UNCLOSED_TRAILING_THINK_RE = re.compile(r"<think>.*$", re.IGNORECASE | re.DOTALL)
+_INKLING_MESSAGE = "<|message_model|>"
+_INKLING_MARKUP_RE = re.compile(
+    r"<\|content_(thinking|invoke_tool_json|text|invoke_tool_text|tool_error)\|>(.*?)(?:<\|end_message\|>|\Z)"
+    r"|<\|message_model\|>(?:[^<]*(?=<\|content_invoke_tool_json\|>))?"
+    r"|<\|end_message\|>|<\|content_model_end_sampling\|>",
+    re.DOTALL,
+)
+
+
+def _inkling_answer(raw: str) -> str:
+    def keep(match: re.Match[str]) -> str:
+        kind = match.group(1)
+        if kind is None or kind in ("thinking", "invoke_tool_json"):
+            return ""
+        return match.group(2)
+
+    return _INKLING_MARKUP_RE.sub(keep, raw)
 
 
 def normalize_assistant_cache_content(content: str) -> str:
-    """Canonicalize assistant text for the auto-cache key -- strip paired and
-    unclosed-trailing think blocks, then trim. Byte-for-byte the same rules
-    as utils/cache-normalize.ts, so pushing this string back into `history`
+    """Canonicalize assistant text for the auto-cache key -- reduce a raw
+    Inkling turn to its answer, strip paired and unclosed-trailing think
+    blocks, then trim. Byte-for-byte the same rules as
+    utils/cache-normalize.ts, so pushing this string back into `history`
     keeps hitting the server's cache."""
+    if content.lstrip().startswith(_INKLING_MESSAGE):
+        content = _inkling_answer(content)
     content = _THINK_BLOCK_RE.sub("", content)
     content = _UNCLOSED_TRAILING_THINK_RE.sub("", content)
     return content.strip()
