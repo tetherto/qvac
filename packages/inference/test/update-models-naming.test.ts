@@ -1904,16 +1904,21 @@ test('parakeet: Mosaic GGUF names include the model and compact variant', (t) =>
   }
 })
 
-test('parakeet: Mosaic directory names do not rename Core ML components', (t) => {
+test('parakeet: Mosaic and Mosaic Compact have distinct Core ML component names', (t) => {
   const components = [
-    { path: 'analytics/coremldata.bin', expected: 'PARAKEET_COREMLDATA' },
-    { path: 'coremldata.bin', expected: 'PARAKEET_COREMLDATA' },
-    { path: 'model.mil', expected: 'PARAKEET_MODEL' },
-    { path: 'weights/weight.bin', expected: 'PARAKEET_WEIGHT' }
-  ]
+    ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
+    ['coremldata.bin', 'COREMLDATA_BIN'],
+    ['model.mil', 'MODEL_MIL'],
+    ['weights/weight.bin', 'WEIGHTS_WEIGHT_BIN']
+  ] as const
+  const bundles = [
+    ['parakeet-mosaic', 'PARAKEET_MOSAIC'],
+    ['parakeet-mosaic-compact', 'PARAKEET_MOSAIC_COMPACT']
+  ] as const
+  const usedNames = new Set<string>()
 
-  for (const stem of ['parakeet-mosaic', 'parakeet-mosaic-compact']) {
-    for (const { path, expected } of components) {
+  for (const [stem, bundle] of bundles) {
+    for (const [path, suffix] of components) {
       t.is(
         generateExportName({
           path: `qvac_models_compiled/ggml/parakeet/2026-10-23/${stem}-encoder.mlmodelc/${path}`,
@@ -1922,9 +1927,9 @@ test('parakeet: Mosaic directory names do not rename Core ML components', (t) =>
           quantization: '',
           params: '0.6B',
           tags: [],
-          usedNames: new Set()
+          usedNames
         }),
-        expected
+        `PARAKEET_2026_10_23_${bundle}_ENCODER_MLMODELC_${suffix}`
       )
     }
   }
