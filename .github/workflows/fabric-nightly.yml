@@ -111,8 +111,13 @@ jobs:
             read -r pr_number pr_author pr_head <<<"$pr"
             # author_association reads NONE for private org members, so check write access to this repo instead.
             approver=""
-            for login in $(gh api --paginate "repos/$FABRIC_REPO/pulls/$pr_number/reviews" \
-              --jq ".[] | select(.state == \"APPROVED\" and .user.login != \"$pr_author\" and .commit_id == \"$pr_head\") | .user.login" | sort -u); do
+            # Each reviewer's latest decision counts, so a later change request cancels an approval.
+            reviews_json=$(gh api --paginate "repos/$FABRIC_REPO/pulls/$pr_number/reviews")
+            approvers=$(jq -rs --arg author "$pr_author" --arg head "$pr_head" '
+              add | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
+              | group_by(.user.login) | map(max_by(.submitted_at)) | .[]
+              | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head) | .user.login' <<<"$reviews_json")
+            for login in $approvers; do
               perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '.permission' 2>/dev/null || true)
               if [ "$perm" = admin ] || [ "$perm" = write ]; then
                 approver=$login
