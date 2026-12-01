@@ -403,6 +403,8 @@ void SdModel::fillCtxParams(CtxParams& out, bool allowMetadataOnly) const {
   params.clip_vision_path = optPath(config_.clipVisionPath);
   params.taesd_path = optPath(config_.taesdPath);
   params.coreml_unet_path = optPath(config_.coremlUnetPath);
+  params.coreml_diffusion_path = optPath(config_.coremlDiffusionPath);
+  params.coreml_te_path = optPath(config_.coremlTextEncoderPath);
   params.coreml_tae_decoder_path = optPath(config_.coremlTaeDecoderPath);
   // LTX-2 (LTXAV) extras. Null for every non-LTX model.
   params.audio_vae_path = optPath(config_.audioVaePath);
@@ -595,7 +597,9 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
     qvac_lib_inference_addon_sd::validatePerformanceWorkload(
         config_, workload.width, workload.height, workload.videoFrames);
   // The metadata-only ggml planner cannot size Core ML sidecars.
-  if (!workload.upscaleOnly && (!config_.coremlUnetPath.empty() ||
+  if (!workload.upscaleOnly && (!config_.coremlDiffusionPath.empty() ||
+                                !config_.coremlTextEncoderPath.empty() ||
+                                !config_.coremlUnetPath.empty() ||
                                 !config_.coremlTaeDecoderPath.empty()))
     return {};
   CtxParams ctx;
@@ -978,7 +982,7 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
   //     a fully new image. N>=2 is "fusion" mode -- addressable in the prompt
   //     as @image1, @image2, ...
   //
-  //   All other models (SD1.x, SD2.x, SDXL, SD3):
+  //   An initial image (the SD/SDXL default or init_image_mode=initial):
   //     Uses init_image -- traditional SDEdit. The input image is noised to
   //     the level specified by `strength`, then denoised for the remaining
   //     steps. Lower strength = closer to the original image. Multi-image
@@ -995,9 +999,19 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
 
   qvac_lib_inference_addon_sd::ReferenceImages refImgs;
 
+  if (!gen.initImageMode.empty() &&
+      (gen.mode != "img2img" || !job.initImagesBytes.empty()))
+    throw StatusError(
+        general_error::InvalidArgument, "init_image_mode requires init_image");
+
   if (gen.mode == "img2img") {
     const bool isFlux2 = config_.flux2Requested;
     const bool usesReferences = sd_ctx_uses_reference_images(sdCtx_.get());
+    if (gen.initImageMode == "reference" && !usesReferences)
+      throw StatusError(
+          general_error::InvalidArgument,
+          "init_image_mode 'reference' requires a model supporting reference "
+          "editing");
     const auto channels = sd_ctx_get_image_channels(sdCtx_.get()) == 4
                               ? image_codec::DecodeChannels::RGBA
                               : image_codec::DecodeChannels::RGB;
@@ -1098,11 +1112,12 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
       const int imgW = static_cast<int>(initImg.width);
       const int imgH = static_cast<int>(initImg.height);
 
-      if (usesReferences) {
+      if (usesReferences && gen.initImageMode != "initial") {
         // FLUX in-context conditioning: ref_images handles its own resizing
         // via ref_image_args' resize_before_vae, so only override genParams
         // dimensions when they are still at the 512x512 default.
-        if (isFlux2 && gen.width == 512 && gen.height == 512) {
+        if (isFlux2 && gen.initImageMode.empty() && gen.width == 512 &&
+            gen.height == 512) {
           genParams.width = imgW;
           genParams.height = imgH;
         }
@@ -1127,9 +1142,22 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
         // creating tensors, then asserts init_image matches those aligned
         // dimensions.  We must align here too and resize the decoded image
         // if its pixel dimensions aren't already a multiple of 8.
-        constexpr int kAlign = 8;
-        const int alignedW = (imgW + kAlign - 1) / kAlign * kAlign;
-        const int alignedH = (imgH + kAlign - 1) / kAlign * kAlign;
+        const bool explicitInitial = gen.initImageMode == "initial";
+        const int align = explicitInitial && isFlux2 ? 16 : 8;
+        const int targetW = explicitInitial ? genParams.width : imgW;
+        const int targetH = explicitInitial ? genParams.height : imgH;
+        if (targetW > image_codec::MAX_IMAGE_DIMENSION ||
+            targetH > image_codec::MAX_IMAGE_DIMENSION)
+          throw StatusError(
+              general_error::InvalidArgument,
+              "img2img: output dimensions exceed the image dimension limit");
+        const int alignedW = (targetW + align - 1) / align * align;
+        const int alignedH = (targetH + align - 1) / align * align;
+        if (explicitInitial &&
+            static_cast<uint64_t>(alignedW) * alignedH > config_.maxImagePixels)
+          throw StatusError(
+              general_error::InvalidArgument,
+              "img2img: output size exceeds the configured image pixel limit");
 
         genParams.width = alignedW;
         genParams.height = alignedH;
@@ -1141,8 +1169,7 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
               qvac_lib_inference_addon_cpp::logger::Priority::INFO,
               "img2img: resizing " + std::to_string(imgW) + "x" +
                   std::to_string(imgH) + " -> " + std::to_string(alignedW) +
-                  "x" + std::to_string(alignedH) + " (align to " +
-                  std::to_string(kAlign) + ")");
+                  "x" + std::to_string(alignedH));
 
           sd_image_t resized =
               image_utils::resizeSdImage(initImg, alignedW, alignedH);
@@ -1188,6 +1215,11 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
       } // end SDEdit else
     } // end single-image else (nMulti == 0)
   } // end gen.mode == "img2img"
+
+  // A FLUX.2 Core ML reference export has no image-unconditional pass.
+  if (genParams.ref_images_count > 0 && !config_.coremlDiffusionPath.empty() &&
+      gen.imgCfgScale < 0.0f)
+    genParams.sample_params.guidance.img_cfg = 1.0f;
 
   // Reference decoding can change the output dimensions. Select convolution
   // only after the effective output and reference shapes are known.

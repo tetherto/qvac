@@ -57,6 +57,7 @@ struct SdGenConfig {
   int batchCount = 1;
 
   // -- img2img / inpaint -----------------------------------------------------
+  std::string initImageMode;
   float strength = 0.75f; // denoising strength: 0 = keep init, 1 = ignore it
   int clipSkip =
       -1; // skip last N CLIP encoder layers (SD1.x / SD2.x); -1 = auto
