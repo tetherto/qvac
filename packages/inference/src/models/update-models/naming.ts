@@ -123,9 +123,9 @@ function getStableComponentName(addon: string, registryPath: string): string {
   const versionedPrefix =
     parent.match(/^.*\/(\d{4}-\d{2}-\d{2}(?:\/.*)?)$/)?.[1] ??
     parent.match(/\/(resolve\/[^/]+(?:\/.*)?)$/)?.[1]
-  const prefix = addon === 'diffusion' ? '' : addon
+  // The addon leads so families stay apart and no name starts with a digit.
   return normalizeComponentName(
-    [prefix, versionedPrefix, stem, kind, component].filter(Boolean).join('/')
+    [addon, versionedPrefix, stem, kind, component].filter(Boolean).join('/')
   )
 }
 
