@@ -12,7 +12,11 @@ interface Retention {
   released: number
 }
 
-function server(t: Parameters<typeof createServer>[0], retention?: Retention) {
+function server(
+  t: Parameters<typeof createServer>[0],
+  retention?: Retention,
+  modelConfig: Record<string, unknown> = {}
+) {
   // The real retention works in the user's cache folder: it would leave lease
   // files there and could delete their expired caches.
   t.mock.method(namedKvCacheRetention, 'acquire', (key: string) => {
@@ -29,7 +33,7 @@ function server(t: Parameters<typeof createServer>[0], retention?: Retention) {
           'test-llm': {
             model: 'QWEN3_600M_INST_Q4',
             preload: false,
-            config: { ctxSize: 2048, tools: true }
+            config: { ctxSize: 2048, tools: true, ...modelConfig }
           }
         }
       }
@@ -269,6 +273,33 @@ describe('serve: chat completions KV cache', () => {
     assert.equal(res.statusCode >= 500, true, res.payload)
     assert.deepEqual(retention, { acquired: [cacheKey('session-a', true)], released: 1 })
   })
+
+  for (const [label, modelConfig, expected] of [
+    ['sends no key with tools on a loopback model that shares', {}, undefined],
+    [
+      'keeps the automatic key with tools when sharing is off',
+      { cacheShareAcrossKeys: false },
+      true
+    ]
+  ] as const) {
+    it(label, { timeout: 15000 }, async (t) => {
+      const app = await server(t, undefined, modelConfig)
+      await app.ready()
+      const seen: SeenRequest[] = []
+      openaiState(app.qvac).completionOverride = (params) => {
+        seen.push(params)
+        return stubRun()
+      }
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: JSON_HEADERS,
+        payload: { model: 'test-llm', messages: MESSAGES, tools: TOOLS }
+      })
+      assert.equal(res.statusCode, 200, res.payload)
+      assert.equal(seen[0]?.kvCache, expected)
+    })
+  }
 
   it('ignores a null prompt_cache_key', { timeout: 15000 }, async (t) => {
     const app = await server(t)

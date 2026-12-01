@@ -1,0 +1,98 @@
+# Configuration
+
+This page lists every option the `AudioGen` constructor and `run()` accept, for
+both engines, and the environment variables the example scripts read. For
+`assessFit()` options, see [Assessing fit](assessing-fit.md); for the options
+an edit chain's `run()` takes, see
+[Ordered audio editing](ace-step.md#ordered-audio-editing).
+
+## Constructor
+
+`new AudioGen({ engine, files, config, logger })` creates an instance.
+
+`engine` is `acestep` by default. It is inferred as `minimax` when
+`files.synthModel` is present.
+
+### `files`
+
+Model paths:
+
+| Option                                               | Meaning                                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| `modelDir`                                           | Folder holding the GGUFs (stages auto-classified by name).            |
+| `ditVariant`                                         | Which DiT to load from `modelDir`: `turbo-q4` \| `turbo-q8` \| `sft`. |
+| `textEncModel` / `lmModel` / `ditModel` / `vaeModel` | Explicit per-stage paths (override `modelDir`).                       |
+| `lmModel` / `synthModel`                             | Explicit MiniMax-Music3 pair (override `modelDir`).                   |
+
+### `config`
+
+Runtime knobs:
+
+| Option                                    | Meaning                                                                                                                                                                                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useGPU`                                  | Run on GPU (Metal / CUDA / Vulkan, including Android Mali); falls back to CPU.                                                                                                                                                   |
+| `coremlProfileDir` / `coremlComputeUnits` | MiniMax full Core ML profile and explicit Apple device policy; both required together, macOS 15+.                                                                                                                                |
+| `device`                                  | MiniMax only, instead of `useGPU`: `gpu` fails `load()` without a usable GPU, `auto` falls back to the CPU, `cpu` never uses a GPU.                                                                                              |
+| `inferenceSteps` / `shift`                | Advanced; leave unset to auto-tune per DiT. `run()` can override both per call.                                                                                                                                                  |
+| `cfgScale`                                | Default MiniMax flow guidance scale; `0` uses the model default.                                                                                                                                                                 |
+| `nGpuLayers`                              | GPU layers to offload when `useGPU` is set (99 = all).                                                                                                                                                                           |
+| `backend`, `lmBackend`                    | ACE-Step primary and independent LM backend names; empty/auto preserves native selection.                                                                                                                                        |
+| `dumpStagesDir`                           | ACE-Step existing directory for intermediate tensor dumps; omitted/empty disables dumps.                                                                                                                                         |
+| `coremlConditionerPath`                   | MiniMax compiled conditioner `.mlmodelc`; leaves other stages on the selected native device.                                                                                                                                     |
+| `threads`                                 | CPU thread count (0 / unset = hardware default).                                                                                                                                                                                 |
+| `backendsDir`                             | Advanced; directory scanned, as given, for dlopen'd ggml backend modules. Unset uses the directory the `@qvac/fabric` runtime loads its own backends from (its platform package, or next to the runtime in a `bare-link`ed app). |
+
+### `logger`
+
+An optional object implementing `error`/`warn`/`info`/`debug`,
+wrapped by a level-gated `QvacLogger`.
+
+## `run()` options
+
+`run(caption, opts)` returns a `QvacResponse`.
+
+| Option                                               | Meaning                                                                                                                                                                                   |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lyrics`                                             | Lyrics text; use `[Instrumental]` for no vocals.                                                                                                                                          |
+| `vocalLanguage`                                      | Vocal language hint.                                                                                                                                                                      |
+| `bpm`                                                | Tempo in beats per minute.                                                                                                                                                                |
+| `keyscale`                                           | Key and scale, such as `C minor`.                                                                                                                                                         |
+| `timesignature`                                      | Time signature, such as `4/4`.                                                                                                                                                            |
+| `augmentCaptionWithMetadata`                         | Append BPM/tempo, time signature, and key guidance to the internal conditioning caption; defaults to `false`.                                                                             |
+| `duration`                                           | Target length in seconds; omit to let the LM decide.                                                                                                                                      |
+| `maxFrames`                                          | MiniMax semantic-frame cap; cannot be combined with `duration`.                                                                                                                           |
+| `inferenceSteps`                                     | Per-run diffusion steps (`0`–`1000`); omit to keep `config.inferenceSteps`.                                                                                                               |
+| `shift`                                              | ACE-Step per-run DiT timestep shift; omit to keep `config.shift`.                                                                                                                         |
+| `cfgScale`                                           | Per-run MiniMax flow guidance scale.                                                                                                                                                      |
+| `seed`                                               | RNG seed for reproducible generation.                                                                                                                                                     |
+| `lmTemperature` / `lmTopP` / `lmTopK` / `lmCfgScale` | LM sampling controls.                                                                                                                                                                     |
+| `lmPhase1`                                           | Allow the LM to infer missing metadata before generating semantic codes.                                                                                                                  |
+| `simpleMode`                                         | Expand the caption query into a full request (caption, lyrics, unset metadata) before synthesis.                                                                                          |
+| `rewriteQuery`                                       | LM FORMAT pass: rewrite the caption into a detailed description, preserving the lyric content. Requires real `lyrics` and `taskType: 'text2music'`; mutually exclusive with `simpleMode`. |
+| `normalizeLoudness`                                  | Percentile loudness normalization of generated audio, then a 0.9 peak (default `true`); `false` returns the raw engine output. Edits and lego stems are never normalized.                 |
+| `generateLrc`                                        | Synchronized lyric timestamps: `stats.lrc` (LRC text) + `stats.lyricsScore`. Requires lyrics and `taskType: 'text2music'`.                                                                |
+| `computeQualityScore`                                | Teacher-forced LM quality score of the generated codes; `stats.qualityScore` in `[0, 1]`. Requires `taskType: 'text2music'`.                                                              |
+| `dcwEnabled` / `dcwScaler` / `dcwHighScaler`         | Haar DCW correction controls.                                                                                                                                                             |
+| `audioCodes`                                         | Frozen ACE-Step semantic codes as an `Int32Array`; skips the LM.                                                                                                                          |
+| `referenceAudio`                                     | Optional finite, normalized, interleaved stereo 48 kHz `Float32Array` used for timbre conditioning.                                                                                       |
+| `sourceAudio`                                        | Source PCM in the same format; required by cover and lego tasks.                                                                                                                          |
+| `taskType`                                           | `text2music` (default), `cover-nofsq`, `lego`, or reserved `cover`.                                                                                                                       |
+| `track`                                              | Lego target layer; required when `taskType` is `lego`.                                                                                                                                    |
+| `guidanceScale`                                      | DiT classifier-free guidance; `0` (default) auto-resolves to `1.0` on turbo and `7.0` on base/sft.                                                                                        |
+| `audioCoverStrength`                                 | Fraction of the run that follows the source, from `0` to `1` (default `1`).                                                                                                               |
+| `coverNoiseStrength`                                 | Initial source/noise blend from `0` to `1`.                                                                                                                                               |
+
+## Example environment variables
+
+[`examples/generate-music.js`](../examples/generate-music.js) accepts `AUDIOGEN_MODEL_DIR` (required),
+`AUDIOGEN_DIT_VARIANT`, `AUDIOGEN_DIT`, `AUDIOGEN_CAPTION`,
+`AUDIOGEN_LYRICS`, `AUDIOGEN_LANG`, `AUDIOGEN_BPM`, `AUDIOGEN_KEY`,
+`AUDIOGEN_TSIG`, `AUDIOGEN_DUR`, `AUDIOGEN_SEED`, `AUDIOGEN_CODES`,
+`AUDIOGEN_DCW`, `AUDIOGEN_DCW_LOW`, `AUDIOGEN_DCW_HIGH`,
+`AUDIOGEN_FORMAT`, `AUDIOGEN_GPU`, and `AUDIOGEN_OUT`.
+
+`AUDIOGEN_DIT_VARIANT` selects a named variant. `AUDIOGEN_DIT` is an explicit
+DiT model path and takes precedence. The cover example additionally accepts
+`AUDIOGEN_SOURCE_PCM` (required), `AUDIOGEN_REFERENCE_PCM`,
+`AUDIOGEN_COVER_NOISE`, and the shared caption, lyrics, seed, GPU, output,
+model-directory, and DiT-variant variables.
