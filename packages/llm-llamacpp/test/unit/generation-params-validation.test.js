@@ -182,3 +182,20 @@ test('parallel_tool_calls must be a boolean', async (t) => {
   })
   t.is(ok.addon.runJob.lastArgs[0][0].generationParams.parallel_tool_calls, false)
 })
+
+test('named reasoning effort is validated and forwarded with a token budget', async (t) => {
+  const model = createModel()
+  const prompt = [{ role: 'user', content: 'a' }]
+  for (const reasoningEffort of ['', 'none', 'med', 3]) {
+    await t.exception.all(
+      () => model.run(prompt, { generationParams: { reasoning_effort: reasoningEffort } }),
+      /reasoning_effort must be one of/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0)
+
+  await model.run(prompt, { generationParams: { reasoning_effort: 'low', reasoning_budget: 128 } })
+  const params = model.addon.runJob.lastArgs[0][0].generationParams
+  t.is(params.reasoning_effort, 'low')
+  t.is(params.reasoning_budget, 128)
+})

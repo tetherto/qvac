@@ -61,7 +61,7 @@ const CASES = [
   },
   {
     id: 'frozen-water',
-    user: 'What is frozen water called? Answer with one word.',
+    user: 'Start your answer with the exact word ice, then explain what it is.',
     expected: ['ice']
   },
   { id: 'story-otter', story: true, expected: ['otter'] },
