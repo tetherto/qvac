@@ -91,7 +91,9 @@ test('codegen keeps all TranscribePsy EU Core ML components distinct and private
       .slice(1)
       .map((entry) => entry.name),
     bundles.flatMap(([, bundleName]) =>
-      components.map(([, fileName]) => `PARAKEET_TRANSCRIBEPSY_250M_EU_${bundleName}_${fileName}`)
+      components.map(
+        ([, fileName]) => `PARAKEET_TRANSCRIBEPSY_250M_EU_${bundleName}_MLMODELC_${fileName}`
+      )
     )
   )
   t.alike(
@@ -102,31 +104,16 @@ test('codegen keeps all TranscribePsy EU Core ML components distinct and private
 
 test('codegen gives Stable Diffusion Core ML components stable bundle-qualified names', (t) => {
   const bundles = [
-    ['2026-11-19/sd21base_unet_p6', '2026_11_19_SD21BASE_UNET_P6', true],
-    ['2026-11-19/sdxs_tae_decoder', '2026_11_19_SDXS_TAE_DECODER', true],
-    ['2026-11-19/sdxs_unet_fp16', '2026_11_19_SDXS_UNET_FP16', true],
-    ['2026-11-19/taesd_decoder', '2026_11_19_TAESD_DECODER', true],
-    [
-      '2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1',
-      '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1',
-      false
-    ],
-    [
-      '2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2',
-      '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2',
-      false
-    ],
-    [
-      '2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1',
-      '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1',
-      false
-    ],
-    [
-      '2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2',
-      '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2',
-      false
-    ],
-    ['2026-11-23/taesdxl_decoder_768', '2026_11_23_TAESDXL_DECODER_768', false]
+    ['2026-11-19/sd21base_unet_p6', 'SD21BASE_UNET_P6', true],
+    ['2026-11-19/sdxs_tae_decoder', 'SDXS_TAE_DECODER', true],
+    ['2026-11-19/sdxs_unet_fp16', 'SDXS_UNET_FP16', true],
+    ['2026-11-19/taesd_decoder', 'TAESD_DECODER', true],
+    ['2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1', 'SDXL_UNET_MIXED_CHUNK1', false],
+    ['2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2', 'SDXL_UNET_MIXED_CHUNK2', false],
+    ['2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1', 'SDXL_UNET_P6_CHUNK1', false],
+    ['2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2', 'SDXL_UNET_P6_CHUNK2', false],
+    ['2026-11-23/taesdxl_decoder_768', 'TAESDXL_DECODER_768', false],
+    ['2026-11-23/unets/sdxl_unet_p8', 'UNETS_SDXL_UNET_P8', false]
   ] as const
   const components = [
     ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
@@ -162,36 +149,40 @@ test('codegen gives Stable Diffusion Core ML components stable bundle-qualified 
   t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
 })
 
-test('codegen keeps dated copies of a diffusion Core ML bundle distinct', (t) => {
-  const grouped = groupCompanionSets(
-    ['2026-11-19', '2026-11-30'].map((date) =>
-      model({
-        registryPath: `stable-diffusion/${date}/sd21base_unet_p6.mlmodelc/model.mil`,
-        registrySource: 's3',
-        addon: 'diffusion',
-        engine: 'sdcpp-generation'
-      })
-    )
-  )
-  const names = (entries: ProcessedModel[]) =>
-    catalogModels(generateModelsFileContent(entries)).map(({ name }) => name)
-  const expected = [
-    'DIFFUSION_2026_11_19_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
-    'DIFFUSION_2026_11_30_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL'
-  ]
+test('codegen names a Core ML component the same in every build and storage location', (t) => {
+  const name = (registryPath: string, registrySource = 's3') =>
+    catalogModels(
+      generateModelsFileContent(
+        groupCompanionSets([
+          model({ registryPath, registrySource, addon: 'diffusion', engine: 'sdcpp-generation' })
+        ])
+      )
+    )[0]?.name
+  const expected = 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL'
 
-  t.alike(names(grouped), expected)
-  t.alike(names(grouped.slice().reverse()), expected.slice().reverse())
-  t.alike(names(grouped.slice(0, 1)), expected.slice(0, 1))
+  t.is(name('stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/model.mil'), expected)
+  t.is(name('stable-diffusion/2026-11-30/sd21base_unet_p6.mlmodelc/model.mil'), expected)
+  t.is(name('new/storage/2026-11-30/sd21base_unet_p6.mlmodelc/model.mil'), expected)
+  t.is(name('qvac/sd/resolve/abc123/sd21base_unet_p6.mlmodelc/model.mil', 'hf'), expected)
+})
+
+test('codegen does not repeat the addon a Core ML bundle name already starts with', (t) => {
+  const grouped = groupCompanionSets([
+    model({
+      registryPath: 'tts/2026-09-30/audio8-codec-decoder.mlmodelc/model.mil',
+      addon: 'tts',
+      engine: 'tts-ggml'
+    }),
+    model({
+      registryPath: 'parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/model.mil',
+      addon: 'parakeet',
+      engine: 'parakeet-transcription'
+    })
+  ])
+
   t.alike(
-    names(
-      grouped.map((entry) => ({
-        ...entry,
-        registryPath: `new/storage/2025-01-01/${entry.registryPath}`
-      }))
-    ),
-    expected,
-    'moving the storage prefix leaves names stable'
+    catalogModels(generateModelsFileContent(grouped)).map(({ name }) => name),
+    ['TTS_AUDIO8_CODEC_DECODER_MLMODELC_MODEL_MIL', 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_MODEL_MIL']
   )
 })
 
