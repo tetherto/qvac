@@ -31,7 +31,7 @@ test('examples, contracts, contributor docs and the site are not documentation',
   for (const path of [
     'packages/sdk/examples/translation/translation-stream.ts',
     'packages/sdk/contract/schema.json',
-    'packages/sdk/docs/contributors/system-resources-support-matrix.md',
+    'packages/sdk/docs/system-resources-support-matrix.md',
     'docs/website/versions/sdk.json',
     'packages/sdk/docs/users-old/index.mdx',
   ]) {
