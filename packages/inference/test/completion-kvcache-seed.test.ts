@@ -171,7 +171,7 @@ test('completion: a seeded chat points the addon at the source file and writes o
   clearRegistry()
   const modelId = `seed-base-${Date.now()}`
   const calls: RecordedCall[] = []
-  registerRecordingModel(modelId, calls, { cache_share_across_keys: true })
+  registerRecordingModel(modelId, calls, { cacheShareAcrossKeys: true })
   const complete = completer(modelId)
 
   const baseHistory = [system(SYSTEM), user('What is two plus two?')]
@@ -209,12 +209,35 @@ test('completion: a seeded chat points the addon at the source file and writes o
   clearRegistry()
 })
 
+test('completion: an unloadable seed leaves the request and the seed file intact', async (t) => {
+  await setIsolatedHome()
+  clearRegistry()
+  const modelId = `seed-unloadable-${Date.now()}`
+  const calls: RecordedCall[] = []
+  registerRecordingModel(modelId, calls, { cacheShareAcrossKeys: true })
+  const complete = completer(modelId)
+  const history = [user('Hi')]
+
+  await complete(history, { kvCache: 'base' })
+  const source = calls[0]!.cacheKey!
+  const fs = await import('bare-fs')
+  fs.writeFileSync(source, 'unreadable cache')
+  // The addon offers a seed only as a donor and starts cold when it fails to
+  // load, so the request succeeds.
+  await complete(history, { kvCache: 'chat-1', seedFrom: 'base' })
+  t.is(calls[1]!.baseCacheKey, source, 'the addon is pointed at the seed')
+  t.is(await readBytes(source), 'unreadable cache', 'the seed file is left byte-identical')
+
+  unregisterModel(modelId)
+  clearRegistry()
+})
+
 test('completion: a seed is refused when the source is missing or sharing is off', async (t) => {
   await setIsolatedHome()
   clearRegistry()
   const modelId = `seed-refuse-${Date.now()}`
   const calls: RecordedCall[] = []
-  registerRecordingModel(modelId, calls, { cache_share_across_keys: true })
+  registerRecordingModel(modelId, calls, { cacheShareAcrossKeys: true })
   const complete = completer(modelId)
 
   await rejectsWith(
@@ -240,7 +263,7 @@ test('completion: a seed is refused when the source is missing or sharing is off
   // Sharing is off unless the load opts in, and the addon would skip the base file silently.
   const isolatedConfigs: Array<[string, Record<string, unknown>]> = [
     ['without the option', {}],
-    ['with the option false', { cache_share_across_keys: false }]
+    ['with the option false', { cacheShareAcrossKeys: false }]
   ]
   for (const [label, config] of isolatedConfigs) {
     const isolated = `seed-isolated-${label.replace(/ /g, '-')}-${Date.now()}`

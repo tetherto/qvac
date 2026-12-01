@@ -12,8 +12,11 @@ import {
   type Tool,
   type ToolCallEvent,
   type ToolCallWithCall,
-  type RPCOptions
+  type RPCOptions,
+  type CamelCaseCompletionParams,
+  renameLegacyCompletionParams
 } from '@qvac/inference/surface'
+import { warnLegacyKey } from '@/utils/legacy-keys'
 import { CompletionFailedError, InferenceCancelledError } from '@/utils/errors-server'
 import { getMcpToolsWithHandlers } from '@/utils/mcp-adapter'
 import { validateTools, type ToolHandlerMap, type ToolInput } from '@/utils/tool-helpers'
@@ -52,34 +55,34 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  * @param params.toolSearch - Limits on what the built-in `tool_search` loads per call, used when a tool sets `deferLoading`: `defaultLimit` (default 3) is how many tool definitions one call loads when the model does not ask for a number with the call's `limit` argument; `maxLimit` (default 8) is the most one call can load, and a larger `limit` is lowered to it. The model is told these limits in the tool definitions at the front of the prompt, so set them once per conversation; changing them re-prefills from there. When you run the search yourself, pass these same params to `executeToolSearch`.
  * @param params.captureThinking - Best-effort parsing of `<think>` blocks into `thinkingDelta` events; `final.raw.fullText` always preserves the original output
  * @param params.emitRawDeltas - When true, every raw model token is also emitted as a `rawDelta` event
- * @param params.toolDialect - Override the SDK's dialect detection, which uses the model name, then the GGUF `general.architecture`, then `"hermes"`. Supported values: `"hermes"`, `"pythonic"`, `"json"`, `"harmony"`, `"qwen35"` (Qwen3.5/3.6/3.8), `"gemma4"`, `"dsml"` (DeepSeek V3.2/V4). Use when detection picks the wrong dialect for your model. Drives both streaming frame detection and finalization parsing.
+ * @param params.toolDialect - Override the SDK's dialect detection, which uses the model name, then the GGUF `general.architecture`, then `"hermes"`. Supported values: `"hermes"`, `"pythonic"`, `"json"`, `"harmony"`, `"qwen35"` (Qwen3.5/3.6/3.8), `"gemma4"`, `"dsml"` (DeepSeek V3.2/V4), `"inkling"` (Inkling 2). Use when detection picks the wrong dialect for your model. Drives both streaming frame detection and finalization parsing.
  * Common override case: Llama 3.x tool-calling fine-tunes that emit the native pythonic header (`<|start_header_id|>tool_call<|end_header_id|>...<|eot_id|>`).
  * @param params.responseFormat - Optional structured-output constraint applied to the model's output:
  *   - `{ type: "text" }` — no constraint (default behavior)
  *   - `{ type: "json_object" }` — output must be a JSON object
- *   - `{ type: "json_schema", json_schema: { name, schema, description?, strict? } }` — output must validate against `schema`
+ *   - `{ type: "json_schema", jsonSchema: { name, schema, description?, strict? } }` — output must validate against `schema`
  *
  *   The schema is converted to GBNF natively by llama.cpp and applied for the
- *   duration of the request only. `json_schema.name` and `json_schema.description`
+ *   duration of the request only. `jsonSchema.name` and `jsonSchema.description`
  *   are accepted for OpenAI compatibility but only used at the API boundary —
- *   they do not affect generation. **`json_schema.strict` is currently accepted
+ *   they do not affect generation. **`jsonSchema.strict` is currently accepted
  *   for compatibility but does NOT trigger OpenAI's auto-tightening semantics**
  *   (implicit `additionalProperties: false`, all properties required). The
  *   schema is forwarded to the addon as-is, so callers who want strict
  *   validation must encode it explicitly in `schema`.
  *
  *   Cannot be combined with `tools` (tools already constrain output via their parameter schema).
- * @param params.prefill - Evaluate the prompt and tools without generating an answer. Requires an enabled kvCache and at least one message (from history or `modelConfig.system_prompt`); cannot force tool_choice. Await final before sending the question with the same prefix.
+ * @param params.prefill - Evaluate the prompt and tools without generating an answer. Requires an enabled kvCache and at least one message (from history or `modelConfig.systemPrompt`); cannot force toolChoice. Await final before sending the question with the same prefix.
  * @param params.seedFrom - Optional name of another caller-managed cache to start this chat from, such as a
  *   system prompt and tools primed with `prefill`. On the first turn of a chat whose `kvCache` key has no
  *   cache yet, the model reads that cache and reuses the prefix it shares with the prompt, so only the rest is
  *   processed; the source is never written. Ignored once the chat has a cache. Requires a string `kvCache`
  *   other than `seedFrom`. Refused when no cache of that name exists for this model and system prompt, or
- *   when the model was not loaded with `cache_share_across_keys: true`, which is off by default.
+ *   when the model was not loaded with `cacheShareAcrossKeys: true`, which is off by default.
  * @param params.kvCache - Optional KV cache configuration. Cache files are organized hierarchically:
  *   - Structure: `{kvCacheKey}/{modelFolder}/{configHash}.bin`
  *   - `modelFolder` hashes the model and its load config, ignoring settings that do not change the cache contents:
- *     `cache_share_across_keys` and `verbosity` count as their defaults when sent, `openclCacheDir` and `cache_ram_mib` are left out
+ *     `cacheShareAcrossKeys` and `verbosity` count as their defaults when sent, `openclCacheDir` and `cacheRamMib` are left out
  *   - `configHash` hashes the system prompt
  *   - `true`: Auto-generate cache key based on conversation history
  *   - `"custom-key"`: Use provided string as cache key for manual session management
@@ -136,6 +139,10 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  * ```
  */
 export function completion(params: CompletionParams): CompletionRun {
+  return runCompletion(renameLegacyCompletionParams(params, warnLegacyKey))
+}
+
+function runCompletion(params: CamelCaseCompletionParams<CompletionParams>): CompletionRun {
   // Stable identity for this run, generated client-side so it's
   // available synchronously the moment we return — before the first
   // network round-trip and therefore before the user could possibly

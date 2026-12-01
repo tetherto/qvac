@@ -81,7 +81,7 @@ function getEngineModelType(modelId: string): string {
 function getAudioFormat(modelId: string, engineType: string): AudioFormat {
   if (engineType === ModelType.whispercppTranscription) {
     const config = getModelConfig(modelId) as WhisperConfig
-    return (config.audio_format as AudioFormat) || 's16le'
+    return (config.audioFormat as AudioFormat) || 's16le'
   }
   return 's16le'
 }
@@ -99,7 +99,7 @@ async function applyPrompt(
   if (typeof model.reload !== 'function') return null
 
   const originalConfig = getModelConfig(modelId) as WhisperConfig
-  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initial_prompt: prompt }))
+  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initialPrompt: prompt }))
 
   return originalConfig
 }
@@ -108,7 +108,7 @@ async function restorePrompt(modelId: string, originalConfig: WhisperConfig): Pr
   const model = getModel(modelId)
   if (typeof model.reload !== 'function') return
 
-  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initial_prompt: '' }))
+  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initialPrompt: '' }))
 }
 
 type TranscribeReturn = {
@@ -189,6 +189,9 @@ function mapTranscribeStats(stats: TranscribeResponse['stats']): TranscribeStats
     }),
     ...(stats?.encoderUsedCoreml !== undefined && {
       encoderUsedCoreml: stats.encoderUsedCoreml
+    }),
+    ...(stats?.decoderUsedCoreml !== undefined && {
+      decoderUsedCoreml: stats.decoderUsedCoreml
     }),
     ...(stats?.aoscActive !== undefined && { aoscActive: stats.aoscActive }),
     // MOSS-Transcribe-Diarize reports its counters under its own names. Its
@@ -307,6 +310,8 @@ export async function* transcribe(
 
   for await (const output of response.iterate()) {
     if (ctx.signal.aborted) break
+    // Counted before filtering: an update that carries only silence yields nothing.
+    ctx.touch()
     requestLogger.debug('Streaming Transcription Update:', output)
 
     const chunks = (Array.isArray(output) ? output : [output]) as AsrAddonSegment[]
@@ -436,6 +441,8 @@ export async function* transcribeStream(
 
   for await (const output of response.iterate()) {
     if (ctx.signal.aborted) continue
+    // Counted before filtering: an update that carries only silence yields nothing.
+    ctx.touch()
     requestLogger.debug('Live Transcription Update:', output)
 
     if (!Array.isArray(output)) {

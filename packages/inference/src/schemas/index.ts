@@ -1,6 +1,7 @@
 // Re-export all schemas and types
 export * from '@/schemas/model-file'
 export * from '@/schemas/request-base'
+export * from '@/schemas/deadlines'
 export * from '@/schemas/session'
 export * from '@/schemas/cancel'
 export * from '@/schemas/batch-completion-stream'
@@ -19,6 +20,8 @@ export {
   type ToolCallWithCall
 } from '@/schemas/tools'
 export * from '@/schemas/heartbeat'
+export * from '@/schemas/capabilities'
+export * from '@/schemas/session-grants'
 export * from '@/schemas/model-ops'
 export * from '@/schemas/download-asset'
 export * from '@/schemas/embed'
@@ -93,6 +96,7 @@ export * from '@/schemas/model-info'
 export * from '@/schemas/system-resources'
 export * from '@/schemas/model-src-utils'
 export * from '@/schemas/json-schema'
+export * from '@/schemas/legacy-keys'
 export { type McpClient, type McpClientInput } from '@/schemas/mcp-adapter'
 export {
   PUBLIC_MODEL_TYPES as MODEL_TYPES,

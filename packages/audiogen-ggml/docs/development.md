@@ -1,0 +1,101 @@
+# Development
+
+This page covers building the addon from source, running the tests, how CI
+runs them, fuzzing, and benchmarking.
+
+## Build from source
+
+To build the native addon from source in a repository checkout:
+
+```bash
+cd packages/audiogen-ggml
+npm install
+npm run build
+```
+
+A source build becomes loadable once `npm run link:platform` (run by
+`npm run build:native`) stages it as the host's platform package in
+`node_modules/`. See [Installation](installation.md) for how platform
+packages work.
+
+## Tests
+
+The package scripts run each test layer:
+
+```bash
+npm test                  # type checks, unit tests and integration tests
+npm run test:unit         # JS unit tests, script tests and the package contract test
+npm run test:integration  # JS integration tests
+npm run test:cpp          # build and run the C++ tests (audiogen_ggml_tests)
+npm run lint              # prettier, lunte, eslint and type checks
+```
+
+## Continuous integration
+
+The C++ tests run through the CI contract's `cpp:build` and `cpp:tests` targets
+on the Ubuntu 22.04 CPU runner, with two build workers. Addon-level C++ tests
+remain a stub. Only trusted default-branch runs save the shared vcpkg cache;
+`cache-warm.yml` warms it on pushes that touch cache inputs, every 2 days, and
+on dispatch. See [the package CI contract](../../../docs/ci/workflow-standard.md).
+
+## Fuzzing
+
+The JS-adapter number parsers have a [Google FuzzTest][fuzztest] target,
+`audiogen-config-parse-fuzz`. Fuzzing is Linux-only: it needs clang with
+libFuzzer and AddressSanitizer, CMake 3.25 or newer, [vcpkg](https://vcpkg.io/)
+(set `VCPKG_ROOT`) and `bare-make`. The target does not link audiogen-cpp, so
+it runs with full ASan and LeakSanitizer.
+
+```bash
+npm install
+npm run fuzz                     # bounded run of every FUZZ_TEST, as Linux CI does
+npm run fuzz:continuous          # coverage-guided, one FUZZ_TEST at a time
+npm run fuzz:continuous -- AudiogenConfigParseFuzz.ParseFloatNeverCrashes --fuzz_for=30m
+```
+
+Flags other than `--continuous` and `--build-dir` go to the fuzz binary. See
+[`docs/architecture/ADDON-FUZZING.md`](../../../docs/architecture/ADDON-FUZZING.md)
+for the fuzzing design, the vcpkg-supplied FuzzTest stack, and how to add a
+target.
+
+[fuzztest]: https://github.com/google/fuzztest
+
+## Benchmarking
+
+The package ships the Real-Time Factor benchmark it is measured with, so the
+numbers can be reproduced on your own hardware:
+
+```bash
+npm run test:benchmark:rtf          # one (DiT variant, GPU) combination
+npm run test:benchmark:rtf:matrix   # sweep several in one process
+```
+
+Both are configured through `QVAC_AUDIOGEN_GGML_BENCHMARK_*` environment
+variables. [`benchmarks/RTF-BENCHMARKS.md`](../benchmarks/RTF-BENCHMARKS.md)
+documents the metrics, the determinism guarantees and the full variable list.
+
+### `@qvac/audiogen-ggml/test/benchmark-runner`
+
+A subpath export of the shared measurement, used by the on-device harness so the
+desktop and mobile lanes report comparable numbers:
+
+```js
+const {
+  readBenchmarkSettings,
+  runRtfBenchmark,
+  emitCanonicalReport
+} = require('@qvac/audiogen-ggml/test/benchmark-runner')
+
+const settings = readBenchmarkSettings()
+const { summary, backend } = await runRtfBenchmark(settings)
+emitCanonicalReport(settings, summary, backend)
+```
+
+`runRtfBenchmark` throws if the measurement is unusable — a non-positive RTF, a
+run that rendered no audio, implausible memory, or a mean RTF above
+`QVAC_AUDIOGEN_GGML_BENCHMARK_RTF_UPPER_BOUND` — so a broken run can never be
+reported as a passing one.
+
+This subpath is test tooling, not part of the addon's stable API: it depends on
+the runtime providing `bare-os` / `bare-fs`, and it may change without a major
+version bump.

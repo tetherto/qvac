@@ -2,15 +2,18 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
 
+#include "handlers/GenerationParamHandlers.hpp"
 #include "model-interface/GenerationParamsApply.hpp"
 #include "utils/ChatTemplateUtils.hpp"
 
 using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
+using qvac_lib_inference_addon_llama::utils::preservedTokenIds;
 using qvac_lib_inference_addon_llama::utils::PromptRenderResult;
 using qvac_lib_inference_addon_llama::utils::reasoningBudgetSamplerBuilt;
 using qvac_lib_inference_addon_llama::utils::ReasoningTags;
@@ -57,6 +60,29 @@ common_params paramsWithoutReasoningBudget() {
 }
 
 } // namespace
+
+TEST(GenerationParamsApplyTest, EmptyNativeReasoningEffortIsUnset) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  std::string effort;
+  const GenerationParamSource source{
+      .number = [](const char*) { return std::nullopt; },
+      .string = [&effort](std::string_view key) -> std::optional<std::string> {
+        if (key == "reasoning_effort") {
+          return effort;
+        }
+        return std::nullopt;
+      },
+      .boolean = [](const char*) { return std::nullopt; }};
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_FALSE(params.reasoning_effort.has_value());
+
+  effort = "low";
+  applyGenerationParamHandlers(source, params);
+  EXPECT_EQ(params.reasoning_effort, "low");
+}
 
 TEST(TemplateDerivedSamplingTest, ToolGrammarTaggedAsToolCalls) {
   common_params params = paramsWithoutReasoningBudget();
@@ -336,6 +362,12 @@ TEST(
       params, stubTokenizer(), toolRender(), true, std::nullopt));
   EXPECT_EQ(params.sampling.preserved_tokens, (std::set<llama_token>{101, 102}))
       << "\"multi\" tokenizes to two ids and must be dropped";
+  // The shared conversion the contexts use for the tokens they render.
+  EXPECT_EQ(
+      preservedTokenIds(
+          stubTokenizer(), {"<tool_call>", "</tool_call>", "multi", "unknown"}),
+      (std::set<llama_token>{101, 102}));
+  EXPECT_TRUE(preservedTokenIds(Tokenizer{}, {"<tool_call>"}).empty());
 }
 
 TEST(TemplateDerivedSamplingTest, WordTriggerPromotedToTokenWhenSingleId) {
