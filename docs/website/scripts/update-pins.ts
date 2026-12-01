@@ -140,13 +140,16 @@ function semver(version: string): number[] | null {
  * package. The package's own versions are compared: a train branch names only
  * its anchor's version, so a CLI pinned from `release-train-sdk-0.26.0` and
  * then patched on `release-cli-0.22.1` would otherwise read as a step back.
- * The branch names decide only when the pinned commit cannot be read.
+ * The branch names decide when the pinned commit cannot be read, and when the
+ * two versions tie: a patch branch pinned before its bump merged still reads
+ * its minor's earlier version, and a docs fix on the earlier patch branch must
+ * not take the line back from it.
  */
 function olderRelease(request: PinRequest, existing: { ref: string; sha: string }): boolean {
   const pinned = request.versionAt?.(existing.sha)
   const a = semver(request.packageVersion)
   const b = pinned ? semver(pinned) : null
-  if (a && b) return compareReleases(a, b) < 0
+  if (a && b && compareReleases(a, b) !== 0) return compareReleases(a, b) < 0
   const fromRef = branchVersion(request.ref)
   const toRef = branchVersion(existing.ref)
   return fromRef !== null && toRef !== null && compareReleases(fromRef, toRef) < 0

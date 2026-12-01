@@ -84,6 +84,17 @@ describe('pinning a release', () => {
     expect(move).toMatchObject({ kind: 'unchanged', reason: 'release-cli-0.22.1 releases a later patch' })
   })
 
+  it('keeps a later patch pinned before its bump when a docs fix lands on the earlier patch', () => {
+    // release-train-sdk-0.26.1 was pinned by a docs push before its bump merged,
+    // so its commit still reads 0.26.0, the same as the earlier patch's.
+    const { move, next } = planPin(
+      declaration([{ version: 'v0.26', ref: 'release-train-sdk-0.26.1', sha: SHA_A }]),
+      request({ ref: 'release-train-sdk-0.26.0', packageVersion: '0.26.0', versionAt: () => '0.26.0' }),
+    )
+    expect(move).toEqual({ kind: 'unchanged', version: 'v0.26', reason: 'release-train-sdk-0.26.1 releases a later patch' })
+    expect(next.lines).toEqual([{ version: 'v0.26', ref: 'release-train-sdk-0.26.1', sha: SHA_A }])
+  })
+
   it('never moves the previous line onto a new branch cut before its bump', () => {
     // release-sdk-0.25.0 cut from a main still at 0.24.x: its version reads as v0.24.
     const { move, next } = planPin(
