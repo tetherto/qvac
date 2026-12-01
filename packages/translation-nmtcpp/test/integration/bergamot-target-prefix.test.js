@@ -244,9 +244,44 @@ test(
   }
 )
 
+test(
+  'TranslatePsy-EuroNano en-xx - load() rejects a prefix too long for one Bergamot segment',
+  { timeout: TEST_TIMEOUT },
+  async function (t) {
+    // Whitespace-free, so it passes the format check, but several hundred
+    // tokens: no room is left in a 128-token segment for the source.
+    const longPrefix = Array.from({ length: 300 }, (_, i) => String(i)).join('|')
+    const model = new TranslationNmtcpp(await euroNanoArgs(longPrefix))
+    try {
+      await t.exception(model.load(), /target_prefix/, 'load() names the oversized target_prefix')
+    } finally {
+      try {
+        await model.unload()
+      } catch (_) {}
+    }
+  }
+)
+
 // ---------------------------------------------------------------------------
 // Firefox Translations en→pt (>>por<< set by the wrapper)
 // ---------------------------------------------------------------------------
+
+test(
+  'Bergamot en→pt - a blank entry keeps its place and the rest are translated',
+  { timeout: TEST_TIMEOUT },
+  async function (t) {
+    await withModel(await enPtArgs(), async (model) => {
+      const results = await model.runBatch(['Hello.', '', 'Goodbye.', '   '])
+      t.comment(`results: ${JSON.stringify(results)}`)
+      t.is(results.length, 4, 'one result per input')
+      t.is(results[1], '', 'the empty entry translates to an empty string')
+      t.is(results[3], '', 'the whitespace-only entry translates to an empty string')
+      t.is(results[0], await translate(model, 'Hello.'), 'the first entry is in its own place')
+      t.is(results[2], await translate(model, 'Goodbye.'), 'the third entry is in its own place')
+      t.ok(results[0].length > 0 && results[2].length > 0, 'the non-blank entries are translated')
+    })
+  }
+)
 
 test(
   'Bergamot en→pt - >>por<< reaches every sentence and wrapped segment',

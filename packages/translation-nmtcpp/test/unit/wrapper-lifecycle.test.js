@@ -14,9 +14,9 @@ function tick(ms = 10) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function makeModel({ params, opts, config, addonOverrides } = {}) {
+function makeModel({ files, params, opts, config, addonOverrides } = {}) {
   const model = new TranslationNmtcpp({
-    files: { model: '/tmp/model.bin' },
+    files: files || { model: '/tmp/model.bin' },
     params: params || { srcLang: 'en', dstLang: 'it' },
     config: { modelType: TranslationNmtcpp.ModelTypes.Bergamot, ...config },
     opts: opts || {}
@@ -244,6 +244,64 @@ test('target_prefix and its targetPrefix alias reach the addon', async (t) => {
   }
   t.ok(err instanceof TypeError, 'a non-string target_prefix is rejected')
   t.ok(/target_prefix must be a string/.test(err.message), 'the error names the key')
+})
+
+test('a pivot model takes its own target_prefix, independently of the main model', async (t) => {
+  const files = { model: '/tmp/es-en.bin', pivotModel: '/tmp/en-de.bin' }
+  const params = { srcLang: 'es', dstLang: 'de' }
+
+  const alias = makeModel({
+    files,
+    params,
+    config: { target_prefix: '##EN', pivotConfig: { targetPrefix: '##DE' } }
+  })
+  await alias.model.load()
+  const aliasPivot = alias.configs[0].pivotModel.config
+  t.is(alias.configs[0].target_prefix, '##EN', 'the main model keeps its own prefix')
+  t.is(aliasPivot.target_prefix, '##DE', 'pivotConfig.targetPrefix reaches the second stage')
+  t.absent('targetPrefix' in aliasPivot, 'the alias itself is not forwarded')
+
+  const pivotOnly = makeModel({ files, params, config: { pivotConfig: { target_prefix: '##DE' } } })
+  await pivotOnly.model.load()
+  t.is(
+    pivotOnly.configs[0].target_prefix,
+    undefined,
+    'a pivot prefix does not reach the main model'
+  )
+  t.is(pivotOnly.configs[0].pivotModel.config.target_prefix, '##DE', 'the pivot prefix is set')
+
+  const mainOnly = makeModel({ files, params, config: { target_prefix: '##EN' } })
+  await mainOnly.model.load()
+  t.is(
+    mainOnly.configs[0].pivotModel.config.target_prefix,
+    undefined,
+    'the main prefix does not reach the pivot model'
+  )
+
+  const both = makeModel({
+    files,
+    params,
+    config: {
+      targetPrefix: '##EN',
+      pivotConfig: { target_prefix: '##FR', targetPrefix: '##DE' }
+    }
+  })
+  await both.model.load()
+  t.is(both.configs[0].target_prefix, '##EN', 'the main alias resolves on its own')
+  t.is(
+    both.configs[0].pivotModel.config.target_prefix,
+    '##FR',
+    'pivotConfig.target_prefix wins over pivotConfig.targetPrefix'
+  )
+
+  const wrongType = makeModel({ files, params, config: { pivotConfig: { targetPrefix: 5 } } })
+  let err = null
+  try {
+    await wrongType.model.load()
+  } catch (e) {
+    err = e
+  }
+  t.ok(err instanceof TypeError, 'a non-string pivot target_prefix is rejected')
 })
 
 test('other language pairs are not prefixed', async (t) => {

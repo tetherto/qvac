@@ -540,39 +540,49 @@ TranslationModel::processBatch(const std::vector<std::string>& texts) {
         "[PROCESS-BATCH] Processing batches with Bergamot backend for " +
             std::to_string(texts.size()) + " batches.");
 
-    // Pre-process each text
-    bool allAreSpace{false};
-    for (const auto& text : texts) {
+    // A blank or whitespace-only text translates to "" in its own slot, as on
+    // the GGML path; the other texts go to Bergamot together.
+    std::vector<std::string> results(texts.size());
+    std::vector<std::string> nonBlank;
+    std::vector<size_t> positions;
+    for (size_t i = 0; i < texts.size(); ++i) {
+      const auto& text = texts[i];
       QLOG(
           qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
           "[PROCESS] Processing each text with Bergamot backend, text "
           "length: " +
               std::to_string(text.length()));
-      // check if text is just spaces
-      allAreSpace = std::all_of( // NOLINT(modernize-use-ranges)
+      bool allAreSpace = std::all_of( // NOLINT(modernize-use-ranges)
           text.begin(),
           text.end(),
           [](unsigned char chr) { return std::isspace(chr); });
-      if (allAreSpace) {
-        break;
+      if (!allAreSpace) {
+        nonBlank.push_back(text);
+        positions.push_back(i);
       }
     }
 
-    if (allAreSpace) {
+    if (nonBlank.size() < texts.size()) {
       QLOG(
           qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
-          "[PROCESS-BATCH] One or more Text is all spaces, returning empty "
-          "result");
-      return {};
+          "[PROCESS-BATCH] " + std::to_string(texts.size() - nonBlank.size()) +
+              " text(s) are all spaces and translate to empty strings");
+    }
+    if (nonBlank.empty()) {
+      return results;
     }
 
-    auto result = bergamotTranslateBatch(bergamotCtx_.get(), texts);
+    auto result = bergamotTranslateBatch(bergamotCtx_.get(), nonBlank);
     if (!result.error.empty()) {
       QLOG(
           qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
           "[PROCESS_BATCH] Error: " + result.error);
     }
-    return result.translations;
+    for (size_t i = 0; i < positions.size() && i < result.translations.size();
+         ++i) {
+      results[positions[i]] = std::move(result.translations[i]);
+    }
+    return results;
   }
 #endif
   // GGML backend: process one-by-one

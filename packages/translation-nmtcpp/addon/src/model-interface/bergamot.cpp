@@ -3,22 +3,22 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <iostream>
-#include <stdexcept>
-#include <sstream>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
 
+#include "common/logging.h"
+#include "common/options.h"
+#include "inference-addon-cpp/Logger.hpp"
 #include "translator/annotation.h"
-#include "translator/service.h"
+#include "translator/parser.h"
 #include "translator/response.h"
 #include "translator/response_options.h"
+#include "translator/service.h"
 #include "translator/text_processor.h"
 #include "translator/translation_model.h"
-#include "translator/parser.h"
-#include "common/options.h"
-#include "common/logging.h"
-#include "inference-addon-cpp/Logger.hpp"
 
 #ifdef USE_INTGEMM
 #include "intgemm/intgemm.h"
@@ -78,7 +78,15 @@ namespace {
 
 // Bergamot wraps sentences longer than this many tokens (EOS included) into
 // separate segments. The target-prefix splitter mirrors it.
-constexpr size_t kMaxLengthBreak = 128;
+constexpr size_t MAX_LENGTH_BREAK = 128;
+
+// Tokens the target prefix encodes to with the model's source vocabulary.
+size_t prefixTokens(const bergamot_context& ctx, const std::string& prefix) {
+  return ctx.vocabs->sources()
+      .front()
+      ->encode(prefix, /*addEOS=*/false, /*inference=*/true)
+      .size();
+}
 
 } // namespace
 
@@ -145,8 +153,7 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
         "[BERGAMOT_INIT] Creating context");
 
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto* ctx = new bergamot_context();
+    auto ctx = std::make_unique<bergamot_context>();
 
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
@@ -198,7 +205,7 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
     configStr << "beam-size: " << params.beam_size << "\n"
               << "normalize: " << params.normalize << "\n"
               << "word-penalty: 0\n"
-              << "max-length-break: " << kMaxLengthBreak << "\n"
+              << "max-length-break: " << MAX_LENGTH_BREAK << "\n"
               << "mini-batch-words: 1024\n"
               << "mini-batch: 64\n"
               << "workspace: 128\n"
@@ -235,14 +242,30 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
 
     if (!params.target_prefix.empty()) {
       ctx->target_prefix = params.target_prefix;
-      ctx->max_length_break = kMaxLengthBreak;
+      ctx->max_length_break = MAX_LENGTH_BREAK;
       ctx->options = options;
-      // Same vocabulary files as the model's own text processor, so pieces are
-      // measured in the tokens Bergamot wraps by.
+      // The model's own source vocabulary file, so pieces are measured in the
+      // tokens Bergamot wraps by. Bergamot does not expose the model's loaded
+      // vocabularies, and Vocabs needs a source and a target: naming the source
+      // file twice loads it once, and the target vocabulary is never loaded.
       using VocabMemories =
           std::vector<std::shared_ptr<marian::bergamot::AlignedMemory>>;
-      ctx->vocabs =
-          std::make_shared<marian::bergamot::Vocabs>(options, VocabMemories{});
+      ctx->vocabs = std::make_shared<marian::bergamot::Vocabs>(
+          options->with(
+              "vocabs",
+              std::vector<std::string>{srcvocabPathFull, srcvocabPathFull}),
+          VocabMemories{});
+
+      // A tagged piece holds the tag, at least one source token and EOS
+      // within one segment.
+      const size_t tagTokens = prefixTokens(*ctx, ctx->target_prefix);
+      if (tagTokens + 2 > MAX_LENGTH_BREAK) {
+        throw std::invalid_argument(
+            "target_prefix '" + ctx->target_prefix + "' encodes to " +
+            std::to_string(tagTokens) + " tokens; a tag must leave room in a " +
+            std::to_string(MAX_LENGTH_BREAK) + "-token Bergamot segment (" +
+            std::to_string(MAX_LENGTH_BREAK - 2) + " tokens at most)");
+      }
       QLOG(
           qvac_lib_inference_addon_cpp::logger::Priority::INFO,
           "[BERGAMOT_INIT] Target prefix '" + ctx->target_prefix +
@@ -253,7 +276,14 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
         "[BERGAMOT_INIT] Translation model created successfully");
 
-    return ctx;
+    return ctx.release();
+  } catch (const std::invalid_argument& e) {
+    // A configuration error: load() reports it with its message instead of a
+    // generic load failure.
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
+        std::string("[BERGAMOT_INIT] ") + e.what());
+    throw;
   } catch (const std::exception& e) {
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
@@ -446,8 +476,7 @@ bool isSpace(char chr) {
 bool isUpper(char chr) { return chr >= 'A' && chr <= 'Z'; }
 
 bool isTagLetter(char chr) {
-  return (chr >= 'a' && chr <= 'z') || (chr >= 'A' && chr <= 'Z') ||
-         chr == '_';
+  return (chr >= 'a' && chr <= 'z') || (chr >= 'A' && chr <= 'Z') || chr == '_';
 }
 
 size_t skipSpace(std::string_view text, size_t pos) {
@@ -558,11 +587,32 @@ leadingTag(std::string_view input, std::string_view prefix, size_t& tagEnd) {
   return std::string(input.substr(start, length));
 }
 
-std::string stripEchoedTag(std::string_view output) {
+std::string stripEchoedTag(std::string_view output, std::string_view tag) {
+  if (tag.empty()) {
+    return std::string(output);
+  }
   size_t start = skipSpace(output, 0);
-  size_t length = angleTagLength(output, start, true);
-  if (length == 0) {
-    length = hashTagLength(output, start);
+  size_t length = 0;
+  if (isAngleForm(tag)) {
+    // ">>por<<" also matches an echoed ">>por <<": the same letters, with
+    // whitespace before the closing "<<".
+    std::string_view letters = tag.substr(2, tag.size() - 4);
+    size_t echoed = angleTagLength(output, start, /*looseSpace=*/true);
+    if (echoed != 0) {
+      std::string_view inner = output.substr(start + 2, echoed - 4);
+      if (inner.substr(0, letters.size()) == letters &&
+          skipSpace(inner, letters.size()) == inner.size()) {
+        length = echoed;
+      }
+    }
+  } else if (output.substr(start, tag.size()) == tag) {
+    size_t end = start + tag.size();
+    // "##DE" must not strip the start of "##DEAL". A tag that ends in
+    // punctuation, such as "<2de>", needs no boundary after it.
+    bool wordEnd = std::isalnum(static_cast<unsigned char>(tag.back())) != 0;
+    if (!wordEnd || end == output.size() || isSpace(output[end])) {
+      length = tag.size();
+    }
   }
   if (length == 0) {
     return std::string(output);
@@ -583,6 +633,8 @@ Split split(bergamot_context* ctx, const std::string& input) {
   const auto& vocab = ctx->vocabs->sources().front();
   // Tokens a segment holds before Bergamot appends EOS.
   const size_t limit = ctx->max_length_break - 1;
+  // load() rejects a configured prefix this long, and an input's own tag is a
+  // few characters; this guards the arithmetic below.
   const size_t tagTokens =
       vocab->encode(tag, /*addEOS=*/false, /*inference=*/true).size();
   if (tagTokens >= limit) {
@@ -601,6 +653,7 @@ Split split(bergamot_context* ctx, const std::string& input) {
     splitterFor(ctx, wrap + 1)->process(std::string(body), source, segments);
 
     Split result;
+    result.tag = tag;
     if (source.numSentences() == 0) {
       result.gaps.emplace_back();
       return result;
@@ -653,7 +706,7 @@ std::string join(const Split& split, const std::vector<std::string>& outputs) {
   std::string text = split.gaps.empty() ? std::string() : split.gaps.front();
   for (size_t i = 0; i < split.pieces.size(); ++i) {
     if (i < outputs.size()) {
-      text += stripEchoedTag(outputs[i]);
+      text += stripEchoedTag(outputs[i], split.tag);
     }
     if (i + 1 < split.gaps.size()) {
       text += split.gaps[i + 1];
