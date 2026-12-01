@@ -138,7 +138,7 @@ test('codegen gives Stable Diffusion Core ML components stable bundle-qualified 
   const expected = bundles.flatMap(([bundle, prefix, hasMetadata]) =>
     (hasMetadata ? [...components, metadata] : components).map(([file, suffix]) => ({
       registryPath: `qvac_models_compiled/ggml/stable-diffusion/${bundle}.mlmodelc/${file}`,
-      name: `${prefix}_MLMODELC_${suffix}`
+      name: `DIFFUSION_${prefix}_MLMODELC_${suffix}`
     }))
   )
   const grouped = groupCompanionSets(
@@ -176,8 +176,8 @@ test('codegen keeps dated copies of a diffusion Core ML bundle distinct', (t) =>
   const names = (entries: ProcessedModel[]) =>
     catalogModels(generateModelsFileContent(entries)).map(({ name }) => name)
   const expected = [
-    '2026_11_19_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
-    '2026_11_30_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL'
+    'DIFFUSION_2026_11_19_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
+    'DIFFUSION_2026_11_30_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL'
   ]
 
   t.alike(names(grouped), expected)
@@ -206,7 +206,7 @@ test('codegen accepts a literal percent in an S3 diffusion Core ML bundle path',
   ])
 
   const [entry] = catalogModels(generateModelsFileContent(grouped))
-  t.is(entry?.name, 'SD21BASE_UNET_50_PRUNED_MLMODELC_MODEL_MIL')
+  t.is(entry?.name, 'DIFFUSION_SD21BASE_UNET_50_PRUNED_MLMODELC_MODEL_MIL')
 })
 
 test('codegen keeps Core ML components with uppercase bundle extensions private', (t) => {
@@ -226,7 +226,7 @@ test('codegen keeps Core ML components with uppercase bundle extensions private'
 
   t.alike(
     catalogModels(output).map(({ name }) => name),
-    ['UNET_MLMODELC_MODEL_MIL', 'UNET_MLPACKAGE_MANIFEST_JSON']
+    ['DIFFUSION_UNET_MLMODELC_MODEL_MIL', 'DIFFUSION_UNET_MLPACKAGE_MANIFEST_JSON']
   )
   t.absent(/^export const \w+ = \{/m.test(output), 'components stay private')
 })
