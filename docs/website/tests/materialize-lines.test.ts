@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -51,7 +53,14 @@ function demoFile(lines: unknown[]) {
   }
 }
 
-const options = () => ({ websiteRoot: website, monorepoRoot: repo, monorepoUrl: repo, log: () => {} })
+// The tarball fallback points at a port nothing listens on, so no test reaches GitHub.
+const options = () => ({
+  websiteRoot: website,
+  monorepoRoot: repo,
+  monorepoUrl: repo,
+  tarballUrl: 'http://127.0.0.1:9',
+  log: () => {},
+})
 
 beforeAll(async () => {
   repo = await fs.mkdtemp(path.join(tmpdir(), 'materialize-repo-'))
@@ -220,4 +229,44 @@ describe('overrides and the unreleased line', () => {
     const [dev] = planLines({ ...options(), files, includeDev: true })
     expect(dev).toMatchObject({ folder: 'preview', source: { kind: 'tree', root: repo } })
   })
+})
+
+describe('a builder where git cannot provide the commit', () => {
+  it('extracts the line from the commit\'s source tarball', async () => {
+    // Served the way codeload.github.com serves it: `<owner>/<name>/tar.gz/<sha>`,
+    // with every path under a `<name>-<sha>/` top folder.
+    const server = createServer((request, response) => {
+      const match = /^\/tetherto\/qvac\/tar\.gz\/([0-9a-f]{40})$/.exec(request.url ?? '')
+      if (!match) {
+        response.writeHead(404).end()
+        return
+      }
+      const tarball = execFileSync('git', ['-C', repo, 'archive', '--format=tar.gz', `--prefix=qvac-${match[1]}/`, match[1]])
+      response.writeHead(200, { 'content-type': 'application/x-gzip' }).end(tarball)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    const noGit = await fs.mkdtemp(path.join(tmpdir(), 'materialize-nogit-'))
+    const site = await fs.mkdtemp(path.join(tmpdir(), 'materialize-nogit-site-'))
+    try {
+      await materializeLines({
+        websiteRoot: site,
+        // Not a repository, and an unreachable remote: git has nothing to offer.
+        monorepoRoot: noGit,
+        monorepoUrl: path.join(noGit, 'missing.git'),
+        tarballUrl: `http://127.0.0.1:${port}`,
+        files: demoFile([{ version: 'v1.0', ref: 'release-demo-1.0.0', sha: older }]),
+        log: () => {},
+      })
+      expect(await fs.readFile(path.join(site, 'content/docs/demo/(v1.0)/index.mdx'), 'utf-8')).toContain('v1.0 page')
+      expect(
+        await fs.readFile(path.join(site, '.lines/demo/v1.0/packages/demo/examples/hello.ts'), 'utf-8'),
+      ).toContain('"old"')
+      expect(existsSync(path.join(site, '.lines/demo/v1.0/.source.tar.gz'))).toBe(false)
+    } finally {
+      server.close()
+      await fs.rm(noGit, { recursive: true, force: true })
+      await fs.rm(site, { recursive: true, force: true })
+    }
+  }, 120_000)
 })

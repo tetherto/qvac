@@ -10,7 +10,10 @@
  *   1. The line's declared paths are extracted from its commit into
  *      `.lines/<software>/<version>/`, a gitignored snapshot that mirrors the
  *      repository layout. The examples the pages import therefore come from
- *      the same commit as the pages.
+ *      the same commit as the pages. The commit comes from git when it is
+ *      local or git can fetch it, and otherwise from its source tarball
+ *      (`codeload.github.com`), so a builder needs no git, no `.git` and no
+ *      git access to GitHub, only HTTPS.
  *   2. Example sources in the snapshot are transpiled to `dist/examples`, as
  *      `prebuild:examples` does for `main`'s working tree.
  *   3. The documentation root (the first declared path) is copied to the
@@ -45,6 +48,9 @@ export const SNAPSHOT_ROOT = path.join(WEBSITE_ROOT, '.lines')
 const MARKER = '.materialized'
 const DEV_FOLDER = 'preview'
 const MONOREPO_URL = 'https://github.com/tetherto/qvac.git'
+const MONOREPO_REPO = 'tetherto/qvac'
+/** Where a commit's source tarball is downloaded from when git cannot fetch it. */
+const TARBALL_URL = 'https://codeload.github.com'
 
 /** Where a line's materialized source comes from. */
 export type LineSource =
@@ -70,6 +76,12 @@ export interface MaterializeOptions {
   files?: Readonly<Record<string, unknown>>
   /** Where monorepo commits missing locally are fetched from. */
   monorepoUrl?: string
+  /**
+   * The base of the source-tarball URL used when git cannot provide a
+   * commit (`<base>/<owner>/<name>/tar.gz/<sha>`): a builder with no git, no
+   * `.git`, or no git access to GitHub.
+   */
+  tarballUrl?: string
   log?: (message: string) => void
 }
 
@@ -145,7 +157,14 @@ export async function materializeLines(options: MaterializeOptions = {}): Promis
 
   for (const line of planned) {
     const snapshot = path.join(websiteRoot, '.lines', line.slug, line.version)
-    await extractSnapshot(line, snapshot, monorepoRoot, websiteRoot, options.monorepoUrl ?? MONOREPO_URL)
+    await extractSnapshot(
+      line,
+      snapshot,
+      monorepoRoot,
+      websiteRoot,
+      options.monorepoUrl ?? MONOREPO_URL,
+      options.tarballUrl ?? TARBALL_URL,
+    )
     await transpileExamples(snapshot)
     await publishPageTree(line, snapshot, websiteRoot)
     log(`materialized ${line.slug} ${line.folder} from ${describe(line.source)}`)
@@ -168,6 +187,7 @@ async function extractSnapshot(
   monorepoRoot: string,
   websiteRoot: string,
   monorepoUrl: string,
+  tarballUrl: string,
 ): Promise<void> {
   const stamp = path.join(snapshot, MARKER)
   if (line.source.kind === 'commit' && (await readText(stamp)) === line.source.sha) return
@@ -188,7 +208,17 @@ async function extractSnapshot(
     return
   }
 
-  const gitDir = await ensureCommit(line.source, monorepoRoot, websiteRoot, line, monorepoUrl)
+  // Git first: in CI and on a full clone the commit is usually local already.
+  // A builder without git, without a `.git`, or without git access to GitHub
+  // gets the commit's source tarball instead.
+  let gitDir: string
+  try {
+    gitDir = await ensureCommit(line.source, monorepoRoot, websiteRoot, line, monorepoUrl)
+  } catch (gitError) {
+    await extractFromTarball(line, line.source, snapshot, tarballUrl, gitError as Error)
+    await fs.writeFile(stamp, line.source.sha)
+    return
+  }
   if (!pathExistsAt(gitDir, line.source.sha, docsRoot)) {
     throw new Error(
       `${line.slug} ${line.version} is pinned to ${line.source.sha}, which has no ${docsRoot}`,
@@ -240,6 +270,56 @@ async function ensureCommit(
     )
   }
   return gitDir
+}
+
+/**
+ * Extracts a line's declared paths from its commit's source tarball, for a
+ * builder where git cannot provide the commit. Only the declared paths are
+ * written; the archive's top folder (`<name>-<sha>/`) is dropped.
+ */
+async function extractFromTarball(
+  line: PlannedLine,
+  source: Extract<LineSource, { kind: 'commit' }>,
+  snapshot: string,
+  tarballUrl: string,
+  gitError: Error,
+): Promise<void> {
+  const repo = source.repo ?? MONOREPO_REPO
+  const url = `${tarballUrl}/${repo}/tar.gz/${source.sha}`
+  const unavailable = (reason: string) =>
+    new Error(
+      `${line.slug} ${line.version}: commit ${source.sha} cannot be fetched: ${gitError.message.split('\n')[0]}; ` +
+        `and its tarball ${url} ${reason}`,
+    )
+  let response: Response
+  try {
+    response = await fetch(url)
+  } catch (error) {
+    throw unavailable(`could not be downloaded (${(error as Error).message})`)
+  }
+  if (!response.ok) throw unavailable(`answered ${response.status}`)
+
+  const archive = path.join(snapshot, '.source.tar.gz')
+  await fs.writeFile(archive, Buffer.from(await response.arrayBuffer()))
+  try {
+    const listing = spawnSync('tar', ['-tzf', archive], { encoding: 'utf-8', maxBuffer: 1024 * 1024 * 1024 })
+    const top = listing.stdout?.split('\n').find(Boolean)?.split('/')[0]
+    if (listing.status !== 0 || !top) throw unavailable('is not a readable archive')
+    const members = new Set(listing.stdout.split('\n').map((entry) => entry.replace(/\/$/, '')))
+    const [docsRoot] = line.software.paths
+    if (!members.has(`${top}/${docsRoot}`)) {
+      throw new Error(`${line.slug} ${line.version} is pinned to ${source.sha}, which has no ${docsRoot}`)
+    }
+    const wanted = line.software.paths.filter((relative) => members.has(`${top}/${relative}`))
+    const untar = spawnSync(
+      'tar',
+      ['-xzf', archive, '-C', snapshot, '--strip-components=1', ...wanted.map((relative) => `${top}/${relative}`)],
+      { encoding: 'utf-8' },
+    )
+    if (untar.status !== 0) throw new Error(`tar failed for ${line.slug} ${line.version}: ${untar.stderr}`)
+  } finally {
+    await fs.rm(archive, { force: true })
+  }
 }
 
 function hasCommit(gitDir: string, sha: string): boolean {

@@ -85,7 +85,10 @@ manifest every version-shaped surface reads, and no other module reads them.
   the folder group when the line is current. Its pages import their examples
   from the snapshot, so a line shows the examples of the commit it documents.
   A materialized folder carries a `.materialized` marker and ignores itself in
-  git; it is removed when its line stops being declared.
+  git; it is removed when its line stops being declared. The commit is read
+  with git when it is local or git can fetch it; a builder without git, a
+  `.git`, or git access to GitHub downloads the commit's source tarball from
+  `codeload.github.com` instead, which needs only HTTPS.
 - **An in-place line** (`inPlace: true`) is still held under `content/docs/`
   from before its software kept documentation in its package. It is
   transitional: the package migration replaces it with pinned lines.
