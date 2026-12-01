@@ -185,9 +185,11 @@ This runs `generate-api-docs.ts` — useful for previewing a regen against the c
 
 The line being written lives in each software's package, at
 `packages/<package>/docs/users/`, and is not published.
-`npm run dev` materializes it with `--include-dev`, at `/<collection>/preview/`.
-The folder is written by the materializer and ignores itself in git; a
-symbolic link at that path is refused.
+`npm run dev` (`scripts/dev.ts`) materializes it with `--include-dev`, at
+`/<collection>/preview/`, and keeps watching each product's declared paths:
+an edit to a page or an example materializes the preview again, so it reaches
+the browser without a restart. The folder is written by the materializer and
+ignores itself in git; a symbolic link at that path is refused.
 
 ## Versioning
 

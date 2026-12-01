@@ -8,7 +8,7 @@ A package the documentation site documents keeps its user documentation beside i
 
 - **Document your change in the same PR as the code**, in `packages/<package>/docs/users/`. `/qv-docs-update` finds the pages your change affects and proposes the edits.
 - **The SDK API summary is generated**, at `packages/sdk/docs/users/reference/api.mdx`. Do not edit it: the release PR regenerates it.
-- **Preview** with `npm run dev` in `docs/website`: each package's documentation renders at `/<collection>/preview/`.
+- **Preview** with `npm run dev` in `docs/website`: each package's documentation renders at `/<collection>/preview/` and refreshes as you edit it.
 - **To correct a released version**, open a PR into the release branch of the highest patch in its minor that touches only `packages/<package>/docs/users/`. It needs no version bump or changelog entry, publishes no package, and reaches the site through a pin PR on `main` ([`docs/gitflow.md`](docs/gitflow.md), "Documentation of a released version").
 
 Lines published before their package's documentation moved into it are still held in place under `docs/website/content/docs/<collection>/`; correct those there. The "Lines held in place" job warns on such edits, so a feature's documentation does not land in a released version by mistake.
