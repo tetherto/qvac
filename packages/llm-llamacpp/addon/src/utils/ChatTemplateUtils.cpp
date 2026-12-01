@@ -492,7 +492,9 @@ PromptRenderResult getPrompt(
   if (inputs.chat_template_kwargs.contains("reasoning_effort")) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
-        "the chat template could not render the request with reasoning_effort");
+        "the chat template could not render the request with "
+        "reasoning_effort: " +
+            forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC));
   }
 
   if (!inputs.tools.empty()) {

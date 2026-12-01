@@ -245,7 +245,14 @@ TEST(PrimeToolsPrefixTest, ExplicitEffortDoesNotFallBackToLegacy) {
       common_chat_templates_init(nullptr, fixtures::QWEN38_CHAT_TEMPLATE);
   auto inputs = makeSystemOnly();
   applyReasoningEffort(tmpls.get(), inputs, "low", nullptr);
-  EXPECT_THROW(getPrompt(tmpls.get(), inputs), qvac_errors::StatusError);
+  try {
+    static_cast<void>(getPrompt(tmpls.get(), inputs));
+    FAIL() << "expected an explicit effort to forbid legacy fallback";
+  } catch (const qvac_errors::StatusError& error) {
+    EXPECT_NE(
+        std::string(error.what()).find("No user query found"),
+        std::string::npos);
+  }
 }
 
 // GLM-5.3-Flash and DeepSeek V4 Flash render a system prompt, and its tools,
