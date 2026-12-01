@@ -108,7 +108,7 @@ function createBatchNormalizer(
 ) {
   const capabilities: PluginCapabilities = {
     toolCalling: toolsActive && tools.length > 0 ? 'textParse' : 'none',
-    thinkingFraming: request.captureThinking ? 'thinkTags' : 'none'
+    thinkingFraming: 'thinkTags'
   }
 
   return createCompletionNormalizer({
@@ -270,13 +270,15 @@ export const llmPlugin = definePlugin({
             } else {
               const { id, token } = result.value
               const events = wrapBatchEvents(id, getNormalizer(id).push(token))
-              if (request.stream ?? true) {
+              if (!(request.stream ?? true)) {
+                bufferedEvents.push(...events)
+                ctx.touch()
+              } else if (events.length > 0) {
                 yield {
                   type: 'batchCompletionStream' as const,
                   events
                 }
               } else {
-                bufferedEvents.push(...events)
                 ctx.touch()
               }
             }
@@ -378,7 +380,7 @@ export const llmPlugin = definePlugin({
 
         const capabilities: PluginCapabilities = {
           toolCalling: toolsActive ? 'textParse' : 'none',
-          thinkingFraming: request.captureThinking ? 'thinkTags' : 'none'
+          thinkingFraming: 'thinkTags'
         }
 
         // Dialect runs regardless of tool availability — thinking/content
@@ -450,13 +452,17 @@ export const llmPlugin = definePlugin({
           while (!result.done) {
             const events = normalizer.push(result.value.token)
 
-            if (request.stream) {
+            if (!request.stream) {
+              batchedEvents.push(...events)
+              ctx.touch()
+            } else if (events.length > 0) {
               yield {
                 type: 'completionStream' as const,
                 events
               }
             } else {
-              batchedEvents.push(...events)
+              // Uncaptured reasoning and held-back partial markers produce no
+              // events; skipping the response keeps them off the RPC channel.
               ctx.touch()
             }
             result = await stream.next()
