@@ -278,7 +278,12 @@ test('auto kv-cache history: a call after an Inkling block left open keeps the s
     '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Lima"}}<|end_message|>'
   const cases: Array<[string, string]> = [
     ['<|message_model|><|content_text|>Let me look.' + call, 'Let me look.'],
-    ['<|message_model|><|content_thinking|>Need the weather.' + call, '']
+    ['<|message_model|><|content_thinking|>Need the weather.' + call, ''],
+    [
+      call.slice(0, -'<|end_message|>'.length) +
+        '<|message_model|><|content_text|>Done<|end_message|>',
+      ''
+    ]
   ]
   for (const [raw, answer] of cases) {
     const n = createCompletionNormalizer({

@@ -602,6 +602,11 @@ def test_cacheable_content_is_the_inkling_answer():
             "Hello!",
         ),
         ("<|message_model|><|content_text|>A" + answer("B"), "AB"),
+        (
+            '<|message_model|>web_search<|content_invoke_tool_json|>{"name":"web_search"}'
+            + answer("Done"),
+            "",
+        ),
         ("The header is <|message_model|>.", "The header is <|message_model|>."),
     ]
     for raw, expected in cases:

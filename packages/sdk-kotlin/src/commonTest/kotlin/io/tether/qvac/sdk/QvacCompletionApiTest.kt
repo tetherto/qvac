@@ -100,6 +100,8 @@ class QvacCompletionApiTest {
             think + "<|message_model|><|content_text|>Partial\n" to "Partial",
             "<|message_model|><|content_thinking|>Greet them." + answer("Hello!") to "Hello!",
             "<|message_model|><|content_text|>A" + answer("B") to "AB",
+            "<|message_model|>web_search<|content_invoke_tool_json|>{\"name\":\"web_search\"}" +
+                answer("Done") to "",
             "The header is <|message_model|>." to "The header is <|message_model|>.",
         )
         for ((raw, expected) in cases) {
