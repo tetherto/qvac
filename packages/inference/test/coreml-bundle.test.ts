@@ -84,10 +84,30 @@ test('Core ML bundle: a source names a bundle only by its .mlmodelc directory', 
   t.is(coremlBundleNameOf(`${ROOT}sdxs_unet_fp16.mlmodelc/`), 'sdxs_unet_fp16.mlmodelc')
   t.is(coremlBundleNameOf('C:\\models\\unet.mlmodelc\\'), 'unet.mlmodelc')
   t.is(coremlBundleNameOf('unet.mlmodelc'), 'unet.mlmodelc')
+  t.is(coremlBundleNameOf('flux2.mlmodelc-set/'), 'flux2.mlmodelc-set')
   t.absent(coremlBundleNameOf(`${ROOT}sdxs_unet_fp16.mlmodelc/coremldata.bin`))
   t.absent(coremlBundleNameOf(`${ROOT}taesd.safetensors`))
   t.absent(coremlBundleNameOf('/models/.mlmodelc'))
   t.absent(coremlBundleNameOf('/models/unet.mlpackage'))
+})
+
+test('Core ML chunk set: stages numbered bundles under a directory the native runner can scan', async (t) => {
+  const bundle = getCoremlBundle('s3', `${ROOT}flux2.mlmodelc-set`)!
+  const files = [
+    ...entries(`${bundle.bundlePath}/chunk1.mlmodelc`),
+    ...entries(`${bundle.bundlePath}/chunk2.mlmodelc`)
+  ]
+  const set = await findRegistryCoremlBundleSet(client(files), bundle)
+  t.is(set?.primaryKey, 'chunk1.mlmodelc/coremldata.bin')
+  t.is(set?.files.length, files.length)
+  t.ok(set?.files.every((file) => file.targetName.startsWith('flux2.mlmodelc-set/chunk')))
+  t.absent(
+    await findRegistryCoremlBundleSet(
+      client(files.filter((file) => !file.path.endsWith('chunk1.mlmodelc/coremldata.bin'))),
+      bundle
+    ),
+    'a missing first chunk is not a usable set'
+  )
 })
 
 test('Core ML bundle: registry paths name the bundle directory without its trailing slash', (t) => {

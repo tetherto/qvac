@@ -403,6 +403,8 @@ void SdModel::fillCtxParams(CtxParams& out, bool allowMetadataOnly) const {
   params.clip_vision_path = optPath(config_.clipVisionPath);
   params.taesd_path = optPath(config_.taesdPath);
   params.coreml_unet_path = optPath(config_.coremlUnetPath);
+  params.coreml_diffusion_path = optPath(config_.coremlDiffusionPath);
+  params.coreml_te_path = optPath(config_.coremlTextEncoderPath);
   params.coreml_tae_decoder_path = optPath(config_.coremlTaeDecoderPath);
   // LTX-2 (LTXAV) extras. Null for every non-LTX model.
   params.audio_vae_path = optPath(config_.audioVaePath);
@@ -595,7 +597,9 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
     qvac_lib_inference_addon_sd::validatePerformanceWorkload(
         config_, workload.width, workload.height, workload.videoFrames);
   // The metadata-only ggml planner cannot size Core ML sidecars.
-  if (!workload.upscaleOnly && (!config_.coremlUnetPath.empty() ||
+  if (!workload.upscaleOnly && (!config_.coremlDiffusionPath.empty() ||
+                                !config_.coremlTextEncoderPath.empty() ||
+                                !config_.coremlUnetPath.empty() ||
                                 !config_.coremlTaeDecoderPath.empty()))
     return {};
   CtxParams ctx;

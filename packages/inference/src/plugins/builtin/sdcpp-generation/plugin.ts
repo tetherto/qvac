@@ -92,6 +92,8 @@ type DiffusionArtifactKey =
   | 'seedScenePath'
   | 'taesdModelPath'
   | 'coremlUnetModelPath'
+  | 'coremlDiffusionModelPath'
+  | 'coremlTextEncoderModelPath'
   | 'coremlTaeDecoderModelPath'
 
 /**
@@ -271,6 +273,8 @@ export const diffusionPlugin = definePlugin({
       sceneSrc,
       taesdModelSrc,
       coremlUnetModelSrc,
+      coremlDiffusionModelSrc,
+      coremlTextEncoderModelSrc,
       coremlTaeDecoderModelSrc,
       upscaler,
       ...rest
@@ -339,6 +343,8 @@ export const diffusionPlugin = definePlugin({
       sceneSrc,
       taesdModelSrc,
       coremlUnetModelSrc,
+      coremlDiffusionModelSrc,
+      coremlTextEncoderModelSrc,
       coremlTaeDecoderModelSrc
     }
     const hasSources = Object.values(sources).some(Boolean)
@@ -366,6 +372,8 @@ export const diffusionPlugin = definePlugin({
       seedScenePath,
       taesdModelPath,
       coremlUnetModelPath,
+      coremlDiffusionModelPath,
+      coremlTextEncoderModelPath,
       coremlTaeDecoderModelPath
     ] = await Promise.all([
       clipLModelSrc ? resolve(clipLModelSrc) : undefined,
@@ -385,6 +393,8 @@ export const diffusionPlugin = definePlugin({
       sceneSrc ? resolve(sceneSrc) : undefined,
       taesdModelSrc ? resolve(taesdModelSrc) : undefined,
       coremlUnetModelSrc ? resolve(coremlUnetModelSrc) : undefined,
+      coremlDiffusionModelSrc ? resolve(coremlDiffusionModelSrc) : undefined,
+      coremlTextEncoderModelSrc ? resolve(coremlTextEncoderModelSrc) : undefined,
       coremlTaeDecoderModelSrc ? resolve(coremlTaeDecoderModelSrc) : undefined
     ])
 
@@ -408,6 +418,8 @@ export const diffusionPlugin = definePlugin({
         ...(seedScenePath && { seedScenePath }),
         ...(taesdModelPath && { taesdModelPath }),
         ...(coremlUnetModelPath && { coremlUnetModelPath }),
+        ...(coremlDiffusionModelPath && { coremlDiffusionModelPath }),
+        ...(coremlTextEncoderModelPath && { coremlTextEncoderModelPath }),
         ...(coremlTaeDecoderModelPath && { coremlTaeDecoderModelPath })
       }
     }
@@ -498,7 +510,7 @@ export const diffusionPlugin = definePlugin({
       logger,
       opts: { stats: true }
     })
-    if (files.coremlUnet) markCoremlUnetModel(model)
+    if (files.coremlUnet || files.coremlDiffusion) markCoremlUnetModel(model)
 
     return { model }
   },

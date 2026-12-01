@@ -105,20 +105,25 @@ encoder-less GGUF whose encoder and decoder bundles the loader stages beside it 
 macOS and iOS; on any other platform that load is refused before the download.
 
 Image diffusion (`sdcpp-generation`, `mode: 'diffusion'`) takes optional Apple
-Core ML sidecars for SD 1.x/2.x models, SDXS included: `coremlUnetModelSrc` (the
-UNet) and `coremlTaeDecoderModelSrc` (the tiny-autoencoder decoder), plus
-`taesdModelSrc` (TAESD weights that replace the full VAE on every platform). The
-plugin resolves them into the `coremlUnetModelPath`, `coremlTaeDecoderModelPath`
-and `taesdModelPath` artifacts, which become the addon's `files.coremlUnet`,
-`files.coremlTaeDecoder` and `files.taesd`. A sidecar source is a local
-`.mlmodelc` directory or a `registry://` address of one: the registry loader
+Core ML sidecars: `coremlDiffusionModelSrc` for the FLUX.2-klein denoiser or an
+SD/SDXL UNet, `coremlTextEncoderModelSrc` for FLUX.2's Qwen3 encoder, and
+`coremlTaeDecoderModelSrc` for the tiny-autoencoder decoder. `coremlUnetModelSrc`
+is a legacy alias for `coremlDiffusionModelSrc`; provide only one.
+`taesdModelSrc` supplies the matching tiny-autoencoder weights, including TAEF2
+for FLUX.2. The plugin resolves them into matching artifact paths and passes
+them to the addon's `files.coremlDiffusion`, `files.coremlTextEncoder`,
+`files.coremlTaeDecoder`, and `files.taesd`. A sidecar source is a local
+`.mlmodelc` directory or a `registry://` address of one. For FLUX.2 denoiser
+and text encoder chunks in the registry, publish the enclosing directory as
+`*.mlmodelc-set` with `chunk1.mlmodelc`, `chunk2.mlmodelc`, and so on inside;
+local paths may name the enclosing directory directly. The registry loader
 stages every component under the bundle directory, from the catalog's listing,
 the listing saved by an earlier download, or the live registry's, and returns the
 directory. HTTP and `pear://` sidecar sources, the sidecars off macOS and iOS,
-and all three sources outside image diffusion are refused before any download.
-The plugin never sets `prediction`, which belongs to the UNet export (`'eps'` for
+and these sources outside image diffusion are refused before any download.
+The plugin never sets `prediction`, which belongs to the model export (`'eps'` for
 the SD 2.1-base sidecar on SD 2.1). A diffusion request with a `lora` is refused
-on a Core ML UNet, and a load with either sidecar gets an `unknown` fit verdict
+on a Core ML diffusion sidecar, and a load with any sidecar gets an `unknown` fit verdict
 without running the fitter. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
 `cpu_gpu`, `cpu`) is a process-wide environment variable the engine reads at load
 time; it has no per-load config field.

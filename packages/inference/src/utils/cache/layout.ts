@@ -45,7 +45,8 @@ export function coremlBundleComponents<T>(
 
 /**
  * The name of the compiled Core ML bundle a source or registry path names (a
- * `.mlmodelc` directory, with or without a trailing slash), or `undefined`
+ * `.mlmodelc` directory or a `.mlmodelc-set` directory containing numbered
+ * chunk bundles, with or without a trailing slash), or `undefined`
  * when it names anything else. Such a source is staged as a directory: the
  * diffusion addon takes its Core ML sidecars by path instead of finding them
  * beside the GGUF.
@@ -55,7 +56,9 @@ export function coremlBundleNameOf(location: string): string | undefined {
     .replace(/[\\/]+$/, '')
     .split(/[\\/]/)
     .pop()
-  return name !== undefined && name.length > '.mlmodelc'.length && name.endsWith('.mlmodelc')
+  return name !== undefined &&
+    ((name.length > '.mlmodelc'.length && name.endsWith('.mlmodelc')) ||
+      (name.length > '.mlmodelc-set'.length && name.endsWith('.mlmodelc-set')))
     ? name
     : undefined
 }

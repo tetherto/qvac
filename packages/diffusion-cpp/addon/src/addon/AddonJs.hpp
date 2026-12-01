@@ -96,6 +96,8 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   config.vaePath = args.getMapEntry(1, "vaePath");
   config.taesdPath = args.getMapEntry(1, "taesdPath");
   config.coremlUnetPath = args.getMapEntry(1, "coremlUnetPath");
+  config.coremlDiffusionPath = args.getMapEntry(1, "coremlDiffusionPath");
+  config.coremlTextEncoderPath = args.getMapEntry(1, "coremlTextEncoderPath");
   config.coremlTaeDecoderPath = args.getMapEntry(1, "coremlTaeDecoderPath");
   config.clipVisionPath = args.getMapEntry(1, "clipVisionPath");
   config.esrganPath = args.getMapEntry(1, "esrganPath");
@@ -583,6 +585,8 @@ inline FitTask parseFitRequest(js_env_t* env, js_callback_info_t* info) {
   config.vaePath = args.getMapEntry(0, "vaePath");
   config.taesdPath = args.getMapEntry(0, "taesdPath");
   config.coremlUnetPath = args.getMapEntry(0, "coremlUnetPath");
+  config.coremlDiffusionPath = args.getMapEntry(0, "coremlDiffusionPath");
+  config.coremlTextEncoderPath = args.getMapEntry(0, "coremlTextEncoderPath");
   config.coremlTaeDecoderPath = args.getMapEntry(0, "coremlTaeDecoderPath");
   config.clipVisionPath = args.getMapEntry(0, "clipVisionPath");
   config.esrganPath = args.getMapEntry(0, "esrganPath");

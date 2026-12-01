@@ -50,6 +50,15 @@ acceptConfig({
 // @ts-expect-error a Core ML sidecar uses the shared model-source type
 acceptConfig({ coremlUnetModelSrc: true })
 
+acceptConfig({
+  mode: 'diffusion',
+  coremlDiffusionModelSrc: '/models/flux2-denoiser.mlmodelc',
+  coremlTextEncoderModelSrc: { src: '/models/qwen3-te.mlmodelc' },
+  coremlTaeDecoderModelSrc: '/models/taef2-decoder.mlmodelc'
+})
+// @ts-expect-error a Core ML text encoder uses the shared model-source type
+acceptConfig({ coremlTextEncoderModelSrc: true })
+
 function acceptGeneration(_params: import('@qvac/inference/surface').DiffusionClientParams) {}
 
 acceptGeneration({

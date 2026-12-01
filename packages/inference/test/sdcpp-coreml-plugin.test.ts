@@ -147,10 +147,10 @@ test('sdcpp plugin resolveConfig: a Core ML sidecar source must be able to deliv
       `pear://${'a'.repeat(64)}/sdxs_unet_fp16.mlmodelc`,
       /pear:\/\/ source downloads a single file/
     ],
-    [`${BUNDLE_ROOT}sdxs_unet_fp16.mlmodelc/weights/weight.bin`, /bundle directory.*not a file/],
+    [`${BUNDLE_ROOT}sdxs_unet_fp16.mlmodelc/weights/weight.bin`, /chunk directory.*not a file/],
     [
       { src: `${BUNDLE_ROOT}taesd.safetensors`, name: 'not a bundle' },
-      /bundle directory.*not a file/
+      /chunk directory.*not a file/
     ]
   ] as const
   for (const [src, message] of refused) {
@@ -167,7 +167,12 @@ test('sdcpp plugin resolveConfig: a Core ML sidecar source must be able to deliv
     t.is(resolved.length, 0, 'nothing is downloaded')
   }
 
-  for (const src of [`${BUNDLE_ROOT}sdxs_unet_fp16.mlmodelc/`, '/models/unet.mlpackage', 'unet']) {
+  for (const src of [
+    `${BUNDLE_ROOT}sdxs_unet_fp16.mlmodelc/`,
+    `${BUNDLE_ROOT}flux2.mlmodelc-set/`,
+    '/models/unet.mlpackage',
+    'unet'
+  ]) {
     const { ctx } = resolveContext('darwin')
     const result = await diffusionPlugin.resolveConfig!(
       { mode: 'diffusion', coremlUnetModelSrc: src },
@@ -193,9 +198,44 @@ test('imageFilesFor: hands the sidecars and tiny autoencoder to the addon', (t) 
   )
 })
 
+test('FLUX.2 Core ML sidecars resolve and reach the image addon', async (t) => {
+  const diffusionPlugin = await plugin()
+  const diffusionSrc = '/models/flux2-denoiser.mlmodelc'
+  const textEncoderSrc = '/models/qwen3-te.mlmodelc'
+  const { ctx } = resolveContext('darwin')
+  const result = await diffusionPlugin.resolveConfig!(
+    {
+      mode: 'diffusion',
+      coremlDiffusionModelSrc: diffusionSrc,
+      coremlTextEncoderModelSrc: textEncoderSrc
+    },
+    ctx
+  )
+  const files = imageFilesFor('/models/flux2.gguf', result.artifacts)
+  t.is(files.coremlDiffusion, '/cache/flux2-denoiser.mlmodelc')
+  t.is(files.coremlTextEncoder, '/cache/qwen3-te.mlmodelc')
+  t.is(files.coremlUnet, undefined)
+
+  const rejected = resolveContext('darwin')
+  await t.exception.all(
+    diffusionPlugin.resolveConfig!(
+      {
+        mode: 'diffusion',
+        coremlDiffusionModelSrc: diffusionSrc,
+        coremlUnetModelSrc: diffusionSrc
+      },
+      rejected.ctx
+    ),
+    /aliases; provide only one/
+  )
+  t.is(rejected.resolved.length, 0)
+})
+
 test('sdcppFitRequest: a Core ML load is unknown without asking the fitter', (t) => {
   for (const artifacts of [
     { coremlUnetModelPath: '/models/unet.mlmodelc' },
+    { coremlDiffusionModelPath: '/models/flux2.mlmodelc' },
+    { coremlTextEncoderModelPath: '/models/qwen3-te.mlmodelc' },
     { coremlTaeDecoderModelPath: '/models/decoder.mlmodelc', taesdModelPath: '/models/taesd' }
   ]) {
     const plan = sdcppFitRequest({
@@ -268,7 +308,7 @@ test('diffusion: a Core ML UNet model refuses a LoRA before the native call', as
       (err: unknown) => err
     )
     t.ok(error instanceof PluginRequestValidationFailedError)
-    t.ok(/lora is not supported with a Core ML UNet/.test((error as Error).message))
+    t.ok(/lora is not supported with a Core ML diffusion sidecar/.test((error as Error).message))
     t.is(runs, 0, 'the request never reaches the engine')
 
     const plain = diffusion({ modelId, prompt: 'A fox.' })

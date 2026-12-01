@@ -5,12 +5,16 @@ import { coremlBundleNameOf } from '@/utils/cache/layout'
 
 /** What each Core ML sidecar replaces, for the refusal off Apple platforms. */
 const SIDECARS = {
+  coremlDiffusionModelSrc: 'the ggml diffusion model',
+  coremlTextEncoderModelSrc: 'the ggml text encoder',
   coremlUnetModelSrc: "the GGUF's own UNet",
   coremlTaeDecoderModelSrc: 'the ggml decoder'
 } as const
 
 const IMAGE_ONLY_SOURCES = [
   'taesdModelSrc',
+  'coremlDiffusionModelSrc',
+  'coremlTextEncoderModelSrc',
   'coremlUnetModelSrc',
   'coremlTaeDecoderModelSrc'
 ] as const
@@ -26,6 +30,9 @@ export function coremlSidecarRefusal(
   config: Pick<SdcppConfig, 'mode' | (typeof IMAGE_ONLY_SOURCES)[number]>,
   platform: string | undefined
 ): string | undefined {
+  if (config.coremlDiffusionModelSrc !== undefined && config.coremlUnetModelSrc !== undefined) {
+    return 'modelConfig.coremlDiffusionModelSrc and coremlUnetModelSrc are aliases; provide only one.'
+  }
   const imageOnly = IMAGE_ONLY_SOURCES.find((key) => config[key] !== undefined)
   if (imageOnly && (config.mode ?? 'diffusion') !== 'diffusion') {
     return `modelConfig.${imageOnly} is image diffusion only. Use mode: 'diffusion' or remove it.`
@@ -54,7 +61,7 @@ export function coremlSidecarRefusal(
       const url = registryUrlSchema.safeParse(location)
       if (!url.success || coremlBundleNameOf(url.data.registryPath) === undefined) {
         return (
-          `modelConfig.${key} must name a compiled .mlmodelc bundle directory in the ` +
+          `modelConfig.${key} must name a compiled .mlmodelc bundle or .mlmodelc-set chunk directory in the ` +
           `registry, not a file: ${location}`
         )
       }

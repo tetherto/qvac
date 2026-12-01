@@ -411,6 +411,19 @@ export const sdcppConfigSchema = z.object({
         "not record its prediction type: `'eps'` for the SD 2.1-base sidecar on SD 2.1. " +
         'The load-time fit check reports `unknown` for Core ML loads.'
     ),
+  coremlDiffusionModelSrc: modelSrcInputSchema
+    .optional()
+    .describe(
+      'Apple Core ML diffusion sidecar for FLUX.2-klein or an SD/SDXL UNet. ' +
+        'Provide a local compiled bundle or registry:// bundle on macOS/iOS. ' +
+        'Use this instead of coremlUnetModelSrc; the two are aliases.'
+    ),
+  coremlTextEncoderModelSrc: modelSrcInputSchema
+    .optional()
+    .describe(
+      'Apple Core ML Qwen3 text encoder sidecar for FLUX.2-klein on macOS/iOS. ' +
+        'Provide a local compiled bundle or registry:// bundle.'
+    ),
   coremlTaeDecoderModelSrc: modelSrcInputSchema
     .optional()
     .describe(

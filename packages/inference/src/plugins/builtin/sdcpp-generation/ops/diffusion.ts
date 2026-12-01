@@ -43,8 +43,8 @@ export async function* diffusion(
   if (request.lora !== undefined && coremlUnetModels.has(model)) {
     throw new PluginRequestValidationFailedError(
       'diffusionStream',
-      'lora is not supported with a Core ML UNet (modelConfig.coremlUnetModelSrc). ' +
-        'Load the model without coremlUnetModelSrc to apply a LoRA.'
+      'lora is not supported with a Core ML diffusion sidecar. ' +
+        'Load the model without coremlDiffusionModelSrc or coremlUnetModelSrc to apply a LoRA.'
     )
   }
   const cancellable = model as typeof model & Pick<ImgStableDiffusion, 'cancel'>

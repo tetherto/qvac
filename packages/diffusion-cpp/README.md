@@ -10,7 +10,7 @@ The package exposes four JS entry points:
 | API                    | Entry point                                 | Use case                                                                        |
 | ---------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
 | `ImgStableDiffusion`   | `@qvac/diffusion-cpp`                       | Text-to-image, image-to-image, FLUX.2 reference fusion, optional ESRGAN upscale |
-| `VideoStableDiffusion` | `@qvac/diffusion-cpp/video` or named export | Wan, LTX, and MiniMax-H3 text-to-video / image-to-video                          |
+| `VideoStableDiffusion` | `@qvac/diffusion-cpp/video` or named export | Wan, LTX, and MiniMax-H3 text-to-video / image-to-video                         |
 | `WorldStableDiffusion` | `@qvac/diffusion-cpp/world`                 | ABot-World interactive walk: block-by-block generation under keyboard input     |
 | `EsrganUpscaler`       | named export from `@qvac/diffusion-cpp`     | Standalone PNG/JPEG upscaling                                                   |
 
@@ -45,19 +45,19 @@ The package exposes four JS entry points:
 
 ## Supported Models
 
-| Family                       | Mode                                   | Notes                                                                             |
-| ---------------------------- | -------------------------------------- | --------------------------------------------------------------------------------- |
-| SD1.x / SD2.x                | image                                  | All-in-one checkpoints through `files.model`                                      |
-| SDXL                         | image                                  | All-in-one checkpoints or split encoders when required                            |
-| SD3                          | image                                  | Supports split CLIP-L / CLIP-G / T5-XXL inputs                                    |
-| FLUX.2 [klein]               | image, img2img, multi-reference fusion | Split diffusion + Qwen3 LLM + VAE                                                 |
-| FLUX.3 Image Klein          | image, reference editing              | Split diffusion + Qwen3-VL 4B + FLUX.2 VAE; see [FLUX.3 setup](docs/flux3.md) |
-| Wan 2.1                      | text-to-video, image-to-video          | Single diffusion expert; I2V requires CLIP vision                                 |
-| Wan 2.2 TI2V-5B Turbo Q5_K_S | text-to-video                          | Community-distilled GGUF with Wan 2.2 VAE; use `scripts/download-model-wan2.2.sh` |
-| LTX-2 / LTXAV                | text-to-video + audio                  | Gemma text encoder, video VAE, audio VAE, embedding connectors                    |
-| MiniMax-H3 FL2VA ConvRot     | text-to-video, image-to-video + audio | Qwen3-VL text encoder, video VAE, audio VAE; see [H3 setup](#minimax-h3-text-to-video-and-image-to-video) |
-| ABot-World                   | interactive world walk                 | Causal block-by-block generation under keyboard input; see [ABot-World guide](docs/abot-world.md) |
-| ESRGAN                       | upscale                                | Standalone or post-generation image upscale                                       |
+| Family                       | Mode                                   | Notes                                                                                                     |
+| ---------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| SD1.x / SD2.x                | image                                  | All-in-one checkpoints through `files.model`                                                              |
+| SDXL                         | image                                  | All-in-one checkpoints or split encoders when required                                                    |
+| SD3                          | image                                  | Supports split CLIP-L / CLIP-G / T5-XXL inputs                                                            |
+| FLUX.2 [klein]               | image, img2img, multi-reference fusion | Split diffusion + Qwen3 LLM + VAE                                                                         |
+| FLUX.3 Image Klein           | image, reference editing               | Split diffusion + Qwen3-VL 4B + FLUX.2 VAE; see [FLUX.3 setup](docs/flux3.md)                             |
+| Wan 2.1                      | text-to-video, image-to-video          | Single diffusion expert; I2V requires CLIP vision                                                         |
+| Wan 2.2 TI2V-5B Turbo Q5_K_S | text-to-video                          | Community-distilled GGUF with Wan 2.2 VAE; use `scripts/download-model-wan2.2.sh`                         |
+| LTX-2 / LTXAV                | text-to-video + audio                  | Gemma text encoder, video VAE, audio VAE, embedding connectors                                            |
+| MiniMax-H3 FL2VA ConvRot     | text-to-video, image-to-video + audio  | Qwen3-VL text encoder, video VAE, audio VAE; see [H3 setup](#minimax-h3-text-to-video-and-image-to-video) |
+| ABot-World                   | interactive world walk                 | Causal block-by-block generation under keyboard input; see [ABot-World guide](docs/abot-world.md)         |
+| ESRGAN                       | upscale                                | Standalone or post-generation image upscale                                                               |
 
 ## Qwen-Image-2.1 integration
 
@@ -127,13 +127,13 @@ The native prebuild for each desktop host lives in a version-locked platform
 package selected at install time through `os`/`cpu` filtered
 `optionalDependencies`:
 
-| Host | Package |
-| --- | --- |
-| linux-x64 (glibc) | `@qvac/diffusion-cpp-linux-x64` |
-| linux-arm64 (glibc) | `@qvac/diffusion-cpp-linux-arm64` |
-| darwin-arm64 | `@qvac/diffusion-cpp-darwin-arm64` |
-| darwin-x64 | `@qvac/diffusion-cpp-darwin-x64` |
-| win32-x64 | `@qvac/diffusion-cpp-win32-x64` |
+| Host                | Package                            |
+| ------------------- | ---------------------------------- |
+| linux-x64 (glibc)   | `@qvac/diffusion-cpp-linux-x64`    |
+| linux-arm64 (glibc) | `@qvac/diffusion-cpp-linux-arm64`  |
+| darwin-arm64        | `@qvac/diffusion-cpp-darwin-arm64` |
+| darwin-x64          | `@qvac/diffusion-cpp-darwin-x64`   |
+| win32-x64           | `@qvac/diffusion-cpp-win32-x64`    |
 
 Do not depend on desktop platform packages directly. Supported installers are
 npm 7+, pnpm, bun, and Yarn Berry. Yarn v1 and `--omit=optional` installs skip
@@ -149,10 +149,10 @@ and `optionalDependencies` filtering can never select them. Mobile
 applications must declare the target's platform package as a direct
 dependency, pinned to the exact `@qvac/diffusion-cpp` version:
 
-| Target | Package |
-| --- | --- |
-| android-arm64 | `@qvac/diffusion-cpp-android-arm64` |
-| ios (device + simulators) | `@qvac/diffusion-cpp-ios` |
+| Target                    | Package                             |
+| ------------------------- | ----------------------------------- |
+| android-arm64             | `@qvac/diffusion-cpp-android-arm64` |
+| ios (device + simulators) | `@qvac/diffusion-cpp-ios`           |
 
 ## Building From Source
 
@@ -192,10 +192,10 @@ toolkit installation); they are not bundled in the platform package.
 The server CUDA build uses CUDA 13.0.3 (nvcc 13.0.88) and matches
 qvac-fabric's packaged architectures for each platform:
 
-| Platform package | CUDA architectures |
-| --- | --- |
+| Platform package  | CUDA architectures                                        |
+| ----------------- | --------------------------------------------------------- |
 | Linux/Windows x64 | `75-virtual;80-real;86-real;89-real;90-virtual;120a-real` |
-| Linux ARM64 | `121a-real` |
+| Linux ARM64       | `121a-real`                                               |
 
 `virtual` targets carry PTX that the driver compiles on first use; `real`
 targets carry native GPU code. The x64 module includes T4 PTX, native A100
@@ -242,8 +242,9 @@ a directory containing only Vulkan or a CUDA module incompatible with the GPU.
 
 macOS and iOS builds enable the engine's Core ML support. Pass compiled
 `.mlmodelc` directories explicitly; preserve every file and subdirectory in
-these bundles. The text encoder and scheduler continue to use ggml. The two
-sidecars are independent, and Core ML controls CPU/GPU/Neural Engine placement.
+these bundles. SD text encoders and the scheduler continue to use ggml; FLUX.2
+can also use a Core ML Qwen3 text encoder. Core ML controls CPU/GPU/Neural
+Engine placement.
 
 ```js
 const model = new ImgStableDiffusion({
@@ -261,15 +262,32 @@ await model.load()
 try {
   const response = await model.run({
     prompt: 'a red fox in a snowy forest',
-    width: 512, height: 512, steps: 20, cfg_scale: 7, seed: 42
+    width: 512,
+    height: 512,
+    steps: 20,
+    cfg_scale: 7,
+    seed: 42
   })
-  await response.onUpdate((image) => { /* save image bytes */ }).await()
+  await response
+    .onUpdate((image) => {
+      /* save image bytes */
+    })
+    .await()
 } finally {
   await model.unload()
 }
 ```
 
-`coremlUnet` supports SD 1.x/2.x, including SDXS, and SDXL. An SDXL UNet ships as
+For FLUX.2-klein, use `coremlDiffusion` for the denoiser, optionally
+`coremlTextEncoder` for Qwen3, and `coremlTaeDecoder` with matching TAEF2
+weights. The denoiser may be a folder of compiled chunks with functions for
+512×512, 768×768, and 1024×1024. The engine selects the exported function for
+the requested size. Its current Core ML path supports text-to-image; reference
+image editing is not supported, and the 8-bit export does not fit reliably on
+an iPhone 16. Keep those paths on ggml until validated with new artifacts.
+
+`coremlUnet` remains an alias of `coremlDiffusion` for SD 1.x/2.x, including
+SDXS, and SDXL. Do not provide both keys. An SDXL UNet ships as
 a folder of chunks (`*chunk1.mlmodelc`, `*chunk2.mlmodelc`); pass the folder.
 Use the prediction type,
 resolution and prompt limits of the export. `coremlTaeDecoder` requires SDXS's
@@ -300,18 +318,18 @@ The on-device mobile suite does not currently stage these sidecars.
 Download scripts populate `packages/diffusion-cpp/models/` with the files used
 by the examples.
 
-| Script                                | Model set                     |
-| ------------------------------------- | ----------------------------- |
-| `./scripts/download-model.sh`         | FLUX.2 [klein] 4B image model |
-| `./scripts/download-model-sd2.sh`     | SD2.x example model           |
-| `./scripts/download-model-sd3.sh`     | SD3 example files             |
-| `./scripts/download-model-sdxl.sh`    | SDXL example files            |
-| `./scripts/download-model-wan.sh`     | Wan 2.1 T2V 1.3B              |
-| `./scripts/download-model-wan-14b.sh` | Wan larger T2V variant        |
-| `./scripts/download-model-wan-i2v.sh` | Wan 2.1 I2V 14B + CLIP vision |
-| `./scripts/download-model-ltx.sh`     | LTX-2.3 video + audio files   |
-| `./scripts/download-minimax-h3-convrot.sh` | MiniMax-H3 FL2VA ConvRot T2V/I2V files |
-| `./scripts/download-model-abot.sh`    | ABot-World set into `test/model/abot` (from the [P2P model registry](docs/abot-world.md), no credentials) |
+| Script                                     | Model set                                                                                                 |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `./scripts/download-model.sh`              | FLUX.2 [klein] 4B image model                                                                             |
+| `./scripts/download-model-sd2.sh`          | SD2.x example model                                                                                       |
+| `./scripts/download-model-sd3.sh`          | SD3 example files                                                                                         |
+| `./scripts/download-model-sdxl.sh`         | SDXL example files                                                                                        |
+| `./scripts/download-model-wan.sh`          | Wan 2.1 T2V 1.3B                                                                                          |
+| `./scripts/download-model-wan-14b.sh`      | Wan larger T2V variant                                                                                    |
+| `./scripts/download-model-wan-i2v.sh`      | Wan 2.1 I2V 14B + CLIP vision                                                                             |
+| `./scripts/download-model-ltx.sh`          | LTX-2.3 video + audio files                                                                               |
+| `./scripts/download-minimax-h3-convrot.sh` | MiniMax-H3 FL2VA ConvRot T2V/I2V files                                                                    |
+| `./scripts/download-model-abot.sh`         | ABot-World set into `test/model/abot` (from the [P2P model registry](docs/abot-world.md), no credentials) |
 
 The FLUX.2 [klein] default image example uses:
 
@@ -335,27 +353,27 @@ Downloads are resumable where supported by the script.
 
 ## Examples
 
-| Command                                      | Description                                 |
-| -------------------------------------------- | ------------------------------------------- |
-| `npm run example`                            | Load/unload the default FLUX.2 model        |
-| `npm run generate`                           | FLUX.2 text-to-image                        |
-| `npm run generate:flux2-cuda`                | Distilled Klein 4B on Spark / RTX 5090 CUDA  |
-| `npm run generate:sd2`                       | SD2.x text-to-image                         |
-| `npm run generate:sd3`                       | SD3 text-to-image                           |
-| `npm run generate:sdxl`                      | SDXL text-to-image                          |
-| `bare examples/generate-fusion.js`           | FLUX.2 multi-reference fusion               |
-| `bare examples/img2img-flux2.js`             | FLUX.2 single-reference img2img             |
-| `bare examples/img2img-sd3.js`               | SD3 SDEdit img2img                          |
-| `bare examples/generate-video-wan.js`        | Wan 2.1 text-to-video                       |
-| `bare examples/img2vid-wan.js`               | Wan 2.1 image-to-video                      |
-| `npm run generate:video`                     | Wan text-to-video                           |
-| `npm run generate:ltx`                       | LTX-2.3 text-to-video with audio            |
-| `npm run generate:ltx-coffee`                | 9-second LTX Ingredients coffee example     |
-| `bare examples/generate-video-minimax-h3-comfy-t2v.js` | MiniMax-H3 text-to-video with audio |
-| `bare examples/generate-video-minimax-h3-comfy-i2v.js` | MiniMax-H3 image-to-video with audio |
-| `npm run generate:esrgan`                    | Image generation followed by ESRGAN upscale |
-| `bare examples/standalone-esrgan-upscale.js` | Standalone ESRGAN upscale                   |
-| `npm run walk:world`                         | ABot-World browser demo (generate + walk a world) |
+| Command                                                | Description                                       |
+| ------------------------------------------------------ | ------------------------------------------------- |
+| `npm run example`                                      | Load/unload the default FLUX.2 model              |
+| `npm run generate`                                     | FLUX.2 text-to-image                              |
+| `npm run generate:flux2-cuda`                          | Distilled Klein 4B on Spark / RTX 5090 CUDA       |
+| `npm run generate:sd2`                                 | SD2.x text-to-image                               |
+| `npm run generate:sd3`                                 | SD3 text-to-image                                 |
+| `npm run generate:sdxl`                                | SDXL text-to-image                                |
+| `bare examples/generate-fusion.js`                     | FLUX.2 multi-reference fusion                     |
+| `bare examples/img2img-flux2.js`                       | FLUX.2 single-reference img2img                   |
+| `bare examples/img2img-sd3.js`                         | SD3 SDEdit img2img                                |
+| `bare examples/generate-video-wan.js`                  | Wan 2.1 text-to-video                             |
+| `bare examples/img2vid-wan.js`                         | Wan 2.1 image-to-video                            |
+| `npm run generate:video`                               | Wan text-to-video                                 |
+| `npm run generate:ltx`                                 | LTX-2.3 text-to-video with audio                  |
+| `npm run generate:ltx-coffee`                          | 9-second LTX Ingredients coffee example           |
+| `bare examples/generate-video-minimax-h3-comfy-t2v.js` | MiniMax-H3 text-to-video with audio               |
+| `bare examples/generate-video-minimax-h3-comfy-i2v.js` | MiniMax-H3 image-to-video with audio              |
+| `npm run generate:esrgan`                              | Image generation followed by ESRGAN upscale       |
+| `bare examples/standalone-esrgan-upscale.js`           | Standalone ESRGAN upscale                         |
+| `npm run walk:world`                                   | ABot-World browser demo (generate + walk a world) |
 
 Outputs are written to `packages/diffusion-cpp/output/`.
 
@@ -378,12 +396,12 @@ for lower latency; use the measured recipe when memory permits.
 With four steps, diffusion Q8_0 and Qwen3 Q4_K_M, measured mean
 request-to-returned-PNG latency was:
 
-| GPU | Native output size | Direct VAE, mean ± SD | Im2col VAE, mean ± SD | Speedup |
-| --- | --- | ---: | ---: | ---: |
-| DGX Spark GB10 | 864×480 | 12.574 ± 0.055 s | 2.865 ± 0.005 s | 4.39× |
-| DGX Spark GB10 | 1024×1024 | 32.981 ± 0.075 s | 7.392 ± 0.010 s | 4.46× |
-| RTX 5090 | 864×480 | 2.835 ± 0.006 s | 0.590 ± 0.002 s | 4.81× |
-| RTX 5090 | 1024×1024 | 7.383 ± 0.035 s | 1.404 ± 0.003 s | 5.26× |
+| GPU            | Native output size | Direct VAE, mean ± SD | Im2col VAE, mean ± SD | Speedup |
+| -------------- | ------------------ | --------------------: | --------------------: | ------: |
+| DGX Spark GB10 | 864×480            |      12.574 ± 0.055 s |       2.865 ± 0.005 s |   4.39× |
+| DGX Spark GB10 | 1024×1024          |      32.981 ± 0.075 s |       7.392 ± 0.010 s |   4.46× |
+| RTX 5090       | 864×480            |       2.835 ± 0.006 s |       0.590 ± 0.002 s |   4.81× |
+| RTX 5090       | 1024×1024          |       7.383 ± 0.035 s |       1.404 ± 0.003 s |   5.26× |
 
 Each cell summarizes 12 formal requests: three prompts, seeds 0/43, two
 repeats, following a separate warmup at each resolution. Loading and
@@ -492,6 +510,8 @@ All file paths must be absolute.
 | `files.llm`                     |       no | Qwen3 LLM text encoder for FLUX.2 [klein]                                   |
 | `files.vae`                     |       no | Separate VAE                                                                |
 | `files.taesd`                   |       no | Tiny autoencoder for all encoding/decoding; overrides `files.vae`           |
+| `files.coremlDiffusion`         |       no | Apple Core ML FLUX.2 denoiser or SD/SDXL UNet bundle                        |
+| `files.coremlTextEncoder`       |       no | Apple Core ML FLUX.2 Qwen3 text encoder bundle                              |
 | `files.coremlUnet`              |       no | Apple Core ML SD 1.x/2.x UNet `.mlmodelc` directory                         |
 | `files.coremlTaeDecoder`        |       no | Apple Core ML tiny decoder `.mlmodelc` directory                            |
 | `files.esrgan`                  |       no | ESRGAN model for post-generation upscale                                    |
@@ -506,35 +526,35 @@ All-in-one checkpoints are routed to `model_path`.
 `config` is part of the constructor object. There is no second constructor
 argument.
 
-| Key                     | Type                                      | Default           | Description                                                               |
-| ----------------------- | ----------------------------------------- | ----------------- | ------------------------------------------------------------------------- |
-| `threads`               | number                                    | auto              | CPU threads for loading / CPU ops                                         |
-| `device`                | `'gpu'                                    | 'cpu'`            | `'gpu'`                                                                   | Prefer GPU backends or force CPU |
-| `main-gpu`              | number \| `'integrated'` \| `'dedicated'` | unset             | Pin the GPU selected by stable-diffusion.cpp                              |
-| `type`                  | weight type                               | auto              | Override weight quantization                                              |
-| `rng`                   | `'cpu'                                    | 'cuda'            | 'std_default'`                                                            | `'cuda'`                         | Context RNG; `cuda` means Philox and is not GPU-specific |
-| `sampler_rng`           | RNG type                                  | auto              | Sampler RNG override                                                      |
-| `vae_decode_only`       | boolean                                   | `false`           | Load only VAE decoder weights; leave false for img2img/fusion/hires paths |
-| `vae_tiling`            | boolean                                   | `false`           | Tile VAE decode to reduce peak VRAM                                       |
-| `flash_attn`            | boolean                                   | `false`           | Enable flash attention globally                                           |
-| `performance_profile`  | `auto`, `off`                              | `auto`            | Select [validated model/GPU/API profiles](docs/performance-profiles.md); explicit settings win |
-| `performance_max_width`, `performance_max_height`, `performance_max_frames` | positive integers | unset | Declare all three video output limits to permit bounded memory profiles |
-| `diffusion_fa`          | boolean                                   | `true`            | Enable diffusion-model flash attention; important for FLUX/LTX memory use |
-| `mmap`                  | boolean                                   | backend default   | Memory-map weights when supported                                         |
-| `offload_to_cpu`        | boolean                                   | backend default   | Keep weights on CPU/offload as supported by backend                       |
-| `backend`               | string                                    | auto              | Runtime backend for all modules or per-module assignments                 |
-| `params_backend`        | string                                    | runtime backend   | Parameter residency on a backend, CPU RAM, or disk                        |
-| `max_vram`              | number \| string                          | `0`               | VRAM budget in GiB for graph-cut segmented execution                      |
-| `stream_layers`         | boolean                                   | `false`           | Stream diffusion layers from CPU RAM when graph cutting is active         |
-| `prediction`            | prediction type                           | auto              | Recommended for FLUX.2 sizing and prompt warnings: `'flux2_flow'`; leave automatic for Qwen |
-| `flow_shift`            | number                                    | model default     | Flow-matching noise schedule shift                                        |
-| `diffusion_conv_direct` | boolean                                   | `true`            | Use direct convolution in diffusion model                                 |
-| `vae_conv_direct`       | boolean                                   | `true`            | Use direct convolution in VAE                                             |
-| `backendsDir`           | string                                    | beside the loaded module | Directory of ggml backend modules, scanned as given                  |
-| `lora_apply_mode`       | string                                    | auto              | LoRA application mode                                                     |
-| `upscaler_tile_size`    | number                                    | `128`             | ESRGAN tile size                                                          |
-| `max_image_pixels`      | positive integer                          | `67108864`        | Maximum decoded input or ESRGAN output pixels per image                  |
-| `max_job_pixels`        | positive integer                          | `134217728`       | Maximum decoded input pixels retained by a multi-image or video job     |
+| Key                                                                         | Type                                      | Default                  | Description                                                                                    |
+| --------------------------------------------------------------------------- | ----------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `threads`                                                                   | number                                    | auto                     | CPU threads for loading / CPU ops                                                              |
+| `device`                                                                    | `'gpu'                                    | 'cpu'`                   | `'gpu'`                                                                                        | Prefer GPU backends or force CPU |
+| `main-gpu`                                                                  | number \| `'integrated'` \| `'dedicated'` | unset                    | Pin the GPU selected by stable-diffusion.cpp                                                   |
+| `type`                                                                      | weight type                               | auto                     | Override weight quantization                                                                   |
+| `rng`                                                                       | `'cpu'                                    | 'cuda'                   | 'std_default'`                                                                                 | `'cuda'`                         | Context RNG; `cuda` means Philox and is not GPU-specific |
+| `sampler_rng`                                                               | RNG type                                  | auto                     | Sampler RNG override                                                                           |
+| `vae_decode_only`                                                           | boolean                                   | `false`                  | Load only VAE decoder weights; leave false for img2img/fusion/hires paths                      |
+| `vae_tiling`                                                                | boolean                                   | `false`                  | Tile VAE decode to reduce peak VRAM                                                            |
+| `flash_attn`                                                                | boolean                                   | `false`                  | Enable flash attention globally                                                                |
+| `performance_profile`                                                       | `auto`, `off`                             | `auto`                   | Select [validated model/GPU/API profiles](docs/performance-profiles.md); explicit settings win |
+| `performance_max_width`, `performance_max_height`, `performance_max_frames` | positive integers                         | unset                    | Declare all three video output limits to permit bounded memory profiles                        |
+| `diffusion_fa`                                                              | boolean                                   | `true`                   | Enable diffusion-model flash attention; important for FLUX/LTX memory use                      |
+| `mmap`                                                                      | boolean                                   | backend default          | Memory-map weights when supported                                                              |
+| `offload_to_cpu`                                                            | boolean                                   | backend default          | Keep weights on CPU/offload as supported by backend                                            |
+| `backend`                                                                   | string                                    | auto                     | Runtime backend for all modules or per-module assignments                                      |
+| `params_backend`                                                            | string                                    | runtime backend          | Parameter residency on a backend, CPU RAM, or disk                                             |
+| `max_vram`                                                                  | number \| string                          | `0`                      | VRAM budget in GiB for graph-cut segmented execution                                           |
+| `stream_layers`                                                             | boolean                                   | `false`                  | Stream diffusion layers from CPU RAM when graph cutting is active                              |
+| `prediction`                                                                | prediction type                           | auto                     | Recommended for FLUX.2 sizing and prompt warnings: `'flux2_flow'`; leave automatic for Qwen    |
+| `flow_shift`                                                                | number                                    | model default            | Flow-matching noise schedule shift                                                             |
+| `diffusion_conv_direct`                                                     | boolean                                   | `true`                   | Use direct convolution in diffusion model                                                      |
+| `vae_conv_direct`                                                           | boolean                                   | `true`                   | Use direct convolution in VAE                                                                  |
+| `backendsDir`                                                               | string                                    | beside the loaded module | Directory of ggml backend modules, scanned as given                                            |
+| `lora_apply_mode`                                                           | string                                    | auto                     | LoRA application mode                                                                          |
+| `upscaler_tile_size`                                                        | number                                    | `128`                    | ESRGAN tile size                                                                               |
+| `max_image_pixels`                                                          | positive integer                          | `67108864`               | Maximum decoded input or ESRGAN output pixels per image                                        |
+| `max_job_pixels`                                                            | positive integer                          | `134217728`              | Maximum decoded input pixels retained by a multi-image or video job                            |
 
 `main-gpu` is resolved against the addon's own ggml device enumeration and then
 pinned through `sd_ctx_params_t.backend`. If an explicit request cannot be
@@ -623,7 +643,7 @@ expected graph-cut, streaming, CPU RAM, or disk behavior.
 | `lora`                        | string            | Absolute path to a LoRA adapter                                     |
 | `upscale`                     | boolean \| object | Post-generation ESRGAN upscale; requires `files.esrgan`             |
 | `vae_tiling`                  | boolean           | Per-job VAE tiling                                                  |
-| `vae_tile_size`               | number \| string  | VAE tile size in latent pixels, e.g. `64` or `'64x64'`                            |
+| `vae_tile_size`               | number \| string  | VAE tile size in latent pixels, e.g. `64` or `'64x64'`              |
 | `vae_tile_overlap`            | number            | Tile overlap fraction                                               |
 | `cache_mode`                  | string            | Step-caching algorithm                                              |
 | `cache_preset`                | string            | Cache preset: `slow`, `medium`, `fast`, `ultra`                     |
@@ -757,31 +777,31 @@ The default export from `@qvac/diffusion-cpp/video` and the named
 
 ### Video Files
 
-| Key                             | Model family | Description                                                     |
-| ------------------------------- | ------------ | --------------------------------------------------------------- |
-| `files.model`                   | all video    | Wan, LTX, or MiniMax-H3 diffusion transformer                    |
-| `files.t5Xxl`                   | Wan          | UMT5-XXL text encoder                                           |
-| `files.vae`                     | all video    | Matching video VAE                                              |
-| `files.clipVision`              | Wan I2V      | OpenCLIP ViT-H/14; required for `mode: 'img2vid'` on Wan        |
-| `files.llm`                     | LTX / H3     | Gemma or Qwen3-VL text encoder                                   |
-| `files.audioVae`                | LTX / H3     | Audio VAE for synchronized audio                                 |
-| `files.embeddingsConnectors`    | LTX          | Text-embedding connector weights; also marks the context as LTX |
+| Key                          | Model family | Description                                                     |
+| ---------------------------- | ------------ | --------------------------------------------------------------- |
+| `files.model`                | all video    | Wan, LTX, or MiniMax-H3 diffusion transformer                   |
+| `files.t5Xxl`                | Wan          | UMT5-XXL text encoder                                           |
+| `files.vae`                  | all video    | Matching video VAE                                              |
+| `files.clipVision`           | Wan I2V      | OpenCLIP ViT-H/14; required for `mode: 'img2vid'` on Wan        |
+| `files.llm`                  | LTX / H3     | Gemma or Qwen3-VL text encoder                                  |
+| `files.audioVae`             | LTX / H3     | Audio VAE for synchronized audio                                |
+| `files.embeddingsConnectors` | LTX          | Text-embedding connector weights; also marks the context as LTX |
 
 ### Video Parameters
 
-| Key                                                          | Description                                                        |
-| ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `mode`                                                       | Required: `'txt2vid'` or `'img2vid'`                               |
-| `prompt`, `negative_prompt`                                  | Text conditioning                                                  |
-| `width`, `height`                                            | Wan 2.1: multiples of 16. LTX, Wan TI2V, H3: multiples of 32       |
+| Key                                                          | Description                                                       |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `mode`                                                       | Required: `'txt2vid'` or `'img2vid'`                              |
+| `prompt`, `negative_prompt`                                  | Text conditioning                                                 |
+| `width`, `height`                                            | Wan 2.1: multiples of 16. LTX, Wan TI2V, H3: multiples of 32      |
 | `video_frames`                                               | Wan: `(4*k + 1)`. LTX: `(8*k + 1)`, max 257. H3: `(17*k + 5)`     |
-| `fps`                                                        | Generation rate and AVI rate; H3 is fixed at 24 FPS                  |
-| `steps`, `cfg_scale`, `sampling_method`, `scheduler`, `seed` | Sampling controls                                                  |
-| `flow_shift`                                                 | Per-job flow-shift override; Wan 2.1 T2V 1.3B works well at `3.0`  |
-| `init_image`                                                 | First frame for `img2vid`; required by that mode                   |
-| `control_frames`, `vace_strength`                            | Optional VACE guidance                                             |
-| `temporal_tiling`                                            | LTX-only temporal VAE tiling to reduce peak VRAM                   |
-| `cache_mode`, `cache_preset`, `cache_threshold`              | Step-cache controls                                                |
+| `fps`                                                        | Generation rate and AVI rate; H3 is fixed at 24 FPS               |
+| `steps`, `cfg_scale`, `sampling_method`, `scheduler`, `seed` | Sampling controls                                                 |
+| `flow_shift`                                                 | Per-job flow-shift override; Wan 2.1 T2V 1.3B works well at `3.0` |
+| `init_image`                                                 | First frame for `img2vid`; required by that mode                  |
+| `control_frames`, `vace_strength`                            | Optional VACE guidance                                            |
+| `temporal_tiling`                                            | LTX-only temporal VAE tiling to reduce peak VRAM                  |
+| `cache_mode`, `cache_preset`, `cache_threshold`              | Step-cache controls                                               |
 
 Decoded `init_image`, `control_frames`, and `reference_images` together are
 limited to 128 Mi pixels per job by default; each image is limited to 64 Mi
@@ -847,12 +867,12 @@ The four files total about 55 GB. The QVAC vcpkg registry pins
 
 At the validated model revision, the four checkpoint SHA-256 hashes are:
 
-| File | SHA-256 |
-| --- | --- |
+| File                                                                | SHA-256                                                            |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors` | `e889202c41dafb67b10d67b97f0d8541508036a6090af23425a5c2615d03c47a` |
-| `text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors` | `bc2ced0fbea64757fa9acddccfc0b3f4819d1dcf1da6c124d690d368be283923` |
-| `vae/minimax_h3_video_vae_fp16.safetensors` | `7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522` |
-| `vae/minimax_h3_audio_vae_fp32.safetensors` | `8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48` |
+| `text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors`     | `bc2ced0fbea64757fa9acddccfc0b3f4819d1dcf1da6c124d690d368be283923` |
+| `vae/minimax_h3_video_vae_fp16.safetensors`                         | `7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522` |
+| `vae/minimax_h3_audio_vae_fp32.safetensors`                         | `8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48` |
 
 From `packages/diffusion-cpp`, run the separate examples. Set `H3_MODELS_DIR`
 if the checkpoint is elsewhere, `H3_BACKEND` to select a backend, and
@@ -961,11 +981,11 @@ await world.unload()
 
 **Hardware requirements** (interactive walk, Q8 DiT + KV cache):
 
-| tier | GPU | host RAM | disk | measured |
-|---|---|---|---|---|
-| minimum @ 832x480 | 24 GB card, **>= 20 GB VRAM free** (16.3 GB steady + ~2.7 GB transient at block 0) | 8 GB | 14 GB | RTX 5090: 1.78 s/block |
-| low-VRAM @ 448x256 | ~6 GB | 8 GB | 14 GB | laptop RTX 4050 |
-| optimal | RTX 5090-class, dedicated (no co-tenant VRAM); optional dual-GPU split `ABOT_BACKEND="diffusion=cuda0,vae=cuda1"` | 16 GB | NVMe | 6.7-6.8 fps generation |
+| tier               | GPU                                                                                                               | host RAM | disk  | measured               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- | -------- | ----- | ---------------------- |
+| minimum @ 832x480  | 24 GB card, **>= 20 GB VRAM free** (16.3 GB steady + ~2.7 GB transient at block 0)                                | 8 GB     | 14 GB | RTX 5090: 1.78 s/block |
+| low-VRAM @ 448x256 | ~6 GB                                                                                                             | 8 GB     | 14 GB | laptop RTX 4050        |
+| optimal            | RTX 5090-class, dedicated (no co-tenant VRAM); optional dual-GPU split `ABOT_BACKEND="diffusion=cuda0,vae=cuda1"` | 16 GB    | NVMe  | 6.7-6.8 fps generation |
 
 **Performance vs the PyTorch reference** (same 5090, same walk): the QVAC build
 generates **6.7 fps vs ~28.5 fps** for the reference's fp8 Triton pipeline —
@@ -1081,19 +1101,19 @@ fit.stats // {}
 
 `files` and `config` are what `createInstance` takes, plus `files.clipVision`, `files.audioVae` and `files.embeddingsConnectors`. Paths must be absolute. `workload` describes the generation the projection is sized for, and its defaults are the generation defaults:
 
-| Field | Default | Description |
-| --- | --- | --- |
-| `prompt` | a stand-in prompt | Token count drives the text-encoder memory. |
-| `width`, `height` | 512 | Output dimensions. |
-| `videoFrames` | 1 | 1 or less projects image generation. A video-only model is projected at one frame unless this is passed, while `run()` defaults to 33. |
-| `vaeTiling` | `false` | Tiled decoding trades speed for a much smaller VAE arena. |
-| `vaeTileSizeX`, `vaeTileSizeY` | 512 | The tile geometry, in pixels. |
-| `vaeTileOverlap` | 0.5 | Fraction of a tile used as the overlap seam. |
-| `upscaleRepeats` | 1 | ESRGAN passes, each applying the checkpoint's scale factor. |
+| Field                          | Default           | Description                                                                                                                            |
+| ------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`                       | a stand-in prompt | Token count drives the text-encoder memory.                                                                                            |
+| `width`, `height`              | 512               | Output dimensions.                                                                                                                     |
+| `videoFrames`                  | 1                 | 1 or less projects image generation. A video-only model is projected at one frame unless this is passed, while `run()` defaults to 33. |
+| `vaeTiling`                    | `false`           | Tiled decoding trades speed for a much smaller VAE arena.                                                                              |
+| `vaeTileSizeX`, `vaeTileSizeY` | 512               | The tile geometry, in pixels.                                                                                                          |
+| `vaeTileOverlap`               | 0.5               | Fraction of a tile used as the overlap seam.                                                                                           |
+| `upscaleRepeats`               | 1                 | ESRGAN passes, each applying the checkpoint's scale factor.                                                                            |
 
 Every number must be finite, whole and in range; anything else rejects.
 
-The engine chooses the placement, so it has to be given an unpinned configuration. A `config.mainGpu`, a `config.device` of `cpu`, a `paramsBackend` naming individual modules, an OpenCL preference that does not name the first GPU, or Core ML sidecars (`files.coremlUnet` / `files.coremlTaeDecoder`) on macOS/iOS is `status: "unknown"`.
+The engine chooses the placement, so it has to be given an unpinned configuration. A `config.mainGpu`, a `config.device` of `cpu`, a `paramsBackend` naming individual modules, an OpenCL preference that does not name the first GPU, or Core ML sidecars (`files.coremlDiffusion`, `files.coremlTextEncoder`, `files.coremlUnet`, or `files.coremlTaeDecoder`) on macOS/iOS is `status: "unknown"`.
 
 For standalone ESRGAN, use `mode: 'upscale'`, `files: { esrgan }` and the same config as `EsrganUpscaler`. This mode supports `device: 'cpu'`. `workload.width` and `height` describe the input image. The estimate includes weights, the tiled graph and full-image RAM buffers; smaller tiles do not remove full-image allocations.
 
