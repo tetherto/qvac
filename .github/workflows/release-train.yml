@@ -113,6 +113,24 @@ jobs:
       # creates a branch is checked too, and a fix PR into a train branch that
       # has not published checks the whole train again. On a PR, npm must not
       # have any moved version yet.
+      # A PR that changes only packages/*/docs/users/ corrects a released
+      # line: it moves no version, so it publishes nothing and is not checked
+      # as a release (npm already has the train's versions once it published).
+      # The pin update publishes it. The rule lives in .github/scripts/lib/docs-only.mjs.
+      - name: Classify documentation-only changes
+        id: docs
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          node .github/scripts/docs-only.mjs "$BASE_SHA" "$HEAD_SHA"
+          if grep -q '^docs_only=true$' "$GITHUB_OUTPUT"; then
+            echo "::notice::Documentation-only change: the train is not resolved or checked, and nothing publishes."
+          fi
+
       - name: Resolve and check the train
         id: resolve
         shell: bash
@@ -121,8 +139,16 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           PR_BASE_REF: ${{ github.base_ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DOCS_ONLY: ${{ steps.docs.outputs.docs_only }}
         run: |
           set -euo pipefail
+          if [ "$DOCS_ONLY" = "true" ]; then
+            # Nothing moved: every job that builds, checks or publishes the
+            # train runs only when `moved` names a package.
+            echo "moved=[]" >> "$GITHUB_OUTPUT"
+            echo "checks=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           BASE_SHA=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
           if [ "$EVENT_NAME" = "pull_request" ]; then
             node .github/scripts/release-train.mjs resolve "$PR_BASE_REF" "$BASE_SHA" "$GITHUB_SHA" --check-npm
