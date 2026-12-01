@@ -227,8 +227,11 @@ PR body, in this order:
 5. `## 🔬 Validation runs` — filled in at Step 9.
 6. `## ⚠️ Breaking` — the API/ABI and behaviour changes from Step 0, and "None in this PR."
 
-Show the diff stat, commit, branch, title and body, then ask **Proceed** · **Abort** before pushing and
-creating the PR. Create it **without labels** and not as a draft; CI is dispatched in Step 6.
+Check the body as `/qv-fabric-rollout` § PR descriptions says: every link goes to the intended repo,
+every claim is true at the pinned commits, and it is concise. Then show the diff stat, commit, branch,
+title and body, and ask **Proceed** · **Abort** before pushing and creating the PR. Create it
+**without labels** and not as a draft; CI is dispatched in Step 6. Recheck the rendered links once it
+exists.
 
 ## Step 6 — Desktop and C++ CI
 
@@ -286,7 +289,7 @@ tagged.
 - Once the run completes, rerun flaky failures once with `gh run rerun <id> --failed`; a job that fails
   again is a real failure. No second rerun, and a new dispatch only if the user asks.
 
-Put the run in the PR body's 🧪 Tested line.
+Put the run in the PR body's 🧪 Tested line, with the checks in `/qv-fabric-rollout` § PR descriptions.
 
 ## Step 6b — Chat-format check
 
@@ -390,7 +393,8 @@ Update the validation PR body's `## 🔬 Validation runs`:
   revision judged against, and each finding with its classification and owner;
 - **Not attributable to this fabric**, with the evidence; **Not run**, with the reason.
 
-Show the new body and ask **Proceed** · **Abort** before `gh pr edit --body-file`.
+Check the new body as `/qv-fabric-rollout` § PR descriptions says, show it, and ask **Proceed** ·
+**Abort** before `gh pr edit --body-file`. Recheck the rendered links afterwards.
 
 ## Step 10 — Hand off
 

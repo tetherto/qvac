@@ -159,8 +159,9 @@ desktop run for the same source, or a `pr-build-test.yml -f packages=fabric` dis
 not add a consumer to that dispatch on a minor bump: its range excludes the new version, so it installs
 the previous `@qvac/fabric` from npm and tests nothing new.
 
-Show the diff and texts, then ask **Proceed** · **Abort** before pushing and opening the PR. This skill
-never merges it. Tell the user that **merging it is the release decision**: the merge starts the
+Check the PR body as `/qv-fabric-rollout` § PR descriptions says (links, accuracy, concision), show the
+diff and texts, then ask **Proceed** · **Abort** before pushing and opening the PR. Recheck the
+rendered links once it exists. This skill never merges it. Tell the user that **merging it is the release decision**: the merge starts the
 `@qvac/fabric` npm release on its own (2c), which stops only at the `npm` approval gate. Phase 2a's
 registry PR must have merged first, or the release builds against a floor the registry cannot resolve.
 

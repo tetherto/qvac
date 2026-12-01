@@ -171,8 +171,9 @@ versions, say that merging it starts the npm release of every package it bumps, 
 `npm` gate.
 
 Assert the diff touches only the roster's `package.json` and `CHANGELOG.md`, the consumer-fix files, and
-`pnpm-lock.yaml`. Show it and the texts, then ask **Proceed** · **Abort** before committing, pushing and
-opening the PR. Never merge it.
+`pnpm-lock.yaml`. Check the PR body as `/qv-fabric-rollout` § PR descriptions says (links, accuracy,
+concision). Show the diff and the texts, then ask **Proceed** · **Abort** before committing, pushing and
+opening the PR. Recheck the rendered links once it exists. Never merge it.
 
 ## Phase 3c — release
 

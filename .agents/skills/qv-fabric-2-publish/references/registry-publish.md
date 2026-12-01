@@ -93,7 +93,8 @@ result still holds; if the `ports/` tree changed, re-run.
 
 ## Step 5 — Opening the PR
 
-Show the diff stat, the verification result and the PR text, then ask **Proceed** · **Abort** before
-pushing and creating it. The body states how it was verified — version, triplet, isolated roots, the three
+Check the PR text as `/qv-fabric-rollout` § PR descriptions says (links, accuracy, concision). Then show
+the diff stat, the verification result and the PR text, and ask **Proceed** · **Abort** before pushing
+and creating it. Recheck the rendered links once it exists. The body states how it was verified — version, triplet, isolated roots, the three
 log lines — or says plainly that local verification was skipped and why. Silence reads as "verified".
 The registry PR is merged by its reviewers, never by this skill.
