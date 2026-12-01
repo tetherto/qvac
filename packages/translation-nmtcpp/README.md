@@ -521,6 +521,37 @@ runnable example (es→en→it with auto-downloaded models).
   Note: `runBatch()` resolves with the final array only and does not expose a
   cancellation handle.
 
+- **Target-language tags (Bergamot):** multilingual Bergamot models pick
+  their output language from a tag at the start of the source, such as
+  `##PT` for a TranslatePsy-EuroNano or -AfriNano en-xx pack. Bergamot splits
+  each input into sentences and wraps sentences over 127 tokens before it
+  decodes every piece on its own, so a tag written once at the start of an
+  input only reaches its first piece. Set `config.target_prefix` instead: the
+  addon splits and wraps each input the same way and puts the tag on every
+  piece, then joins the translations with the input's own whitespace. An
+  input that starts with its own tag of the same form (`##XX`, or `>>xxx<<`)
+  keeps that tag on all of its pieces, so one batch can mix targets. A tag the
+  model echoes is removed from the output. en→pt loads set `>>por<<` this way
+  automatically (the Firefox en→pt model needs it). A prefix must leave room
+  for the source in a 128-token Bergamot segment: `load()` rejects one that
+  encodes to more than 126 tokens.
+
+  ```javascript
+  const dir = './model/TranslatePsy-EuroNano/en-xx/Tiny/intgemm'
+  const vocab = path.join(dir, 'vocab.spm')
+  const model = new TranslationNmtcpp({
+    files: { model: path.join(dir, 'model.intgemm.alphas.bin'), srcVocab: vocab, dstVocab: vocab },
+    params: { srcLang: 'en', dstLang: 'de' },
+    config: { modelType: TranslationNmtcpp.ModelTypes.Bergamot, target_prefix: '##DE' }
+  })
+  await model.load()
+  await model.runBatch(['First sentence. Second sentence.', '##FR This one goes to French.'])
+  ```
+
+  See [`examples/target-prefix.example.js`](examples/target-prefix.example.js)
+  for a runnable version that downloads the model and mixes targets in one
+  batch.
+
 - **Performance Stats:** construct the model with `opts: { stats: true }` to
   receive [`RuntimeStats`](#runtimestats) on `response.stats` once the
   translation finishes (see the [API Reference](#api-reference)).
@@ -557,6 +588,7 @@ TypeScript declarations ship with the package (`index.d.ts`).
 | `params.srcLang` / `params.dstLang` | `string` | ✓ | language codes (ISO 639-1 for Bergamot, ISO 15924 for IndicTrans2) |
 | `config.modelType` | `'IndicTrans'` \| `'Bergamot'` | ✓ | backend selection (`TranslationNmtcpp.ModelTypes`) |
 | `config.pivotConfig` | `object` | | per-stage options for the pivot model |
+| `config.target_prefix` / `config.targetPrefix` | `string` | | Bergamot target-language tag put on every sentence and wrapped segment (see [Target-language tags](#additional-features)) |
 | `config.*` | | | generation + [backend/GPU settings](#backend--gpu-settings) |
 | `logger` | `object \| null` | | `{ info, warn, error, debug }` — receives C++ log lines (see [Logging](#logging)) |
 | `opts.stats` | `boolean` | | populate `response.stats` with [`RuntimeStats`](#runtimestats) after each run (default `false`) |
@@ -810,6 +842,7 @@ For more detailed examples covering different use cases, refer to the `examples/
 | [indictrans.js](examples/indictrans.js) | English-to-Hindi translation with IndicTrans2 | IndicTrans2 |
 | [batch.example.js](examples/batch.example.js) | Batch translation with `runBatch()` method | Bergamot |
 | [pivot.example.js](examples/pivot.example.js) | Pivot translation (e.g., es→en→it) via Bergamot | Bergamot |
+| [target-prefix.example.js](examples/target-prefix.example.js) | Multilingual model with `target_prefix`, mixing target languages in one batch | Bergamot |
 | [quickstart.js](examples/quickstart.js) | Bergamot backend quickstart | Bergamot |
 
 ## Model Registry
