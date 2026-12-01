@@ -39,8 +39,8 @@ TEST_F(SdModelTest, DefaultConfigRunsDiffusionWithFlashAttention) {
   SdModel model(std::move(config));
   SdModelTestAccess::inspectCtxParams(model, [](const sd_ctx_params_t& params) {
     EXPECT_TRUE(params.diffusion_flash_attn);
-    EXPECT_TRUE(params.flash_attn_mode == nullptr ||
-                params.flash_attn_mode[0] == '\0')
+    EXPECT_TRUE(
+        params.flash_attn_mode == nullptr || params.flash_attn_mode[0] == '\0')
         << "a flash_attn_mode overrides diffusion_flash_attn";
   });
 }
