@@ -398,14 +398,16 @@ ReasoningEffortLevels loadReasoningEffortLevels(
     const common_chat_templates* tmpls, const llama_model* model) {
   const bool harmony = isHarmonyModel(model);
   const auto readLevels = [harmony](const common_chat_templates* templates) {
-    auto levels = common_chat_templates_get_caps(templates)
-                      .at("reasoning_effort_levels")
-                      .get<std::vector<std::string>>();
-    // GPT-OSS renders arbitrary strings, but Harmony defines three levels.
-    if (harmony) {
-      std::erase_if(levels, [](const std::string& level) {
-        return level != "low" && level != "medium" && level != "high";
-      });
+    const auto caps = common_chat_templates_get_caps(templates);
+    const auto& reportedLevels = caps.at("reasoning_effort_levels");
+    std::vector<std::string> levels;
+    levels.reserve(reportedLevels.size());
+    for (const auto& level : reportedLevels) {
+      auto name = level.get<std::string>();
+      // GPT-OSS renders arbitrary strings, but Harmony defines three levels.
+      if (!harmony || name == "low" || name == "medium" || name == "high") {
+        levels.push_back(std::move(name));
+      }
     }
     return levels;
   };
