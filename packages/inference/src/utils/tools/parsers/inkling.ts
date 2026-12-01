@@ -14,7 +14,7 @@ const OBJECT_TYPE: ReadonlySet<string> = new Set(['object'])
 // One left-to-right scan over reasoning/answer blocks and calls: a call quoted
 // in a block is text, and markup inside a call's JSON stays part of the call.
 const BLOCK_OR_CALL_RE =
-  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|$)|(?:<\|message_model\|>([^<]*))?<\|content_invoke_tool_json\|>([\s\S]*?)(?=<\|end_message\|>|<\|message_model\|>|<\|content_model_end_sampling\|>|$)/g
+  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|(?=<\|message_model\|>)|$)|(?:<\|message_model\|>([^<]*))?<\|content_invoke_tool_json\|>([\s\S]*?)(?=<\|end_message\|>|<\|message_model\|>|<\|content_model_end_sampling\|>|$)/g
 
 function payloadError(raw: string, message: string): ToolCallError {
   return { code: 'PARSE_ERROR', message, raw }
