@@ -49,7 +49,7 @@ export interface ResolvedModelEntry {
   isDefault: boolean
   preload: boolean
   modelFitPolicy?: ModelFitPolicy
-  /** Alternate source for a catalog model when the registry is unreachable. */
+  /** Alternate source for a catalog model when it cannot be downloaded from the registry. */
   fallbackSrc?: string
   config: Record<string, unknown>
 }

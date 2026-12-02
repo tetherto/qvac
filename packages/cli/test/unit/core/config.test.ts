@@ -449,6 +449,72 @@ describe('parseServeConfig nested companions', () => {
     )
   })
 
+  it('carries fallbackSrc on an explicit registry:// src of a catalog model', () => {
+    const cfg = parseServeConfig(
+      {
+        serve: {
+          models: {
+            registry: {
+              src: WHISPER_EN_TINY_Q8_0.src,
+              type: 'whispercpp-transcription',
+              fallbackSrc: '/models/ggml-tiny.en-q8_0.bin'
+            }
+          }
+        }
+      },
+      {}
+    )
+    assert.equal(cfg.models.get('registry')!.fallbackSrc, '/models/ggml-tiny.en-q8_0.bin')
+  })
+
+  it('rejects fallbackSrc on a registry:// src that is not in the catalog', () => {
+    assert.throws(
+      () =>
+        parseServeConfig(
+          {
+            serve: {
+              models: {
+                registry: {
+                  src: 'registry://s3/not-in-catalog/model.gguf',
+                  type: 'llamacpp-completion',
+                  fallbackSrc: '/backup/model.gguf'
+                }
+              }
+            }
+          },
+          {}
+        ),
+      /serve\.models\.registry\.fallbackSrc: only applies to a catalog model/
+    )
+  })
+
+  it('rejects fallbackSrc on a sharded or companion-set catalog model', () => {
+    for (const model of ['GTE_LARGE_335M_FP16_SHARD', 'BCI_WINDOWED']) {
+      assert.throws(
+        () => resolveModelConstant('a', { model, fallbackSrc: '/backup/model.bin' }),
+        /serve\.models\.a\.fallbackSrc: not supported for sharded or multi-file models/
+      )
+    }
+    assert.throws(
+      () =>
+        parseServeConfig(
+          {
+            serve: {
+              models: {
+                explicit: {
+                  src: 'GTE_LARGE_335M_FP16_SHARD',
+                  type: 'llamacpp-embedding',
+                  fallbackSrc: '/backup/model.gguf'
+                }
+              }
+            }
+          },
+          {}
+        ),
+      /serve\.models\.explicit\.fallbackSrc: not supported for sharded or multi-file models/
+    )
+  })
+
   it('rejects a fallbackSrc that is not a non-empty string', () => {
     for (const fallbackSrc of ['', '   ', 42]) {
       assert.throws(

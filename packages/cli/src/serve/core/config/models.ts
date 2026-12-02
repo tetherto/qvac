@@ -1,5 +1,6 @@
 import {
   createLegacyKeyWarner,
+  getModelByPath,
   renameLegacyModelConfigKeys,
   type LegacyKeyWarn,
   type ModelConstant
@@ -161,7 +162,7 @@ export function resolveModelConstant(alias: string, entry: ConstantModelEntry): 
     isDefault: entry.default === true,
     preload: entry.preload !== false,
     ...modelFitPolicyOf(alias, entry.modelFitPolicy),
-    ...fallbackSrcOf(alias, entry.fallbackSrc),
+    ...fallbackSrcOf(alias, entry.fallbackSrc, model),
     config: resolveModelConfig(alias, resolved.sdkType, resolved.config)
   }
 }
@@ -186,15 +187,6 @@ function parseExplicitEntry(alias: string, entry: ExplicitModelEntry): ResolvedM
   // ModelConstant object so the P2P registry resolves it.
   const modelSrc: string | ModelConstant = loadModelConstants().get(src) ?? src
 
-  // fallbackSrc is an alternate source for a catalog model when the registry is
-  // unreachable; a path or URL src has no registry download to fall back from.
-  if (entry.fallbackSrc !== undefined && typeof modelSrc === 'string') {
-    throw new Error(
-      `serve.models.${alias}.fallbackSrc: only applies to a catalog model. ` +
-        '"src" must be an SDK model constant name to use it.'
-    )
-  }
-
   return {
     alias,
     modelSrc,
@@ -203,7 +195,7 @@ function parseExplicitEntry(alias: string, entry: ExplicitModelEntry): ResolvedM
     isDefault: entry.default === true,
     preload: entry.preload === true,
     ...modelFitPolicyOf(alias, entry.modelFitPolicy),
-    ...fallbackSrcOf(alias, entry.fallbackSrc),
+    ...fallbackSrcOf(alias, entry.fallbackSrc, modelSrc),
     config: resolveModelConfig(alias, resolved.sdkType, resolved.config)
   }
 }
@@ -224,16 +216,38 @@ function modelFitPolicyOf(
   return { modelFitPolicy: parsed.data }
 }
 
-function fallbackSrcOf(alias: string, value: unknown): { fallbackSrc?: string } {
+function fallbackSrcOf(
+  alias: string,
+  value: unknown,
+  modelSrc: string | ModelConstant
+): { fallbackSrc?: string } {
   if (value === undefined) return {}
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`serve.models.${alias}.fallbackSrc: expected an HTTP URL or a local file path`)
   }
+  const catalogModel = catalogModelOf(typeof modelSrc === 'string' ? modelSrc : modelSrc.src)
+  if (!catalogModel) {
+    throw new Error(
+      `serve.models.${alias}.fallbackSrc: only applies to a catalog model. ` +
+        '"src" must be an SDK model constant name or a catalogued registry:// URL to use it.'
+    )
+  }
+  if (catalogModel.shardMetadata || catalogModel.companionSet) {
+    throw new Error(
+      `serve.models.${alias}.fallbackSrc: not supported for sharded or multi-file models`
+    )
+  }
   return { fallbackSrc: value }
 }
 
+// Same lookup as the SDK's loadModel, which validates a fallback against the catalog entry.
+function catalogModelOf(src: string): ReturnType<typeof getModelByPath> {
+  const registryPath = /^registry:\/\/[^/]+\/(.+)$/.exec(src)?.[1]
+  return registryPath === undefined ? undefined : getModelByPath(registryPath)
+}
+
 // `config` is forwarded to the SDK as modelConfig, which rejects fallbackSrc as
-// an unknown key. Point users at the entry-level field instead.
+// an unknown key.
 function rejectFallbackSrcInConfig(alias: string, config: Record<string, unknown>): void {
   if ('fallbackSrc' in config) {
     throw new Error(
