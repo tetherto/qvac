@@ -2,43 +2,25 @@ import test from 'brittle'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import Sidecar from 'bare-sidecar'
 import { findBareChildren } from './fixtures/bare-children'
+import {
+  ENDPOINT_WORKER_SCRIPT,
+  resultOf,
+  startConsumer,
+  waitUntil,
+  type Child,
+  type Json
+} from './fixtures/endpoint-processes'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const SDK_DIR = path.resolve(__dirname, '..')
-const CONSUMER_SCRIPT = path.resolve(__dirname, 'fixtures/endpoint-consumer.ts')
 const BARE_CALLER_SCRIPT = path.resolve(__dirname, 'fixtures/endpoint-bare-caller.mjs')
 
 // The SDK host path of the session endpoint: this process owns one worker, and
 // other processes connect to it with `connectSession`, each as the session its
 // token selected: two on Node and one on Bare. The worker's only plugin needs
 // no native addon.
-
-type Json = Record<string, unknown>
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-async function waitUntil(condition: () => boolean, what: string, timeoutMs = 20_000) {
-  const start = Date.now()
-  while (!condition()) {
-    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${what}`)
-    await sleep(25)
-  }
-}
-
-async function resultOf(file: string, what: string): Promise<Json> {
-  await waitUntil(() => fs.existsSync(file) && fs.statSync(file).size > 0, what)
-  return JSON.parse(fs.readFileSync(file, 'utf8')) as Json
-}
-
-interface Caller {
-  child: ChildProcess
-  exited: Promise<void>
-  resultFile: string
-}
 
 test('two processes connect to one worker, each as its own session', async function (t) {
   t.timeout(90_000)
@@ -50,7 +32,7 @@ test('two processes connect to one worker, each as its own session', async funct
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-work-'))
   const previousHome = process.env['SNAP_USER_COMMON']
   process.env['SNAP_USER_COMMON'] = home
-  process.env['QVAC_WORKER_PATH'] = path.resolve(__dirname, 'fixtures/endpoint-worker.mjs')
+  process.env['QVAC_WORKER_PATH'] = ENDPOINT_WORKER_SCRIPT
 
   const { mintSessionToken } = await import('@/client/api/mint-session-token')
   const { openSession } = await import('@/client/session')
@@ -58,18 +40,9 @@ test('two processes connect to one worker, each as its own session', async funct
   const { resetSessionRegistry } = await import('@/client/session-registry')
   const { OwnerOnlyError, SessionGrantInvalidError } = await import('@/index')
 
-  const callers: Caller[] = []
-  // The descriptor goes to the caller on its stdin, where no other process reads it.
-  const startCaller = (mode: string, name: string, descriptor: string): Caller => {
-    const resultFile = path.join(work, `${name}.json`)
-    const child = spawn(process.execPath, ['--import', 'tsx', CONSUMER_SCRIPT, mode, resultFile], {
-      cwd: SDK_DIR,
-      stdio: ['pipe', 'inherit', 'inherit'],
-      env: { ...process.env, QVAC_WORKER_PATH: '' }
-    })
-    child.stdin!.end(descriptor)
-    const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()))
-    const caller = { child, exited, resultFile }
+  const callers: Child[] = []
+  const startCaller = (mode: string, name: string, descriptor: string): Child => {
+    const caller = startConsumer(work, mode, name, descriptor)
     callers.push(caller)
     return caller
   }

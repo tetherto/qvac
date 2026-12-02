@@ -62,7 +62,13 @@ function forceKill(child: Child): void {
 interface Processes {
   /** Home folder of the runtime host. A socket path has a length limit, so it is short. */
   home: string
-  startHost(): Promise<{ host: Child; access: Record<string, Json>; closeFile: string }>
+  startHost(): Promise<{
+    host: Child
+    access: Record<string, Json>
+    closeFile: string
+    /** One line "<sessionId> <requestId>" per `wait` stream the engine aborted. */
+    abortedFile: string
+  }>
   /** Starts a caller process with the descriptor of `access` and returns its result file. */
   startCaller(
     mode: string,
@@ -95,7 +101,8 @@ async function withProcesses(
       return {
         host,
         access: minted['access'] as Record<string, Json>,
-        closeFile: `${resultFile}.close`
+        closeFile: `${resultFile}.close`,
+        abortedFile: `${resultFile}.aborted`
       }
     },
     startCaller(mode, name, access, ...rest) {
@@ -198,6 +205,109 @@ test('two caller processes share one runtime, each as its own session', async (t
     t.is(lost['name'], 'ENDPOINT_CONNECTION_LOST')
     t.is(lost['reason'], 'runtime-lost')
     t.is(lost['terminal'], true)
+  })
+})
+
+const SHARED_REQUEST_ID = 'shared-request-id'
+
+test('a cancel and a duplex request run as the session of their connection', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startHost, startCaller }) => {
+    const { access, abortedFile } = await startHost()
+
+    const streamerProcess = startCaller('streamer', 'streamer', access['streamer']!)
+    const streamer = await resultOf(
+      `${streamerProcess.resultFile}.ready`,
+      'the streamer to get the first chunk of its stream'
+    )
+
+    t.comment('duplex')
+    t.is(
+      (streamer['echoed'] as Json[]).map((line) => line['text']).join(''),
+      'ab',
+      'the input sent after the request came back on the response stream'
+    )
+
+    t.comment('another session cancels the same request id')
+    const other = await resultOf(
+      startCaller('other', 'other', access['other']!).resultFile,
+      'the other caller to finish its calls'
+    )
+    t.is((other['cancel'] as Json)['cancelled'], 0, 'it cancels nothing')
+    t.absent(fs.existsSync(abortedFile), 'the stream of the first session keeps running')
+    const refused = (other['duplex'] as Json[])[0]!
+    t.is(refused['name'], 'CAPABILITY_NOT_GRANTED', 'a duplex request outside the grant is refused')
+    t.is((refused['typedFields'] as Json)['required'], 'transcription/transcribeStream')
+    t.is((refused['typedFields'] as Json)['sessionId'], other['sessionId'])
+
+    t.comment('the session that owns the request cancels it')
+    fs.writeFileSync(`${streamerProcess.resultFile}.cancel`, '')
+    const done = await resultOf(streamerProcess.resultFile, 'the cancelled stream to end')
+    t.is((done['cancel'] as Json)['cancelled'], 1)
+    t.is(
+      readText(abortedFile),
+      `${String(streamer['sessionId'])} ${SHARED_REQUEST_ID}\n`,
+      'the engine aborted the handler of that session and request'
+    )
+    t.is(
+      (done['heartbeat'] as Json)['type'],
+      'heartbeat',
+      'the connection serves a call after the cancel'
+    )
+  })
+})
+
+test('a caller killed during a request has that request cancelled', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startHost, startCaller }) => {
+    const { host, access, abortedFile } = await startHost()
+
+    const streamerProcess = startCaller('streamer', 'streamer', access['streamer']!)
+    const streamer = await resultOf(
+      `${streamerProcess.resultFile}.ready`,
+      'the streamer to get the first chunk of its stream'
+    )
+    forceKill(streamerProcess.child)
+    await streamerProcess.child.exited
+
+    const abortedLine = `${String(streamer['sessionId'])} ${SHARED_REQUEST_ID}\n`
+    await waitUntil(
+      () => fs.existsSync(abortedFile) && readText(abortedFile) === abortedLine,
+      'the engine to abort the stream of the killed caller'
+    )
+    t.pass('the engine aborted the request the killed caller left running')
+
+    const later = await resultOf(
+      startCaller('connect', 'later', access['other']!).resultFile,
+      'a later caller to connect'
+    )
+    t.is(later['connected'], true, 'the runtime accepts another caller afterwards')
+    t.ok(host.alive(), 'the runtime host is still running')
+  })
+})
+
+test('a hello with an unknown protocol version is refused and spends no token', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startHost, startCaller }) => {
+    const { access } = await startHost()
+    const result = await resultOf(
+      startCaller('old-protocol', 'old', access['caller']!).resultFile,
+      'the caller with the unknown version to finish'
+    )
+
+    const refused = result['refused'] as Json
+    t.is(refused['code'], 'ENDPOINT_PROTOCOL_INCOMPATIBLE', 'the refusal names the cause')
+    t.is(
+      refused['closedAfterRequest'],
+      true,
+      'the runtime closes a connection that sends a request without a session'
+    )
+    const second = result['second'] as Json
+    t.is(second['connected'], true, 'the same token connects with a supported version')
+    t.is(second['sessionId'], access['caller']!['sessionId'])
   })
 })
 

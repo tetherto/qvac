@@ -7,12 +7,25 @@
 //            stream ends with an error.
 //   caller   Makes the calls below, writes their outcomes to <resultFile>, then
 //            stays connected until it is killed.
+//
+// argv: <mode> <resultFile> <modelId>
+//   streamer Runs a duplex echo, then opens a `wait` stream with the request id
+//            SHARED_REQUEST_ID and writes <resultFile>.ready. When
+//            <resultFile>.cancel exists it cancels that request. Writes
+//            <resultFile> when the stream has ended, however it ended.
+//   other    Cancels SHARED_REQUEST_ID, which another session runs, and opens
+//            a duplex request its grant does not cover. Writes both outcomes
+//            to <resultFile> and exits.
 import fs from 'node:fs'
 import { connectSession } from '@/client/endpoint/connect-session'
 import { SDK_LOG_ID } from '@/logging'
 import { findBareChildren } from './bare-children'
 
-const [mode, resultFile] = process.argv.slice(2)
+const [mode, resultFile, modelId] = process.argv.slice(2)
+
+const SHARED_REQUEST_ID = 'shared-request-id'
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 type Json = Record<string, unknown>
 
@@ -105,6 +118,58 @@ async function run(): Promise<void> {
     // Stay connected until the test kills this process.
     setInterval(() => {}, 1000)
     return
+  }
+
+  const echo = (chunks: string[]) =>
+    outcome(async () => {
+      const duplex = await session.transcribeStream({ modelId: modelId! })
+      for (const chunk of chunks) duplex.write(Buffer.from(chunk))
+      duplex.end()
+      let text = ''
+      for await (const part of duplex) text += part
+      return text
+    })
+
+  if (mode === 'streamer') {
+    const echoed = await echo(['a', 'b'])
+    const run = session.invokePluginStream<{ n: number }>({
+      modelId: modelId!,
+      handler: 'wait',
+      params: {},
+      requestId: SHARED_REQUEST_ID
+    })
+    const first = await outcome(() => run.next())
+    fs.writeFileSync(`${resultFile!}.ready`, JSON.stringify({ ...identity, echoed, first }))
+
+    let cancel: Json | undefined
+    let ended = false
+    const cancelFile = `${resultFile!}.cancel`
+    void (async () => {
+      while (!ended && !fs.existsSync(cancelFile)) await sleep(25)
+      if (!ended) cancel = await outcome(() => session.cancel({ requestId: SHARED_REQUEST_ID }))
+    })()
+
+    const end = await outcome(() => run.next())
+    ended = true
+    // The cancel reply and the end of the stream arrive in either order.
+    if (fs.existsSync(cancelFile)) while (cancel === undefined) await sleep(25)
+    const later = await outcome(() => session.heartbeat())
+    report({
+      ...identity,
+      cancel,
+      end,
+      later,
+      workers: findBareChildren(process.pid).length
+    })
+    process.exit(0)
+  }
+
+  if (mode === 'other') {
+    const cancel = await outcome(() => session.cancel({ requestId: SHARED_REQUEST_ID }))
+    const duplex = await echo(['a'])
+    report({ ...identity, cancel, duplex })
+    await session.close()
+    process.exit(0)
   }
 
   throw new Error(`unknown mode: ${mode}`)

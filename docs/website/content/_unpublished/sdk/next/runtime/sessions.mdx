@@ -131,6 +131,7 @@ session.close()
 - `mintSessionToken({ name?, grant })` requires a grant. A token never opens an unrestricted session, and only the owner can mint.
 - A token opens one session, once. It stops working 60 seconds after it is minted, and when the runtime closes.
 - `connectSession(descriptor)` returns a handle with the methods of a session from `openSession()`. `session.grant` holds the grant the owner chose.
+- `connectSession()` resolves or fails within 5 seconds. The `timeout` option sets another limit: milliseconds in JavaScript, seconds in Python and a `Duration` in Kotlin. A connection that was refused because of its protocol version has not used its token.
 - The runtime decides which session a connection runs as. A session id the caller writes into a request is ignored, so the grant holds against the caller process.
 - The caller process starts no worker. The owner's configuration, plugins and model cache apply to it.
 - Pass the descriptor over a channel only the caller reads, such as its stdin. Other processes of the same user can read command-line arguments and environment variables.
