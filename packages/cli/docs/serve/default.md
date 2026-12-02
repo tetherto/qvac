@@ -1371,6 +1371,11 @@ gets the usual JSON error and HTTP status.
 Text frames carry JSON events named like the SSE events of `/v1/audio/speech` and
 `/qvac/v1/bci/transcriptions`. Audio travels in binary frames.
 
+Each message is at most 4 MiB, and a socket takes at most 100 MiB of input in total, the
+same budget as an HTTP upload: about 54 minutes of 16 kHz `s16le` audio. Longer input needs
+a new socket. A socket whose client sends nothing for 60 seconds before ending its input
+is closed.
+
 ### `/qvac/v1/audio/transcriptions/stream`
 
 | Query    | Required | Meaning                                                             |
@@ -1455,6 +1460,8 @@ closes the socket:
 | Close  | `error.code`                                      | When                                            |
 | ------ | ------------------------------------------------- | ----------------------------------------------- |
 | `1008` | `invalid_event`                                   | A frame the endpoint does not take              |
+| `1008` | `input_timeout`                                   | No frame for 60 s before the input ended        |
+| `1009` | `input_too_large`                                 | The socket's input passed 100 MiB               |
 | `1011` | `speech_empty`                                    | Speech: the run produced no audio               |
 | `1011` | `internal_error`                                  | The model failed                                |
 | `1013` | `runtime_suspended`, `request_rejected_by_policy` | The runtime was suspended, or the queue is full |

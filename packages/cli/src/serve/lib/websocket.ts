@@ -1,6 +1,7 @@
 import { RequestRejectedByPolicyError } from '@qvac/sdk'
 import type { z } from 'zod'
 import type { Logger } from '@/logger'
+import { isLifecycleBlockedError } from '@/serve/core/lifecycle'
 import { sdkErrorAsHttp } from '@/serve/core/plugins/error-handler'
 import { HttpError, errorType } from '@/serve/lib/http-error'
 
@@ -22,6 +23,7 @@ export const WS_CLOSE = {
   normal: 1000,
   unsupportedData: 1003,
   policyViolation: 1008,
+  messageTooBig: 1009,
   internalError: 1011,
   tryAgainLater: 1013
 } as const
@@ -70,10 +72,11 @@ export function parseControlFrame<T extends z.ZodTypeAny>(
  * as `internal_error` without their message.
  */
 export function wsErrorFor(
-  err: unknown,
+  thrown: unknown,
   logger: Logger,
   label: string
 ): { event: WsErrorEvent; closeCode: number } {
+  const err = retryableCause(thrown) ?? thrown
   const http = sdkErrorAsHttp(err) ?? (err instanceof HttpError ? err : undefined)
   if (http !== undefined) {
     return {
@@ -124,7 +127,18 @@ export function closeWithError(
   if (isOpen(socket)) socket.close(closeCode, event.error.code)
 }
 
+// An SDK stream session may wrap the worker's typed error as `cause`.
+function retryableCause(err: unknown): unknown {
+  let e = err instanceof Error ? err.cause : undefined
+  for (let depth = 0; e !== undefined && depth < 5; depth++) {
+    if (e instanceof RequestRejectedByPolicyError || isLifecycleBlockedError(e)) return e
+    e = e instanceof Error ? e.cause : undefined
+  }
+  return undefined
+}
+
 function closeCodeFor(status: number): number {
+  if (status === 413) return WS_CLOSE.messageTooBig
   if (status === 503 || status === 429) return WS_CLOSE.tryAgainLater
   if (status >= 500) return WS_CLOSE.internalError
   return WS_CLOSE.policyViolation

@@ -1,4 +1,4 @@
-import { after, before, describe, it } from 'node:test'
+import { after, afterEach, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
+import { RequestRejectedByPolicyError, TextToSpeechStreamFailedError } from '@qvac/sdk'
 import type { textToSpeechStream, transcribeStream } from '@qvac/sdk'
 import { buildServer } from '@/serve/index'
 import { defaultState } from '@/serve/extensions/default/state'
@@ -351,5 +352,113 @@ describe('speech socket', () => {
     })
     assert.equal((got.events[0]?.['error'] as { code: string }).code, 'speech_empty')
     assert.equal(got.close.code, 1011)
+  })
+})
+
+describe('audio stream limits', () => {
+  afterEach(() => {
+    delete defaultState(app.qvac).audioStreamLimitsOverride
+  })
+
+  function stubTranscription(
+    record = { written: [] as unknown[], ended: false },
+    delayMs = 0
+  ): typeof record {
+    defaultState(app.qvac).transcribeStreamOverride = (() => {
+      const session = fakeSession([' Hi.'], record)
+      const iterate = session[Symbol.asyncIterator].bind(session)
+      return Promise.resolve({
+        ...session,
+        async *[Symbol.asyncIterator]() {
+          for await (const out of iterate()) {
+            await new Promise((resolve) => setTimeout(resolve, delayMs))
+            yield out
+          }
+        }
+      })
+    }) as unknown as typeof transcribeStream
+    return record
+  }
+
+  function limit(limits: { maxInputBytes?: number; idleTimeoutMs?: number }): void {
+    defaultState(app.qvac).audioStreamLimitsOverride = limits
+  }
+
+  it('closes 1009 with input_too_large once the input passes the cap', async () => {
+    limit({ maxInputBytes: 8 })
+    const record = stubTranscription()
+    const got = await converse(`${STT}?model=whisper`, (ws) => {
+      ws.send(Buffer.alloc(6))
+      ws.send(Buffer.alloc(6))
+      ws.send(JSON.stringify({ type: 'input_audio.done' }))
+    })
+    assert.equal((got.events.at(-1)?.['error'] as { code: string }).code, 'input_too_large')
+    assert.deepEqual(got.close, { code: 1009, reason: 'input_too_large' })
+    assert.equal(record.written.length, 1)
+    assert.equal(record.ended, true)
+  })
+
+  it('counts speech text frames against the same cap', async () => {
+    limit({ maxInputBytes: 64 })
+    defaultState(app.qvac).textToSpeechStreamOverride = (() =>
+      Promise.resolve(
+        fakeSession([], { written: [], ended: false })
+      )) as unknown as typeof textToSpeechStream
+    const got = await converse(`${TTS}?model=tts`, (ws) => {
+      for (let i = 0; i < 3; i++) {
+        ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'x'.repeat(20) }))
+      }
+    })
+    assert.deepEqual(got.close, { code: 1009, reason: 'input_too_large' })
+  })
+
+  it('closes 1008 with input_timeout when the client goes quiet', async () => {
+    limit({ idleTimeoutMs: 50 })
+    const record = stubTranscription()
+    const got = await converse(`${STT}?model=whisper`, (ws) => {
+      ws.send(Buffer.alloc(2))
+    })
+    assert.deepEqual(got.close, { code: 1008, reason: 'input_timeout' })
+    assert.equal(record.ended, true)
+  })
+
+  it('stops the idle clock once the input has ended', async () => {
+    limit({ idleTimeoutMs: 50 })
+    stubTranscription(undefined, 150)
+    const got = await converse(`${STT}?model=whisper`, (ws) => {
+      ws.send(Buffer.alloc(2))
+      ws.send(JSON.stringify({ type: 'input_audio.done' }))
+    })
+    assert.deepEqual(got.events.at(-1), { type: 'transcript.text.done', text: 'Hi.' })
+    assert.equal(got.close.code, 1000)
+  })
+})
+
+describe('audio stream queue rejection', () => {
+  it('closes 1013 when the SDK session fails on a full model queue', async () => {
+    const rejected = new RequestRejectedByPolicyError('req-ws', 'tts', 'sdk-1', 'queue full')
+    defaultState(app.qvac).textToSpeechStreamOverride = (() =>
+      Promise.resolve({
+        requestId: 'req-ws',
+        write() {},
+        end() {},
+        destroy() {},
+        async *[Symbol.asyncIterator]() {
+          throw new TextToSpeechStreamFailedError(rejected.message, rejected)
+        }
+      })) as unknown as typeof textToSpeechStream
+
+    const got = await converse(`${TTS}?model=tts`, (ws) => {
+      ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hi' }))
+    })
+    assert.deepEqual(got.events[0], {
+      type: 'error',
+      error: {
+        message: rejected.message,
+        type: 'rate_limit_error',
+        code: 'request_rejected_by_policy'
+      }
+    })
+    assert.deepEqual(got.close, { code: 1013, reason: 'request_rejected_by_policy' })
   })
 })

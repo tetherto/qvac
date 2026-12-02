@@ -36,10 +36,19 @@ const TAG = 'Audio streams'
 const TRANSCRIPTIONS = '/qvac/v1/audio/transcriptions/stream'
 const SPEECH = '/qvac/v1/audio/speech/stream'
 
+// The worker buffers input a queued or slow model has not read yet, so each
+// socket gets the same budget as an HTTP upload, plus an idle cutoff.
+const MAX_INPUT_BYTES = 100 * 1024 * 1024
+const IDLE_TIMEOUT_MS = 60_000
+
 const ERROR_EVENT = `
+A socket takes at most 100 MiB of input frames in total, and closes when the client
+sends nothing for 60 s before ending its input.
+
 A failure sends \`{ "type": "error", "error": { "message", "type", "code" } }\` and
-closes the socket: \`1008\` for a client error (\`invalid_event\`), \`1013\` when the
-runtime is suspended or the model's queue is full, \`1011\` for a server error.
+closes the socket: \`1008\` for a client error (\`invalid_event\`, \`input_timeout\`),
+\`1009\` past the input limit (\`input_too_large\`), \`1013\` when the runtime is
+suspended or the model's queue is full, \`1011\` for a server error.
 `.trim()
 
 const descriptions = {
@@ -195,8 +204,13 @@ type Frame = [data: Buffer | ArrayBuffer | Buffer[], isBinary: boolean]
 interface SessionHooks<Input> {
   label: string
   open(): Promise<AudioPipe<Input>>
-  /** Applies one client frame; returns false when the frame is not allowed. */
-  onFrame(pipe: AudioPipe<Input>, frame: Frame): boolean
+  /** Applies one client frame: false when it is not allowed, 'end' when it ends the input. */
+  onFrame(pipe: AudioPipe<Input>, frame: Frame): boolean | 'end'
+}
+
+function frameBytes(data: Buffer | ArrayBuffer | Buffer[]): number {
+  if (Array.isArray(data)) return data.reduce((sum, chunk) => sum + chunk.length, 0)
+  return data.byteLength
 }
 
 // Listeners go on before any await: `ws` emits messages as soon as the upgrade
@@ -208,32 +222,67 @@ async function runSession<Input>(
 ): Promise<void> {
   const logger = req.server.qvac.logger
   const { alias } = req.qvacModel!
+  const limits = defaultState(req.server.qvac).audioStreamLimitsOverride
+  const maxInputBytes = limits?.maxInputBytes ?? MAX_INPUT_BYTES
+  const idleTimeoutMs = limits?.idleTimeoutMs ?? IDLE_TIMEOUT_MS
   const started = performance.now()
   let pipe: AudioPipe<Input> | undefined
   let failed = false
+  let inputEnded = false
+  let inputBytes = 0
   const pending: Frame[] = []
+  let idle: NodeJS.Timeout | undefined
+
+  function armIdle(): void {
+    clearTimeout(idle)
+    if (failed || inputEnded) return
+    idle = setTimeout(() => {
+      fail(new HttpError(408, 'input_timeout', `No input for ${idleTimeoutMs / 1000}s.`))
+    }, idleTimeoutMs)
+    idle.unref()
+  }
 
   function fail(err: unknown): void {
     if (failed) return
     failed = true
+    clearTimeout(idle)
     pipe?.abort()
     closeWithError(socket, err, logger, hooks.label)
   }
 
   function apply(frame: Frame): void {
     if (failed || pipe === undefined) return
-    if (!hooks.onFrame(pipe, frame)) {
+    const result = hooks.onFrame(pipe, frame)
+    if (result === false) {
       fail(new HttpError(400, 'invalid_event', 'The frame is not an event this endpoint takes.'))
+    } else if (result === 'end') {
+      inputEnded = true
+      clearTimeout(idle)
     }
   }
 
   socket.on('message', (data, isBinary) => {
+    if (failed) return
+    inputBytes += frameBytes(data)
+    if (inputBytes > maxInputBytes) {
+      fail(
+        new HttpError(
+          413,
+          'input_too_large',
+          `The socket's input passed ${maxInputBytes} bytes; end it and open another.`
+        )
+      )
+      return
+    }
+    armIdle()
     if (pipe === undefined) pending.push([data, isBinary])
     else apply([data, isBinary])
   })
   socket.on('close', () => {
+    clearTimeout(idle)
     pipe?.abort()
   })
+  armIdle()
   logger.info(`  ${hooks.label} open model=${alias}`)
 
   try {
@@ -253,6 +302,8 @@ async function runSession<Input>(
   } catch (err) {
     fail(err)
     return
+  } finally {
+    clearTimeout(idle)
   }
   if (!failed && isOpen(socket)) socket.close(WS_CLOSE.normal)
   const seconds = ((performance.now() - started) / 1000).toFixed(2)
@@ -283,7 +334,7 @@ function transcriptionSession(socket: WsSocket, req: FastifyRequest): Promise<vo
       }
       if (parseControlFrame(transcriptionClientEvent, data) === null) return false
       pipe.end()
-      return true
+      return 'end'
     }
   })
 }
@@ -334,9 +385,12 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
         typeof speechClientEvent
       > | null
       if (event === null) return false
-      if (event.type === 'input_text.delta') pipe.write(event.delta)
-      else pipe.end()
-      return true
+      if (event.type === 'input_text.delta') {
+        pipe.write(event.delta)
+        return true
+      }
+      pipe.end()
+      return 'end'
     }
   })
 }
