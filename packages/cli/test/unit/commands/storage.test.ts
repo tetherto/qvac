@@ -53,6 +53,7 @@ describe('storage: removal outcome', () => {
   it('names what left the disk and why the rest stayed', () => {
     const text = formatOutcome({
       apps: [],
+      unlinked: [],
       removed: ['abc_model.gguf'],
       partials: 2,
       skipped: [
@@ -77,7 +78,7 @@ describe('storage: removal outcome', () => {
 
   it('explains a removal that freed no disk', () => {
     assert.match(
-      formatOutcome({ apps: [], removed: [], partials: 0, skipped: [] }),
+      formatOutcome({ apps: [], unlinked: [], removed: [], partials: 0, skipped: [] }),
       /other apps still use/
     )
   })
