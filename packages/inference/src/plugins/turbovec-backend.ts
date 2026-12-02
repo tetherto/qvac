@@ -22,6 +22,7 @@ import type {
 const PADDING_ID = BigInt(VECTOR_ID_RESERVED)
 
 const IVF_UNSUPPORTED_MESSAGE = 'The vector index provider does not support IVF search'
+const FILTERED_UNSUPPORTED_MESSAGE = 'The vector index provider does not support filtered search'
 
 /**
  * The native index reports only its effective bit width after a load. Three
@@ -72,6 +73,12 @@ export type IndexWithControls = TurboVecIndex & {
     queries: Float32Array,
     k: number,
     nProbe: number,
+    options?: TurboVecCallOptions
+  ) => TurboVecIndexSearchResult | Promise<TurboVecIndexSearchResult>
+  searchFiltered?: (
+    queries: Float32Array,
+    k: number,
+    allowedIds: BigUint64Array,
     options?: TurboVecCallOptions
   ) => TurboVecIndexSearchResult | Promise<TurboVecIndexSearchResult>
 }
@@ -209,6 +216,12 @@ function openIndex(
           )
         }
         return toHitRows(await index.search(queries, k, callOptions(signal)))
+      }),
+    searchFiltered: (queries, k, allowedIds, signal) =>
+      exclusive(signal, async () => {
+        if (!index.searchFiltered) throw new Error(FILTERED_UNSUPPORTED_MESSAGE)
+        await prepareOnce(signal)
+        return toHitRows(await index.searchFiltered(queries, k, allowedIds, callOptions(signal)))
       }),
     contains: (ids, signal) =>
       exclusive(signal, async () => {
