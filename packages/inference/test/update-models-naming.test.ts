@@ -7,10 +7,14 @@ import {
   toHexString,
   extractModelName
 } from '@/models/update-models/processing'
-import { generateExportName } from '@/models/update-models/naming'
+import {
+  addDistinguishingTags,
+  addFilenameTokens,
+  generateExportName
+} from '@/models/update-models/naming'
 import { groupShardedModels } from '@/models/update-models/shards'
 import { generateModelsFileContent } from '@/models/update-models/codegen'
-import { loadCurrentModels } from '@/models/update-models/history'
+import { assertNamesKeepTheirFiles, loadCurrentModels } from '@/models/update-models/history'
 import type { ProcessedModel } from '@/models/update-models/types'
 
 // ---------------------------------------------------------------------------
@@ -1139,7 +1143,7 @@ test('missing optional fields: defaults to empty strings/arrays', (t) => {
 // Collision resolution: full pipeline with two models
 // ---------------------------------------------------------------------------
 
-test('collision: two identical whisper tiny models get unique names', (t) => {
+test('collision: a second model with a taken name is an error, not a numbered name', (t) => {
   const usedNames = new Set<string>()
   const coreKey = Buffer.from('e5'.repeat(32), 'hex')
 
@@ -1192,19 +1196,144 @@ test('collision: two identical whisper tiny models get unique names', (t) => {
     usedNames
   })
 
-  const name2 = generateExportName({
-    path: m2.registryPath,
-    engine: m2.engine,
-    name: m2.modelName,
-    quantization: m2.quantization,
-    params: m2.params,
-    tags: m2.tags,
-    usedNames
-  })
-
   t.is(name1, 'WHISPER_TINY')
-  t.is(name2, 'WHISPER_TINY_1', 'second gets sequential counter')
-  t.not(name1, name2, 'names must be unique')
+  t.exception(
+    () =>
+      generateExportName({
+        path: m2.registryPath,
+        engine: m2.engine,
+        name: m2.modelName,
+        quantization: m2.quantization,
+        params: m2.params,
+        tags: m2.tags,
+        usedNames
+      }),
+    /Model export name collision: WHISPER_TINY for repo2\/whisper\.cpp\/resolve\/def\/ggml-tiny\.bin/
+  )
+  t.alike([...usedNames], ['WHISPER_TINY'], 'no numbered name is claimed')
+})
+
+// ---------------------------------------------------------------------------
+// addDistinguishingTags: the registry tags that tell clashing files apart
+// ---------------------------------------------------------------------------
+
+test('addDistinguishingTags: adds the tags the other clashing files lack, before the quantization', (t) => {
+  const visionpsy = ['generation', 'multimodal', 'visionpsy']
+  t.is(
+    addDistinguishingTags(
+      'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+      'q8_0',
+      [...visionpsy, 'flash'],
+      [[...visionpsy, 'base']]
+    ),
+    'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0'
+  )
+  t.is(
+    addDistinguishingTags(
+      'OCR_DOCTR',
+      '',
+      ['ocr', 'recognizer', 'doctr'],
+      [['ocr', 'detector', 'doctr']]
+    ),
+    'OCR_DOCTR_RECOGNIZER',
+    'without a quantization the tags go at the end'
+  )
+
+  const voice = ['tts', 'cosyvoice', 'cosyvoice3', 'voice']
+  const en = [...voice, 'en', 'gguf']
+  const zh = [...voice, 'zh', 'gguf']
+  const zhFemale = [...voice, 'zh', 'female', 'gguf']
+  t.is(
+    addDistinguishingTags('TTS_COSYVOICE3_VOICE_COSYVOICE', '', zhFemale, [en, zh]),
+    'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE',
+    'a tag only some of the others carry still counts'
+  )
+  t.is(
+    addDistinguishingTags(
+      'WHISPER_Q8_0',
+      '',
+      ['transcription', 'ggml', 'whisper-futo'],
+      [['transcription', 'ggml', 'whisper-futo']]
+    ),
+    'WHISPER_Q8_0',
+    'identical tags add nothing'
+  )
+})
+
+// ---------------------------------------------------------------------------
+// assertNamesKeepTheirFiles: a published name never moves to another file
+// ---------------------------------------------------------------------------
+
+test('assertNamesKeepTheirFiles: a name may follow its file but not pass to another', (t) => {
+  const named = (name: string, registryPath: string) =>
+    ({ name, registryPath, registrySource: 'hf' }) as ProcessedModel & { name: string }
+  const current = [{ name: 'MODEL_Q8_0', registryPath: 'org/repo/resolve/aaa/model-q8_0.gguf' }]
+
+  t.execution(() =>
+    assertNamesKeepTheirFiles(
+      [named('MODEL_Q8_0', 'org/repo/resolve/bbb/model-q8_0.gguf')],
+      current
+    )
+  )
+  t.execution(() =>
+    assertNamesKeepTheirFiles(
+      [named('MODEL_FLASH_Q8_0', 'org/repo/model-flash-q8_0.gguf')],
+      current
+    )
+  )
+  t.exception(
+    () =>
+      assertNamesKeepTheirFiles([named('MODEL_Q8_0', 'org/repo/model-flash-q8_0.gguf')], current),
+    /MODEL_Q8_0: org\/repo\/resolve\/aaa\/model-q8_0\.gguf -> org\/repo\/model-flash-q8_0\.gguf/
+  )
+})
+
+// ---------------------------------------------------------------------------
+// addFilenameTokens: the tokens that tell clashing files apart
+// ---------------------------------------------------------------------------
+
+test('addFilenameTokens: keeps the filename tokens a name leaves out, in filename order', (t) => {
+  const cases = [
+    [
+      'WAN2_1_I2V_14B_Q4_K_M',
+      'city96/Wan2.1-I2V-14B-720P-gguf/resolve/abc/wan2.1-i2v-14b-720p-Q4_K_M.gguf',
+      'WAN2_1_I2V_14B_720P_Q4_K_M'
+    ],
+    [
+      'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+      'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/abc/mmproj-visionpsy-nano-460m-flash-q8.gguf',
+      'MMPROJ_VISIONPSY_NANO_460M_FLASH_MULTIMODAL_Q8_0'
+    ],
+    [
+      'WHISPER_Q8_0',
+      'whisper/ggml-futo/2025-10-20/tiny_en_acft_q8_0.bin',
+      'WHISPER_TINY_EN_ACFT_Q8_0'
+    ],
+    [
+      'TTS_COSYVOICE3_VOICE_COSYVOICE',
+      'cosy_voice/2026-07-23/voice-zh-female.gguf',
+      'TTS_COSYVOICE3_VOICE_ZH_FEMALE_COSYVOICE'
+    ],
+    [
+      'OCR_DOCTR',
+      'ocr/gguf/doctrf16/2026-05-15/db_mobilenet_v3_large.gguf',
+      'OCR_DOCTR_DB_MOBILENET_V3_LARGE'
+    ],
+    [
+      'TTS_MECAB_IPADIC_CHATTERBOX',
+      'chatterbox/mecab-ipadic/sys.dic',
+      'TTS_MECAB_IPADIC_CHATTERBOX_SYS'
+    ]
+  ] as const
+
+  for (const [name, path, expected] of cases) {
+    t.is(addFilenameTokens(name, path), expected, path)
+  }
+  t.is(
+    addFilenameTokens('VISIONPSY_NANO_460M_MULTIMODAL_Q8_0', 'repo/visionpsy-nano-460m-q8_0.gguf'),
+    'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+    'a filename with nothing new leaves the name as it is'
+  )
 })
 
 // ---------------------------------------------------------------------------

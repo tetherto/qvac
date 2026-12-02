@@ -1,5 +1,4 @@
 import fs from 'bare-fs'
-import { generateExportName } from './naming'
 import type { CurrentModel, ProcessedModel } from './types'
 import { getCommitHash } from './utils'
 
@@ -53,20 +52,34 @@ export function compareModels(
   return { added, removed }
 }
 
-export function assignNames(models: ProcessedModel[]): (ProcessedModel & { name: string })[] {
-  const usedNames = new Set<string>()
-  return models.map((m) => ({
-    ...m,
-    name: generateExportName({
-      path: m.registryPath,
-      engine: m.engine,
-      name: m.modelName,
-      quantization: m.quantization,
-      params: m.params,
-      tags: m.tags,
-      usedNames
-    })
-  }))
+type NamedModel = ProcessedModel & { name: string }
+
+// Picks the added entries out of the named catalog, so history lists them
+// under the names the generated file gives them.
+export function assignNames(named: NamedModel[], added: ProcessedModel[]): NamedModel[] {
+  const key = (m: ProcessedModel) => `${m.registrySource}:${m.registryPath}`
+  const addedKeys = new Set(added.map(key))
+  return named.filter((m) => addedKeys.has(key(m)))
+}
+
+// A published name must keep loading the same model. It may follow its file to
+// a new revision or storage location, which keeps the filename, but it must
+// never pass to a different file.
+export function assertNamesKeepTheirFiles(named: NamedModel[], current: CurrentModel[]): void {
+  const previous = new Map(current.map((m) => [m.name, m.registryPath]))
+  const filename = (registryPath: string) => registryPath.split('/').pop()
+  const moved = named.flatMap((m) => {
+    const before = previous.get(m.name)
+    if (before === undefined || filename(before) === filename(m.registryPath)) return []
+    return [`${m.name}: ${before} -> ${m.registryPath}`]
+  })
+  if (moved.length > 0) {
+    throw new Error(
+      `Published model names would load a different file:\n  ${moved.join('\n  ')}\n` +
+        'Keep each name on its file: give the new file another name, or retire the old ' +
+        'name as an alias in update-models/codegen.ts.'
+    )
+  }
 }
 
 export function separateUpdates(

@@ -317,3 +317,139 @@ test('codegen keeps Bergamot metadata private and names it by language pack and 
   t.alike(names(grouped.slice().reverse()), expected.slice().reverse())
   t.absent(/^export const \w+_METADATA =/m.test(generateModelsFileContent(grouped)))
 })
+
+function wanI2v(resolution: '480p' | '720p'): ProcessedModel {
+  return model({
+    registryPath: `city96/Wan2.1-I2V-14B-${resolution.toUpperCase()}-gguf/resolve/abc/wan2.1-i2v-14b-${resolution}-Q4_K_M.gguf`,
+    modelId: `wan2.1-i2v-14b-${resolution}-Q4_K_M.gguf`,
+    addon: 'diffusion',
+    engine: 'sdcpp-generation',
+    quantization: 'Q4_K_M',
+    params: '14B',
+    tags: ['generation', 'diffusion', 'video', resolution, 'wan']
+  })
+}
+
+// Model constants, not the compatibility aliases that spread them.
+function exportedNames(source: string): string[] {
+  return [...source.matchAll(/^export const (\w+) = \{\n {2}name:/gm)].map((match) => match[1]!)
+}
+
+test('codegen names files that would share a name by what their filenames add', (t) => {
+  const entries = [wanI2v('480p'), wanI2v('720p')]
+  const expected = ['WAN2_1_I2V_14B_480P_Q4_K_M', 'WAN2_1_I2V_14B_720P_Q4_K_M']
+
+  t.alike(exportedNames(generateModelsFileContent(entries)), expected)
+  t.alike(
+    exportedNames(generateModelsFileContent(entries.slice().reverse())),
+    expected.slice().reverse(),
+    'registry order does not decide which file gets which name'
+  )
+})
+
+test('codegen prefers the registry tags that set clashing files apart over their filenames', (t) => {
+  const doctr = (file: string, role: string) =>
+    model({
+      registryPath: `ocr/gguf/doctrf16/2026-05-15/${file}`,
+      registrySource: 's3',
+      modelId: file,
+      addon: 'ocr',
+      engine: 'ggml-ocr',
+      quantization: '',
+      params: '',
+      tags: ['ocr', role, 'doctr']
+    })
+  const output = generateModelsFileContent([
+    doctr('crnn_mobilenet_v3_small.gguf', 'recognizer'),
+    doctr('db_mobilenet_v3_large.gguf', 'detector')
+  ])
+
+  t.alike(exportedNames(output), ['OCR_DOCTR_RECOGNIZER', 'OCR_DOCTR_DETECTOR'])
+})
+
+test('codegen fails on a name clash the filenames cannot settle, naming every path', (t) => {
+  const tiny = (repo: string) =>
+    model({
+      registryPath: `${repo}/whisper.cpp/resolve/abc/ggml-tiny.bin`,
+      modelId: 'ggml-tiny.bin',
+      addon: 'whisper',
+      engine: 'whispercpp-transcription',
+      quantization: '',
+      params: ''
+    })
+
+  t.exception(
+    () => generateModelsFileContent([tiny('repo1'), tiny('repo2')]),
+    /Model export name collision: WHISPER_TINY for repo1\/whisper\.cpp\/resolve\/abc\/ggml-tiny\.bin, repo2\/whisper\.cpp\/resolve\/abc\/ggml-tiny\.bin/
+  )
+})
+
+test('codegen keeps a public name when only companion files share it', (t) => {
+  const dir = 'qvac_models_compiled/chatterbox/mecab-ipadic/'
+  const files = ['char.bin', 'dicrc', 'matrix.bin', 'mecabrc', 'sys.dic', 'unk.dic']
+  const grouped = groupCompanionSets(
+    files.map((file) =>
+      model({
+        registryPath: `${dir}${file}`,
+        registrySource: 's3',
+        modelId: file,
+        addon: 'tts',
+        engine: 'tts-ggml',
+        quantization: '',
+        params: '',
+        tags: ['tts', 'chatterbox', 'mecab', 'ipadic', 'ja', 'dictionary']
+      })
+    )
+  )
+  const output = generateModelsFileContent(grouped)
+
+  t.alike(
+    catalogModels(output).map(({ name }) => name),
+    [
+      'TTS_MECAB_IPADIC_CHATTERBOX',
+      'TTS_MECAB_IPADIC_CHATTERBOX_DICRC',
+      'TTS_MECAB_IPADIC_CHATTERBOX_MATRIX',
+      'TTS_MECAB_IPADIC_CHATTERBOX_MECABRC',
+      'TTS_MECAB_IPADIC_CHATTERBOX_SYS',
+      'TTS_MECAB_IPADIC_CHATTERBOX_UNK'
+    ]
+  )
+  t.alike(exportedNames(output), ['TTS_MECAB_IPADIC_CHATTERBOX'])
+})
+
+test('codegen never gives a retired name to another file', (t) => {
+  const retired = model({
+    registryPath: 'example/parakeet-0.6b-f16.gguf',
+    modelId: 'parakeet-0.6b-f16.gguf',
+    addon: 'parakeet',
+    engine: 'parakeet-transcription',
+    quantization: 'f16',
+    params: '0.6B'
+  })
+
+  t.exception(
+    () => generateModelsFileContent([retired]),
+    /PARAKEET_0_6B_F16 for example\/parakeet-0\.6b-f16\.gguf is retired: it stays an alias of PARAKEET_NEMOTRON_0_6B_F16/
+  )
+})
+
+test('codegen emits each compatibility alias as a deprecated copy of its constant', (t) => {
+  const nemotron = model({
+    registryPath: 'example/parakeet-nemotron-0.6b-f16.gguf',
+    modelId: 'parakeet-nemotron-0.6b-f16.gguf',
+    addon: 'parakeet',
+    engine: 'parakeet-transcription',
+    quantization: 'f16',
+    params: '0.6B'
+  })
+  const output = generateModelsFileContent([nemotron])
+
+  t.alike(exportedNames(output), ['PARAKEET_NEMOTRON_0_6B_F16'])
+  t.ok(
+    output.includes(
+      '/** @deprecated Use `PARAKEET_NEMOTRON_0_6B_F16`. Loads the same model. */\nexport const PARAKEET_0_6B_F16 = {\n  ...PARAKEET_NEMOTRON_0_6B_F16,'
+    ),
+    'the alias spreads its constant under a deprecation notice'
+  )
+  t.absent(output.includes('PARAKEET_0_6B_Q8_0'), 'an alias whose model is absent is left out')
+})

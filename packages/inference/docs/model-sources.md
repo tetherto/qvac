@@ -13,6 +13,18 @@ under `src/models/registry/`. The SDK re-exports the inference model registry.
 - Use the live registry input and generator as the authority for names and metadata;
   do not maintain a hand-written model inventory in documentation.
 
+A constant's name comes from its own registry metadata and filename. When two
+files would get the same name, each takes the registry tags that set it apart
+(`WAN2_1_I2V_14B_480P_Q4_K_M` and `WAN2_1_I2V_14B_720P_Q4_K_M`) or, when the tags
+are the same, the filename tokens that do; a companion-only file never takes or
+blocks a public name. If neither tells the files apart, a file would take a
+retired name, or a published name would pass to a different file, the generator
+stops and lists the registry paths instead of numbering the names. Tag the entry
+in `packages/registry-server/data/models.prod.json` to settle a clash. A renamed
+constant stays exported under its old name as a deprecated alias that loads the
+same file (`MODEL_EXPORT_COMPATIBILITY_ALIASES` in
+`src/models/update-models/codegen.ts`).
+
 A model descriptor's `engine` identifies its canonical plugin, independently of
 which addon package implements it. Multiple plugins can share an addon without
 making their model descriptors interchangeable. Explicit `modelType` selection
