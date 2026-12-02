@@ -197,6 +197,7 @@ export {
   type VectorIndexIdsParams,
   type VectorIndexIvfSettings,
   type VectorIndexIvfState,
+  type VectorIndexSearchOptions,
   type VectorIndexSearchParams,
   type VectorIndexSetStagedSearchParams,
   type VectorIndexWriteParams,
