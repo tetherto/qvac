@@ -208,7 +208,8 @@ export function sharedMarkPath(modelsDir: string, unit: string): string {
   return path.join(modelsDir, LOCK_DIR_NAME, SHARED_MARK_DIR, `${generateShortHash(unit)}.lock`)
 }
 
-// False when this app cannot write its links; the model then loads from the shared path.
+// False when the unit cannot be linked, as when this app cannot write its links;
+// the model then loads from the shared path.
 async function linkUnit(
   shared: string,
   link: string,
@@ -221,6 +222,9 @@ async function linkUnit(
     if (errorCode(error) === 'ENOENT') throw new SharedFileGoneError(shared)
     throw error
   }
+  // A link to a symbolic link would point elsewhere from the app's folder, as a
+  // relative target resolves from where the link sits: such a unit loads in place.
+  if (await containsSymlink(shared)) return false
   try {
     if (!stats.isDirectory()) {
       await linkFile(shared, link, signal)
@@ -242,6 +246,18 @@ async function linkUnit(
     }
     return false
   }
+}
+
+async function containsSymlink(target: string): Promise<boolean> {
+  const stats = await lstatOrNull(target)
+  if (!stats) return false
+  if (stats.isSymbolicLink()) return true
+  if (!stats.isDirectory()) return false
+  const entries = (await fsPromises.readdir(target)) as string[]
+  for (const name of entries) {
+    if (await containsSymlink(path.join(target, name))) return true
+  }
+  return false
 }
 
 async function linkFile(
