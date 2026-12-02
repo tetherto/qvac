@@ -53,6 +53,34 @@ test('findCatalogEntry includes larger agent-friendly model families', () => {
   assert.equal(findCatalogEntry('gemma4-31b')?.name, 'Gemma4 31B')
 })
 
+test('findCatalogEntry includes the newer and larger chat models', () => {
+  assert.equal(resolveModelConstant('qwen3.8-27b'), 'QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL')
+  assert.equal(resolveModelConstant('gemma4-2b'), 'GEMMA4_2B_MULTIMODAL_Q4_K_M')
+  assert.equal(resolveModelConstant('gemma4-4b'), 'GEMMA4_4B_MULTIMODAL_Q4_K_M')
+  assert.equal(resolveModelConstant('inkling-2-mini'), 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M')
+  assert.equal(
+    resolveModelConstant('ternary-bonsai-2.5-27b'),
+    'TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0'
+  )
+})
+
+test('a friendly id for a multi-file model resolves to its first shard', () => {
+  assert.equal(resolveModelConstant('gpt-oss-120b'), 'GPT_OSS_120B_INST_Q4_K_M_SHARD')
+  assert.equal(
+    resolveModelConstant('qwen3.8-flash-next'),
+    'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD'
+  )
+  assert.equal(
+    resolveModelConstant('glm-5.3-flash'),
+    'GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD'
+  )
+  assert.equal(resolveModelConstant('deepseek-v4-flash'), 'DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD')
+  assert.equal(
+    resolveModelConstant('deepseek-v4.1-flash'),
+    'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD'
+  )
+})
+
 test('isCatalogId is true only for public ids, not constants', () => {
   assert.equal(isCatalogId('qwen3.5-9b'), true)
   assert.equal(isCatalogId('gpt-oss-20b'), true)
