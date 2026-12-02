@@ -193,7 +193,6 @@ jobs:
             commit --quiet -F "$RUNNER_TEMP/message.txt"
           mkdir -p "$RUNNER_TEMP/pin"
           git format-patch --binary -1 --stdout > "$RUNNER_TEMP/pin/pin.patch"
-          cp "$RUNNER_TEMP/pins.md" "$RUNNER_TEMP/pin/pins.md"
 
       - name: Hand the pin to the publish job
         if: steps.pins.outputs.moved != '0'
@@ -239,8 +238,16 @@ jobs:
           path: ${{ runner.temp }}/pin
 
       # The pin job ran the release branch's code, so this job trusts none of
-      # what it hands over: each value and every path the patch touches is
-      # checked here, before any tag or branch is pushed.
+      # what it hands over. Whatever that job produced, this job can only:
+      #
+      #   - push tags named docs/<package>-v<X.Y>-<sha12>, on the checked SHA;
+      #   - push one commit on top of the checked main, to docs/pin-<branch>,
+      #     changing only regular files under docs/website/versions/ and
+      #     docs/website/content/docs/, with a message this job writes;
+      #   - open or update one pull request whose title and body this job
+      #     writes; it merges only through review and the required checks.
+      #
+      # Every value and the commit are checked here, before anything is pushed.
       - name: Check what the pin job hands over
         shell: bash
         env:
@@ -266,13 +273,15 @@ jobs:
           # patch text: `git am` decodes what `git apply --numstat` would not
           # see (a base64 mail body, a rename's old path). The commit may touch
           # only the versions files and the pages beside them; `--no-renames`
-          # lists both sides of a move.
+          # lists both sides of a move. A path is plain characters only, so the
+          # pull request body can list it verbatim.
           check_path() {
             case "$1" in
               *..*) fail "The pin commit touches a path outside the docs pins: $1" ;;
               docs/website/versions/*|docs/website/content/docs/*) ;;
               *) fail "The pin commit touches a path outside the docs pins: $1" ;;
             esac
+            [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "The pin commit touches a path with unexpected characters: $1"
           }
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -284,6 +293,32 @@ jobs:
           while IFS= read -r -d '' path; do
             check_path "$path"
           done < "$RUNNER_TEMP/pin/paths"
+          # Regular files only: a symlink (120000) would make the site build
+          # read a file outside the repository, and a gitlink (160000) has no
+          # place in the docs. A deleted file shows mode 000000.
+          git diff --raw -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/raw"
+          while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+            read -r _ mode _ <<< "${meta#:}"
+            case "$mode" in
+              100644|000000) ;;
+              *) fail "The pin commit gives ${path} mode ${mode}; only regular files are allowed." ;;
+            esac
+          done < "$RUNNER_TEMP/pin/raw"
+          # The message and the pull request body are written here, from the
+          # checked values, never taken from the pin job.
+          {
+            echo "Pins the documentation lines released by \`${BRANCH}\` to \`${SHA}\`."
+            echo
+            echo "Tags:"
+            for tag in $TAGS; do echo "- \`${tag}\`"; done
+            echo
+            echo "Files:"
+            while IFS= read -r -d '' path; do echo "- \`${path}\`"; done < "$RUNNER_TEMP/pin/paths"
+            echo
+            echo "Opened by [docs-pin-update](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          } > "$RUNNER_TEMP/pin/body.md"
+          { echo "docs: pin the documentation lines of ${BRANCH}"; echo; cat "$RUNNER_TEMP/pin/body.md"; } > "$RUNNER_TEMP/pin/message.txt"
+          git commit --quiet --amend --reset-author -F "$RUNNER_TEMP/pin/message.txt"
 
       - name: Tag the pinned commits
         shell: bash
@@ -316,9 +351,9 @@ jobs:
           # The check step already applied and checked the pin commit on "$head".
           git push --force origin "$head"
           if [ -n "$(gh pr list --head "$head" --base main --state open --json number --jq '.[0].number')" ]; then
-            gh pr edit "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/pins.md"
+            gh pr edit "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
           else
-            gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/pins.md"
+            gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
           fi
           if [ "$AS_APP" = "true" ]; then
             # Merges once the approvals and required checks are in. The pin job
