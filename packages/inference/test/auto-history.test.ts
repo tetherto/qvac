@@ -228,7 +228,17 @@ const INKLING_CASES: Array<[string, string, string]> = [
     'ran itDone'
   ],
   ['answer cut off', INKLING_THINK + '<|message_model|><|content_text|>Partial ans', 'Partial ans'],
-  ['reasoning cut off', '<|message_model|><|content_thinking|>still thinking', '']
+  ['reasoning cut off', '<|message_model|><|content_thinking|>still thinking', ''],
+  [
+    'reasoning left open before an answer',
+    '<|message_model|><|content_thinking|>Greet them.' + inklingAnswer('Hello!'),
+    'Hello!'
+  ],
+  [
+    'answer left open before another answer',
+    '<|message_model|><|content_text|>A' + inklingAnswer('B'),
+    'AB'
+  ]
 ]
 
 test('auto kv-cache history: Inkling turns normalize to the streamed answer', (t) => {
@@ -260,6 +270,40 @@ test('auto kv-cache history: an Inkling turn saves the key its answer looks up',
       { role: 'user', content: 'And Germany?' }
     ])
     t.is(JSON.stringify(lookup), JSON.stringify(saved))
+  }
+})
+
+test('auto kv-cache history: a call after an Inkling block left open keeps the streamed answer', (t) => {
+  const call =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Lima"}}<|end_message|>'
+  const cases: Array<[string, string]> = [
+    ['<|message_model|><|content_text|>Let me look.' + call, 'Let me look.'],
+    ['<|message_model|><|content_thinking|>Need the weather.' + call, ''],
+    [
+      call.slice(0, -'<|end_message|>'.length) +
+        '<|message_model|><|content_text|>Done<|end_message|>',
+      ''
+    ]
+  ]
+  for (const [raw, answer] of cases) {
+    const n = createCompletionNormalizer({
+      capabilities: { toolCalling: 'textParse', thinkingFraming: 'thinkTags' },
+      tools: [
+        {
+          type: 'function',
+          name: 'get_weather',
+          description: 'Weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      ],
+      captureThinking: true,
+      emitRawDeltas: false,
+      toolDialect: 'inkling'
+    })
+    n.push(raw)
+    n.finish({ stopReason: 'eos' })
+    t.is(n.getAccumulated().contentText, answer, `${raw}: stream`)
+    t.is(normalizeAssistantCacheContent(raw), answer, raw)
   }
 })
 
