@@ -1184,8 +1184,9 @@ LoRA adapter rather than a hosted `fine_tuned_model` (always `null`).
 ## Vector stores
 
 Vector stores run on `@qvac/rag`, on disk next to the model cache. Attach,
-search and the file routes embed with the default `embedding` model under
+search and file delete embed with the default `embedding` model under
 `serve.models`; a store keeps the embedding model it was first ingested with.
+Listing and reading files only read the store's record and need no model.
 Attach takes UTF-8 text uploaded through `POST /v1/files`.
 
 ### Chunking
@@ -1201,11 +1202,17 @@ Attach takes UTF-8 text uploaded through `POST /v1/files`.
 A store keeps the default it had when its first file was attached. File objects
 report the chunking they were cut with as a `static` strategy.
 
+Each chunk must also fit one input of the embedding model: the smaller of its
+loaded context and its `batchSize` (default 1024). A 512-token model such as
+GTE-large takes chunks below 512; EmbeddingGemma below 1024. Attach refuses a
+larger chunk size with `chunk_size_too_large`, and so does an ingest whose chunk
+still comes out too long for the model.
+
 ### Deviations from the OpenAI spec
 
 - `file_ids` on create is ignored; attach files one at a time.
 - `GET /v1/vector_stores/{id}/files` lists in ingest order; attaching a file again moves it to the end. Every file is `completed`.
-- The file routes need the store's embedding model when the store holds files.
+- File delete needs the store's embedding model when the store holds files.
 - `attributes`, search `filters`, `ranking_options` and `rewrite_query` are ignored (logged). There is no `file_batches` route.
 
 ### Errors
@@ -1214,6 +1221,7 @@ report the chunking they were cut with as a `static` strategy.
 | ---- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | 400  | `invalid_chunking_strategy`                                                                                                   | Unknown `type`, or `static` values outside the limits above     |
 | 400  | `invalid_limit` / `invalid_order` / `invalid_filter`                                                                          | Bad list query parameter                                        |
+| 400  | `chunk_size_too_large`                                                                                                        | A chunk does not fit the embedding model's input                |
 | 400  | `invalid_cursor`                                                                                                              | `after` / `before` names a file the store does not have         |
 | 400  | `unsupported_file_type` / `empty_file`                                                                                        | Attached file is binary, or empty after trimming                |
 | 400  | `no_embedding_model_configured` / `ambiguous_embedding_model`                                                                 | No single default `embedding` model                             |

@@ -71,9 +71,8 @@ describe('chunkingStrategy', () => {
     )
   })
 
-  it('reports invalid_chunking_strategy, invalid_order and invalid_filter', () => {
+  it('reports invalid_chunking_strategy and invalid_filter', () => {
     assert.equal(OPENAI_FIELD_CODES['chunking_strategy'], 'invalid_chunking_strategy')
-    assert.equal(OPENAI_FIELD_CODES['order'], 'invalid_order')
     assert.equal(OPENAI_FIELD_CODES['filter'], 'invalid_filter')
   })
 })

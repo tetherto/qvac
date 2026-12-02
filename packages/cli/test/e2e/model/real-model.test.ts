@@ -890,6 +890,38 @@ describe('vector stores', () => {
 
     await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${vs}` })
   })
+
+  // EmbeddingGemma at the default batch size takes at most 1024 tokens per input.
+  it('accepts chunks the embedding model fits and refuses larger ones', async () => {
+    const vs = ((await post('/v1/vector_stores', { name: 'fit' })).json() as any).id
+    const text = Array.from({ length: 400 }, (_, i) => `Comet ${i} crosses the sky.`).join(' ')
+    async function attach(size: number) {
+      const up = await server().inject({
+        method: 'POST',
+        url: '/v1/files',
+        ...multipart([
+          { name: 'file', filename: 'comets.txt', contentType: 'text/plain', data: textFile(text) },
+          { name: 'purpose', value: 'assistants' }
+        ])
+      })
+      return post(`/v1/vector_stores/${vs}/files`, {
+        file_id: (up.json() as any).id,
+        chunking_strategy: {
+          type: 'static',
+          static: { max_chunk_size_tokens: size, chunk_overlap_tokens: 0 }
+        }
+      })
+    }
+    const fits = await attach(512)
+    assert.equal(fits.statusCode, 200, fits.payload)
+    assert.equal((fits.json() as any).status, 'completed')
+    for (const size of [1024, 4096]) {
+      const res = await attach(size)
+      assertStatusAndError(res, 400, 'chunk_size_too_large')
+      assert.match((res.json() as any).error.message, new RegExp(`${size} tokens`))
+    }
+    await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${vs}` })
+  })
 })
 
 describe('responses API', () => {

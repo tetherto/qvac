@@ -1,5 +1,9 @@
-import { describe, it } from 'node:test'
+import { after, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createRagBackend, vectorStoreDirFor } from '@/serve/extensions/openai/adapters/rag-backend'
 import { useServer } from '../helpers/server.js'
 import { assertStatusAndError } from '../helpers/http.js'
 
@@ -110,5 +114,53 @@ describe('serve: vector store files without an embedding model', () => {
       404,
       'vector_store_not_found'
     )
+  })
+})
+
+// The store was ingested under another alias; the configured one points at a
+// model that cannot load. Listing and reading files still work from the record.
+describe('serve: vector store files after the embedding alias changed', () => {
+  const root = mkdtempSync(join(tmpdir(), 'qvac-cli-vs-alias-'))
+  const cacheDirectory = join(root, 'models')
+  after(() => rmSync(root, { recursive: true, force: true }))
+  const server = useServer({
+    config: {
+      cacheDirectory,
+      serve: {
+        models: {
+          'new-embed': {
+            type: 'llamacpp-embedding',
+            src: 'hyper://example.invalid/model',
+            preload: false
+          }
+        }
+      }
+    }
+  })
+
+  it('lists and reads files without loading the embedding model', async () => {
+    const seed = createRagBackend({
+      dir: vectorStoreDirFor(cacheDirectory),
+      embedTexts: (_id, texts) => Promise.resolve(texts.map(() => [1, 0.5]))
+    })
+    await seed.attach(
+      'vs_old',
+      { alias: 'old-embed', sdkModelId: 'old', model: 'old.gguf', revision: '', config: '{}' },
+      { fileId: 'file-1', fileName: 'moon.txt', text: 'The moon orbits.' }
+    )
+    await seed.close()
+
+    const list = await server().inject({ method: 'GET', url: '/v1/vector_stores/vs_old/files' })
+    assert.equal(list.statusCode, 200, list.payload)
+    assert.deepEqual(
+      (list.json() as { data: { id: string }[] }).data.map((f) => f.id),
+      ['file-1']
+    )
+    const one = await server().inject({
+      method: 'GET',
+      url: '/v1/vector_stores/vs_old/files/file-1'
+    })
+    assert.equal(one.statusCode, 200, one.payload)
+    assert.equal((one.json() as { id: string }).id, 'file-1')
   })
 })

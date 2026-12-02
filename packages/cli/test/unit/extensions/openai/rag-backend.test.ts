@@ -9,6 +9,8 @@ import {
   EmbeddingModelChangedError,
   VectorStoreInUseError,
   vectorStoreDirFor,
+  ChunkTooLargeError,
+  type EmbeddingModelRef,
   type EmbedTexts
 } from '@/serve/extensions/openai/adapters/rag-backend'
 
@@ -29,6 +31,10 @@ const model = {
   model: 'gte-large.gguf',
   revision: 'abc123',
   config: '{"pooling":"mean"}'
+}
+
+function lazy(ref: EmbeddingModelRef): () => Promise<EmbeddingModelRef> {
+  return () => Promise.resolve(ref)
 }
 
 async function withDir(run: (dir: string) => Promise<void>) {
@@ -488,7 +494,7 @@ describe('createRagBackend', () => {
       await backend.close()
 
       const reopened = createRagBackend({ dir, embedTexts })
-      const files = await reopened.listFiles('vs_chunk', model)
+      const files = await reopened.listFiles('vs_chunk', lazy(model))
       assert.deepEqual(
         files.map((f) => [f.fileId, f.chunking, f.chunkCount]),
         [
@@ -505,7 +511,7 @@ describe('createRagBackend', () => {
   it('lists files in ingest order with their size and attach time', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })
-      assert.deepEqual(await backend.listFiles('vs_list', model), [])
+      assert.deepEqual(await backend.listFiles('vs_list', lazy(model)), [])
       const before = Date.now()
       await backend.attach('vs_list', model, {
         fileId: 'file-z',
@@ -514,7 +520,7 @@ describe('createRagBackend', () => {
         usageBytes: 9
       })
       await backend.attach('vs_list', model, { fileId: 'file-a', fileName: 'a.txt', text: 'Oven.' })
-      const files = await backend.listFiles('vs_list', model)
+      const files = await backend.listFiles('vs_list', lazy(model))
       assert.deepEqual(
         files.map((f) => [f.fileId, f.fileName, f.usageBytes]),
         [
@@ -531,14 +537,14 @@ describe('createRagBackend', () => {
         text: 'A moon in orbit.'
       })
       assert.deepEqual(
-        (await backend.listFiles('vs_list', model)).map((f) => f.fileId),
+        (await backend.listFiles('vs_list', lazy(model))).map((f) => f.fileId),
         ['file-a', 'file-z']
       )
 
       // So does attaching it again with unchanged content.
       await backend.attach('vs_list', model, { fileId: 'file-a', fileName: 'a.txt', text: 'Oven.' })
       assert.deepEqual(
-        (await backend.listFiles('vs_list', model)).map((f) => f.fileId),
+        (await backend.listFiles('vs_list', lazy(model))).map((f) => f.fileId),
         ['file-z', 'file-a']
       )
       await backend.close()
@@ -556,7 +562,7 @@ describe('createRagBackend', () => {
       for (const [fileId, text] of seeded) {
         await backend.attach('vs_mig', model, { fileId, fileName: `${fileId}.txt`, text })
       }
-      const before = await backend.listFiles('vs_mig', model)
+      const before = await backend.listFiles('vs_mig', lazy(model))
       await backend.close()
 
       const recordPath = path.join(dir, 'stores', 'vs_mig', 'store.json')
@@ -570,7 +576,7 @@ describe('createRagBackend', () => {
       await writeFile(recordPath, JSON.stringify(record))
 
       const reopened = createRagBackend({ dir, embedTexts })
-      assert.deepEqual(await reopened.listFiles('vs_mig', model), before)
+      assert.deepEqual(await reopened.listFiles('vs_mig', lazy(model)), before)
       // Unchanged content leaves RAG's order alone; the attach order still moves.
       await reopened.attach('vs_mig', model, {
         fileId: 'file-1',
@@ -578,7 +584,7 @@ describe('createRagBackend', () => {
         text: 'Moon.'
       })
       assert.deepEqual(
-        (await reopened.listFiles('vs_mig', model)).map((f) => f.fileId),
+        (await reopened.listFiles('vs_mig', lazy(model))).map((f) => f.fileId),
         ['file-2', 'file-3', 'file-1']
       )
       await reopened.close()
@@ -600,7 +606,7 @@ describe('createRagBackend', () => {
         { fileId: 'file-1', fileName: 'a.txt', text: LONG_TEXT, usageBytes: 7 },
         { storeChunking: SMALL }
       )
-      const [before] = await backend.listFiles('vs_retry', model)
+      const [before] = await backend.listFiles('vs_retry', lazy(model))
 
       fail = true
       await assert.rejects(
@@ -612,8 +618,8 @@ describe('createRagBackend', () => {
         ),
         /embedding failed/
       )
-      assert.deepEqual(await backend.listFiles('vs_retry', model), [before])
-      assert.deepEqual(await backend.getFile('vs_retry', model, 'file-1'), before)
+      assert.deepEqual(await backend.listFiles('vs_retry', lazy(model)), [before])
+      assert.deepEqual(await backend.getFile('vs_retry', lazy(model), 'file-1'), before)
       await backend.close()
     })
   })
@@ -621,16 +627,12 @@ describe('createRagBackend', () => {
   it('reads one file, or null when the store does not have it', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })
-      assert.equal(await backend.getFile('vs_get', model, 'file-1'), null)
+      assert.equal(await backend.getFile('vs_get', lazy(model), 'file-1'), null)
       await backend.attach('vs_get', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
       await backend.attach('vs_get', model, { fileId: 'file-2', fileName: 'o.txt', text: 'Oven.' })
-      const listed = await backend.listFiles('vs_get', model)
-      assert.deepEqual(await backend.getFile('vs_get', model, 'file-2'), listed[1])
-      assert.equal(await backend.getFile('vs_get', model, 'file-nope'), null)
-      await assert.rejects(
-        backend.getFile('vs_get', { ...model, revision: 'def456' }, 'file-1'),
-        EmbeddingModelChangedError
-      )
+      const listed = await backend.listFiles('vs_get', lazy(model))
+      assert.deepEqual(await backend.getFile('vs_get', lazy(model), 'file-2'), listed[1])
+      assert.equal(await backend.getFile('vs_get', lazy(model), 'file-nope'), null)
       await backend.close()
     })
   })
@@ -647,7 +649,7 @@ describe('createRagBackend', () => {
       await writeFile(recordPath, JSON.stringify(record))
 
       const reopened = createRagBackend({ dir, embedTexts })
-      const [file] = await reopened.listFiles('vs_old', model)
+      const [file] = await reopened.listFiles('vs_old', lazy(model))
       assert.deepEqual(
         { ...file },
         {
@@ -673,7 +675,7 @@ describe('createRagBackend', () => {
       assert.equal(await backend.deleteFile('vs_del', model, 'file-1'), true)
       assert.equal(await backend.deleteFile('vs_del', model, 'file-1'), false)
       assert.deepEqual(
-        (await backend.listFiles('vs_del', model)).map((f) => f.fileId),
+        (await backend.listFiles('vs_del', lazy(model))).map((f) => f.fileId),
         ['file-2']
       )
       const hits = await backend.search('vs_del', model, 'moon oven', 5)
@@ -684,21 +686,124 @@ describe('createRagBackend', () => {
 
       assert.equal(await backend.deleteFile('vs_del', model, 'file-2'), true)
       assert.deepEqual(await backend.list(), ['vs_del'])
-      assert.deepEqual(await backend.listFiles('vs_del', model), [])
+      assert.deepEqual(await backend.listFiles('vs_del', lazy(model)), [])
       await backend.close()
     })
   })
 
-  it('rejects listing or deleting files with another embedding model', async () => {
+  it('lists and reads files without the model unless the record needs migrating', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_lazy', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      await backend.close()
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      const unresolved = () => Promise.reject(new Error('model resolved'))
+      const [file] = await reopened.listFiles('vs_lazy', unresolved)
+      assert.equal(file?.fileId, 'file-1')
+      assert.equal((await reopened.getFile('vs_lazy', unresolved, 'file-1'))?.fileId, 'file-1')
+      assert.equal(await reopened.getFile('vs_lazy', unresolved, 'file-nope'), null)
+
+      const recordPath = path.join(dir, 'stores', 'vs_lazy', 'store.json')
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        fileDetails: Record<string, Record<string, unknown>>
+      }
+      delete record.fileDetails['file-1']?.['seq']
+      await writeFile(recordPath, JSON.stringify(record))
+      await assert.rejects(reopened.listFiles('vs_lazy', unresolved), /model resolved/)
+      await assert.rejects(
+        reopened.listFiles('vs_lazy', lazy({ ...model, revision: 'def456' })),
+        EmbeddingModelChangedError
+      )
+      assert.equal((await reopened.listFiles('vs_lazy', lazy(model)))[0]?.fileId, 'file-1')
+      await reopened.close()
+    })
+  })
+
+  it('rejects searching or deleting files with another embedding model', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })
       await backend.attach('vs_m', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
       const swapped = { ...model, revision: 'def456' }
-      await assert.rejects(backend.listFiles('vs_m', swapped), EmbeddingModelChangedError)
+      await assert.rejects(backend.search('vs_m', swapped, 'moon', 1), EmbeddingModelChangedError)
       await assert.rejects(
         backend.deleteFile('vs_m', swapped, 'file-1'),
         EmbeddingModelChangedError
       )
+      await backend.close()
+    })
+  })
+
+  it('refuses a chunk size the embedding model cannot take before ingesting', async () => {
+    await withDir(async (dir) => {
+      let embedded = 0
+      const counting: EmbedTexts = (modelId, texts) => {
+        embedded++
+        return embedTexts(modelId, texts)
+      }
+      const backend = createRagBackend({ dir, embedTexts: counting })
+      const small = { ...model, maxInputTokens: 512 }
+      const err = await backend
+        .attach(
+          'vs_fit',
+          small,
+          { fileId: 'file-1', fileName: 'a.txt', text: 'Moon.' },
+          { chunking: { chunkSize: 512, chunkOverlap: 0 } }
+        )
+        .catch((e: unknown) => e)
+      assert.ok(err instanceof ChunkTooLargeError)
+      assert.equal(err.chunkSize, 512)
+      assert.equal(err.limit, 512)
+      assert.match(err.message, /512 tokens/)
+      assert.equal(embedded, 0)
+      assert.deepEqual(await backend.list(), [])
+
+      // The store's default counts too, and the rag default fits.
+      await assert.rejects(
+        backend.attach(
+          'vs_fit',
+          small,
+          { fileId: 'file-1', fileName: 'a.txt', text: 'Moon.' },
+          { storeChunking: { chunkSize: 800, chunkOverlap: 400 } }
+        ),
+        ChunkTooLargeError
+      )
+      const info = await backend.attach('vs_fit', small, {
+        fileId: 'file-1',
+        fileName: 'a.txt',
+        text: 'Moon.'
+      })
+      assert.deepEqual(info.chunking, DEFAULT_CHUNKING)
+      await backend.close()
+    })
+  })
+
+  it('reports an embedding input over the model limit as a chunk size error', async () => {
+    await withDir(async (dir) => {
+      const overflow: EmbedTexts = (modelId, texts) =>
+        texts[0] === 'dimension probe'
+          ? embedTexts(modelId, texts)
+          : Promise.reject(
+              new Error('embed failed', {
+                cause: new Error(
+                  'tokenizeInput: context overflow: number of tokens in prompt 0 (530) ' +
+                    'exceeds effective context size (512)'
+                )
+              })
+            )
+      const backend = createRagBackend({ dir, embedTexts: overflow })
+      const err = await backend
+        .attach(
+          'vs_over',
+          model,
+          { fileId: 'file-1', fileName: 'a.txt', text: LONG_TEXT },
+          { chunking: { chunkSize: 400, chunkOverlap: 0 } }
+        )
+        .catch((e: unknown) => e)
+      assert.ok(err instanceof ChunkTooLargeError, String(err))
+      assert.equal(err.chunkSize, 400)
+      assert.equal(err.limit, 512)
+      assert.deepEqual(await backend.list(), [])
       await backend.close()
     })
   })

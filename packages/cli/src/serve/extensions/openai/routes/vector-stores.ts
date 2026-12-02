@@ -1,4 +1,5 @@
 import type { FastifyReply } from 'fastify'
+import { embedBatch } from '@qvac/sdk'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { HttpError } from '@/serve/lib/http-error'
 import {
@@ -23,10 +24,12 @@ import {
   type VectorStoreMeta
 } from '@/serve/core/stores/vector-stores'
 import {
+  ChunkTooLargeError,
   EmbeddingModelChangedError,
   VectorStoreInUseError,
   type AttachOptions,
   type EmbeddingModelRef,
+  type ModelSource,
   type VectorStoreFileInfo
 } from '@/serve/extensions/openai/adapters/rag-backend'
 import {
@@ -59,7 +62,8 @@ is created on the first \`POST /v1/vector_stores/{id}/files\`.
 **\`chunking_strategy\`** becomes the default for files attached to the store
 without their own. \`auto\` uses the \`@qvac/rag\` defaults (256 tokens, 50
 overlap); \`static\` takes \`max_chunk_size_tokens\` (100-4096) and
-\`chunk_overlap_tokens\` (at most half the chunk size). The store keeps it
+\`chunk_overlap_tokens\` (at most half the chunk size). Chunks must also fit
+the embedding model's input, which attach checks. The store keeps it
 once its first file is attached. An invalid strategy fails with
 \`invalid_chunking_strategy\` (400).
 
@@ -101,7 +105,10 @@ vector store. Attaching the same \`file_id\` again replaces its chunks.
 
 **\`chunking_strategy\`** applies to this file only; without it the file gets
 the store's strategy. Same rules as on store create, and an invalid one fails
-with \`invalid_chunking_strategy\` (400). \`attributes\` is logged as ignored.
+with \`invalid_chunking_strategy\` (400). A chunk size the embedding model
+cannot take in one input (the smaller of its context and \`batchSize\`), or an
+ingest whose chunk comes out too long for it, fails with
+\`chunk_size_too_large\` (400). \`attributes\` is logged as ignored.
 
 **Side effects**: on success the file is removed from the ephemeral-files
 store and the store's \`embeddingAlias\` is recorded.
@@ -111,9 +118,10 @@ Same embedding-model resolution + mismatch rules as
 
 **Errors**: \`vector_store_not_found\` (404), \`file_not_found\` (404),
 \`unsupported_file_type\` (400), \`empty_file\` (400),
-\`invalid_chunking_strategy\` (400), \`no_embedding_model_configured\` (400),
-\`ambiguous_embedding_model\` (400), \`embedding_model_mismatch\` (400),
-\`vector_store_in_use\` (409), \`vector_store_ingest_failed\` (500).
+\`invalid_chunking_strategy\` (400), \`chunk_size_too_large\` (400),
+\`no_embedding_model_configured\` (400), \`ambiguous_embedding_model\` (400),
+\`embedding_model_mismatch\` (400), \`vector_store_in_use\` (409),
+\`vector_store_ingest_failed\` (500).
 `.trim(),
   listFiles: `
 List the files attached to the vector store, newest first by default. Cursor
@@ -122,8 +130,9 @@ and \`after\` / \`before\` (file ids). Order follows ingest order; attaching a
 file again moves it to the end. Every listed file is \`completed\`, so a
 \`filter\` other than \`completed\` returns an empty page.
 
-A store with files on disk needs its embedding model to list them, with the
-same resolution + mismatch rules as \`POST /v1/vector_stores/{id}/search\`.
+Listing reads the store's record and does not load the embedding model. Only
+a store written before attach order was recorded needs it once, with the same
+resolution + mismatch rules as \`POST /v1/vector_stores/{id}/search\`.
 
 **Errors**: \`vector_store_not_found\` (404), \`invalid_limit\` /
 \`invalid_order\` / \`invalid_filter\` (400), \`invalid_cursor\` (400, the cursor
@@ -478,16 +487,23 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       if (req.body.chunking_strategy !== undefined) {
         options.chunking = chunkingFromStrategy(req.body.chunking_strategy)
       }
+      const model: EmbeddingModelRef = {
+        ...embeddingModelRef(embedding),
+        maxInputTokens: await embedInputLimit(embedding)
+      }
       let attached: VectorStoreFileInfo
       try {
         attached = await openai.ragBackend.attach(
           id,
-          embeddingModelRef(embedding),
+          model,
           { fileId, fileName: record.fileName, text, usageBytes: record.data.length },
           options
         )
       } catch (err) {
         if (err instanceof EmbeddingModelChangedError) throwModelChanged(err)
+        if (err instanceof ChunkTooLargeError) {
+          throw new HttpError(400, 'chunk_size_too_large', err.message)
+        }
         if (err instanceof VectorStoreInUseError) {
           throw new HttpError(409, 'vector_store_in_use', err.message)
         }
@@ -507,11 +523,13 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     }
   )
 
-  // A store with nothing on disk has no files and needs no model: model is null.
+  // Listing and reading files only needs the model for a record that has to
+  // be migrated, so `model` resolves it on demand. It is null when the store
+  // has nothing on disk.
   async function storeWithFiles(
     id: string,
     reply: FastifyReply
-  ): Promise<{ meta: VectorStoreMeta; model: EmbeddingModelRef | null }> {
+  ): Promise<{ meta: VectorStoreMeta; model: ModelSource | null }> {
     const ctx = app.qvac
     const ragInfo = await safeListStores(ctx)
     const meta = openai.vectorStores.get(id) ?? syntheticFromWorkspace(id, ragInfo.workspaces)
@@ -520,10 +538,14 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     }
     if (!workspaceInfoFor(id, ragInfo.workspaces).exists) return { meta, model: null }
 
-    const embedding = await resolveEmbeddingModel(ctx, reply)
-    if (!embedding.ok) throw new HttpError(embedding.status, embedding.code, embedding.message)
-    await assertSameEmbedding(openai, id, meta.embeddingAlias, embedding.entry.alias)
-    return { meta, model: embeddingModelRef(embedding) }
+    const recorded = meta.embeddingAlias
+    async function model(): Promise<EmbeddingModelRef> {
+      const embedding = await resolveEmbeddingModel(ctx, reply)
+      if (!embedding.ok) throw new HttpError(embedding.status, embedding.code, embedding.message)
+      await assertSameEmbedding(openai, id, recorded, embedding.entry.alias)
+      return embeddingModelRef(embedding)
+    }
+    return { meta, model }
   }
 
   async function listStoreFiles(
@@ -648,6 +670,7 @@ function throwBackendError(
   code: string,
   doing: string
 ): never {
+  if (err instanceof HttpError) throw err
   if (err instanceof EmbeddingModelChangedError) throwModelChanged(err)
   if (err instanceof VectorStoreInUseError) {
     throw new HttpError(409, 'vector_store_in_use', err.message)
@@ -820,6 +843,38 @@ function embeddingModelRef(embedding: EmbeddingResolutionOk): EmbeddingModelRef 
     revision: typeof src === 'string' ? '' : src.sha256Checksum,
     config: vectorConfigJson(embedding.entry.config)
   }
+}
+
+// The SDK's embedding batch size when the config sets none.
+const DEFAULT_EMBED_BATCH_SIZE = 1024
+const inputLimits = new Map<string, number>()
+
+/**
+ * Most tokens one embedding input takes: the loaded context (the embed stats
+ * report it), and the batch size, which bounds each input too.
+ */
+export function embedInputTokenLimit(
+  config: Record<string, unknown>,
+  ctxSize: number | undefined
+): number {
+  const configured = config['batchSize'] ?? config['batch_size']
+  const batch = typeof configured === 'number' ? configured : DEFAULT_EMBED_BATCH_SIZE
+  return ctxSize === undefined ? batch : Math.min(ctxSize, batch)
+}
+
+async function embedInputLimit(embedding: EmbeddingResolutionOk): Promise<number> {
+  const cached = inputLimits.get(embedding.sdkModelId)
+  if (cached !== undefined) return cached
+  let ctxSize: number | undefined
+  try {
+    const { stats } = await embedBatch({ modelId: embedding.sdkModelId, inputs: ['probe'] })
+    ctxSize = stats?.ctxSize
+  } catch {
+    // The attach itself reports a model that cannot embed.
+  }
+  const limit = embedInputTokenLimit(embedding.entry.config, ctxSize)
+  if (ctxSize !== undefined) inputLimits.set(embedding.sdkModelId, limit)
+  return limit
 }
 
 function stableJson(value: unknown): string {

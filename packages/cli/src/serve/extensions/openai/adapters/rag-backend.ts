@@ -20,7 +20,7 @@ import {
   type EmbeddingsPort,
   type Rag
 } from '@qvac/rag'
-import { embedBatch } from '@qvac/sdk'
+import { ContextOverflowError, embedBatch } from '@qvac/sdk'
 
 // Snap's HOME can be revision-scoped; SNAP_USER_COMMON is stable, as in the SDK.
 const HOME_DIR = process.env['SNAP_USER_COMMON'] ?? os.homedir()
@@ -50,7 +50,12 @@ export interface EmbeddingModelRef {
   revision: string
   /** Load config the vectors depend on (pooling, normalization, ...), as stable JSON. */
   config: string
+  /** Most tokens one input can take, when known. */
+  maxInputTokens?: number
 }
+
+/** Resolves the embedding model only when an operation needs it. */
+export type ModelSource = () => Promise<EmbeddingModelRef>
 
 /** The store was ingested with other weights or settings than the alias now has. */
 export class EmbeddingModelChangedError extends Error {
@@ -64,6 +69,22 @@ export class EmbeddingModelChangedError extends Error {
         `but the alias now resolves to ${requested}.`
     )
     this.name = 'EmbeddingModelChangedError'
+  }
+}
+
+/** Chunks of this size do not fit the embedding model's input. */
+export class ChunkTooLargeError extends Error {
+  constructor(
+    readonly chunkSize: number,
+    readonly alias: string,
+    readonly limit: number | null
+  ) {
+    super(
+      `Chunks of up to ${chunkSize} tokens are too long for embedding model "${alias}"` +
+        (limit === null ? '.' : `, which takes at most ${limit} tokens per input.`) +
+        ' Attach with a smaller chunking_strategy.static.max_chunk_size_tokens.'
+    )
+    this.name = 'ChunkTooLargeError'
   }
 }
 
@@ -125,14 +146,13 @@ export interface RagBackend {
     file: VectorStoreFile & { text: string; usageBytes?: number },
     options?: AttachOptions
   ) => Promise<VectorStoreFileInfo>
-  /** The store's files in attach order; empty when the store holds none. */
-  listFiles: (id: string, model: EmbeddingModelRef) => Promise<VectorStoreFileInfo[]>
+  /**
+   * The store's files in attach order; empty when the store holds none. The
+   * model is resolved only for a record that needs migrating.
+   */
+  listFiles: (id: string, model: ModelSource) => Promise<VectorStoreFileInfo[]>
   /** One file of the store, or null when the store does not have it. */
-  getFile: (
-    id: string,
-    model: EmbeddingModelRef,
-    fileId: string
-  ) => Promise<VectorStoreFileInfo | null>
+  getFile: (id: string, model: ModelSource, fileId: string) => Promise<VectorStoreFileInfo | null>
   /** Removes one file's chunks. Returns false when the store does not have it. */
   deleteFile: (id: string, model: EmbeddingModelRef, fileId: string) => Promise<boolean>
   search: (
@@ -190,6 +210,33 @@ async function embedTextsWithSdk(sdkModelId: string, texts: string[]): Promise<n
 
 function isLockError(err: unknown): boolean {
   return err instanceof Error && /could not be locked/i.test(err.message)
+}
+
+const INPUT_TOO_LONG = /exceeds (?:effective context size|batch size) \((\d+)\)/
+
+// The embedding engine refuses an input over its context or batch size. The
+// limit it names is the one to report; null when the error does not say.
+function inputTooLong(err: unknown): { limit: number | null } | null {
+  let current: unknown = err
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    const match = INPUT_TOO_LONG.exec(current.message)
+    if (match) return { limit: Number(match[1]) }
+    if (current instanceof ContextOverflowError) return { limit: null }
+    current = current.cause
+  }
+  return null
+}
+
+function chunkSizeOf(chunking: Chunking | null): number {
+  return (chunking ?? DEFAULT_CHUNKING).chunkSize
+}
+
+// A chunk of N word tokens is at least N model tokens plus the special ones.
+function assertChunkFits(chunking: Chunking | null, model: EmbeddingModelRef): void {
+  const size = chunkSizeOf(chunking)
+  if (model.maxInputTokens !== undefined && size >= model.maxInputTokens) {
+    throw new ChunkTooLargeError(size, model.alias, model.maxInputTokens)
+  }
 }
 
 function flatten(rows: number[][]): Float32Array {
@@ -557,7 +604,10 @@ export function createRagBackend(
     throw new VectorStoreInUseError(id)
   }
 
-  function effectiveChunking(record: StoreRecord, options: AttachOptions): Chunking | null {
+  function effectiveChunking(
+    record: Pick<StoreRecord, 'chunking'>,
+    options: AttachOptions
+  ): Chunking | null {
     return options.chunking !== undefined ? options.chunking : (record.chunking ?? null)
   }
 
@@ -575,12 +625,25 @@ export function createRagBackend(
     }
   }
 
-  async function ingest(rag: Rag, record: StoreRecord, file: IngestFile) {
-    const result = await rag.ingest({
-      namespace: NAMESPACE,
-      documents: [{ id: file.fileId, text: file.text, metadata: { filename: file.fileName } }]
-    })
+  async function ingest(
+    rag: Rag,
+    record: StoreRecord,
+    file: IngestFile,
+    model: EmbeddingModelRef
+  ): Promise<VectorStoreFileInfo> {
     const details = record.fileDetails?.[file.fileId]
+    let result: Awaited<ReturnType<Rag['ingest']>>
+    try {
+      result = await rag.ingest({
+        namespace: NAMESPACE,
+        documents: [{ id: file.fileId, text: file.text, metadata: { filename: file.fileName } }]
+      })
+    } catch (err) {
+      const tooLong = inputTooLong(err)
+      if (!tooLong) throw err
+      const limit = tooLong.limit ?? model.maxInputTokens ?? null
+      throw new ChunkTooLargeError(chunkSizeOf(details?.chunking ?? null), model.alias, limit)
+    }
     return {
       fileId: file.fileId,
       fileName: file.fileName,
@@ -640,7 +703,7 @@ export function createRagBackend(
     }
     let info: VectorStoreFileInfo
     try {
-      info = await ingest(rag, record, file)
+      info = await ingest(rag, record, file, model)
     } catch (err) {
       // This server still holds the lock, so nothing else was added.
       await closeOpen(id).catch(() => {})
@@ -677,7 +740,7 @@ export function createRagBackend(
     await writeStore(id, updated)
     let info: VectorStoreFileInfo
     try {
-      info = await ingest(rag, updated, file)
+      info = await ingest(rag, updated, file, model)
     } catch (err) {
       await writeStore(id, record).catch(() => {})
       throw err
@@ -687,12 +750,12 @@ export function createRagBackend(
   }
 
   // The record the file routes read. Only records from before attach order
-  // was kept open RAG, once.
-  async function fileRecord(id: string, model: EmbeddingModelRef): Promise<StoreRecord | null> {
+  // was kept need the model, to open RAG once.
+  async function fileRecord(id: string, source: ModelSource): Promise<StoreRecord | null> {
     const record = await readStore(id)
-    if (!record) return null
+    if (!record || !needsMigration(record)) return record
+    const model = await source()
     assertModel(id, record, model)
-    if (!needsMigration(record)) return record
     const opened = await openRag(id, record, model)
     if (!opened) return null
     const docs: DocumentSummary[] = []
@@ -742,6 +805,12 @@ export function createRagBackend(
         for (let attempt = 0; attempt < 3; attempt++) {
           const existing = await readStore(id)
           if (existing) assertModel(id, existing, model)
+          assertChunkFits(
+            existing
+              ? effectiveChunking(existing, options)
+              : effectiveChunking({ chunking: options.storeChunking ?? null }, options),
+            model
+          )
           const result = existing
             ? await attachToStore(id, existing, model, file, options)
             : await createStore(id, model, file, options)
