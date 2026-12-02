@@ -1,7 +1,7 @@
 import test from 'brittle'
 import { audioInputSchema } from '@/schemas/transcription'
 import { imageInputSchema } from '@/schemas/ocr'
-import { attachmentSchema } from '@/schemas/completion-stream'
+import { historyContentPartSchema } from '@/schemas/completion-stream'
 
 // ============== Category B schemas (absolute user paths) ==============
 // These MUST continue to accept all paths — the user intentionally points
@@ -31,10 +31,10 @@ test('imageInputSchema filePath accepts user paths (no-regression)', (t) => {
   }
 })
 
-test('attachmentSchema accepts user paths (no-regression)', (t) => {
-  const paths = ['/Users/me/doc.pdf', '/tmp/attachment.txt', './doc.pdf', '../documents/report.pdf']
+test('media content part accepts user paths (no-regression)', (t) => {
+  const paths = ['/Users/me/photo.jpg', '/tmp/image.png', './photo.jpg', '../pictures/scan.png']
   for (const p of paths) {
-    const result = attachmentSchema.safeParse({ path: p })
+    const result = historyContentPartSchema.safeParse({ type: 'media', path: p })
     t.ok(result.success, `must accept user path: ${p}`)
   }
 })

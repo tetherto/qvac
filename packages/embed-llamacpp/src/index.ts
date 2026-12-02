@@ -67,6 +67,7 @@ export type {
 export { assessFit } from "./fit";
 export type {
   EmbedFitDevice,
+  EmbedFitKind,
   EmbedFitRequest,
   EmbedFitResult,
   EmbedFitStats,

@@ -34,7 +34,6 @@ export {
   type ImageEmbeddingConfig,
   type ImageEmbeddingStats,
   VERBOSITY,
-  type Attachment,
   type HistoryContent,
   type HistoryContentPart,
   type TranscribeStreamSession,

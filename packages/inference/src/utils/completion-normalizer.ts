@@ -36,6 +36,7 @@ type FrameSpec = {
   // An opener that is also ordinary text: it frames a call only once a valid
   // `NAME>` follows, and a frame that recovers nothing is returned as text.
   bare?: boolean
+  endsBefore?: string
 }
 
 const BARE_FUNCTION_FRAME: FrameSpec = {
@@ -142,11 +143,11 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
   },
   inkling: {
     toolFrames: [{ open: INKLING_TOOL_JSON, close: INKLING_END }],
-    thinkingFrames: [{ open: INKLING_THINKING, close: INKLING_END }],
+    thinkingFrames: [{ open: INKLING_THINKING, close: INKLING_END, endsBefore: INKLING_HEADER }],
     contentFrames: [
-      { open: '<|content_text|>', close: INKLING_END },
-      { open: '<|content_invoke_tool_text|>', close: INKLING_END },
-      { open: '<|content_tool_error|>', close: INKLING_END }
+      { open: '<|content_text|>', close: INKLING_END, endsBefore: INKLING_HEADER },
+      { open: '<|content_invoke_tool_text|>', close: INKLING_END, endsBefore: INKLING_HEADER },
+      { open: '<|content_tool_error|>', close: INKLING_END, endsBefore: INKLING_HEADER }
     ],
     dropTokens: [INKLING_END, '<|content_model_end_sampling|>'],
     toolHeader: INKLING_HEADER,
@@ -171,6 +172,20 @@ function namesDeclaredTool(raw: string, frame: FrameSpec, tools: readonly { name
   if (nameLength <= 0) return false
   const name = rest.slice(0, nameLength - 1).trim()
   return tools.some((tool) => tool.name === name)
+}
+
+function findFrameEnd(buf: string, frame: FrameSpec) {
+  const closeIdx = buf.indexOf(frame.close)
+  const nextBlockIdx = frame.endsBefore ? buf.indexOf(frame.endsBefore) : -1
+  if (nextBlockIdx >= 0 && (closeIdx < 0 || nextBlockIdx < closeIdx)) {
+    return { idx: nextBlockIdx, resumeAt: nextBlockIdx }
+  }
+  if (closeIdx >= 0) return { idx: closeIdx, resumeAt: closeIdx + frame.close.length }
+  return null
+}
+
+function frameEndMarkers(frame: FrameSpec) {
+  return frame.endsBefore ? [frame.close, frame.endsBefore] : [frame.close]
 }
 
 // What a turn can end on after a call without making it an example: nothing,
@@ -780,24 +795,23 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       return buf
     }
     const builtin = activeThinkingFrame === BUILTIN_THINKING
-    const closeMarker = activeThinkingFrame.close
-    const closeIdx = buf.indexOf(closeMarker)
+    const end = findFrameEnd(buf, activeThinkingFrame)
     const toolOpen = builtin ? findEarliestMarker(buf, toolOpeners) : null
-    if (toolOpen && (closeIdx < 0 || toolOpen.idx < closeIdx)) {
+    if (toolOpen && (!end || toolOpen.idx < end.idx)) {
       emitThinking(events, buf.slice(0, toolOpen.idx))
       activeThinkingFrame = null
       openToolFrame(toolOpen.marker, markerToEntry.get(toolOpen.marker)!.spec, true)
       return buf.slice(toolOpen.idx + toolOpen.marker.length)
     }
-    if (closeIdx >= 0) {
-      emitThinking(events, buf.slice(0, closeIdx))
+    if (end) {
+      emitThinking(events, buf.slice(0, end.idx))
       closeThinkingBlock(events)
-      return buf.slice(closeIdx + closeMarker.length)
+      return buf.slice(end.resumeAt)
     }
-    const tailLen = trailingPartialMarkerLen(
-      buf,
-      builtin ? [closeMarker, ...toolOpeners] : [closeMarker]
-    )
+    const tailLen = trailingPartialMarkerLen(buf, [
+      ...frameEndMarkers(activeThinkingFrame),
+      ...(builtin ? toolOpeners : [])
+    ])
     const safeLen = buf.length - tailLen
     emitThinking(events, buf.slice(0, safeLen))
     thinkingFramingTail = buf.slice(safeLen)
@@ -846,17 +860,16 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           state = 'content'
           continue
         }
-        const closeMarker = activeContentFrame.close
-        const closeIdx = buf.indexOf(closeMarker)
-        if (closeIdx >= 0) {
-          emitContent(events, buf.slice(0, closeIdx))
-          activeContentFrame = null
+        const end = findFrameEnd(buf, activeContentFrame)
+        if (end) {
+          emitContent(events, buf.slice(0, end.idx))
           contentFramingTail = ''
-          buf = buf.slice(closeIdx + closeMarker.length)
+          buf = buf.slice(end.resumeAt)
+          activeContentFrame = null
           state = 'content'
           continue
         }
-        const tailLen = trailingPartialMarkerLen(buf, [closeMarker])
+        const tailLen = trailingPartialMarkerLen(buf, frameEndMarkers(activeContentFrame))
         const safeLen = buf.length - tailLen
         emitContent(events, buf.slice(0, safeLen))
         contentFramingTail = buf.slice(safeLen)
