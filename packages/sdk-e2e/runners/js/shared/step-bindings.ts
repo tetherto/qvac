@@ -56,6 +56,7 @@ import { StepIncompleteError, type CollectMode, type StepBindings } from '@qvac/
 import type { ResourceManager } from './resource-manager.js'
 import { unitVectors, cosineAtLeast, moreSimilarThan } from './vector-checks.js'
 import { decodeWavToMonoF32, f32ToLeBytes } from './wav-pcm.js'
+import { sdkIndexProvider } from './rag-index-provider.js'
 
 /** How the shared step interpreter reaches this SDK. */
 
@@ -66,6 +67,9 @@ let localRag: Promise<(op: string, params?: Record<string, unknown>) => Promise<
 async function createLocalRag() {
   const { createRagOps } = await import('rag-e2e-plugin/ops')
   return createRagOps({
+    // TurboVec's binding only loads under Bare, so rag here searches the SDK's index.
+    indexProvider: sdkIndexProvider(),
+    fs: fs.promises,
     root: os.tmpdir(),
     join: (...parts) => path.join(...parts),
     async removeDir(dir) {
@@ -1120,14 +1124,14 @@ const ASSERTIONS: Record<
 
     const phases = new Map<string, { batches: Set<number>; total: number }>()
     for (const event of events) {
-      const key = `${event['is_train'] ? 'train' : 'val'}:epoch${String(event['current_epoch'])}`
-      const total = Number(event['total_batches'])
+      const key = `${event['isTrain'] ? 'train' : 'val'}:epoch${String(event['currentEpoch'])}`
+      const total = Number(event['totalBatches'])
       let phase = phases.get(key)
       if (!phase) {
         phase = { batches: new Set(), total }
         phases.set(key, phase)
       }
-      phase.batches.add(Number(event['current_batch']))
+      phase.batches.add(Number(event['currentBatch']))
       if (total > phase.total) phase.total = total
     }
 

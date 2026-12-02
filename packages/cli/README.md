@@ -156,27 +156,29 @@ mode exits `0` once every model is judged.
 **What to pass:**
 
 - A language model is judged at the SDK's default context of 1024 tokens unless
-  `ctx_size` is set. `--set ctx_size=0` reports the longest context that fits.
+  `ctxSize` is set. `--set ctxSize=0` reports the longest context that fits.
 - A model made of several parts needs its companion files and engine in its
   config: a TTS model needs `ttsEngine`, a translation model its `engine` and a
   language pair (`from`, `to`). A translation model is judged once downloaded.
 - A companion file on its own, such as a projector, VAE or codec, cannot be
   judged. It fails with `MODEL_FIT_REJECTED`; judge the model that loads it.
+  The error is followed by a hint, and catalog mode lists these models under
+  their own heading.
 
 **Examples:**
 
 ```bash
 # One model at 8K context
-qvac fit QWEN3_8B_INST_Q4_K_M --set ctx_size=8192
+qvac fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
 
 # Two models loaded together, the larger at the longest context that fits
-qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctx_size=0
+qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
 
 # A translation model with its language pair
 qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 
 # Every SDK model, language models at the longest context that fits, as JSON
-qvac fit --catalog --set llamacpp-completion:ctx_size=0 --json
+qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```
 
 ### `configure`
@@ -495,7 +497,7 @@ Every request, `/openapi.json` included, must carry a `Host` header naming a loo
 
 `--api-key` places the token in the process's command line, which `/proc/<pid>/cmdline` exposes to every local account on Linux. `--api-key-file` reads it from an owner-only file instead; the CLI refuses a path that is not a regular file and warns when the file is readable beyond its owner.
 
-The QVAC surface serves **`POST /qvac/v1/translate`**: text translation through an NMT alias whose `config` carries the `engine` and the `from` / `to` languages. `text` takes one string or an array, and `stream: true` emits Server-Sent Events. **`POST /qvac/v1/ocr`** reads the text in a PNG, JPEG or BMP image through an OCR alias. **`POST /qvac/v1/classifications`** ranks the labels for a PNG or JPEG image through a classification alias. **`/qvac/v1/audio/generations`** and **`/qvac/v1/audio/edits`** generate and edit music as async jobs through an `audiogen` alias, and **`POST /qvac/v1/audio/understandings`** describes a recording. It also serves **`GET /qvac/v1/system`** for the host's CPU, memory and GPU capacity, and **`POST /qvac/v1/models/fit`** to ask whether `serve.models` aliases or SDK model constants fit together before they are loaded. And it serves **`POST /qvac/v1/chat/batch`**: up to 64 chat prompts decoded together on one LLM alias, returned in prompt order. **`POST /qvac/v1/images/upscale`** upscales a PNG or JPEG through an ESRGAN alias loaded with `config.mode: "upscale"` and returns it in the `/v1/images` `b64_json` shape. **`GET /qvac/v1/registry/models`** browses and searches the live model registry, read-only. **`GET /qvac/v1/runtime/state`** and **`GET /qvac/v1/runtime/models`** report the runtime's lifecycle state and loaded models; **`POST /qvac/v1/runtime/suspend`** and **`/resume`** are admin-only and need `--enable-admin`. **`POST /qvac/v1/plugins/:name/invoke`** calls a handler of a custom plugin registered in the worker, admin-only too.
+The QVAC surface serves **`POST /qvac/v1/translate`**: text translation through an NMT alias whose `config` carries the `engine` and the `from` / `to` languages. `text` takes one string or an array, and `stream: true` emits Server-Sent Events. **`POST /qvac/v1/ocr`** reads the text in a PNG, JPEG or BMP image through an OCR alias. **`POST /qvac/v1/classifications`** ranks the labels for a PNG or JPEG image through a classification alias. **`/qvac/v1/audio/generations`** and **`/qvac/v1/audio/edits`** generate and edit music as async jobs through an `audiogen` alias, and **`POST /qvac/v1/audio/understandings`** describes a recording. It also serves **`GET /qvac/v1/system`** for the host's CPU, memory and GPU capacity, and **`POST /qvac/v1/models/fit`** to ask whether `serve.models` aliases or SDK model constants fit together before they are loaded. And it serves **`POST /qvac/v1/chat/batch`**: up to 64 chat prompts decoded together on one LLM alias, returned in prompt order. **`POST /qvac/v1/images/upscale`** upscales a PNG or JPEG through an ESRGAN alias loaded with `config.mode: "upscale"` and returns it in the `/v1/images` `b64_json` shape. **`GET /qvac/v1/registry/models`** browses and searches the live model registry, read-only. **`GET /qvac/v1/runtime/state`** and **`GET /qvac/v1/runtime/models`** report the runtime's lifecycle state and loaded models; **`POST /qvac/v1/runtime/suspend`** and **`/resume`** are admin-only and need `--enable-admin`. **`/qvac/v1/vla/*`** (experimental) predicts robot action chunks from a SmolVLA, π₀.₅ or GR00T alias, reports its hyperparameters, and switches GR00T embodiments. **`POST /qvac/v1/bci/transcriptions`** (experimental, admin-only) transcribes a neural-signal recording through a BCI alias, in the `/v1/audio/transcriptions` shape, with an SSE stream option. **`POST /qvac/v1/plugins/:name/invoke`** calls a handler of a custom plugin registered in the worker, admin-only too.
 
 See **[docs/serve/](./docs/serve/README.md)** for the server reference: shared configuration and model loading, the [QVAC surface](./docs/serve/default.md), and the [OpenAI-compatible surface](./docs/serve/openai.md) — supported `/v1/...` routes, multipart request shapes, and how to register models — including **`whispercpp-audio-translation`** for `POST /v1/audio/translations` (Whisper translate-to-English), the volatile **`POST /v1/responses`** Responses API with `previous_response_id` chaining, the diffusion-backed **`POST /v1/images/generations`** / **`POST /v1/images/edits`** routes (use `--public-base-url <origin>` to enable `response_format=url` responses backed by `GET /v1/files/{id}/content`), and **`POST /v1/audio/speech`** (Chatterbox / Supertonic TTS — `wav` + `pcm` natively, plus `mp3` / `opus` / `aac` / `flac` when `ffmpeg` is on the server's `PATH` — with a `serve.openai.audio.speech.voices` map from OpenAI voice → model alias, and the `GET /v1/audio/voices` / `GET /v1/audio/models` discovery endpoints).
 

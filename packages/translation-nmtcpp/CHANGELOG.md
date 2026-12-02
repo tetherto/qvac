@@ -7,8 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Bergamot `target_prefix` config (camelCase alias `targetPrefix`, also
+  accepted in `pivotConfig`) ([#6037](https://github.com/tetherto/qvac/pull/6037)).
+  Multilingual models such as TranslatePsy-EuroNano en-xx pick their output
+  language from a tag (`##DE`). Bergamot decodes each sentence and each wrapped
+  segment of a long sentence on its own, so a tag written once at the start of
+  an input only reached its first piece. With `target_prefix` set, the addon
+  splits and wraps inputs itself and tags every piece. An input that starts
+  with its own tag of the same form keeps it, so one batch can mix targets.
+  `load()` rejects a prefix with whitespace or one too long for a Bergamot
+  segment.
+
 ### Fixed
 
+- en→pt (Firefox Translations) put `>>por<<` only on the first sentence of an
+  input, and later sentences echoed it into the output
+  ([#6037](https://github.com/tetherto/qvac/pull/6037)). The wrapper now passes
+  it as `target_prefix`, so every sentence and wrapped segment is tagged.
+- A Bergamot `runBatch()` with an empty or whitespace-only entry returned no
+  translations for the whole batch. Each blank entry now translates to `''` in
+  its own place and the other entries are translated
+  ([#6037](https://github.com/tetherto/qvac/pull/6037)).
 - Loading a Bergamot model no longer replaces the process's `std::terminate`
   and Linux `SIGSEGV`/`SIGFPE` handlers with Marian's (QVAC-28896). In
   sdk-kotlin on Linux desktop, the JVM raises `SIGSEGV` itself, and Marian's
@@ -16,6 +37,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   override moves to `1.0.0#2`
   ([tetherto/qvac-ext-marian-dev#17](https://github.com/tetherto/qvac-ext-marian-dev/pull/17)),
   where those handlers are opt-in, and `bergamotInit` opts out explicitly.
+
+## [0.28.1] - 2026-11-27
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.33.0` -> `^0.34.0`, which carries
+  `qvac-fabric` `12032.0.1` -> `12032.2.0`
+  ([#6016](https://github.com/tetherto/qvac/pull/6016)): Inkling 2 and
+  Inkling 2 Mini with the DSpark and DFlash2 speculative drafters, qwen4exp
+  sparse attention over per-token K/V rows, and Vulkan fusions and RDNA3 and
+  RDNA4 matmul tuning. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.34.0` with it.
+- `@qvac/fabric` 0.34 changes the RPC protocol from 118 to 119 and the
+  `common.h` structs, so it is not ABI-compatible with 0.33.x. Every addon
+  loaded in one process must resolve the same `@qvac/fabric` minor.
+  This is a patch release, so existing caret ranges pick it up: mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.34.0` together.
+- This package needed no code change for the new fabric.
 
 ## [0.28.0] - 2026-11-23
 
