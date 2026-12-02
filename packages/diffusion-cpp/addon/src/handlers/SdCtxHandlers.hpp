@@ -71,6 +71,8 @@ struct SdCtxConfig {
                               // (OpenCLIP ViT-H/14) for Wan 2.1 I2V
   std::string esrganPath; // ESRGAN upscaler model for post-generation upscale
   std::string coremlUnetPath;
+  std::string coremlDiffusionPath;
+  std::string coremlTextEncoderPath;
   std::string coremlTaeDecoderPath;
   std::string taesdPath; // Tiny AutoEncoder decoder/preview weights
   // -- LTX-2 (LTXAV) video model inputs --------------------------------------

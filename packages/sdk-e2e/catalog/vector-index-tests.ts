@@ -387,6 +387,68 @@ export const vectorIndexIvfProbeWithoutIvf: TestDefinition = {
   metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
 }
 
+/** Params for the filtered-search case, which indexes the same fixed vectors as the IVF cases. */
+export interface VectorIndexFilteredParams {
+  dim: number
+  ids: string[]
+  vectors: number[][]
+  query: number[]
+  k: number
+  allowedIds: string[]
+  /** The nearest allowed entry; the unfiltered nearest neighbour is not allowed. */
+  expectedId: string
+}
+
+// Closest to '3', then '6'. Allowing only '5' and '6' must return exactly those two
+// hits, '6' first, so a client that drops `allowedIds` returns k hits led by '3'.
+const filteredParams = {
+  dim: 8,
+  ids: ivfParams.ids,
+  vectors: unitVectors,
+  query: [0, 0, 1, 0, 0, 0.5, 0, 0],
+  k: 8,
+  allowedIds: ['5', '6'],
+  expectedId: '6'
+} satisfies VectorIndexFilteredParams
+
+export const vectorIndexFilteredSearch: TestDefinition = {
+  testId: 'vector-index-filtered-search',
+  params: filteredParams,
+  expectation: { validation: 'contains-all', contains: ['hits:2', 'best:6', 'empty-hits:0'] },
+  steps: [
+    ...openFixedIndexSteps,
+    {
+      call: {
+        method: 'vectorIndexSearch',
+        params: {
+          indexId: '$indexId',
+          query: '$params.query',
+          k: '$params.k',
+          allowedIds: '$params.allowedIds'
+        },
+        as: 'filteredResponse'
+      }
+    },
+    { project: { from: '$filteredResponse', path: 'results', count: true, as: 'hits' } },
+    { assert: { on: '$hits', named: 'valueIn', with: { values: [2] } } },
+    { project: { from: '$filteredResponse', path: 'results[0].id', as: 'best' } },
+    { assert: { on: '$best', named: 'valueIn', with: { values: ['$params.expectedId'] } } },
+    { project: { from: '$filteredResponse', path: 'results[1].id', as: 'second' } },
+    { assert: { on: '$second', named: 'valueIn', with: { values: '$params.allowedIds' } } },
+    {
+      call: {
+        method: 'vectorIndexSearch',
+        params: { indexId: '$indexId', query: '$params.query', k: '$params.k', allowedIds: [] },
+        as: 'emptyResponse'
+      }
+    },
+    { project: { from: '$emptyResponse', path: 'results', count: true, as: 'emptyHits' } },
+    { assert: { on: '$emptyHits', named: 'valueIn', with: { values: [0] } } }
+  ],
+  finally: disposeIndex,
+  metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
+}
+
 export const vectorIndexTests = [
   vectorIndexAddSearch,
   vectorIndexRemoveContains,
@@ -394,5 +456,6 @@ export const vectorIndexTests = [
   vectorIndexStagedSearchUnsupported,
   vectorIndexIvfSearch,
   vectorIndexIvfStale,
-  vectorIndexIvfProbeWithoutIvf
+  vectorIndexIvfProbeWithoutIvf,
+  vectorIndexFilteredSearch
 ]

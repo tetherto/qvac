@@ -37,6 +37,7 @@ test(
       fs.mkdirSync(path.join(directory, 'tiny-encoder.mlmodelc'))
       const coreml = await ASRGgml.assessFit(request)
       t.is(coreml.status, 'unknown')
+      t.is(coreml.reason, 'coreml-memory-estimate-unavailable')
       t.alike(coreml.devices, [])
       t.alike(coreml.stats, {})
     } finally {

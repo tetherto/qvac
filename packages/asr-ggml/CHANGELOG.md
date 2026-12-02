@@ -14,6 +14,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ## [Unreleased]
 
+### Added
+
+- An `unknown` `assessFit` result carries the engine's `reason`, typed as
+  `AsrFitUnknownReason`: `coreml-memory-estimate-unavailable`,
+  `measurement-failed`, `memory-capacity-unavailable` or
+  `backend-memory-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
 ### Fixed
 
 - Map `coreml-memory-estimate-unavailable` to an `unknown` fit result with no

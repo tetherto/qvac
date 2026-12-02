@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `assessFit` takes `kind`, typed as `EmbedFitKind`: `embedding` (the
+  default) or `rerank`. A `rerank` fit applies the `Reranker` load's own
+  context setup, so its context is the batch size
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `EmbedFitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- An `embedding` fit runs the `GGMLBert` load's own context setup, so it
+  rejects rank pooling, from `pooling: 'rank'` or the GGUF, as the load does
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+
 ## [0.60.0] - 2026-12-01
 
 ### Changed
