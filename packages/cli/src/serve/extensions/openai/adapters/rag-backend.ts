@@ -15,6 +15,9 @@ import path from 'node:path'
 import Corestore from 'corestore'
 import {
   createRag,
+  ERR_CODES,
+  QvacErrorRAG,
+  type DocumentPage,
   type DocumentSummary,
   type EmbeddingSpace,
   type EmbeddingsPort,
@@ -127,6 +130,12 @@ export interface RagBackend {
   ) => Promise<VectorStoreFileInfo>
   /** The store's files in ingest order; empty when the store holds none. */
   listFiles: (id: string, model: EmbeddingModelRef) => Promise<VectorStoreFileInfo[]>
+  /** One file of the store, or null when the store does not have it. */
+  getFile: (
+    id: string,
+    model: EmbeddingModelRef,
+    fileId: string
+  ) => Promise<VectorStoreFileInfo | null>
   /** Removes one file's chunks. Returns false when the store does not have it. */
   deleteFile: (id: string, model: EmbeddingModelRef, fileId: string) => Promise<boolean>
   search: (
@@ -205,7 +214,10 @@ function withoutFile(record: StoreRecord, fileId: string): StoreRecord {
   return next
 }
 
-function fileInfo(record: StoreRecord, doc: DocumentSummary): VectorStoreFileInfo {
+function fileInfo(
+  record: StoreRecord,
+  doc: Pick<DocumentSummary, 'documentId' | 'chunkCount' | 'metadata'>
+): VectorStoreFileInfo {
   const details = record.fileDetails?.[doc.documentId]
   const filename = doc.metadata?.['filename']
   return {
@@ -582,15 +594,15 @@ export function createRagBackend(
       return null
     }
     assertModel(id, record, model)
-    const isNewFile = !(file.fileId in record.files)
     // Record the file before ingesting it, so a half-landed ingest is still
-    // covered by the store's delete.
+    // covered by the store's delete. A failed ingest keeps RAG's previous
+    // document, so the previous record goes back with it.
     const updated = withFile(record, file, options)
     await writeStore(id, updated)
     try {
       return await ingest(rag, updated, file)
     } catch (err) {
-      if (isNewFile) await writeStore(id, record).catch(() => {})
+      await writeStore(id, record).catch(() => {})
       throw err
     }
   }
@@ -674,6 +686,29 @@ export function createRagBackend(
         }
         docs.sort((a, b) => a.revision - b.revision)
         return docs.map((doc) => fileInfo(record, doc))
+      }),
+
+    getFile: (id, model, fileId) =>
+      serialize(id, async () => {
+        const record = await readStore(id)
+        if (!record) return null
+        assertModel(id, record, model)
+        const opened = await openRag(id, record, model)
+        if (!opened) return null
+        let doc: DocumentPage
+        try {
+          doc = await opened.rag.readDocument({
+            namespace: NAMESPACE,
+            documentId: fileId,
+            limit: 1
+          })
+        } catch (err) {
+          if (err instanceof QvacErrorRAG && err.code === ERR_CODES.DOCUMENT_OUT_OF_SCOPE) {
+            return null
+          }
+          throw err
+        }
+        return fileInfo(record, doc)
       }),
 
     deleteFile: (id, model, fileId) =>

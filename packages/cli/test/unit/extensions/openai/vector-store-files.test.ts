@@ -169,6 +169,31 @@ describe('vectorStoreFilesPage', () => {
     })
   })
 
+  it('lists nothing for a status other than completed, but still checks cursors', () => {
+    const failed = vectorStoreFilesPage(files, 'vs', {
+      limit: 2,
+      order: 'desc',
+      filter: 'failed',
+      after: 'f3'
+    })
+    assert.deepEqual(ids(failed), [])
+    assert.equal(failed.has_more, false)
+    assert.deepEqual(
+      ids(vectorStoreFilesPage(files, 'vs', { limit: 2, order: 'desc', filter: 'completed' })),
+      ['f5', 'f4']
+    )
+    assert.throws(
+      () =>
+        vectorStoreFilesPage(files, 'vs', {
+          limit: 2,
+          order: 'desc',
+          filter: 'in_progress',
+          before: 'nope'
+        }),
+      UnknownCursorError
+    )
+  })
+
   it('throws UnknownCursorError for a cursor the store does not have', () => {
     assert.throws(
       () => vectorStoreFilesPage(files, 'vs', { limit: 2, order: 'desc', after: 'nope' }),

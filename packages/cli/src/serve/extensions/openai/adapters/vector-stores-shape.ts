@@ -140,6 +140,8 @@ export interface VectorStoreFilesPageOptions {
   order: 'asc' | 'desc'
   after?: string
   before?: string
+  /** Every file is completed, so any other status lists nothing. */
+  filter?: 'in_progress' | 'completed' | 'failed' | 'cancelled'
 }
 
 export interface OpenAIVectorStoreFilesPage {
@@ -179,7 +181,10 @@ export function vectorStoreFilesPage(
     if (index < 0) throw new UnknownCursorError('before', options.before)
     end = index
   }
-  const window = start < end ? ordered.slice(start, end) : []
+  const window =
+    start < end && (options.filter === undefined || options.filter === 'completed')
+      ? ordered.slice(start, end)
+      : []
   // With only `before`, the page is the files just before the cursor.
   const page =
     options.before !== undefined && options.after === undefined

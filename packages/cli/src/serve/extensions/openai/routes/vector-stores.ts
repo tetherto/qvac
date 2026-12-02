@@ -507,27 +507,35 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     }
   )
 
-  // Files of a store with nothing on disk are an empty list, and need no model.
-  async function listStoreFiles(
+  // A store with nothing on disk has no files and needs no model: model is null.
+  async function storeWithFiles(
     id: string,
     reply: FastifyReply
-  ): Promise<{ meta: VectorStoreMeta; files: VectorStoreFileInfo[] }> {
+  ): Promise<{ meta: VectorStoreMeta; model: EmbeddingModelRef | null }> {
     const ctx = app.qvac
     const ragInfo = await safeListStores(ctx)
     const meta = openai.vectorStores.get(id) ?? syntheticFromWorkspace(id, ragInfo.workspaces)
     if (!meta) {
       throw new HttpError(404, 'vector_store_not_found', `Vector store "${id}" not found.`)
     }
-    if (!workspaceInfoFor(id, ragInfo.workspaces).exists) return { meta, files: [] }
+    if (!workspaceInfoFor(id, ragInfo.workspaces).exists) return { meta, model: null }
 
     const embedding = await resolveEmbeddingModel(ctx, reply)
     if (!embedding.ok) throw new HttpError(embedding.status, embedding.code, embedding.message)
     await assertSameEmbedding(openai, id, meta.embeddingAlias, embedding.entry.alias)
+    return { meta, model: embeddingModelRef(embedding) }
+  }
+
+  async function listStoreFiles(
+    id: string,
+    reply: FastifyReply
+  ): Promise<{ meta: VectorStoreMeta; files: VectorStoreFileInfo[] }> {
+    const { meta, model } = await storeWithFiles(id, reply)
+    if (!model) return { meta, files: [] }
     try {
-      const files = await openai.ragBackend.listFiles(id, embeddingModelRef(embedding))
-      return { meta, files }
+      return { meta, files: await openai.ragBackend.listFiles(id, model) }
     } catch (err) {
-      throwBackendError(ctx, err, id, 'vector_store_files_failed', 'listing the files of')
+      throwBackendError(app.qvac, err, id, 'vector_store_files_failed', 'listing the files of')
     }
   }
 
@@ -546,11 +554,11 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       const id = decodeId(req.params.id)
       const q = req.query
       const { meta, files } = await listStoreFiles(id, reply)
-      const visible = q.filter === undefined || q.filter === 'completed' ? files : []
       try {
-        return vectorStoreFilesPage(visible, meta.id, {
+        return vectorStoreFilesPage(files, meta.id, {
           limit: q.limit ?? DEFAULT_FILES_PAGE,
           order: q.order ?? 'desc',
+          ...(q.filter !== undefined ? { filter: q.filter } : {}),
           ...(q.after !== undefined ? { after: q.after } : {}),
           ...(q.before !== undefined ? { before: q.before } : {})
         })
@@ -576,8 +584,15 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const id = decodeId(req.params.id)
       const fileId = req.params.file_id
-      const { meta, files } = await listStoreFiles(id, reply)
-      const file = files.find((f) => f.fileId === fileId)
+      const { meta, model } = await storeWithFiles(id, reply)
+      let file: VectorStoreFileInfo | null = null
+      if (model) {
+        try {
+          file = await openai.ragBackend.getFile(id, model, fileId)
+        } catch (err) {
+          throwBackendError(app.qvac, err, id, 'vector_store_files_failed', 'reading a file of')
+        }
+      }
       if (!file) throw fileNotInStore(id, fileId)
       return vectorStoreFileToOpenAI(file, meta.id)
     }

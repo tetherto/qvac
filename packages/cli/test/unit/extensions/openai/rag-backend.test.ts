@@ -538,6 +538,56 @@ describe('createRagBackend', () => {
     })
   })
 
+  it('keeps the previous details when attaching a file again fails', async () => {
+    await withDir(async (dir) => {
+      let fail = false
+      // The dimension probe still answers, so the failure lands in the ingest.
+      const flaky: EmbedTexts = (modelId, texts) =>
+        fail && texts[0] !== 'dimension probe'
+          ? Promise.reject(new Error('embedding failed'))
+          : embedTexts(modelId, texts)
+      const backend = createRagBackend({ dir, embedTexts: flaky })
+      await backend.attach(
+        'vs_retry',
+        model,
+        { fileId: 'file-1', fileName: 'a.txt', text: LONG_TEXT, usageBytes: 7 },
+        { storeChunking: SMALL }
+      )
+      const [before] = await backend.listFiles('vs_retry', model)
+
+      fail = true
+      await assert.rejects(
+        backend.attach(
+          'vs_retry',
+          model,
+          { fileId: 'file-1', fileName: 'a.txt', text: `${LONG_TEXT} More.`, usageBytes: 99 },
+          { chunking: LARGE }
+        ),
+        /embedding failed/
+      )
+      assert.deepEqual(await backend.listFiles('vs_retry', model), [before])
+      assert.deepEqual(await backend.getFile('vs_retry', model, 'file-1'), before)
+      await backend.close()
+    })
+  })
+
+  it('reads one file, or null when the store does not have it', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      assert.equal(await backend.getFile('vs_get', model, 'file-1'), null)
+      await backend.attach('vs_get', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      await backend.attach('vs_get', model, { fileId: 'file-2', fileName: 'o.txt', text: 'Oven.' })
+      const listed = await backend.listFiles('vs_get', model)
+      assert.deepEqual(await backend.getFile('vs_get', model, 'file-2'), listed[1])
+      assert.equal(await backend.getFile('vs_get', model, 'file-nope'), null)
+      await assert.rejects(
+        backend.getFile('vs_get', { ...model, revision: 'def456' }, 'file-1'),
+        EmbeddingModelChangedError
+      )
+      await backend.close()
+    })
+  })
+
   it('lists files attached before their details were recorded', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })
