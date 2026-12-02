@@ -3,8 +3,9 @@ import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
 
 import { isCoremlBundleComponent } from './companions.ts'
-import { generateModelsFileContent } from './codegen.ts'
+import { generateModelsFileContent, nameCatalogModels } from './codegen.ts'
 import {
+  assertNamesKeepTheirFiles,
   assignNames,
   compareModels,
   createHistoryFile,
@@ -63,6 +64,8 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
     }
 
     const { remoteModels, currentModels } = result
+    const named = nameCatalogModels(remoteModels)
+    assertNamesKeepTheirFiles(named, currentModels)
     const { added: rawAdded, removed: rawRemoved } = compareModels(remoteModels, currentModels)
 
     if (rawAdded.length === 0 && rawRemoved.length === 0) {
@@ -70,7 +73,7 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
       process.exit(0)
     }
 
-    const addedWithNames = assignNames(rawAdded)
+    const addedWithNames = assignNames(named, rawAdded)
     const { added, updated, removed } = separateUpdates(addedWithNames, rawRemoved)
 
     console.log('')
@@ -134,6 +137,8 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
     (a, b) => a.addon.localeCompare(b.addon) || a.registryPath.localeCompare(b.registryPath)
   )
 
+  const named = nameCatalogModels(models)
+  assertNamesKeepTheirFiles(named, currentModels)
   fs.writeFileSync(OUTPUT_FILE, generateModelsFileContent(models))
 
   try {
@@ -144,7 +149,7 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
 
   console.log(`✅ Generated ${models.length} models → ${OUTPUT_FILE}`)
 
-  const addedWithNames = assignNames(added)
+  const addedWithNames = assignNames(named, added)
 
   if (added.length > 0 || removed.length > 0) {
     const historyFile = createHistoryFile(addedWithNames, removed, currentModels, HISTORY_DIR)

@@ -16,6 +16,10 @@ import type { CompanionSetMetadata, CompanionSetMetadataEntry, ProcessedModel } 
  *     Primary: `model.<langPair>.intgemm.alphas.bin`
  *     Companions in same directory: lex, vocab/srcvocab+trgvocab, metadata
  *
+ *   Chatterbox MeCab/IPAdic sets (directory-based), as in the SDK catalog:
+ *     Primary: `char.bin`
+ *     Companions in same directory: dicrc, matrix.bin, mecabrc, sys.dic, unk.dic
+ *
  *   Apple Core ML bundles:
  *     Every file under a `<name>.mlmodelc/` or `<name>.mlpackage/` directory
  *     is a bundle component. No component is a model on its own.
@@ -30,6 +34,7 @@ export function groupCompanionSets(models: ProcessedModel[]): ProcessedModel[] {
 
   groupOnnxCompanions(models, bySourcePath, companionKeys)
   groupBergamotCompanions(models, bySourcePath, companionKeys)
+  groupMecabCompanions(models, bySourcePath, companionKeys)
   markCoremlBundleComponents(models, companionKeys)
 
   return models.map((model) => {
@@ -39,6 +44,69 @@ export function groupCompanionSets(models: ProcessedModel[]): ProcessedModel[] {
     }
     return model
   })
+}
+
+const MECAB_PRIMARY_FILENAME = 'char.bin'
+const MECAB_REQUIRED_FILENAMES = ['dicrc', 'matrix.bin', 'mecabrc', 'sys.dic', 'unk.dic'] as const
+const MECAB_IPADIC_DIR_SUFFIX = '/mecab-ipadic/'
+
+function groupMecabCompanions(
+  models: ProcessedModel[],
+  bySourcePath: Map<string, ProcessedModel>,
+  companionKeys: Set<string>
+): void {
+  for (const model of models) {
+    if (!model.registryPath.includes(MECAB_IPADIC_DIR_SUFFIX)) continue
+
+    const lastSep = model.registryPath.lastIndexOf('/')
+    const filename = lastSep >= 0 ? model.registryPath.slice(lastSep + 1) : model.registryPath
+    if (filename !== MECAB_PRIMARY_FILENAME) continue
+
+    const dirPrefix = lastSep >= 0 ? model.registryPath.slice(0, lastSep + 1) : ''
+    const source = model.registrySource
+    const companions: { filename: string; model: ProcessedModel }[] = []
+    for (const name of MECAB_REQUIRED_FILENAMES) {
+      const companion = bySourcePath.get(sourceKey(source, `${dirPrefix}${name}`))
+      if (companion) companions.push({ filename: name, model: companion })
+    }
+    if (companions.length !== MECAB_REQUIRED_FILENAMES.length) continue
+
+    const primaryEntry: CompanionSetMetadataEntry = {
+      key: 'mecabDictPath',
+      registryPath: model.registryPath,
+      registrySource: source,
+      targetName: MECAB_PRIMARY_FILENAME,
+      expectedSize: model.expectedSize,
+      sha256Checksum: model.sha256Checksum,
+      blobCoreKey: model.blobCoreKey,
+      blobBlockOffset: model.blobBlockOffset,
+      blobBlockLength: model.blobBlockLength,
+      blobByteOffset: model.blobByteOffset,
+      primary: true
+    }
+
+    const companionEntries = companions.map(({ filename: name, model: comp }) => {
+      companionKeys.add(sourceKey(comp.registrySource, comp.registryPath))
+      return {
+        key: `mecab:${name}`,
+        registryPath: comp.registryPath,
+        registrySource: comp.registrySource,
+        targetName: name,
+        expectedSize: comp.expectedSize,
+        sha256Checksum: comp.sha256Checksum,
+        blobCoreKey: comp.blobCoreKey,
+        blobBlockOffset: comp.blobBlockOffset,
+        blobBlockLength: comp.blobBlockLength,
+        blobByteOffset: comp.blobByteOffset
+      }
+    })
+
+    model.companionSet = {
+      setKey: shortHash(`${source}:${dirPrefix}`),
+      primaryKey: 'mecabDictPath',
+      files: [primaryEntry, ...companionEntries]
+    }
+  }
 }
 
 /** A file inside a Core ML bundle or source package, not a loadable model. */
