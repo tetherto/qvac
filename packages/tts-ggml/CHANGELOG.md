@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- An `unknown` `assessFit` result carries the engine's `reason`, typed as
+  `TtsFitUnknownReason`: `compute-path-not-supported`,
+  `coreml-memory-estimate-unavailable` or `measurement-failed`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- The README is now a short overview in the structure shared by the speech
+  packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): one guide per engine
+  (`chatterbox.md`, `supertonic.md`, `parler.md`, `cosyvoice3.md`,
+  `audio8.md`, `moss.md`, `moss-soundeffect.md`, `moss-speech.md`,
+  `pocket-tts.md`, `lavasr.md`), plus `api.md`, `configuration.md`,
+  `models.md`, `streaming.md`, `gpu-and-backends.md`, `assessing-fit.md`,
+  `error-codes.md`, `examples.md`, `installation.md` and `development.md`.
+  The model docs now list Audio8 in the registry download
+  (`--group audio8`) and its native PCM streaming, and the Core ML table lists
+  the CosyVoice3 sidecar stages.
+
 ## [0.17.2] - 2026-11-27
 
 ### Changed

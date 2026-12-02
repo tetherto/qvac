@@ -38,7 +38,6 @@ type BatchCompletionRunOptions = {
 type HistoryMessage = {
   role: string
   content: HistoryContent
-  attachments?: { path: string }[] | undefined
 }
 
 type AddonBatchMessage = ReturnType<typeof transformMessages>[number]
@@ -100,8 +99,6 @@ function renderPromptHistory(
     historyWithTools = prependToolsToHistory(history, tools)
   }
 
-  // Uses the same attachment expansion as single completion: each
-  // attachment becomes an addon `type: "media"` message before the text turn.
   return transformMessages(historyWithTools)
 }
 

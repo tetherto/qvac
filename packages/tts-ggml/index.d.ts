@@ -126,6 +126,7 @@ declare namespace TTSGgml {
     type TtsFitStatus = Fit.TtsFitStatus;
     type TtsFitDevice = Fit.TtsFitDevice;
     type TtsFitStats = Fit.TtsFitStats;
+    type TtsFitUnknownReason = Fit.TtsFitUnknownReason;
     type SupertonicFitRequest = Fit.SupertonicFitRequest;
     type ParlerFitRequest = Fit.ParlerFitRequest;
     type ChatterboxFitRequest = Fit.ChatterboxFitRequest;

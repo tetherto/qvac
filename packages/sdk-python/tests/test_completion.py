@@ -580,3 +580,34 @@ async def test_orchestrate_forwards_tool_search_limits():
     )
     await run.final
     assert transport.sent["toolSearch"] == {"defaultLimit": 1, "maxLimit": 2}
+
+
+def test_cacheable_content_is_the_inkling_answer():
+    think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+
+    def answer(text: str) -> str:
+        return f"<|message_model|><|content_text|>{text}<|end_message|>"
+
+    cases = [
+        (think + answer("Paris"), "Paris"),
+        (think + answer("A") + "\n" + answer("B"), "A\nB"),
+        (
+            "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>"
+            + answer("Paris"),
+            "Paris",
+        ),
+        (think + "<|message_model|><|content_text|>Partial\n", "Partial"),
+        (
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!"),
+            "Hello!",
+        ),
+        ("<|message_model|><|content_text|>A" + answer("B"), "AB"),
+        (
+            '<|message_model|>web_search<|content_invoke_tool_json|>{"name":"web_search"}'
+            + answer("Done"),
+            "",
+        ),
+        ("The header is <|message_model|>.", "The header is <|message_model|>."),
+    ]
+    for raw, expected in cases:
+        assert normalize_assistant_cache_content(raw) == expected

@@ -439,6 +439,8 @@ private:
 
   common_params params_;
   common_chat_templates_ptr tmpls_;
+  qvac_lib_inference_addon_llama::utils::ReasoningEffortLevels
+      reasoningEffortLevels_;
   std::vector<llama_token> antipromptTokens_;
   // Per-request stop strings supplied by the chat template
   // (`common_chat_params::additional_stops`). Refreshed on every
