@@ -144,11 +144,12 @@ function fromUnit(base: string, unit: string): string {
  * Link a resolved model into this app and take its in-use mark. `colocated`
  * names other shared files the model is loaded beside, such as a legacy flat
  * companion set. Paths the engine does not keep in the shared folder are
- * returned unchanged.
+ * returned unchanged. `signal` cancels the waits for other processes.
  */
 export async function linkModelPath(
   sharedPath: string,
-  colocated: readonly string[] = []
+  colocated: readonly string[] = [],
+  signal?: AbortSignal
 ): Promise<LinkedModel> {
   const modelsDir = getConfiguredCacheDir()
   const rel = managedRelPath(sharedPath, modelsDir)
@@ -162,12 +163,12 @@ export async function linkModelPath(
         .map(unitOf)
     )
   ]
-  const hold = await holdUnits(units)
+  const hold = await holdUnits(units, signal)
   try {
     const linksDir = getAppLinksDir(undefined, modelsDir)
     for (const unit of units) {
-      if (!(await linkUnit(fromUnit(modelsDir, unit), fromUnit(linksDir, unit)))) {
-        return { path: sharedPath, hold: await holdSharedPaths(hold, units, modelsDir) }
+      if (!(await linkUnit(fromUnit(modelsDir, unit), fromUnit(linksDir, unit), signal))) {
+        return { path: sharedPath, hold: await holdSharedPaths(hold, units, modelsDir, signal) }
       }
     }
     return { path: fromUnit(linksDir, rel), hold }
@@ -182,9 +183,10 @@ export async function linkModelPath(
 async function holdSharedPaths(
   hold: ModelFilesHold,
   units: readonly string[],
-  modelsDir: string
+  modelsDir: string,
+  signal: AbortSignal | undefined
 ): Promise<ModelFilesHold> {
-  const shared = await holdMarks(units, (unit) => sharedMarkPath(modelsDir, unit))
+  const shared = await holdMarks(units, (unit) => sharedMarkPath(modelsDir, unit), signal)
   // A removal that ran before the mark was taken may have removed the files.
   for (const unit of units) {
     if (!(await lstatOrNull(fromUnit(modelsDir, unit)))) {
@@ -207,7 +209,11 @@ export function sharedMarkPath(modelsDir: string, unit: string): string {
 }
 
 // False when this app cannot write its links; the model then loads from the shared path.
-async function linkUnit(shared: string, link: string): Promise<boolean> {
+async function linkUnit(
+  shared: string,
+  link: string,
+  signal: AbortSignal | undefined
+): Promise<boolean> {
   let stats: Awaited<ReturnType<typeof fsPromises.stat>>
   try {
     stats = await fsPromises.stat(shared)
@@ -217,11 +223,11 @@ async function linkUnit(shared: string, link: string): Promise<boolean> {
   }
   try {
     if (!stats.isDirectory()) {
-      await linkFile(shared, link)
+      await linkFile(shared, link, signal)
       return true
     }
     for (const file of await listUnitFiles(shared)) {
-      await linkFile(path.join(shared, file), path.join(link, file))
+      await linkFile(path.join(shared, file), path.join(link, file), signal)
     }
     return true
   } catch (error) {
@@ -238,7 +244,11 @@ async function linkUnit(shared: string, link: string): Promise<boolean> {
   }
 }
 
-async function linkFile(shared: string, link: string): Promise<void> {
+async function linkFile(
+  shared: string,
+  link: string,
+  signal: AbortSignal | undefined
+): Promise<void> {
   const sharedStats = await statOrNull(shared)
   if (!sharedStats) throw new SharedFileGoneError(shared)
   const linkStats = await statOrNull(link)
@@ -252,7 +262,7 @@ async function linkFile(shared: string, link: string): Promise<void> {
   }
   // Built under a temporary name and renamed over the link, so a link is never
   // half made. The pid keeps processes of one app off each other's names.
-  if (copyMode) return copyIntoApp(shared, link)
+  if (copyMode) return copyIntoApp(shared, link, signal)
   const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
   try {
     try {
@@ -265,7 +275,7 @@ async function linkFile(shared: string, link: string): Promise<void> {
       logger.warn(`⚠️ This filesystem has no hard links; apps copy model files instead`, {
         code
       })
-      return await copyIntoApp(shared, link)
+      return await copyIntoApp(shared, link, signal)
     }
     await fsPromises.rename(temporary, link)
   } finally {
@@ -279,8 +289,12 @@ type FileStats = Awaited<ReturnType<typeof fsPromises.stat>>
 
 // A copy and the record of what it was copied from are checked and replaced under one
 // lock per destination, across processes, so the two always describe the same bytes.
-async function copyIntoApp(shared: string, link: string): Promise<void> {
-  const release = await lockExclusive(`${link}${COPY_LOCK_SUFFIX}`)
+async function copyIntoApp(
+  shared: string,
+  link: string,
+  signal: AbortSignal | undefined
+): Promise<void> {
+  const release = await lockExclusive(`${link}${COPY_LOCK_SUFFIX}`, signal)
   try {
     const sharedStats = await statOrNull(shared)
     if (!sharedStats) throw new SharedFileGoneError(shared)
@@ -306,8 +320,9 @@ async function copyIntoApp(shared: string, link: string): Promise<void> {
   }
 }
 
-async function lockExclusive(file: string): Promise<() => void> {
+async function lockExclusive(file: string, signal: AbortSignal | undefined): Promise<() => void> {
   for (;;) {
+    if (signal?.aborted) throw new DownloadCancelledError()
     const lock = tryLockFile(file, false)
     if (typeof lock === 'number') return once(() => unlockAndClose(lock))
     if (lock === 'unsupported') return () => {}
@@ -407,15 +422,16 @@ function inUseMarkPath(appFolder: string, modelsDir: string, unit: string): stri
  * one of them takes the mark exclusively, so a load waits for a removal in
  * progress and a removal skips a loaded model.
  */
-export function holdUnits(units: readonly string[]): Promise<ModelFilesHold> {
+export function holdUnits(units: readonly string[], signal?: AbortSignal): Promise<ModelFilesHold> {
   const appFolder = appFolderName(getAppName())
   const modelsDir = getConfiguredCacheDir()
-  return holdMarks(units, (unit) => inUseMarkPath(appFolder, modelsDir, unit))
+  return holdMarks(units, (unit) => inUseMarkPath(appFolder, modelsDir, unit), signal)
 }
 
 async function holdMarks(
   units: readonly string[],
-  markOf: (unit: string) => string
+  markOf: (unit: string) => string,
+  signal?: AbortSignal
 ): Promise<ModelFilesHold> {
   const fds: number[] = []
   for (const unit of units) {
@@ -431,9 +447,10 @@ async function holdMarks(
         break
       }
       if (lock === 'unsupported') break
-      if (Date.now() >= deadline) {
+      if (signal?.aborted || Date.now() >= deadline) {
         // Loading without the mark would leave the model open to removal.
         for (const fd of fds) unlockAndClose(fd)
+        if (signal?.aborted) throw new DownloadCancelledError()
         throw new ModelLoadFailedError(`${unit} is being removed; try again`)
       }
       await sleep(MARK_POLL_MS)

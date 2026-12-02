@@ -3,6 +3,7 @@ import fs, { promises as fsPromises } from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import { QVACRegistryClient } from '@qvac/registry-client'
+import { AbortController } from 'bare-abort-controller'
 import {
   getAppLinksDir,
   getAppName,
@@ -283,6 +284,17 @@ test('a filesystem without hard links: each app keeps its own copy', async (t) =
   const third = await waiting
   third.hold.release()
   t.is(fs.readFileSync(third.path, 'utf8'), 'third bytes!')
+
+  // A cancelled load stops waiting for the other copy and lets go of its marks.
+  fs.writeFileSync(shared, 'fourth byte!')
+  const stillBusy = tryLockFile(`${linked.path}.qvac-copy-lock`, false)
+  const controller = new AbortController()
+  const cancelled = linkModelPath(shared, [], controller.signal)
+  await sleep(200)
+  controller.abort(undefined)
+  await t.exception(() => cancelled, /cancel/i)
+  t.absent(isUnitInUse(sharedRelPath(shared)!), 'its in-use mark is released')
+  unlockAndClose(stillBusy as number)
 
   t.is(await removeUnitForApp(sharedRelPath(shared)!), 'removed')
   t.absent(fs.existsSync(linked.path) || fs.existsSync(shared))

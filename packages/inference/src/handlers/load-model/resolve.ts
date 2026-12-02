@@ -491,7 +491,7 @@ async function resolveAndLinkHeld(
       security
     )
     try {
-      const linked = await linkModelPath(result.path, colocated)
+      const linked = await linkModelPath(result.path, colocated, signal)
       if (hooks?.onModelFilesHeld) hooks.onModelFilesHeld(linked.hold)
       else linked.hold.release()
       return { ...result, path: linked.path }
