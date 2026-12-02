@@ -40,6 +40,16 @@ export interface BciFitDevice {
 
 export type BciFitStats = Record<string, never>
 
+/**
+ * Why a load is `unknown`: a Core ML encoder with no memory estimate, a failed
+ * measurement, or a device whose memory could not be read.
+ */
+export type BciFitUnknownReason =
+  | 'coreml-memory-estimate-unavailable'
+  | 'measurement-failed'
+  | 'memory-capacity-unavailable'
+  | 'backend-memory-unavailable'
+
 export interface BciFitResult {
   status: BciFitStatus
   /**
@@ -48,6 +58,8 @@ export interface BciFitResult {
    */
   devices: BciFitDevice[]
   stats: BciFitStats
+  /** Set when `unknown`. */
+  reason?: BciFitUnknownReason
 }
 
 interface FitBinding {

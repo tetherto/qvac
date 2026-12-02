@@ -9,7 +9,7 @@ memory free right now, and the options each engine's projection takes.
 
 ## Usage
 
-`assessFit` returns a Promise. Concurrent calls run one at a time. A model the fitter cannot read, or an invalid request, rejects with the engine's reason as an `InvalidArgument` error. `status` is `unknown`, with no rows, for a load the fitter cannot measure, including one with an active Core ML sidecar whose memory cannot be estimated.
+`assessFit` returns a Promise. Concurrent calls run one at a time. A model the fitter cannot read, or an invalid request, rejects with the engine's reason as an `InvalidArgument` error. `status` is `unknown`, with no rows, for a load the fitter cannot measure, and `reason` carries the engine's reason: `coreml-memory-estimate-unavailable` for an active Core ML sidecar whose memory cannot be estimated, `measurement-failed`, or `memory-capacity-unavailable` and `backend-memory-unavailable` when a device's memory cannot be read.
 
 ```js
 const ASRGgml = require('@qvac/asr-ggml')
@@ -26,6 +26,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // the device the load resolves to, then the host CPU
 fit.devices[0] // { id, name, unified, usedBytes, freeBytes, totalBytes }
 fit.stats // {}
+fit.reason // set when `unknown`, e.g. 'measurement-failed'
 ```
 
 ## Device rows

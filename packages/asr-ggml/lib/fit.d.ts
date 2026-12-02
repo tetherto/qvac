@@ -57,6 +57,11 @@ export interface AsrFitDevice {
     totalBytes: number;
 }
 export type AsrFitStats = Record<string, never>;
+/**
+ * Why a load is `unknown`: a Core ML stage with no memory estimate, a failed
+ * measurement, or a device whose memory could not be read.
+ */
+export type AsrFitUnknownReason = 'coreml-memory-estimate-unavailable' | 'measurement-failed' | 'memory-capacity-unavailable' | 'backend-memory-unavailable';
 export interface AsrFitResult {
     status: AsrFitStatus;
     /**
@@ -65,6 +70,8 @@ export interface AsrFitResult {
      */
     devices: AsrFitDevice[];
     stats: AsrFitStats;
+    /** Set when `unknown`. */
+    reason?: AsrFitUnknownReason;
 }
 /**
  * Projects one model against the memory free right now, reading model metadata
