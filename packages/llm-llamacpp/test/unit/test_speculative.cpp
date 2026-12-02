@@ -608,6 +608,8 @@ common_speculative_type autoType(const char* name, const GgufFill& fill) {
 } // namespace
 
 TEST(SpeculativeAutoTest, ResolvesTheTypeBeforeTheLoad) {
+  // draft-dflash runs every DFlash family draft; the draft's head picks the
+  // DSpark driver at load.
   EXPECT_EQ(
       autoType(
           "auto-dspark.gguf",
@@ -615,7 +617,7 @@ TEST(SpeculativeAutoTest, ResolvesTheTypeBeforeTheLoad) {
             gguf_set_val_str(ctx, "general.architecture", "dflash");
             addTensor(ctx, m, "markov_w1.weight");
           }),
-      COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK);
+      COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
   EXPECT_EQ(
       autoType(
           "auto-dflash.gguf",
@@ -647,6 +649,21 @@ TEST(SpeculativeAutoTest, DetectedDflashTakesTheDflashDefault) {
   EXPECT_EQ(
       params.speculative.draft.n_max,
       common_params_speculative_draft::n_max_dflash);
+}
+
+TEST(SpeculativeAutoTest, DetectedDsparkKeepsTheGenericDefault) {
+  const std::string path = writeGguf(
+      "auto-dspark-n-max.gguf", [](gguf_context* ctx, ggml_context* m) {
+        gguf_set_val_str(ctx, "general.architecture", "dflash");
+        addTensor(ctx, m, "markov_w1.weight");
+      });
+  common_params params;
+  applySpeculativeConfig(
+      SpeculativeConfig{.autoDetect = true, .draftModelPath = path}, params);
+  std::filesystem::remove(path);
+  ASSERT_EQ(params.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
+  EXPECT_EQ(
+      params.speculative.draft.n_max, common_params_speculative_draft{}.n_max);
 }
 
 TEST(SpeculativeAutoTest, NoTypeFailsTheLoadInsteadOfAborting) {

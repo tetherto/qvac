@@ -227,8 +227,16 @@ void applySpeculativeConfig(
     params.speculative.draft.n_max = *config.draftNMax;
     params.speculative.draft.n_max_explicit = true;
   }
-  // As fabric's argument parser does once the types are final: draft-dflash
-  // drafts n_max_dflash tokens unless spec-draft-n-max is set.
+  if (!config.draftModelPath.empty()) {
+    // llama-server's -md, with -ngld / -devd following the target model:
+    // the addon's device and gpu-layers settings apply to both models.
+    params.speculative.draft.mparams.path = config.draftModelPath;
+    params.speculative.draft.n_gpu_layers = params.n_gpu_layers;
+    params.speculative.draft.devices = params.devices;
+  }
+  // As fabric's argument parser does once the types and the draft model path
+  // are final: draft-dflash drafts n_max_dflash tokens unless
+  // spec-draft-n-max is set or the draft has a Markov head (DSpark).
   common_speculative_set_default_n_max(params.speculative);
   if (config.draftNMin.has_value()) {
     if (*config.draftNMin > params.speculative.draft.n_max) {
@@ -240,13 +248,6 @@ void applySpeculativeConfig(
   }
   if (config.draftPMin.has_value()) {
     params.speculative.draft.p_min = *config.draftPMin;
-  }
-  if (!config.draftModelPath.empty()) {
-    // llama-server's -md, with -ngld / -devd following the target model:
-    // the addon's device and gpu-layers settings apply to both models.
-    params.speculative.draft.mparams.path = config.draftModelPath;
-    params.speculative.draft.n_gpu_layers = params.n_gpu_layers;
-    params.speculative.draft.devices = params.devices;
   }
 
   // Every generating sequence feeds its sample plus its whole draft in one
