@@ -25,7 +25,7 @@
   ],
   "features": {
     "coreml-ffn": {
-      "description": "Build fabric's Core ML FFN sidecar (LLAMA_COREML_FFN): with --coreml-ffn, part of each Qwen3.8-27B FFN runs on the Neural Engine during prompt processing while Metal runs the rest; other models stay on Metal. macOS and iOS only. It also compiles GGML_METAL_CUSTOM_OPS into the Metal backend and links CoreML, Foundation and Metal into llama. The EmbeddingGemma sidecar (LLAMA_COREML) is not built.",
+      "description": "Build fabric's Core ML FFN sidecar (LLAMA_COREML_FFN): with --coreml-ffn, part of each Qwen3.5-0.8B/2B/4B/9B or Qwen3.8-27B FFN runs on the Neural Engine during prompt processing while Metal runs the rest; other models stay on Metal. macOS and iOS only. It also compiles GGML_METAL_CUSTOM_OPS into the Metal backend and links CoreML, Foundation and Metal into llama. The EmbeddingGemma sidecar (LLAMA_COREML) is not built.",
       "supports": "osx | ios",
       "dependencies": [
         {
