@@ -19,6 +19,7 @@ const fit = await assessFit({
 fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // [{ id, name, unified, usedBytes, freeBytes, totalBytes }]
 fit.stats // {}
+fit.reason // set when `unknown`, e.g. 'measurement-failed'
 ```
 
 ## Result
@@ -46,4 +47,4 @@ The projection covers the whisper model and the embedder. The embedder's share o
 
 `assessFit` returns a Promise. Concurrent calls run one at a time.
 
-`status` is `unknown`, with no rows, for a load the fitter cannot measure. A model or embedder the fitter cannot read, or a broken request, rejects with an `InvalidArgument` error, and a host with no native binding rejects as well.
+`status` is `unknown`, with no rows, for a load the fitter cannot measure, and `reason` carries the engine's reason: `coreml-memory-estimate-unavailable` for an active Core ML encoder whose memory cannot be estimated, `measurement-failed`, or `memory-capacity-unavailable` and `backend-memory-unavailable` when a device's memory cannot be read. A model or embedder the fitter cannot read, or a broken request, rejects with an `InvalidArgument` error, and a host with no native binding rejects as well.
