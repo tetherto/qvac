@@ -1,6 +1,13 @@
+/**
+ * The model class the load runs: `embedding` for `GGMLBert`, `rerank` for
+ * `Reranker`. Each sets up its own context.
+ */
+export type EmbedFitKind = 'embedding' | 'rerank';
 export interface EmbedFitRequest {
     /** Absolute path to the GGUF, or to the registry's weightless copy. */
     modelPath: string;
+    /** Defaults to `embedding`. A model the load of that kind would refuse rejects. */
+    kind?: EmbedFitKind;
     /** The load, as `loadModel` takes it, resolved by the same code that load runs. */
     config?: Record<string, string>;
     /**

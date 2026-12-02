@@ -55,12 +55,17 @@ namespace qvac_lib_inference_addon_embed {
 // The request is copied into plain C++ on the JS thread, both no-alloc probes
 // run on a worker thread, and the result is marshalled back on the JS thread.
 
+// The model class a load runs: GGMLBert or Reranker. Each sets up its own
+// context, so the fit applies the one the load would.
+enum class FitKind { Embedding, Rerank };
+
 struct FitRequest {
   std::string modelPath;
   std::string projectionModel;
   std::unordered_map<std::string, std::string> config;
   std::optional<double> minCtxSize;
   std::optional<double> marginBytes;
+  FitKind kind = FitKind::Embedding;
 };
 
 struct FitDevice {
@@ -176,6 +181,17 @@ inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
 
   parsed.minCtxSize = number("minCtxSize");
   parsed.marginBytes = number("marginBytes");
+
+  const std::string kind =
+      request.getOptionalPropertyAs<js::String, std::string>(env, "kind")
+          .value_or("embedding");
+  if (kind == "rerank") {
+    parsed.kind = FitKind::Rerank;
+  } else if (kind != "embedding") {
+    throwFitError(
+        qvac_errors::general_error::InvalidArgument,
+        "kind must be 'embedding' or 'rerank', got '" + kind + "'");
+  }
   return parsed;
 }
 
@@ -203,18 +219,31 @@ inline FitResult runFit(FitRequest request) {
   const std::string backendsDir = takeConfig("backendsDir");
   const std::string openclCacheDir = takeConfig("openclCacheDir");
 
-  // A projector is a second resident file, with its own compute buffers, that
-  // the fitter does not count: a multimodal load would be projected as if it
-  // were text only, so it is unknown, as an mmproj is in @qvac/llm-llamacpp.
-  if (!request.projectionModel.empty()) {
-    return unknownResult();
-  }
-  // The options go through the same function load uses: without a projection
-  // model it refuses any of them, as load does.
-  try {
-    takeMultimodalOptions(configFilemap, /* hasProjectionModel = */ false);
-  } catch (const std::exception& e) {
-    throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
+  if (request.kind == FitKind::Embedding) {
+    // A projector is a second resident file, with its own compute buffers, that
+    // the fitter does not count: a multimodal load would be projected as if it
+    // were text only, so it is unknown, as an mmproj is in @qvac/llm-llamacpp.
+    if (!request.projectionModel.empty()) {
+      return unknownResult();
+    }
+    // The options go through the same function load uses: without a projection
+    // model it refuses any of them, as load does.
+    try {
+      takeMultimodalOptions(configFilemap, /* hasProjectionModel = */ false);
+    } catch (const std::exception& e) {
+      throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
+    }
+  } else {
+    if (!request.projectionModel.empty()) {
+      throwFitError(
+          qvac_errors::general_error::InvalidArgument,
+          "a rerank load takes no projection model");
+    }
+    try {
+      RerankModel::checkConfig(configFilemap);
+    } catch (const std::exception& e) {
+      throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
+    }
   }
 
   // `common_fit_params` reads ggml's global device registry and loads nothing
@@ -248,13 +277,13 @@ inline FitResult runFit(FitRequest request) {
     return unknownResult();
   }
 
-  common_params loadParams;
+  LlamaModelSetup setup;
   try {
-    loadParams = setupParams(modelPath, std::move(configFilemap)).params;
+    setup = setupParams(modelPath, std::move(configFilemap));
   } catch (const std::exception& e) {
     throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
   }
-  loadParams.embedding = true;
+  common_params& loadParams = setup.params;
 
   // A second resident file the projection does not count, so a load carrying
   // one would come back understated.
@@ -262,38 +291,29 @@ inline FitResult runFit(FitRequest request) {
     return unknownResult();
   }
 
-  // `BertModel::configureParams` applies both to every embedding load: a
-  // non-causal model decodes one ubatch at a time, and a single sequence needs
-  // no split cache but must still admit every sequence id (sized below, once
-  // the context is pinned).
-  loadParams.n_ubatch = loadParams.n_batch;
-  const bool unifiedFallback = loadParams.n_parallel == 1;
-  if (unifiedFallback) {
-    loadParams.kv_unified = true;
-  }
-
-  // The fitter reduces the context only when it is 0, so an embedding load
-  // left unset would be projected at a reduced context it never runs at.
-  // `BertModel::configureParams` pins it to the trained context, or caps it
-  // there. A file the metadata reader rejects is reported by the fit below.
+  // The fitter reduces the context only when it is 0, so the context the load
+  // settles on is set here first, by the same function the load runs: an
+  // embedding load pins it to the trained context, a rerank load to its batch
+  // size. A file the metadata reader rejects reaches that
+  // function without metadata and is reported by the fit below; one the load
+  // would refuse, such as a model of the wrong kind, is refused here.
+  ModelMetaData metadata;
   try {
-    ModelMetaData metadata;
     metadata.parse(modelPath, qvac_lib_infer_llamacpp_embed::errors::ADDON_ID);
-    const auto architecture = metadata.tryGetString("general.architecture");
-    if (architecture.has_value() && !architecture->empty()) {
-      const auto trainedCtx =
-          metadata.tryGetU32((*architecture + ".context_length").c_str());
-      if (trainedCtx.has_value() && *trainedCtx > 0) {
-        const auto trained = static_cast<int32_t>(*trainedCtx);
-        if (loadParams.n_ctx == 0 || loadParams.n_ctx > trained) {
-          loadParams.n_ctx = trained;
-        }
-      }
-    }
   } catch (const std::exception&) {
   }
-  if (unifiedFallback) {
-    loadParams.n_parallel = unifiedSequenceLimit(loadParams);
+  try {
+    switch (request.kind) {
+    case FitKind::Embedding:
+      BertModel::configureParams(loadParams, metadata, setup.ctxSizeConfigured);
+      break;
+    case FitKind::Rerank:
+      RerankModel::configureParams(
+          loadParams, metadata, setup.ctxSizeConfigured);
+      break;
+    }
+  } catch (const std::exception& e) {
+    throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
   }
 
   llama_model_params mparams = common_model_params_to_llama(loadParams);
