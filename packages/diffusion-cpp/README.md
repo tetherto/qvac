@@ -156,6 +156,10 @@ dependency, pinned to the exact `@qvac/diffusion-cpp` version:
 
 ## Building From Source
 
+The package-local vcpkg overlay pins the stable-diffusion.cpp source revision
+and the SHA-512 of its archive in
+[`vcpkg-overlays/stable-diffusion-cpp/portfile.cmake`](vcpkg-overlays/stable-diffusion-cpp/portfile.cmake).
+
 See [build.md](./build.md) for prerequisites, platform setup, cross-compilation,
 and troubleshooting.
 
@@ -242,8 +246,9 @@ a directory containing only Vulkan or a CUDA module incompatible with the GPU.
 
 macOS and iOS builds enable the engine's Core ML support. Pass compiled
 `.mlmodelc` directories explicitly; preserve every file and subdirectory in
-these bundles. The text encoder and scheduler continue to use ggml. The two
-sidecars are independent, and Core ML controls CPU/GPU/Neural Engine placement.
+these bundles. SD text encoders and the scheduler continue to use ggml; FLUX.2
+can also use a Core ML Qwen3 text encoder. Core ML controls CPU/GPU/Neural
+Engine placement.
 
 ```js
 const model = new ImgStableDiffusion({
@@ -269,7 +274,34 @@ try {
 }
 ```
 
-`coremlUnet` supports SD 1.x/2.x, including SDXS, and SDXL. An SDXL UNet ships as
+For FLUX.2-klein, use `coremlDiffusion` for the denoiser, optionally
+`coremlTextEncoder` for Qwen3, and `coremlTaeDecoder` with matching TAEF2
+weights. The denoiser may be a folder of compiled chunks with functions for
+512×512, 768×768, and 1024×1024. The engine selects the exported function for
+the requested size. Text-to-image and edits with `init_image_mode: 'initial'`
+use the text-to-image sidecar. For `init_image_mode: 'reference'`, use a
+denoiser exported for one reference image at the output resolution. Core ML
+reference editing uses image guidance scale 1.
+
+On iOS, the FLUX.2 Core ML text encoder and denoiser load on demand. The
+512×512 reference edit was validated on iPhone 18 Pro Max with the
+Increased Memory Limit entitlement and this configuration:
+
+```js
+const config = {
+  prediction: 'flux2_flow',
+  offload_to_cpu: true,
+  mmap: true,
+  backend: 'vae=cpu'
+}
+```
+
+This configuration runs the full VAE used to encode the reference on CPU.
+The denoiser, text encoder, and TAEF2 decoder still use the configured Core ML
+sidecars.
+
+`coremlUnet` remains an alias of `coremlDiffusion` for SD 1.x/2.x, including
+SDXS, and SDXL. Do not provide both keys. An SDXL UNet ships as
 a folder of chunks (`*chunk1.mlmodelc`, `*chunk2.mlmodelc`); pass the folder.
 Use the prediction type,
 resolution and prompt limits of the export. `coremlTaeDecoder` requires SDXS's
@@ -492,6 +524,8 @@ All file paths must be absolute.
 | `files.llm`                     |       no | Qwen3 LLM text encoder for FLUX.2 [klein]                                   |
 | `files.vae`                     |       no | Separate VAE                                                                |
 | `files.taesd`                   |       no | Tiny autoencoder for all encoding/decoding; overrides `files.vae`           |
+| `files.coremlDiffusion`         |       no | Apple Core ML FLUX.2 denoiser or SD/SDXL UNet bundle                        |
+| `files.coremlTextEncoder`       |       no | Apple Core ML FLUX.2 Qwen3 text encoder bundle                              |
 | `files.coremlUnet`              |       no | Apple Core ML SD 1.x/2.x UNet `.mlmodelc` directory                         |
 | `files.coremlTaeDecoder`        |       no | Apple Core ML tiny decoder `.mlmodelc` directory                            |
 | `files.esrgan`                  |       no | ESRGAN model for post-generation upscale                                    |
@@ -642,6 +676,12 @@ unset unless you know the model family requires an override.
   separate latent tokens and the target starts from pure noise.
 - SD1.x / SD2.x / SDXL / SD3 use SDEdit: the input is noised according to
   `strength` and denoised with the prompt.
+
+Set `init_image_mode: 'initial'` with one `init_image` to opt in to SDEdit for
+FLUX.2. With a Core ML model, use the denoiser exported for text to image at the
+output resolution. Set `init_image_mode: 'reference'` to explicitly select
+reference conditioning on a model that supports it. With either mode, omitted
+dimensions are derived from the input image.
 
 For FLUX.2 img2img, load the context with `files.llm` and
 keep `config.prediction: 'flux2_flow'` for the full FLUX.2 convenience behavior.
@@ -1093,7 +1133,7 @@ fit.stats // {}
 
 Every number must be finite, whole and in range; anything else rejects.
 
-The engine chooses the placement, so it has to be given an unpinned configuration. A `config.mainGpu`, a `config.device` of `cpu`, a `paramsBackend` naming individual modules, an OpenCL preference that does not name the first GPU, or Core ML sidecars (`files.coremlUnet` / `files.coremlTaeDecoder`) on macOS/iOS is `status: "unknown"`.
+The engine chooses the placement, so it has to be given an unpinned configuration. A `config.mainGpu`, a `config.device` of `cpu`, a `paramsBackend` naming individual modules, an OpenCL preference that does not name the first GPU, or Core ML sidecars (`files.coremlDiffusion`, `files.coremlTextEncoder`, `files.coremlUnet`, or `files.coremlTaeDecoder`) on macOS/iOS is `status: "unknown"`.
 
 For standalone ESRGAN, use `mode: 'upscale'`, `files: { esrgan }` and the same config as `EsrganUpscaler`. This mode supports `device: 'cpu'`. `workload.width` and `height` describe the input image. The estimate includes weights, the tiled graph and full-image RAM buffers; smaller tiles do not remove full-image allocations.
 
