@@ -33,6 +33,18 @@ const CHECKS = {
       `- To reproduce, dispatch this workflow; \`agent_prompt\`, \`tool_profile\` and \`tool_deny\` vary the turn without a code change. \`tool_deny: []\` with \`tool_profile: coding\` restores the pre-#4112 tool surface — deny wins, so both are needed.`
     ]
   }),
+  'models-dev-catalog': (url) => ({
+    title: 'models.dev QVAC model list differs from @qvac/ai-sdk-provider',
+    label: 'github_actions',
+    body: [
+      `Scheduled models.dev catalog check failed.`,
+      ``,
+      `- Run: ${url}`,
+      `- Triage: the failed step lists the ids present on one side only.`,
+      `- An id missing from models.dev needs a pull request to \`providers/qvac/models/\` in \`anomalyco/models.dev\`.`,
+      `- An id missing from the provider was removed or renamed upstream, or \`qvacCatalog\` in \`packages/ai-sdk-provider\` has not been released yet.`
+    ]
+  }),
   'opencode-compat': (url) => ({
     title: 'OpenCode upstream compatibility smoke failing',
     label: 'github_actions',
@@ -42,7 +54,7 @@ const CHECKS = {
       `- Run: ${url}`,
       `- Artifact: \`opencode-upstream-compat\``,
       `- Triage: inspect package versions, \`opencode-run.stderr\`, \`opencode-run.jsonl\`, \`qvac-host.log\`, \`qvac-serve.stdout\`/\`qvac-serve.stderr\`, and \`prompt-surface.md\` from the artifact.`,
-      `- Likely cause: latest \`opencode-ai\` changed plugin/provider behavior, request shape, model handling, or runtime assumptions that the latest published \`@qvac/opencode-plugin\` no longer satisfies.`
+      `- Likely cause: latest \`@opencode/cli\` changed plugin/provider behavior, request shape, model handling, or runtime assumptions that the latest published \`@qvac/opencode-plugin\` no longer satisfies.`
     ]
   })
 }

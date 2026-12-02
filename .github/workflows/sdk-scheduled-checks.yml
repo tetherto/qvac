@@ -1,8 +1,9 @@
 name: SDK scheduled checks
 
 # Daily tripwires on what users install from npm, not on this repository's code: @qvac/sdk@latest from the public
-# registry (06:00 UTC), the latest OpenCode with the latest @qvac/opencode-plugin (07:00), and the latest OpenClaw with
-# the latest @qvac/openclaw-plugin (07:30, and on PRs that change its smoke). A scheduled failure opens or updates an issue.
+# registry (06:00 UTC), the latest OpenCode with the latest @qvac/opencode-plugin and the models.dev QVAC model list
+# against @qvac/ai-sdk-provider@latest (07:00), and the latest OpenClaw with the latest @qvac/openclaw-plugin (07:30,
+# and on PRs that change its smoke). A scheduled failure opens or updates an issue.
 on:
   pull_request:
     branches: [main]
@@ -12,6 +13,7 @@ on:
       # The verifiers decide the verdict, so a change to one changes this workflow's behaviour.
       - "scripts/ci/verify-openclaw-agent-output.cjs"
       - "scripts/ci/verify-openclaw-prompt-surface.cjs"
+      - "scripts/ci/check-models-dev-catalog.cjs"
   schedule:
     - cron: "0 6 * * *"
     - cron: "0 7 * * *"
@@ -21,7 +23,7 @@ on:
       check:
         description: Which check to run
         type: choice
-        options: [sdk-install, opencode-compat, openclaw-compat]
+        options: [sdk-install, opencode-compat, models-dev-catalog, openclaw-compat]
         default: sdk-install
       attempts:
         description: "OpenClaw: agent attempts before failing. Raise only to investigate; a green that needed a retry is hiding something."
@@ -115,6 +117,38 @@ jobs:
           path: ${{ runner.temp }}/opencode-compat-artifacts
           if-no-files-found: warn
 
+  # models.dev has no sync for QVAC, so its model list only follows the provider catalog when someone opens a PR there.
+  models-dev-catalog:
+    if: github.event_name == 'pull_request' || github.event.schedule == '0 7 * * *' || inputs.check == 'models-dev-catalog'
+    name: "models.dev QVAC models = @qvac/ai-sdk-provider@latest"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          node-version: lts/*
+          check-latest: "false"
+      - name: Install @qvac/ai-sdk-provider@latest in fresh dir
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/models-dev-catalog"
+          cd "$RUNNER_TEMP/models-dev-catalog"
+          printf '%s\n' \
+            'registry=https://registry.npmjs.org/' \
+            '@qvac:registry=https://registry.npmjs.org/' \
+            > .npmrc
+          npm init -y > /dev/null
+          npm install --no-fund --no-audit --ignore-scripts "@qvac/ai-sdk-provider@latest"
+      - name: Compare model ids with models.dev
+        run: |
+          cd "$RUNNER_TEMP/models-dev-catalog"
+          node "$GITHUB_WORKSPACE/scripts/ci/check-models-dev-catalog.cjs"
+
   # A PR run skips the agent turn, so 15 minutes covers install and setup; otherwise about 6 minutes of setup plus
   # the attempt budget, 5 minutes per attempt at the 300s backstop.
   openclaw-compat:
@@ -165,7 +199,7 @@ jobs:
   # Scheduled failures only: manual runs are for debugging these checks.
   notify-on-failure:
     name: Open or update tracking issues
-    needs: [sdk-install, opencode-compat, openclaw-compat]
+    needs: [sdk-install, opencode-compat, models-dev-catalog, openclaw-compat]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:

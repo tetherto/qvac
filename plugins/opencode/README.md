@@ -79,17 +79,20 @@ The plugin accepts both friendly catalog ids and raw QVAC model constants. Use
 the strongest model your machine can keep warm; coding agents are far more
 sensitive to model quality than short chatbots are.
 
-| Model value                    | Use when                                                                       | Notes                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `qwen3.5-9b`                   | You want the best friendly-id default and your machine can keep it warm.       | Default. Loads `QWEN3_5_9B_MULTIMODAL_Q4_K_M`.                                 |
-| `GPT_OSS_20B_INST_Q4_K_M`      | You want a larger local text/code model for more demanding agent work.         | Raw QVAC constant; appears in OpenCode as `qvac/GPT_OSS_20B_INST_Q4_K_M`.      |
-| `GEMMA4_31B_MULTIMODAL_Q4_K_M` | You want the larger Gemma4 local model and have enough memory.                 | Raw QVAC constant; appears in OpenCode as `qvac/GEMMA4_31B_MULTIMODAL_Q4_K_M`. |
-| `qwen3.5-4b`                   | You need a smaller/faster model for lighter code questions or modest hardware. | Less reliable for tool-heavy workflows than 9B and larger models.              |
-| `qwen3.5-2b`                   | You are smoke-testing the plugin/server path or using a low-memory machine.    | Fast, but weak for real coding-agent work.                                     |
-| `qwen3.5-0.8b`                 | You need the fastest health check or demo.                                     | Not recommended for reliable tool use or code reasoning.                       |
+| Model value       | Use when                                                                       | Notes                                                             |
+| ----------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `qwen3.5-9b`      | You want the best default and your machine can keep it warm.                   | Default. Loads `QWEN3_5_9B_MULTIMODAL_Q4_K_M`.                    |
+| `gpt-oss-20b`     | You want a larger local text/code model for more demanding agent work.         | Loads `GPT_OSS_20B_INST_Q4_K_M`.                                  |
+| `qwen3.6-27b`     | You want a stronger Qwen model and have the memory for it.                     | Loads `QWEN3_6_27B_MULTIMODAL_Q4_K_XL`.                           |
+| `qwen3.6-35b-a3b` | You want the larger Qwen3.6 mixture-of-experts model.                          | Loads `QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M`.                        |
+| `gemma4-31b`      | You want the larger Gemma4 local model and have enough memory.                 | Loads `GEMMA4_31B_MULTIMODAL_Q4_K_M`.                             |
+| `qwen3.5-4b`      | You need a smaller/faster model for lighter code questions or modest hardware. | Less reliable for tool-heavy workflows than 9B and larger models. |
+| `qwen3.5-2b`      | You are smoke-testing the plugin/server path or using a low-memory machine.    | Fast, but weak for real coding-agent work.                        |
+| `qwen3.5-0.8b`    | You need the fastest health check or demo.                                     | Not recommended for reliable tool use or code reasoning.          |
 
-Friendly ids are easier to read and match the model picker. Raw constants give
-you access to other SDK chat models that are not yet in the friendly catalog.
+Friendly ids are easier to read and match the model picker. A raw constant
+reaches any other SDK chat model that has no friendly id yet, and appears in
+OpenCode under that name, for example `qvac/GEMMA4_2B_MULTIMODAL_Q4_K_M`.
 
 ## Options
 
@@ -189,7 +192,7 @@ nothing is torn down when OpenCode exits.
   so it needs the provider's `ManagedQvacProvider.apiKey` getter — see
   [Provider compatibility](#provider-compatibility).
 - [`@qvac/cli@^0.21.0`](https://www.npmjs.com/package/@qvac/cli) available so the
-  host can run `qvac serve` (SDK 0.24 runtime). `--api-key-file`, which keeps the
+  host can run `qvac serve` (SDK 0.25 runtime). `--api-key-file`, which keeps the
   managed serve's bearer key out of the process command line, has been accepted
   since CLI 0.11.0.
 - Node.js 22 or newer.
