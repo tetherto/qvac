@@ -111,10 +111,12 @@ const STORAGE_REMOVAL_WAIT_MS = 30_000
 
 // Taken once the app name is known, so the app counts as running from its first request.
 // While the app's storage is being removed, the engine waits rather than start without its lock.
-async function takeRunFolder(): Promise<void> {
+async function takeRunFolder(gen: number): Promise<void> {
   const deadline = Date.now() + STORAGE_REMOVAL_WAIT_MS
   let waited = false
   for (;;) {
+    // A close() during the wait has released the engine; taking a folder now would leak it.
+    if (gen !== generation) return
     try {
       getRunDir()
       return
@@ -135,7 +137,7 @@ async function takeRunFolder(): Promise<void> {
 async function performReady(gen: number): Promise<void> {
   initialize()
   await initializeConfig()
-  await takeRunFolder()
+  await takeRunFolder(gen)
   warnUnprovidedDeadlineCapabilities(getConfig(), getAllPlugins(), logger)
   // Mark ready only while this generation is current — a `close()` during the
   // await bumps it past this now-superseded init.

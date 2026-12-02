@@ -338,3 +338,19 @@ test("removePartials: leaves a user folder's .part files alone", async (t) => {
   t.ok(fs.existsSync(own), "the user's file stays")
   t.absent(fs.existsSync(sdk), "the SDK's partial download goes")
 })
+
+test('removeApp: an engine closed while it waits does not take a run folder later', async (t) => {
+  const home = useTempHome(t)
+  const release = claimAppForRemoval(getAppDir('closing-engine'))
+  t.ok(release)
+  const engine = startChild(t, 'close', home, 'closing-engine', 3_000)
+  await waitUntil(() => fs.existsSync(engine.resultFile))
+  t.ok(engine.result().ok, engine.result().error)
+
+  release!()
+  await sleep(500)
+  const claim = claimAppForRemoval(getAppDir('closing-engine'))
+  t.ok(claim, 'the closed engine holds no run folder')
+  claim?.()
+  await engine.exited
+})

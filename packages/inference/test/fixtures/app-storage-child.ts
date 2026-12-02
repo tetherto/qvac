@@ -6,6 +6,7 @@
 //   registry  Open this process's registry store and keep it open.
 //   hold      Link <sharedPath> into the app and hold it as a loaded model does.
 //   engine    Start the engine with a first request, as an app does.
+//   close     Start the engine, then close it while it is still starting.
 import fs from 'bare-fs'
 import env from 'bare-env'
 import { QVACRegistryClient } from '@qvac/registry-client'
@@ -14,7 +15,7 @@ import { setConfig } from '@/runtime/state'
 import { getRunDir } from '@/runtime/app-storage'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { linkModelPath } from '@/utils/cache/model-links'
-import { send } from '@/dispatch'
+import { close, send } from '@/dispatch'
 import type { Request } from '@/schemas'
 
 const [mode, home, resultFile, ms, appName, modelsDir, sharedPath] = Bare.argv.slice(2)
@@ -38,12 +39,20 @@ async function run(): Promise<void> {
   } else if (mode === 'hold') {
     const linked = await linkModelPath(sharedPath!)
     report({ ok: true, runDir: getRunDir(), path: linked.path })
-  } else if (mode === 'engine') {
+  } else if (mode === 'engine' || mode === 'close') {
     // Engine startup takes its home from the environment.
     env['HOME'] = home!
     if (env['SNAP_USER_COMMON'] !== undefined) env['SNAP_USER_COMMON'] = home!
-    await send({ type: 'getRuntimeCapabilities' } as Request)
-    report({ ok: true, runDir: getRunDir() })
+    const started = send({ type: 'getRuntimeCapabilities' } as Request)
+    if (mode === 'close') {
+      await new Promise<void>((resolve) => setTimeout(resolve, 300))
+      await close()
+      report({ ok: true })
+      await started.catch(() => {})
+    } else {
+      await started
+      report({ ok: true, runDir: getRunDir() })
+    }
   } else {
     report({ ok: false, error: `unknown mode: ${mode}` })
     Bare.exit(1)
