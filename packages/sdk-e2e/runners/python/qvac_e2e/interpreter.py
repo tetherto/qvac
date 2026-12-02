@@ -504,6 +504,7 @@ async def _vector_index_search(transport: Any, params: dict[str, Any]) -> Any:
             "queries": [params["query"]],
             "k": params["k"],
             **({"nProbe": params["nProbe"]} if "nProbe" in params else {}),
+            **({"allowedIds": params["allowedIds"]} if "allowedIds" in params else {}),
         }
     )
     response = await vector_index(transport, request)
