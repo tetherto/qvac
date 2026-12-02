@@ -1,6 +1,6 @@
 # Starting Phase 1 from a Fabric Nightly run
 
-`fabric-nightly.yml` runs on `main` every night at 00:00 UTC. When the release branch named in
+`fabric-nightly.yml` runs on `main` on the schedule it declares. When the release branch named in
 `.github/fabric-nightly.json` has a new untagged head, the nightly:
 
 - pins a `qvac-fabric` overlay at that head on a short-lived `ci/fabric-nightly-<run>-<attempt>` branch;
@@ -49,6 +49,9 @@ child's head commit stays readable by sha after the branch is deleted.
 Offer the nightly only when all of these hold. Otherwise say which one fails and go on with Step 0
 as usual.
 
+- Phase 1 runs neither `--on-top-of-pr` nor `--registry-pr`. The nightly built `main`'s consumers
+  from the registry's port, so it never tested a feature branch's consumer changes or a registry PR's
+  recipe.
 - The gate's branch is the release branch Step 0 resolved. A fix-only patch's `temp-<build>.<minor>`
   branch is never the nightly's.
 - The child run has completed.

@@ -219,11 +219,10 @@ run of the same commit is a duplicate, and the hourly scan skips a branch it did
    manually only if the user asks after that.
 
 3. **Monitor to the gate** from a scratchpad polling script, at the gate interval and cap in
-   `/qv-fabric-rollout` § CI runs. Jobs: `select` → `logic` → `release-merge-guard fabric` alongside
-   `providers / fabric <config>` (one per build configuration, nine including three iOS; `verify` is
-   skipped for fabric) → `tarball size fabric` → `publish fabric` (environment `npm`, **pauses for
-   approval**) → `create-tag`; `github-release` is skipped for fabric (0.34.0: run 45905018535). Detect the pause with
-   `gh api repos/tetherto/qvac/actions/runs/<id>/pending_deployments`.
+   `/qv-fabric-rollout` § CI runs. `publish-npm.yml` owns the job graph; read it from the run's jobs
+   rather than assuming one. The run **pauses for approval** at `publish fabric`, in environment
+   `npm`; detect the pause with `gh api repos/tetherto/qvac/actions/runs/<id>/pending_deployments`.
+   After approval, `create-tag` pushes `fabric-v<ver>`; fabric gets no GitHub Release.
 4. **Checks before handing over the gate** — report each:
    - `tarball size fabric` succeeded, and its `<name>@<ver>: <n> bytes packed` lines are each at or under
      **190,000,000** — the hard cap the real publish enforces after approval (`/qv-fabric-rollout`

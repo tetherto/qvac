@@ -9,7 +9,7 @@
 // TEMPLATE_FILE=<path> overrides the GGUF's chat template (for a model whose own GGUF
 // fails vocab-only loading: run its template on a same-vocabulary model).
 //
-// Build against the fabric ref under test (llama-common, CPU only), see
+// Build against the vcpkg install of the fabric ref under test, see
 // references/chat-format-check.md.
 #include "chat.h"
 #include "common.h"

@@ -70,8 +70,9 @@ night on the release branch's untagged head. Follow
 
 When it qualifies, ask **Start from the nightly's commit** · **Validate `<ref>` instead** · **Abort**
 before the summary below. Starting from it pins the nightly's sha and reuses its run as the Step 6
-desktop run, under the conditions that file lists. Skip this under `--registry-pr`, and for a fix-only
-patch.
+desktop run, under the conditions that file lists. Skip this under `--registry-pr` and
+`--on-top-of-pr`, and for a fix-only patch. The nightly built `main`'s consumers, so it never tested a
+feature branch's consumer changes.
 
 **Resolve read-only** (the fabric repo is public; no token):
 
@@ -363,7 +364,7 @@ results when it completes. Both edits are automatic (Step 5 § Run links and res
 Consumer tests run only the models they use, so a new or changed chat format can pass all of CI and
 still lose its markers in the llm addon or reach the SDK with no tool dialect (Inkling 2 in 12032.2.0:
 qvac#6055). While Step 6 runs, follow [references/chat-format-check.md](references/chat-format-check.md):
-build fabric's `llama-common` from the ref under test, run `scripts/chat_format_audit.cpp` on every llm
+install the overlay port with vcpkg, run `scripts/chat_format_audit.cpp` built against it on every llm
 registry model hosted on Hugging Face (the others are listed under **Not run**) and every new format's
 model (metadata only, no weights), and judge the result with
 `scripts/chat_format_report.py` against `origin/main`.
