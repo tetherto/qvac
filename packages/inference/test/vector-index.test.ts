@@ -39,6 +39,7 @@ type ProviderCalls = Provider['calls']
 type ProviderFailures = Provider['failures']
 type ProviderFailRemoveId = Provider['failRemoveId']
 type ProviderLastIvfArgs = Provider['lastIvfArgs']
+type ProviderLastFilter = Provider['lastFilter']
 type ProviderGates = Provider['gates']
 
 function tempSnapshotPath(suffix: string) {
@@ -51,16 +52,17 @@ async function withProvider(
     failures: ProviderFailures,
     failRemoveId: ProviderFailRemoveId,
     lastIvfArgs: ProviderLastIvfArgs,
-    gates: ProviderGates
+    gates: ProviderGates,
+    lastFilter: ProviderLastFilter
   ) => Promise<void>,
-  options: { ivf?: boolean; sync?: boolean } = {}
+  options: { ivf?: boolean; filtered?: boolean; sync?: boolean } = {}
 ) {
   clearPlugins()
-  const { provider, calls, failures, failRemoveId, lastIvfArgs, gates } =
+  const { provider, calls, failures, failRemoveId, lastIvfArgs, gates, lastFilter } =
     observableIndexProvider(options)
   registerProviderPlugin('test-vector-index-provider', provider)
   try {
-    await run(calls, failures, failRemoveId, lastIvfArgs, gates)
+    await run(calls, failures, failRemoveId, lastIvfArgs, gates, lastFilter)
   } finally {
     failures.dispose = false
     await disposeAllVectorIndexes()
@@ -1368,4 +1370,167 @@ test('vector index: IVF arguments are validated before the provider is reached',
     },
     { ivf: true }
   )
+})
+
+test('vector index: a search with allowedIds returns only those entries', async (t) => {
+  await withProvider(
+    async (calls, _failures, _failRemoveId, _lastIvfArgs, _gates, lastFilter) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({
+        ids: ['1', '2', '3', '18446744073709551614'],
+        vectors: [
+          [1, 0],
+          [0, 1],
+          [1, 1],
+          [1, -1]
+        ]
+      })
+      const hits = await index.search({
+        query: [1, 0],
+        k: 5,
+        allowedIds: [3, 18446744073709551614n, '99']
+      })
+      t.alike(
+        hits.map((hit) => hit.id),
+        ['3', '18446744073709551614'],
+        'only allowed ids the index holds come back'
+      )
+      t.alike(
+        [...(lastFilter.allowedIds ?? [])],
+        [3n, 18446744073709551614n, 99n],
+        'numbers, bigints and strings reach the provider as native ids'
+      )
+
+      const rows = await index.search({
+        queries: [
+          [1, 0],
+          [0, 1]
+        ],
+        k: 1,
+        allowedIds: ['2']
+      })
+      t.alike(
+        rows.map((row) => row.map((hit) => hit.id)),
+        [['2'], ['2']],
+        'every query row is filtered'
+      )
+
+      await index.setIvf({ nLists: 1, nProbe: 1 })
+      await index.search({ query: [1, 0], k: 1, allowedIds: ['1'] })
+      t.is(calls.searchIvf, 0, 'a filtered search never probes IVF lists')
+      t.is(calls.search, 0, 'nor runs the unfiltered scan')
+      t.is(calls.searchFiltered, 3)
+
+      t.alike(
+        await index.search({ query: [1, 0], k: 1, allowedIds: [] }),
+        [],
+        'an empty allow-list returns no hits'
+      )
+    },
+    { ivf: true, filtered: true }
+  )
+})
+
+test('vector index: allowedIds rejects nProbe and the reserved id before the provider', async (t) => {
+  await withProvider(
+    async (calls) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      await index.setIvf({ nLists: 1, nProbe: 1 })
+      await expectRejects(
+        t,
+        () => index.search({ query: [1, 0], k: 1, nProbe: 1, allowedIds: ['1'] }),
+        RequestValidationFailedError,
+        'nProbe with allowedIds is a bad request'
+      )
+      await expectRejects(
+        t,
+        () => index.search({ query: [1, 0], k: 1, allowedIds: ['18446744073709551615'] }),
+        RequestValidationFailedError,
+        'the worker rejects the reserved padding id'
+      )
+      t.is(
+        calls.prepare + calls.searchFiltered + calls.searchIvf,
+        0,
+        'neither reached the provider'
+      )
+    },
+    { ivf: true, filtered: true }
+  )
+})
+
+test('vector index: a failed filtered search keeps the native cause', async (t) => {
+  await withProvider(
+    async (calls, failures) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      failures.searchFiltered = true
+      try {
+        await index.search({ query: [1, 0], k: 1, allowedIds: ['1'] })
+        t.fail('the native failure should reject')
+      } catch (error) {
+        t.ok(error instanceof VectorIndexFailedError, 'the failure is a coded error')
+        t.ok(String((error as Error).message).includes('native searchFiltered failed'))
+        t.ok((error as { cause?: unknown }).cause instanceof Error, 'the native error is the cause')
+      }
+      failures.searchFiltered = false
+      t.is((await index.search({ query: [1, 0], k: 1, allowedIds: ['1'] })).length, 1)
+      t.is(calls.searchFiltered, 2, 'the index stays usable')
+    },
+    { filtered: true }
+  )
+})
+
+test('vector index: a filtered search cancelled while it waits never runs', async (t) => {
+  await withProvider(
+    async (calls, _failures, _failRemoveId, _lastIvfArgs, gates) => {
+      const index = await createVectorIndex({ dim: 2 })
+      await index.add({ ids: ['1'], vectors: [[1, 0]] })
+      const build = deferred()
+      gates.buildIvf = () => build.promise
+      const building = index.setIvf({ nLists: 1, nProbe: 1 })
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      const requestId = 'vi-cancel-queued-filtered-search'
+      const searching = handleVectorIndex({
+        type: 'vectorIndex',
+        operation: 'search',
+        indexId: index.indexId,
+        queries: [[1, 0]],
+        k: 1,
+        allowedIds: ['1'],
+        requestId
+      })
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      t.is(getRequestRegistry().cancel({ requestId }), 1, 'the search is waiting and cancellable')
+      await expectRejects(
+        t,
+        () => searching,
+        InferenceCancelledError,
+        'the waiting filtered search reports the cancel'
+      )
+      build.resolve()
+      await building
+      t.is(calls.prepare + calls.searchFiltered, 0, 'the cancelled search never ran')
+    },
+    { ivf: true, filtered: true }
+  )
+})
+
+test('vector index: providers without filtered search reject allowedIds', async (t) => {
+  await withProvider(async (calls) => {
+    const index = await createVectorIndex({ dim: 2 })
+    await index.add({ ids: ['1'], vectors: [[1, 0]] })
+    try {
+      await index.search({ query: [1, 0], k: 1, allowedIds: ['1'] })
+      t.fail('a provider without filtered search should reject')
+    } catch (error) {
+      t.ok(error instanceof VectorIndexFailedError, 'the refusal is a coded error')
+      t.ok(
+        error instanceof Error && error.message.includes('does not support filtered search'),
+        'the error names the missing support'
+      )
+    }
+    t.is(calls.search, 0, 'the refused search does not fall back to an unfiltered scan')
+    t.is((await index.search({ query: [1, 0], k: 1 })).length, 1, 'plain search still works')
+  })
 })

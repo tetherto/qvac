@@ -6,6 +6,7 @@ import {
   type CreateVectorIndexParams,
   type LoadVectorIndexParams,
   type RPCOptions,
+  type VectorId,
   type VectorIndexAddParams,
   type VectorIndexHit,
   type VectorIndexIdsParams,
@@ -122,10 +123,17 @@ export interface VectorIndex {
    * when the index holds fewer entries. With built IVF lists it scans only
    * the nearest ones. `nProbe` overrides the setting for this call and
    * rejects while IVF is off.
+   *
+   * With `allowedIds`, only entries under those ids can be hits. It scores
+   * only the allowed entries and never probes IVF lists. Staged search, when
+   * on, still applies to the allowed entries, so with it off the hits match a
+   * full scan restricted to those ids. Ids the index does not hold are
+   * ignored, and an empty list returns no hits. It rejects `nProbe` and
+   * providers without filtered search.
    * @overloadLabel "Single query"
    */
   search(
-    params: { query: number[]; k: number; nProbe?: number },
+    params: { query: number[]; k: number; nProbe?: number; allowedIds?: VectorId[] },
     options?: RPCOptions
   ): Promise<VectorIndexHit[]>
 
@@ -134,7 +142,7 @@ export interface VectorIndex {
    * @overloadLabel "Multiple queries"
    */
   search(
-    params: { queries: number[][]; k: number; nProbe?: number },
+    params: { queries: number[][]; k: number; nProbe?: number; allowedIds?: VectorId[] },
     options?: RPCOptions
   ): Promise<VectorIndexHit[][]>
 
@@ -237,7 +245,10 @@ export function createVectorIndexClient(transport: typeof send) {
           indexId,
           queries,
           k: params.k,
-          ...(params.nProbe !== undefined && { nProbe: params.nProbe })
+          ...(params.nProbe !== undefined && { nProbe: params.nProbe }),
+          ...(params.allowedIds !== undefined && {
+            allowedIds: toWireVectorIds(params.allowedIds)
+          })
         },
         options
       )
