@@ -253,6 +253,14 @@ test('a filesystem without hard links: each app keeps its own copy', async (t) =
   again.hold.release()
   t.is(fs.statSync(again.path).ino, fs.statSync(linked.path).ino, 'a current copy is reused')
 
+  // Same size and modification time, different bytes.
+  const { mtime } = fs.statSync(shared)
+  fs.writeFileSync(shared, 'other bytes!')
+  fs.utimesSync(shared, mtime, mtime)
+  const rewritten = await linkModelPath(shared)
+  rewritten.hold.release()
+  t.is(fs.readFileSync(rewritten.path, 'utf8'), 'other bytes!', 'a rewritten model is copied again')
+
   t.is(await removeUnitForApp(sharedRelPath(shared)!), 'removed')
   t.absent(fs.existsSync(linked.path) || fs.existsSync(shared))
 })
@@ -283,9 +291,14 @@ test('links that cannot be written: the model loads from the shared folder', asy
   const shared = sharedFile('read-only.gguf')
 
   const linked = await linkModelPath(shared)
-  linked.hold.release()
   t.is(linked.path, shared)
   t.is(nlink(shared), 1)
+
+  const unit = sharedRelPath(shared)!
+  t.is(await removeUnitForApp(unit, { appFolder: 'other-app' }), 'kept', "another app's removal")
+  t.ok(fs.existsSync(shared), 'stays while loaded from the shared path')
+  linked.hold.release()
+  t.is(await removeUnitForApp(unit, { appFolder: 'other-app' }), 'removed')
 })
 
 function isWritable(dir: string): boolean {

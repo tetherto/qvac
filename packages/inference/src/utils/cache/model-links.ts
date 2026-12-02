@@ -30,6 +30,9 @@ const FOLDER_UNITS = new Set(['sharded', 'sets', 'onnx'])
 const PARTIAL_SUFFIX = '.part'
 const COMPLETE_SUFFIX = '.complete'
 const TEMP_LINK_SUFFIX = '.qvac-link'
+// Beside a copy: the shared file's identity when it was copied.
+const COPY_SOURCE_SUFFIX = '.qvac-source'
+const SHARED_MARK_DIR = 'loaded'
 const LINK_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK'])
 const NO_WRITE_CODES = new Set(['EACCES', 'EROFS'])
 const MARK_WAIT_MS = 5_000
@@ -52,7 +55,7 @@ export interface LinkedModel {
 export type RemoveUnitResult =
   /** No app links the files any more and they are gone from disk. */
   | 'removed'
-  /** This app's link is gone. Another app still links the files. */
+  /** This app's link is gone. Another app still links or loads the files. */
   | 'kept'
   /** A process of this app has the model loaded; nothing was changed. */
   | 'in-use'
@@ -162,7 +165,7 @@ export async function linkModelPath(
     const linksDir = getAppLinksDir(undefined, modelsDir)
     for (const unit of units) {
       if (!(await linkUnit(fromUnit(modelsDir, unit), fromUnit(linksDir, unit)))) {
-        return { path: sharedPath, hold }
+        return { path: sharedPath, hold: await holdSharedPaths(hold, units, modelsDir) }
       }
     }
     return { path: fromUnit(linksDir, rel), hold }
@@ -170,6 +173,34 @@ export async function linkModelPath(
     hold.release()
     throw error
   }
+}
+
+// A model loaded from the shared path has no link to keep it, so it holds a mark
+// in the models folder that every app's removal checks before removing files.
+async function holdSharedPaths(
+  hold: ModelFilesHold,
+  units: readonly string[],
+  modelsDir: string
+): Promise<ModelFilesHold> {
+  const shared = await holdMarks(units, (unit) => sharedMarkPath(modelsDir, unit))
+  // A removal that ran before the mark was taken may have removed the files.
+  for (const unit of units) {
+    if (!(await lstatOrNull(fromUnit(modelsDir, unit)))) {
+      shared.release()
+      throw new SharedFileGoneError(fromUnit(modelsDir, unit))
+    }
+  }
+  return {
+    units: hold.units,
+    release() {
+      shared.release()
+      hold.release()
+    }
+  }
+}
+
+function sharedMarkPath(modelsDir: string, unit: string): string {
+  return path.join(modelsDir, LOCK_DIR_NAME, SHARED_MARK_DIR, `${generateShortHash(unit)}.lock`)
 }
 
 // False when this app cannot write its links; the model then loads from the shared path.
@@ -208,7 +239,7 @@ async function linkFile(shared: string, link: string): Promise<void> {
   const sharedStats = await statOrNull(shared)
   if (!sharedStats) throw new SharedFileGoneError(shared)
   const linkStats = await statOrNull(link)
-  if (linkStats && isCurrentLink(sharedStats, linkStats)) return
+  if (linkStats && isCurrentLink(sharedStats, linkStats, link)) return
 
   try {
     await fsPromises.mkdir(path.dirname(link), { recursive: true })
@@ -234,11 +265,17 @@ async function linkFile(shared: string, link: string): Promise<void> {
           code
         })
         // The copy an earlier process made is judged only now that copies are known to be in use.
-        if (linkStats && isCurrentLink(sharedStats, linkStats)) return
+        if (linkStats && isCurrentLink(sharedStats, linkStats, link)) return
         await fsPromises.copyFile(shared, temporary)
       }
     }
     await fsPromises.rename(temporary, link)
+    if (copyMode) {
+      await fsPromises.writeFile(
+        `${link}${COPY_SOURCE_SUFFIX}`,
+        JSON.stringify(identity(sharedStats))
+      )
+    }
   } finally {
     // Also after a rename: one between two names of the same file, as when
     // another process made the same link first, leaves both names in place.
@@ -246,13 +283,29 @@ async function linkFile(shared: string, link: string): Promise<void> {
   }
 }
 
-function isCurrentLink(
-  shared: Awaited<ReturnType<typeof fsPromises.stat>>,
-  link: Awaited<ReturnType<typeof fsPromises.stat>>
-): boolean {
+type FileStats = Awaited<ReturnType<typeof fsPromises.stat>>
+
+function isCurrentLink(shared: FileStats, link: FileStats, linkPath: string): boolean {
   if (shared.ino && shared.ino === link.ino && shared.dev === link.dev) return true
-  // A copy is current while it matches the shared file's size and is no older.
-  return copyMode && shared.size === link.size && link.mtimeMs >= shared.mtimeMs
+  if (!copyMode) return false
+  // A copy is current while the shared file is the one it was copied from:
+  // replacing or rewriting it changes its inode or change time.
+  try {
+    const source = fs.readFileSync(`${linkPath}${COPY_SOURCE_SUFFIX}`, 'utf-8') as string
+    return source === JSON.stringify(identity(shared)) && link.size === shared.size
+  } catch {
+    return false
+  }
+}
+
+function identity(stats: FileStats): Record<string, number> {
+  return {
+    dev: stats.dev,
+    ino: stats.ino,
+    size: stats.size,
+    mtimeMs: stats.mtimeMs,
+    ctimeMs: stats.ctimeMs
+  }
 }
 
 /** The files of a folder unit, relative to it. Partial downloads and markers are skipped. */
@@ -273,7 +326,8 @@ function isModelFile(name: string): boolean {
   return (
     !name.endsWith(PARTIAL_SUFFIX) &&
     !name.endsWith(COMPLETE_SUFFIX) &&
-    !name.endsWith(TEMP_LINK_SUFFIX)
+    !name.endsWith(TEMP_LINK_SUFFIX) &&
+    !name.endsWith(COPY_SOURCE_SUFFIX)
   )
 }
 
@@ -322,12 +376,19 @@ function inUseMarkPath(appFolder: string, modelsDir: string, unit: string): stri
  * one of them takes the mark exclusively, so a load waits for a removal in
  * progress and a removal skips a loaded model.
  */
-export async function holdUnits(units: readonly string[]): Promise<ModelFilesHold> {
+export function holdUnits(units: readonly string[]): Promise<ModelFilesHold> {
   const appFolder = appFolderName(getAppName())
   const modelsDir = getConfiguredCacheDir()
+  return holdMarks(units, (unit) => inUseMarkPath(appFolder, modelsDir, unit))
+}
+
+async function holdMarks(
+  units: readonly string[],
+  markOf: (unit: string) => string
+): Promise<ModelFilesHold> {
   const fds: number[] = []
   for (const unit of units) {
-    const file = inUseMarkPath(appFolder, modelsDir, unit)
+    const file = markOf(unit)
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true })
     } catch {}
@@ -455,13 +516,21 @@ export async function removeUnitForApp(
   try {
     const link = fromUnit(getAppLinksDir(appFolder, modelsDir), unit)
     await fsPromises.rm(link, { recursive: true, force: true })
+    await fsPromises.rm(`${link}${COPY_SOURCE_SUFFIX}`, { force: true })
     await removeStaleTempLinks(link)
     if (options.linkOnly === true) return 'kept'
-    const remaining = await removeUnlinked(
-      fromUnit(modelsDir, unit),
-      options.removePartials === true
-    )
-    return remaining ? 'kept' : 'removed'
+    // A process that loads the model from the shared path holds this mark.
+    const sharedClaim = tryLockFile(sharedMarkPath(modelsDir, unit), false, false)
+    if (sharedClaim === 'held') return 'kept'
+    try {
+      const remaining = await removeUnlinked(
+        fromUnit(modelsDir, unit),
+        options.removePartials === true
+      )
+      return remaining ? 'kept' : 'removed'
+    } finally {
+      if (typeof sharedClaim === 'number') unlockAndClose(sharedClaim)
+    }
   } finally {
     // The mark file stays: a holder may have it open, and a new file would not carry its lock.
     if (typeof claim === 'number') unlockAndClose(claim)

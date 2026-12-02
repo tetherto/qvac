@@ -323,3 +323,18 @@ test('removeModel: refuses a model neither linked nor on disk', async (t) => {
     /not in the models folder/
   )
 })
+
+test("removePartials: leaves a user folder's .part files alone", async (t) => {
+  useTempHome(t)
+  const userDir = path.join(getConfiguredCacheDir(), `my-imports-${Date.now()}-${counter++}`)
+  fs.mkdirSync(userDir, { recursive: true })
+  t.teardown(() => fs.rmSync(userDir, { recursive: true, force: true }))
+  const own = path.join(userDir, 'manual-download.part')
+  fs.writeFileSync(own, 'mine')
+  const sdk = `${sharedFile('sdk-download.gguf')}.part`
+  fs.writeFileSync(sdk, 'half')
+
+  await removeIdlePartials()
+  t.ok(fs.existsSync(own), "the user's file stays")
+  t.absent(fs.existsSync(sdk), "the SDK's partial download goes")
+})

@@ -21,6 +21,7 @@ import {
   isModelUnit,
   listAppUnits,
   listSharedUnits,
+  managedRelPath,
   removeUnitForApp,
   sharedRelPath,
   type LinkedUnit
@@ -257,6 +258,8 @@ export async function removeIdlePartials(): Promise<CleanupOutcome> {
       if (typeof lock === 'number') held.push(lock)
     }
     for (const partial of await findPartials(modelsDir)) {
+      // Only the SDK's own downloads: a user's folder may hold `.part` files of its own.
+      if (managedRelPath(partial.slice(0, -'.part'.length), modelsDir) === null) continue
       await fsPromises.rm(partial, { force: true })
       outcome.partials++
     }
