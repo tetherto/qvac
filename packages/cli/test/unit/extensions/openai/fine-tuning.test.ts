@@ -1,9 +1,9 @@
 import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import type {
   FinetuneHandle,
@@ -112,7 +112,7 @@ function fakeOperations(): FineTuningOperations & {
   // lunte-disable-next-line require-await
   async function control(params: FinetuneStopParams): Promise<FinetuneResult> {
     controls.push(params)
-    const current = runs.at(-1)
+    const current = runs.filter((r) => r.params.modelId === params.modelId).at(-1)
     const status = params.operation === 'pause' ? 'PAUSED' : 'CANCELLED'
     current?.finish(status)
     return { type: 'finetune', status }
@@ -291,6 +291,26 @@ describe('fine-tuning jobs', () => {
         'unsupported_parameter'
       ],
       [
+        'a numeric batch_size',
+        () => ({
+          model: 'chat-a',
+          training_file: upload(app, DATASET),
+          method: { type: 'supervised', supervised: { hyperparameters: { batch_size: 4 } } }
+        }),
+        400,
+        'unsupported_parameter'
+      ],
+      [
+        'the old nested qvac options',
+        () => ({
+          model: 'chat-a',
+          training_file: upload(app, DATASET),
+          qvac: { learning_rate: 0.0001 }
+        }),
+        400,
+        'invalid_request'
+      ],
+      [
         'integrations',
         () => ({
           model: 'chat-a',
@@ -319,6 +339,16 @@ describe('fine-tuning jobs', () => {
       assert.match((res.json() as { error: { message: string } }).error.message, /line 2/)
     })
 
+    it('points a numeric learning_rate_multiplier at learning_rate', async () => {
+      const res = await create({
+        model: 'chat-a',
+        training_file: upload(app, DATASET),
+        hyperparameters: { learning_rate_multiplier: 2 }
+      })
+      const { message } = (res.json() as { error: { message: string } }).error
+      assert.match(message, /Set an absolute rate in learning_rate\./)
+    })
+
     it('rejects unknown body fields', async () => {
       const res = await create({ model: 'chat-a', training_file: upload(app, DATASET), x: 1 })
       assert.equal(res.statusCode, 400)
@@ -331,7 +361,9 @@ describe('fine-tuning jobs', () => {
       method: { type: 'supervised', supervised: { hyperparameters: { n_epochs: 2 } } },
       hyperparameters: { n_epochs: 9, batch_size: 4 },
       seed: 7,
-      qvac: { learning_rate: 0.0001, lora_rank: 8, lora_modules: 'attn_q,attn_v' }
+      learning_rate: 0.0001,
+      lora_rank: 8,
+      lora_modules: 'attn_q,attn_v'
     })
     assert.equal(job.status, 'queued')
     assert.equal(job.seed, 7)
@@ -519,6 +551,94 @@ describe('fine-tuning jobs', () => {
 
     const again = await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/resume` })
     assert.equal(code(again), 'job_not_resumable')
+  })
+
+  describe('resume while the model loads', () => {
+    async function pausedWithUnloadedModel(): Promise<{
+      job: Job
+      loaded: () => void
+      loadCalls: () => number
+      restore: () => void
+    }> {
+      const job = await createJob()
+      await waitFor(() => ops.runs.length === 1, 'the SDK run')
+      ops.runs[0]!.finish('PAUSED')
+      await waitFor(
+        () => openaiState(app.qvac).fineTuningJobs.get(job.id)!.status === 'paused',
+        'paused'
+      )
+      const { loadManager, registry } = app.qvac
+      const original = loadManager.load
+      let calls = 0
+      let release!: () => void
+      const pending = new Promise<void>((r) => (release = r))
+      loadManager.load = async () => {
+        calls++
+        await pending
+        registry.setReady('chat-a', 'sdk-chat-a')
+      }
+      registry.markUnloaded('chat-a')
+      return {
+        job,
+        loaded: release,
+        loadCalls: () => calls,
+        restore: () => {
+          loadManager.load = original
+          registry.setReady('chat-a', 'sdk-chat-a')
+        }
+      }
+    }
+
+    function resume(id: string) {
+      return app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${id}/resume` })
+    }
+
+    it('keeps a cancel that lands during the load', async () => {
+      const { job, loaded, loadCalls, restore } = await pausedWithUnloadedModel()
+      try {
+        const resuming = resume(job.id)
+        await waitFor(() => loadCalls() === 1, 'the model load')
+        const cancel = await app.inject({
+          method: 'POST',
+          url: `/v1/fine_tuning/jobs/${job.id}/cancel`
+        })
+        assert.equal((cancel.json() as Job).status, 'cancelled')
+        loaded()
+        const res = await resuming
+        assert.equal(res.statusCode, 409, res.payload)
+        assert.equal(code(res), 'job_not_resumable')
+        assert.equal((await get(job.id)).status, 'cancelled')
+        assert.equal(ops.runs.length, 1)
+      } finally {
+        restore()
+      }
+    })
+
+    it('starts one run for two concurrent resumes', async () => {
+      const { job, loaded, loadCalls, restore } = await pausedWithUnloadedModel()
+      try {
+        const both = Promise.all([resume(job.id), resume(job.id)])
+        await waitFor(() => loadCalls() >= 1, 'the model load')
+        loaded()
+        const [a, b] = await both
+        assert.deepEqual([a.statusCode, b.statusCode].sort(), [200, 409])
+        await waitFor(() => ops.runs.length === 2, 'the resumed run')
+        await new Promise((r) => setTimeout(r, 20))
+        assert.equal(ops.runs.length, 2)
+      } finally {
+        restore()
+      }
+    })
+  })
+
+  it('keeps datasets in an owner-only directory', async () => {
+    const job = await createJob()
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const train = ops.runs[0]!.params.options.trainDatasetDir
+    assert.equal((await stat(dirname(train))).mode & 0o777, 0o700)
+    assert.equal((await stat(dirname(dirname(train)))).mode & 0o777, 0o700)
+    assert.equal((await stat(train)).mode & 0o777, 0o600)
+    await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/cancel` })
   })
 
   it('cancels a running job and drops its files', async () => {

@@ -3112,7 +3112,8 @@ curl http://localhost:11435/v1/fine_tuning/jobs \
     "training_file": "file-abc123",
     "validation_file": "file-def456",
     "method": { "type": "supervised", "supervised": { "hyperparameters": { "n_epochs": 2 } } },
-    "qvac": { "learning_rate": 0.0001, "lora_modules": "attn_q,attn_k,attn_v,attn_o" }
+    "learning_rate": 0.0001,
+    "lora_modules": "attn_q,attn_k,attn_v,attn_o"
   }'
 ```
 
@@ -3122,11 +3123,15 @@ curl http://localhost:11435/v1/fine_tuning/jobs \
 | `training_file` | File id uploaded with `purpose: "fine-tune"`. |
 | `validation_file` | Optional; same format. Without it no validation runs. |
 | `method` | `type` must be `supervised`. `supervised.hyperparameters` wins over the legacy top-level `hyperparameters`. |
-| `hyperparameters.n_epochs` / `batch_size` | Integer or `"auto"` (the SDK default). |
-| `hyperparameters.learning_rate_multiplier` | Only `"auto"`: there is no base rate to multiply. Use `qvac.learning_rate`. |
+| `hyperparameters.n_epochs` | Integer or `"auto"` (the SDK default). |
+| `hyperparameters.batch_size` | Only `"auto"`: the trainer batches by tokens per sequence, not by examples. |
+| `hyperparameters.learning_rate_multiplier` | Only `"auto"`: there is no base rate to multiply. Use `learning_rate`. |
 | `seed` | LoRA initialization seed; random when omitted, reported on the job. |
 | `suffix`, `metadata` | Echoed on the job. |
-| `qvac` | `learning_rate`, `lora_rank`, `lora_alpha`, `lora_modules`, `context_length`: training options OpenAI's shape has no field for. |
+| `learning_rate` | QVAC extension. Absolute learning rate. |
+| `lora_rank` / `lora_alpha` | QVAC extension. LoRA rank and scaling. |
+| `lora_modules` | QVAC extension. Comma-separated modules to train. |
+| `context_length` | QVAC extension. Training sequence length in tokens. |
 
 The response is a `fine_tuning.job` object. `fine_tuned_model` stays `null`: the adapter is not registered as a model. Once the job succeeds, `result_files` holds the adapter's file id.
 
@@ -3173,7 +3178,7 @@ Apply it by declaring a model with `config.lora` set to the file:
 
 Jobs, checkpoints and adapters live in memory and a temp directory, so a restart loses them; download the adapter once the job succeeds. The store keeps 256 jobs and drops the oldest, cancelling it if it still runs and deleting its result file. `DELETE /v1/files/:id` on the result file deletes the adapter.
 
-Where this differs from OpenAI's API: the `qvac` options object, the admin opt-in, and a job's output being a local LoRA adapter file rather than a hosted `fine_tuned_model`.
+Where this differs from OpenAI's API: the QVAC extension fields, `batch_size` fixed at `"auto"`, the admin opt-in, and a job's output being a local LoRA adapter file rather than a hosted `fine_tuned_model`.
 
 #### Errors
 
@@ -3184,7 +3189,7 @@ Where this differs from OpenAI's API: the `qvac` options object, the admin opt-i
 | 400 | `invalid_file_purpose` | The dataset was not uploaded with `purpose: "fine-tune"`. |
 | 400 | `invalid_training_file` / `invalid_validation_file` | A line is not a chat example; the message names the line. |
 | 400 | `unsupported_method` | `method.type` is `dpo` or `reinforcement`. |
-| 400 | `unsupported_parameter` | Numeric `learning_rate_multiplier`, or non-empty `integrations`. |
+| 400 | `unsupported_parameter` | Numeric `learning_rate_multiplier` or `batch_size`, or non-empty `integrations`. |
 | 403 | `admin_disabled` | Server started without `--enable-admin`. |
 | 403 | `origin_not_allowed` | Browser request from an origin outside the CORS allowlist. |
 | 404 | `model_not_found` | `model` is not declared under `serve.models`. |

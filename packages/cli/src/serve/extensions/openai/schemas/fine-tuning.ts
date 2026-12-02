@@ -5,33 +5,21 @@ const autoOrPositiveInt = z.union([z.literal('auto'), z.number().int().positive(
 const hyperparametersInput = z
   .object({
     n_epochs: autoOrPositiveInt.optional().describe('Passes over the training file.'),
-    batch_size: autoOrPositiveInt.optional().describe('Examples per optimizer step.'),
+    batch_size: autoOrPositiveInt
+      .optional()
+      .describe(
+        'Only `"auto"` is accepted: the trainer batches by tokens per sequence, not by examples.'
+      ),
     learning_rate_multiplier: z
       .union([z.literal('auto'), z.number().positive()])
       .optional()
       .describe(
-        'Only `"auto"` is accepted: there is no base rate to multiply. Set `qvac.learning_rate` instead.'
+        'Only `"auto"` is accepted: there is no base rate to multiply. Set `learning_rate` instead.'
       )
   })
   .strict()
 
 export type HyperparametersInput = z.infer<typeof hyperparametersInput>
-
-const qvacOptions = z
-  .object({
-    learning_rate: z.number().positive().optional().describe('Absolute learning rate.'),
-    lora_rank: z.number().int().positive().optional(),
-    lora_alpha: z.number().positive().optional(),
-    lora_modules: z
-      .string()
-      .min(1)
-      .optional()
-      .describe('Comma-separated modules to train, e.g. `attn_q,attn_k,attn_v,attn_o`.'),
-    context_length: z.number().int().positive().optional()
-  })
-  .strict()
-
-export type QvacFineTuningOptions = z.infer<typeof qvacOptions>
 
 export const fineTuningCreateBody = z
   .object({
@@ -65,7 +53,26 @@ export const fineTuningCreateBody = z
     suffix: z.string().min(1).max(64).nullish(),
     metadata: z.record(z.string().max(64), z.string().max(512)).nullish(),
     integrations: z.array(z.unknown()).nullish().describe('Must be empty.'),
-    qvac: qvacOptions.optional().describe('QVAC training knobs the OpenAI shape has no field for.')
+    learning_rate: z
+      .number()
+      .positive()
+      .optional()
+      .describe('QVAC extension. Absolute learning rate. SDK default when omitted.'),
+    lora_rank: z.number().int().positive().optional().describe('QVAC extension. LoRA rank.'),
+    lora_alpha: z.number().positive().optional().describe('QVAC extension. LoRA alpha (scaling).'),
+    lora_modules: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'QVAC extension. Comma-separated modules to train, e.g. `attn_q,attn_k,attn_v,attn_o`.'
+      ),
+    context_length: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('QVAC extension. Training sequence length in tokens.')
   })
   .strict()
 

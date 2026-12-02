@@ -1,5 +1,6 @@
-import { randomBytes, randomInt } from 'node:crypto'
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { randomInt } from 'node:crypto'
+import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import {
@@ -54,7 +55,8 @@ with at least one assistant message. The server copies the bytes into the job,
 so the uploads may expire while the job runs.
 
 Only \`method.type: "supervised"\` is supported. \`learning_rate_multiplier\`
-must be \`"auto"\`; set an absolute rate in \`qvac.learning_rate\`.
+and \`batch_size\` must be \`"auto"\`. QVAC extension fields: \`learning_rate\`
+(absolute), \`lora_rank\`, \`lora_alpha\`, \`lora_modules\` and \`context_length\`.
 
 One job per model at a time: a model with a queued, running or paused job
 answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
@@ -172,6 +174,7 @@ async function runJob(
         () => null
       )
       if (size === null) throw new Error('Training finished without writing an adapter.')
+      await chmod(adapter, 0o600)
       if (job.cancelRequested) return
       job.result_files = [
         ctx.files.link({
@@ -248,12 +251,19 @@ function resolveHyperparameters(body: FineTuningCreateBody): FineTuningHyperpara
     throw new HttpError(
       400,
       'unsupported_parameter',
-      'learning_rate_multiplier must be "auto". Set an absolute rate in qvac.learning_rate.'
+      'learning_rate_multiplier must be "auto". Set an absolute rate in learning_rate.'
+    )
+  }
+  if (hp.batch_size !== undefined && hp.batch_size !== 'auto') {
+    throw new HttpError(
+      400,
+      'unsupported_parameter',
+      'batch_size must be "auto": the trainer batches by tokens per sequence, not by examples.'
     )
   }
   return {
     n_epochs: hp.n_epochs ?? 'auto',
-    batch_size: hp.batch_size ?? 'auto',
+    batch_size: 'auto',
     learning_rate_multiplier: 'auto'
   }
 }
@@ -283,6 +293,16 @@ function getJob(store: FineTuningJobsStore, id: string): FineTuningJob {
   return job
 }
 
+function assertResumable(job: FineTuningJob): void {
+  if (job.status !== 'paused' || job.run !== null) {
+    throw new HttpError(
+      409,
+      'job_not_resumable',
+      `Job ${job.id} is ${job.status}; only a paused job can be resumed.`
+    )
+  }
+}
+
 function controlFailed(ctx: QvacContext, job: FineTuningJob, action: string, err: unknown): never {
   if (isLifecycleBlockedError(err)) throw err
   ctx.logger.error(`  fine_tuning ${action} job=${job.id} failed: ${errorMessage(err)}`)
@@ -306,10 +326,17 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   const ctx = app.qvac
   const openai = openaiState(ctx)
   const store = openai.fineTuningJobs
+  // Owner-only (mkdtemp is 0700), so other local accounts can't read datasets or adapters.
+  let root: Promise<string> | null = null
+  function jobRoot(): Promise<string> {
+    root ??= mkdtemp(join(tmpdir(), 'qvac-serve-fine-tuning-'))
+    return root
+  }
 
   app.addHook('onClose', async () => {
     await Promise.all(store.all().map((job) => tearDownFineTuningJob(ctx, job, 0)))
-    await rm(openai.fineTuningRoot, { recursive: true, force: true }).catch(() => {})
+    const dir = await root?.catch(() => null)
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
   })
 
   app.post(
@@ -332,7 +359,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               invalid_validation_file: 'A validation-file line is not a chat example',
               unsupported_method: '`method.type` is not `supervised`',
               unsupported_parameter:
-                'A numeric `learning_rate_multiplier`, or a non-empty `integrations`'
+                'A numeric `learning_rate_multiplier` or `batch_size`, or a non-empty `integrations`'
             },
             403: ADMIN_REFUSED,
             404: {
@@ -364,14 +391,13 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         (body.model ?? '').trim(),
         'chat'
       )
-      const dir = join(openai.fineTuningRoot, randomBytes(8).toString('hex'))
-      await mkdir(dir, { recursive: true })
+      const dir = await mkdtemp(join(await jobRoot(), 'job-'))
       const trainPath = join(dir, 'train.jsonl')
-      await writeFile(trainPath, training)
+      await writeFile(trainPath, training, { mode: 0o600 })
       let validationPath: string | null = null
       if (validation !== null) {
         validationPath = join(dir, 'validation.jsonl')
-        await writeFile(validationPath, validation)
+        await writeFile(validationPath, validation, { mode: 0o600 })
       }
 
       // No await between this check and `store.create`, so concurrent creates can't both pass.
@@ -385,7 +411,6 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         )
       }
 
-      const q = body.qvac ?? {}
       const seed = body.seed ?? randomInt(0, 2 ** 31 - 1)
       const job = store.create({
         model: alias,
@@ -405,16 +430,15 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           checkpointSaveDir: join(dir, 'checkpoints'),
           assistantLossOnly: true,
           loraSeed: seed,
-          lrMin: Math.min(MIN_LEARNING_RATE, q.learning_rate ?? MIN_LEARNING_RATE),
+          lrMin: Math.min(MIN_LEARNING_RATE, body.learning_rate ?? MIN_LEARNING_RATE),
           ...(hyperparameters.n_epochs !== 'auto' && {
             numberOfEpochs: hyperparameters.n_epochs
           }),
-          ...(hyperparameters.batch_size !== 'auto' && { batchSize: hyperparameters.batch_size }),
-          ...(q.learning_rate !== undefined && { learningRate: q.learning_rate }),
-          ...(q.lora_rank !== undefined && { loraRank: q.lora_rank }),
-          ...(q.lora_alpha !== undefined && { loraAlpha: q.lora_alpha }),
-          ...(q.lora_modules !== undefined && { loraModules: q.lora_modules }),
-          ...(q.context_length !== undefined && { contextLength: q.context_length })
+          ...(body.learning_rate !== undefined && { learningRate: body.learning_rate }),
+          ...(body.lora_rank !== undefined && { loraRank: body.lora_rank }),
+          ...(body.lora_alpha !== undefined && { loraAlpha: body.lora_alpha }),
+          ...(body.lora_modules !== undefined && { loraModules: body.lora_modules }),
+          ...(body.context_length !== undefined && { contextLength: body.context_length })
         }
       })
       store.setStatus(job, 'queued')
@@ -576,14 +600,13 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const job = getJob(store, req.params.id)
-      if (job.status !== 'paused' || job.run !== null) {
-        throw new HttpError(
-          409,
-          'job_not_resumable',
-          `Job ${job.id} is ${job.status}; only a paused job can be resumed.`
-        )
-      }
+      assertResumable(job)
       const { sdkModelId } = await resolveAndCheckModel(req, reply, job.model, 'chat')
+      // A cancel, eviction or second resume may have landed while the model loaded.
+      if (store.get(job.id) !== job) {
+        throw new HttpError(404, 'job_not_found', `No fine-tuning job with id "${job.id}".`)
+      }
+      assertResumable(job)
       const busy = store.activeFor(sdkModelId)
       if (busy && busy !== job) {
         throw new HttpError(

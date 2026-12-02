@@ -64,7 +64,7 @@ describe('qvac serve: fine-tuning jobs', () => {
         validation_file: await upload(app, 'validation.jsonl'),
         method: { type: 'supervised', supervised: { hyperparameters: { n_epochs: 1 } } },
         seed: 42,
-        qvac: { learning_rate: 0.0001 }
+        learning_rate: 0.0001
       }
     })
     assert.equal(created.statusCode, 200, created.payload)

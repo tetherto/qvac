@@ -1145,9 +1145,11 @@ server starts with `--enable-admin`.
    `GET /v1/files/{id}/content` and apply it with `config.lora` on a
    `serve.models` entry.
 
-Only `method.type: "supervised"` is accepted. `n_epochs` and `batch_size` map to
-the SDK; `learning_rate_multiplier` must be `"auto"`. The `qvac` object takes
-`learning_rate`, `lora_rank`, `lora_alpha`, `lora_modules` and `context_length`.
+Only `method.type: "supervised"` is accepted. `n_epochs` maps to the SDK;
+`batch_size` and `learning_rate_multiplier` must be `"auto"` (the trainer batches
+by tokens, and there is no base rate to multiply). QVAC extension fields at the top
+level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
+`lora_modules` and `context_length`.
 
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that
@@ -1156,15 +1158,15 @@ in memory and a temp directory, and a restart loses them. The adapter file stays
 on disk, outside the in-memory files cap and TTL: `DELETE /v1/files/{id}`
 deletes it, and evicting the job deletes the file.
 
-Beyond OpenAI's API: the `qvac` options object, and the result file being a
+Beyond OpenAI's API: the QVAC extension fields, and the result file being a
 LoRA adapter rather than a hosted `fine_tuned_model` (always `null`).
 
-| HTTP | `error.code`                                                     | When                                                        |
-| ---- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
-| 400  | `invalid_file_purpose`                                           | Dataset not uploaded with `purpose: "fine-tune"`            |
-| 400  | `invalid_training_file` / `invalid_validation_file`              | A line is not a chat example; the message names the line    |
-| 400  | `unsupported_method` / `unsupported_parameter`                   | Non-supervised method, numeric multiplier, `integrations`   |
-| 403  | `admin_disabled` / `origin_not_allowed`                          | Admin opt-in off, or a browser origin outside the allowlist |
-| 404  | `file_not_found` / `job_not_found`                               | Unknown dataset or job id                                   |
-| 409  | `model_busy`                                                     | The model already has a queued, running or paused job       |
-| 409  | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action                  |
+| HTTP | `error.code`                                                     | When                                                                    |
+| ---- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 400  | `invalid_file_purpose`                                           | Dataset not uploaded with `purpose: "fine-tune"`                        |
+| 400  | `invalid_training_file` / `invalid_validation_file`              | A line is not a chat example; the message names the line                |
+| 400  | `unsupported_method` / `unsupported_parameter`                   | Non-supervised method, numeric multiplier or batch size, `integrations` |
+| 403  | `admin_disabled` / `origin_not_allowed`                          | Admin opt-in off, or a browser origin outside the allowlist             |
+| 404  | `file_not_found` / `job_not_found`                               | Unknown dataset or job id                                               |
+| 409  | `model_busy`                                                     | The model already has a queued, running or paused job                   |
+| 409  | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action                              |
