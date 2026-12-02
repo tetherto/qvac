@@ -219,6 +219,9 @@ and 9), the 2a registry PR, the 2b bump PR and the 3b consumer PR. Run them on t
 approval prompt, fix what fails, and say at the prompt that they passed. After `gh pr create` or
 `gh pr edit`, run check 1 again on the rendered body.
 
+Phase 1 updates its own validation PR's run links and results with no prompt, as each run starts and
+completes (`/qv-fabric-1-validate` Step 5). The checks still run before each edit.
+
 1. **Every link goes to the intended repo.** GitHub resolves a bare `#<n>` against the PR's own repo, so
    in a qvac PR `#603` is qvac#603, not the fabric PR. Write every reference outside the PR's repo
    (fabric PRs, commits, tags, branches; registry PRs and paths) as a full URL. After posting, list what

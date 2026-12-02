@@ -150,7 +150,8 @@ gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> 
 - **Provenance line:** desktop ran in the nightly's child run at fabric `<sha>`, plus the re-test run
   if there was one.
 - **Desktop line:** links the nightly run, the child run, and any re-test run.
-- **Tested line:** the child run, `` [CI run](<child-run-url>) at `<child-head-sha9>` ``. The 2b bump
-  PR's Tested line can cite it as the Phase 1 desktop run for the same source.
+- **Tested line:** the child run, `` [CI run](<child-run-url>) at `<child-head-sha9>` ``. The run
+  already exists, so Step 5's first body carries this line and the **Desktop** line. The 2b bump PR's
+  Tested line can cite it as the Phase 1 desktop run for the same source.
 
 A re-pin voids the nightly's results like any other: run Steps 6, 6b and 7 on the new pin.

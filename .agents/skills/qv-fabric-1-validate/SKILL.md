@@ -237,7 +237,8 @@ PR body, in this order:
    pinned sha.
 3. `## 📝 How` — the overlay (copied from which registry port version, what differs), which config points
    at it, the derived rosters, and that `version>=` and the baseline are untouched.
-4. `## 🧪 Tested` — one line: a `[CI run](<url>)` link and the commit it ran at, filled in after Step 6.
+4. `## 🧪 Tested` — one line: a `[CI run](<url>)` link and the commit it ran at, filled in as soon as
+   Step 6's run starts.
 5. `## 🔬 Validation runs` — filled in at Step 9.
 6. `## ⚠️ Breaking` — the API/ABI and behaviour changes from Step 0, and "None in this PR."
 
@@ -246,6 +247,36 @@ every claim is true at the pinned commits, and it is concise. Then show the diff
 title and body, and ask **Proceed** · **Abort** before pushing and creating the PR. Create it
 **without labels** and not as a draft; CI is dispatched in Step 6. Recheck the rendered links once it
 exists.
+
+### Run links and results go into the body automatically
+
+Once the validation PR exists, keep its body current without asking. At each point below, edit the
+body file in the scratchpad and apply it with `gh pr edit --body-file`:
+
+- **Step 6's run starts:**
+  - the 🧪 Tested line becomes `` [CI run](<url>) at `<sha9>` ``;
+  - the **Desktop** line names the run and says it is in progress.
+- **Step 6's run completes**, with every failure classified: fill in the **Desktop**, provenance,
+  **Not attributable** and **Not run** lines.
+- **Step 7's mobile runs start:** the **Mobile** line names the device per platform. Under it goes one
+  sub-bullet per consumer with its Android and iOS run links, marked in progress.
+- **Each mobile run completes** and its `test-results.json` has been read: that consumer's sub-bullet
+  shows its result as `<pkg> (<Android tests> / <iOS tests>): [Android](<url>), [iOS](<url>)`.
+  Note a failure's classification, and anything that is not on the PR's builds (a helper package from
+  npm, for example).
+- **Step 6b finishes:** fill in the **Chat formats** line.
+- **A retry, a re-test or a re-pin:** replace the affected links. A re-pin also rewrites the Tested line
+  and marks the earlier results void.
+
+Each run's id comes from `gh run list --workflow <file> --branch <branch> --event workflow_dispatch`,
+since a dispatch prints none. Take the run created after the dispatch.
+
+Before each edit, run the `/qv-fabric-rollout` § PR descriptions checks. After it, recheck the rendered
+links and report the edit in chat in one line.
+
+Only Step 5's first body, and any later change to 🎯 Problem, 📝 How or ⚠️ Breaking, need **Proceed** ·
+**Abort**. Under `--on-top-of-pr` the PR is someone else's feature PR: never edit its body; report the
+runs in chat instead.
 
 ## Step 6 — Desktop and C++ CI
 
@@ -307,7 +338,8 @@ tagged.
 - Once the run completes, rerun flaky failures once with `gh run rerun <id> --failed`; a job that fails
   again is a real failure. No second rerun, and a new dispatch only if the user asks.
 
-Put the run in the PR body's 🧪 Tested line, with the checks in `/qv-fabric-rollout` § PR descriptions.
+As soon as the run appears, put it in the PR body's 🧪 Tested and **Desktop** lines. Fill in the
+results when it completes. Both edits are automatic (Step 5 § Run links and results).
 
 ## Step 6b — Chat-format check
 
@@ -377,6 +409,8 @@ Mobile mechanics — inputs, test filters, devices, reading results — are owne
 5. Read the verdict from `test-results.json`, not the workflow conclusion.
 6. Monitor, investigate and retry per `/qv-fabric-rollout` § CI runs: every failed test is classified from
    its log, and a flaky one gets one retry at most.
+7. Put each run's link in the PR body's **Mobile** line as soon as it starts, and its result once read.
+   Both edits are automatic (Step 5 § Run links and results).
 
 ## Step 8 — Fix, or prove it is not the fabric
 
@@ -413,8 +447,8 @@ Update the validation PR body's `## 🔬 Validation runs`:
   revision judged against, and each finding with its classification and owner;
 - **Not attributable to this fabric**, with the evidence; **Not run**, with the reason.
 
-Check the new body as `/qv-fabric-rollout` § PR descriptions says, show it, and ask **Proceed** ·
-**Abort** before `gh pr edit --body-file`. Recheck the rendered links afterwards.
+Steps 6, 6b and 7 have written most of this already. Finish it the same automatic way (Step 5 § Run
+links and results): run the checks, edit the body, recheck the links, and report the edit in chat.
 
 ## Step 10 — Hand off
 
