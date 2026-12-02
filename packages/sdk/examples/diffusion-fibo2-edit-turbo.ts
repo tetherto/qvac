@@ -1,4 +1,4 @@
-import { assessModelFit, close, diffusion, loadModel, unloadModel } from '@qvac/sdk'
+import { close, diffusion, loadModel, unloadModel } from '@qvac/sdk'
 import fs from 'fs'
 import path from 'path'
 
@@ -58,20 +58,13 @@ const modelConfig = {
   llmModelSrc: source(profile.llm),
   projectionModelSrc: source(profile.projection),
   vaeModelSrc: source(profile.vae),
-  diffusion_fa: true
+  diffusionFlashAttention: true
 }
 
 let modelId: string | undefined
 
 try {
   const references = referencePaths.map((file) => new Uint8Array(fs.readFileSync(file)))
-
-  // URL sources have no registry description and are not sized, even once cached,
-  // so the verdict is `unknown` unless FIBO_MODELS_DIR points at local files.
-  const fit = await assessModelFit({
-    models: [{ modelSrc, modelType: 'sdcpp-generation', modelConfig }]
-  })
-  console.log(`▸ Model fit: ${fit.verdict}`)
 
   console.log('▸ Loading Fibo 2.0 Edit Turbo...')
   modelId = await loadModel({
