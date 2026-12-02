@@ -17,7 +17,7 @@ import { openaiState } from '@/serve/extensions/openai/state'
 import {
   tearDownFineTuningJob,
   type FineTuningOperations
-} from '@/serve/extensions/openai/routes/fine-tuning'
+} from '@/serve/extensions/openai/fine-tuning-runtime'
 import { createFineTuningJobsStore } from '@/serve/extensions/openai/fine-tuning-jobs-store'
 import { checkTrainingFile } from '@/serve/extensions/openai/schemas/fine-tuning'
 

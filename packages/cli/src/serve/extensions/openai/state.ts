@@ -21,7 +21,7 @@ import {
 import {
   tearDownFineTuningJob,
   type FineTuningOperations
-} from '@/serve/extensions/openai/routes/fine-tuning'
+} from '@/serve/extensions/openai/fine-tuning-runtime'
 
 export interface OpenAIState {
   responsesStore: ResponsesStore

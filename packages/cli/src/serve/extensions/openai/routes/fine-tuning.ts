@@ -3,14 +3,7 @@ import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import {
-  finetune,
-  type FinetuneHandle,
-  type FinetuneProgress,
-  type FinetuneResult,
-  type FinetuneRunParams,
-  type FinetuneStopParams
-} from '@qvac/sdk'
+import type { FinetuneProgress } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
 import { ADMIN_REFUSED, errorResponses } from '@/serve/lib/error-responses'
 import { isLifecycleBlockedError } from '@/serve/core/lifecycle'
@@ -24,6 +17,13 @@ import {
   type FineTuningJob,
   type FineTuningJobsStore
 } from '@/serve/extensions/openai/fine-tuning-jobs-store'
+import {
+  errorMessage,
+  fineTuningOperations,
+  removeJobDir,
+  settled,
+  tearDownFineTuningJob
+} from '@/serve/extensions/openai/fine-tuning-runtime'
 import {
   checkTrainingFile,
   fineTuningCreateBody,
@@ -40,7 +40,6 @@ const NOT_FOUND = { job_not_found: 'No job with this id' }
 
 const ADAPTER_FILE = 'trained-lora-adapter.gguf'
 const PAUSE_SETTLE_MS = 30_000
-const STOP_SETTLE_MS = 30_000
 // The addon's default floor of 0 makes the last cosine step run at rate 0, which aborts the worker.
 const MIN_LEARNING_RATE = 1e-8
 
@@ -91,24 +90,6 @@ or \`valid_loss\` / \`valid_mean_token_accuracy\`. The last 1000 events are kept
 `.trim()
 }
 
-export interface FineTuningOperations {
-  run: (params: FinetuneRunParams) => FinetuneHandle
-  control: (params: FinetuneStopParams) => Promise<FinetuneResult>
-}
-
-const SDK_OPERATIONS: FineTuningOperations = {
-  run: (params) => finetune(params),
-  control: (params) => finetune(params)
-}
-
-function operations(ctx: QvacContext): FineTuningOperations {
-  return openaiState(ctx).fineTuningOverride ?? SDK_OPERATIONS
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 function finite(n: number | null): n is number {
   return n !== null && Number.isFinite(n)
 }
@@ -130,13 +111,6 @@ function recordProgress(store: FineTuningJobsStore, job: FineTuningJob, p: Finet
   })
 }
 
-async function removeJobDir(ctx: QvacContext, job: FineTuningJob): Promise<void> {
-  for (const fileId of job.result_files) ctx.files.remove(fileId)
-  await rm(job.dir, { recursive: true, force: true }).catch((err: unknown) => {
-    ctx.logger.debug(`  fine_tuning job=${job.id} cleanup failed: ${errorMessage(err)}`)
-  })
-}
-
 async function runJob(
   ctx: QvacContext,
   job: FineTuningJob,
@@ -145,7 +119,7 @@ async function runJob(
   const store = openaiState(ctx).fineTuningJobs
   ctx.logger.info(`  fine_tuning ${operation} job=${job.id} model=${job.model}`)
   try {
-    const handle = operations(ctx).run({
+    const handle = fineTuningOperations(ctx).run({
       modelId: job.sdkModelId,
       operation,
       options: job.sdkOptions
@@ -208,27 +182,6 @@ async function runJob(
 
 function startRun(ctx: QvacContext, job: FineTuningJob, operation: 'start' | 'resume'): void {
   job.run = runJob(ctx, job, operation)
-}
-
-/**
- * Stops a job's training and drops its files. Used by cancel, eviction and
- * shutdown; never throws. Waits up to `waitMs` for the trainer to stop.
- */
-export async function tearDownFineTuningJob(
-  ctx: QvacContext,
-  job: FineTuningJob,
-  waitMs = STOP_SETTLE_MS
-): Promise<void> {
-  const running = job.run
-  if (running !== null) {
-    try {
-      await operations(ctx).control({ modelId: job.sdkModelId, operation: 'cancel' })
-    } catch (err) {
-      ctx.logger.debug(`  fine_tuning job=${job.id} cancel failed: ${errorMessage(err)}`)
-    }
-    await settled(running, waitMs)
-  }
-  await removeJobDir(ctx, job)
 }
 
 function resolveHyperparameters(body: FineTuningCreateBody): FineTuningHyperparameters {
@@ -307,18 +260,6 @@ function controlFailed(ctx: QvacContext, job: FineTuningJob, action: string, err
   if (isLifecycleBlockedError(err)) throw err
   ctx.logger.error(`  fine_tuning ${action} job=${job.id} failed: ${errorMessage(err)}`)
   throw new HttpError(500, `${action}_failed`, `Failed to ${action} the fine-tuning job.`)
-}
-
-async function settled(run: Promise<void> | null, ms: number): Promise<void> {
-  if (run === null) return
-  let timer: NodeJS.Timeout | undefined
-  await Promise.race([
-    run,
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ms)
-    })
-  ])
-  clearTimeout(timer)
 }
 
 // lunte-disable-next-line require-await
@@ -562,7 +503,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         )
       }
       try {
-        await operations(ctx).control({ modelId: job.sdkModelId, operation: 'pause' })
+        await fineTuningOperations(ctx).control({ modelId: job.sdkModelId, operation: 'pause' })
       } catch (err) {
         controlFailed(ctx, job, 'pause', err)
       }
