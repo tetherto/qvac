@@ -18,6 +18,7 @@ export interface ChildResult {
   runDir?: string
   unlinked?: string[]
   outcome?: string
+  claimed?: boolean
   path?: string
   error?: string
 }

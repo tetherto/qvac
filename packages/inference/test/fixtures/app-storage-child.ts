@@ -8,13 +8,14 @@
 //   engine    Start the engine with a first request, as an app does.
 //   close     Start the engine, then close it while it is still starting.
 //   close-now Start the engine and close it at once, before startup reaches the run folder.
+//   close-claim Start the engine, close it at once, then claim the app for removal.
 //   cleanup   List storage through the public cleanupStorage() and report it.
 import fs from 'bare-fs'
 import env from 'bare-env'
 import { QVACRegistryClient } from '@qvac/registry-client'
 import { initEnv } from '@/runtime/env'
 import { setConfig } from '@/runtime/state'
-import { getRunDir } from '@/runtime/app-storage'
+import { claimAppForRemoval, getAppDir, getRunDir } from '@/runtime/app-storage'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { linkModelPath } from '@/utils/cache/model-links'
 import { close, send } from '@/dispatch'
@@ -50,19 +51,26 @@ async function run(): Promise<void> {
     registerPlugin(makeFakePlugin('fake-storage'))
     const listed = await cleanupStorage()
     report({ ok: true, unlinked: listed.unlinked.map((model) => model.model) })
-  } else if (mode === 'engine' || mode === 'close' || mode === 'close-now') {
+  } else if (
+    mode === 'engine' ||
+    mode === 'close' ||
+    mode === 'close-now' ||
+    mode === 'close-claim'
+  ) {
     // Engine startup takes its home from the environment.
     env['HOME'] = home!
     if (env['SNAP_USER_COMMON'] !== undefined) env['SNAP_USER_COMMON'] = home!
     const started = send({ type: 'getRuntimeCapabilities' } as Request)
-    if (mode === 'close' || mode === 'close-now') {
+    if (mode === 'close' || mode === 'close-now' || mode === 'close-claim') {
       if (mode === 'close') await new Promise<void>((resolve) => setTimeout(resolve, 300))
       await close()
+      const release = mode === 'close-claim' ? claimAppForRemoval(getAppDir()) : null
       const outcome = await started.then(
         () => 'ran',
         () => 'rejected'
       )
-      report({ ok: true, outcome })
+      release?.()
+      report({ ok: true, outcome, claimed: release !== null })
     } else {
       await started
       report({ ok: true, runDir: getRunDir() })

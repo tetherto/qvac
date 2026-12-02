@@ -375,3 +375,12 @@ test('removeApp: a request whose engine closes before startup reaches the remova
   t.ok(engine.result().ok, engine.result().error)
   t.is(engine.result().outcome, 'rejected')
 })
+
+test('removeApp: a request whose engine closes just before a removal starts does not run', async (t) => {
+  const home = useTempHome(t)
+  const engine = startChild(t, 'close-claim', home, 'claimed-after-close', 0)
+  await waitUntil(() => fs.existsSync(engine.resultFile))
+  t.ok(engine.result().ok, engine.result().error)
+  t.ok(engine.result().claimed, 'the removal took the app')
+  t.is(engine.result().outcome, 'rejected')
+})

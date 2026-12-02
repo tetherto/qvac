@@ -34,7 +34,7 @@ import {
   getConfig
 } from '@/runtime/state'
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
-import { getAppDir, getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
+import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -50,7 +50,7 @@ import { resolveConfig } from '@/config/resolve-config'
 import { setGlobalLogLevel, setGlobalConsoleOutput, getAppLogger } from '@/logging/index'
 import { profileReplyHandler, profileStreamHandler } from '@/profiling/index'
 import {
-  CleanupStorageFailedError,
+  LifecycleOperationBlockedError,
   RPCNoHandlerError,
   PluginsNotRegisteredError,
   RequestValidationFailedError
@@ -117,16 +117,9 @@ async function takeRunFolder(gen: number): Promise<void> {
   let waited = false
   let blocked: unknown
   for (;;) {
-    // A close() during the wait has released the engine: taking a folder now would
-    // leak it, and the requests waiting on startup must not run against the removal.
+    // A close() has released the engine: taking a folder now would leak it.
     if (gen !== generation) {
       if (blocked !== undefined) throw blocked
-      // Closed before the first attempt: the removal still owns the app's storage.
-      if (isAppStorageBeingRemoved()) {
-        throw new CleanupStorageFailedError(
-          `The storage of ${getAppDir()} is being removed; try again`
-        )
-      }
       return
     }
     try {
@@ -157,9 +150,10 @@ async function performReady(gen: number): Promise<void> {
   if (gen === generation) ready = true
 }
 
-async function ensureReady(allowWithoutPlugins = false): Promise<void> {
+async function ensureReady(requestType: string, allowWithoutPlugins = false): Promise<void> {
   if (!allowWithoutPlugins) ensurePluginsRegistered()
   if (ready) return
+  const entered = generation
   // A single shared promise serializes concurrent first calls: `ready` only
   // flips after `initializeConfig` awaits, so overlapping callers must run
   // `setConfig` exactly once — a second run throws `ConfigAlreadySetError`.
@@ -173,6 +167,9 @@ async function ensureReady(allowWithoutPlugins = false): Promise<void> {
     })
   }
   await readyPromise
+  // A close() during startup ends the requests waiting on it: they hold no run
+  // folder, and a storage removal may have started since.
+  if (entered !== generation) throw new LifecycleOperationBlockedError(requestType, 'closed')
 }
 
 function getHandlerEntry(type: string): HandlerEntry {
@@ -475,6 +472,7 @@ export async function send<T extends Request>(
   options?: AbortableRPCOptions
 ): Promise<Response> {
   await ensureReady(
+    request.type,
     request.type === 'startRpcServer' ||
       request.type === 'stopRpcServer' ||
       request.type === 'discoverRpcServers' ||
@@ -515,7 +513,7 @@ export async function* stream<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
 ): AsyncGenerator<Response> {
-  await ensureReady()
+  await ensureReady(request.type)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
@@ -572,7 +570,7 @@ export async function duplex<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
 ): Promise<DuplexSession> {
-  await ensureReady()
+  await ensureReady(request.type)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
