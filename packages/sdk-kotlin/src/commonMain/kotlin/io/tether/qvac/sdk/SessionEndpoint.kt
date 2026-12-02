@@ -84,6 +84,11 @@ suspend fun connectSession(
             try {
                 val request = json.encodeToJsonElement(CloseSessionRequest(sessionId = admitted.sessionId))
                 checkResponse(connection.call(request.jsonObject))
+            } catch (_: QvacKnownException.ServerEndpointConnectionLost) {
+                // The runtime ends the connection once it has closed the session,
+                // and it closes the session of a connection that ends. The end of
+                // the connection can be read before the reply, and the session is
+                // closed in both orders.
             } finally {
                 connection.close()
             }
