@@ -1,0 +1,131 @@
+import { RequestRejectedByPolicyError } from '@qvac/sdk'
+import type { z } from 'zod'
+import type { Logger } from '@/logger'
+import { sdkErrorAsHttp } from '@/serve/core/plugins/error-handler'
+import { HttpError, errorType } from '@/serve/lib/http-error'
+
+/** The part of a `ws` socket the routes use, so tests can pass a fake. */
+export interface WsSocket {
+  readonly readyState: number
+  send(data: string | Buffer, options?: { binary?: boolean }): void
+  close(code?: number, reason?: string): void
+  on(
+    event: 'message',
+    listener: (data: Buffer | ArrayBuffer | Buffer[], isBinary: boolean) => void
+  ): unknown
+  on(event: 'close', listener: (code: number) => void): unknown
+}
+
+const OPEN = 1
+
+export const WS_CLOSE = {
+  normal: 1000,
+  unsupportedData: 1003,
+  policyViolation: 1008,
+  internalError: 1011,
+  tryAgainLater: 1013
+} as const
+
+export interface WsErrorEvent {
+  type: 'error'
+  error: { message: string; type: string; code: string }
+}
+
+export function isOpen(socket: WsSocket): boolean {
+  return socket.readyState === OPEN
+}
+
+export function sendEvent(socket: WsSocket, data: object): void {
+  if (isOpen(socket)) socket.send(JSON.stringify(data))
+}
+
+export function sendBinary(socket: WsSocket, chunk: Buffer): void {
+  if (isOpen(socket)) socket.send(chunk, { binary: true })
+}
+
+export function messageBytes(data: Buffer | ArrayBuffer | Buffer[]): Buffer {
+  if (Buffer.isBuffer(data)) return data
+  if (Array.isArray(data)) return Buffer.concat(data)
+  return Buffer.from(data)
+}
+
+/** Parses a text frame against a control-frame schema; `null` when it does not match. */
+export function parseControlFrame<T extends z.ZodTypeAny>(
+  schema: T,
+  data: Buffer | ArrayBuffer | Buffer[]
+): z.infer<T> | null {
+  let json: unknown
+  try {
+    json = JSON.parse(messageBytes(data).toString('utf8'))
+  } catch {
+    return null
+  }
+  const parsed = schema.safeParse(json)
+  return parsed.success ? (parsed.data as z.infer<T>) : null
+}
+
+/**
+ * The same `{ error: { message, type, code } }` the HTTP routes answer, plus
+ * the close code that goes with it. Unknown failures are logged and reported
+ * as `internal_error` without their message.
+ */
+export function wsErrorFor(
+  err: unknown,
+  logger: Logger,
+  label: string
+): { event: WsErrorEvent; closeCode: number } {
+  const http = sdkErrorAsHttp(err) ?? (err instanceof HttpError ? err : undefined)
+  if (http !== undefined) {
+    return {
+      event: {
+        type: 'error',
+        error: { message: http.message, type: errorType(http.status), code: http.code }
+      },
+      closeCode: closeCodeFor(http.status)
+    }
+  }
+  if (err instanceof RequestRejectedByPolicyError) {
+    return {
+      event: {
+        type: 'error',
+        error: {
+          message: err.message,
+          type: 'rate_limit_error',
+          code: 'request_rejected_by_policy'
+        }
+      },
+      closeCode: WS_CLOSE.tryAgainLater
+    }
+  }
+  const detail = err instanceof Error ? (err.stack ?? err.message) : String(err)
+  logger.error(`${label} failed\n${detail}`)
+  return {
+    event: {
+      type: 'error',
+      error: {
+        message: 'An internal error occurred.',
+        type: 'server_error',
+        code: 'internal_error'
+      }
+    },
+    closeCode: WS_CLOSE.internalError
+  }
+}
+
+/** Sends the error event, then closes the socket with the matching code. */
+export function closeWithError(
+  socket: WsSocket,
+  err: unknown,
+  logger: Logger,
+  label: string
+): void {
+  const { event, closeCode } = wsErrorFor(err, logger, label)
+  sendEvent(socket, event)
+  if (isOpen(socket)) socket.close(closeCode, event.error.code)
+}
+
+function closeCodeFor(status: number): number {
+  if (status === 503 || status === 429) return WS_CLOSE.tryAgainLater
+  if (status >= 500) return WS_CLOSE.internalError
+  return WS_CLOSE.policyViolation
+}

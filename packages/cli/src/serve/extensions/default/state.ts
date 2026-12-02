@@ -28,6 +28,8 @@ export interface DefaultState {
   vlaSetEmbodimentOverride?: typeof sdk.vlaSetEmbodiment
   bciTranscribeOverride?: typeof sdk.bciTranscribe
   bciTranscribeStreamOverride?: typeof sdk.bciTranscribeStream
+  transcribeStreamOverride?: typeof sdk.transcribeStream
+  textToSpeechStreamOverride?: typeof sdk.textToSpeechStream
 }
 
 declare module '@/serve/core/context' {

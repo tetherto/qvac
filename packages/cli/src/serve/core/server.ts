@@ -5,6 +5,7 @@ import multipart from '@fastify/multipart'
 import { z } from 'zod'
 import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
+import websocket from '@fastify/websocket'
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -32,6 +33,7 @@ import { HttpError } from '@/serve/lib/http-error'
 const MAX_BODY_BYTES = 100 * 1024 * 1024
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 const MAX_UPLOAD_FILES = 10
+const MAX_WS_MESSAGE_BYTES = 4 * 1024 * 1024
 
 export interface CoreServerOptions {
   host: string
@@ -134,6 +136,10 @@ export async function createCoreServer(
 
   await app.register(cancelBridgePlugin)
 
+  // The upgrade request runs the same onRequest hooks as any HTTP route, so the
+  // Host, bearer-key and suspend checks answer with a plain HTTP error.
+  await app.register(websocket, { options: { maxPayload: MAX_WS_MESSAGE_BYTES } })
+
   // On the root instance so every extension's routes can take uploads.
   await app.register(multipart, {
     limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_UPLOAD_FILES }
@@ -182,6 +188,14 @@ export async function createCoreServer(
         403,
         'origin_not_allowed',
         'Admin endpoints refuse browser requests from an origin outside --cors-origin or serve.cors.origins.'
+      )
+    }
+    // CORS does not cover WebSocket upgrades: any page can open one to loopback.
+    if (req.ws && !adminOriginAllowed(req.headers.origin)) {
+      throw new HttpError(
+        403,
+        'origin_not_allowed',
+        'WebSocket upgrades refuse browser requests from an origin outside --cors-origin or serve.cors.origins.'
       )
     }
     if (

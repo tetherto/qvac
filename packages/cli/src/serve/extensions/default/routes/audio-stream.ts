@@ -1,0 +1,344 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import type { z } from 'zod'
+import { HttpError } from '@/serve/lib/http-error'
+import { errorResponses, type ErrorCodes } from '@/serve/lib/error-responses'
+import { buildStreamingWavHeader, resolveSampleRate } from '@/serve/lib/pcm'
+import {
+  BATCH_ONLY_TTS_ENGINES,
+  STREAMING_TRANSCRIPTION_TYPES,
+  openSpeechPipe,
+  openTranscriptionPipe,
+  type AudioPipe
+} from '@/serve/lib/audio-stream-sessions'
+import {
+  WS_CLOSE,
+  closeWithError,
+  isOpen,
+  messageBytes,
+  parseControlFrame,
+  sendBinary,
+  sendEvent,
+  type WsSocket
+} from '@/serve/lib/websocket'
+import { resolveAndCheckModel } from '@/serve/core/plugins/require-model'
+import { defaultState } from '@/serve/extensions/default/state'
+import {
+  speechClientEvent,
+  speechStreamQuery,
+  transcriptionClientEvent,
+  transcriptionStreamQuery,
+  type SpeechStreamQuery,
+  type TranscriptionStreamQuery
+} from '@/serve/extensions/default/schemas/audio-stream'
+
+const TAG = 'Audio streams'
+const TRANSCRIPTIONS = '/qvac/v1/audio/transcriptions/stream'
+const SPEECH = '/qvac/v1/audio/speech/stream'
+
+const ERROR_EVENT = `
+A failure sends \`{ "type": "error", "error": { "message", "type", "code" } }\` and
+closes the socket: \`1008\` for a client error (\`invalid_event\`), \`1013\` when the
+runtime is suspended or the model's queue is full, \`1011\` for a server error.
+`.trim()
+
+const descriptions = {
+  transcriptions: `
+Stream speech-to-text over a WebSocket, backed by the SDK's \`transcribeStream()\`.
+Open it with a WebSocket client: a plain \`GET\` answers \`426 upgrade_required\`.
+\`model\` names a \`serve.models\` alias of a whisper or parakeet model. The upgrade
+takes the same bearer key and Host checks as every other route, and refuses a
+browser \`Origin\` outside \`--cors-origin\`. Errors before the upgrade answer with
+the HTTP status below.
+
+The client sends audio as binary frames: raw PCM in the alias's \`audioFormat\`
+(\`s16le\` unless configured), 16 kHz mono. The model's VAD cuts it into segments.
+Send \`{ "type": "input_audio.done" }\` when the audio ends.
+
+The server sends \`{ "type": "transcript.text.delta", "delta" }\` per segment, then
+\`{ "type": "transcript.text.done", "text" }\` with the segments joined by spaces,
+and closes with \`1000\`.
+
+${ERROR_EVENT}
+
+Closing the socket early drops the rest of the transcript.
+`.trim(),
+  speech: `
+Stream text-to-speech over a WebSocket, backed by the SDK's \`textToSpeechStream()\`.
+Open it with a WebSocket client: a plain \`GET\` answers \`426 upgrade_required\`.
+\`model\` names a \`serve.models\` alias of a TTS model; MOSS-SoundEffect and
+MOSS-Speech are batch-only. The upgrade takes the same bearer key and Host checks
+as every other route, and refuses a browser \`Origin\` outside \`--cors-origin\`.
+Errors before the upgrade answer with the HTTP status below.
+
+The client sends text as \`{ "type": "input_text.delta", "delta" }\` frames, as many
+as it likes, then \`{ "type": "input_text.done" }\`.
+
+Before the first audio the server sends
+\`{ "type": "speech.audio.format", "sample_rate", "channels": 1, "bits_per_sample": 16 }\`.
+Audio follows as binary frames of s16le mono PCM; with \`response_format=wav\` the
+first frame starts with a streaming WAV header. Then
+\`{ "type": "speech.audio.done", "usage" }\` (token counts are always 0) and a
+\`1000\` close. A run that produced no audio fails with \`speech_empty\`.
+
+${ERROR_EVENT}
+
+Closing the socket early cancels the synthesis.
+`.trim()
+}
+
+const UPGRADE_ERRORS: Record<number, ErrorCodes> = {
+  400: {
+    missing_model: '`model` is missing',
+    invalid_request: 'The query carries an unknown parameter',
+    invalid_model_type: 'The alias is not a model of this endpoint',
+    streaming_unsupported: "The alias's engine has no streaming session"
+  },
+  401: { invalid_api_key: 'The bearer key is missing or wrong' },
+  403: {
+    host_not_allowed: 'The Host header is outside the allowlist',
+    origin_not_allowed: 'A browser upgrade from an origin outside the CORS allowlist'
+  },
+  404: { model_not_found: 'Unknown alias' },
+  426: { upgrade_required: 'A plain HTTP request, not a WebSocket upgrade' },
+  503: {
+    runtime_suspended: 'The runtime is not active',
+    model_not_loaded: 'The model is not loaded and lazy loading is disabled',
+    model_load_failed: 'The model failed to load',
+    model_load_timeout: 'The model did not load in time'
+  }
+}
+
+function speechErrors(): Record<number, ErrorCodes> {
+  return {
+    ...UPGRADE_ERRORS,
+    400: {
+      ...UPGRADE_ERRORS[400],
+      invalid_response_format: '`response_format` is not `pcm` or `wav`'
+    }
+  }
+}
+
+// lunte-disable-next-line require-await
+async function requireUpgrade(req: FastifyRequest): Promise<void> {
+  if (!req.ws) {
+    throw new HttpError(426, 'upgrade_required', 'Open this endpoint as a WebSocket.')
+  }
+}
+
+// lunte-disable-next-line require-await
+const plugin: FastifyPluginAsyncZod = async (app) => {
+  app.route({
+    method: 'GET',
+    url: TRANSCRIPTIONS,
+    schema: {
+      querystring: transcriptionStreamQuery,
+      response: errorResponses(UPGRADE_ERRORS),
+      tags: [TAG],
+      summary: 'Stream a transcription (WebSocket)',
+      description: descriptions.transcriptions
+    },
+    onRequest: requireUpgrade,
+    async preHandler(req, reply) {
+      const query = req.query as TranscriptionStreamQuery
+      const model = await resolveAndCheckModel(req, reply, query.model.trim(), 'transcription')
+      if (!STREAMING_TRANSCRIPTION_TYPES.has(model.entry.sdkType)) {
+        throw new HttpError(
+          400,
+          'streaming_unsupported',
+          `Model "${query.model}" (${model.entry.sdkType}) cannot stream; use POST /v1/audio/transcriptions.`
+        )
+      }
+      req.qvacModel = model
+    },
+    handler: unreachable,
+    wsHandler: (socket, req) => transcriptionSession(socket as WsSocket, req)
+  })
+
+  app.route({
+    method: 'GET',
+    url: SPEECH,
+    schema: {
+      querystring: speechStreamQuery,
+      response: errorResponses(speechErrors()),
+      tags: [TAG],
+      summary: 'Stream speech synthesis (WebSocket)',
+      description: descriptions.speech
+    },
+    onRequest: requireUpgrade,
+    async preHandler(req, reply) {
+      const query = req.query as SpeechStreamQuery
+      const model = await resolveAndCheckModel(req, reply, query.model.trim(), 'speech')
+      const engine = model.entry.config['ttsEngine']
+      if (typeof engine === 'string' && BATCH_ONLY_TTS_ENGINES.has(engine)) {
+        throw new HttpError(
+          400,
+          'streaming_unsupported',
+          `Model "${query.model}" (ttsEngine "${engine}") is batch-only; use POST /v1/audio/speech.`
+        )
+      }
+      req.qvacModel = model
+    },
+    handler: unreachable,
+    wsHandler: (socket, req) => speechSession(socket as WsSocket, req)
+  })
+}
+
+// `requireUpgrade` answers every plain request before it gets here.
+// lunte-disable-next-line require-await
+async function unreachable(_req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+  return reply.code(426).send()
+}
+
+type Frame = [data: Buffer | ArrayBuffer | Buffer[], isBinary: boolean]
+
+interface SessionHooks<Input> {
+  label: string
+  open(): Promise<AudioPipe<Input>>
+  /** Applies one client frame; returns false when the frame is not allowed. */
+  onFrame(pipe: AudioPipe<Input>, frame: Frame): boolean
+}
+
+// Listeners go on before any await: `ws` emits messages as soon as the upgrade
+// completes, and a frame with no listener is lost.
+async function runSession<Input>(
+  socket: WsSocket,
+  req: FastifyRequest,
+  hooks: SessionHooks<Input>
+): Promise<void> {
+  const logger = req.server.qvac.logger
+  const { alias } = req.qvacModel!
+  const started = performance.now()
+  let pipe: AudioPipe<Input> | undefined
+  let failed = false
+  const pending: Frame[] = []
+
+  function fail(err: unknown): void {
+    if (failed) return
+    failed = true
+    pipe?.abort()
+    closeWithError(socket, err, logger, hooks.label)
+  }
+
+  function apply(frame: Frame): void {
+    if (failed || pipe === undefined) return
+    if (!hooks.onFrame(pipe, frame)) {
+      fail(new HttpError(400, 'invalid_event', 'The frame is not an event this endpoint takes.'))
+    }
+  }
+
+  socket.on('message', (data, isBinary) => {
+    if (pipe === undefined) pending.push([data, isBinary])
+    else apply([data, isBinary])
+  })
+  socket.on('close', () => {
+    pipe?.abort()
+  })
+  logger.info(`  ${hooks.label} open model=${alias}`)
+
+  try {
+    pipe = await hooks.open()
+  } catch (err) {
+    fail(err)
+    return
+  }
+  if (!isOpen(socket)) {
+    pipe.abort()
+  } else {
+    for (const frame of pending.splice(0)) apply(frame)
+  }
+
+  try {
+    await pipe.done
+  } catch (err) {
+    fail(err)
+    return
+  }
+  if (!failed && isOpen(socket)) socket.close(WS_CLOSE.normal)
+  const seconds = ((performance.now() - started) / 1000).toFixed(2)
+  logger.info(`  ${hooks.label} closed model=${alias} (${seconds}s)`)
+}
+
+function transcriptionSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
+  const query = req.query as TranscriptionStreamQuery
+  const state = defaultState(req.server.qvac)
+  return runSession<Uint8Array>(socket, req, {
+    label: 'transcription_stream',
+    open: () =>
+      openTranscriptionPipe({
+        modelId: req.qvacModel!.sdkModelId,
+        ...(query.prompt !== undefined ? { prompt: query.prompt } : {}),
+        ...(state.transcribeStreamOverride !== undefined
+          ? { streamFn: state.transcribeStreamOverride }
+          : {}),
+        sink: {
+          delta: (delta) => sendEvent(socket, { type: 'transcript.text.delta', delta }),
+          done: (text) => sendEvent(socket, { type: 'transcript.text.done', text })
+        }
+      }),
+    onFrame(pipe, [data, isBinary]) {
+      if (isBinary) {
+        pipe.write(messageBytes(data))
+        return true
+      }
+      if (parseControlFrame(transcriptionClientEvent, data) === null) return false
+      pipe.end()
+      return true
+    }
+  })
+}
+
+function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
+  const query = req.query as SpeechStreamQuery
+  const state = defaultState(req.server.qvac)
+  const { entry, sdkModelId } = req.qvacModel!
+  const wav = query.response_format === 'wav'
+  let header: Buffer | undefined
+
+  return runSession<string>(socket, req, {
+    label: 'speech_stream',
+    open: () =>
+      openSpeechPipe({
+        modelId: sdkModelId,
+        fallbackSampleRate: resolveSampleRate(entry.config),
+        ...(state.textToSpeechStreamOverride !== undefined
+          ? { streamFn: state.textToSpeechStreamOverride }
+          : {}),
+        ...(state.cancelOverride !== undefined ? { cancelFn: state.cancelOverride } : {}),
+        sink: {
+          start(sampleRate) {
+            sendEvent(socket, {
+              type: 'speech.audio.format',
+              sample_rate: sampleRate,
+              channels: 1,
+              bits_per_sample: 16
+            })
+            if (wav) header = buildStreamingWavHeader(sampleRate)
+          },
+          audio(pcm) {
+            sendBinary(socket, header !== undefined ? Buffer.concat([header, pcm]) : pcm)
+            header = undefined
+          },
+          done() {
+            // Local synthesis has no billable tokens; the SSE event carries the same zeros.
+            sendEvent(socket, {
+              type: 'speech.audio.done',
+              usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 }
+            })
+          }
+        }
+      }),
+    onFrame(pipe, [data, isBinary]) {
+      if (isBinary) return false
+      const event = parseControlFrame(speechClientEvent, data) as z.infer<
+        typeof speechClientEvent
+      > | null
+      if (event === null) return false
+      if (event.type === 'input_text.delta') pipe.write(event.delta)
+      else pipe.end()
+      return true
+    }
+  })
+}
+
+export default plugin
