@@ -1927,7 +1927,7 @@ importers:
         specifier: ^0.12.1
         version: link:../ggml-rpc-server
       '@qvac/inference':
-        specifier: ^0.25.1
+        specifier: ^0.25.2
         version: link:../inference
       '@qvac/langdetect-text':
         specifier: ^0.1.2
