@@ -92,7 +92,7 @@ The Pear client selects a `pear-runtime` bundle from the applicable directory lo
 | Kotlin Android (bound service) | BareKit worklet in the app-private `:qvac_worker` process | Android Binder to `QvacWorkerService`, then bare-stow over worklet IPC |
 | Kotlin desktop JVM (experimental) | BareKit worklet inside the JVM process | bare-stow over worklet IPC |
 | Direct Bare | Engine inside the Bare application | In-process calls |
-| Connected caller (Node.js or Bare process) | None. It uses the runtime of the process that minted its session token | bare-rpc over a Unix domain socket, or a named pipe on Windows |
+| Connected caller (a Node.js, Bare, Python or JVM process, an Android app's Kotlin code, or a second Bare worklet of a mobile app) | None. It uses the runtime that minted its session token | bare-rpc over a Unix domain socket, or a named pipe on Windows |
 
 TypeScript, Python, and Kotlin use their language's bare-rpc implementation for the worker connection. See the [Android service transport](../../packages/sdk-kotlin/README.md#android) and [desktop JVM host](../../packages/sdk-kotlin/README.md#desktop-jvm).
 

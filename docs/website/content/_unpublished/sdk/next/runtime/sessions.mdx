@@ -101,6 +101,33 @@ await session.transcribe({ modelId, audioChunk })
 await session.close() // ends this session; the runtime keeps running
 ```
 
+The Python and Kotlin clients have the same two calls. The runtime creates the descriptor, so its format does not depend on the client that asked for it:
+
+```python
+# Owner process
+access = await client.mint_session_token("transcriber", grant=["transcription/transcribe"])
+# Write access.descriptor to the caller's stdin.
+
+# Caller process
+import sys
+from tetherto.qvac_sdk import connect_session
+
+session = await connect_session(sys.stdin.readline())
+await session.close()
+```
+
+```kotlin
+// Owner process
+val access = client.mintSessionToken(
+    MintSessionTokenRequest(name = "transcriber", grant = listOf("transcription/transcribe")),
+)
+// Write access.descriptor to the caller's stdin.
+
+// Caller process
+val session = connectSession(readLine()!!)
+session.close()
+```
+
 - `mintSessionToken({ name?, grant })` requires a grant. A token never opens an unrestricted session, and only the owner can mint.
 - A token opens one session, once. It stops working 60 seconds after it is minted, and when the runtime closes.
 - `connectSession(descriptor)` returns a handle with the methods of a session from `openSession()`. `session.grant` holds the grant the owner chose.
@@ -112,7 +139,13 @@ The runtime listens on a Unix domain socket, or on a named pipe on Windows. Both
 
 When the connection ends, calls in flight and later calls on the handle fail with `EndpointConnectionLostError`. The SDK does not reconnect: ask the owner of the runtime for a new descriptor. When a caller process exits or is killed, the runtime closes its session and the other sessions continue.
 
-`connectSession()` runs in a Node.js process and in a Bare process. React Native JavaScript has no socket API, so it cannot connect from there.
+Where the caller can run:
+
+- **JavaScript** — a Node.js process, which includes an Electron main process, and a Bare process or worklet. React Native JavaScript has no socket API, so in a mobile app the code that calls `connectSession()` runs in a second Bare worklet.
+- **Python** — any process.
+- **Kotlin** — a JVM process, which needs JDK 16 or newer for the Unix domain socket, and Android.
+
+On iOS and Android the socket is inside the app's own storage, so only code of the same app can connect.
 
 ## Runtime loss
 
