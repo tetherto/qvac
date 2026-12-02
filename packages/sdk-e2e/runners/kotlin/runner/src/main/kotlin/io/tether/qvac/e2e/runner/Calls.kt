@@ -807,7 +807,8 @@ class Calls(
         "vectorIndexSearch" to { p ->
             index(p["indexId"])
             val nProbe = p["nProbe"]?.let { mapOf("nProbe" to it) } ?: emptyMap()
-            val response = vectorIndex("search", mapOf("indexId" to p["indexId"], "queries" to listOf(p["query"]), "k" to p["k"]) + nProbe)
+            val allowedIds = p["allowedIds"]?.let { mapOf("allowedIds" to it) } ?: emptyMap()
+            val response = vectorIndex("search", mapOf("indexId" to p["indexId"], "queries" to listOf(p["query"]), "k" to p["k"]) + nProbe + allowedIds)
             mapOf("results" to (asList(response["results"]).firstOrNull() ?: emptyList<Any?>()))
         },
         "vectorIndexSetIvf" to { p ->

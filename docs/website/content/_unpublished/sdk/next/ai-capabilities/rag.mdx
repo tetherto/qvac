@@ -170,13 +170,13 @@ External index providers may not support these controls. Their `calibrated`, `st
 
 #### Filtered search
 
-Pass `allowedIds` to `search()` to rank only the vectors stored under those ids, for example the chunks of one document in an index that holds many. Ids the index doesn't hold are ignored, and an empty list returns no hits.
+Pass `allowedIds` to `search()` to rank only the vectors stored under those ids, for example the chunks of one document in an index that holds many. Ids the index doesn't hold are ignored, and an empty list returns no hits at once, without waiting for other calls on the index.
 
 ```ts
 const hits = await index.search({ query, k: 10, allowedIds: chunkIdsOfDocument })
 ```
 
-A filtered search scores only the allowed vectors and never probes IVF lists, so `nProbe` doesn't apply and is rejected with `RequestValidationFailedError`. Staged search, when on, still applies to the allowed vectors and can miss some of their true nearest neighbours. With staged search off, the hits match a full scan limited to those ids. The Python and Kotlin SDKs take the same `allowedIds` field on the search request. External providers without filtered search reject it with `VectorIndexFailedError`.
+A filtered search scores only the allowed vectors and never probes IVF lists, so `nProbe` doesn't apply and is rejected with `RequestValidationFailedError`. Staged search, when on, still applies to the allowed vectors and can miss some of their true nearest neighbours. With staged search off, the hits match a full scan limited to those ids. The Python and Kotlin SDKs take the same `allowedIds` field on the search request. External providers without filtered search reject a non-empty `allowedIds` with `VectorIndexFailedError`.
 
 #### Cancelling vector index calls
 

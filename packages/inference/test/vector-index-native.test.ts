@@ -223,7 +223,11 @@ test('vector index: a native filtered search with staged search on stays in the 
         `row ${row}: every hit is an allowed id`
       )
     }
-    t.is(rows[0]?.[0]?.id, '3', 'an allowed stored vector finds itself')
+    // Staged search may reorder near neighbours, so only require the match, not its rank.
+    t.ok(
+      rows[0]?.some((hit) => hit.id === '3'),
+      'an allowed stored vector finds itself'
+    )
     await index.dispose()
   } finally {
     await disposeAllVectorIndexes()

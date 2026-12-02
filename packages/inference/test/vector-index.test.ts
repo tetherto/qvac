@@ -1426,6 +1426,19 @@ test('vector index: a search with allowedIds returns only those entries', async 
         [],
         'an empty allow-list returns no hits'
       )
+      t.alike(
+        await index.search({
+          queries: [
+            [1, 0],
+            [0, 1]
+          ],
+          k: 1,
+          allowedIds: []
+        }),
+        [[], []],
+        'an empty allow-list returns one empty row per query'
+      )
+      t.is(calls.searchFiltered, 3, 'an empty allow-list never reaches the provider')
     },
     { ivf: true, filtered: true }
   )

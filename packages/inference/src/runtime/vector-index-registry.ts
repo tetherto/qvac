@@ -12,7 +12,12 @@ import { getConfiguredCacheDir } from '@/runtime/state'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
 import { getEngineLogger } from '@/logging/index'
-import type { VectorIdWire, VectorIndexIvfSettings, VectorIndexStorage } from '@/schemas/index'
+import type {
+  VectorIdWire,
+  VectorIndexHit,
+  VectorIndexIvfSettings,
+  VectorIndexStorage
+} from '@/schemas/index'
 import {
   RequestValidationFailedError,
   VectorIndexFailedError,
@@ -259,6 +264,10 @@ export async function searchVectors(
   // ignored; that is a bad request rather than an index failure.
   if (params.nProbe !== undefined) {
     throw new RequestValidationFailedError('nProbe does not apply to a search with allowedIds')
+  }
+  // Nothing can match an empty allow-list, so skip the queue and the native call.
+  if (allowedIds.length === 0) {
+    return { results: params.queries.map((): VectorIndexHit[] => []) }
   }
   const allowed = toNativeIds(allowedIds)
   const results = await runBackend(

@@ -128,8 +128,9 @@ export interface VectorIndex {
    * only the allowed entries and never probes IVF lists. Staged search, when
    * on, still applies to the allowed entries, so with it off the hits match a
    * full scan restricted to those ids. Ids the index does not hold are
-   * ignored, and an empty list returns no hits. It rejects `nProbe` and
-   * providers without filtered search.
+   * ignored, and an empty list returns no hits without querying the index.
+   * It rejects `nProbe`, and a non-empty list on providers without
+   * filtered search.
    * @overloadLabel "Single query"
    */
   search(

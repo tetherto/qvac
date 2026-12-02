@@ -193,13 +193,20 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return await vectorIndex(p.indexId).setIvf(p.ivf)
   },
   vectorIndexSearch: async (params: never) => {
-    const p = params as { indexId: string; query: number[]; k: number; nProbe?: number }
+    const p = params as {
+      indexId: string
+      query: number[]
+      k: number
+      nProbe?: number
+      allowedIds?: string[]
+    }
     const index = vectorIndex(p.indexId)
     return {
       results: await index.search({
         query: p.query,
         k: p.k,
-        ...(p.nProbe !== undefined && { nProbe: p.nProbe })
+        ...(p.nProbe !== undefined && { nProbe: p.nProbe }),
+        ...(p.allowedIds !== undefined && { allowedIds: p.allowedIds })
       })
     }
   },

@@ -308,7 +308,7 @@ export interface VectorIndexAddParams {
 export interface VectorIndexIdsParams {
   ids: VectorId[]
 }
-interface VectorIndexSearchOptions {
+export interface VectorIndexSearchOptions {
   k: number
   nProbe?: number
   allowedIds?: VectorId[]
