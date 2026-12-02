@@ -31,6 +31,10 @@ Two version placeholders recur and are never interchangeable: `<VERSION>` is the
 | 2 | `/qv-fabric-2-publish <fabric-version> [<fabric-commit>]` | **2a** tag + registry PR, **2b** `@qvac/fabric` bump PR, **2c** watch the `@qvac/fabric` npm release its merge starts, **2d** close the validation PR |
 | 3 | `/qv-fabric-3-release` | **3a** preconditions, **3b** one PR moving every consumer's `@qvac/fabric*` ranges, **3c** watch the consumer npm releases its merge starts |
 
+Phase 2 never tags fabric before Phase 1's mobile results are in: every Android and iOS run has completed
+and been read, even when desktop is green. A pushed tag is permanent, and mobile is the only CI that runs
+the fabric's device builds.
+
 Phase 3 cannot start until Phase 2c has put the new `@qvac/fabric` on npm: the consumers pin it by caret,
 and their bump PR cannot resolve an unpublished version.
 

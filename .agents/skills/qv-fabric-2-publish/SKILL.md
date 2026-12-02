@@ -13,8 +13,9 @@ disable-model-invocation: true
 
 # Fabric Phase 2 — tag, registry, `@qvac/fabric` release
 
-**Prerequisites** (full run): Phase 1 is green for `<fabric-commit>` (or the user accepts the open items),
-and `v<VERSION>` does not exist yet. The other modes start later: the tag exists for `--bump-only`,
+**Prerequisites** (full run): Phase 1 is green for `<fabric-commit>`, every Phase 1 mobile run has
+completed and been read (no exceptions; see Step 1), and `v<VERSION>` does not exist yet. The user may
+accept other open Phase 1 items. The other modes start later: the tag exists for `--bump-only`,
 `--release-only` and both `--rebuild` modes; `--rebuild port-version` needs a Phase 1 `--registry-pr` run
 that is green for the registry PR's head; `--rebuild ci` needs no Phase 1. `<fabric-commit>` is required
 only for a full run.
@@ -55,6 +56,7 @@ Resolve read-only and show each result. A row whose mode does not need it shows 
 | tag | `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"` | absent (full run); present (every other mode) |
 | commit on the release line | `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/refs/heads/<release-branch>...<sha> --jq .status`, where `<release-branch>` is `temp-<build>`, or `temp-<build>.<minor>` for a fix-only patch (`/qv-fabric-rollout` § Versions) | `identical` or `behind` (full run) |
 | validated ref | the overlay `portfile.cmake`'s fabric `REF` (the `REPO tetherto/qvac-fabric-llm.cpp` call, not CUTLASS's) at the Phase 1 branch head, and the branch's **newest** `Rollout-Overlay:` trailer | both equal `<fabric-commit>` (full run). If Phase 1 validated a fabric PR head that was squash- or rebase-merged, the merged commit's tree must equal the validated commit's (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .commit.tree.sha` for both); otherwise it was never validated. `--rebuild port-version`: the trailer names the registry PR and its head sha, and that head is unchanged |
+| mobile results | every Phase 1 Step 7 mobile run for `<fabric-commit>` (Android and iOS, per consumer), as linked in the validation PR's 🔬 Validation runs | all completed; each passed, or its failure is classified with evidence as not the fabric's (full run). A run still queued or in progress, or not yet read, stops the full run before Step 1 |
 | registry published | the command below | lists `<VERSION>` (and `#<n>` for a rebuild) from `--bump-only` on |
 | npm | `npm view @qvac/fabric versions --json` and `git -C <repo> show origin/main:packages/fabric/package.json` | before 2b, the `origin/main` version is published; before 2c, it is not (the test the auto-release applies) |
 | chat-format owners | Phase 1 Step 9's chat-format findings | on a patch (no Phase 3 follows), every **new** finding has a fix PR or ticket before the 2b PR merges; ask if not |
@@ -85,8 +87,15 @@ git -C <fabric-clone> push <remote-for-tetherto> v<VERSION>
 Then confirm the remote tag points at `<fabric-commit>` before hashing anything:
 `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"`.
 
-Tag only a commit Phase 1 validated. If the user wants to tag before every Phase 1 item is closed, record
-which items were open when they approved.
+Tag only a commit Phase 1 validated, and **always wait for the mobile results**. Do not create the tag,
+or offer to push it, until every Phase 1 mobile run (Step 7) has completed and been read:
+- each one passed, or its failure has been classified with evidence as not the fabric's: pre-existing,
+  known environment, flaky after its one retry, or excluded;
+- a green desktop run does not replace this. Mobile is the only Phase 1 CI that runs the Android and iOS
+  fabric builds on devices, and a pushed tag is permanent.
+
+While mobile is still running, report its progress and stop. The user may accept other open Phase 1
+items; record which were open when they approved.
 
 ### Step 2 — SHA512 of the tag tarball
 

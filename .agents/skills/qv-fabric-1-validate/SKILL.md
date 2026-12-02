@@ -407,7 +407,8 @@ qvac-fabric <VERSION> validated: https://github.com/tetherto/qvac/pull/<N> (DO N
 validation; runs are in its description). Next: tag v<VERSION> and publish the port.
 ```
 
-Then stop. `/qv-fabric-2-publish` takes over once the user confirms the ref to tag.
+Then stop. `/qv-fabric-2-publish` takes over once every mobile run (Step 7) has completed and been read,
+and the user confirms the ref to tag. Never hand off for tagging while a mobile run is still in progress.
 
 ## Shell discipline
 
