@@ -57,6 +57,14 @@ describe('classifyUrl', () => {
     });
   });
 
+  it('reads the preview segment as the unreleased line, not the current one', () => {
+    expect(classifyUrl('/sdk/preview/quickstart/', COLLECTIONS)).toEqual({
+      kind: 'line',
+      collection: '/sdk',
+      version: 'preview',
+    });
+  });
+
   it('leaves a collection that publishes no lines unversioned', () => {
     expect(classifyUrl('/ecosystem/addons', COLLECTIONS)).toEqual({
       kind: 'unversioned',

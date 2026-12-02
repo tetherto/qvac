@@ -152,6 +152,20 @@ describe('materializing pinned lines', () => {
 })
 
 describe('a snapshot already extracted', () => {
+  it('is reused when the commit and the declared paths are unchanged', async () => {
+    const site = await fs.mkdtemp(path.join(tmpdir(), 'materialize-reuse-'))
+    const files = demoFile([{ version: 'v1.0', ref: 'release-demo-1.0.0', sha: older }])
+    const sentinel = path.join(site, '.lines/demo/v1.0/sentinel')
+    try {
+      await materializeLines({ ...options(), websiteRoot: site, files })
+      await fs.writeFile(sentinel, 'kept')
+      await materializeLines({ ...options(), websiteRoot: site, files })
+      expect(await fs.readFile(sentinel, 'utf-8')).toBe('kept')
+    } finally {
+      await fs.rm(site, { recursive: true, force: true })
+    }
+  }, 120_000)
+
   it('extracts again when the versions file changes the declared paths', async () => {
     const site = await fs.mkdtemp(path.join(tmpdir(), 'materialize-paths-'))
     const files = (paths: string[]) => {
