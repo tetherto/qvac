@@ -162,6 +162,12 @@ export function planPin(declaration: VersionsFile, request: PinRequest): { move:
   const existing = lines.find((line) => line.version === version)
   const pinned: VersionsLine = { version, ref: request.ref, sha: request.sha }
 
+  // A retired minor stays retired: a docs fix on its retained release branch,
+  // or a re-run of its release, must not publish it again, and a train's other
+  // packages still pin.
+  if (!existing && declaration.retired.includes(version)) {
+    return { move: { kind: 'unchanged', version, reason: 'retired' }, next: declaration }
+  }
   if (!existing) {
     const index = lines.findIndex((line) => compareLineVersions(line.version, version) < 0)
     const nextLines = [...lines]

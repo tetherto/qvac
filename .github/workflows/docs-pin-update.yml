@@ -248,10 +248,10 @@ jobs:
       #     which the remote confirms is on the release branch;
       #   - push one commit on top of the checked main, to docs/pin-<branch>,
       #     with a message this job writes, that does no more than
-      #     update-pins.ts does: versions files whose only change is lines
-      #     pinned to this branch and commit, and the move of an in-place
-      #     line's pages from (vX.Y)/ to vX.Y/ with their (latest) marker
-      #     dropped, all regular files;
+      #     update-pins.ts does: versions files whose only change is the lines
+      #     the pin job tagged, pinned to this branch and commit, and the move
+      #     of the in-place line they push down from (vX.Y)/ to vX.Y/ with its
+      #     pages' (latest) marker dropped, all regular files;
       #   - open or update one pull request whose title and body this job
       #     writes; it merges only through review and the required checks.
       #
@@ -328,47 +328,77 @@ jobs:
           #
           # A versions file changes only its `lines`, and every line it adds
           # or changes is pinned to this branch and commit; every line it had
-          # stays, as it was or pinned the same way.
+          # stays, as it was or pinned the same way. Each changed line is one
+          # the pin job tagged (the tags come from update-pins.ts before the
+          # build runs, and were checked above), so the package and the minor
+          # it moves are the release's, and each tag is one changed line.
           git diff --name-status -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/status"
+          : > "$RUNNER_TEMP/pin/moved-tags"
+          : > "$RUNNER_TEMP/pin/renames"
           while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-            case "$path" in
-              docs/website/versions/*)
-                [ "$status" = M ] || fail "The pin commit adds or deletes a versions file: ${path}"
-                git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.json"
-                git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.json"
-                jq -e --arg ref "$BRANCH" --arg sha "$SHA" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
-                  ($old[0]) as $o | .lines as $n
-                  | (del(.lines) == ($o | del(.lines)))
-                    and ([$n[].version] | unique | length) == ($n | length)
-                    and all($n[]; . as $l
-                      | any($o.lines[]; . == $l)
-                        or $l == {version: $l.version, ref: $ref, sha: $sha})
-                    and all($o.lines[]; .version as $v | any($n[]; .version == $v))
-                ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
-                  || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA}."
+            case "$path" in docs/website/versions/*) ;; *) continue ;; esac
+            [ "$status" = M ] || fail "The pin commit adds or deletes a versions file: ${path}"
+            git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.json"
+            git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.json"
+            jq -e --arg ref "$BRANCH" --arg sha "$SHA" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o | .lines as $n
+              | (del(.lines) == ($o | del(.lines)))
+                and ([$n[].version] | unique | length) == ($n | length)
+                and all($n[]; . as $l
+                  | any($o.lines[]; . == $l)
+                    or $l == {version: $l.version, ref: $ref, sha: $sha})
+                and all($o.lines[]; .version as $v | any($n[]; .version == $v))
+            ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
+              || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA}."
+            # The tag each changed line needs, named as update-pins.ts pinTag
+            # names it: the package is the directory of the first declared path.
+            jq -r --arg short "${SHA:0:12}" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o
+              | (.paths[0] | split("/") | .[:-2] | last) as $package
+              | .lines[] | select(. as $l | any($o.lines[]; . == $l) | not)
+              | "docs/\($package)-\(.version)-\($short)"
+            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/moved-tags"
+            # The one folder this file may rename: its in-place current line,
+            # when a newer line now comes first.
+            jq -r --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o
+              | select(($o.lines[0].inPlace // false) and .lines[0].version != $o.lines[0].version)
+              | "docs/website/content/docs\(.path)/(\($o.lines[0].version))/"
+            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/renames"
+          done < "$RUNNER_TEMP/pin/status"
+          sort "$RUNNER_TEMP/pin/moved-tags" > "$RUNNER_TEMP/pin/moved-tags.sorted"
+          tr ' ' '\n' <<< "$TAGS" | sed '/^$/d' | sort > "$RUNNER_TEMP/pin/tags.sorted"
+          cmp -s "$RUNNER_TEMP/pin/moved-tags.sorted" "$RUNNER_TEMP/pin/tags.sorted" \
+            || fail "The lines the pin commit changes ($(tr '\n' ' ' < "$RUNNER_TEMP/pin/moved-tags.sorted")) are not the lines the pin job tagged (${TAGS})."
+          renamed_line() {
+            local prefix
+            while IFS= read -r prefix; do
+              [[ "$1" == "$prefix"* ]] && return 0
+            done < "$RUNNER_TEMP/pin/renames"
+            return 1
+          }
+          # Pages: only the rename of that in-place line, each page moved from
+          # `(vX.Y)/` to `vX.Y/`, unchanged but for the ` (latest)` marker
+          # dropped from its title.
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
+            case "$status" in
+              D) ;;
+              A)
+                from=$(sed -E 's#/(v[0-9]+\.[0-9]+)/#/(\1)/#' <<< "$path")
+                [ "$from" != "$path" ] || fail "The pin commit adds a page outside a renamed line: ${path}"
+                renamed_line "$from" || fail "The pin commit moves ${from}, which is not the in-place line a changed versions file pushes down."
+                grep -qzxF "$from" "$RUNNER_TEMP/pin/paths" || fail "The pin commit adds ${path} with no page moved from ${from}."
+                git show "${MAIN}:${from}" > "$RUNNER_TEMP/pin/old.page"
+                git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
+                if ! cmp -s "$RUNNER_TEMP/pin/old.page" "$RUNNER_TEMP/pin/new.page"; then
+                  awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
+                    "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
+                  cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
+                    || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
+                fi
                 ;;
-              docs/website/content/docs/*)
-                # Only the rename of an in-place line that stops being current:
-                # each page moves from `(vX.Y)/` to `vX.Y/`, unchanged but for
-                # the ` (latest)` marker dropped from its title.
-                case "$status" in
-                  D) ;;
-                  A)
-                    from=$(sed -E 's#/(v[0-9]+\.[0-9]+)/#/(\1)/#' <<< "$path")
-                    [ "$from" != "$path" ] || fail "The pin commit adds a page outside a renamed line: ${path}"
-                    grep -qzxF "$from" "$RUNNER_TEMP/pin/paths" || fail "The pin commit adds ${path} with no page moved from ${from}."
-                    git show "${MAIN}:${from}" > "$RUNNER_TEMP/pin/old.page"
-                    git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
-                    if ! cmp -s "$RUNNER_TEMP/pin/old.page" "$RUNNER_TEMP/pin/new.page"; then
-                      awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
-                        "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
-                      cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
-                        || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
-                    fi
-                    ;;
-                  *) fail "The pin commit modifies a page in place: ${path}" ;;
-                esac
-                ;;
+              *) fail "The pin commit modifies a page in place: ${path}" ;;
             esac
           done < "$RUNNER_TEMP/pin/status"
           # Every page deleted must be one moved, so a deletion alone fails.

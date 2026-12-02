@@ -36,6 +36,20 @@ describe('pinning a release', () => {
     expect(next.lines).toHaveLength(2)
   })
 
+  it('leaves a retired minor retired', () => {
+    const retired = parseVersionsFile('sdk.json', {
+      package: '@qvac/sdk',
+      kind: 'product',
+      path: '/sdk',
+      paths: ['packages/sdk/docs/users'],
+      retired: ['v0.22'],
+      lines: [{ version: 'v0.23', ref: 'release-sdk-0.23.2', sha: SHA_A }],
+    })
+    const { move, next } = planPin(retired, request({ ref: 'release-sdk-0.22.3', packageVersion: '0.22.3' }))
+    expect(move).toEqual({ kind: 'unchanged', version: 'v0.22', reason: 'retired' })
+    expect(next).toBe(retired)
+  })
+
   it('moves the pin of a patch release to the later branch, even with no documentation change', () => {
     const { move, next } = planPin(
       declaration([{ version: 'v0.24', ref: 'release-sdk-0.24.0', sha: SHA_A }]),
