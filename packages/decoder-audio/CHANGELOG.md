@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `FORMATS_NEEDING_DECODE` and `SUPPORTED_AUDIO_FORMATS` add `.webm`,
+  `.weba`, `.mp4`, `.opus`, `.oga`, `.mka`, `.mpeg`, `.mpga`, `.aiff`,
+  `.aif`, `.caf` and `.3gp`: browser recordings (MediaRecorder), iPhone and
+  Android voice memos and the other uploads the OpenAI transcription API
+  accepts. FFmpeg already decoded all of them.
+
 - The README is now a short overview in the structure shared by the speech
   packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): `api.md`,
   `configuration.md`, `installation.md`, `development.md` and `glossary.md`.
