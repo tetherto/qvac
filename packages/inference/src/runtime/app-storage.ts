@@ -24,6 +24,7 @@ const APP_INFO_FILE = 'app.json'
 const RUN_LOCK_FILE = '.lock'
 const APP_LOCK_DIR = '.locks'
 const MAX_RUN_SLOTS = 1024
+let removals = 0
 
 /** What `app.json` in an app's folder records. */
 export interface AppInfo {
@@ -172,8 +173,14 @@ function takeRunSlot(appDir: string): RunSlot {
     for (let index = 0; index < MAX_RUN_SLOTS; index++) {
       const dir = path.join(runRoot, String(index))
       fs.mkdirSync(dir, { recursive: true })
-      const lock = tryLockFile(path.join(dir, RUN_LOCK_FILE), false)
+      const lockFile = path.join(dir, RUN_LOCK_FILE)
+      const lock = tryLockFile(lockFile, false)
       if (lock === 'held') continue
+      // A cleanup may have moved the folder aside between the open and the lock.
+      if (typeof lock === 'number' && !isFileAt(lock, lockFile)) {
+        unlockAndClose(lock)
+        continue
+      }
       const taken: RunSlot = {
         appDir,
         index,
@@ -184,7 +191,12 @@ function takeRunSlot(appDir: string): RunSlot {
       if (lock === 'unsupported') {
         logger.warn(`Cannot lock ${dir}; a second process of this app would share its stores`)
       }
-      onRunSlotTaken(taken)
+      try {
+        onRunSlotTaken(taken)
+      } catch (error) {
+        if (taken.fd !== null) unlockAndClose(taken.fd)
+        throw error
+      }
       return taken
     }
     throw new CleanupStorageFailedError(`Every run folder of ${appDir} is in use`)
@@ -198,15 +210,48 @@ function onRunSlotTaken(taken: RunSlot): void {
   // Scene packs belong to the session that wrote them, and any left here were
   // left by a process that ended without unloading.
   fs.rmSync(path.join(taken.dir, 'world-scenes'), { recursive: true, force: true })
-  const modelsDirs = new Set(readAppInfo(taken.appDir)?.modelsDirs ?? [])
   const modelsDir = getConfiguredCacheDir()
-  if (!isDefaultModelsDir(modelsDir)) modelsDirs.add(path.resolve(modelsDir))
-  writeAppInfo(taken.appDir, {
-    name: getAppName(),
-    lastRunAt: new Date().toISOString(),
-    ...(modelsDirs.size > 0 && { modelsDirs: [...modelsDirs] })
+  updateAppInfo(taken.appDir, (info) => {
+    const modelsDirs = new Set(info?.modelsDirs ?? [])
+    if (!isDefaultModelsDir(modelsDir)) modelsDirs.add(path.resolve(modelsDir))
+    return {
+      name: getAppName(),
+      lastRunAt: new Date().toISOString(),
+      ...(modelsDirs.size > 0 && { modelsDirs: [...modelsDirs] })
+    }
   })
   logger.debug(`Using run folder ${taken.dir}`)
+}
+
+function isFileAt(fd: number, file: string): boolean {
+  try {
+    const opened = fs.fstatSync(fd)
+    const named = fs.statSync(file)
+    return opened.ino === named.ino && opened.dev === named.dev
+  } catch {
+    return false
+  }
+}
+
+// Read, change and write app.json under an exclusive lock, so processes of the
+// app starting together keep each other's changes. The lock sits beside the app lock.
+function updateAppInfo(appDir: string, change: (info: AppInfo | null) => AppInfo): void {
+  const file = path.join(path.dirname(appDir), APP_LOCK_DIR, `${path.basename(appDir)}.info.lock`)
+  let fd: number | null = null
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fd = fs.openSync(file, 'a+')
+    fsx.waitForLockSync(fd, { shared: false })
+  } catch (error) {
+    if (fd !== null) closeQuietly(fd)
+    fd = null
+    logger.debug(`Could not lock ${file}; recording the app without it`, { error })
+  }
+  try {
+    writeAppInfo(appDir, change(readAppInfo(appDir)))
+  } finally {
+    if (fd !== null) unlockAndClose(fd)
+  }
 }
 
 /** Record the app's name and when it last ran, for the cleanup listing. */
@@ -272,15 +317,28 @@ export function isAppRunning(appDir: string): boolean {
 
 /**
  * Remove a run folder no process holds, with its stores. False while a process
- * holds it.
+ * holds it. `appClaimed` says the caller holds the app's removal lock, so no
+ * process of the app can start meanwhile.
  */
-export function removeRunDir(runDir: string): boolean {
+export function removeRunDir(runDir: string, appClaimed = false): boolean {
   if (slot?.dir === runDir) return false
   const lock = tryLockFile(path.join(runDir, RUN_LOCK_FILE), false, false)
   if (lock === 'held') return false
+  // Moved aside while still locked: a process starting now cannot claim a name it no longer has.
+  let target = runDir
+  try {
+    const aside = path.join(path.dirname(runDir), `.removing-${os.pid()}-${removals++}`)
+    fs.renameSync(runDir, aside)
+    target = aside
+  } catch {
+    if (!appClaimed) {
+      if (typeof lock === 'number') unlockAndClose(lock)
+      return false
+    }
+  }
   // Closed first: Windows cannot remove a folder holding an open file.
   if (typeof lock === 'number') unlockAndClose(lock)
-  fs.rmSync(runDir, { recursive: true, force: true })
+  fs.rmSync(target, { recursive: true, force: true })
   return true
 }
 

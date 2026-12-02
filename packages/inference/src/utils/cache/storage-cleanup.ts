@@ -153,7 +153,7 @@ export async function removeAppStorage(appName: string, force = false): Promise<
         releaseModels()
       }
     }
-    for (const runDir of listRunDirs(appDir)) removeRunDir(runDir)
+    for (const runDir of listRunDirs(appDir)) removeRunDir(runDir, releaseApp !== null)
 
     if (releaseApp && outcome.skipped.length === 0) {
       for (const modelsDir of modelsDirs) {

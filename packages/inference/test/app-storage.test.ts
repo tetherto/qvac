@@ -10,10 +10,14 @@ import {
   getRunDir,
   isAppRunning,
   isRunDirHeld,
+  listRunDirs,
   readAppInfo,
-  releaseRunSlot
+  releaseRunSlot,
+  removeRunDir,
+  tryLockFile,
+  unlockAndClose
 } from '@/runtime/app-storage'
-import { startChild, stubRegistryOpen, useTempHome, waitUntil } from './fixtures/app-home'
+import { sleep, startChild, stubRegistryOpen, useTempHome, waitUntil } from './fixtures/app-home'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { getKVCacheDir } from '@/utils/cache/paths'
 import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
@@ -174,4 +178,43 @@ test('run folder: a second process of the app takes the next one, freed when it 
     fs.existsSync(path.join(runDir, 'registry-corestore')),
     'its store stays for the next process'
   )
+})
+
+test('run folder: a failed setup lets go of the folder it took', (t) => {
+  useTempHome(t)
+  // Scene packs that cannot be cleared make the setup after the lock fail.
+  const stuck = path.join(getAppDir(), 'run', '0', 'world-scenes', 'stuck')
+  fs.mkdirSync(stuck, { recursive: true })
+  fs.writeFileSync(path.join(stuck, 'pack'), 'x')
+  fs.chmodSync(stuck, 0o555)
+
+  t.exception(() => getRunDir())
+  t.absent(isRunDirHeld(path.join(getAppDir(), 'run', '0')), 'the run lock is released')
+  t.absent(isAppRunning(getAppDir()))
+  fs.chmodSync(stuck, 0o755)
+})
+
+test('run folder: a removed one is gone before its lock is let go', (t) => {
+  useTempHome(t)
+  const runDir = getRunDir()
+  releaseRunSlot()
+  t.ok(removeRunDir(runDir))
+  t.absent(fs.existsSync(runDir))
+  t.alike(listRunDirs(getAppDir()), [])
+  t.alike(fs.readdirSync(path.dirname(runDir)), [], 'nothing left aside')
+})
+
+test('app record: a process starting while it is being written waits its turn', async (t) => {
+  const home = useTempHome(t)
+  const infoLock = path.join(getAppDir('busy-record'), '..', '.locks', 'busy-record.info.lock')
+  fs.mkdirSync(path.dirname(infoLock), { recursive: true })
+  const lock = tryLockFile(infoLock, false)
+  t.ok(typeof lock === 'number')
+  const child = startChild(t, 'registry', home, 'busy-record', 5_000)
+  await sleep(1_000)
+  t.absent(fs.existsSync(child.resultFile), 'waits for the record')
+  unlockAndClose(lock as number)
+  await waitUntil(() => fs.existsSync(child.resultFile))
+  t.ok(child.result().ok, child.result().error)
+  t.is(readAppInfo(getAppDir('busy-record'))?.name, 'busy-record')
 })
