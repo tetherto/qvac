@@ -20,6 +20,7 @@ import {
   claimModelsForCleanup,
   isModelUnit,
   listAppUnits,
+  listSharedUnits,
   removeUnitForApp,
   sharedRelPath,
   type LinkedUnit
@@ -95,6 +96,29 @@ export async function listAppStorage(): Promise<AppStorageEntry[]> {
 }
 
 /**
+ * Models no app links, such as those downloaded by SDK 0.24 and earlier or
+ * left behind by a removed app, in every models folder the apps use.
+ */
+export async function listUnlinkedModels(apps: AppStorageEntry[]): Promise<AppStorageModel[]> {
+  const configured = path.resolve(getConfiguredCacheDir())
+  const unlinked: AppStorageModel[] = []
+  for (const modelsDir of knownModelsDirs()) {
+    const linked = new Set(
+      apps.flatMap((app) =>
+        app.models
+          .filter((model) => (model.modelsDir ?? configured) === modelsDir)
+          .map((model) => model.unit)
+      )
+    )
+    for (const shared of await listSharedUnits(modelsDir)) {
+      if (linked.has(shared.unit)) continue
+      unlinked.push(modelsDir === configured ? shared : { ...shared, modelsDir })
+    }
+  }
+  return unlinked
+}
+
+/**
  * Remove one app's links and stores. A running app is skipped unless `force`
  * is set; then its loaded models and the run folders its processes hold stay.
  * Nothing is removed from a models folder while a model is being resolved into it.
@@ -162,11 +186,16 @@ export async function removeModelForAllApps(
   const configured = path.resolve(getConfiguredCacheDir())
   const apps = await listAppStorage()
   modelsDir = path.resolve(modelsDir)
-  const known = new Set([configured, ...apps.flatMap((app) => app.models.map((m) => m.modelsDir))])
-  if (!known.has(modelsDir)) {
-    throw new CleanupStorageFailedError(`${modelsDir} is not a models folder an app links into`)
+  if (!knownModelsDirs().includes(modelsDir)) {
+    throw new CleanupStorageFailedError(`${modelsDir} is not a models folder an app uses`)
   }
   const unit = toUnit(model, modelsDir)
+  const linked = apps.some((app) =>
+    app.models.some((entry) => entry.unit === unit && (entry.modelsDir ?? configured) === modelsDir)
+  )
+  if (!linked && !pathExists(path.join(modelsDir, ...unit.split('/')))) {
+    throw new CleanupStorageFailedError(`${model} is not in the models folder`)
+  }
   const current = appFolderName(getAppName())
   const releaseModels = claimModelsForCleanup(modelsDir)
   if (!releaseModels) {
@@ -245,6 +274,25 @@ function toUnit(model: string, modelsDir: string): string {
     throw new CleanupStorageFailedError(`${model} is not a model in the shared models folder`)
   }
   return rel
+}
+
+// Every models folder any app recorded, with this engine's and the default one.
+function knownModelsDirs(): string[] {
+  const dirs = new Set<string>()
+  for (const folder of [undefined, ...listFolders(getAppsRoot())]) {
+    const info = folder === undefined ? null : readAppInfo(path.join(getAppsRoot(), folder))
+    for (const dir of modelsDirsOf(info)) dirs.add(dir)
+  }
+  return [...dirs]
+}
+
+function pathExists(target: string): boolean {
+  try {
+    fs.lstatSync(target)
+    return true
+  } catch {
+    return false
+  }
 }
 
 // This engine's models folder, the default one, and the custom ones the app recorded.

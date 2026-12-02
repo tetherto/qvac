@@ -134,6 +134,14 @@ function lockApp(appDir: string, shared: boolean): number | 'held' | 'unsupporte
   return tryLockFile(file, shared)
 }
 
+/** Whether another process is removing this app's storage right now. */
+export function isAppStorageBeingRemoved(appDir: string = getAppDir()): boolean {
+  if (slot?.appDir === appDir) return false
+  const lock = lockApp(appDir, true)
+  if (typeof lock === 'number') unlockAndClose(lock)
+  return lock === 'held'
+}
+
 /**
  * Take an app's storage for removal: no process of it runs, and none can start
  * until this is released. `null` while one runs. The lock sits outside the

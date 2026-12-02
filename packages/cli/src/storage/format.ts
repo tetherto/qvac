@@ -2,11 +2,22 @@ import type { CleanupStorageResult } from '@/storage/index'
 
 type App = CleanupStorageResult['apps'][number]
 type Skip = CleanupStorageResult['skipped'][number]
+type Model = App['models'][number]
 
-/** The apps that keep storage in this home, each with the models it links. */
-export function formatApps(apps: readonly App[]): string {
-  if (apps.length === 0) return 'No app keeps storage here yet.'
-  return apps.map(formatApp).join('\n\n')
+/** The apps that keep storage in this home, each with the models it links, then the models none links. */
+export function formatApps(apps: readonly App[], unlinked: readonly Model[] = []): string {
+  const sections = apps.map(formatApp)
+  if (unlinked.length > 0) {
+    const total = unlinked.reduce((sum, model) => sum + model.bytes, 0)
+    sections.push(
+      [
+        `Not linked by any app — ${countModels(unlinked.length)}, ${formatBytes(total)}`,
+        ...unlinked.map(formatModel)
+      ].join('\n')
+    )
+  }
+  if (sections.length === 0) return 'No app keeps storage here yet.'
+  return sections.join('\n\n')
 }
 
 function formatApp(app: App): string {
@@ -16,14 +27,18 @@ function formatApp(app: App): string {
     app.appName,
     notes.length > 0 ? ` (${notes.join(', ')})` : '',
     app.lastRunAt ? ` — last ran ${app.lastRunAt}` : '',
-    ` — ${app.models.length} model${app.models.length === 1 ? '' : 's'}, ${formatBytes(total)}`
+    ` — ${countModels(app.models.length)}, ${formatBytes(total)}`
   ].join('')
-  const models = app.models.map(
-    (model) =>
-      `  ${formatBytes(model.bytes).padStart(9)}  ${model.model}` +
-      (model.modelsDir ? `  (--models-dir ${model.modelsDir})` : '')
-  )
-  return [header, ...models].join('\n')
+  return [header, ...app.models.map(formatModel)].join('\n')
+}
+
+function formatModel(model: Model): string {
+  const folder = model.modelsDir ? `  (--models-dir ${model.modelsDir})` : ''
+  return `  ${formatBytes(model.bytes).padStart(9)}  ${model.model}${folder}`
+}
+
+function countModels(count: number): string {
+  return `${count} model${count === 1 ? '' : 's'}`
 }
 
 /** What a removal did, and what it left and why. */

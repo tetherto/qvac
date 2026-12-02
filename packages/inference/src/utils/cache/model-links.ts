@@ -430,6 +430,8 @@ export interface RemoveUnitOptions {
    * download locks, so no download is writing them.
    */
   removePartials?: boolean | undefined
+  /** Drop only the app's link; the shared files stay for a later cleanup. */
+  linkOnly?: boolean | undefined
 }
 
 /**
@@ -454,6 +456,7 @@ export async function removeUnitForApp(
     const link = fromUnit(getAppLinksDir(appFolder, modelsDir), unit)
     await fsPromises.rm(link, { recursive: true, force: true })
     await removeStaleTempLinks(link)
+    if (options.linkOnly === true) return 'kept'
     const remaining = await removeUnlinked(
       fromUnit(modelsDir, unit),
       options.removePartials === true
@@ -541,6 +544,27 @@ export async function listAppUnits(
   for (const file of files) {
     const unit = unitOf(file.split(/[\\/]+/).join('/'))
     const stats = await statOrNull(path.join(linksDir, file))
+    units.set(unit, (units.get(unit) ?? 0) + (stats?.size ?? 0))
+  }
+  return [...units].map(([unit, bytes]) => ({ unit, bytes }))
+}
+
+/** The units the engine keeps in `modelsDir`, linked or not, with their size on disk. */
+export async function listSharedUnits(
+  modelsDir: string = getConfiguredCacheDir()
+): Promise<LinkedUnit[]> {
+  let files: string[]
+  try {
+    files = await listUnitFiles(modelsDir)
+  } catch {
+    return []
+  }
+  const units = new Map<string, number>()
+  for (const file of files) {
+    const rel = managedRelPath(path.join(modelsDir, file), modelsDir)
+    if (rel === null) continue
+    const stats = await statOrNull(path.join(modelsDir, file))
+    const unit = unitOf(rel)
     units.set(unit, (units.get(unit) ?? 0) + (stats?.size ?? 0))
   }
   return [...units].map(([unit, bytes]) => ({ unit, bytes }))

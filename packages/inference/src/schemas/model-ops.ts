@@ -124,6 +124,10 @@ export const cleanupStorageResponseSchema = z.object({
   success: z.boolean(),
   error: z.string().optional(),
   apps: z.array(appStorageSchema).optional(),
+  unlinked: z
+    .array(appStorageModelSchema)
+    .optional()
+    .describe('Models no app links, such as downloads of SDK 0.24 and earlier'),
   removed: z.array(z.string()).optional().describe('Models no app links any more, gone from disk'),
   skipped: z.array(cleanupStorageSkipSchema).optional(),
   partials: z.number().int().nonnegative().optional()

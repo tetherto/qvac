@@ -34,7 +34,7 @@ import {
   getConfig
 } from '@/runtime/state'
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
-import { getRunDir } from '@/runtime/app-storage'
+import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -107,19 +107,35 @@ async function initializeConfig(): Promise<void> {
   setRuntimeContext(runtimeContext)
 }
 
+const STORAGE_REMOVAL_WAIT_MS = 30_000
+
 // Taken once the app name is known, so the app counts as running from its first request.
-function takeRunFolder(): void {
-  try {
-    getRunDir()
-  } catch (error) {
-    logger.warn('Could not take a run folder for this process', { error })
+// While the app's storage is being removed, the engine waits rather than start without its lock.
+async function takeRunFolder(): Promise<void> {
+  const deadline = Date.now() + STORAGE_REMOVAL_WAIT_MS
+  let waited = false
+  for (;;) {
+    try {
+      getRunDir()
+      return
+    } catch (error) {
+      const removing = isAppStorageBeingRemoved()
+      // A removal that ended since the attempt gets one more try.
+      if (!removing && !waited) {
+        logger.warn('Could not take a run folder for this process', { error })
+        return
+      }
+      if (Date.now() >= deadline) throw error
+      waited = removing
+      if (removing) await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    }
   }
 }
 
 async function performReady(gen: number): Promise<void> {
   initialize()
   await initializeConfig()
-  takeRunFolder()
+  await takeRunFolder()
   warnUnprovidedDeadlineCapabilities(getConfig(), getAllPlugins(), logger)
   // Mark ready only while this generation is current — a `close()` during the
   // await bumps it past this now-superseded init.

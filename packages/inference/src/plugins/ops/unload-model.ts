@@ -17,6 +17,7 @@ import {
 import { withModelWorkLock } from '@/runtime/model-work-lock'
 import { releaseModelFileHolds } from '@/runtime/model-file-holds'
 import {
+  claimModelsForCleanup,
   removeUnitForApp,
   sharedPathForLink,
   managedRelPath,
@@ -100,11 +101,20 @@ async function clearModelStorage(modelPath: string): Promise<void> {
   const rel = managedRelPath(sharedPathForLink(modelPath) ?? modelPath)
   if (rel !== null) {
     const unit = unitOf(rel)
-    const result = await removeUnitForApp(unit)
+    // A download in progress has published files no app links yet, so only the link goes then.
+    const releaseModels = claimModelsForCleanup()
+    let result
+    try {
+      result = await removeUnitForApp(unit, { linkOnly: releaseModels === null })
+    } finally {
+      releaseModels?.()
+    }
     if (result === 'in-use') {
       logger.info(`Model storage kept: another process of this app has ${unit} loaded`)
     } else if (result === 'kept') {
-      logger.info(`Model storage released: another app still uses ${unit}`)
+      logger.info(
+        `Model storage released: another app or a download in progress still uses ${unit}`
+      )
     } else {
       logger.info(`Model storage cleared: ${unit}`)
     }

@@ -22,7 +22,7 @@ export type CleanupStorageParams =
  * @param params.model - The model to remove, as the listing names it
  * @param params.modelsDir - The model's models folder, as the listing gives it; defaults to this engine's
  * @param params.force - Also act on apps that are running. A model a process has loaded is never removed
- * @returns The apps after the action, and what it removed or skipped
+ * @returns The apps after the action, the models no app links, and what it removed or skipped
  * @throws {QvacErrorBase} When the server reports a cleanup failure (`CleanupStorageFailedError`).
  * @example
  * ```typescript
@@ -42,6 +42,7 @@ export async function cleanupStorage(params: CleanupStorageParams = {}, options?
 
   return {
     apps: response.apps ?? [],
+    unlinked: response.unlinked ?? [],
     removed: response.removed ?? [],
     skipped: response.skipped ?? [],
     partials: response.partials ?? 0

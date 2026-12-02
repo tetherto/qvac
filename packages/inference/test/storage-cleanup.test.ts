@@ -15,12 +15,13 @@ import { getConfiguredCacheDir } from '@/runtime/state'
 import { holdModelsWhileResolving, linkModelPath, sharedRelPath } from '@/utils/cache/model-links'
 import {
   listAppStorage,
+  listUnlinkedModels,
   removeAppStorage,
   removeIdlePartials,
   removeModelForAllApps
 } from '@/utils/cache/storage-cleanup'
 import { handleCleanupStorage } from '@/handlers/cleanup-storage'
-import { startChild, useTempHome, waitUntil } from './fixtures/app-home'
+import { sleep, startChild, useTempHome, waitUntil } from './fixtures/app-home'
 
 let counter = 0
 
@@ -278,4 +279,47 @@ test("list and removeModel: a model in another app's custom models folder", asyn
   const outcome = await removeModelForAllApps('custom.gguf', false, custom)
   t.alike(outcome.removed, ['custom.gguf'])
   t.absent(fs.existsSync(shared) || fs.existsSync(link))
+})
+
+test('removeApp: an engine starting during the removal waits for it', async (t) => {
+  const home = useTempHome(t)
+  const release = claimAppForRemoval(getAppDir('leaving-engine'))
+  t.ok(release)
+  const engine = startChild(t, 'engine', home, 'leaving-engine', 20_000)
+  await sleep(1_000)
+  t.absent(fs.existsSync(engine.resultFile), 'not started while the removal holds the app')
+
+  release!()
+  await waitUntil(() => fs.existsSync(engine.resultFile))
+  t.ok(engine.result().ok, engine.result().error)
+  t.ok(engine.result().runDir?.startsWith(home), 'in the test home')
+  t.is(claimAppForRemoval(getAppDir('leaving-engine')), null, 'and it holds its app once started')
+})
+
+test('list: models no app links get their own entry, and can be removed', async (t) => {
+  useTempHome(t)
+  const linked = sharedFile('linked.gguf')
+  await linkHere(linked)
+  const old = sharedFile('from-0-24.gguf')
+  const oldUnit = sharedRelPath(old)!
+
+  const apps = await listAppStorage()
+  const unlinked = await listUnlinkedModels(apps)
+  t.ok(
+    unlinked.some((model) => model.unit === oldUnit && model.bytes === 11),
+    'the model no app links'
+  )
+  t.absent(unlinked.some((model) => model.unit === sharedRelPath(linked)))
+
+  const outcome = await removeModelForAllApps(oldUnit)
+  t.alike(outcome.removed, [oldUnit])
+  t.absent(fs.existsSync(old))
+})
+
+test('removeModel: refuses a model neither linked nor on disk', async (t) => {
+  useTempHome(t)
+  await t.exception(
+    () => removeModelForAllApps(`no-such-${Date.now()}.gguf`),
+    /not in the models folder/
+  )
 })

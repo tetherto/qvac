@@ -1,10 +1,12 @@
 import type { CleanupStorageRequest, CleanupStorageResponse } from '@/schemas/index'
 import {
   listAppStorage,
+  listUnlinkedModels,
   removeAppStorage,
   removeIdlePartials,
   removeModelForAllApps,
   type AppStorageEntry,
+  type AppStorageModel,
   type CleanupOutcome
 } from '@/utils/cache/storage-cleanup'
 import { getEngineLogger } from '@/logging/index'
@@ -28,10 +30,12 @@ export async function handleCleanupStorage(
     } else if (request.action === 'removePartials') {
       outcome = await removeIdlePartials()
     }
+    const apps = await listAppStorage()
     return {
       type: 'cleanupStorage',
       success: true,
-      apps: toResponseApps(await listAppStorage()),
+      apps: toResponseApps(apps),
+      unlinked: (await listUnlinkedModels(apps)).map(toResponseModel),
       ...(outcome && {
         removed: outcome.removed,
         skipped: outcome.skipped,
@@ -55,10 +59,10 @@ function toResponseApps(apps: AppStorageEntry[]): CleanupStorageResponse['apps']
     ...(app.lastRunAt !== undefined && { lastRunAt: app.lastRunAt }),
     running: app.running,
     current: app.current,
-    models: app.models.map(({ unit, bytes, modelsDir }) => ({
-      model: unit,
-      bytes,
-      ...(modelsDir !== undefined && { modelsDir })
-    }))
+    models: app.models.map(toResponseModel)
   }))
+}
+
+function toResponseModel({ unit, bytes, modelsDir }: AppStorageModel) {
+  return { model: unit, bytes, ...(modelsDir !== undefined && { modelsDir }) }
 }

@@ -38,6 +38,12 @@ describe('storage: listing', () => {
     assert.match(text, /^ +0 B {2}abc_model\.gguf {2}\(--models-dir \/data\/models\)$/m)
   })
 
+  it('lists the models no app links after the apps', () => {
+    const text = formatApps([], [{ model: 'old_model.gguf', bytes: 2048 }])
+    assert.match(text, /^Not linked by any app — 1 model, 2.0 KB$/m)
+    assert.match(text, /^ +2.0 KB {2}old_model\.gguf$/m)
+  })
+
   it('says when no app keeps storage', () => {
     assert.equal(formatApps([]), 'No app keeps storage here yet.')
   })

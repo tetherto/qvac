@@ -189,7 +189,7 @@ Model files are shared by every app. Each app links the models it uses, and a mo
 leaves the disk only once no app links it. The CLI itself runs as the app `@qvac/cli`.
 
 ```bash
-qvac storage                          # every app, when it last ran, and its models
+qvac storage                          # every app with its models, then models no app links
 qvac storage remove-app my-old-app    # its links and registry stores
 qvac storage remove-model <model>     # a model for every app, named as the listing shows it
 qvac storage remove-partials          # partial downloads nobody is writing
