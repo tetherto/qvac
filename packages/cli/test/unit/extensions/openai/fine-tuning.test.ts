@@ -759,6 +759,20 @@ describe('fine-tuning jobs', () => {
     assert.equal(app.qvac.registry.getEntry('chat-a')?.sdkModelId, 'sdk-chat-a')
   })
 
+  it('refuses to unload another alias of the model a job trains on', async () => {
+    app.qvac.registry.register('chat-a-alias', CHAT)
+    app.qvac.registry.setReady('chat-a-alias', 'sdk-chat-a')
+    const job = await createJob()
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const busy = await create({ model: 'chat-a-alias', training_file: upload(app, DATASET) })
+    assert.equal(code(busy), 'model_busy')
+    const res = await app.inject({ method: 'DELETE', url: '/v1/models/chat-a-alias' })
+    assert.equal(res.statusCode, 409, res.payload)
+    assert.equal(code(res), 'model_busy')
+    assert.match((res.json() as { error: { message: string } }).error.message, new RegExp(job.id))
+    assert.equal(app.qvac.registry.getEntry('chat-a-alias')?.sdkModelId, 'sdk-chat-a')
+  })
+
   it('records the full validation pass once, from its last batch', async () => {
     const job = await createJob({ validation_file: upload(app, DATASET) })
     await waitFor(() => ops.runs.length === 1, 'the SDK run')

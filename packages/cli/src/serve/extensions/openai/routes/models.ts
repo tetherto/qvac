@@ -109,7 +109,11 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       }
       const training = app.qvac.extensions.openai?.fineTuningJobs
         .all()
-        .find((job) => job.model === id && job.run !== null)
+        .find(
+          (job) =>
+            job.run !== null &&
+            (job.model === id || (entry.sdkModelId !== null && job.sdkModelId === entry.sdkModelId))
+        )
       if (training) {
         throw new HttpError(
           409,
