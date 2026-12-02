@@ -135,10 +135,9 @@ native addon's copy has no prebuilds, so the train never links one (see
    Report the PR's URL. The workflow builds the site
    with the new pins before it opens the PR, tags each pinned commit so it
    outlives the train branch, and opens the PR as the docs pin GitHub App, so
-   the PR starts its own checks and merges itself once approved. Without the
-   App configured it opens the PR with `GITHUB_TOKEN`, which starts no checks:
-   then run "Docs Website PR Checks" on its branch by dispatch and merge it by
-   hand once approved.
+   the PR starts its own checks; merge it once approved. Without the App
+   configured it opens the PR with `GITHUB_TOKEN`, which starts no checks:
+   close and reopen the PR to start them, then merge it once approved.
 
    No documentation folder is copied, moved, or renamed: the site reads each
    line's pages from its pinned commit at build, and the package's

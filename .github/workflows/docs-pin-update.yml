@@ -28,19 +28,22 @@ run-name: Pin documentation lines from ${{ inputs.branch || github.ref_name }}
 # the versions files and builds main's site with the new pins, which renders
 # the release branch's pages and transpiles its examples, so a pin whose commit
 # does not materialize or render never reaches a pull request. It hands the pin
-# commit to `publish` as a patch. `publish` runs no project code: it mints the
-# write token, tags each pinned commit (update-pins.ts `pinTag`) so the commit
-# stays fetchable after branch retention deletes its release branch, applies
-# the patch, and opens the pull request.
+# commit to `publish` as a patch. `publish` runs no project code: it tags each
+# pinned commit (update-pins.ts `pinTag`) so the commit stays fetchable after
+# branch retention deletes its release branch, applies the patch, and opens
+# the pull request.
 #
-# The pull request is opened as the docs pin GitHub App
-# (QVAC_DOCS_PIN_APP_CLIENT_ID, QVAC_DOCS_PIN_APP_PRIVATE_KEY; the App needs
-# contents and pull requests write on this repository). Opened by the App, it
-# starts its own checks, and auto-merge is enabled, so it merges once the
-# approvals it needs are in. Without the App's secrets the run falls back to
-# GITHUB_TOKEN: the pull request then starts no pull_request workflow, so run
-# "Docs Website PR Checks" on its branch by workflow_dispatch and merge it by
-# hand. It reaches production only through promote-docs-production.yml.
+# Two tokens, each with the least it needs. The job's GITHUB_TOKEN (contents
+# write) pushes the tags and the pin branch. The docs pin GitHub App
+# (QVAC_DOCS_PIN_APP_CLIENT_ID, QVAC_DOCS_PIN_APP_PRIVATE_KEY; pull requests
+# write and metadata read only, no contents) opens the pull request, because
+# events GITHUB_TOKEN creates start no workflow and the pull request must run
+# its checks. A push to a pin PR that is already open is GITHUB_TOKEN's, so
+# its checks would not start: the App closes and reopens the pull request,
+# and `reopened` starts them. The pull request merges by hand once approved.
+# Without the App's secrets the run falls back to GITHUB_TOKEN, and the pull
+# request starts no checks: close and reopen it to start them. It reaches
+# production only through promote-docs-production.yml.
 
 on:
   # A merge reaches a release branch: the release PR (a version bump), a
@@ -214,8 +217,9 @@ jobs:
     env:
       HAS_PIN_APP: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID != '' }}
     steps:
-      # A pull request opened as the App starts its own checks; one opened
-      # with GITHUB_TOKEN starts none. Nothing in this job runs project code.
+      # A pull request opened, or reopened, as the App starts its own checks;
+      # one opened with GITHUB_TOKEN starts none. Nothing in this job runs
+      # project code.
       - name: Generate the docs pin App token
         id: app-token
         if: env.HAS_PIN_APP == 'true'
@@ -394,7 +398,8 @@ jobs:
       - name: Tag the pinned commits
         shell: bash
         env:
-          TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          # Contents write is GITHUB_TOKEN's alone; the App has none.
+          TOKEN: ${{ github.token }}
           SHA: ${{ needs.pin.outputs.sha }}
           TAGS: ${{ needs.pin.outputs.tags }}
         run: |
@@ -417,29 +422,32 @@ jobs:
       - name: Open or update the pull request
         shell: bash
         env:
+          # The pull request is the App's; the push is GITHUB_TOKEN's.
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           AS_APP: ${{ steps.app-token.outputs.token != '' }}
+          PUSH_TOKEN: ${{ github.token }}
           BRANCH: ${{ needs.pin.outputs.branch }}
         run: |
           set -euo pipefail
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           echo "::add-mask::${auth#AUTHORIZATION: basic }"
           git() { command git -c "http.https://github.com/.extraheader=${auth}" "$@"; }
           head="docs/pin-${BRANCH}"
           title="docs: pin the documentation lines of ${BRANCH}"
           # The check step already applied and checked the pin commit on "$head".
           git push --force origin "$head"
-          if [ -n "$(gh pr list --head "$head" --base main --state open --json number --jq '.[0].number')" ]; then
-            gh pr edit "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
+          open=$(gh pr list --head "$head" --base main --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
+            # The push above was GITHUB_TOKEN's, so it started no checks on the
+            # open pull request; reopening it as the App does.
+            if [ "$AS_APP" = "true" ]; then
+              gh pr close "$open"
+              gh pr reopen "$open"
+            fi
           else
             gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
           fi
-          if [ "$AS_APP" = "true" ]; then
-            # Merges once the approvals and required checks are in. The pin job
-            # already proved the pins render.
-            if ! gh pr merge "$head" --auto --squash; then
-              echo "::warning::Auto-merge could not be enabled (is it allowed on this repository?). Merge the pin PR by hand once approved."
-            fi
-          else
-            echo "::notice::Opened with GITHUB_TOKEN, so the pin PR starts no checks: dispatch \"Docs Website PR Checks\" on ${head}, then merge it once approved."
+          if [ "$AS_APP" != "true" ]; then
+            echo "::notice::Opened with GITHUB_TOKEN, so the pin PR starts no checks: close and reopen it to start them, then merge it once approved."
           fi

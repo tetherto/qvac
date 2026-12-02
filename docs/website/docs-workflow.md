@@ -460,14 +460,16 @@ materializer fetches a line by its SHA, and GitHub serves only commits a ref
 still reaches, so the tag keeps the commit fetchable after branch retention
 deletes its release branch.
 
-The pull request is opened as the docs pin GitHub App, whose credentials are
-the `QVAC_DOCS_PIN_APP_CLIENT_ID` and `QVAC_DOCS_PIN_APP_PRIVATE_KEY` secrets;
-the App needs contents and pull requests write on the repository. Opened by the
-App, the pull request starts its own checks, and the run enables auto-merge
-(squash), so it merges once the documentation engineer and the other required
-reviewers approve. Without those secrets the run falls back to `GITHUB_TOKEN`:
-the pull request then starts no pull-request workflow, so dispatch "Docs
-Website PR Checks" on its branch and merge it by hand once approved.
+The run's `GITHUB_TOKEN` pushes the tags and the pin branch. The pull request
+is opened as the docs pin GitHub App, whose credentials are the
+`QVAC_DOCS_PIN_APP_CLIENT_ID` and `QVAC_DOCS_PIN_APP_PRIVATE_KEY` secrets; the
+App needs only pull requests write (and metadata read), no contents. Opened by
+the App, the pull request starts its own checks. A later run that updates an
+open pin PR has the App close and reopen it, since the push is
+`GITHUB_TOKEN`'s and starts no checks. Merge it once the documentation
+engineer and the other required reviewers approve. Without those secrets the
+run falls back to `GITHUB_TOKEN`: the pull request then starts no
+pull-request workflow, so close and reopen it to start its checks.
 Production waits for the promotion.
 
 ### 3. The release guard and the publish workflows
