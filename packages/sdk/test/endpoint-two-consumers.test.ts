@@ -117,6 +117,7 @@ test('two processes connect to one worker, each as its own session', async funct
     stdio: ['pipe', 'inherit', 'inherit']
   })
   bareProcesses.push(bareProcess)
+  const bareExited = new Promise<void>((resolve) => bareProcess.once('exit', () => resolve()))
   bareProcess.stdin!.end(bareAccess.descriptor)
   const bareCaller = await resultOf(bareResultFile, 'the Bare caller to finish its calls')
   t.is(bareCaller['onBare'], true)
@@ -126,6 +127,8 @@ test('two processes connect to one worker, each as its own session', async funct
   const bareRefusedLoad = (bareCaller['loadModel'] as Json)['error'] as Json
   t.is(bareRefusedLoad['className'], 'CapabilityNotGrantedError')
   t.is((bareCaller['afterClose'] as Json)['ok'], false, 'a closed session makes no calls')
+  // The Bare caller is a child process named like the worker until it has exited.
+  await bareExited
   t.is(findBareChildren(process.pid).length, 1, 'the owner still runs one worker')
 
   t.comment('one caller is killed; the other keeps its stream')
