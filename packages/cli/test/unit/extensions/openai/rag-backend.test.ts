@@ -774,6 +774,62 @@ describe('createRagBackend', () => {
     })
   })
 
+  it('does not list a file whose delete stopped after RAG removed it', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_del', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      await backend.attach('vs_del', model, { fileId: 'file-2', fileName: 'o.txt', text: 'Oven.' })
+      const recordPath = path.join(dir, 'stores', 'vs_del', 'store.json')
+      const before = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        fileDetails: Record<string, Record<string, unknown>>
+      }
+      const [kept] = await backend.listFiles('vs_del', lazy(model))
+      assert.equal(await backend.deleteFile('vs_del', model, 'file-2'), true)
+      await backend.close()
+
+      // The record as written before RAG dropped the file, never updated after.
+      delete before.fileDetails['file-2']?.['chunkCount']
+      await writeFile(recordPath, JSON.stringify(before))
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      assert.equal(await reopened.getFile('vs_del', lazy(model), 'file-2'), null)
+      // Repaired once; later reads need no model.
+      const unresolved = () => Promise.reject(new Error('model resolved'))
+      assert.deepEqual(await reopened.listFiles('vs_del', unresolved), [kept])
+      const saved = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        files: Record<string, string>
+      }
+      assert.deepEqual(Object.keys(saved.files), ['file-1'])
+      await reopened.close()
+    })
+  })
+
+  it('keeps a file listed when RAG fails to delete it', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_keep', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      // RAG refuses this id, so deleting it fails.
+      const bad = 'file-\ud800'
+      const recordPath = path.join(dir, 'stores', 'vs_keep', 'store.json')
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        files: Record<string, string>
+        fileDetails: Record<string, Record<string, unknown>>
+      }
+      record.files[bad] = 'bad.txt'
+      record.fileDetails[bad] = { ...record.fileDetails['file-1'], seq: 2 }
+      await writeFile(recordPath, JSON.stringify(record))
+      const before = await readFile(recordPath, 'utf8')
+      const listed = await backend.listFiles('vs_keep', lazy(model))
+      assert.equal(listed.length, 2)
+
+      await assert.rejects(backend.deleteFile('vs_keep', model, bad))
+      const unresolved = () => Promise.reject(new Error('model resolved'))
+      assert.deepEqual(await backend.listFiles('vs_keep', unresolved), listed)
+      assert.deepEqual(JSON.parse(await readFile(recordPath, 'utf8')), JSON.parse(before))
+      await backend.close()
+    })
+  })
+
   it('rejects searching or deleting files with another embedding model', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })

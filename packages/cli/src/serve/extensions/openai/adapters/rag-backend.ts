@@ -189,7 +189,7 @@ interface FileDetails {
   chunking: Chunking | null
   /** Attach order within the store; every attach takes a new one. */
   seq?: number
-  /** Set once the ingest lands. */
+  /** Set once the ingest lands; cleared while the file is being deleted. */
   chunkCount?: number
 }
 
@@ -262,7 +262,15 @@ function withoutFile(record: StoreRecord, fileId: string): StoreRecord {
   return next
 }
 
-// Null for a file whose ingest has not landed.
+function withoutChunkCount(record: StoreRecord, fileId: string): StoreRecord {
+  const details = record.fileDetails?.[fileId]
+  if (!details) return record
+  const pending = { ...details }
+  delete pending.chunkCount
+  return { ...record, fileDetails: { ...record.fileDetails, [fileId]: pending } }
+}
+
+// Null for a file whose ingest has not landed or whose delete is under way.
 function fileInfo(record: StoreRecord, fileId: string): VectorStoreFileInfo | null {
   const details = record.fileDetails?.[fileId]
   const fileName = record.files[fileId]
@@ -294,7 +302,7 @@ function hasLegacyFiles(record: StoreRecord): boolean {
   return Object.keys(record.files).some((id) => record.fileDetails?.[id]?.seq === undefined)
 }
 
-// Legacy files, and attaches that stopped before their chunk count was saved.
+// Legacy files, and attaches or deletes that stopped before the record caught up.
 function needsReconcile(record: StoreRecord): boolean {
   return Object.keys(record.files).some((id) => {
     const details = record.fileDetails?.[id]
@@ -862,10 +870,22 @@ export function createRagBackend(
         assertModel(id, record, model)
         const opened = await openRag(id, record, model)
         if (!opened) return false
-        const { deleted } = await opened.rag.deleteDocuments({
-          namespace: NAMESPACE,
-          documentIds: [fileId]
-        })
+        // Hidden and due for reconciling until the delete is recorded, so one
+        // cut short after RAG drops the file does not leave it listed.
+        const current = await readStore(id)
+        const pending =
+          current !== null && current.dataDir === record.dataDir && fileId in current.files
+        if (pending) await writeStore(id, withoutChunkCount(current, fileId))
+        let deleted: string[]
+        try {
+          ;({ deleted } = await opened.rag.deleteDocuments({
+            namespace: NAMESPACE,
+            documentIds: [fileId]
+          }))
+        } catch (err) {
+          if (pending) await writeStore(id, current).catch(() => {})
+          throw err
+        }
         // A file whose ingest failed half way is in the record only.
         const latest = await readStore(id)
         const recorded =
