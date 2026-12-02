@@ -238,6 +238,52 @@ jobs:
           name: docs-pin
           path: ${{ runner.temp }}/pin
 
+      # The pin job ran the release branch's code, so this job trusts none of
+      # what it hands over: each value and every path the patch touches is
+      # checked here, before any tag or branch is pushed.
+      - name: Check what the pin job hands over
+        shell: bash
+        env:
+          SHA: ${{ needs.pin.outputs.sha }}
+          TAGS: ${{ needs.pin.outputs.tags }}
+          BRANCH: ${{ needs.pin.outputs.branch }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "The pinned commit is not a 40-character hex SHA: ${SHA}"
+          [[ "$BRANCH" =~ ^release-train-[a-z0-9][a-z0-9-]*-[0-9]+\.[0-9]+\.[0-9]+$ \
+            || "$BRANCH" =~ ^release-[a-z0-9][a-z0-9-]*-[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || fail "The branch is not a release branch: ${BRANCH}"
+          [ -n "$TAGS" ] || fail "The pin job named no tag."
+          for tag in $TAGS; do
+            [[ "$tag" =~ ^docs/[a-z0-9][a-z0-9-]*-v[0-9]+\.[0-9]+-([0-9a-f]{12})$ ]] \
+              || fail "The tag does not match docs/<package>-v<X.Y>-<sha12>: ${tag}"
+            [ "${BASH_REMATCH[1]}" = "${SHA:0:12}" ] || fail "The tag does not name the pinned commit ${SHA}: ${tag}"
+          done
+          # The patch may touch only the versions files and the pages beside
+          # them. A rename lists its old and new paths; both are checked.
+          check_path() {
+            case "$1" in
+              *..*) fail "The patch touches a path outside the docs pins: $1" ;;
+              docs/website/versions/*|docs/website/content/docs/*) ;;
+              *) fail "The patch touches a path outside the docs pins: $1" ;;
+            esac
+          }
+          git apply --numstat -z "$RUNNER_TEMP/pin/pin.patch" > "$RUNNER_TEMP/pin/numstat"
+          count=0
+          while IFS= read -r -d '' record; do
+            path="${record#*$'\t'}"
+            path="${path#*$'\t'}"
+            if [ -z "$path" ]; then
+              IFS= read -r -d '' from
+              IFS= read -r -d '' path
+              check_path "$from"
+            fi
+            check_path "$path"
+            count=$((count + 1))
+          done < "$RUNNER_TEMP/pin/numstat"
+          [ "$count" -gt 0 ] || fail "The pin patch touches no file."
+
       - name: Tag the pinned commits
         shell: bash
         env:
