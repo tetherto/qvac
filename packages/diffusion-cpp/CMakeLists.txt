@@ -57,7 +57,7 @@ find_path(QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS "inference-addon-cpp/JsInter
 # parse/transform drivers keep full ASan + LSan.
 qvac_addon_fuzz_only_return()
 
-# The package-local overlay installs the stable-diffusion.cpp CMake config.
+# stable-diffusion.cpp uses the CMake config installed by the registry port.
 find_package(stable-diffusion-cpp CONFIG REQUIRED)
 
 # ggml is installed alongside stable-diffusion.cpp as separate static libs.
