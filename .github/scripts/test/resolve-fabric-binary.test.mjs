@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { providerDirs } from '../../actions/prebuilds-check-exports/prebuilds-check-exports.mjs'
 import { resolveFabricBinary } from '../lib/resolve-fabric-binary.mjs'
 
 function fixture(t) {
@@ -45,6 +46,25 @@ test('prefers the platform linked by workspace Fabric over an older consumer pla
   binary(consumer, 'linux-x64')
   symlinkSync(fabric, join(consumer, 'node_modules/@qvac/fabric'), 'junction')
   assert.equal(resolveFabricBinary(consumer, 'linux-x64'), expected)
+})
+
+test('prebuild symbol checks include the linked workspace provider build', (t) => {
+  const root = fixture(t)
+  const consumer = join(root, 'consumer')
+  const fabric = install(join(root, 'workspace'), '@qvac/fabric')
+  const local = join(install(fabric, '@qvac/fabric-linux-arm64'), 'prebuilds')
+  const published = dirname(dirname(binary(consumer, 'linux-arm64')))
+  const artifact = join(fabric, 'prebuilds', 'linux-arm64')
+  mkdirSync(local, { recursive: true })
+  mkdirSync(artifact, { recursive: true })
+  symlinkSync(fabric, join(consumer, 'node_modules/@qvac/fabric'), 'junction')
+  symlinkSync(artifact, join(local, 'linux-arm64'), 'junction')
+
+  assert.deepEqual(providerDirs(consumer, '@qvac/fabric'), [
+    realpathSync(local),
+    realpathSync(artifact),
+    realpathSync(published)
+  ])
 })
 
 test('falls back to the consumer platform when workspace Fabric has none', (t) => {
