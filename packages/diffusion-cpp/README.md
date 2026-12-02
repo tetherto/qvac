@@ -313,7 +313,25 @@ These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
   not faster. Q4_0 files that also quantize the normalization weights drift
   from Q8_0 or produce noise.
 - **One-step models.** SDXS-512 (built-in tiny autoencoder) takes about 2 s per
-  image. Models that need 20 CFG steps take 1.5-2.5 minutes per image.
+  image at one step and CFG 1. The generation defaults are 20 steps at CFG 7, so
+  pass `steps` and `cfg_scale` as in the example below. Models that need 20 CFG
+  steps take 1.5-2.5 minutes per image.
+
+```js
+const model = new ImgStableDiffusion({
+  files: { model: '/absolute/models/sdxs-512-tinySDdistilled_Q8_0.gguf' }
+})
+await model.load()
+try {
+  const response = await model.run({
+    prompt: 'a red fox in a snowy forest',
+    width: 512, height: 512, steps: 1, cfg_scale: 1, seed: 42
+  })
+  await response.onUpdate((image) => { /* save image bytes */ }).await()
+} finally {
+  await model.unload()
+}
+```
 
 ## Downloading Models
 
