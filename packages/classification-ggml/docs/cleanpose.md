@@ -1,6 +1,6 @@
 # CleanPose
 
-CleanPose estimates a segmented object's rotation, translation, and size from aligned RGB and depth samples. Use the converter to create a local REAL275 or HouseCat6D GGUF. The model accepts one preprocessed object at a time.
+CleanPose uses a color image and depth points to estimate where an object is, how it is turned, and how big it is. It accepts one preprocessed object at a time. Choose the REAL275 or HouseCat6D GGUF for the category set you need. Each GGUF contains the matching checkpoint and feature bank.
 
 ```js
 const { CleanPose } = require('@qvac/classification-ggml')
@@ -28,3 +28,11 @@ try {
 Rotation is a row-major 3 × 3 object-to-camera matrix. Translation and size are three-element vectors in meters. Keypoints and NOCS each contain 96 XYZ triplets. The graph runs on one CPU, CUDA, Metal, or Vulkan device. Load fails when the selected device cannot place an operation.
 
 The [conversion instructions](./cleanpose-conversion.md) document checkpoint sources and licenses.
+
+## Desktop parity fixtures
+
+`test/fixtures/cleanpose/cleanpose-rgbd.bin` contains one synthetic RGB-D crop shared by both profiles. It stores the normalized RGB crop, 1,024 pixel indices, and 1,024 XYZ points in that order. The input was generated locally with seed 29040.
+
+`test/fixtures/cleanpose/cleanpose-reference.bin` contains one expected result per profile in REAL275, HouseCat6D order. Each record stores the category, 12 fixed feature-bank row indices, rotation, translation, size, keypoints, and NOCS. The reference outputs were produced by the official PyTorch checkpoints and their banks. Both fixture files use little-endian 32-bit values and total 623,328 bytes in Git.
+
+Desktop CI downloads the F16 GGUFs from the internal model bucket and verifies their SHA-256 checksums. The test runs both checkpoints through the public addon API, compares every output with the PyTorch references, and checks that inference ran on the requested device without CPU fallback.
