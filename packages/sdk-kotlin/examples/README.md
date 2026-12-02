@@ -107,6 +107,7 @@ database drivers to those two examples only. `Finetune` trains on
 | `RuntimeCapabilities.kt` | `packages/sdk/examples/runtime-capabilities.ts` |
 | `Sessions.kt` | `packages/sdk/examples/sessions.ts` |
 | `ShardedModels.kt` | `packages/sdk/examples/llamacpp-sharded.ts` |
+| `SharedRuntime.kt` | `packages/sdk/examples/shared-runtime.ts` |
 | `SuspendResume.kt` | `packages/sdk/examples/suspend-resume.ts` |
 | `TextToSpeech.kt` | `packages/sdk/examples/tts/supertonic.ts` |
 | `TextToSpeechAudio8.kt` | `packages/sdk/examples/tts/audio8.ts` |

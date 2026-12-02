@@ -454,6 +454,46 @@ Lab is an executable example for the eight phone-sized capabilities; Media and
 VLA have API/packaging tests because their current catalog packs are too large
 for the Pixel 8a matrix.
 
+### Sessions
+
+`client.openSession(name, grant)` returns a `QvacSession`: a caller on the
+runtime the client owns, with its own requests and model leases and, with
+`grant`, a limited set of operations. A session has every method of the client
+except the ones that change the runtime for all callers.
+
+Another process can use the same runtime without starting a worker. The owner
+mints a token for it, and that process connects with the descriptor:
+
+```kotlin
+// Owner process
+val access = client.mintSessionToken(
+    MintSessionTokenRequest(name = "transcriber", grant = listOf("transcription/transcribe")),
+)
+// Hand access.descriptor to the other process on a channel only it reads, such as its stdin.
+
+// Other process
+val session = connectSession(descriptor)
+session.speech.transcribe(modelId, audio)
+session.close() // ends this session; the runtime keeps running
+```
+
+`connectSession(descriptor, timeout, client, rpcLimits)` is in the client
+module, so the connecting process needs no worker host. It returns the same
+`QvacSession` type, running as the session the token selected. A descriptor
+works once and stops working 60 seconds after it is minted. Connecting fails
+with `QvacKnownException.ServerSessionTokenRejected`,
+`ServerEndpointConnectFailed` or `ServerEndpointProtocolIncompatible`. When the
+connection ends without `session.close()`, calls in flight and later calls
+throw `QvacKnownException.ServerEndpointConnectionLost`, whose `reason` is
+`runtime-lost` and whose `terminal` is true: connecting again needs a new
+descriptor.
+
+The runtime listens on a Unix domain socket under its home directory, or on a
+named pipe on Windows. A desktop JVM connects with
+`java.nio.channels.SocketChannel` and needs JDK 16 or newer for the Unix domain
+socket; Android connects with `android.net.LocalSocket`. On Android the socket
+is in the app's private directory, so only the app's own processes can connect.
+
 The contract surface is generated at build time and never committed:
 `generateContract` exports the SDK contract from the sibling `packages/sdk` and
 writes `build/generated/contract/kotlin`, which `commonMain` compiles. It needs
@@ -508,7 +548,8 @@ several times over while it is decoded, so account for device RAM.
 
 The runnable examples the docs embed live in [`examples/`](examples/README.md).
 
-`:jvm-barekit:test` starts the worker and checks a heartbeat. The real-inference
+`:jvm-barekit:test` starts the worker and checks a heartbeat and a session
+connected with a minted token. The real-inference
 e2e for this client is the shared catalog in [`../sdk-e2e`](../sdk-e2e/README.md),
 which the JS and Python clients run as well; its Kotlin runner, in
 [`../sdk-e2e/runners/kotlin`](../sdk-e2e/runners/kotlin/README.md), is an Android

@@ -40,6 +40,10 @@ class QvacWorkerProtocolException(message: String) : Exception(message)
  * connection. [send] writes one frame. [close] fails the pending and later
  * calls; the owner then closes the transport.
  *
+ * [command] is the bare-rpc command number every JSON request is sent with.
+ * The worker ignores it on its own stream. A session endpoint reads command 0
+ * as `hello`, so a connection to one sends its JSON requests with another.
+ *
  * Frames are split here, before the library sees them, so that a frame over
  * [RpcLimits.maxFrameBytes] fails only the call it addresses: the library
  * would fail the whole connection. The rest of such a frame is read and
@@ -49,6 +53,7 @@ class WorkerRpc(
     data: Flow<ByteArray>,
     send: suspend (ByteArray) -> Unit,
     private val limits: RpcLimits = RpcLimits(),
+    private val command: ULong = 0u,
 ) {
     private val maxFrameBytes = limits.maxFrameBytes.toLong()
 
@@ -72,14 +77,17 @@ class WorkerRpc(
 
     suspend fun call(payload: JsonObject): JsonObject {
         val reply = try {
-            rpc.request(0u, encode(payload))
+            rpc.request(command, encode(payload))
         } catch (error: RemoteException) {
             throw error.unwrapped()
         }
         return decode(reply)
     }
 
-    fun stream(payload: JsonObject): Flow<JsonObject> = decodeLines(rpc.requestFlow(0u, encode(payload)))
+    /** One request outside the JSON contract, with a binary payload and reply: a session endpoint's `hello`. */
+    internal suspend fun request(command: ULong, data: ByteArray): ByteArray = rpc.request(command, data)
+
+    fun stream(payload: JsonObject): Flow<JsonObject> = decodeLines(rpc.requestFlow(command, encode(payload)))
 
     /**
      * The payload is the first chunk on the request stream, then [input]. The
@@ -101,7 +109,7 @@ class WorkerRpc(
         val replies = Channel<ByteArray>(Channel.RENDEZVOUS)
         val reply = scope.launch {
             try {
-                rpc.requestFlow(0u, body).collect { chunk ->
+                rpc.requestFlow(command, body).collect { chunk ->
                     select {
                         replies.onSend(chunk) {}
                         stop.onJoin {}

@@ -116,11 +116,11 @@ abstract class QvacCaller internal constructor(
     }
 
     abstract suspend fun close()
+}
 
-    private fun checkResponse(response: JsonObject): JsonObject {
-        if (response["type"]?.jsonPrimitive?.content == "error") {
-            throw QvacException.from(response)
-        }
-        return response
+internal fun checkResponse(response: JsonObject): JsonObject {
+    if (response["type"]?.jsonPrimitive?.content == "error") {
+        throw QvacException.from(response)
     }
+    return response
 }

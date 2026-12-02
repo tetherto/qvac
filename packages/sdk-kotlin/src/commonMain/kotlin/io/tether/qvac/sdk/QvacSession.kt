@@ -34,15 +34,23 @@ import kotlin.concurrent.Volatile
  * (`suspend`, `resume`, `deleteCache`, `startRpcServer`, `stopRpcServer`) and
  * session management (`openSession`, `closeSession`) extend [QvacClient]
  * alone, so a session does not offer them.
+ *
+ * [QvacClient.openSession] opens a session on the runtime this process owns.
+ * [connectSession] returns one on a runtime another process owns, over a
+ * connection of its own.
  */
 class QvacSession internal constructor(
     val sessionId: String,
     val name: String?,
     /** The permissions the session was opened with; `null` when it is unrestricted. */
     val grant: List<String>?,
-    private val owner: QvacClient,
     private val transport: SessionTransport,
     json: Json,
+    // Stops tracking the handle where it was opened. Runs before `closeSession` is sent.
+    private val untrack: () -> Unit,
+    // Sends this session's `closeSession`, which its own transport refuses as
+    // owner-only, and ends the session's connection when it has one.
+    private val closeOnRuntime: suspend () -> Unit,
 ) : QvacCaller(transport, json) {
     /** Completes once the worker registered the session. Calls wait for it on their own. */
     val opened: Deferred<Unit> get() = transport.opened
@@ -58,18 +66,20 @@ class QvacSession internal constructor(
      * Cancels this session's requests, disposes the vector indexes it opened,
      * releases its model leases and ends the handle. Throws [QvacSessionClosedException] when the session already
      * ended, by its own close, the owner's close or the loss of the worker.
+     * A session from [connectSession] also closes its connection, and throws
+     * the error of a lost connection when the connection ended first.
      *
      * Cancelling the caller does not stop the close half way: the handle is
      * already ended, so no retry could send the `closeSession` it skipped.
      */
     override suspend fun close() {
-        transport.ended?.let { throw QvacSessionClosedException(sessionId, it) }
+        transport.endedError()?.let { throw it }
         transport.markEnded("closed")
-        owner.unregisterSession(transport)
+        untrack()
         try {
             withContext(NonCancellable) {
                 opened.await()
-                owner.closeSession(CloseSessionRequest(sessionId = sessionId))
+                closeOnRuntime()
             }
         } finally {
             scope.cancel()
@@ -80,17 +90,21 @@ class QvacSession internal constructor(
 /**
  * Stamps every payload with the session id and holds calls until the
  * `openSession` round trip is done. Closing it never closes the inner
- * transport: that is the owner's shutdown.
+ * transport: that is the owner's shutdown, or the handle's close for a session
+ * with a connection of its own.
  */
 internal class SessionTransport(
     private val inner: QvacTransport,
     private val sessionId: String,
     val opened: Deferred<Unit>,
 ) : QvacTransport {
-    /** Why the session ended, or null while it is usable. The first reason is kept. */
+    private class End(val reason: String, val failure: Throwable?)
+
     @Volatile
-    var ended: String? = null
-        private set
+    private var end: End? = null
+
+    /** Why the session ended, or null while it is usable. The first reason is kept. */
+    val ended: String? get() = end?.reason
 
     // Model ids this session loaded and has not unloaded, kept after the session
     // ends so a call naming one gets the model error, not the session error.
@@ -98,30 +112,37 @@ internal class SessionTransport(
 
     override val runtimeProfile: QvacRuntimeProfile? get() = inner.runtimeProfile
 
-    fun markEnded(reason: String) {
-        if (ended == null) ended = reason
+    /**
+     * Ends the session. With [failure], the error of a lost connection, every
+     * later call throws it instead of the session error.
+     */
+    fun markEnded(reason: String, failure: Throwable? = null) {
+        if (end == null) end = End(reason, failure)
     }
 
     fun isModelHeld(modelId: String): Boolean = modelId in heldModels.value
 
     // The handle's id replaces any id the payload carries, so a caller cannot send a
     // request as another session. [QvacSession.close] sends its `closeSession`
-    // through the owner client, not through here.
+    // outside this transport.
     private suspend fun stamp(payload: JsonObject): JsonObject {
-        ended?.let { throw endedError(payload, it) }
+        endedError(payload)?.let { throw it }
         val type = payload["type"]?.jsonPrimitive?.content
         if (type != null && type in OWNER_ONLY_OPERATIONS) throw QvacOwnerOnlyException(type, sessionId)
         opened.await()
-        ended?.let { throw endedError(payload, it) }
+        endedError(payload)?.let { throw it }
         return JsonObject(payload + ("sessionId" to JsonPrimitive(sessionId)))
     }
 
-    private fun endedError(payload: JsonObject, reason: String): QvacFeatureException {
-        val modelId = payload["modelId"]?.jsonPrimitive?.contentOrNull
+    /** The error a call fails with once the session ended, or null while it is usable. */
+    fun endedError(payload: JsonObject? = null): Throwable? {
+        val end = end ?: return null
+        end.failure?.let { return it }
+        val modelId = payload?.get("modelId")?.jsonPrimitive?.contentOrNull
         if (modelId != null && isModelHeld(modelId)) {
-            return QvacModelHandleInvalidatedException(modelId, sessionId, reason)
+            return QvacModelHandleInvalidatedException(modelId, sessionId, end.reason)
         }
-        return QvacSessionClosedException(sessionId, reason)
+        return QvacSessionClosedException(sessionId, end.reason)
     }
 
     private fun trackHeldModel(request: JsonObject, response: JsonObject) {
@@ -233,5 +254,13 @@ fun QvacClient.openSession(name: String? = null, grant: List<String>? = null): Q
     // for its later calls, and the client lets it go.
     opened.invokeOnCompletion { cause -> if (cause != null) unregisterSession(transport) }
     opened.start()
-    return QvacSession(sessionId, name, granted, this, transport, json)
+    return QvacSession(
+        sessionId = sessionId,
+        name = name,
+        grant = granted,
+        transport = transport,
+        json = json,
+        untrack = { unregisterSession(transport) },
+        closeOnRuntime = { closeSession(CloseSessionRequest(sessionId = sessionId)) },
+    )
 }
