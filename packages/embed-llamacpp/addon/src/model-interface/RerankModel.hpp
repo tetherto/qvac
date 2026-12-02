@@ -97,13 +97,15 @@ public:
   static const std::unordered_map<std::string, std::string>&
   checkConfig(const std::unordered_map<std::string, std::string>& config);
 
-private:
-  LlamaModelLoader::Hooks loadHooks();
   /// Rejects a GGUF whose pooling is not RANK, then sets up a context that
-  /// scores whole batches of pairs in one pass.
-  void configureParams(
+  /// scores whole batches of pairs in one pass. The load and assessFit both
+  /// apply it.
+  static void configureParams(
       common_params& params, const ModelMetaData& metadata,
       bool ctxSizeConfigured);
+
+private:
+  LlamaModelLoader::Hooks loadHooks();
   void onLoaded(llama_model* model, llama_context* ctx);
 
   /// Scores pairs [first, first + count) in one forward pass, writing each
