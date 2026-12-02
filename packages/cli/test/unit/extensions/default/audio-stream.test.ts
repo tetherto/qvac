@@ -41,6 +41,12 @@ const CONFIG = {
         src: '/models/sfx.bin',
         preload: false,
         config: { ttsEngine: 'moss-sfx' }
+      },
+      cosy: {
+        type: 'tts',
+        src: '/models/cosy.bin',
+        preload: false,
+        config: { ttsEngine: 'cosyvoice3' }
       }
     }
   }
@@ -76,9 +82,15 @@ describe('audio stream schemas', () => {
   })
 })
 
+interface SessionRecord {
+  written: unknown[]
+  ended: boolean
+  destroyed?: boolean
+}
+
 // A duplex SDK session the test drives: it records input and replays `outputs`
 // once the client ends its input.
-function fakeSession(outputs: unknown[], record: { written: unknown[]; ended: boolean }) {
+function fakeSession(outputs: unknown[], record: SessionRecord) {
   let release: () => void = () => {}
   const ended = new Promise<void>((resolve) => (release = resolve))
   return {
@@ -88,7 +100,10 @@ function fakeSession(outputs: unknown[], record: { written: unknown[]; ended: bo
       record.ended = true
       release()
     },
-    destroy() {},
+    destroy() {
+      record.destroyed = true
+      release()
+    },
     async *[Symbol.asyncIterator]() {
       await ended
       yield* outputs
@@ -104,6 +119,26 @@ interface Upgrade {
 let dir: string
 let app: FastifyInstance
 let port: number
+const cancelled: unknown[] = []
+
+// Every SDK call a socket can make, so no test reaches the worker.
+const stubCancel = ((opts: unknown) => {
+  cancelled.push(opts)
+  return Promise.resolve()
+}) as unknown as typeof cancel
+
+function stubSdk(): void {
+  const state = defaultState(app.qvac)
+  state.transcribeStreamOverride = (() =>
+    Promise.resolve(
+      fakeSession([], { written: [], ended: false })
+    )) as unknown as typeof transcribeStream
+  state.textToSpeechStreamOverride = (() =>
+    Promise.resolve(
+      fakeSession([{ buffer: [1], sampleRate: 24000, done: true }], { written: [], ended: false })
+    )) as unknown as typeof textToSpeechStream
+  state.cancelOverride = stubCancel
+}
 
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'qvac-ws-'))
@@ -118,9 +153,12 @@ before(async () => {
   })
   await app.listen({ port: 0, host: '127.0.0.1' })
   port = (app.server.address() as AddressInfo).port
+  stubSdk()
 })
 
 after(async () => {
+  // Injected sockets never finish the close handshake; skip `ws`'s 30 s close timer.
+  for (const client of app.websocketServer.clients) client.terminate()
   await app.close()
   await rm(dir, { recursive: true, force: true })
 })
@@ -237,7 +275,7 @@ describe('audio stream upgrade errors', () => {
 
 describe('transcription socket', () => {
   it('forwards binary audio and sends a delta per segment, then done', async () => {
-    const record = { written: [] as unknown[], ended: false }
+    const record: SessionRecord = { written: [], ended: false }
     const opened: unknown[] = []
     defaultState(app.qvac).transcribeStreamOverride = ((params: unknown) => {
       opened.push(params)
@@ -279,7 +317,7 @@ describe('transcription socket', () => {
   })
 
   it('closes 1008 with invalid_event on an unknown text frame', async () => {
-    const record = { written: [] as unknown[], ended: false }
+    const record: SessionRecord = { written: [], ended: false }
     defaultState(app.qvac).transcribeStreamOverride = (() =>
       Promise.resolve(fakeSession([], record))) as unknown as typeof transcribeStream
 
@@ -288,7 +326,7 @@ describe('transcription socket', () => {
     })
     assert.equal((got.events[0]?.['error'] as { code: string }).code, 'invalid_event')
     assert.deepEqual(got.close, { code: 1008, reason: 'invalid_event' })
-    assert.equal(record.ended, true)
+    assert.equal(record.destroyed, true)
   })
 
   it('closes 1011 with internal_error when the session cannot open', async () => {
@@ -302,7 +340,7 @@ describe('transcription socket', () => {
 })
 
 describe('speech socket', () => {
-  function stubSpeech(frames: unknown[], record = { written: [] as unknown[], ended: false }) {
+  function stubSpeech(frames: unknown[], record: SessionRecord = { written: [], ended: false }) {
     defaultState(app.qvac).textToSpeechStreamOverride = (() =>
       Promise.resolve(fakeSession(frames, record))) as unknown as typeof textToSpeechStream
     return record
@@ -349,6 +387,40 @@ describe('speech socket', () => {
     assert.equal(first.readUInt32LE(24), 16000)
   })
 
+  it('forwards instructions to a CosyVoice3 alias only', async () => {
+    const opened: unknown[] = []
+    defaultState(app.qvac).textToSpeechStreamOverride = ((params: unknown) => {
+      opened.push(params)
+      return Promise.resolve(
+        fakeSession([{ buffer: [1], done: true }], { written: [], ended: false })
+      )
+    }) as unknown as typeof textToSpeechStream
+    for (const model of ['cosy', 'tts']) {
+      await converse(
+        `${TTS}?model=${model}&instructions=${encodeURIComponent(' 请用广东话表达。 ')}`,
+        (ws) => {
+          ws.send(JSON.stringify({ type: 'input_text.done' }))
+        }
+      )
+    }
+    assert.equal((opened[0] as { instruct?: string }).instruct, '请用广东话表达。')
+    assert.equal('instruct' in (opened[1] as object), false)
+  })
+
+  it('does not cancel a run that finished before the socket closed', async () => {
+    stubSpeech([{ buffer: [1], sampleRate: 24000, done: true }])
+    cancelled.length = 0
+    // A real socket, so the server sees the close as soon as the handshake ends.
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${TTS}?model=tts`)
+    const code = await new Promise<number>((resolve) => {
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'input_text.done' }))
+      ws.onclose = (e) => resolve(e.code)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(code, 1000)
+    assert.deepEqual(cancelled, [])
+  })
+
   it('refuses binary frames with invalid_event', async () => {
     stubSpeech([])
     const got = await converse(`${TTS}?model=tts`, (ws) => {
@@ -373,7 +445,7 @@ describe('audio stream limits', () => {
   })
 
   function stubTranscription(
-    record = { written: [] as unknown[], ended: false },
+    record: SessionRecord = { written: [], ended: false },
     delayMs = 0
   ): typeof record {
     defaultState(app.qvac).transcribeStreamOverride = (() => {
@@ -412,7 +484,7 @@ describe('audio stream limits', () => {
     assert.equal((got.events.at(-1)?.['error'] as { code: string }).code, 'input_too_large')
     assert.deepEqual(got.close, { code: 1009, reason: 'input_too_large' })
     assert.equal(record.written.length, 1)
-    assert.equal(record.ended, true)
+    assert.equal(record.destroyed, true)
   })
 
   it('counts speech text frames against the same cap', async () => {
@@ -436,17 +508,13 @@ describe('audio stream limits', () => {
       ws.send(Buffer.alloc(2))
     })
     assert.deepEqual(got.close, { code: 1008, reason: 'input_timeout' })
-    assert.equal(record.ended, true)
+    assert.equal(record.destroyed, true)
   })
 
   it('closes 1008 with output_timeout and cancels when speech audio stays unread', async () => {
     // A mark below zero counts every send as a backlog, as if the client never read.
     limit({ outputHighWaterBytes: -1, outputStallTimeoutMs: 50 })
-    const cancelled: unknown[] = []
-    defaultState(app.qvac).cancelOverride = ((opts: unknown) => {
-      cancelled.push(opts)
-      return Promise.resolve()
-    }) as unknown as typeof cancel
+    cancelled.length = 0
     defaultState(app.qvac).textToSpeechStreamOverride = (() =>
       Promise.resolve(
         fakeSession(
@@ -457,18 +525,24 @@ describe('audio stream limits', () => {
           { written: [], ended: false }
         )
       )) as unknown as typeof textToSpeechStream
-    try {
-      const got = await converse(`${TTS}?model=tts`, (ws) => {
-        ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hi' }))
-        ws.send(JSON.stringify({ type: 'input_text.done' }))
-      })
-      assert.equal(got.binary.length, 1)
-      assert.equal((got.events.at(-1)?.['error'] as { code: string }).code, 'output_timeout')
-      assert.deepEqual(got.close, { code: 1008, reason: 'output_timeout' })
-      assert.deepEqual(cancelled, [{ requestId: 'req-ws' }])
-    } finally {
-      delete defaultState(app.qvac).cancelOverride
-    }
+    const got = await converse(`${TTS}?model=tts`, (ws) => {
+      ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hi' }))
+      ws.send(JSON.stringify({ type: 'input_text.done' }))
+    })
+    assert.equal(got.binary.length, 1)
+    assert.equal((got.events.at(-1)?.['error'] as { code: string }).code, 'output_timeout')
+    assert.deepEqual(got.close, { code: 1008, reason: 'output_timeout' })
+    assert.deepEqual(cancelled, [{ requestId: 'req-ws' }])
+  })
+
+  it('closes 1009 on a single message over 4 MiB', async () => {
+    // Over TCP: an injected socket hides a terminate, which a client sees as 1006.
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${STT}?model=whisper`)
+    const code = await new Promise<number>((resolve) => {
+      ws.onopen = () => ws.send(new Uint8Array(4 * 1024 * 1024 + 1))
+      ws.onclose = (e) => resolve(e.code)
+    })
+    assert.equal(code, 1009)
   })
 
   it('stops the idle clock once the input has ended', async () => {

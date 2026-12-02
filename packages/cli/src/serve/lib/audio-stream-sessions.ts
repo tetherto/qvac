@@ -52,12 +52,18 @@ export async function openTranscriptionPipe(
 
   async function run(): Promise<void> {
     let text = ''
-    for await (const segment of session) {
-      if (aborted) continue
-      const delta = segmentDelta(segment, text.length === 0)
-      if (delta.length === 0) continue
-      text += delta
-      opts.sink.delta(delta)
+    try {
+      for await (const segment of session) {
+        if (aborted) continue
+        const delta = segmentDelta(segment, text.length === 0)
+        if (delta.length === 0) continue
+        text += delta
+        opts.sink.delta(delta)
+      }
+    } catch (err) {
+      // `destroy()` tears the response stream down under the loop.
+      if (aborted) return
+      throw err
     }
     if (aborted) return
     opts.sink.done(text)
@@ -72,28 +78,28 @@ export async function openTranscriptionPipe(
       ended = true
       session.end()
     },
-    // The session has no request id to cancel. Ending the input lets the
-    // worker finish the audio it already has, which the loop then drops.
+    // The session has no request id to cancel; the worker aborts the run once
+    // its stream closes, instead of working through the queued audio.
     abort() {
+      if (aborted) return
       aborted = true
-      if (!ended) {
-        ended = true
-        session.end()
-      }
+      ended = true
+      session.destroy()
     },
     done: run()
   }
 }
 
 /**
- * A segment's text as it extends the transcript so far: trimmed, with one
- * leading space unless it is the first or Parakeet marks it as the rest of
- * the previous word (`startsWord: false`).
+ * A segment's text as it extends the transcript so far. Whisper text keeps the
+ * engine's own spacing, as `transcribe()` joins it; Parakeet text is trimmed
+ * and spaced by `startsWord`. The transcript never starts with whitespace.
  */
 export function segmentDelta(segment: TranscribeSegment, first: boolean): string {
+  if (segment.startsWord === undefined) return first ? segment.text.trimStart() : segment.text
   const text = segment.text.trim()
   if (text.length === 0) return ''
-  return first || segment.startsWord === false ? text : ` ${text}`
+  return first || !segment.startsWord ? text : ` ${text}`
 }
 
 export interface SpeechSink {

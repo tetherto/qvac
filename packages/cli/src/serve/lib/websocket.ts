@@ -35,6 +35,24 @@ export interface WsErrorEvent {
   error: { message: string; type: string; code: string }
 }
 
+/**
+ * `@fastify/websocket` error handler. For a message over `maxPayload`, `ws`
+ * has already started a `1009` close; terminating here would turn it into a
+ * bare `1006`, so the handshake is left to finish.
+ */
+export function onSocketError(
+  error: Error,
+  socket: { terminate(): void },
+  request: { log: { warn(msg: string): void; error(err: unknown): void } }
+): void {
+  if ((error as { code?: unknown }).code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') {
+    request.log.warn(`websocket message refused: ${error.message}`)
+    return
+  }
+  request.log.error(error)
+  socket.terminate()
+}
+
 export function isOpen(socket: WsSocket): boolean {
   return socket.readyState === OPEN
 }

@@ -17,7 +17,11 @@ export const speechStreamQuery = z
       .optional()
       .describe(
         '`pcm` (default): s16le mono. `wav`: the same, after a streaming WAV header on the first binary frame.'
-      )
+      ),
+    instructions: z
+      .string()
+      .optional()
+      .describe("CosyVoice3 only: natural-language voice control, sent as the engine's `instruct`.")
   })
   .strict()
 

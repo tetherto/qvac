@@ -29,6 +29,7 @@ import cancelBridgePlugin from '@/serve/core/plugins/cancel-bridge'
 import contextPlugin from '@/serve/core/plugins/context'
 import errorHandlerPlugin from '@/serve/core/plugins/error-handler'
 import { HttpError } from '@/serve/lib/http-error'
+import { onSocketError } from '@/serve/lib/websocket'
 
 const MAX_BODY_BYTES = 100 * 1024 * 1024
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -138,7 +139,10 @@ export async function createCoreServer(
 
   // The upgrade request runs the same onRequest hooks as any HTTP route, so the
   // Host, bearer-key and suspend checks answer with a plain HTTP error.
-  await app.register(websocket, { options: { maxPayload: MAX_WS_MESSAGE_BYTES } })
+  await app.register(websocket, {
+    options: { maxPayload: MAX_WS_MESSAGE_BYTES },
+    errorHandler: onSocketError
+  })
 
   // On the root instance so every extension's routes can take uploads.
   await app.register(multipart, {

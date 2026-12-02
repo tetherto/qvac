@@ -1388,9 +1388,10 @@ Send audio as binary frames of raw PCM in the alias's `audioFormat` (`s16le` unl
 configured), 16 kHz mono, in chunks of any size. Send `{"type":"input_audio.done"}` when it
 ends. The model's VAD cuts the audio into segments, so a whisper alias needs a
 `vadModelSrc`. The server sends one event per segment, then the full text, and closes with
-`1000`. A delta is the segment's trimmed text, with a leading space when it starts a new word,
-so the deltas concatenated equal the final `text`. A parakeet segment that continues the
-previous word gets no space:
+`1000`. A whisper delta is the segment's text with the engine's own spacing, as
+`transcribe()` joins it. A parakeet delta is trimmed, with a leading space when it starts a
+new word and none when it continues the previous one. The deltas concatenated equal the final
+`text`:
 
 ```text
 → <binary PCM> ... {"type":"input_audio.done"}
@@ -1408,11 +1409,16 @@ Closing the socket early drops the rest of the transcript.
 | ----------------- | -------- | ----------------------------------------------------------------- |
 | `model`           | Yes      | A `serve.models` alias of a TTS model                             |
 | `response_format` | No       | `pcm` (default) or `wav`, which adds a streaming WAV header first |
+| `instructions`    | No       | CosyVoice3 only: natural-language voice control                   |
 
 Send text in as many `input_text.delta` events as you like, then `input_text.done`.
 Before the first audio the server announces the format. Audio follows as binary frames of
 s16le mono PCM, then `speech.audio.done`, and a `1000` close. MOSS-SoundEffect and
 MOSS-Speech are batch-only; use `POST /v1/audio/speech` for them.
+
+`instructions` works as on `POST /v1/audio/speech`: a CosyVoice3 alias gets it as the
+engine's per-request `instruct` control unless the alias configures `instruct`, `emotion` or
+a non-moderate `pace` of its own. Otherwise it is logged and ignored.
 
 ```text
 → {"type":"input_text.delta","delta":"Hello "}
@@ -1468,6 +1474,7 @@ closes the socket:
 | `1008` | `input_timeout`                                   | No frame for 60 s before the input ended        |
 | `1008` | `output_timeout`                                  | Speech: over 1 MiB of audio unread for 60 s     |
 | `1009` | `input_too_large`                                 | The socket's input passed 100 MiB               |
+| `1009` | none, no `error` event                            | A single message over 4 MiB                     |
 | `1011` | `speech_empty`                                    | Speech: the run produced no audio               |
 | `1011` | `internal_error`                                  | The model failed                                |
 | `1013` | `runtime_suspended`, `request_rejected_by_policy` | The runtime was suspended, or the queue is full |

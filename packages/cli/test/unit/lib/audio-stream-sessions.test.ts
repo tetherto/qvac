@@ -13,7 +13,7 @@ function fakeSession<Out>() {
   const queue: Array<IteratorResult<Out>> = []
   const waiting: Array<(result: IteratorResult<Out>) => void> = []
   let failure: Error | undefined
-  const state = { written: [] as unknown[], ended: false }
+  const state = { written: [] as unknown[], ended: false, destroyed: false }
   function push(result: IteratorResult<Out>): void {
     const next = waiting.shift()
     if (next) next(result)
@@ -33,7 +33,9 @@ function fakeSession<Out>() {
       end: () => {
         state.ended = true
       },
-      destroy: () => {},
+      destroy: () => {
+        state.destroyed = true
+      },
       [Symbol.asyncIterator]: () => ({
         next: (): Promise<IteratorResult<Out>> => {
           const result = queue.shift()
@@ -89,11 +91,27 @@ describe('openTranscriptionPipe', () => {
     assert.equal(fake.state.ended, true)
 
     fake.emit(seg(' Hello.'))
-    fake.emit(seg('  '))
-    fake.emit(seg('World '))
+    fake.emit(seg(' World'))
     fake.finish()
     await pipe.done
     assert.deepEqual(events, ['delta:Hello.', 'delta: World', 'done:Hello. World'])
+  })
+
+  it('keeps whisper spacing, adding none between zh segments', async () => {
+    const fake = fakeSession<TranscribeSegment>()
+    const deltas: string[] = []
+    let done = ''
+    const pipe = await openTranscriptionPipe({
+      modelId: 'm1',
+      streamFn: sttFn(fake, []),
+      sink: { delta: (t) => deltas.push(t), done: (t) => (done = t) }
+    })
+    fake.emit(seg('你好，'))
+    fake.emit(seg('世界。'))
+    fake.finish()
+    await pipe.done
+    assert.deepEqual(deltas, ['你好，', '世界。'])
+    assert.equal(done, '你好，世界。')
   })
 
   it('joins a parakeet word split across segments without a space', async () => {
@@ -115,7 +133,7 @@ describe('openTranscriptionPipe', () => {
     assert.equal(deltas.join(''), done)
   })
 
-  it('drops output after abort and still drains the run', async () => {
+  it('destroys the session on abort and drops what follows', async () => {
     const fake = fakeSession<TranscribeSegment>()
     const events: string[] = []
     const pipe = await openTranscriptionPipe({
@@ -124,11 +142,26 @@ describe('openTranscriptionPipe', () => {
       sink: { delta: (t) => events.push(t), done: (t) => events.push(`done:${t}`) }
     })
     pipe.abort()
-    assert.equal(fake.state.ended, true)
+    assert.equal(fake.state.destroyed, true)
+    assert.equal(fake.state.ended, false)
+    pipe.write(new Uint8Array([1]))
+    assert.equal(fake.state.written.length, 0)
     fake.emit(seg('late'))
     fake.finish()
     await pipe.done
     assert.deepEqual(events, [])
+  })
+
+  it('ignores the teardown error after abort', async () => {
+    const fake = fakeSession<TranscribeSegment>()
+    const pipe = await openTranscriptionPipe({
+      modelId: 'm1',
+      streamFn: sttFn(fake, []),
+      sink: { delta: () => {}, done: () => assert.fail('done after abort') }
+    })
+    pipe.abort()
+    fake.fail(new Error('premature close'))
+    await pipe.done
   })
 
   it('rejects done when the run fails', async () => {
@@ -144,13 +177,16 @@ describe('openTranscriptionPipe', () => {
 })
 
 describe('segmentDelta', () => {
-  it('spaces a new word and trims edge whitespace', () => {
-    assert.equal(segmentDelta(seg(' Hi '), true), 'Hi')
+  it("keeps whisper's spacing, trimming only the start of the transcript", () => {
+    assert.equal(segmentDelta(seg(' Hi'), true), 'Hi')
     assert.equal(segmentDelta(seg(' there'), false), ' there')
-    assert.equal(segmentDelta(seg('there', true), false), ' there')
+    assert.equal(segmentDelta(seg('世界'), false), '世界')
+    assert.equal(segmentDelta(seg(' '), true), '')
   })
 
-  it('glues a word continuation and drops blank segments', () => {
+  it('spaces a parakeet word, glues a continuation and drops blank segments', () => {
+    assert.equal(segmentDelta(seg(' Hi ', true), true), 'Hi')
+    assert.equal(segmentDelta(seg('there', true), false), ' there')
     assert.equal(segmentDelta(seg('ell', false), false), 'ell')
     assert.equal(segmentDelta(seg(' ', true), false), '')
   })

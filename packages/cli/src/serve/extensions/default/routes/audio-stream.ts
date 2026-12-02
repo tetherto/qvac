@@ -22,6 +22,7 @@ import {
   type WsSocket
 } from '@/serve/lib/websocket'
 import { resolveAndCheckModel } from '@/serve/core/plugins/require-model'
+import { speechInstructFor } from '@/serve/extensions/openai/audio'
 import { defaultState } from '@/serve/extensions/default/state'
 import {
   speechClientEvent,
@@ -53,7 +54,8 @@ A failure sends \`{ "type": "error", "error": { "message", "type", "code" } }\` 
 closes the socket: \`1008\` for a client error (\`invalid_event\`, \`input_timeout\`,
 \`output_timeout\`),
 \`1009\` past the input limit (\`input_too_large\`), \`1013\` when the runtime is
-suspended or the model's queue is full, \`1011\` for a server error.
+suspended or the model's queue is full, \`1011\` for a server error. A single
+message over 4 MiB closes the socket with \`1009\` and no error event.
 `.trim()
 
 const descriptions = {
@@ -70,9 +72,9 @@ The client sends audio as binary frames: raw PCM in the alias's \`audioFormat\`
 Send \`{ "type": "input_audio.done" }\` when the audio ends.
 
 The server sends \`{ "type": "transcript.text.delta", "delta" }\` per segment, then
-\`{ "type": "transcript.text.done", "text" }\`, and closes with \`1000\`. Each delta
-is the segment's trimmed text with a leading space when it starts a new word, so
-the deltas concatenated equal \`text\`.
+\`{ "type": "transcript.text.done", "text" }\`, and closes with \`1000\`. A whisper
+delta keeps the engine's spacing; a parakeet delta is trimmed, with a leading space
+when it starts a new word. The deltas concatenated equal \`text\`.
 
 ${ERROR_EVENT}
 
@@ -85,6 +87,10 @@ Open it with a WebSocket client: a plain \`GET\` answers \`426 upgrade_required\
 MOSS-Speech are batch-only. The upgrade takes the same bearer key and Host checks
 as every other route, and refuses a browser \`Origin\` outside \`--cors-origin\`.
 Errors before the upgrade answer with the HTTP status below.
+
+\`instructions\` reaches a CosyVoice3 alias as the engine's per-request \`instruct\`
+control, as on \`POST /v1/audio/speech\`, when the alias configures no \`instruct\`,
+\`emotion\` or non-moderate \`pace\` of its own; otherwise it is logged and ignored.
 
 The client sends text as \`{ "type": "input_text.delta", "delta" }\` frames, as many
 as it likes, then \`{ "type": "input_text.done" }\`.
@@ -233,6 +239,10 @@ async function runSession<Input>(
   const idleTimeoutMs = limits?.idleTimeoutMs ?? IDLE_TIMEOUT_MS
   const started = performance.now()
   let pipe: AudioPipe<Input> | undefined
+  // Once the run has completed there is nothing to abort; a speech cancel
+  // would only reach a worker with no request. A failed run is still aborted,
+  // since the engine may be running past the error.
+  let completed = false
   let failed = false
   let inputEnded = false
   let inputBytes = 0
@@ -252,7 +262,7 @@ async function runSession<Input>(
     if (failed) return
     failed = true
     clearTimeout(idle)
-    pipe?.abort()
+    if (!completed) pipe?.abort()
     closeWithError(socket, err, logger, hooks.label)
   }
 
@@ -286,7 +296,7 @@ async function runSession<Input>(
   })
   socket.on('close', () => {
     clearTimeout(idle)
-    pipe?.abort()
+    if (!completed) pipe?.abort()
   })
   armIdle()
   logger.info(`  ${hooks.label} open model=${alias}`)
@@ -305,6 +315,7 @@ async function runSession<Input>(
 
   try {
     await pipe.done
+    completed = true
   } catch (err) {
     fail(err)
     return
@@ -356,6 +367,10 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
     stallTimeoutMs: limits?.outputStallTimeoutMs ?? OUTPUT_STALL_TIMEOUT_MS
   }
   let header: Buffer | undefined
+  const instruct = speechInstructFor(entry.config, query.instructions)
+  if (query.instructions !== undefined && instruct === undefined) {
+    req.server.qvac.logger.warn('Ignoring unsupported param: instructions')
+  }
 
   return runSession<string>(socket, req, {
     label: 'speech_stream',
@@ -363,6 +378,7 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
       openSpeechPipe({
         modelId: sdkModelId,
         fallbackSampleRate: resolveSampleRate(entry.config),
+        ...(instruct !== undefined ? { instruct } : {}),
         ...(state.textToSpeechStreamOverride !== undefined
           ? { streamFn: state.textToSpeechStreamOverride }
           : {}),
