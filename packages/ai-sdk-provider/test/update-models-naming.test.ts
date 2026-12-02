@@ -5,9 +5,11 @@ import { generateExportName } from '../models/update-models/naming.ts'
 import * as modelConstants from '../src/models/constants.ts'
 import { groupCompanionSets } from '../models/update-models/companions.ts'
 import {
+  assertAliasesPointAtConstants,
   generateModelsFileContent,
   MODEL_EXPORT_COMPATIBILITY_ALIASES
 } from '../models/update-models/codegen.ts'
+import { assertNamesKeepTheirFiles, loadPublishedNames } from '../models/update-models/history.ts'
 import { synthesizeServeConfig } from '../src/managed/config-synthesizer.ts'
 
 const { allModels } = modelConstants
@@ -302,6 +304,60 @@ test('every renamed provider constant stays a deprecated alias of the file it lo
     assert.equal(legacy?.name, legacyName, `${legacyName} keeps its published name`)
     assert.equal(legacy?.registryPath, canonical.registryPath, `${legacyName} loads the same file`)
   }
+})
+
+test('update-models keeps a published name when a sibling leaving the clash would rename it', () => {
+  const voices = 'cosy_voice/2026-07-23'
+  const current = [
+    { name: 'VOICE_ZH', registryPath: `${voices}/voice-zh-2.gguf` },
+    { name: 'VOICE_ZH_FEMALE', registryPath: `${voices}/voice-zh-female.gguf` }
+  ]
+  const published = new Set(['VOICE_ZH', 'VOICE_ZH_FEMALE'])
+  const named = [
+    { ...processed(`${voices}/voice-zh-2.gguf`), name: 'VOICE_ZH_2' },
+    { ...processed(`${voices}/voice-zh-female.gguf`), name: 'VOICE_FEMALE' }
+  ]
+
+  assert.throws(
+    () => assertNamesKeepTheirFiles(named, current, published, {}),
+    /Published names would disappear:\n {2}VOICE_ZH: renamed to VOICE_ZH_2/
+  )
+  assert.doesNotThrow(() =>
+    assertNamesKeepTheirFiles(named, current, published, {
+      VOICE_ZH: 'VOICE_ZH_2',
+      VOICE_ZH_FEMALE: 'VOICE_FEMALE'
+    })
+  )
+  assert.throws(
+    () => assertAliasesPointAtConstants({ OLD: 'NEW', NEW: 'NEWER' }),
+    /OLD points to NEW, which is itself an alias; point it at NEWER/
+  )
+})
+
+test('the published provider catalog lists its constants, not its aliases', () => {
+  const published = loadPublishedNames(
+    new URL('../src/models/constants.ts', import.meta.url).pathname
+  )
+  assert.ok(published.has('OCR_DOCTR_RECOGNIZER'))
+  assert.ok(!published.has('OCR_DOCTR'))
+})
+
+test('TranslatePsy Nano packs take the SDK names, with vocab and lex in each set', () => {
+  const root = 'qvac/TranslatePsy-AfriNano/resolve/abc/en-xx/Base/intgemm/'
+  const grouped = groupCompanionSets(
+    ['model.intgemm.alphas.bin', 'vocab.spm', 'lex.50.50.enxx.s2t.bin'].map((file) =>
+      processed(`${root}${file}`, {
+        addon: 'nmt',
+        engine: 'nmtcpp-translation',
+        modelName: 'TranslatePsy-AfriNano'
+      })
+    )
+  )
+  const output = generateModelsFileContent(grouped)
+
+  assert.deepEqual(exportedNames(output), ['TRANSLATEPSY_AFRINANO_EN_XX_BASE'])
+  assert.ok(output.includes('name: "TRANSLATEPSY_AFRINANO_EN_XX_BASE_VOCAB"'))
+  assert.ok(output.includes('name: "TRANSLATEPSY_AFRINANO_EN_XX_BASE_LEX"'))
 })
 
 test('managed config accepts a deprecated constant name', () => {
