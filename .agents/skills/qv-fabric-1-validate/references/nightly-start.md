@@ -15,9 +15,13 @@ first and asks whether to start from the commit it built instead of validating a
 ## Find the newest nightly that built
 
 ```bash
-gh run list --repo tetherto/qvac --workflow fabric-nightly.yml --branch main --limit 10 --json databaseId,event,status,conclusion,createdAt
+gh api "repos/tetherto/qvac/actions/workflows/fabric-nightly.yml/runs?branch=main&per_page=10" --jq '.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and .path == ".github/workflows/fabric-nightly.yml" and .head_repository.full_name == "tetherto/qvac") | [.id, .event, .status, .conclusion, .created_at] | @tsv'
 gh run view <nightly-run> --repo tetherto/qvac --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion] | @tsv'
 ```
+
+Only this repo's own `schedule` and `workflow_dispatch` runs count. A fork's `pull_request` run can
+carry an edited copy of the workflow on a branch named `main`, and its log lines would then pick the
+commit Step 7 checks out with release secrets.
 
 Take the newest completed run whose `prepare` job succeeded. A run whose `prepare` was skipped built
 nothing, because its gate found no new commits. Save the `gate` and `prepare` logs to the scratchpad
@@ -37,9 +41,13 @@ from them:
 Then read the child run itself:
 
 ```bash
-gh api repos/tetherto/qvac/actions/runs/<child-run> --jq '[.head_sha, .head_branch, .status, .conclusion] | @tsv'
+gh api repos/tetherto/qvac/actions/runs/<child-run> --jq '[.event, .path, .head_repository.full_name, .head_branch, .head_sha, .status, .conclusion] | @tsv'
 gh api repos/tetherto/qvac/commits/<child-head-sha> --jq '.parents[0].sha'
 ```
+
+The child run counts only as a `workflow_dispatch` of `.github/workflows/pr-build-test.yml` in
+`tetherto/qvac` on a branch starting `ci/fabric-nightly-<nightly-run>-`. Otherwise do not offer the
+nightly.
 
 The parent is the `main` commit the nightly built its consumers from, the **nightly base** below. The
 child's head commit stays readable by sha after the branch is deleted.
@@ -115,9 +123,13 @@ as usual.
    git -C <repo> diff --stat <nightly-base> origin/main -- packages/fabric packages/<consumer> ...
    ```
 
-   - **A consumer that changed** is re-tested on the validation branch.
-   - **Changes to CI** (`.github/`, `scripts/ci/`, `vcpkg-overlays/`) are listed for the user, who
-     decides whether they need a re-run.
+   ```bash
+   git -C <repo> diff --stat <nightly-base> origin/main -- .github scripts/ci vcpkg-overlays cmake pnpm-lock.yaml pnpm-workspace.yaml nx.json
+   ```
+
+   - **A consumer that changed** (first diff) is re-tested on the validation branch.
+   - **Changes to CI and shared build inputs** (second diff) are listed for the user, who decides
+     whether they need a re-run.
 3. **Failures.** The child run cannot be rerun: `rerun --failed` gets `startup_failure` because its
    branch is gone. A flaky failure's one retry is therefore a re-test of that package on the
    validation branch.
