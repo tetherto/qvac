@@ -62,10 +62,8 @@ tasks.test {
 
 dependencies {
     api(project(":"))
-    // bare-stow's `bare-kit` harness deps. bare-stow pins bare-kit-kotlin at v0.2.+, but from v0.2.7
-    // its Windows bare-kit.dll exports none of Bare's js_* and napi_* functions, which addons import
-    // from the host, so the JVM exits at the first addon load. v0.2.6 is the newest that exports them.
-    api("com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.6")
+    // bare-stow's `bare-kit` harness deps, at its pins: the Bare the SDK checks the bundle against.
+    api("com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.+")
     api("com.github.holepunchto.bare-stow-host-kotlin:bare-stow-host-kotlin:v0.2.+")
 
     testImplementation(kotlin("test"))
