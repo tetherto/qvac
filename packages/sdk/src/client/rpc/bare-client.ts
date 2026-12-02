@@ -20,6 +20,10 @@ export function close() {
   return notAvailable()
 }
 
+export function openEndpointSocket() {
+  return notAvailable()
+}
+
 export function getWorkerLifeSignal() {
   return null
 }

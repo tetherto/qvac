@@ -10,10 +10,16 @@ Container_Boundary(host_side, "Host") {
     Component(rpc_client, "RPC Adapter", "bare-rpc / bare-stow host", "Connects over framed IPC")
 }
 
+Container_Boundary(caller_side, "Connected caller process") {
+    Component(connector, "Session Connector", "bare-rpc", "Connects with a session descriptor")
+}
+
 Container_Boundary(worker, "Bare Worker") {
-    Component(bridge, "Worker RPC Bridge", "bare-stow-runtime / bare-rpc", "Binds RPC to the worker IPC stream")
+    Component(bridge, "Worker RPC Bridge", "bare-stow-runtime / bare-rpc", "Binds the owner's IPC stream to the framing")
 
     Boundary(engine_side, "Engine (@qvac/inference)") {
+        Component(framing, "Wire Framing", "bare-rpc", "Parses requests and frames replies, streams, and duplex calls")
+        Component(endpoint, "Session Endpoint", "bare-pipe / bare-rpc", "Admits connections by session token and sets their session")
         Component(logging, "Logging", "TypeScript", "Host, engine, and addon logs")
         Component(dispatch, "Dispatch", "TypeScript", "Validates, routes, and applies device defaults")
         Component(request_state, "Caller and Request State", "TypeScript", "Tracks sessions and scopes cancellation")
@@ -27,7 +33,10 @@ Container_Boundary(worker, "Bare Worker") {
 
 Rel_R(api, rpc_client, "Serializes calls")
 Rel_D(rpc_client, bridge, "RPC calls and replies", "bare-rpc over bare-stow IPC")
-Rel_D(bridge, dispatch, "Forwards calls and abort signals")
+Rel_D(connector, endpoint, "hello, then RPC calls and replies", "bare-rpc over a local socket or named pipe")
+Rel_D(bridge, framing, "Owner requests")
+Rel_R(endpoint, framing, "Requests of a connected session")
+Rel_D(framing, dispatch, "Forwards calls and abort signals")
 Rel_L(dispatch, logging, "Routes log subscriptions")
 Rel_R(dispatch, request_state, "Tracks caller work")
 Rel_D(dispatch, plugin_registry, "Looks up handler")

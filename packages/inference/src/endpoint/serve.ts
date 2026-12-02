@@ -1,27 +1,57 @@
+import type RPC from 'bare-rpc'
+import type { AbortSignal } from 'bare-abort-controller'
+import type Buffer from 'bare-buffer'
 import {
   PROFILING_KEY,
-  nowMs,
   type Request,
   type Response,
   type ProfilingRequestMeta
-} from '@qvac/inference/surface'
-import { send, stream, duplex, dispatchTransport } from '@qvac/inference/engine'
-import type RPC from 'bare-rpc'
-import type { AbortSignal } from 'bare-abort-controller'
-import { sendErrorResponse, sendStreamErrorResponse } from '@/server/error-handlers'
-import { PluginHandlerTypeMismatchError } from '@/utils/errors-server'
-import { handleInitConfig, isInitConfigMessage } from './handler-utils'
-import { createServerProfiler, type ServerProfiler } from '@/server/rpc/profiling'
+} from '@/schemas/index'
+import { nowMs } from '@/profiling/clock'
+import { send, stream, duplex } from '@/dispatch'
+import { dispatchTransport } from '@/engine'
+import { OwnerOnlyError, PluginHandlerTypeMismatchError } from '@/errors/index'
+import { sendErrorResponse, sendStreamErrorResponse } from '@/endpoint/error-responses'
+import { createServerProfiler, type ServerProfiler } from '@/endpoint/profiling/index'
 import {
   createResponseStreamLoggingErrors,
   isTerminalChunk,
   signalOnCancelOrStreamClose
-} from '@/server/rpc/rpc-utils'
-import { createProgressThrottle } from '@/server/rpc/progress-throttle'
+} from '@/endpoint/rpc-utils'
+import { createProgressThrottle } from '@/endpoint/progress-throttle'
 
 type Transport = 'reply' | 'stream' | 'progress' | 'duplex' | undefined
 
-export async function handleRequest(req: RPC.IncomingRequest): Promise<void> {
+/** The session an endpoint connection runs as. The runtime host sets it, never the peer. */
+export interface Caller {
+  readonly sessionId: string
+}
+
+export interface ServeOptions {
+  /**
+   * Set for a connection that redeemed a session token. Every request then
+   * runs as this session, whatever `sessionId` the peer wrote, and the peer
+   * cannot open sessions. Omitted on the runtime owner's own stream.
+   */
+  caller?: Caller
+  /**
+   * Called on the owner's stream with each parsed reply-shaped message before
+   * the engine sees it. Return true when the message was handled. A host uses
+   * it for control messages that are not engine requests.
+   */
+  intercept?: (req: RPC.IncomingRequest, message: unknown) => boolean
+}
+
+/**
+ * Serves one request of the wire contract: parses it, runs it on the engine and
+ * frames the answer as a reply, a newline-delimited stream or a duplex stream.
+ * The runtime owner's stream and every endpoint connection go through here, so
+ * both get the same framing.
+ */
+export async function serveRequest(
+  req: RPC.IncomingRequest,
+  options: ServeOptions = {}
+): Promise<void> {
   let profiler: ServerProfiler | undefined
   let transport: Transport
 
@@ -31,7 +61,7 @@ export async function handleRequest(req: RPC.IncomingRequest): Promise<void> {
     // Duplex stream request: metadata arrives as the first chunk on the
     // request stream (client used createRequestStream instead of send).
     if (!rawData) {
-      await handleDuplexRequest(req)
+      await serveDuplexRequest(req, options.caller)
       return
     }
 
@@ -41,21 +71,17 @@ export async function handleRequest(req: RPC.IncomingRequest): Promise<void> {
     const jsonData: unknown = JSON.parse(rawData)
     const jsonParseMs = nowMs() - parseStart
 
-    // Internal control messages bypass the engine.
-    if (isInitConfigMessage(jsonData)) {
-      handleInitConfig(req, jsonData)
-      return
-    }
+    if (!options.caller && options.intercept?.(req, jsonData)) return
 
     const { data: cleanData, profilingMeta } = extractProfilingMeta(jsonData)
     profiler = createServerProfiler(profilingMeta)
     profiler.markRequestParsed(jsonParseMs)
 
-    // The engine validates, defaults, and gates the request; the worker only
+    // The engine validates, defaults, and gates the request; this function only
     // frames the reply. Profiling meta rides on a symbol key the engine reads.
-    const request = cleanData as Request
+    transport = dispatchTransport(cleanData as Request)
+    const request = asCaller(cleanData as Request, options.caller)
     attachProfilingMetaToRequest(request, profilingMeta)
-    transport = dispatchTransport(request)
 
     if (transport === 'stream' || transport === 'progress') {
       await streamToResponse(req, request, profiler, transport === 'progress')
@@ -74,6 +100,19 @@ export async function handleRequest(req: RPC.IncomingRequest): Promise<void> {
       sendErrorResponse(req, error, profiler)
     }
   }
+}
+
+/**
+ * The engine runs a request without `sessionId` as the owner, so a connection's
+ * requests get the connection's session before the engine sees them. A
+ * `closeSession` therefore closes the caller's own session and a `cancel`
+ * reaches only its own requests. The engine does not check who sends
+ * `openSession`, so it is refused here.
+ */
+function asCaller(request: Request, caller: Caller | undefined): Request {
+  if (!caller) return request
+  if (request.type === 'openSession') throw new OwnerOnlyError(request.type, caller.sessionId)
+  return { ...request, sessionId: caller.sessionId }
 }
 
 async function streamToResponse(
@@ -131,7 +170,10 @@ async function streamToResponse(
   }
 }
 
-async function handleDuplexRequest(req: RPC.IncomingRequest): Promise<void> {
+async function serveDuplexRequest(
+  req: RPC.IncomingRequest,
+  caller: Caller | undefined
+): Promise<void> {
   const rpcInput = req.createRequestStream()
   const rpcOutput = createResponseStreamLoggingErrors(req)
   let profiler: ServerProfiler | undefined
@@ -159,7 +201,7 @@ async function handleDuplexRequest(req: RPC.IncomingRequest): Promise<void> {
     profiler = createServerProfiler(profilingMeta)
     profiler.markRequestParsed(jsonParseMs)
 
-    const request = cleanData as Request
+    const request = asCaller(cleanData as Request, caller)
     attachProfilingMetaToRequest(request, profilingMeta)
 
     const session = await duplex(request, { signal: signalOnCancelOrStreamClose(req, rpcOutput) })
@@ -177,7 +219,7 @@ async function handleDuplexRequest(req: RPC.IncomingRequest): Promise<void> {
     }
     profiler.endHandler()
 
-    // Emit the profiler trailer on its own line after @qvac/inference's newline-framed
+    // Emit the profiler trailer on its own line after the engine's newline-framed
     // responses, so the client's duplexProfiled sees server metadata like the
     // reply and stream paths do.
     const trailer = profiler.serialize()

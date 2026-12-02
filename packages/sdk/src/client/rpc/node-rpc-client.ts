@@ -1,6 +1,7 @@
 import RPC from 'bare-rpc'
 import type { IPC as WorkerIPC } from 'bare-stow-host'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -449,6 +450,14 @@ export function notifyChannelClosed(): void {
 
 export async function getRPC() {
   return ensureRPC()
+}
+
+/**
+ * Opens the socket of a session endpoint: a Unix domain socket path, or a
+ * named pipe name on Windows. `node:net` takes both as a path.
+ */
+export function openEndpointSocket(address: string): net.Socket {
+  return net.createConnection(address)
 }
 
 export async function createDuplexSession(payload: string, commandId: number) {

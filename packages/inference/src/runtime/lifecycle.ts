@@ -12,6 +12,9 @@ import {
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
 import { clearSessions } from '@/runtime/session-registry'
+import { closeSessionEndpoint } from '@/runtime/session-endpoint'
+import { clearSessionTokens } from '@/runtime/session-tokens'
+import { resetRuntimeId } from '@/runtime/runtime-id'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
 import { destroyResourceCollector, initializeResourceCollector } from '@/resources/instance'
@@ -75,6 +78,11 @@ async function runCleanup(): Promise<void> {
   if (cleanupRan) return
   cleanupPromise = (async () => {
     destroyResourceCollector()
+    // Connected callers lose their connection before their sessions are
+    // dropped, and no token of this start opens a session afterwards.
+    await closeSessionEndpoint()
+    clearSessionTokens()
+    resetRuntimeId()
     // Root shutdown ends every caller session; their models go with
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()

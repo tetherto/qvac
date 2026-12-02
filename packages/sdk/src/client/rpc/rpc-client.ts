@@ -17,6 +17,7 @@ import {
   recordFailure,
   renameLegacyRequestKeys,
   untilAborted,
+  EndpointConnectionLostError,
   type AbortSignalLike,
   type AbortableRPCOptions,
   type Request,
@@ -41,6 +42,7 @@ import {
   endAllSessions,
   sessionOf
 } from '@/client/session-registry'
+import { channelOf, type ChannelLostSignal, type SessionChannel } from '@/client/endpoint/channel'
 import { formatZodError } from '@/utils/zod-error'
 import { warnLegacyKey } from '@/utils/legacy-keys'
 import { z } from 'zod'
@@ -148,9 +150,39 @@ function lifeSignalAbortError(signal: AbortSignal): Error {
   return new WorkerCrashedError(null, null)
 }
 
-async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
-  // Null on Bare-direct and before the worker starts.
-  const lifeSignal = getWorkerLifeSignal()
+/**
+ * What a call's transport depends on: this process's worker, or the connection
+ * of a connected session. `signal` aborts when it is gone, and `lostError`
+ * gives the error the call fails with then.
+ */
+interface Lifeline {
+  /** Null on Bare-direct and before the worker starts. */
+  signal: ChannelLostSignal | null
+  lostError(): Error
+}
+
+function workerLifeline(): Lifeline {
+  const signal = getWorkerLifeSignal()
+  return {
+    signal,
+    lostError: () => (signal ? lifeSignalAbortError(signal) : new WorkerCrashedError(null, null))
+  }
+}
+
+function channelLifeline(channel: SessionChannel): Lifeline {
+  return {
+    signal: channel.lost,
+    // A reply can reject on the closed channel before the socket's `close`
+    // event has aborted the signal.
+    lostError: () =>
+      channel.lost.reason instanceof Error
+        ? channel.lost.reason
+        : new EndpointConnectionLostError('runtime-lost')
+  }
+}
+
+async function awaitWithLifeSignal<T>(p: Promise<T>, lifeline: Lifeline): Promise<T> {
+  const lifeSignal = lifeline.signal
   if (!lifeSignal) return p
   if (lifeSignal.aborted) {
     // `p` (e.g. `req.reply()`) may already be rejected, since bare-rpc rejects
@@ -158,7 +190,7 @@ async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
     // signal's classification, so it gets a handler or its rejection surfaces
     // as an unhandled rejection.
     p.catch(() => {})
-    throw lifeSignalAbortError(lifeSignal)
+    throw lifeline.lostError()
   }
   return await new Promise<T>((resolve, reject) => {
     let settled = false
@@ -166,7 +198,7 @@ async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
       if (settled) return
       settled = true
       lifeSignal.removeEventListener('abort', onAbort)
-      reject(lifeSignalAbortError(lifeSignal))
+      reject(lifeline.lostError())
     }
     lifeSignal.addEventListener('abort', onAbort, { once: true })
     p.then(
@@ -180,20 +212,22 @@ async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
         if (settled) return
         settled = true
         lifeSignal.removeEventListener('abort', onAbort)
-        reject(err instanceof OperationTimeoutError ? err : lifeSignalAbortError(lifeSignal))
+        reject(err instanceof OperationTimeoutError ? err : lifeline.lostError())
       }
     )
   })
 }
 
-async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenerator<T> {
-  // Null on Bare-direct and before the worker starts.
-  const lifeSignal = getWorkerLifeSignal()
+async function* iterateWithLifeSignal<T>(
+  source: AsyncGenerator<T>,
+  lifeline: Lifeline
+): AsyncGenerator<T> {
+  const lifeSignal = lifeline.signal
   if (!lifeSignal) {
     yield* source
     return
   }
-  if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
+  if (lifeSignal.aborted) throw lifeline.lostError()
   try {
     while (true) {
       const nextP = source.next()
@@ -203,7 +237,7 @@ async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenera
           if (settled) return
           settled = true
           lifeSignal.removeEventListener('abort', onAbort)
-          reject(lifeSignalAbortError(lifeSignal))
+          reject(lifeline.lostError())
         }
         lifeSignal.addEventListener('abort', onAbort, { once: true })
         nextP.then(
@@ -217,7 +251,7 @@ async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenera
             if (settled) return
             settled = true
             lifeSignal.removeEventListener('abort', onAbort)
-            reject(err instanceof OperationTimeoutError ? err : lifeSignalAbortError(lifeSignal))
+            reject(err instanceof OperationTimeoutError ? err : lifeline.lostError())
           }
         )
       })
@@ -393,14 +427,28 @@ interface PreparedRPCContext {
   rpc: RPC
   profilingEnabled: boolean
   signalDisable: boolean
+  lifeline: Lifeline
+  /** Set for a call made through a connected session handle. */
+  channel: SessionChannel | undefined
 }
 
+/**
+ * A call whose options carry a connection is sent on that connection. It never
+ * reaches `getRPCInstance()`, which starts this process's own worker.
+ */
 async function prepareRPCContext(
   requestType: Request['type'],
-  perCallProfiling: RPCOptions['profiling'] | undefined,
+  options: RPCOptions | undefined,
   rpc?: RPC
 ): Promise<PreparedRPCContext> {
-  const rpcResult = rpc ? { rpc } : await getRPCInstance()
+  const perCallProfiling = options?.profiling
+  const channel = channelOf(options)
+  const rpcResult: RPCResult = rpc
+    ? { rpc }
+    : channel
+      ? { rpc: channel.rpc }
+      : await getRPCInstance()
+  const lifeline = channel ? channelLifeline(channel) : workerLifeline()
   const profilingEnabled = shouldProfile(requestType, perCallProfiling)
   const signalDisable = perCallProfiling?.enabled === false
 
@@ -411,7 +459,7 @@ async function prepareRPCContext(
     flushConnectionTime()
   }
 
-  return { rpc: rpcResult.rpc, profilingEnabled, signalDisable }
+  return { rpc: rpcResult.rpc, profilingEnabled, signalDisable, lifeline, channel }
 }
 
 export async function send<T extends Request>(
@@ -422,17 +470,18 @@ export async function send<T extends Request>(
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
-  const ctx = await prepareRPCContext(request.type, options?.profiling, rpc)
+  const ctx = await prepareRPCContext(request.type, options, rpc)
 
   if (!ctx.profilingEnabled) {
-    return sendBase(request, ctx.rpc, options, ctx.signalDisable)
+    return sendBase(request, ctx.rpc, ctx.lifeline, options, ctx.signalDisable)
   }
-  return sendProfiled(request, ctx.rpc, options)
+  return sendProfiled(request, ctx.rpc, ctx.lifeline, options)
 }
 
 async function sendBase<T extends Request>(
   request: T,
   rpc: RPC,
+  lifeline: Lifeline,
   options?: RPCOptions,
   signalDisable: boolean = false
 ): Promise<Response> {
@@ -445,7 +494,7 @@ async function sendBase<T extends Request>(
   const payload = JSON.stringify(payloadObj)
   req.send(payload, 'utf-8')
 
-  const response = await awaitWithLifeSignal(replyWithin(req, options?.timeout))
+  const response = await awaitWithLifeSignal(replyWithin(req, options?.timeout), lifeline)
 
   const resPayload = responseSchema.parse(JSON.parse(response?.toString() || '{}'))
   logger.debug('ResPayload', { type: resPayload.type })
@@ -458,6 +507,7 @@ async function sendBase<T extends Request>(
 async function sendProfiled<T extends Request>(
   request: T,
   rpc: RPC,
+  lifeline: Lifeline,
   options?: RPCOptions
 ): Promise<Response> {
   const requestType = request.type
@@ -484,7 +534,7 @@ async function sendProfiled<T extends Request>(
     timings.sendStart = nowMs()
     req.send(payload, 'utf-8')
 
-    const response = await awaitWithLifeSignal(replyWithin(req, options?.timeout))
+    const response = await awaitWithLifeSignal(replyWithin(req, options?.timeout), lifeline)
     timings.firstResponseAt = nowMs()
 
     const parseStart = nowMs()
@@ -530,19 +580,20 @@ export async function* stream<T extends Request>(
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
-  const ctx = await prepareRPCContext(request.type, options?.profiling, rpc)
+  const ctx = await prepareRPCContext(request.type, options, rpc)
   if (options.signal?.aborted) return
 
   if (!ctx.profilingEnabled) {
-    yield* streamBase(request, ctx.rpc, options, ctx.signalDisable)
+    yield* streamBase(request, ctx.rpc, ctx.lifeline, options, ctx.signalDisable)
     return
   }
-  yield* streamProfiled(request, ctx.rpc, options)
+  yield* streamProfiled(request, ctx.rpc, ctx.lifeline, options)
 }
 
 async function* streamBase<T extends Request>(
   request: T,
   rpc: RPC,
+  lifeline: Lifeline,
   options: AbortableRPCOptions = {},
   signalDisable: boolean = false
 ): AsyncGenerator<Response> {
@@ -568,7 +619,8 @@ async function* streamBase<T extends Request>(
 
   try {
     for await (const chunk of iterateWithLifeSignal(
-      untilAborted(streamWithTimeout, options.signal)
+      untilAborted(streamWithTimeout, options.signal),
+      lifeline
     )) {
       buffer += chunk.toString()
 
@@ -597,6 +649,7 @@ async function* streamBase<T extends Request>(
 async function* streamProfiled<T extends Request>(
   request: T,
   rpc: RPC,
+  lifeline: Lifeline,
   options: AbortableRPCOptions = {}
 ): AsyncGenerator<Response> {
   const requestType = request.type
@@ -639,7 +692,8 @@ async function* streamProfiled<T extends Request>(
     const streamWithTimeout = withTimeoutStream(processStream(), options?.timeout)
 
     for await (const chunk of iterateWithLifeSignal(
-      untilAborted(streamWithTimeout, options.signal)
+      untilAborted(streamWithTimeout, options.signal),
+      lifeline
     )) {
       const chunkTime = nowMs()
       if (timings.firstChunkAt === undefined) {
@@ -719,8 +773,44 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
-function withLifeSignalDuplex(raw: DuplexReadable): DuplexReadable {
-  const generator = iterateWithLifeSignal(toAsyncGenerator(raw))
+/** The duplex request of a connected session, on its connection instead of this process's worker. */
+function createChannelDuplexSession(
+  channel: SessionChannel,
+  lifeline: Lifeline,
+  payload: string,
+  commandId: number
+) {
+  const req = channel.rpc.request(commandId)
+  const requestStream = req.createRequestStream()
+  const responseStream = req.createResponseStream({ encoding: 'utf-8' })
+  // See `createDuplexSession` in the worker client: a cancel destroys the
+  // request stream, and consumers read errors from the response stream.
+  requestStream.on('error', (error: unknown) => responseStream.destroy(error as Error))
+  requestStream.write(payload, 'utf-8')
+
+  // Destroy when the connection ends so consumers' for-await throws instead of hangs.
+  const lost = channel.lost
+  if (!lost.aborted) {
+    const onAbort = () => {
+      const error = lifeline.lostError()
+      requestStream.destroy(error)
+      responseStream.destroy(error)
+    }
+    lost.addEventListener('abort', onAbort, { once: true })
+    responseStream.once('close', () => lost.removeEventListener('abort', onAbort))
+  }
+
+  return { requestStream, responseStream }
+}
+
+async function openDuplexSession(ctx: PreparedRPCContext, payload: string) {
+  return ctx.channel
+    ? createChannelDuplexSession(ctx.channel, ctx.lifeline, payload, getNextCommandId())
+    : createDuplexSession(payload, getNextCommandId())
+}
+
+function withLifeSignalDuplex(raw: DuplexReadable, lifeline: Lifeline): DuplexReadable {
+  const generator = iterateWithLifeSignal(toAsyncGenerator(raw), lifeline)
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
@@ -738,36 +828,37 @@ export async function duplex<T extends Request>(
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
-  const ctx = await prepareRPCContext(request.type, options?.profiling)
+  const ctx = await prepareRPCContext(request.type, options)
 
   if (!ctx.profilingEnabled) {
-    return duplexBase(request, ctx.signalDisable, options?.timeout)
+    return duplexBase(request, ctx, options?.timeout)
   }
-  return duplexProfiled(request, options)
+  return duplexProfiled(request, ctx, options)
 }
 
 async function duplexBase<T extends Request>(
   request: T,
-  signalDisable: boolean,
+  ctx: PreparedRPCContext,
   timeout?: number
 ): Promise<DuplexSession> {
   const parsedRequest = parseRequest(request)
   logger.debug('RPC Client duplex:', summarizeRequest(request))
 
-  const payloadObj = signalDisable
+  const payloadObj = ctx.signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
     : parsedRequest
   const payload = JSON.stringify(payloadObj)
-  const sessionPromise = createDuplexSession(payload, getNextCommandId())
+  const sessionPromise = openDuplexSession(ctx, payload)
   const session = await withTimeout(sessionPromise, timeout)
   return {
     requestStream: session.requestStream,
-    responseStream: withLifeSignalDuplex(session.responseStream as DuplexReadable)
+    responseStream: withLifeSignalDuplex(session.responseStream as DuplexReadable, ctx.lifeline)
   }
 }
 
 async function duplexProfiled<T extends Request>(
   request: T,
+  ctx: PreparedRPCContext,
   options: RPCOptions = {}
 ): Promise<DuplexSession> {
   const requestType = request.type
@@ -793,7 +884,7 @@ async function duplexProfiled<T extends Request>(
     timings.requestStringifyMs = nowMs() - stringifyStart
 
     timings.sendStart = nowMs()
-    const sessionPromise = createDuplexSession(payload, getNextCommandId())
+    const sessionPromise = openDuplexSession(ctx, payload)
     session = await withTimeout(sessionPromise, options?.timeout)
   } catch (error) {
     const base = {
@@ -808,7 +899,7 @@ async function duplexProfiled<T extends Request>(
 
   let profilingMeta: ReturnType<typeof extractProfilingMeta> = undefined
 
-  const rawReadable = withLifeSignalDuplex(session.responseStream as DuplexReadable)
+  const rawReadable = withLifeSignalDuplex(session.responseStream as DuplexReadable, ctx.lifeline)
 
   async function* profiledResponseStream(): AsyncGenerator<string> {
     let lineBuffer = ''

@@ -19,7 +19,11 @@ import { resolveConfig } from '@/client/config-loader/resolve-config.expo'
 import { getClientLogger } from '@/logging'
 import { getDeviceInfo } from '@/client/rpc/expo-device-info'
 import { getHomeDir } from '@/client/rpc/expo-home-dir'
-import type { QvacConfig, RuntimeContext } from '@qvac/inference/surface'
+import {
+  EndpointConnectFailedError,
+  type QvacConfig,
+  type RuntimeContext
+} from '@qvac/inference/surface'
 
 /** The bare-stow harness the Expo plugin copies into the SDK during prebuild. */
 interface MobileHarness {
@@ -244,6 +248,13 @@ async function ensureRPC(): Promise<RPC> {
 
 export async function getRPC() {
   return ensureRPC()
+}
+
+/** React Native JavaScript has no socket API, so a session connection is opened from Bare code. */
+export function openEndpointSocket(_address: string): never {
+  throw new EndpointConnectFailedError(
+    'React Native JavaScript cannot open a socket; connect from code that runs on Bare'
+  )
 }
 
 export async function close(): Promise<void> {

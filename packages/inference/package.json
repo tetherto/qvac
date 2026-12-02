@@ -56,6 +56,18 @@
       "types": "./dist/surface.d.ts",
       "import": "./dist/surface.js"
     },
+    "./endpoint": {
+      "types": "./dist/endpoint/index.d.ts",
+      "import": "./dist/endpoint/index.js"
+    },
+    "./connect": {
+      "types": "./dist/endpoint/connect.d.ts",
+      "import": "./dist/endpoint/connect.js"
+    },
+    "./framing": {
+      "types": "./dist/endpoint/framing.d.ts",
+      "import": "./dist/endpoint/framing.js"
+    },
     "./package": "./package.json",
     "./plugins": {
       "types": "./dist/plugins/index.d.ts",
@@ -203,6 +215,8 @@
     "bare-net": "^2.3.2",
     "bare-os": "^3.9.3",
     "bare-path": "^3.1.1",
+    "bare-pipe": "^4.4.0",
+    "bare-rpc": "^2.1.0",
     "bare-stream": "^2.13.3",
     "bare-url": "^2.4.5",
     "bare-zlib": "^1.4.0",

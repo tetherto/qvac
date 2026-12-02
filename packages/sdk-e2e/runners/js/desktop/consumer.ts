@@ -54,6 +54,7 @@ import { NoLingeringBareExecutor } from '../shared/executors/node/no-lingering-b
 import { KvCacheRestartExecutor } from '../shared/executors/node/kv-cache-restart-executor.js'
 import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-executor.js'
 import { SessionExecutor } from '../shared/executors/session-executor.js'
+import { SharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
@@ -196,6 +197,7 @@ export const executor = createExecutor({
     new KvCacheRestartExecutor(resources),
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
+    new SharedRuntimeExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {

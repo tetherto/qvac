@@ -166,6 +166,44 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 `close()` also clears the plugin registry, so if you keep using the API afterward you must `registerPlugin` / `plugins([...])` again first — otherwise the next call throws `PluginsNotRegisteredError`.
 
+## Sharing the runtime with other processes
+
+A Bare process that runs the engine can let other processes call it. The process that runs the engine is the owner. It mints one session token per caller, each with the permissions that caller may use:
+
+```js
+import { enableSessionEndpoint, mintSessionToken } from '@qvac/inference/endpoint'
+
+enableSessionEndpoint()
+
+const access = await mintSessionToken({
+  name: 'recall-embeddings',
+  grant: ['embedding/embed', 'embedding/embedBatch']
+})
+// Hand access.descriptor to the other process over a channel only it reads, such as its stdin.
+```
+
+A caller connects with the descriptor. `@qvac/inference/connect` loads no engine and no native module, so it also runs on Node:
+
+```js
+import Pipe from 'bare-pipe'
+import { connectEndpoint, parseSessionDescriptor } from '@qvac/inference/connect'
+
+const descriptor = parseSessionDescriptor(text)
+const connection = await connectEndpoint(Pipe.createConnection(descriptor.address), descriptor)
+
+const request = connection.rpc.request(1)
+request.send(JSON.stringify({ type: 'embed', modelId, text: 'hello' }))
+const reply = JSON.parse(await request.reply('utf-8'))
+```
+
+`connection.rpc` sends requests of the SDK wire contract. `@qvac/sdk` builds the typed session handle of `connectSession()` on this connection.
+
+- The first mint starts a listener on a Unix domain socket under `<home>/.qvac/ep/`, or on a named pipe on Windows. Both are restricted to the current user. No TCP port is opened.
+- A token opens one session, once. It needs a grant, expires 60 seconds after it is minted, and stops working when `close()` runs.
+- The engine sets the session on every request of a connection and ignores a `sessionId` the caller sends. A connection cannot open sessions, mint tokens or call the owner-only operations.
+- When a connection ends, the engine closes its session. `close()` ends every connection.
+- A caller's connection ends with `EndpointConnectionLostError` as the reason of `connection.lost`.
+
 ## Custom plugins
 
 Author an engine with `definePlugin` / `defineHandler` and register it like any built-in:

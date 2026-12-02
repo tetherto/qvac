@@ -16,6 +16,7 @@ import {
   isSessionEnded,
   type SessionRecord
 } from '@/client/session-registry'
+import { bindChannel, type SessionChannel } from '@/client/endpoint/channel'
 import { InvalidResponseError, SessionInvalidatedError } from '@/utils/errors-client'
 
 export interface OpenSessionOptions {
@@ -200,10 +201,20 @@ export async function closeSessionRecord(
   }
 }
 
-function createSessionHandle(
+/** The connection of a session that runs on another process's runtime. */
+export interface ConnectedSessionChannel extends SessionChannel {
+  close(): void
+}
+
+/**
+ * Builds the handle of a session. With `channel`, every call of the handle is
+ * sent on that connection instead of to this process's own worker.
+ */
+export function createSessionHandle(
   record: SessionRecord,
   name: string | undefined,
-  grant: readonly string[] | undefined
+  grant: readonly string[] | undefined,
+  channel?: ConnectedSessionChannel
 ): QvacSession {
   const { sessionId, opened } = record
   // Session-stamped options for every wire call made through the handle. A
@@ -212,8 +223,25 @@ function createSessionHandle(
   const withSession = <T extends RPCOptions | AbortableRPCOptions | undefined>(options: T) => {
     const stamped = { ...options, sessionId } as NonNullable<T>
     bindSession(stamped, record)
+    if (channel) bindChannel(stamped, channel)
     return stamped
   }
+
+  // `closeSession` names its session in the request, so it is sent without the
+  // session stamp. On a connection it still has to travel on that connection.
+  const close = channel
+    ? async (options?: RPCOptions) => {
+        try {
+          await closeSessionRecord(record, options, (request, rpcOptions) => {
+            const onChannel = { ...rpcOptions }
+            bindChannel(onChannel, channel)
+            return send(request, onChannel)
+          })
+        } finally {
+          channel.close()
+        }
+      }
+    : (options?: RPCOptions) => closeSessionRecord(record, options)
 
   // A vector index handle outlives the call that opened it, so its client is
   // built over a session-stamped transport: every later call on the handle
@@ -233,7 +261,7 @@ function createSessionHandle(
     grant: grant ? Object.freeze([...grant]) : undefined,
     opened,
     isModelHeld: (modelId) => isModelHeldBySession(record, modelId),
-    close: (options) => closeSessionRecord(record, options),
+    close,
 
     loadModel,
     unloadModel: (params, options) => api.unloadModel(params, withSession(options)),

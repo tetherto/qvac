@@ -45,7 +45,9 @@ The host client owns the application-facing API and its connection to the worker
 
 *The host connects to the worker over IPC. Calls from the worker bridge into the inference engine stay in process.*
 
-The worker bridge adapts the language-neutral RPC contract to the engine's `send`, `stream`, and `duplex` entry points. Dispatch validates the caller and routes each operation to the engine subsystem that owns it.
+The engine's wire framing adapts the language-neutral RPC contract to its `send`, `stream`, and `duplex` entry points. The worker bridge binds the owner's bare-stow stream to that framing and handles the worker's own control messages. Dispatch validates the caller and routes each operation to the engine subsystem that owns it.
+
+The same framing serves the session endpoint, a local listener the engine opens when the owner mints its first session token. A process that connects with a token runs as the session the token selected. The runtime host sets the session on every request of that connection. See [Domain Model](#domain-model-diagram) and [Security Model](#security-model).
 
 ## Worker Generation & Bundle System
 
@@ -90,6 +92,7 @@ The Pear client selects a `pear-runtime` bundle from the applicable directory lo
 | Kotlin Android (bound service) | BareKit worklet in the app-private `:qvac_worker` process | Android Binder to `QvacWorkerService`, then bare-stow over worklet IPC |
 | Kotlin desktop JVM (experimental) | BareKit worklet inside the JVM process | bare-stow over worklet IPC |
 | Direct Bare | Engine inside the Bare application | In-process calls |
+| Connected caller (Node.js or Bare process) | None. It uses the runtime of the process that minted its session token | bare-rpc over a Unix domain socket, or a named pipe on Windows |
 
 TypeScript, Python, and Kotlin use their language's bare-rpc implementation for the worker connection. See the [Android service transport](../../packages/sdk-kotlin/README.md#android) and [desktop JVM host](../../packages/sdk-kotlin/README.md#desktop-jvm).
 
@@ -107,6 +110,8 @@ A client timeout, cancellation, or early stream close can abort the correspondin
 
 During an orderly shutdown the harness sends `terminate`, and the worker closes the engine, draining work and releasing models, registry leases, and vector indexes. Host adapters supervise shutdown and stop an unresponsive worker.
 
+A session connection carries the same bare-rpc frames. Its first request is `hello`, with a protocol version and a session token. The runtime answers with the session id, the session's grant and its runtime id, or rejects an unknown version or token. Every later request is a request of the SDK contract. A connection that sends no valid `hello` within 5 seconds is closed. When a connection ends, the runtime closes its session. When the runtime closes, it ends every connection, and a connected caller fails its calls with `EndpointConnectionLostError` instead of starting a runtime.
+
 ## Domain Model Diagram
 
 ![Domain Model](puml/images/06-domain-model.png)
@@ -119,7 +124,9 @@ Calls without an explicit session run as the runtime owner. A caller session sco
 
 Sessions loading the same configuration share one native model instance through leases. Releasing the last lease unloads the model. A reload requires sole ownership of the model's leases.
 
-Closing a session cancels and drains its requests, disposes its vector indexes, and releases its model leases. The owner controls runtime-wide operations such as shutdown, suspend, cache deletion, and starting or stopping native RPC servers. The owner's model-wide cancel can reach work from all caller sessions. Session handles coordinate callers inside a trusted runtime.
+Closing a session cancels and drains its requests, disposes its vector indexes, and releases its model leases. The owner controls runtime-wide operations such as shutdown, suspend, cache deletion, and starting or stopping native RPC servers. The owner's model-wide cancel can reach work from all caller sessions. A session handle opened with `openSession` coordinates callers inside one trusted process: code that holds the handle can also call the SDK without it.
+
+The owner can instead mint a session token with `mintSessionToken({ grant })` and hand its descriptor to another process, which connects with `connectSession`. That session's grant holds against the connected process, because the runtime host assigns the session to the connection and ignores any session id the process sends. A token opens one session once, requires a grant, and expires 60 seconds after it is minted or when the runtime closes. Only the owner mints tokens and opens sessions.
 
 ## Plugin Architecture
 
@@ -205,6 +212,7 @@ The contract JSON and generated client sources are build outputs. The Python and
 | Model integrity | SHA-256 verification when the source supplies a checksum |
 | Model cache | Paths are constrained to the cache layout. OS permissions govern on-disk access |
 | Local worker IPC | The process pipe or worklet channel stays local to the trusted host |
+| Session endpoint | A Unix domain socket or Windows named pipe restricted to the current user, and never a TCP port. A connection is admitted with a single-use token that the runtime stores only as a SHA-256 digest. The runtime sets the session of every request on the connection and refuses owner operations from it. The token crosses the socket in clear, so a process of the same user that listens on the address first can read it |
 | Android service | A non-exported Binder service restricts binding to components under the owning application's UID |
 | Native GGML RPC | Trusted private network. Native inference traffic is unauthenticated and unencrypted, and a discovery topic supplies no peer identity |
 
@@ -217,6 +225,8 @@ The contract JSON and generated client sources are build outputs. The Python and
 | Fit policy refuses the load | The engine rejects the load before the plugin allocates the model |
 | Worker deadline expires | The caller receives `DeadlineExceededError`. The engine aborts the request and holds any occupied slot until teardown finishes |
 | Worker crashes or is killed | The client rejects in-flight calls and invalidates runtime handles. A native fault in an embedded worker can terminate the app process |
+| Runtime closes or dies while callers are connected | Each connected caller rejects its calls in flight and its later calls with `EndpointConnectionLostError`. The session token cannot be used again; the owner of a new runtime mints a new one |
+| A connected caller exits or is killed | The runtime closes that caller's session: it cancels its requests, disposes its vector indexes and releases its model leases. Other sessions continue |
 | Plugin absent from the worker | Dispatch reports a missing plugin or handler |
 | Reload attempted while another caller holds a lease | The engine rejects the reload and preserves the existing model |
 

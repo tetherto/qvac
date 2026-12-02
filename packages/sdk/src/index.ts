@@ -74,6 +74,19 @@ export {
 } from './client/api'
 export { close } from './client'
 export { openSession, type QvacSession, type OpenSessionOptions } from './client/session'
+export { mintSessionToken } from './client/api/mint-session-token'
+export { connectSession, type ConnectSessionOptions } from './client/endpoint/connect-session'
+export type { SessionAccess, SessionTokenOptions } from '@qvac/inference/surface'
+// Thrown by `mintSessionToken`, by `connectSession`, and by calls on a
+// connected session after its connection ended.
+export {
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  EndpointProtocolIncompatibleError,
+  EndpointConnectionLostError,
+  type EndpointConnectionLostReason,
+  EndpointConnectFailedError
+} from '@qvac/inference/surface'
 export { plugins } from './client/plugins-factory'
 export {
   type LifecycleState,

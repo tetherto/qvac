@@ -1186,6 +1186,84 @@ export class OwnerOnlyError extends QvacErrorBase {
   }
 }
 
+// ============== Session endpoint ==============
+
+/**
+ * A `hello` whose token the runtime does not accept. Unknown, expired and
+ * already used tokens give the same error, so a peer learns nothing about a
+ * token it does not hold.
+ */
+export class SessionTokenRejectedError extends QvacErrorBase {
+  constructor(cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_TOKEN_REJECTED, undefined, cause))
+  }
+}
+
+/** The runtime has no session endpoint, or could not open its listener. */
+export class SessionEndpointUnavailableError extends QvacErrorBase {
+  readonly details: string
+
+  constructor(details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_ENDPOINT_UNAVAILABLE, [details], cause))
+    this.details = details
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { details: this.details }
+  }
+}
+
+/** A descriptor or `hello` with a protocol version this side does not speak. */
+export class EndpointProtocolIncompatibleError extends QvacErrorBase {
+  readonly offered: string
+  readonly supported: readonly number[]
+
+  constructor(offered: string | number, supported: readonly number[], cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE,
+        [String(offered), supported.join(', ')],
+        cause
+      )
+    )
+    this.offered = String(offered)
+    this.supported = supported
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { offered: this.offered, supported: this.supported }
+  }
+}
+
+/** Why a connection to a runtime ended. */
+export type EndpointConnectionLostReason = 'runtime-lost' | 'session-closed'
+
+/**
+ * A call on a connected session after its connection ended, or one in flight
+ * when it ended. `terminal` is true when this descriptor can never be used
+ * again: the caller needs a new one from the runtime owner.
+ */
+export class EndpointConnectionLostError extends QvacErrorBase {
+  readonly reason: EndpointConnectionLostReason
+  readonly terminal: boolean
+
+  constructor(reason: EndpointConnectionLostReason, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECTION_LOST, [reason], cause))
+    this.reason = reason
+    this.terminal = true
+  }
+}
+
+/** The connection or its `hello` did not complete. */
+export class EndpointConnectFailedError extends QvacErrorBase {
+  readonly details: string
+
+  constructor(details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECT_FAILED, [details], cause))
+    this.details = details
+  }
+}
+
 // ============== Security ==============
 
 export class PathTraversalError extends QvacErrorBase {

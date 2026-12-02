@@ -23,6 +23,8 @@ Calls made without a session run as the **owner**. Existing single-caller code n
 1. `openSession({ name?, grant? })` — returns a session handle at once. The open round trip runs in the background; calls on the handle wait for it.
 2. `session.close()` — ends the session. It does not stop the runtime.
 3. `close()` — the owner's shutdown. It stops the runtime and ends every session.
+4. `mintSessionToken({ name?, grant })` — the owner issues a token for one session of another process.
+5. `connectSession(descriptor)` — another process connects to the owner's runtime as that session.
 
 For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
@@ -74,7 +76,43 @@ const skills = openSession({
 - The open fails with `SessionGrantInvalidError` when a permission is malformed, listed twice, or names an operation no registered plugin declares.
 - The grant is fixed for the life of the session. `session.grant` holds it.
 
-A grant restricts only code that reaches the runtime through the session handle and nothing else. Code that can import `@qvac/sdk` or hold its own connection to the worker calls as the owner, which no grant restricts. Give a grant-limited session to code across a process boundary, such as a skill runner the harness reaches only through a proxy. A grant does not authenticate callers.
+A grant restricts only code that reaches the runtime through the session handle and nothing else. Code that can import `@qvac/sdk` in the owner's process calls as the owner, which no grant restricts. To hold a grant against code, run that code in another process and give it a [connected session](#connected-sessions).
+
+## Connected sessions
+
+A process other than the owner can use the owner's runtime. The owner mints a session token, and the other process connects with it:
+
+```ts
+// Owner process
+import { mintSessionToken } from '@qvac/sdk'
+import { spawn } from 'node:child_process'
+
+const access = await mintSessionToken({ name: 'transcriber', grant: ['transcription/transcribe'] })
+const child = spawn(process.execPath, ['caller.js'], { stdio: ['pipe', 'inherit', 'inherit'] })
+child.stdin.end(access.descriptor)
+```
+
+```ts
+// Caller process
+import { connectSession } from '@qvac/sdk'
+
+const session = await connectSession(await readAll(process.stdin))
+await session.transcribe({ modelId, audioChunk })
+await session.close() // ends this session; the runtime keeps running
+```
+
+- `mintSessionToken({ name?, grant })` requires a grant. A token never opens an unrestricted session, and only the owner can mint.
+- A token opens one session, once. It stops working 60 seconds after it is minted, and when the runtime closes.
+- `connectSession(descriptor)` returns a handle with the methods of a session from `openSession()`. `session.grant` holds the grant the owner chose.
+- The runtime decides which session a connection runs as. A session id the caller writes into a request is ignored, so the grant holds against the caller process.
+- The caller process starts no worker. The owner's configuration, plugins and model cache apply to it.
+- Pass the descriptor over a channel only the caller reads, such as its stdin. Other processes of the same user can read command-line arguments and environment variables.
+
+The runtime listens on a Unix domain socket under its home folder, or on a named pipe on Windows. Both are restricted to the current user, and no TCP port is opened. It starts listening when the owner mints the first token.
+
+When the connection ends, calls in flight and later calls on the handle fail with `EndpointConnectionLostError`. The SDK does not reconnect: ask the owner of the runtime for a new descriptor. When a caller process exits or is killed, the runtime closes its session and the other sessions continue.
+
+`connectSession()` runs in a Node.js process. React Native JavaScript has no socket API, so it cannot connect from there.
 
 ## Runtime loss
 
@@ -138,4 +176,9 @@ The following script opens two sessions that share one model by lease, shows tha
 - `ModelReconfiguredError` — a load, from a session that holds no lease, of a configuration whose model was since reloaded with another configuration.
 - `OwnerOnlyError` — a session called an owner-only operation.
 - `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover.
-- `SessionGrantInvalidError` — the grant passed to `openSession()` names a permission the worker does not have.
+- `SessionGrantInvalidError` — the grant passed to `openSession()` or `mintSessionToken()` names a permission the worker does not have.
+- `SessionEndpointUnavailableError` — `mintSessionToken()` could not start the listener, for example because the socket path under the home folder is too long.
+- `SessionTokenRejectedError` — `connectSession()` with a token that was already used, has expired, or belongs to a runtime that has closed.
+- `EndpointProtocolIncompatibleError` — `connectSession()` with text that is not a descriptor this SDK version understands.
+- `EndpointConnectFailedError` — `connectSession()` could not reach the runtime or got no answer in time.
+- `EndpointConnectionLostError` — a call on a connected session after its connection ended.

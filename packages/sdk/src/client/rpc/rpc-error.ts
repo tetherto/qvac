@@ -1,4 +1,4 @@
-import type { ErrorResponse } from '@qvac/inference/surface'
+import { SessionEndpointUnavailableError, type ErrorResponse } from '@qvac/inference/surface'
 import {
   RpcServerOperationError,
   InferenceCancelledError,
@@ -284,6 +284,11 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readStringField(response.typedFields, 'sessionId', ''),
       readStringField(response.typedFields, 'permission', ''),
       readStringField(response.typedFields, 'details', ''),
+      response.cause
+    ),
+  SESSION_ENDPOINT_UNAVAILABLE: (response) =>
+    new SessionEndpointUnavailableError(
+      readStringField(response.typedFields, 'details', response.message),
       response.cause
     )
 }
