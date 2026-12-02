@@ -224,13 +224,13 @@ jobs:
           app-id: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID }}
           private-key: ${{ secrets.QVAC_DOCS_PIN_APP_PRIVATE_KEY }}
 
-      # The same main the pin job edited, so the patch applies as built.
+      # The same main the pin job edited, so the patch applies as built. No
+      # credentials are persisted: the untrusted patch is applied with no token
+      # on disk, and only the push steps below are handed one.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
         with:
           ref: ${{ needs.pin.outputs.main }}
-          persist-credentials: true
-          # Pushes the tags and the pin branch as the App when it is configured.
-          token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: false
 
       - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
@@ -240,10 +240,14 @@ jobs:
       # The pin job ran the release branch's code, so this job trusts none of
       # what it hands over. Whatever that job produced, this job can only:
       #
-      #   - push tags named docs/<package>-v<X.Y>-<sha12>, on the checked SHA;
+      #   - push tags named docs/<package>-v<X.Y>-<sha12>, on the checked SHA,
+      #     which the remote confirms is on the release branch;
       #   - push one commit on top of the checked main, to docs/pin-<branch>,
-      #     changing only regular files under docs/website/versions/ and
-      #     docs/website/content/docs/, with a message this job writes;
+      #     with a message this job writes, that does no more than
+      #     update-pins.ts does: versions files whose only change is lines
+      #     pinned to this branch and commit, and the move of an in-place
+      #     line's pages from (vX.Y)/ to vX.Y/ with their (latest) marker
+      #     dropped, all regular files;
       #   - open or update one pull request whose title and body this job
       #     writes; it merges only through review and the required checks.
       #
@@ -251,6 +255,8 @@ jobs:
       - name: Check what the pin job hands over
         shell: bash
         env:
+          # Read-only use: confirms SHA and MAIN against the remote.
+          GH_TOKEN: ${{ github.token }}
           MAIN: ${{ needs.pin.outputs.main }}
           SHA: ${{ needs.pin.outputs.sha }}
           TAGS: ${{ needs.pin.outputs.tags }}
@@ -269,11 +275,21 @@ jobs:
               || fail "The tag does not match docs/<package>-v<X.Y>-<sha12>: ${tag}"
             [ "${BASH_REMATCH[1]}" = "${SHA:0:12}" ] || fail "The tag does not name the pinned commit ${SHA}: ${tag}"
           done
+          # SHA must be on the release branch, and MAIN on main, as the remote
+          # holds them now: the comparison is identical, or the branch is ahead.
+          on_branch() {
+            local status
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/$1...$2" --jq .status) || return 1
+            [ "$status" = identical ] || [ "$status" = ahead ]
+          }
+          on_branch "$SHA" "$BRANCH" || fail "The pinned commit ${SHA} is not on ${BRANCH}."
+          on_branch "$MAIN" main || fail "The main commit ${MAIN} is not on main."
           # Apply the patch here and check the commit `git am` made, not the
           # patch text: `git am` decodes what `git apply --numstat` would not
           # see (a base64 mail body, a rename's old path). The commit may touch
           # only the versions files and the pages beside them; `--no-renames`
-          # lists both sides of a move. A path is plain characters only, so the
+          # lists both sides of a move. A path is plain characters only (the
+          # parentheses of an in-place line's folder group included), so the
           # pull request body can list it verbatim.
           check_path() {
             case "$1" in
@@ -281,7 +297,7 @@ jobs:
               docs/website/versions/*|docs/website/content/docs/*) ;;
               *) fail "The pin commit touches a path outside the docs pins: $1" ;;
             esac
-            [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "The pin commit touches a path with unexpected characters: $1"
+            [[ "$1" =~ ^[A-Za-z0-9._/()-]+$ ]] || fail "The pin commit touches a path with unexpected characters: $1"
           }
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -304,6 +320,61 @@ jobs:
               *) fail "The pin commit gives ${path} mode ${mode}; only regular files are allowed." ;;
             esac
           done < "$RUNNER_TEMP/pin/raw"
+          # What changes, not only where: exactly what update-pins.ts writes.
+          #
+          # A versions file changes only its `lines`, and every line it adds
+          # or changes is pinned to this branch and commit; every line it had
+          # stays, as it was or pinned the same way.
+          git diff --name-status -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/status"
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            case "$path" in
+              docs/website/versions/*)
+                [ "$status" = M ] || fail "The pin commit adds or deletes a versions file: ${path}"
+                git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.json"
+                git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.json"
+                jq -e --arg ref "$BRANCH" --arg sha "$SHA" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+                  ($old[0]) as $o | .lines as $n
+                  | (del(.lines) == ($o | del(.lines)))
+                    and ([$n[].version] | unique | length) == ($n | length)
+                    and all($n[]; . as $l
+                      | any($o.lines[]; . == $l)
+                        or $l == {version: $l.version, ref: $ref, sha: $sha})
+                    and all($o.lines[]; .version as $v | any($n[]; .version == $v))
+                ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
+                  || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA}."
+                ;;
+              docs/website/content/docs/*)
+                # Only the rename of an in-place line that stops being current:
+                # each page moves from `(vX.Y)/` to `vX.Y/`, unchanged but for
+                # the ` (latest)` marker dropped from its title.
+                case "$status" in
+                  D) ;;
+                  A)
+                    from=$(sed -E 's#/(v[0-9]+\.[0-9]+)/#/(\1)/#' <<< "$path")
+                    [ "$from" != "$path" ] || fail "The pin commit adds a page outside a renamed line: ${path}"
+                    grep -qzxF "$from" "$RUNNER_TEMP/pin/paths" || fail "The pin commit adds ${path} with no page moved from ${from}."
+                    git show "${MAIN}:${from}" > "$RUNNER_TEMP/pin/old.page"
+                    git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
+                    if ! cmp -s "$RUNNER_TEMP/pin/old.page" "$RUNNER_TEMP/pin/new.page"; then
+                      awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
+                        "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
+                      cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
+                        || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
+                    fi
+                    ;;
+                  *) fail "The pin commit modifies a page in place: ${path}" ;;
+                esac
+                ;;
+            esac
+          done < "$RUNNER_TEMP/pin/status"
+          # Every page deleted must be one moved, so a deletion alone fails.
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            [ "$status" = D ] || continue
+            case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
+            to=$(sed -E 's#/\((v[0-9]+\.[0-9]+)\)/#/\1/#' <<< "$path")
+            [ "$to" != "$path" ] && git cat-file -e "HEAD:${to}" 2>/dev/null \
+              || fail "The pin commit deletes ${path} without moving it."
+          done < "$RUNNER_TEMP/pin/status"
           # The message and the pull request body are written here, from the
           # checked values, never taken from the pin job.
           {
@@ -323,10 +394,15 @@ jobs:
       - name: Tag the pinned commits
         shell: bash
         env:
+          TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           SHA: ${{ needs.pin.outputs.sha }}
           TAGS: ${{ needs.pin.outputs.tags }}
         run: |
           set -euo pipefail
+          # The token reaches git for these commands only, never the config.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth#AUTHORIZATION: basic }"
+          git() { command git -c "http.https://github.com/.extraheader=${auth}" "$@"; }
           # Pushing a ref needs its commit here; the release branch head is
           # already on the remote, so only the ref is sent.
           git fetch --no-tags --depth=1 origin "$SHA"
@@ -346,6 +422,9 @@ jobs:
           BRANCH: ${{ needs.pin.outputs.branch }}
         run: |
           set -euo pipefail
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth#AUTHORIZATION: basic }"
+          git() { command git -c "http.https://github.com/.extraheader=${auth}" "$@"; }
           head="docs/pin-${BRANCH}"
           title="docs: pin the documentation lines of ${BRANCH}"
           # The check step already applied and checked the pin commit on "$head".
