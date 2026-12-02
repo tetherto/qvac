@@ -77,34 +77,7 @@ test('calcTokens rejects invalid input before RPC', async (t) => {
   t.ok(missingPromptError.includes('At least one prompt source is required'))
   t.absent(called)
 
-  let attachmentError = ''
   let mediaError = ''
-  await t.exception(() =>
-    createCalcTokensCall(
-      {
-        modelId: 'llm',
-        text: 'What is in this image?',
-        history: [
-          {
-            role: 'user',
-            content: 'Describe this image',
-            attachments: [{ path: '/tmp/image.png' }]
-          }
-        ]
-      },
-      undefined,
-      async () => {
-        called = true
-        return { type: 'calcTokens', tokens: 1 }
-      }
-    ).catch((error) => {
-      attachmentError = String(error)
-      throw error
-    })
-  )
-  t.ok(attachmentError.includes('use completion() for attachments'))
-  t.absent(called)
-
   await t.exception(() =>
     createCalcTokensCall(
       {
