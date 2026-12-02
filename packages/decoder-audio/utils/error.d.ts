@@ -16,5 +16,6 @@ export declare const ERR_CODES: Readonly<{
     STREAM_INDEX_OUT_OF_BOUNDS: 11011;
     JOB_CANCELLED: 11012;
     DECODED_AUDIO_LIMIT_EXCEEDED: 11013;
+    NO_AUDIO_STREAM: 11014;
 }>;
 export {};

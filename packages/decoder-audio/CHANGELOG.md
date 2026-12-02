@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Inputs with more than one stream decode. Every packet went to the audio
+  decoder, so an MP3 or M4A with cover art failed with `Invalid data found
+  when processing input`, and stream 0 was decoded even when it was not audio,
+  so the audio of an MP4 or WebM video failed with `Invalid argument`. With no
+  `streamIndex` set, a run now decodes the input's best audio stream, and only
+  that stream's packets reach the decoder. An input without audio fails with
+  the new `NO_AUDIO_STREAM` (11014). An explicit `streamIndex`, including `0`,
+  is still decoded as given.
+
 ### Changed
 
 - The README is now a short overview in the structure shared by the speech
