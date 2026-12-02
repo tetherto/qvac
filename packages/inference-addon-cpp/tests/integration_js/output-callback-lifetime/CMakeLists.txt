@@ -26,6 +26,8 @@ target_include_directories(
   ../../../src
 )
 
+target_compile_definitions(${output_callback_lifetime} PRIVATE JS_LOGGER)
+
 if(WIN32)
   target_compile_definitions(
     ${output_callback_lifetime}

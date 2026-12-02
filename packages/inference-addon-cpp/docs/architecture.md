@@ -498,10 +498,14 @@ The system uses **two threads** with **shared memory** synchronized via **mutex 
 
 `AddonCpp` owns the model, the scheduler, and the output callback. Construction wires them together and starts the scheduler's thread(s); `activate()` additionally waits for asynchronous weight loading when the model supports it.
 
-Destruction upholds two guarantees:
+Explicit destruction while the environment is usable upholds two guarantees:
 
 - **Every admitted job ends with exactly one terminal event.** `~AddonCpp` destroys the scheduler before stopping the output callback, so the terminal errors the scheduler queues for still-admitted jobs ("Job cancelled: scheduler destroyed") are notified while the callback can still deliver them.
-- **Teardown is bounded by cancel latency, not job duration.** A scheduler destructor fires the model's cancel hook before joining its workers, so a worker inside a long `process()` call returns promptly. The cancel only fires while a job is actually in flight; an idle scheduler never touches the model.
+- **Cancellable work is stopped before joining.** A scheduler destructor fires the model's supported cancel hook before joining its workers. The cancel only fires while a job is actually in flight; an idle scheduler never touches the model. Without cancellation support, destruction waits for processing to finish.
+
+Environment teardown has a separate discard-and-retire path. `JsInterface` registers an `AddonEnvironment` for each environment and removes only that environment's instances from the registry when shutdown begins. The coordinator retains their JS wrappers and weight resources while native owners retire. Model cancellation and scheduler destruction run off the JS loop; a deferred teardown registration keeps the environment and loop available until native retirement and loop-side reference cleanup finish. Other environments keep their own instances.
+
+`OutputCallBackJs` stops dispatch when its teardown hook runs, discards pending output, and rejects later notifications. Its state mutex serializes `uv_async_send()` against handle closure; queue draining never holds that mutex because producers notify while holding the queue mutex. Normal explicit unload still flushes output on the JS loop. Both paths release callback references on that loop, wake pending `stop()` waiters, and close the async handle exactly once. A separate deferred registration retains callback state until the close callback runs. An interrupted environment does not receive terminal events or remaining output.
 
 #### Async JS Tasks and Env Teardown
 
