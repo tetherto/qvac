@@ -55,6 +55,15 @@ describe('pageAttributes', () => {
     });
   });
 
+  it('states the unreleased line of a preview page, not the current one', () => {
+    expect(pageAttributes('/sdk/preview/quickstart')).toEqual({
+      collection: 'SDK',
+      package: '@qvac/sdk',
+      line: 'preview',
+      currentLine: false,
+    });
+  });
+
   it('gives an unversioned page a collection and no line', () => {
     expect(pageAttributes('/ecosystem/addons')).toEqual({
       collection: 'Ecosystem',
@@ -75,6 +84,14 @@ describe('pageAttributes', () => {
 });
 
 describe('allowedLines', () => {
+  it('answers a reader on the preview line from the current line', () => {
+    expect(allowedLines('/sdk/preview/quickstart')).toContainEqual({
+      collection: 'SDK',
+      line: SDK_CURRENT,
+      current: true,
+    });
+  });
+
   it('takes the reader’s own line where the reader is', () => {
     const allowed = allowedLines(`/sdk/${SDK_OLDER}/quickstart`);
     expect(allowed).toContainEqual({

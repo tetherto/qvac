@@ -30,7 +30,8 @@
  * would answer nothing at all until the next crawl. Matching the flag makes a
  * cut cost freshness instead — the previous line answers for that window.
  * A reader who pinned an older line is still matched by version, which is
- * what pinning means.
+ * what pinning means. A reader on a preview's unreleased line is matched as
+ * one on the current line: no crawl ever reaches a preview.
  *
  * @see https://docs.inkeep.com/cloud/ui-components/customization-guides/filters
  */
@@ -44,6 +45,7 @@ import {
   getCurrentLine,
   getVersionForPath,
   isCurrentLineFolder,
+  isPreviewLine,
   versionOfFolder,
 } from '@/lib/versions';
 
@@ -79,8 +81,11 @@ export interface AllowedLine {
 export function allowedLines(pathname: string): AllowedLine[] {
   const readersCollection = collectionOf(pathname);
   const readersLine = getVersionForPath(pathname);
+  // The preview line is never crawled, so naming it would retrieve nothing:
+  // a reader there is answered from the collection's current line.
   const readersVersion =
-    readersLine?.software.kind === 'product'
+    readersLine?.software.kind === 'product' &&
+    !isPreviewLine(readersLine.version)
       ? readersLine.version.version
       : null;
 

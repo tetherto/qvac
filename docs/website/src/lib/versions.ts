@@ -195,14 +195,20 @@ export function getCurrentLine(
   );
 }
 
+/** True for the unreleased line a preview build materializes. */
+export function isPreviewLine(line: NavigableLine): line is PreviewLine {
+  return line.version === PREVIEW;
+}
+
 /**
- * The version a page belongs to, read from its URL. A path carrying a version
- * segment resolves to that version; a path without one resolves to the current
- * line, which is why only a versioned collection can answer it.
+ * The line a page belongs to, read from its URL. A path carrying a version
+ * segment resolves to that version, and the `preview` segment to the
+ * unreleased line; a path without one resolves to the current line, which is
+ * why only a versioned collection can answer it.
  */
 export function getVersionForPath(pathname: string): {
   software: DocumentedSoftware;
-  version: DocumentedVersion;
+  version: NavigableLine;
 } | null {
   const software = getDocumentedSoftware(pathname);
   if (!software) return null;
@@ -210,6 +216,10 @@ export function getVersionForPath(pathname: string): {
   const normalized = pathname.replace(/\/+$/, '') || '/';
   const tail = normalized.slice(software.path.length).replace(/^\/+/, '');
   const segment = tail.split('/')[0];
+
+  if (segment === PREVIEW) {
+    return { software, version: { version: PREVIEW, folder: PREVIEW } };
+  }
 
   const explicit = software.versions.find(
     (entry) => entry.version === segment && !isCurrentLineFolder(entry.folder),
