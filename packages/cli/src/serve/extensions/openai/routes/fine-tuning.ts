@@ -57,8 +57,8 @@ Only \`method.type: "supervised"\` is supported. \`learning_rate_multiplier\`
 and \`batch_size\` must be \`"auto"\`. QVAC extension fields: \`learning_rate\`
 (absolute), \`lora_rank\`, \`lora_alpha\`, \`lora_modules\` and \`context_length\`.
 
-One job per model at a time: a model with a queued, running or paused job
-answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
+One job per model at a time: a model with a queued, running or paused job, or
+a cancelled job whose training has not stopped yet, answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
 same alias waits until the job ends or pauses.
 
 Jobs, checkpoints and adapters live in memory and a temp directory: a restart
@@ -79,8 +79,11 @@ deletes the file.
   cancel:
     'Cancel a queued, running or paused job. Its checkpoints are deleted; a cancelled job cannot resume.',
   pause: `
-Pause a running job at the next step and keep its checkpoint. Answers once the
-trainer has stopped, or after 30 s with the job still \`running\`.
+Pause a running job at the next step and keep its checkpoint. Answers \`200\`
+with \`status: "paused"\` once the trainer has stopped. The whole request is
+capped at 30 s: past that it answers \`200\` with the job still \`running\`, and
+the job moves to \`paused\` on its own when the trainer stops. Poll
+\`GET /v1/fine_tuning/jobs/{id}\` to see it.
 `.trim(),
   resume: 'Resume a paused job from its checkpoint. Loads the model again if it was unloaded.',
   events: `
@@ -256,6 +259,10 @@ function assertResumable(job: FineTuningJob): void {
   }
 }
 
+function busyStatus(job: FineTuningJob): string {
+  return ACTIVE_STATUSES.has(job.status) ? job.status : `${job.status}, still stopping`
+}
+
 function controlFailed(ctx: QvacContext, job: FineTuningJob, action: string, err: unknown): never {
   if (isLifecycleBlockedError(err)) throw err
   ctx.logger.error(`  fine_tuning ${action} job=${job.id} failed: ${errorMessage(err)}`)
@@ -307,7 +314,10 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               model_not_found: 'The model is not in `serve.models`',
               file_not_found: 'A dataset file id is unknown or expired'
             },
-            409: { model_busy: 'The model already has a queued, running or paused job' },
+            409: {
+              model_busy:
+                'The model already has a queued, running or paused job, or one still stopping'
+            },
             503: {
               ...SUSPENDED,
               model_not_loaded: 'The model is not loaded and lazy loading is off',
@@ -348,7 +358,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         throw new HttpError(
           409,
           'model_busy',
-          `Model "${alias}" already has fine-tuning job ${busy.id} (${busy.status}). Cancel it or wait for it to finish.`
+          `Model "${alias}" already has fine-tuning job ${busy.id} (${busyStatus(busy)}). Cancel it or wait for it to finish.`
         )
       }
 
@@ -502,12 +512,23 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           `Job ${job.id} is ${job.status}; only a running job can be paused.`
         )
       }
+      const deadline = Date.now() + (openai.fineTuningPauseMsOverride ?? PAUSE_SETTLE_MS)
+      const run = job.run
+      const control = fineTuningOperations(ctx).control({
+        modelId: job.sdkModelId,
+        operation: 'pause'
+      })
+      // A failure after the deadline can't reach the client; the run's outcome sets the status.
+      control.catch((err: unknown) => {
+        ctx.logger.debug(`  fine_tuning pause job=${job.id} failed late: ${errorMessage(err)}`)
+      })
       try {
-        await fineTuningOperations(ctx).control({ modelId: job.sdkModelId, operation: 'pause' })
+        if (await settled(control, deadline - Date.now())) {
+          await settled(run, deadline - Date.now())
+        }
       } catch (err) {
         controlFailed(ctx, job, 'pause', err)
       }
-      await settled(job.run, PAUSE_SETTLE_MS)
       return fineTuningJobResource(job)
     }
   )
@@ -553,7 +574,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         throw new HttpError(
           409,
           'model_busy',
-          `Model "${job.model}" already has fine-tuning job ${busy.id} (${busy.status}).`
+          `Model "${job.model}" already has fine-tuning job ${busy.id} (${busyStatus(busy)}).`
         )
       }
       job.sdkModelId = sdkModelId

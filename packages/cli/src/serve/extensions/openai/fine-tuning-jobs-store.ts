@@ -226,7 +226,12 @@ export function createFineTuningJobsStore(
     all: jobs.values,
 
     activeFor(sdkModelId): FineTuningJob | undefined {
-      return jobs.values().find((j) => j.sdkModelId === sdkModelId && ACTIVE_STATUSES.has(j.status))
+      // A cancelled job holds the model until its SDK run has actually stopped.
+      return jobs
+        .values()
+        .find(
+          (j) => j.sdkModelId === sdkModelId && (ACTIVE_STATUSES.has(j.status) || j.run !== null)
+        )
     },
 
     setStatus(job, status, message): void {

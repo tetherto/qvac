@@ -39,9 +39,13 @@ interface FakeRun {
 function fakeOperations(): FineTuningOperations & {
   runs: FakeRun[]
   controls: FinetuneStopParams[]
+  /** When set, `control` neither stops the run nor resolves until `releaseControls()`. */
+  holdControls: boolean
+  releaseControls: () => void
 } {
   const runs: FakeRun[] = []
   const controls: FinetuneStopParams[] = []
+  const held: Array<() => void> = []
 
   function run(params: FinetuneRunParams): FinetuneHandle {
     const queue: FinetuneProgress[] = []
@@ -109,16 +113,29 @@ function fakeOperations(): FineTuningOperations & {
     return { progressStream, result, requestId: `req-${runs.length}` }
   }
 
-  // lunte-disable-next-line require-await
   async function control(params: FinetuneStopParams): Promise<FinetuneResult> {
     controls.push(params)
-    const current = runs.filter((r) => r.params.modelId === params.modelId).at(-1)
     const status = params.operation === 'pause' ? 'PAUSED' : 'CANCELLED'
+    if (ops.holdControls) {
+      await new Promise<void>((r) => held.push(r))
+      return { type: 'finetune', status }
+    }
+    const current = runs.filter((r) => r.params.modelId === params.modelId).at(-1)
     current?.finish(status)
     return { type: 'finetune', status }
   }
 
-  return { run, control, runs, controls }
+  const ops = {
+    run,
+    control,
+    runs,
+    controls,
+    holdControls: false,
+    releaseControls(): void {
+      for (const release of held.splice(0)) release()
+    }
+  }
+  return ops
 }
 
 async function waitFor(check: () => boolean, what: string): Promise<void> {
@@ -649,6 +666,55 @@ describe('fine-tuning jobs', () => {
     assert.equal((res.json() as Job).status, 'cancelled')
     assert.deepEqual(ops.controls, [{ modelId: 'sdk-chat-a', operation: 'cancel' }])
     assert.equal(existsSync(ops.runs[0]!.params.options.trainDatasetDir), false)
+  })
+
+  it('keeps the model busy until a cancelled run has stopped', async () => {
+    const job = await createJob()
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    ops.holdControls = true
+    const cancelling = app.inject({
+      method: 'POST',
+      url: `/v1/fine_tuning/jobs/${job.id}/cancel`
+    })
+    await waitFor(() => ops.controls.length === 1, 'the cancel call')
+    assert.equal((await get(job.id)).status, 'cancelled')
+
+    const busy = await create({ model: 'chat-a', training_file: upload(app, DATASET) })
+    assert.equal(busy.statusCode, 409, busy.payload)
+    assert.equal(code(busy), 'model_busy')
+    assert.equal(ops.runs.length, 1)
+
+    ops.holdControls = false
+    ops.runs[0]!.finish('CANCELLED')
+    ops.releaseControls()
+    assert.equal((await cancelling).statusCode, 200)
+    await createJob()
+  })
+
+  it('answers a slow pause by its deadline and records the pause later', async () => {
+    const state = openaiState(app.qvac)
+    state.fineTuningPauseMsOverride = 50
+    try {
+      const job = await createJob()
+      await waitFor(() => ops.runs.length === 1, 'the SDK run')
+      ops.runs[0]!.progress({})
+      await waitFor(() => state.fineTuningJobs.get(job.id)!.status === 'running', 'running')
+      ops.holdControls = true
+
+      const started = Date.now()
+      const res = await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/pause` })
+      assert.ok(Date.now() - started < 1000, 'pause answered by its deadline')
+      assert.equal(res.statusCode, 200, res.payload)
+      assert.equal((res.json() as Job).status, 'running')
+
+      ops.holdControls = false
+      ops.runs[0]!.finish('PAUSED')
+      ops.releaseControls()
+      await waitFor(() => state.fineTuningJobs.get(job.id)!.status === 'paused', 'paused')
+      assert.equal(state.fineTuningJobs.get(job.id)!.run, null)
+    } finally {
+      delete state.fineTuningPauseMsOverride
+    }
   })
 
   it('cancels a paused job without calling the SDK', async () => {

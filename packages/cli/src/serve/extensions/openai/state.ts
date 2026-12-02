@@ -48,6 +48,8 @@ export interface OpenAIState {
   cancelOverride?: typeof sdk.cancel
   /** Test seam — overrides `finetune()` from `@qvac/sdk` when set. */
   fineTuningOverride?: FineTuningOperations
+  /** Test seam — overrides the 30 s pause deadline when set. */
+  fineTuningPauseMsOverride?: number
 }
 
 declare module '@/serve/core/context' {

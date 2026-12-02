@@ -36,16 +36,20 @@ export async function removeJobDir(ctx: QvacContext, job: FineTuningJob): Promis
   })
 }
 
-export async function settled(run: Promise<void> | null, ms: number): Promise<void> {
-  if (run === null) return
+/** Waits for `run` up to `ms`; resolves `false` on timeout and rethrows a rejection. */
+export async function settled(run: Promise<unknown> | null, ms: number): Promise<boolean> {
+  if (run === null) return true
   let timer: NodeJS.Timeout | undefined
-  await Promise.race([
-    run,
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ms)
-    })
-  ])
-  clearTimeout(timer)
+  try {
+    return await Promise.race([
+      run.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.max(0, ms))
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
