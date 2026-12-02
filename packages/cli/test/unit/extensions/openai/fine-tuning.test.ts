@@ -1,7 +1,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
@@ -864,6 +864,37 @@ describe('fine-tuning jobs', () => {
     const { options } = ops.runs[0]!.params
     await waitFor(() => !existsSync(options.trainDatasetDir), 'the training copy to go')
     assert.ok(existsSync(adapter), 'adapter kept')
+  })
+
+  it('removes the job directory when a dataset write fails', async () => {
+    const probe = await createJob()
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const root = dirname(dirname(ops.runs[0]!.params.options.trainDatasetDir))
+    await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${probe.id}/cancel` })
+    const before = new Set(await readdir(root))
+
+    const { files } = app.qvac
+    const validationId = upload(app, DATASET)
+    const realGet = files.get
+    // Passes validation but is not writable data, so the second write rejects.
+    const unwritable = { toString: () => DATASET } as unknown as Buffer
+    files.get = (id) => {
+      const rec = realGet(id)
+      return id === validationId && rec ? { ...rec, data: unwritable } : rec
+    }
+    try {
+      const res = await create({
+        model: 'chat-a',
+        training_file: upload(app, DATASET),
+        validation_file: validationId
+      })
+      assert.equal(res.statusCode, 500, res.payload)
+    } finally {
+      files.get = realGet
+    }
+    const leaked = (await readdir(root)).filter((name) => !before.has(name))
+    assert.deepEqual(leaked, [])
+    assert.equal(ops.runs.length, 1)
   })
 
   it('admits one of two concurrent jobs on the same model', async () => {

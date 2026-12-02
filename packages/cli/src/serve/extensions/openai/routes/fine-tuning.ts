@@ -300,6 +300,77 @@ function readDataset(ctx: QvacContext, fileId: string, param: string): Buffer {
   return record.data
 }
 
+interface DatasetPaths {
+  trainPath: string
+  validationPath: string | null
+}
+
+async function writeDatasets(
+  dir: string,
+  training: Buffer,
+  validation: Buffer | null
+): Promise<DatasetPaths> {
+  const trainPath = join(dir, 'train.jsonl')
+  await writeFile(trainPath, training, { mode: 0o600 })
+  if (validation === null) return { trainPath, validationPath: null }
+  const validationPath = join(dir, 'validation.jsonl')
+  await writeFile(validationPath, validation, { mode: 0o600 })
+  return { trainPath, validationPath }
+}
+
+interface AdmitInput extends DatasetPaths {
+  alias: string
+  sdkModelId: string
+  dir: string
+  hyperparameters: FineTuningHyperparameters
+}
+
+function admitJob(
+  store: FineTuningJobsStore,
+  body: FineTuningCreateBody,
+  { alias, sdkModelId, dir, hyperparameters, trainPath, validationPath }: AdmitInput
+): FineTuningJob {
+  // Synchronous from this check to `store.create`, so concurrent creates can't both pass.
+  const busy = store.activeFor(sdkModelId)
+  if (busy) {
+    throw new HttpError(
+      409,
+      'model_busy',
+      `Model "${alias}" already has fine-tuning job ${busy.id} (${busyStatus(busy)}). Cancel it or wait for it to finish.`
+    )
+  }
+  const seed = body.seed ?? randomInt(0, 2 ** 31 - 1)
+  return store.create({
+    model: alias,
+    sdkModelId,
+    dir,
+    training_file: body.training_file,
+    validation_file: body.validation_file ?? null,
+    hyperparameters,
+    seed,
+    suffix: body.suffix ?? null,
+    metadata: body.metadata ?? null,
+    sdkOptions: {
+      trainDatasetDir: trainPath,
+      validation:
+        validationPath !== null ? { type: 'dataset', path: validationPath } : { type: 'none' },
+      outputParametersDir: join(dir, 'adapter'),
+      checkpointSaveDir: join(dir, 'checkpoints'),
+      assistantLossOnly: true,
+      loraSeed: seed,
+      lrMin: Math.min(MIN_LEARNING_RATE, body.learning_rate ?? MIN_LEARNING_RATE),
+      ...(hyperparameters.n_epochs !== 'auto' && {
+        numberOfEpochs: hyperparameters.n_epochs
+      }),
+      ...(body.learning_rate !== undefined && { learningRate: body.learning_rate }),
+      ...(body.lora_rank !== undefined && { loraRank: body.lora_rank }),
+      ...(body.lora_alpha !== undefined && { loraAlpha: body.lora_alpha }),
+      ...(body.lora_modules !== undefined && { loraModules: body.lora_modules }),
+      ...(body.context_length !== undefined && { contextLength: body.context_length })
+    }
+  })
+}
+
 function getJob(store: FineTuningJobsStore, id: string): FineTuningJob {
   const job = store.get(id)
   if (!job) throw new HttpError(404, 'job_not_found', `No fine-tuning job with id "${id}".`)
@@ -395,55 +466,14 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         'chat'
       )
       const dir = await mkdtemp(join(await jobRoot(), 'job-'))
-      const trainPath = join(dir, 'train.jsonl')
-      await writeFile(trainPath, training, { mode: 0o600 })
-      let validationPath: string | null = null
-      if (validation !== null) {
-        validationPath = join(dir, 'validation.jsonl')
-        await writeFile(validationPath, validation, { mode: 0o600 })
+      let job: FineTuningJob
+      try {
+        const datasets = await writeDatasets(dir, training, validation)
+        job = admitJob(store, body, { alias, sdkModelId, dir, hyperparameters, ...datasets })
+      } catch (err) {
+        await rm(dir, { recursive: true, force: true }).catch(() => {})
+        throw err
       }
-
-      // No await between this check and `store.create`, so concurrent creates can't both pass.
-      const busy = store.activeFor(sdkModelId)
-      if (busy) {
-        await rm(dir, { recursive: true, force: true })
-        throw new HttpError(
-          409,
-          'model_busy',
-          `Model "${alias}" already has fine-tuning job ${busy.id} (${busyStatus(busy)}). Cancel it or wait for it to finish.`
-        )
-      }
-
-      const seed = body.seed ?? randomInt(0, 2 ** 31 - 1)
-      const job = store.create({
-        model: alias,
-        sdkModelId,
-        dir,
-        training_file: body.training_file,
-        validation_file: validationId,
-        hyperparameters,
-        seed,
-        suffix: body.suffix ?? null,
-        metadata: body.metadata ?? null,
-        sdkOptions: {
-          trainDatasetDir: trainPath,
-          validation:
-            validationPath !== null ? { type: 'dataset', path: validationPath } : { type: 'none' },
-          outputParametersDir: join(dir, 'adapter'),
-          checkpointSaveDir: join(dir, 'checkpoints'),
-          assistantLossOnly: true,
-          loraSeed: seed,
-          lrMin: Math.min(MIN_LEARNING_RATE, body.learning_rate ?? MIN_LEARNING_RATE),
-          ...(hyperparameters.n_epochs !== 'auto' && {
-            numberOfEpochs: hyperparameters.n_epochs
-          }),
-          ...(body.learning_rate !== undefined && { learningRate: body.learning_rate }),
-          ...(body.lora_rank !== undefined && { loraRank: body.lora_rank }),
-          ...(body.lora_alpha !== undefined && { loraAlpha: body.lora_alpha }),
-          ...(body.lora_modules !== undefined && { loraModules: body.lora_modules }),
-          ...(body.context_length !== undefined && { contextLength: body.context_length })
-        }
-      })
       store.setStatus(job, 'queued')
       startRun(ctx, job, 'start')
       return fineTuningJobResource(job)
