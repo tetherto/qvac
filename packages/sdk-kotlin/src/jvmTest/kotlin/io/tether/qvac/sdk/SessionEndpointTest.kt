@@ -133,6 +133,25 @@ class SessionEndpointTest {
     }
 
     @Test
+    fun closeSucceedsWhenTheRuntimeEndsTheConnectionRightAfterItsReply() = runBlocking {
+        // The runtime ends a connection once the reply to its `closeSession` is
+        // written, so the reply and the end of the data reach the client together.
+        repeat(200) {
+            val answer: suspend Endpoint.(IncomingRequest) -> Reply = { request ->
+                if (requests.value.lastOrNull()?.type == "closeSession") endAfterNextReply = true
+                answerAsTheRuntime(request)
+            }
+            withEndpoint(answer) { endpoint ->
+                val session = connectSession(endpoint.descriptor)
+
+                session.close()
+
+                assertEquals("closed", assertFailsWith<QvacSessionClosedException> { session.heartbeat() }.reason)
+            }
+        }
+    }
+
+    @Test
     fun aRejectedTokenFailsTheConnectWithTheTokenError() = runBlocking {
         val rejected = RemoteException("The session token is unknown, expired or already used", "SESSION_TOKEN_REJECTED", 0)
         withEndpoint(answer = { throw rejected }) { endpoint ->
@@ -274,6 +293,10 @@ private class Endpoint(
     /** Completes once the client's side of the connection has ended. */
     val disconnected = CompletableDeferred<Unit>()
 
+    /** Ends the connection as soon as the next reply is written, as the runtime does after `closeSession`. */
+    @Volatile
+    var endAfterNextReply = false
+
     @Volatile
     private var channel: SocketChannel? = null
 
@@ -285,7 +308,10 @@ private class Endpoint(
         rpc = Rpc(
             transport = Transport(
                 channel.chunks().onCompletion { disconnected.complete(Unit) },
-                channel::writeAll,
+                { bytes ->
+                    channel.writeAll(bytes)
+                    if (endAfterNextReply) channel.close()
+                },
             ) { channel.close() },
             scope = scope,
             onRequest = { request ->

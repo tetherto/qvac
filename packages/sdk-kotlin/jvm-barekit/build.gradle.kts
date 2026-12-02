@@ -58,6 +58,11 @@ tasks.named("processResources") { dependsOn(prepareQvacJvmRuntime) }
 
 tasks.test {
     useJUnit()
+    // These tests run a real worker, so a failure on CI is read from its stack:
+    // the default format prints only the exception class and the test's line.
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 dependencies {
