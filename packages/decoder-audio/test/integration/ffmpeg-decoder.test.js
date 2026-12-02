@@ -490,14 +490,23 @@ test('FFmpegDecoder - decodes the audio track of a video', { skip: isMobile }, a
 })
 
 test(
-  'FFmpegDecoder - an explicit streamIndex still selects that stream',
+  'FFmpegDecoder - an explicit streamIndex is decoded as given',
   { skip: isMobile },
   async (t) => {
-    const { bytes, codecName } = await decodeFile(fixture('video.mp4'), { streamIndex: 1 })
-    t.is(codecName, 'aac', 'stream 1 is decoded')
-    t.ok(bytes > TWO_SECONDS_S16LE * 0.75, 'stream 1 yields its audio')
+    // Stream 0 of video.mp4 is the video track. Unset, the audio track is chosen;
+    // set, stream 0 is decoded and fails instead of being swapped for the audio.
+    await t.exception(
+      decodeFile(fixture('video.mp4'), { streamIndex: 0 }),
+      'streamIndex 0 decodes the video track'
+    )
   }
 )
+
+test('FFmpegDecoder - config.streamIndex wins over the top-level fallback, including 0', (t) => {
+  t.is(new FFmpegDecoder({ config: { streamIndex: 0 }, streamIndex: 1 }).config.streamIndex, 0)
+  t.is(new FFmpegDecoder({ config: {}, streamIndex: 1 }).config.streamIndex, 1)
+  t.is(new FFmpegDecoder().config.streamIndex, undefined, 'unset picks the best audio stream')
+})
 
 test('FFmpegDecoder - rejects input without an audio stream', { skip: isMobile }, async (t) => {
   try {
