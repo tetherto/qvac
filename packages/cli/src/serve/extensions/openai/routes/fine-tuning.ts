@@ -36,6 +36,12 @@ import {
 } from '@/serve/extensions/openai/schemas/fine-tuning'
 
 const SUSPENDED = { runtime_suspended: 'The runtime is not active; resume it first' }
+const MODEL_UNAVAILABLE = {
+  model_not_loaded: 'The model is not loaded and lazy loading is off',
+  model_not_ready: 'The model is still loading',
+  model_load_failed: 'The model failed to load',
+  model_load_timeout: 'The model took too long to load'
+}
 const NOT_FOUND = { job_not_found: 'No job with this id' }
 
 const ADAPTER_FILE = 'trained-lora-adapter.gguf'
@@ -89,7 +95,8 @@ the job moves to \`paused\` on its own when the trainer stops. Poll
   events: `
 Status changes and per-step training metrics, newest first. \`metrics\` events
 carry \`data.step\`, \`data.epoch\` and \`train_loss\` / \`train_mean_token_accuracy\`
-or \`valid_loss\` / \`valid_mean_token_accuracy\`. The last 1000 events are kept.
+per training step, or \`full_valid_loss\` / \`full_valid_mean_token_accuracy\` once a
+validation pass over \`validation_file\` finishes. The last 1000 events are kept.
 `.trim()
 }
 
@@ -97,14 +104,51 @@ function finite(n: number | null): n is number {
   return n !== null && Number.isFinite(n)
 }
 
-function recordProgress(store: FineTuningJobsStore, job: FineTuningJob, p: FinetuneProgress): void {
-  job.estimated_finish = p.etaMs > 0 ? Math.floor((Date.now() + p.etaMs) / 1000) : null
-  const prefix = p.isTrain ? 'train' : 'valid'
+interface ProgressTracker {
+  lastKey: string | null
+  /** Duration of the last full validation pass; null until one finishes. */
+  evalPassMs: number | null
+}
+
+/** Time left in the whole run, or null when the progress so far can't tell. */
+function remainingMs(
+  job: FineTuningJob,
+  p: FinetuneProgress,
+  evalPassMs: number | null
+): number | null {
+  if (!p.isTrain || p.currentBatch <= 0 || p.etaMs < 0) return null
+  const hasValidation = job.sdkOptions.validation.type !== 'none'
+  if (hasValidation && evalPassMs === null) return null
+  const evalMs = hasValidation ? (evalPassMs ?? 0) : 0
+  // The addon trains one epoch when `numberOfEpochs` is unset.
+  const epochs = job.sdkOptions.numberOfEpochs ?? 1
+  const laterEpochs = Math.max(0, epochs - p.currentEpoch - 1)
+  return p.etaMs + evalMs + laterEpochs * (p.elapsedMs + p.etaMs + evalMs)
+}
+
+function recordProgress(
+  store: FineTuningJobsStore,
+  job: FineTuningJob,
+  tracker: ProgressTracker,
+  p: FinetuneProgress
+): void {
+  // Validation loss is a running mean over the pass, so only its last batch is the full value.
+  const lastEvalBatch = !p.isTrain && p.currentBatch >= p.totalBatches
+  if (!p.isTrain && !lastEvalBatch) return
+  const key = `${p.isTrain}:${p.currentEpoch}:${p.globalSteps}`
+  if (key === tracker.lastKey) return
+  tracker.lastKey = key
+
+  if (lastEvalBatch) tracker.evalPassMs = p.elapsedMs
+  const left = remainingMs(job, p, tracker.evalPassMs)
+  if (left !== null) job.estimated_finish = Math.floor((Date.now() + left) / 1000)
+
+  const prefix = p.isTrain ? 'train' : 'full_valid'
   const data: Record<string, number> = { step: p.globalSteps, epoch: p.currentEpoch }
   if (finite(p.loss)) data[`${prefix}_loss`] = p.loss
   if (finite(p.accuracy)) data[`${prefix}_mean_token_accuracy`] = p.accuracy
   const loss = finite(p.loss)
-    ? ` ${prefix === 'train' ? 'training' : 'validation'} loss=${p.loss.toFixed(4)}`
+    ? ` ${p.isTrain ? 'training' : 'full validation'} loss=${p.loss.toFixed(4)}`
     : ''
   store.addEvent(job, {
     level: 'info',
@@ -112,6 +156,13 @@ function recordProgress(store: FineTuningJobsStore, job: FineTuningJob, p: Finet
     message: `Step ${p.globalSteps}:${loss}`,
     data
   })
+}
+
+async function dropDatasets(job: FineTuningJob): Promise<void> {
+  const { trainDatasetDir, validation } = job.sdkOptions
+  const paths =
+    validation.type === 'dataset' ? [trainDatasetDir, validation.path] : [trainDatasetDir]
+  await Promise.all(paths.map((path) => rm(path, { force: true }).catch(() => {})))
 }
 
 async function runJob(
@@ -127,15 +178,12 @@ async function runJob(
       operation,
       options: job.sdkOptions
     })
-    let lastStep: string | null = null
+    const tracker: ProgressTracker = { lastKey: null, evalPassMs: null }
     const drain = (async (): Promise<void> => {
       try {
         for await (const p of handle.progressStream) {
           if (job.status === 'queued') store.setStatus(job, 'running')
-          const key = `${p.isTrain}:${p.globalSteps}`
-          if (key === lastStep) continue
-          lastStep = key
-          recordProgress(store, job, p)
+          recordProgress(store, job, tracker, p)
         }
       } catch {
         // `result` carries the failure.
@@ -163,8 +211,15 @@ async function runJob(
       ]
       store.setStatus(job, 'succeeded')
       ctx.logger.info(`  fine_tuning job=${job.id} succeeded`)
-    } else if (result.status === 'PAUSED') {
+      await dropDatasets(job)
+    } else if (result.status === 'PAUSED' && job.pauseRequested) {
       store.setStatus(job, 'paused')
+    } else if (result.status === 'PAUSED') {
+      // Unloading the model stops training like a pause but saves no checkpoint.
+      const message = 'Training stopped because the model was unloaded; the job cannot resume.'
+      ctx.logger.error(`  fine_tuning job=${job.id} failed: ${message}`)
+      job.error = { code: 'model_unloaded', message, param: null }
+      store.setStatus(job, 'failed', `Fine-tuning job failed: ${message}`)
     } else if (result.status === 'CANCELLED') {
       job.cancelRequested = true
       store.setStatus(job, 'cancelled')
@@ -184,6 +239,8 @@ async function runJob(
 }
 
 function startRun(ctx: QvacContext, job: FineTuningJob, operation: 'start' | 'resume'): void {
+  job.pauseRequested = false
+  job.estimated_finish = null
   job.run = runJob(ctx, job, operation)
 }
 
@@ -318,12 +375,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               model_busy:
                 'The model already has a queued, running or paused job, or one still stopping'
             },
-            503: {
-              ...SUSPENDED,
-              model_not_loaded: 'The model is not loaded and lazy loading is off',
-              model_load_failed: 'The model failed to load',
-              model_load_timeout: 'The model took too long to load'
-            }
+            503: { ...SUSPENDED, ...MODEL_UNAVAILABLE }
           })
         }
       }
@@ -514,12 +566,14 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       }
       const deadline = Date.now() + (openai.fineTuningPauseMsOverride ?? PAUSE_SETTLE_MS)
       const run = job.run
+      job.pauseRequested = true
       const control = fineTuningOperations(ctx).control({
         modelId: job.sdkModelId,
         operation: 'pause'
       })
       // A failure after the deadline can't reach the client; the run's outcome sets the status.
       control.catch((err: unknown) => {
+        job.pauseRequested = false
         ctx.logger.debug(`  fine_tuning pause job=${job.id} failed late: ${errorMessage(err)}`)
       })
       try {
@@ -551,11 +605,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               job_not_resumable: 'The job is not paused',
               model_busy: 'Another job holds the model'
             },
-            503: {
-              ...SUSPENDED,
-              model_not_loaded: 'The model is not loaded and lazy loading is off',
-              model_load_failed: 'The model failed to load'
-            }
+            503: { ...SUSPENDED, ...MODEL_UNAVAILABLE }
           })
         }
       }

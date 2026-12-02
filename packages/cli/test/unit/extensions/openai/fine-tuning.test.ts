@@ -247,6 +247,17 @@ describe('fine-tuning jobs', () => {
     return (await app.inject({ method: 'GET', url: `/v1/fine_tuning/jobs/${id}` })).json() as Job
   }
 
+  function stored(id: string) {
+    return openaiState(app.qvac).fineTuningJobs.get(id)!
+  }
+
+  async function pauseRunning(job: Job, run = 0): Promise<void> {
+    ops.runs[run]!.progress({})
+    await waitFor(() => stored(job.id).status === 'running', 'running')
+    const res = await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/pause` })
+    assert.equal((res.json() as Job).status, 'paused', res.payload)
+  }
+
   describe('validation', () => {
     const cases: Array<[string, () => Record<string, unknown>, number, string]> = [
       ['a missing training_file', () => ({ model: 'chat-a' }), 400, 'missing_training_file'],
@@ -579,11 +590,7 @@ describe('fine-tuning jobs', () => {
     }> {
       const job = await createJob()
       await waitFor(() => ops.runs.length === 1, 'the SDK run')
-      ops.runs[0]!.finish('PAUSED')
-      await waitFor(
-        () => openaiState(app.qvac).fineTuningJobs.get(job.id)!.status === 'paused',
-        'paused'
-      )
+      await pauseRunning(job)
       const { loadManager, registry } = app.qvac
       const original = loadManager.load
       let calls = 0
@@ -720,14 +727,143 @@ describe('fine-tuning jobs', () => {
   it('cancels a paused job without calling the SDK', async () => {
     const job = await createJob()
     await waitFor(() => ops.runs.length === 1, 'the SDK run')
-    ops.runs[0]!.finish('PAUSED')
-    await waitFor(
-      () => openaiState(app.qvac).fineTuningJobs.get(job.id)!.status === 'paused',
-      'paused'
-    )
+    await pauseRunning(job)
     const res = await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/cancel` })
     assert.equal((res.json() as Job).status, 'cancelled')
-    assert.deepEqual(ops.controls, [])
+    assert.deepEqual(ops.controls, [{ modelId: 'sdk-chat-a', operation: 'pause' }])
+  })
+
+  it('fails a run that stops without a pause request', async () => {
+    const job = await createJob({ validation_file: upload(app, DATASET) })
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const { options } = ops.runs[0]!.params
+    ops.runs[0]!.finish('PAUSED')
+    await waitFor(() => stored(job.id).status === 'failed', 'failure')
+    const failed = await get(job.id)
+    assert.equal(failed.error?.code, 'model_unloaded')
+    assert.equal(existsSync(options.trainDatasetDir), false)
+    const resume = await app.inject({
+      method: 'POST',
+      url: `/v1/fine_tuning/jobs/${job.id}/resume`
+    })
+    assert.equal(code(resume), 'job_not_resumable')
+  })
+
+  it('refuses to unload a model while a job trains on it', async () => {
+    const job = await createJob()
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const res = await app.inject({ method: 'DELETE', url: '/v1/models/chat-a' })
+    assert.equal(res.statusCode, 409, res.payload)
+    assert.equal(code(res), 'model_busy')
+    assert.match((res.json() as { error: { message: string } }).error.message, new RegExp(job.id))
+    assert.equal(app.qvac.registry.getEntry('chat-a')?.sdkModelId, 'sdk-chat-a')
+  })
+
+  it('records the full validation pass once, from its last batch', async () => {
+    const job = await createJob({ validation_file: upload(app, DATASET) })
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const run = ops.runs[0]!
+    run.progress({ globalSteps: 2, loss: 2 })
+    for (const [batch, loss] of [
+      [1, 0.9],
+      [2, 0.8],
+      [3, 0.7]
+    ] as const) {
+      run.progress({
+        isTrain: false,
+        globalSteps: 2,
+        currentBatch: batch,
+        totalBatches: 3,
+        loss,
+        accuracy: 0.6
+      })
+    }
+    await waitFor(
+      () => stored(job.id).events.filter((e) => e.type === 'metrics').length === 2,
+      'metrics'
+    )
+    await new Promise((r) => setTimeout(r, 20))
+    const metrics = stored(job.id).events.filter((e) => e.type === 'metrics')
+    assert.deepEqual(
+      metrics.map((e) => e.data),
+      [
+        { step: 2, epoch: 0, train_loss: 2, train_mean_token_accuracy: 0.5 },
+        { step: 2, epoch: 0, full_valid_loss: 0.7, full_valid_mean_token_accuracy: 0.6 }
+      ]
+    )
+  })
+
+  describe('estimated_finish', () => {
+    function secondsLeft(id: string): number | null {
+      const finish = stored(id).estimated_finish
+      return finish === null ? null : finish - Date.now() / 1000
+    }
+
+    it('counts the epochs still to run', async () => {
+      const job = await createJob({ hyperparameters: { n_epochs: 2 } })
+      await waitFor(() => ops.runs.length === 1, 'the SDK run')
+      ops.runs[0]!.progress({
+        currentBatch: 1,
+        totalBatches: 4,
+        elapsedMs: 100_000,
+        etaMs: 300_000
+      })
+      await waitFor(() => stored(job.id).estimated_finish !== null, 'an estimate')
+      const left = secondsLeft(job.id)!
+      // 300 s left in this pass plus one more 400 s pass.
+      assert.ok(left > 698 && left <= 700, `left=${left}`)
+    })
+
+    it('waits for a validation pass and ignores its batches', async () => {
+      const job = await createJob({ validation_file: upload(app, DATASET) })
+      await waitFor(() => ops.runs.length === 1, 'the SDK run')
+      const run = ops.runs[0]!
+      run.progress({
+        globalSteps: 1,
+        currentBatch: 1,
+        totalBatches: 4,
+        elapsedMs: 100_000,
+        etaMs: 300_000
+      })
+      run.progress({
+        isTrain: false,
+        globalSteps: 1,
+        currentBatch: 1,
+        totalBatches: 2,
+        elapsedMs: 10_000,
+        etaMs: 10_000
+      })
+      await waitFor(() => stored(job.id).status === 'running', 'running')
+      await new Promise((r) => setTimeout(r, 20))
+      assert.equal(stored(job.id).estimated_finish, null)
+
+      run.progress({
+        isTrain: false,
+        globalSteps: 1,
+        currentBatch: 2,
+        totalBatches: 2,
+        elapsedMs: 20_000,
+        etaMs: 0
+      })
+      run.progress({
+        globalSteps: 2,
+        currentBatch: 2,
+        totalBatches: 4,
+        elapsedMs: 200_000,
+        etaMs: 200_000
+      })
+      await waitFor(() => stored(job.id).estimated_finish !== null, 'an estimate')
+      const left = secondsLeft(job.id)!
+      // 200 s of training plus the 20 s validation pass.
+      assert.ok(left > 218 && left <= 220, `left=${left}`)
+    })
+  })
+
+  it('drops the dataset copies once the job succeeds', async () => {
+    const { adapter } = await succeed()
+    const { options } = ops.runs[0]!.params
+    await waitFor(() => !existsSync(options.trainDatasetDir), 'the training copy to go')
+    assert.ok(existsSync(adapter), 'adapter kept')
   })
 
   it('admits one of two concurrent jobs on the same model', async () => {
@@ -761,6 +897,10 @@ describe('fine-tuning jobs', () => {
     const createOp = doc.paths['/v1/fine_tuning/jobs']!['post']!
     assert.match(createOp.responses['409']!.description, /model_busy/)
     assert.match(createOp.responses['403']!.description, /admin_disabled/)
+    assert.match(createOp.responses['503']!.description, /model_not_ready/)
+    const resumeOp = doc.paths['/v1/fine_tuning/jobs/{id}/resume']!['post']!
+    assert.match(resumeOp.responses['503']!.description, /model_load_timeout/)
+    assert.match(resumeOp.responses['503']!.description, /model_not_ready/)
     assert.equal(doc.paths['/v1/fine_tuning/jobs/{id}/content'], undefined)
     assert.ok(doc.paths['/v1/files/{id}']!['delete'])
   })
