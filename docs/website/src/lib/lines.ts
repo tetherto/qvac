@@ -2,10 +2,8 @@ import {
   computeSectionVersionUrl,
   DOCUMENTED_SOFTWARE,
   getCurrentLine,
-  isCurrentLineFolder,
   navigableLines,
   PREVIEW,
-  versionOfFolder,
 } from './versions';
 
 /**
@@ -58,7 +56,7 @@ export function collectionLines(pageUrls: string[]): CollectionLines[] {
 
   return DOCUMENTED_SOFTWARE.map((software) => {
     const current = getCurrentLine(software);
-    const currentVersion = current ? versionOfFolder(current.folder) : null;
+    const currentVersion = current ? current.version : null;
     // A preview build materializes the unreleased line: it is a line of its
     // own, so the current line must not claim its pages.
     const previewPrefix = `${software.path}/${PREVIEW}`;
@@ -68,15 +66,15 @@ export function collectionLines(pageUrls: string[]): CollectionLines[] {
     const navigable = navigableLines(software, previewBuilt);
 
     const lines = navigable.map((entry): Line => {
-      const version = versionOfFolder(entry.folder);
-      const isCurrent = isCurrentLineFolder(entry.folder);
+      const version = entry.version;
+      const isCurrent = entry.current;
       const prefix = isCurrent ? software.path : `${software.path}/${version}`;
 
       // The current line holds what is left once the other lines have taken
       // theirs: its pages are the ones no version segment claims.
       const others = navigable
-        .filter((other) => !isCurrentLineFolder(other.folder))
-        .map((other) => `${software.path}/${versionOfFolder(other.folder)}`);
+        .filter((other) => !other.current)
+        .map((other) => `${software.path}/${other.version}`);
 
       return {
         version,

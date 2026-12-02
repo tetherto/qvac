@@ -8,10 +8,7 @@
  * naming either would fail on the move rather than on the behaviour.
  */
 
-import {
-  DOCUMENTED_SOFTWARE,
-  isCurrentLineFolder,
-} from '../../src/lib/versions.js';
+import { DOCUMENTED_SOFTWARE } from '../../src/lib/versions.js';
 
 /**
  * The newest plain line folders of a versioned collection, newest first, at
@@ -26,7 +23,7 @@ export function cutLineFolders(collectionPath: string, count = 1): string[] {
     throw new Error(`'${collectionPath}' is not a versioned collection.`);
   }
   return software.versions
-    .filter((entry) => !isCurrentLineFolder(entry.folder))
+    .filter((entry) => !entry.current)
     .slice(0, count)
     .map((entry) => entry.folder);
 }

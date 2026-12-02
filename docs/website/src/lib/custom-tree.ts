@@ -7,7 +7,6 @@ import {
   getDocumentedSoftware,
   navigableLines,
   PREVIEW,
-  versionOfFolder,
   type DocumentedSoftware,
   type DocumentedVersion,
   type NavigableLine,
@@ -370,8 +369,8 @@ function lineIndexUrl(
 ): string {
   const url = computeSectionVersionUrl(
     basePath,
-    versionOfFolder(line.folder),
-    current ? versionOfFolder(current.folder) : null,
+    line.version,
+    current ? current.version : null,
   );
   return url === `${basePath}/` ? basePath : url;
 }

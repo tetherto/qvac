@@ -11,8 +11,10 @@
  * filters — so none of them reads the files directly.
  *
  * Currency is read from line order: the first line a file declares is the
- * current one, written as the Fumadocs folder group `(v<major>.<minor>)` so it
- * keeps the collection's version-less paths. Every other line is written
+ * current one, and its entry says so in `current`. Surfaces read currency from
+ * that flag, never from a folder name. The current line is still written as
+ * the Fumadocs folder group `(v<major>.<minor>)` so it keeps the collection's
+ * version-less paths. Every other line is written
  * `v<major>.<minor>`. A package declares no current version: its version-less
  * path belongs to its index, so none of its folders is a group.
  *
@@ -43,6 +45,8 @@ export type VersionFolder = VersionNumber | `(${VersionNumber})`;
 export interface DocumentedVersion {
   version: VersionNumber;
   folder: VersionFolder;
+  /** True for the line the versions file declares first. */
+  current: boolean;
 }
 
 /**
@@ -90,7 +94,7 @@ export function toDocumentedSoftware(declaration: VersionsFile): DocumentedSoftw
     versions: declaration.lines.map((line, index): DocumentedVersion => {
       const version = line.version as VersionNumber;
       const current = index === 0;
-      return { version, folder: current ? `(${version})` : version };
+      return { version, folder: current ? `(${version})` : version, current };
     }),
     retired: declaration.retired as VersionNumber[],
   };
@@ -111,7 +115,10 @@ export function documentedSoftwareFrom(
 
 export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = documentedSoftwareFrom();
 
-/** True when the folder is written as a Fumadocs folder group. */
+/**
+ * True when the folder is written as a Fumadocs folder group. For checks of
+ * the folders on disk only: a line's currency is its entry's `current`.
+ */
 export function isCurrentLineFolder(folder: string): boolean {
   return folder.startsWith('(') && folder.endsWith(')');
 }
@@ -158,7 +165,11 @@ export const PREVIEW = 'preview' as const;
 export interface PreviewLine {
   version: typeof PREVIEW;
   folder: typeof PREVIEW;
+  current: false;
 }
+
+/** The unreleased line, as a navigable line. */
+export const PREVIEW_LINE: PreviewLine = { version: PREVIEW, folder: PREVIEW, current: false };
 
 /** A line a reader can be on: a published one, or the unreleased one in a preview. */
 export type NavigableLine = DocumentedVersion | PreviewLine;
@@ -172,7 +183,7 @@ export function navigableLines(
   previewBuilt: boolean,
 ): readonly NavigableLine[] {
   return previewBuilt
-    ? [{ version: PREVIEW, folder: PREVIEW }, ...software.versions]
+    ? [PREVIEW_LINE, ...software.versions]
     : software.versions;
 }
 
@@ -184,15 +195,13 @@ export function getPublishedVersions(
 }
 
 /**
- * The current line of a documented software: the entry whose folder is a
- * group, the first its versions file declares.
+ * The current line of a documented software: the first its versions file
+ * declares.
  */
 export function getCurrentLine(
   software: DocumentedSoftware,
 ): DocumentedVersion | null {
-  return (
-    software.versions.find((entry) => isCurrentLineFolder(entry.folder)) ?? null
-  );
+  return software.versions.find((entry) => entry.current) ?? null;
 }
 
 /** True for the unreleased line a preview build materializes. */
@@ -218,11 +227,11 @@ export function getVersionForPath(pathname: string): {
   const segment = tail.split('/')[0];
 
   if (segment === PREVIEW) {
-    return { software, version: { version: PREVIEW, folder: PREVIEW } };
+    return { software, version: PREVIEW_LINE };
   }
 
   const explicit = software.versions.find(
-    (entry) => entry.version === segment && !isCurrentLineFolder(entry.folder),
+    (entry) => entry.version === segment && !entry.current,
   );
   if (explicit) return { software, version: explicit };
 
@@ -267,5 +276,5 @@ export function getCurrentVersionOf(path: string): string | null {
   const software = getDocumentedSoftware(path);
   if (!software || software.kind !== 'product') return null;
   const current = getCurrentLine(software);
-  return current ? versionOfFolder(current.folder) : null;
+  return current ? current.version : null;
 }

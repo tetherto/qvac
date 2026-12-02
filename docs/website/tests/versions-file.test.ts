@@ -54,6 +54,43 @@ describe('a versions file', () => {
   it('rejects an unknown field', () => {
     expect(malformed({ owner: 'docs' })).toThrow(/malformed/)
   })
+
+  it('accepts an object id on a pinned or an in-place line', () => {
+    const file = parseVersionsFile('sdk.json', {
+      ...valid,
+      lines: [
+        { version: 'v0.24', ref: 'release-sdk-0.24.1', sha: 'abc1234', object: '0123456789abcdef' },
+        { version: 'v0.23', inPlace: true, object: 'fedcba9876543210' },
+      ],
+    })
+    expect(file.lines.map((line) => line.object)).toEqual(['0123456789abcdef', 'fedcba9876543210'])
+  })
+
+  it('rejects an object id that is not a lowercase hex digest', () => {
+    expect(
+      malformed({ lines: [{ version: 'v0.24', ref: 'release-sdk-0.24.1', sha: 'abc1234', object: 'ABC-123' }] }),
+    ).toThrow(/object id/)
+  })
+
+  it('accepts a per-line documentation root on a pinned line', () => {
+    const file = parseVersionsFile('sdk.json', {
+      ...valid,
+      lines: [{ version: 'v0.24', ref: 'docs/sdk-v0.24-abc1234abc12', sha: 'abc1234', root: 'docs/website/content/docs/sdk/v0.24' }],
+    })
+    expect(file.lines[0]).toMatchObject({ root: 'docs/website/content/docs/sdk/v0.24' })
+  })
+
+  it('rejects a root that is absolute or climbs out of the repository', () => {
+    for (const root of ['/docs/sdk', 'docs/../../etc']) {
+      expect(
+        malformed({ lines: [{ version: 'v0.24', ref: 'release-sdk-0.24.1', sha: 'abc1234', root }] }),
+      ).toThrow(/repository-relative/)
+    }
+  })
+
+  it('rejects a root on an in-place line', () => {
+    expect(malformed({ lines: [{ version: 'v0.24', inPlace: true, root: 'docs/sdk' }] })).toThrow(/malformed/)
+  })
 })
 
 describe('the manifest derived from it', () => {

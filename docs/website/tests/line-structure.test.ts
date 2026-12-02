@@ -25,8 +25,8 @@ const sdk: DocumentedSoftware = {
   kind: 'product',
   path: '/sdk',
   versions: [
-    { version: 'v0.17', folder: '(v0.17)' },
-    { version: 'v0.16', folder: 'v0.16' },
+    { version: 'v0.17', folder: '(v0.17)', current: true },
+    { version: 'v0.16', folder: 'v0.16', current: false },
   ],
 }
 
@@ -35,8 +35,8 @@ const platformPackage: DocumentedSoftware = {
   kind: 'platform',
   path: '/ecosystem/packages/translation-nmtcpp',
   versions: [
-    { version: 'v1.4', folder: '(v1.4)' },
-    { version: 'v1.3', folder: 'v1.3' },
+    { version: 'v1.4', folder: '(v1.4)', current: true },
+    { version: 'v1.3', folder: 'v1.3', current: false },
   ],
 }
 
@@ -93,7 +93,7 @@ describe('version structure check', () => {
 
   it('rejects a collection with two current lines', () => {
     const problems = check(
-      { ...sdk, versions: [...sdk.versions, { version: 'v0.16', folder: '(v0.16)' }] },
+      { ...sdk, versions: [...sdk.versions, { version: 'v0.16', folder: '(v0.16)', current: true }] },
       listing(['(v0.17)', '(v0.16)', 'v0.16']),
     )
     expect(
@@ -107,7 +107,7 @@ describe('version structure check', () => {
   it('accepts a third line, because a cut retires nothing', () => {
     expect(
       check(
-        { ...sdk, versions: [...sdk.versions, { version: 'v0.15', folder: 'v0.15' }] },
+        { ...sdk, versions: [...sdk.versions, { version: 'v0.15', folder: 'v0.15', current: false }] },
         listing(['(v0.17)', 'v0.16', 'v0.15']),
       ),
     ).toEqual([])
@@ -123,7 +123,7 @@ describe('version structure check', () => {
 
   it('rejects a package with no current line, like a collection', () => {
     const problems = check(
-      { ...platformPackage, versions: [{ version: 'v1.4', folder: 'v1.4' }] },
+      { ...platformPackage, versions: [{ version: 'v1.4', folder: 'v1.4', current: false }] },
       listing(['v1.4']),
     )
     expect(problems.some((problem) => problem.includes('exactly one current line'))).toBe(true)

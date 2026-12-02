@@ -25,8 +25,8 @@ const demo: DocumentedSoftware = {
   kind: 'product',
   path: '/demo',
   versions: [
-    { version: 'v1.2', folder: '(v1.2)' },
-    { version: 'v1.1', folder: 'v1.1' },
+    { version: 'v1.2', folder: '(v1.2)', current: true },
+    { version: 'v1.1', folder: 'v1.1', current: false },
   ],
   retired: ['v1.0'],
 }
@@ -62,7 +62,7 @@ describe('the generated rules', () => {
 
   it('serve every version of an platform package, whose bare path is its index', () => {
     const pkg: DocumentedSoftware = { ...demo, kind: 'platform', path: '/ecosystem/packages/demo',
-      versions: [{ version: 'v1.2', folder: 'v1.2' }], retired: [] }
+      versions: [{ version: 'v1.2', folder: 'v1.2', current: false }], retired: [] }
     expect(fields(publishedRules([pkg]).join('\n'))[0][0]).toBe('/ecosystem/packages/demo/v1.2/')
   })
 

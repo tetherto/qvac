@@ -7,7 +7,7 @@ import {
   QVAC_DOC_OG_HEIGHT,
   QVAC_DOC_OG_WIDTH,
 } from '@/lib/qvac-doc-og';
-import { getVersionForPath, isCurrentLineFolder } from '@/lib/versions';
+import { getVersionForPath } from '@/lib/versions';
 
 export const revalidate = false;
 
@@ -51,7 +51,7 @@ export async function generateStaticParams() {
     .filter((page) => {
       const versionInfo = getVersionForPath(page.url);
       if (!versionInfo) return true;
-      return isCurrentLineFolder(versionInfo.version.folder);
+      return versionInfo.version.current;
     })
     .map((page) => ({
       slug: [...page.slugs, 'image.png'],

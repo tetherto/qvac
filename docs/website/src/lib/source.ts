@@ -1,7 +1,7 @@
 import { docs } from 'fumadocs-mdx:collections/server';
 import { loader, type InferPageType } from 'fumadocs-core/source';
 import { resolveIcon } from './resolveIcon';
-import { getVersionForPath, isCurrentLineFolder } from './versions';
+import { getVersionForPath } from './versions';
 
 // See https://fumadocs.vercel.app/docs/headless/source-api for more info
 export const source = loader({
@@ -43,7 +43,7 @@ export function getPageImage(page: InferPageType<typeof source>) {
     return { url: page.data.ogImage };
   }
   const versionInfo = getVersionForPath(page.url);
-  if (versionInfo && !isCurrentLineFolder(versionInfo.version.folder)) {
+  if (versionInfo && !versionInfo.version.current) {
     return { url: collectionOgFallback(versionInfo.software.path) };
   }
   return {

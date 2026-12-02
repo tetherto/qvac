@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readdirSync } from 'node:fs'
-import { materializeLines, parseOverride, planLines } from '../scripts/materialize-lines'
+import { materializeLines, parseOnly, parseOverride, planLines } from '../scripts/materialize-lines'
 import { checkVersionStructure } from '../src/lib/version-structure'
 import { parseVersionsFile } from '../src/lib/versions-file'
 import { toDocumentedSoftware } from '../src/lib/versions'
@@ -266,6 +266,63 @@ describe('overrides and the unreleased line', () => {
     expect(planLines({ ...options(), files })).toEqual([])
     const [dev] = planLines({ ...options(), files, includeDev: true })
     expect(dev).toMatchObject({ folder: 'preview', source: { kind: 'tree', root: repo } })
+  })
+})
+
+describe('a single line', () => {
+  const files = () =>
+    demoFile([
+      { version: 'v1.1', ref: 'release-demo-1.1.0', sha: newer },
+      { version: 'v1.0', ref: 'release-demo-1.0.0', sha: older },
+    ])
+
+  it('parses --only and rejects a malformed one', () => {
+    expect(parseOnly('demo@v1.0')).toBe('demo@v1.0')
+    expect(parseOnly('ecosystem/packages/x@preview')).toBe('ecosystem/packages/x@preview')
+    expect(() => parseOnly('demo')).toThrow(/expects/)
+    expect(() => parseOnly('demo@v1.0.2')).toThrow(/expects/)
+  })
+
+  it('plans only the line it names', () => {
+    const planned = planLines({ ...options(), files: files(), only: 'demo@v1.0' })
+    expect(planned.map((line) => line.version)).toEqual(['v1.0'])
+  })
+
+  it('plans nothing for an in-place line, whose pages are already on disk', () => {
+    const inPlace = demoFile([{ version: 'v1.1', inPlace: true }])
+    expect(planLines({ ...options(), files: inPlace, only: 'demo@v1.1' })).toEqual([])
+  })
+
+  it('refuses a line that is not declared', () => {
+    expect(() => planLines({ ...options(), files: files(), only: 'demo@v9.9' })).toThrow(
+      /undeclared line: demo@v9\.9/,
+    )
+  })
+
+  it('plans the preview line only when it is built', () => {
+    expect(() => planLines({ ...options(), files: files(), only: 'demo@preview' })).toThrow(/undeclared/)
+    const [dev] = planLines({ ...options(), files: files(), only: 'demo@preview', includeDev: true })
+    expect(dev).toMatchObject({ folder: 'preview' })
+  })
+})
+
+describe('a line with its own documentation root', () => {
+  it('reads its pages from that root, and its examples from the shared paths', async () => {
+    await write('legacy/demo/meta.json', '{ "title": "Legacy", "pages": ["index"] }\n')
+    await write('legacy/demo/index.mdx', '---\ntitle: Legacy\n---\n\nlegacy page\n')
+    const legacy = await commit('legacy root')
+    const declared = demoFile([
+      { version: 'v1.1', ref: 'release-demo-1.1.0', sha: newer },
+      { version: 'v1.0', ref: 'docs/demo-v1.0-legacy', sha: legacy, root: 'legacy/demo' },
+    ])
+
+    const [, line] = planLines({ ...options(), files: declared })
+    expect(line.software.paths).toEqual(['legacy/demo', 'packages/demo/examples'])
+
+    await materializeLines({ ...options(), files: declared })
+    const page = await fs.readFile(path.join(website, 'content/docs/demo/v1.0/index.mdx'), 'utf-8')
+    expect(page).toContain('legacy page')
+    expect(existsSync(path.join(website, '.lines/demo/v1.0/packages/demo/examples/hello.ts'))).toBe(true)
   })
 })
 

@@ -3,7 +3,7 @@
  * Materialize every documentation line from the commit it is pinned to.
  *
  * Usage:
- *   bun run scripts/materialize-lines.ts [--override <software>@<line>=<path|sha>]... [--include-dev]
+ *   bun run scripts/materialize-lines.ts [--only <software>@<line>] [--override <software>@<line>=<path|sha>]... [--include-dev]
  *
  * For each pinned line declared under `versions/`:
  *
@@ -24,6 +24,15 @@
  *
  * In-place lines — still held under `content/docs/` from before a package
  * migration — are left untouched.
+ *
+ * A pinned line may declare its own `root`, which replaces the software's
+ * documentation root (its first declared path) for that line only: a line
+ * published before the software kept its documentation in its package is
+ * pinned to a commit where its pages still lived elsewhere.
+ *
+ * `--only <software>@<line>` materializes that one line and nothing else, as
+ * the build of a single line's object needs. `<line>` may be `preview` when
+ * `--include-dev` is also passed.
  *
  * `--override <software>@<line>=<value>` substitutes one declared line:
  * `<value>` is either a commit or a directory holding a checkout of the
@@ -70,6 +79,8 @@ export interface PlannedLine {
 
 export interface MaterializeOptions {
   overrides?: Readonly<Record<string, string>>
+  /** `<software>@<line>`: materialize this line only. */
+  only?: string
   includeDev?: boolean
   websiteRoot?: string
   monorepoRoot?: string
@@ -94,6 +105,23 @@ export function parseOverride(raw: string): [string, string] {
   return [`${match[1]}@${match[2]}`, match[3]]
 }
 
+/** Parses `<software>@<line>`, where `<line>` is a version or `preview`. */
+export function parseOnly(raw: string): string {
+  if (!/^[a-z0-9/-]+@(v\d+\.\d+|preview)$/.test(raw)) {
+    throw new Error(`--only expects <software>@<line>, got '${raw}'`)
+  }
+  return raw
+}
+
+/**
+ * The software as one of its lines sees it: the line's own `root`, when it
+ * declares one, replaces the documentation root, and the other paths stay.
+ */
+function softwareForLine(declaration: VersionsFile, line: VersionsFile['lines'][number]): VersionsFile {
+  const root = isPinnedLine(line) ? line.root : undefined
+  return root ? { ...declaration, paths: [root, ...declaration.paths.slice(1)] } : declaration
+}
+
 /** Every line to materialize, with where each comes from. */
 export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
   const monorepoRoot = options.monorepoRoot ?? MONOREPO_ROOT
@@ -113,7 +141,7 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       const source: LineSource = override
         ? resolveOverride(override, monorepoRoot, declaration.repo)
         : { kind: 'commit', sha: (line as { sha: string }).sha, repo: declaration.repo }
-      planned.push({ software: declaration, slug, version: line.version, folder, source })
+      planned.push({ software: softwareForLine(declaration, line), slug, version: line.version, folder, source })
     })
 
     // The unreleased line exists only once the software keeps its
@@ -138,7 +166,19 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
   if (unused.length > 0) {
     throw new Error(`--override names undeclared lines: ${unused.join(', ')}`)
   }
-  return planned
+  if (options.only === undefined) return planned
+  // An in-place line is declared but never materialized: naming it plans
+  // nothing, since its pages are already on disk.
+  const declared = new Set([
+    ...declaredSoftware(options.files).flatMap(({ declaration }) =>
+      declaration.lines.map((line) => `${declaration.path.slice(1)}@${line.version}`),
+    ),
+    ...planned.map((line) => `${line.slug}@${line.version}`),
+  ])
+  if (!declared.has(options.only)) {
+    throw new Error(`--only names an undeclared line: ${options.only}`)
+  }
+  return planned.filter((line) => `${line.slug}@${line.version}` === options.only)
 }
 
 function resolveOverride(value: string, monorepoRoot: string, repo: string | null): LineSource {
@@ -441,9 +481,12 @@ if (import.meta.main) {
   const args = [...process.argv.slice(2), ...(process.env.DOCS_MATERIALIZE_FLAGS ?? '').split(/\s+/).filter(Boolean)]
   const overrides: Record<string, string> = {}
   let includeDev = false
+  let only: string | undefined
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]
     if (arg === '--include-dev') includeDev = true
+    else if (arg === '--only') only = parseOnly(args[++index] ?? '')
+    else if (arg.startsWith('--only=')) only = parseOnly(arg.slice('--only='.length))
     else if (arg === '--override') {
       const [key, value] = parseOverride(args[++index] ?? '')
       overrides[key] = value
@@ -455,7 +498,7 @@ if (import.meta.main) {
       process.exit(2)
     }
   }
-  materializeLines({ overrides, includeDev }).catch((error: Error) => {
+  materializeLines({ overrides, includeDev, only }).catch((error: Error) => {
     console.error(error.message)
     process.exit(1)
   })

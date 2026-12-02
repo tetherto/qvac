@@ -9,12 +9,11 @@ Each numbered group below is one commit. For each group:
 
 ## 1. Versions file and materializer
 
-- [ ] 1.1 Add the optional `object` and `root` fields to the line entry schema in `src/lib/versions-file.ts`, with tests
-- [ ] 1.2 Make `scripts/materialize-lines.ts` do three things:
+- [x] 1.1 Add the optional `object` and `root` fields to the line entry schema in `src/lib/versions-file.ts`, with tests
+- [x] 1.2 Make `scripts/materialize-lines.ts` do two things:
   - honor a per-line `root`;
-  - accept `--only <software>@<line>`;
-  - write every line, the latest included, into a `vX.Y` folder
-- [ ] 1.3 Read which line is the latest from the versions file instead of the `(vX.Y)` folder group, in `src/lib/content-line.ts` and its callers, with tests
+  - accept `--only <software>@<line>`
+- [x] 1.3 Read which line is the latest from the versions file instead of the `(vX.Y)` folder group, in `src/lib/content-line.ts` and its callers, with tests. The folder name itself is unchanged here, so the URLs stay as they are
 
 ## 2. Build targets
 
@@ -27,7 +26,9 @@ Each numbered group below is one commit. For each group:
 
 ## 3. Versioned URLs for every line
 
-- [ ] 3.1 Serve every line, the latest included, under `/<collection>/vX.Y/`, and emit canonical URLs at that path
+- [ ] 3.1 Serve every line, the latest included, under `/<collection>/vX.Y/`, and emit canonical URLs at that path:
+  - write the latest line into a plain `vX.Y` folder, in `versions.ts` and the materializer;
+  - rename the in-place `(vX.Y)` folders to `vX.Y`
 - [ ] 3.2 Extend `src/lib/remark-line-links.ts` to resolve authored version-less links, in HTML and Markdown alike:
   - same collection → the page's own line, the latest included;
   - another versioned collection → the highest published line satisfying the dependency range in the line's own `package.json` (`dependencies`, `peerDependencies`), else its `latest` alias;

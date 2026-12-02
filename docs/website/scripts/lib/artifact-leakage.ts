@@ -15,7 +15,6 @@
 
 import {
   documentedSoftwareOfKind,
-  isCurrentLineFolder,
   PREVIEW,
   type DocumentedSoftware,
 } from '../../src/lib/versions.js';
@@ -51,7 +50,7 @@ export function collectionsFromManifest(): Collection[] {
       package: software.package,
       lines: software.versions.map((entry) => ({
         version: entry.version,
-        current: isCurrentLineFolder(entry.folder),
+        current: entry.current,
       })),
     }),
   );

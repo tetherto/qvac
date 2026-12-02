@@ -3,7 +3,7 @@
 // aliases.
 import {
   getDocumentedSoftware,
-  isCurrentLineFolder,
+  PREVIEW_LINE,
   type DocumentedSoftware,
   type DocumentedVersion,
 } from './versions'
@@ -50,7 +50,7 @@ export function versionOfFile(filePath: string): ContentLine | null {
   // previews, is a line like any non-current one: its links resolve within it.
   const version =
     folder === PREVIEW_FOLDER
-      ? ({ version: PREVIEW_FOLDER, folder: PREVIEW_FOLDER } as unknown as DocumentedVersion)
+      ? (PREVIEW_LINE as unknown as DocumentedVersion)
       : software.versions.find((entry) => entry.folder === folder)
   if (!version) return null
 
@@ -58,6 +58,6 @@ export function versionOfFile(filePath: string): ContentLine | null {
     collection,
     software,
     version,
-    current: isCurrentLineFolder(version.folder),
+    current: version.current,
   }
 }
