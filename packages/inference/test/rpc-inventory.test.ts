@@ -17,6 +17,9 @@ function captureWarnings() {
     if (level === 'warn') warnings.push(message)
   }
   registerLoggingStream(LOG_ID, collect)
+  // Registering delivers the lines the engine buffered since it was last
+  // initialized, which other tests of the same process wrote.
+  warnings.length = 0
   return {
     warnings,
     [Symbol.dispose]() {

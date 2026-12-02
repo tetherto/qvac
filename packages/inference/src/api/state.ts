@@ -1,5 +1,5 @@
 import { send } from '@/dispatch'
-import type { LifecycleState } from '@/schemas/index'
+import type { LifecycleState, RPCOptions } from '@/schemas/index'
 import { InvalidResponseError } from '@/errors/index'
 
 /**
@@ -8,6 +8,7 @@ import { InvalidResponseError } from '@/errors/index'
  * Safe to call from any lifecycle state — `state()` is never blocked by the
  * lifecycle gate (along with `suspend()` and `resume()`).
  *
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns The current lifecycle state:
  *   - `"active"`: all operations are allowed
  *   - `"suspending"` | `"suspended"` | `"resuming"`: non-lifecycle operations
@@ -22,8 +23,8 @@ import { InvalidResponseError } from '@/errors/index'
  *   await resume();
  * }
  */
-export async function state(): Promise<LifecycleState> {
-  const response = await send({ type: 'state' })
+export async function state(options?: RPCOptions): Promise<LifecycleState> {
+  const response = await send({ type: 'state' }, options)
   if (response.type !== 'state') {
     throw new InvalidResponseError('state')
   }

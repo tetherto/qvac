@@ -1186,6 +1186,37 @@ export class OwnerOnlyError extends QvacErrorBase {
   }
 }
 
+/** Why a session handle can no longer be used. */
+export type SessionEndReason = 'closed' | 'shutdown' | 'crashed'
+
+/**
+ * The session handle can no longer reach its session on the runtime: the
+ * caller closed it, the owner shut the runtime down, or the runtime's process
+ * exited. Raised in the caller's process, before the request is sent.
+ */
+export class SessionInvalidatedError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly reason: SessionEndReason
+
+  constructor(sessionId: string, reason: SessionEndReason, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_INVALIDATED, [sessionId, reason], cause))
+    this.sessionId = sessionId
+    this.reason = reason
+  }
+}
+
+/** A model id that a now-invalid session loaded; the model is gone with it. */
+export class ModelHandleInvalidatedError extends QvacErrorBase {
+  readonly modelId: string
+  readonly sessionId: string
+
+  constructor(modelId: string, sessionId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.MODEL_HANDLE_INVALIDATED, [modelId, sessionId], cause))
+    this.modelId = modelId
+    this.sessionId = sessionId
+  }
+}
+
 // ============== Session endpoint ==============
 
 /**

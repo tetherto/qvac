@@ -23,6 +23,7 @@ import {
   type AudioUnderstandResult,
   type InferenceBackendDiagnostics,
   type LegacyAudioGenParams,
+  type RPCOptions,
   renameLegacyAudioGenParams
 } from '@/schemas/index'
 import { warnLegacyKey } from '@/runtime/legacy-keys'
@@ -119,6 +120,7 @@ function concatenateChunks(chunks: Uint8Array[]) {
  * MiniMax-Music3 AudioGen model.
  *
  * @param params - AudioGen request parameters (model, caption, optional lyrics, seed, bpm, etc.).
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A result object exposing `requestId`, `progressStream` (async iterator of `{ stage, step, total }`), `audio` (promise of the generated PCM and its format), `chunkStream` (the same PCM as one `Int16Array` per engine chunk; the engines emit one chunk when generation finishes), `encoded` (promise of the file for `outputFormat`, or `undefined`), `stats` (promise of generation statistics), and `diagnostics` (promise of the backend selection detail for the run).
  *
  * @example
@@ -130,7 +132,10 @@ function concatenateChunks(chunks: Uint8Array[]) {
  * const { pcm, sampleRate, channels, bitsPerSample } = await audio;
  * ```
  */
-export function audioGen(params: AudioGenClientParams & LegacyAudioGenParams): AudioGenResult {
+export function audioGen(
+  params: AudioGenClientParams & LegacyAudioGenParams,
+  options?: RPCOptions
+): AudioGenResult {
   const parsed = parseClientInput(
     audioGenClientParamsSchema,
     renameLegacyAudioGenParams(params, warnLegacyKey)
@@ -141,7 +146,7 @@ export function audioGen(params: AudioGenClientParams & LegacyAudioGenParams): A
     type: 'audioGenStream',
     requestId
   }
-  return collectAudioRun(request, requestId, audioGenStreamResponseSchema)
+  return collectAudioRun(request, requestId, audioGenStreamResponseSchema, options)
 }
 
 /**
@@ -155,6 +160,7 @@ export function audioGen(params: AudioGenClientParams & LegacyAudioGenParams): A
  *   controls that apply to every operation: `seed`, a timbre `referenceAudio`, the prompt
  *   metadata (`vocalLanguage`, `bpm`, `keyScale`, `timeSignature`, `augmentCaptionWithMetadata`),
  *   the Repaint DCW controls, and per-run `inferenceSteps` and `shift`.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns The same run shape as `audioGen()`: `requestId`, `progressStream`, `audio`, `chunkStream`, `encoded`, `stats`, and `diagnostics`.
  *
  * @example
@@ -171,7 +177,10 @@ export function audioGen(params: AudioGenClientParams & LegacyAudioGenParams): A
  * const { pcm, sampleRate, channels, bitsPerSample } = await run.audio;
  * ```
  */
-export function audioEdit(params: AudioEditClientParams & LegacyAudioGenParams): AudioGenResult {
+export function audioEdit(
+  params: AudioEditClientParams & LegacyAudioGenParams,
+  options?: RPCOptions
+): AudioGenResult {
   const parsed = parseClientInput(
     audioEditClientParamsSchema,
     renameLegacyAudioGenParams(params, warnLegacyKey)
@@ -182,7 +191,7 @@ export function audioEdit(params: AudioEditClientParams & LegacyAudioGenParams):
     type: 'audioEditStream',
     requestId
   }
-  return collectAudioRun(request, requestId, audioEditStreamResponseSchema)
+  return collectAudioRun(request, requestId, audioEditStreamResponseSchema, options)
 }
 
 /**
@@ -192,6 +201,7 @@ export function audioEdit(params: AudioEditClientParams & LegacyAudioGenParams):
  * `audioCodes` can be fed straight back into `audioGen()`.
  *
  * @param params - Loaded model ID, the source audio, and optional LM sampling controls.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns `requestId`, `progressStream`, the `description`, `stats`, and `diagnostics`.
  *
  * @example
@@ -200,7 +210,10 @@ export function audioEdit(params: AudioEditClientParams & LegacyAudioGenParams):
  * const { caption, bpm, keyScale, audioCodes } = await run.description;
  * ```
  */
-export function audioUnderstand(params: AudioUnderstandClientParams): AudioUnderstandResult {
+export function audioUnderstand(
+  params: AudioUnderstandClientParams,
+  options?: RPCOptions
+): AudioUnderstandResult {
   const parsed = parseClientInput(audioUnderstandClientParamsSchema, params)
   const requestId = generateRandomRequestId()
   const request: AudioUnderstandRequest = {
@@ -226,7 +239,8 @@ export function audioUnderstand(params: AudioUnderstandClientParams): AudioUnder
         }
         return result
       }
-    }
+    },
+    options
   )
 
   return { requestId, progressStream, description: payload, stats, diagnostics }
@@ -262,7 +276,8 @@ function collectRun<TFrame extends RunFrame, TPayload>(
   request: AudioRunRequest | AudioUnderstandRequest,
   requestId: string,
   responseSchema: z.ZodType<TFrame>,
-  sink: RunSink<TFrame, TPayload>
+  sink: RunSink<TFrame, TPayload>,
+  options?: RPCOptions
 ) {
   const wireType = request.type
 
@@ -302,7 +317,7 @@ function collectRun<TFrame extends RunFrame, TPayload>(
     let receivedDone = false
     let failure: Error | undefined
     try {
-      for await (const response of stream(request)) {
+      for await (const response of stream(request, options)) {
         if (
           !response ||
           typeof response !== 'object' ||
@@ -356,7 +371,8 @@ function collectRun<TFrame extends RunFrame, TPayload>(
 function collectAudioRun(
   request: AudioRunRequest,
   requestId: string,
-  responseSchema: z.ZodType<AudioRunFrame>
+  responseSchema: z.ZodType<AudioRunFrame>,
+  options?: RPCOptions
 ): AudioGenResult {
   const wireType = request.type
   const pcmChunks: Uint8Array[] = []
@@ -430,7 +446,8 @@ function collectAudioRun(
       close(error) {
         chunks.close(error)
       }
-    }
+    },
+    options
   )
 
   const audio = payload.then((settled) => settled.audio)

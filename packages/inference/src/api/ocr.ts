@@ -3,7 +3,8 @@ import {
   type OCRStreamRequest,
   type OCRClientParams,
   type OCRTextBlock,
-  type OCRStats
+  type OCRStats,
+  type RPCOptions
 } from '@/schemas/index'
 import { stream as streamRpc } from '@/dispatch'
 
@@ -15,6 +16,7 @@ import { stream as streamRpc } from '@/dispatch'
  * @param params.image - Image input as either a file path (string) or image buffer
  * @param params.options - Optional OCR options (e.g., paragraph mode)
  * @param params.stream - Whether to stream blocks as they're detected (true) or return all at once (false). Defaults to false
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns Object with blockStream generator, blocks promise, and stats promise
  * @example
  * ```typescript
@@ -31,7 +33,10 @@ import { stream as streamRpc } from '@/dispatch'
  * }
  * ```
  */
-export function ocr(params: OCRClientParams): {
+export function ocr(
+  params: OCRClientParams,
+  options?: RPCOptions
+): {
   blockStream: AsyncGenerator<OCRTextBlock[]>
   blocks: Promise<OCRTextBlock[]>
   stats: Promise<OCRStats | undefined>
@@ -54,7 +59,7 @@ export function ocr(params: OCRClientParams): {
 
   if (params.stream) {
     const blockStream = (async function* () {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (response.type === 'ocrStream') {
           const streamResponse = ocrStreamResponseSchema.parse(response)
           if (streamResponse.blocks && streamResponse.blocks.length > 0) {
@@ -80,7 +85,7 @@ export function ocr(params: OCRClientParams): {
 
     const blocksPromise = (async () => {
       let allBlocks: OCRTextBlock[] = []
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (response.type === 'ocrStream') {
           const streamResponse = ocrStreamResponseSchema.parse(response)
           if (streamResponse.blocks) {

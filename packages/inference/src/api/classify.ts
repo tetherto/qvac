@@ -2,7 +2,8 @@ import {
   classifyResponseSchema,
   type ClassifyRequest,
   type ClassifyClientParams,
-  type ClassificationResult
+  type ClassificationResult,
+  type RPCOptions
 } from '@/schemas/index'
 import { stream as streamRpc } from '@/dispatch'
 import { encodeBase64 } from '@/utils/encoding'
@@ -16,6 +17,7 @@ import { encodeBase64 } from '@/utils/encoding'
  * @param params.modelId - The identifier of the loaded classification model
  * @param params.image - JPEG or PNG buffer; raw RGB bytes also accepted with `width`, `height`, `channels`
  * @param params.topK - Limit results to top-K classes (default: all)
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns Sorted classification results, highest confidence first
  *
  * @example
@@ -30,7 +32,10 @@ import { encodeBase64 } from '@/utils/encoding'
  * await unloadModel({ modelId });
  * ```
  */
-export async function classify(params: ClassifyClientParams): Promise<ClassificationResult[]> {
+export async function classify(
+  params: ClassifyClientParams,
+  options?: RPCOptions
+): Promise<ClassificationResult[]> {
   const request: ClassifyRequest = {
     type: 'classify',
     modelId: params.modelId,
@@ -41,7 +46,7 @@ export async function classify(params: ClassifyClientParams): Promise<Classifica
     ...(params.channels !== undefined && { channels: params.channels })
   }
 
-  for await (const response of streamRpc(request)) {
+  for await (const response of streamRpc(request, options)) {
     if (
       response &&
       typeof response === 'object' &&

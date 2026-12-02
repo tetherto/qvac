@@ -1,4 +1,5 @@
 import {
+  type RPCOptions,
   type VlaClientRunParams,
   type VlaClientRunResult,
   type VlaEmbodimentSelection,
@@ -59,6 +60,7 @@ function f32FromBase64(b64: string): Float32Array {
  * @param params.noise - Optional seeded noise prior
  *   (`Float32Array` of length `hparams.chunkSize * hparams.maxActionDim`).
  *   When omitted the addon samples its own prior.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A `VlaClientRunResult` with the produced `actions` Float32Array
  *   (length `chunkSize * actionDim`), the corresponding `chunkSize` /
  *   `actionDim` returned by the addon, and optional per-stage `stats`.
@@ -82,7 +84,10 @@ function f32FromBase64(b64: string): Float32Array {
  * });
  * ```
  */
-export async function vla(params: VlaClientRunParams): Promise<VlaClientRunResult> {
+export async function vla(
+  params: VlaClientRunParams,
+  options?: RPCOptions
+): Promise<VlaClientRunResult> {
   const wireRequest: VlaRunRequest = {
     type: 'vlaRun',
     modelId: params.modelId,
@@ -97,11 +102,14 @@ export async function vla(params: VlaClientRunParams): Promise<VlaClientRunResul
     })
   }
 
-  const result = await invokePlugin<VlaRunResponse, VlaRunRequest>({
-    modelId: params.modelId,
-    handler: VLA_RUN_HANDLER,
-    params: wireRequest
-  })
+  const result = await invokePlugin<VlaRunResponse, VlaRunRequest>(
+    {
+      modelId: params.modelId,
+      handler: VLA_RUN_HANDLER,
+      params: wireRequest
+    },
+    options
+  )
 
   const parsed = vlaRunResponseSchema.parse(result)
   return {
@@ -117,22 +125,29 @@ export async function vla(params: VlaClientRunParams): Promise<VlaClientRunResul
  * name. Useful to size token / state / noise buffers before calling `vla()`.
  *
  * @param params - Identifier of the loaded VLA model.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns The model's hparams and the human-readable backend name
  *   (`"CPU"` / `"Vulkan"` / `"Metal"` / `"OpenCL"` / `null` if the addon
  *   has not surfaced one).
  */
-export async function vlaHparams(params: {
-  modelId: string
-}): Promise<{ hparams: VlaHparams; backendName: string | null }> {
+export async function vlaHparams(
+  params: {
+    modelId: string
+  },
+  options?: RPCOptions
+): Promise<{ hparams: VlaHparams; backendName: string | null }> {
   const wireRequest: VlaHparamsRequest = {
     type: 'vlaHparams',
     modelId: params.modelId
   }
-  const result = await invokePlugin<VlaHparamsResponse, VlaHparamsRequest>({
-    modelId: params.modelId,
-    handler: VLA_HPARAMS_HANDLER,
-    params: wireRequest
-  })
+  const result = await invokePlugin<VlaHparamsResponse, VlaHparamsRequest>(
+    {
+      modelId: params.modelId,
+      handler: VLA_HPARAMS_HANDLER,
+      params: wireRequest
+    },
+    options
+  )
   return vlaHparamsResponseSchema.parse(result)
 }
 
@@ -156,6 +171,7 @@ export async function vlaHparams(params: {
  * @param params.embodiment - The embodiment to activate: a tag string, a
  *   numeric `cat_id` (0..31), or `{ tag | catId, numCameras }` where
  *   `numCameras` overrides the camera count stored in the GGUF.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns The refreshed model hparams after the switch.
  *
  * @example
@@ -171,19 +187,25 @@ export async function vlaHparams(params: {
  * console.log(hparams.selectedEmbodimentTag, hparams.numCameras);
  * ```
  */
-export async function vlaSetEmbodiment(params: {
-  modelId: string
-  embodiment: VlaEmbodimentSelection
-}): Promise<{ hparams: VlaHparams }> {
+export async function vlaSetEmbodiment(
+  params: {
+    modelId: string
+    embodiment: VlaEmbodimentSelection
+  },
+  options?: RPCOptions
+): Promise<{ hparams: VlaHparams }> {
   const wireRequest: VlaSetEmbodimentRequest = {
     type: 'vlaSetEmbodiment',
     modelId: params.modelId,
     embodiment: params.embodiment
   }
-  const result = await invokePlugin<VlaSetEmbodimentResponse, VlaSetEmbodimentRequest>({
-    modelId: params.modelId,
-    handler: VLA_SET_EMBODIMENT_HANDLER,
-    params: wireRequest
-  })
+  const result = await invokePlugin<VlaSetEmbodimentResponse, VlaSetEmbodimentRequest>(
+    {
+      modelId: params.modelId,
+      handler: VLA_SET_EMBODIMENT_HANDLER,
+      params: wireRequest
+    },
+    options
+  )
   return vlaSetEmbodimentResponseSchema.parse(result)
 }

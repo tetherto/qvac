@@ -1,5 +1,10 @@
 import { send } from '@/dispatch'
-import { type CancelClientInput, type CancelParams, type CancelRequest } from '@/schemas/index'
+import {
+  type CancelClientInput,
+  type CancelParams,
+  type CancelRequest,
+  type RPCOptions
+} from '@/schemas/index'
 import { InvalidResponseError, CancelFailedError } from '@/errors/index'
 
 /**
@@ -23,6 +28,7 @@ import { InvalidResponseError, CancelFailedError } from '@/errors/index'
  * the 0.11.0 changelog / release notes.
  *
  * @param params - The cancellation parameters.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @throws {QvacErrorBase} When the response type is invalid or the cancellation fails.
  *
  * @example
@@ -34,14 +40,14 @@ import { InvalidResponseError, CancelFailedError } from '@/errors/index'
  * // Broad-cancel every inference running on a model
  * await cancel({ modelId: "model-123", kind: "completion" });
  */
-export async function cancel(params: CancelClientInput) {
+export async function cancel(params: CancelClientInput, options?: RPCOptions) {
   const wireParams = normalizeCancelParams(params)
   const request: CancelRequest = {
     type: 'cancel',
     ...wireParams
   }
 
-  const response = await send(request)
+  const response = await send(request, options)
   if (response.type !== 'cancel') {
     throw new InvalidResponseError('cancel')
   }

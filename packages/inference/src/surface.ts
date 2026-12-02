@@ -248,6 +248,8 @@ export {
   OwnerOnlyError,
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
+  SessionInvalidatedError,
+  ModelHandleInvalidatedError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
   EndpointProtocolIncompatibleError,
@@ -267,6 +269,41 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial } from '@/errors/index'
+
+// The caller side of sessions: the handle and the record behind it. A host
+// builds a handle over its own operations and transport: in process here, over
+// RPC in @qvac/sdk.
+export {
+  createSessionHandle,
+  closeSessionRecord,
+  SESSION_OPERATION_OPTIONS,
+  type OpenSessionOptions,
+  type SessionHandle,
+  type SessionHandleInput,
+  type SessionOperationName,
+  type SessionOperations,
+  type SessionSend
+} from '@/session/handle'
+export {
+  OWNER_HANDLE_ID,
+  assertOwnerModelUsable,
+  assertSessionUsable,
+  awaitSessionUsable,
+  bindSession,
+  createSessionRecord,
+  endAllSessions,
+  endSession,
+  hasClientSessions,
+  isModelHeldBySession,
+  isSessionEnded,
+  recordHeldModel,
+  releaseHeldModel,
+  resetSessionRegistry,
+  sessionOf,
+  trackedSessionCount,
+  type SessionEndReason,
+  type SessionRecord
+} from '@/session/record'
 
 // Logging
 export { getLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'

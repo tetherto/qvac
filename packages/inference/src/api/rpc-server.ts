@@ -3,7 +3,8 @@ import {
   type StopRpcServerOptions,
   type DiscoverRpcServersOptions,
   type RpcServerInfo,
-  type RpcServerCandidate
+  type RpcServerCandidate,
+  type RPCOptions
 } from '@/schemas/index'
 import { send } from '@/dispatch'
 import { InvalidResponseError } from '@/errors/index'
@@ -42,16 +43,23 @@ export async function stopRpcServer(options: StopRpcServerOptions): Promise<void
  * RDMA availability is a server-side offer, not a guarantee of the negotiated transport.
  * Use getRpcDeviceMap with the chosen endpoint registration order before loadModel.
  * Cancel a pending search with its promise.requestId.
+ *
+ * @param rpcOptions - Optional RPC options (timeout, profiling, force new connection).
  */
 export function discoverRpcServers(
-  options: DiscoverRpcServersOptions
+  options: DiscoverRpcServersOptions,
+  rpcOptions?: RPCOptions
 ): Promise<RpcServerCandidate[]> & { requestId: string } {
   const requestId = generateRequestId()
-  return decoratePromise(runDiscoverRpcServers(options, requestId), { requestId })
+  return decoratePromise(runDiscoverRpcServers(options, requestId, rpcOptions), { requestId })
 }
 
-async function runDiscoverRpcServers(options: DiscoverRpcServersOptions, requestId: string) {
-  const response = await send({ ...options, type: 'discoverRpcServers', requestId })
+async function runDiscoverRpcServers(
+  options: DiscoverRpcServersOptions,
+  requestId: string,
+  rpcOptions?: RPCOptions
+) {
+  const response = await send({ ...options, type: 'discoverRpcServers', requestId }, rpcOptions)
   if (response.type !== 'discoverRpcServers') throw new InvalidResponseError('discoverRpcServers')
   return response.servers
 }

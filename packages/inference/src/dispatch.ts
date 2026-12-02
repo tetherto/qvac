@@ -36,6 +36,12 @@ import {
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
+import {
+  assertSessionUsable,
+  awaitSessionUsable,
+  endAllSessions,
+  sessionOf
+} from '@/session/record'
 import { getRequestRegistry } from '@/runtime/request-context'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import {
@@ -427,11 +433,49 @@ async function* streamWithProgress(
   if (handlerError) throw handlerError
 }
 
-/** `options.signal` aborting cancels the request; see `bindTransportSignal`. */
-export async function send<T extends Request>(
+/**
+ * A call that names a session in its options runs as that session: the id
+ * replaces any id the request carries, so a caller holding a session handle
+ * cannot send a request as another session. Only `openSession` and
+ * `closeSession` name the session they act on themselves. A call made through
+ * a handle also waits for the session to be open, and is refused here once the
+ * session has ended. A call without `sessionId` in its options is unchanged.
+ */
+function asSession<T extends Request>(request: T, options?: AbortableRPCOptions): T | Promise<T> {
+  // An owner call stays synchronous up to the engine's readiness check.
+  if (options?.sessionId === undefined) return request
+  return stampSession(request, options.sessionId, options)
+}
+
+async function stampSession<T extends Request>(
   request: T,
+  sessionId: string,
+  options: AbortableRPCOptions
+): Promise<T> {
+  const record = sessionOf(options)
+  if (record) await awaitSessionUsable(record, request as { modelId?: string | undefined })
+  if (request.type === 'openSession' || request.type === 'closeSession') return request
+  return { ...request, sessionId }
+}
+
+// `close()` can end a session while its request waits for the engine to be
+// ready. The request then fails with the session's own error instead of
+// `SessionNotOpenError` from an engine that was started again for it.
+function assertSessionStillUsable(request: Request, options?: AbortableRPCOptions): void {
+  const record = sessionOf(options)
+  if (record) assertSessionUsable(record, request as { modelId?: string | undefined })
+}
+
+/**
+ * `options.signal` aborting cancels the request (see `bindTransportSignal`);
+ * `options.sessionId` names the session the request runs as (see `asSession`).
+ */
+export async function send<T extends Request>(
+  input: T,
   options?: AbortableRPCOptions
 ): Promise<Response> {
+  const stamped = asSession(input, options)
+  const request = stamped instanceof Promise ? await stamped : stamped
   await ensureReady(
     request.type === 'startRpcServer' ||
       request.type === 'stopRpcServer' ||
@@ -439,6 +483,7 @@ export async function send<T extends Request>(
       request.type === 'getRuntimeCapabilities' ||
       (request.type === 'cancel' && request.operation === 'request')
   )
+  assertSessionStillUsable(request, options)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
@@ -467,13 +512,17 @@ export async function send<T extends Request>(
 /**
  * `options.signal` aborting cancels the request (see `bindTransportSignal`)
  * and ends the stream of a handler with `endsOnAbort`, which registers no
- * request.
+ * request. `options.sessionId` names the session the request runs as (see
+ * `asSession`).
  */
 export async function* stream<T extends Request>(
-  request: T,
+  input: T,
   options?: AbortableRPCOptions
 ): AsyncGenerator<Response> {
+  const stamped = asSession(input, options)
+  const request = stamped instanceof Promise ? await stamped : stamped
   await ensureReady()
+  assertSessionStillUsable(request, options)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
@@ -525,12 +574,18 @@ export interface DuplexSession {
   responseStream: DuplexReadable
 }
 
-/** `options.signal` aborting cancels the request; see `bindTransportSignal`. */
+/**
+ * `options.signal` aborting cancels the request (see `bindTransportSignal`);
+ * `options.sessionId` names the session the request runs as (see `asSession`).
+ */
 export async function duplex<T extends Request>(
-  request: T,
+  input: T,
   options?: AbortableRPCOptions
 ): Promise<DuplexSession> {
+  const stamped = asSession(input, options)
+  const request = stamped instanceof Promise ? await stamped : stamped
   await ensureReady()
+  assertSessionStillUsable(request, options)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
@@ -579,7 +634,9 @@ export async function duplex<T extends Request>(
   }
 }
 
+/** Owner shutdown. Every session handle opened in this process ends with it. */
 export async function close(): Promise<void> {
+  endAllSessions('shutdown')
   // Bump the generation so an in-flight `performReady` does not mark readiness;
   // the next send re-initializes.
   generation++

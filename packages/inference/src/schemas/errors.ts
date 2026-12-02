@@ -15,6 +15,8 @@ export const ERROR_CODES = {
 
   // Dispatch (50,200-50,399)
   RPC_NO_HANDLER: 50200,
+  SESSION_INVALIDATED: 50208,
+  MODEL_HANDLE_INVALIDATED: 50209,
 
   // Config file resolution (50,600-50,799)
   CONFIG_FILE_INVALID: 50603,
@@ -202,6 +204,16 @@ const errorDefinitions: ErrorCodesMap = {
     name: 'RPC_NO_HANDLER',
     message: (requestType: string) =>
       `No handler function registered for request type: ${requestType}`
+  },
+  [ERROR_CODES.SESSION_INVALIDATED]: {
+    name: 'SESSION_INVALIDATED',
+    message: (sessionId: string, reason: string) =>
+      `Session "${sessionId}" is no longer usable (${reason}); open a new session`
+  },
+  [ERROR_CODES.MODEL_HANDLE_INVALIDATED]: {
+    name: 'MODEL_HANDLE_INVALIDATED',
+    message: (modelId: string, sessionId: string) =>
+      `Model "${modelId}" is no longer loaded: the runtime or session that held it ("${sessionId}") is gone; load it again`
   },
 
   // Config file resolution

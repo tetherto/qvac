@@ -1,4 +1,4 @@
-import { type HeartbeatRequest, type HeartbeatResponse } from '@/schemas/index'
+import { type HeartbeatRequest, type HeartbeatResponse, type RPCOptions } from '@/schemas/index'
 import { send } from '@/dispatch'
 import { InvalidResponseError } from '@/errors/index'
 
@@ -6,16 +6,17 @@ import { InvalidResponseError } from '@/errors/index'
  * Checks whether the local engine is responsive by sending a heartbeat
  * round-trip.
  *
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A promise that resolves to a heartbeat response.
  * @throws {QvacErrorBase} When the response is invalid.
  *
  * @example
  * await heartbeat();
  */
-export async function heartbeat(): Promise<HeartbeatResponse> {
+export async function heartbeat(options?: RPCOptions): Promise<HeartbeatResponse> {
   const request: HeartbeatRequest = { type: 'heartbeat' }
 
-  const response = await send(request)
+  const response = await send(request, options)
   if (response.type !== 'heartbeat') {
     throw new InvalidResponseError('heartbeat')
   }

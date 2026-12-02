@@ -1,5 +1,6 @@
 import { send, stream } from '@/dispatch'
 import { startLoggingStreamForModel } from '@/api/logging-stream-registry'
+import { sessionOf } from '@/session/record'
 import {
   type LoadModelOptions,
   type LoadCustomPluginModelOptions,
@@ -341,11 +342,12 @@ async function runLoadModel(
         }
 
         const modelId = response.modelId!
+        sessionOf(rpcOptions)?.heldModels.add(modelId)
 
         // Start logging stream in the background if logger is provided, catch to avoid failing the entire loadModel operation
         if (modelLogger) {
           try {
-            startLoggingStreamForModel(modelId, modelLogger)
+            startLoggingStreamForModel(modelId, modelLogger, rpcOptions)
           } catch (error) {
             logger.warn(`Failed to start logging stream for model ${modelId}:`, error)
           }
@@ -368,10 +370,11 @@ async function runLoadModel(
   }
 
   const modelId = response.modelId!
+  sessionOf(rpcOptions)?.heldModels.add(modelId)
 
   if (modelLogger) {
     try {
-      startLoggingStreamForModel(modelId, modelLogger)
+      startLoggingStreamForModel(modelId, modelLogger, rpcOptions)
     } catch (error) {
       logger.warn(`Failed to start logging stream for model ${modelId}:`, error)
     }

@@ -3,7 +3,8 @@ import {
   renameLegacyDiffusionParams,
   type DiffusionStreamRequest,
   type LegacyDiffusionClientParams,
-  type DiffusionStats
+  type DiffusionStats,
+  type RPCOptions
 } from '@/schemas/index'
 import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { stream as streamRpc } from '@/dispatch'
@@ -25,6 +26,7 @@ interface DiffusionResult {
  * Generates images using a loaded diffusion model.
  *
  * @param params - Diffusion request parameters (model, prompt, dimensions, sampler, seed, etc.).
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A result object exposing `progressStream` (async iterator of `{ step, totalSteps, elapsedMs }`), `outputs` (promise of the generated image buffers), and `stats` (promise of generation statistics).
  * @throws {InferenceCancelledError} The run's promises reject and progress stream throws when an active generation is cancelled.
  * @throws {RequestRejectedByPolicyError} The run rejects when another image or video generation owns the model.
@@ -130,7 +132,10 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(params: LegacyDiffusionClientParams): DiffusionResult {
+export function diffusion(
+  params: LegacyDiffusionClientParams,
+  options?: RPCOptions
+): DiffusionResult {
   const { initImage, initImages, ...rest } = renameLegacyDiffusionParams(params, warnLegacyKey)
 
   const request: DiffusionStreamRequest = {
@@ -166,7 +171,7 @@ export function diffusion(params: LegacyDiffusionClientParams): DiffusionResult 
 
   const processResponses = async () => {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

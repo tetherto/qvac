@@ -1,39 +1,19 @@
-import type {
-  CloseSessionRequest,
-  OpenSessionRequest,
-  RPCOptions,
-  AbortableRPCOptions
+import {
+  closeSessionRecord as closeRecord,
+  createSessionHandle as createHandle,
+  type OpenSessionOptions,
+  type OpenSessionRequest,
+  type RPCOptions
 } from '@qvac/inference/surface'
 import * as api from '@/client/api'
 import { createVectorIndexClient } from '@/client/api/vector-index'
 import { send } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
-import {
-  bindSession,
-  createSessionRecord,
-  endSession,
-  isModelHeldBySession,
-  isSessionEnded,
-  type SessionRecord
-} from '@/client/session-registry'
+import { createSessionRecord, type SessionRecord } from '@/client/session-registry'
 import { bindChannel, type SessionChannel } from '@/client/endpoint/channel'
-import { InvalidResponseError, SessionInvalidatedError } from '@/utils/errors-client'
+import { InvalidResponseError } from '@/utils/errors-client'
 
-export interface OpenSessionOptions {
-  /** Label for worker logs and diagnostics. */
-  name?: string
-  /**
-   * Permissions the session may use, one per operation:
-   * `<capability ID>/<operation>`, such as `transcription/transcribe`, or
-   * `runtime/<operation>` for an operation the runtime serves itself, such as
-   * `runtime/loadModel`; `RUNTIME_PERMISSION_OPERATIONS` lists them.
-   * `capabilityPermissions()` lists every operation of a contract. Omitted:
-   * the session is unrestricted. An
-   * empty list allows only operations that need no permission. The worker
-   * refuses an operation outside the grant with `CapabilityNotGrantedError`.
-   */
-  grant?: readonly string[]
-}
+export type { OpenSessionOptions }
 
 type Api = typeof api
 
@@ -174,31 +154,12 @@ async function sendOpenSession(request: OpenSessionRequest): Promise<void> {
 }
 
 /** `session.close()`, with the transport passed in so tests can fail it. */
-export async function closeSessionRecord(
+export function closeSessionRecord(
   record: SessionRecord,
   options?: RPCOptions,
   sendRequest: typeof send = send
 ): Promise<void> {
-  const assertNotEnded = () => {
-    if (isSessionEnded(record)) {
-      throw new SessionInvalidatedError(record.sessionId, record.ended ?? 'closed')
-    }
-  }
-  assertNotEnded()
-  await record.opened
-  // The owner's close can end the session during the wait. Sending then
-  // would start a new worker only to close a session it never had.
-  assertNotEnded()
-  const request: CloseSessionRequest = { type: 'closeSession', sessionId: record.sessionId }
-  try {
-    const response = await sendRequest(request, options)
-    if (response.type !== 'closeSession') throw new InvalidResponseError('closeSession')
-  } finally {
-    // The worker stops accepting the session as soon as the close reaches
-    // it, so a close whose reply was lost (a timeout, a transport error)
-    // still ends it there, and a retry could only get SessionNotOpenError.
-    endSession(record, 'closed')
-  }
+  return closeRecord(record, options, sendRequest)
 }
 
 /** The connection of a session that runs on another process's runtime. */
@@ -207,8 +168,9 @@ export interface ConnectedSessionChannel extends SessionChannel {
 }
 
 /**
- * Builds the handle of a session. With `channel`, every call of the handle is
- * sent on that connection instead of to this process's own worker.
+ * Builds the handle of a session over the SDK's operations. With `channel`,
+ * every call of the handle is sent on that connection instead of to this
+ * process's own worker.
  */
 export function createSessionHandle(
   record: SessionRecord,
@@ -216,134 +178,16 @@ export function createSessionHandle(
   grant: readonly string[] | undefined,
   channel?: ConnectedSessionChannel
 ): QvacSession {
-  const { sessionId, opened } = record
-  // Session-stamped options for every wire call made through the handle. A
-  // caller's own options are kept; `sessionId` is set by the handle, and the
-  // record behind it rides along for the RPC layer's local checks.
-  const withSession = <T extends RPCOptions | AbortableRPCOptions | undefined>(options: T) => {
-    const stamped = { ...options, sessionId } as NonNullable<T>
-    bindSession(stamped, record)
-    if (channel) bindChannel(stamped, channel)
-    return stamped
-  }
-
-  // `closeSession` names its session in the request, so it is sent without the
-  // session stamp. On a connection it still has to travel on that connection.
-  const close = channel
-    ? async (options?: RPCOptions) => {
-        try {
-          await closeSessionRecord(record, options, (request, rpcOptions) => {
-            const onChannel = { ...rpcOptions }
-            bindChannel(onChannel, channel)
-            return send(request, onChannel)
-          })
-        } finally {
-          channel.close()
-        }
-      }
-    : (options?: RPCOptions) => closeSessionRecord(record, options)
-
-  // A vector index handle outlives the call that opened it, so its client is
-  // built over a session-stamped transport: every later call on the handle
-  // runs as this session too.
-  const vectorIndexes = createVectorIndexClient((request, options) =>
-    send(request, withSession(options))
-  )
-
-  // `loadModel` is overloaded, so its parameter type is not contextually
-  // available; the public type is restored by the cast.
-  const loadModel = ((options: unknown, rpcOptions?: RPCOptions) =>
-    api.loadModel(options as never, withSession(rpcOptions))) as Api['loadModel']
-
-  return {
-    sessionId,
+  return createHandle({
+    record,
     name,
-    grant: grant ? Object.freeze([...grant]) : undefined,
-    opened,
-    isModelHeld: (modelId) => isModelHeldBySession(record, modelId),
-    close,
-
-    loadModel,
-    unloadModel: (params, options) => api.unloadModel(params, withSession(options)),
-    downloadAsset: (options, rpcOptions) => api.downloadAsset(options, withSession(rpcOptions)),
-    completion: (params) =>
-      api.completion({ ...params, rpcOptions: withSession(params.rpcOptions) }),
-    batchCompletion: (params) =>
-      api.batchCompletion({ ...params, rpcOptions: withSession(params.rpcOptions) }),
-    embed: ((params, options) =>
-      api.embed(params as Parameters<Api['embed']>[0], withSession(options))) as Api['embed'],
-    embedBatch: (params, options) => api.embedBatch(params, withSession(options)),
-    decide: ((params, options) =>
-      api.decide(params as Parameters<Api['decide']>[0], withSession(options))) as Api['decide'],
-    rerank: (params, options) => api.rerank(params, withSession(options)),
-    transcribe: ((params, options) =>
-      api.transcribe(
-        params as Parameters<Api['transcribe']>[0],
-        withSession(options)
-      )) as Api['transcribe'],
-    transcribeStream: ((params, options) =>
-      api.transcribeStream(
-        params as Parameters<Api['transcribeStream']>[0],
-        withSession(options)
-      )) as Api['transcribeStream'],
-    bciTranscribe: ((params, options) =>
-      api.bciTranscribe(
-        params as Parameters<Api['bciTranscribe']>[0],
-        withSession(options)
-      )) as Api['bciTranscribe'],
-    bciTranscribeStream: ((params, options) =>
-      api.bciTranscribeStream(
-        params as Parameters<Api['bciTranscribeStream']>[0],
-        withSession(options)
-      )) as Api['bciTranscribeStream'],
-    translate: (params, options) => api.translate(params, withSession(options)),
-    textToSpeech: (params, options) => api.textToSpeech(params, withSession(options)),
-    textToSpeechStream: (params, options) => api.textToSpeechStream(params, withSession(options)),
-    finetune: ((params, options) =>
-      api.finetune(
-        params as Parameters<Api['finetune']>[0],
-        withSession(options)
-      )) as Api['finetune'],
-    cancel: (params, options) => api.cancel(params, withSession(options)),
-    createVectorIndex: vectorIndexes.createVectorIndex,
-    loadVectorIndex: vectorIndexes.loadVectorIndex,
-    ocr: (params, options) => api.ocr(params, withSession(options)),
-    classify: (params, options) => api.classify(params, withSession(options)),
-    estimateDisparity: (params, options) => api.estimateDisparity(params, withSession(options)),
-    diffusion: (params, options) => api.diffusion(params, withSession(options)),
-    upscale: (params, options) => api.upscale(params, withSession(options)),
-    video: (params, options) => api.video(params, withSession(options)),
-    worldCreateScene: ((params, options) =>
-      api.worldCreateScene(
-        params as Parameters<Api['worldCreateScene']>[0],
-        withSession(options)
-      )) as Api['worldCreateScene'],
-    worldStep: (params, options) => api.worldStep(params, withSession(options)),
-    audioGen: (params, options) => api.audioGen(params, withSession(options)),
-    audioEdit: (params, options) => api.audioEdit(params, withSession(options)),
-    audioUnderstand: (params, options) => api.audioUnderstand(params, withSession(options)),
-    vla: (params, options) => api.vla(params, withSession(options)),
-    vlaHparams: (params, options) => api.vlaHparams(params, withSession(options)),
-    vlaSetEmbodiment: (params, options) => api.vlaSetEmbodiment(params, withSession(options)),
-    invokePlugin: (options, rpcOptions) => api.invokePlugin(options, withSession(rpcOptions)),
-    invokePluginStream: (options, rpcOptions) =>
-      api.invokePluginStream(options, withSession(rpcOptions)),
-    calcTokens: (params, options) => api.calcTokens(params, withSession(options)),
-    getModelInfo: (params, options) => api.getModelInfo(params, withSession(options)),
-    getLoadedModelInfo: (params, options) => api.getLoadedModelInfo(params, withSession(options)),
-    getSystemResources: (input, options) => api.getSystemResources(input, withSession(options)),
-    getRuntimeCapabilities: (options) => api.getRuntimeCapabilities(withSession(options)),
-    assessModelFit: (input, options) => api.assessModelFit(input, withSession(options)),
-    heartbeat: (options) => api.heartbeat(withSession(options)),
-    loggingStream: (params, options) => api.loggingStream(params, withSession(options)),
-    subscribeServerLogs: (handler, options) =>
-      api.subscribeServerLogs(handler, withSession(options)),
-    modelRegistryList: (options) => api.modelRegistryList(withSession(options)),
-    modelRegistrySearch: (params, options) => api.modelRegistrySearch(params, withSession(options)),
-    modelRegistryGetModel: (registryPath, registrySource, options) =>
-      api.modelRegistryGetModel(registryPath, registrySource, withSession(options)),
-    state: (options) => api.state(withSession(options)),
-    discoverRpcServers: (options, rpcOptions) =>
-      api.discoverRpcServers(options, withSession(rpcOptions))
-  }
+    grant,
+    operations: api,
+    send,
+    createVectorIndexClient,
+    ...(channel && {
+      bind: (options: object) => bindChannel(options, channel),
+      onClosed: () => channel.close()
+    })
+  })
 }

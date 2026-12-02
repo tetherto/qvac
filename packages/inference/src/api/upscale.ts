@@ -4,6 +4,7 @@ import {
   type UpscaleStats,
   type UpscaleStreamRequest
 } from '@/schemas/sdcpp-config'
+import type { RPCOptions } from '@/schemas/index'
 import { stream as streamRpc } from '@/dispatch'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
 import { StreamEndedError } from '@/errors/index'
@@ -28,6 +29,7 @@ interface UpscaleResult {
  *
  * @param params - `{ modelId, image, repeats? }`. `image` is raw PNG/JPEG
  *   bytes; they are base64-encoded in the request.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns `{ outputs, stats }` — `outputs` resolves to a single-element
  *   array containing the final upscaled PNG; `stats` resolves to
  *   addon-side stats (load/upscale ms, final width/height, repeats
@@ -50,7 +52,7 @@ interface UpscaleResult {
  * console.log(await stats);
  * ```
  */
-export function upscale(params: UpscaleClientParams): UpscaleResult {
+export function upscale(params: UpscaleClientParams, options?: RPCOptions): UpscaleResult {
   const request: UpscaleStreamRequest = {
     modelId: params.modelId,
     image: encodeBase64(params.image),
@@ -79,7 +81,7 @@ export function upscale(params: UpscaleClientParams): UpscaleResult {
   async function processResponses() {
     let sawDone = false
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

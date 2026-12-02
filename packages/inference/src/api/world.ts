@@ -1,4 +1,5 @@
 import type { WorldSceneClientParams, WorldStepClientParams } from '@/schemas/sdcpp-config'
+import type { RPCOptions } from '@/schemas/index'
 import { stream as streamRpc } from '@/dispatch'
 import {
   createWorldSceneResult,
@@ -27,6 +28,7 @@ import {
  * to completion. Await the result before unloading the model.
  *
  * @param params - Loaded world model ID, scene prompt, first-frame image bytes, optional dimensions, and `returnPack`.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns `requestId` and `stats`; plus `scene` (promise of the pack) when `returnPack: true`.
  * @throws {RequestValidationFailedError} Client-side, before any RPC, if the
  *   prompt is empty, the dimensions are not positive multiples of 32 within the
@@ -79,18 +81,22 @@ import {
  * ```
  */
 export function worldCreateScene(
-  params: WorldSceneClientParams & { returnPack: true }
+  params: WorldSceneClientParams & { returnPack: true },
+  options?: RPCOptions
 ): WorldSceneResultWithPack
 export function worldCreateScene(
-  params: WorldSceneClientParams & { returnPack?: false | undefined }
+  params: WorldSceneClientParams & { returnPack?: false | undefined },
+  options?: RPCOptions
 ): WorldSceneResult
 export function worldCreateScene(
-  params: WorldSceneClientParams
+  params: WorldSceneClientParams,
+  options?: RPCOptions
 ): WorldSceneResult | WorldSceneResultWithPack
 export function worldCreateScene(
-  params: WorldSceneClientParams
+  params: WorldSceneClientParams,
+  options?: RPCOptions
 ): WorldSceneResult | WorldSceneResultWithPack {
-  return createWorldSceneResult(params, streamRpc)
+  return createWorldSceneResult(params, (request) => streamRpc(request, options))
 }
 
 /**
@@ -117,6 +123,7 @@ export function worldCreateScene(
  * mid-block liveness — one tick per `worldStep` call.
  *
  * @param params - Loaded world model ID and the keys held for this block.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns `requestId`, `frameStream`, `progressStream`, `frames` (the whole block), and `stats`.
  * @throws {RequestValidationFailedError} Client-side, before any RPC, on an
  *   unknown walk key.
@@ -156,6 +163,6 @@ export function worldCreateScene(
  * }
  * ```
  */
-export function worldStep(params: WorldStepClientParams): WorldStepResult {
-  return createWorldStepResult(params, streamRpc)
+export function worldStep(params: WorldStepClientParams, options?: RPCOptions): WorldStepResult {
+  return createWorldStepResult(params, (request) => streamRpc(request, options))
 }

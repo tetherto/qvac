@@ -166,6 +166,23 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 `close()` also clears the plugin registry, so if you keep using the API afterward you must `registerPlugin` / `plugins([...])` again first — otherwise the next call throws `PluginsNotRegisteredError`.
 
+## Caller sessions
+
+`openSession()` returns a handle with the operations of the module-level API. Every call made through the handle runs as that session: `cancel` reaches only the session's requests, `loadModel` takes a lease that `unloadModel` releases, and `grant` limits the session to the listed permissions.
+
+```js
+import { openSession } from '@qvac/inference'
+
+const session = openSession({ name: 'summariser', grant: ['completion/completionStream'] })
+const run = session.completion({ modelId, history })
+await session.loadModel({ modelSrc }) // rejects with CapabilityNotGrantedError
+await session.close() // cancels the session's requests and releases its leases
+```
+
+- A call without a session runs as the owner, which no grant limits. A handle therefore limits only code that calls nothing but the handle. To hold a grant against code, run that code in another process and give it a session token, as the next section describes.
+- `session.close()` does not stop the engine. `close()` stops it and ends every session; later calls on a handle then reject with `SessionInvalidatedError`.
+- `@qvac/sdk` builds its `openSession()` and `connectSession()` handles with the same `createSessionHandle` from `@qvac/inference/surface`, over its RPC transport.
+
 ## Sharing the runtime with other processes
 
 A Bare process that runs the engine can let other processes call it. The process that runs the engine is the owner. It mints one session token per caller, each with the permissions that caller may use:

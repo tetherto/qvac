@@ -3,7 +3,8 @@ import {
   renameLegacyVideoParams,
   type LegacyVideoClientParams,
   type VideoClientParams,
-  type VideoStats
+  type VideoStats,
+  type RPCOptions
 } from '@/schemas/index'
 import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { createVideoStreamRequest } from '@/api/video-request'
@@ -28,6 +29,7 @@ export interface VideoResult {
  * Generates a video using a loaded video diffusion model.
  *
  * @param params - Video request parameters (model, prompt, dimensions, frame count, fps, sampler, seed, etc.).
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A result object exposing `requestId` (stable identifier for this in-flight generation), `progressStream` (async iterator of `{ step, totalSteps, elapsedMs }`), `outputs` (promise of the generated video buffers, typically a single AVI file), and `stats` (promise of generation statistics).
  *
  * Supports `txt2vid` (text-to-video) and `img2vid` (image-to-video) for the Wan,
@@ -118,11 +120,11 @@ export interface VideoResult {
  * await cancel(requestId);
  * ```
  */
-export function video(params: LegacyVideoClientParams): VideoResult {
-  return runVideo(renameLegacyVideoParams(params, warnLegacyKey))
+export function video(params: LegacyVideoClientParams, options?: RPCOptions): VideoResult {
+  return runVideo(renameLegacyVideoParams(params, warnLegacyKey), options)
 }
 
-function runVideo(params: VideoClientParams): VideoResult {
+function runVideo(params: VideoClientParams, options?: RPCOptions): VideoResult {
   const requestId = generateRequestId()
   const request = createVideoStreamRequest(params, requestId)
 
@@ -150,7 +152,7 @@ function runVideo(params: VideoClientParams): VideoResult {
 
   async function processResponses() {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

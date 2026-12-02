@@ -2,7 +2,8 @@ import {
   assessModelFitInputSchema,
   type AssessModelFitInput,
   type AssessModelFitRequest,
-  type AssessModelFitResult
+  type AssessModelFitResult,
+  type RPCOptions
 } from '@/schemas/index'
 import { send } from '@/dispatch'
 import { InvalidResponseError } from '@/errors/index'
@@ -21,17 +22,21 @@ import { InvalidResponseError } from '@/errors/index'
  * memory.
  *
  * @param input - The models, each as `loadModel` takes it.
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns The verdict for the set, and each model's own verdict and stats.
  * @throws The error `loadModel` would throw for a load it refuses: no plugin
  *   for the model type, a config the plugin refuses, or a model the fitter
  *   cannot read.
  */
-export async function assessModelFit(input: AssessModelFitInput): Promise<AssessModelFitResult> {
+export async function assessModelFit(
+  input: AssessModelFitInput,
+  options?: RPCOptions
+): Promise<AssessModelFitResult> {
   const parsed = assessModelFitInputSchema.parse(input)
 
   const request: AssessModelFitRequest = { type: 'assessModelFit', ...parsed }
 
-  const response = await send(request)
+  const response = await send(request, options)
   if (response.type !== 'assessModelFit') {
     throw new InvalidResponseError('assessModelFit')
   }
