@@ -31,6 +31,11 @@ Two version placeholders recur and are never interchangeable: `<VERSION>` is the
 | 2 | `/qv-fabric-2-publish <fabric-version> [<fabric-commit>]` | **2a** tag + registry PR, **2b** `@qvac/fabric` bump PR, **2c** watch the `@qvac/fabric` npm release its merge starts, **2d** close the validation PR |
 | 3 | `/qv-fabric-3-release` | **3a** preconditions, **3b** one PR moving every consumer's `@qvac/fabric*` ranges, **3c** watch the consumer npm releases its merge starts |
 
+Phase 1 checks the Fabric Nightly (`fabric-nightly.yml`) first. When it has already built and tested the
+release branch's head on desktop, Phase 1 asks whether to start from that commit and reuse the
+nightly's run instead of validating a different commit. Mobile, the chat-format check and the size
+check still run either way.
+
 Phase 2 never tags fabric before Phase 1's mobile results are in: every Android and iOS run has completed
 and been read, even when desktop is green. A pushed tag is permanent, and mobile is the only CI that runs
 the fabric's device builds.

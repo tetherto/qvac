@@ -77,7 +77,7 @@ When unsure which skill fits, scan the tables below or ask: *"which qv skill sho
 | Skill | Purpose | Use when |
 |-------|---------|----------|
 | [`qv-fabric-rollout`](../qv-fabric-rollout/SKILL.md) | Index of a qvac-fabric rollout: validate, tag and publish, release the consumers; shared rules for CI runs and the npm gate. | Landing a new qvac-fabric version or a `@qvac/fabric` rebuild; start here. **Manual:** `/qv-fabric-rollout` |
-| [`qv-fabric-1-validate`](../qv-fabric-1-validate/SKILL.md) | Overlay an untagged fabric ref (or a registry PR's port) on `packages/fabric`, run every consumer's desktop and mobile CI on that prebuild, check package sizes and chat formats. | Before a fabric version is tagged. **Manual:** `/qv-fabric-1-validate` |
+| [`qv-fabric-1-validate`](../qv-fabric-1-validate/SKILL.md) | Overlay an untagged fabric ref (or a registry PR's port) on `packages/fabric`, run every consumer's desktop and mobile CI on that prebuild, check package sizes and chat formats. Offers to start from the commit the Fabric Nightly already tested. | Before a fabric version is tagged. **Manual:** `/qv-fabric-1-validate` |
 | [`qv-fabric-2-publish`](../qv-fabric-2-publish/SKILL.md) | Tag the validated commit, open the registry PR and the `@qvac/fabric` bump PR, watch the release to the npm gate, close the validation PR. | After Phase 1 is green, or for a `@qvac/fabric` patch. **Manual:** `/qv-fabric-2-publish` |
 | [`qv-fabric-3-release`](../qv-fabric-3-release/SKILL.md) | One PR moving every consumer's `@qvac/fabric` range, then watch the consumer releases to the npm gate. | After a new `@qvac/fabric` minor is public. **Manual:** `/qv-fabric-3-release` |
 

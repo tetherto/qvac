@@ -60,6 +60,19 @@ A fix-only patch (`/qv-fabric-rollout` § Versions) is never derived: its versio
 Never derive a version from the registry's latest entry, the newest `v*` tag or the current `version>=`
 floor — all three hold the previous version.
 
+**Check the Fabric Nightly before settling the ref.** `fabric-nightly.yml` runs desktop and C++ CI each
+night on the release branch's untagged head. Follow
+[references/nightly-start.md](references/nightly-start.md):
+
+- find the newest nightly that built;
+- classify its failures;
+- compare its fabric sha with the proposed ref.
+
+When it qualifies, ask **Start from the nightly's commit** · **Validate `<ref>` instead** · **Abort**
+before the summary below. Starting from it pins the nightly's sha and reuses its run as the Step 6
+desktop run, under the conditions that file lists. Skip this under `--registry-pr`, and for a fix-only
+patch.
+
 **Resolve read-only** (the fabric repo is public; no token):
 
 | Fact | Command |
@@ -116,6 +129,7 @@ Phase 1 — confirm before proceeding:
 
   fabric version   11739.4.0    (derived: temp-11739 head is untagged)
   validating ref   2aa8dbece    (derived: temp-11739 HEAD)  "<subject>"  <date>
+  fabric nightly   <run> built 2aa8dbece: 269 of 276 passed; desktop run reused (user chose the nightly)
   origin           on temp-11739 (compare: identical) ✓
   tag v11739.4.0   does not exist yet ✓
   since v11739.3.0 10 merged fabric PRs: #429 #525 …
@@ -235,7 +249,11 @@ exists.
 
 ## Step 6 — Desktop and C++ CI
 
-Dispatch one run on the validation branch:
+**Started from the nightly** (Step 0): the nightly's `pr-build-test` run is this step's run. Prove
+provenance and check consumer drift as [references/nightly-start.md](references/nightly-start.md) says,
+and dispatch only the packages it lists for a re-test, if any.
+
+Otherwise dispatch one run on the validation branch:
 
 ```bash
 gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f packages=fabric,<consumer>,<consumer>,...
@@ -316,7 +334,8 @@ model (metadata only, no weights), and judge the result with
 ## Step 7 — Mobile CI
 
 Mobile mechanics — inputs, test filters, devices, reading results — are owned by
-`/qv-mobile-test-dispatch` and `docs/ci/MOBILE-ON-DEMAND.md`. What a rollout adds:
+`/qv-mobile-test-dispatch` and `docs/ci/MOBILE-ON-DEMAND.md`. Started from the nightly, the run ids and
+`ref` come from [references/nightly-start.md](references/nightly-start.md) § Step 7. What a rollout adds:
 
 1. **The device must get this ref's fabric and the consumer's bundle.** Fabric comes from a
    `prebuilds-fabric` artifact, taken from `dependency_prebuild_run_id`, else from the `prebuild_run_id`
@@ -386,7 +405,8 @@ check (Step 6b) has no new finding without an owner — or each exception is cit
 
 Update the validation PR body's `## 🔬 Validation runs`:
 
-- one line on provenance: which run's fabric desktop linked, which run's bundle mobile installed;
+- one line on provenance: which run's fabric desktop linked, which run's bundle mobile installed (the
+  nightly's runs, when Step 0 started from it);
 - **Desktop**: the run, the platforms, and any failure with why it is not attributable;
 - **Mobile**: per consumer, the Android and iOS run links, the device, and the groups each covered;
 - **Chat formats**: models audited (registry sweep plus each new format's GGUF), the llm and SDK
