@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An `unknown` `assessFit` result carries the engine's `reason`, typed as
+  `TtsFitUnknownReason`: `compute-path-not-supported`,
+  `coreml-memory-estimate-unavailable` or `measurement-failed`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
 ### Changed
 
 - The README is now a short overview in the structure shared by the speech

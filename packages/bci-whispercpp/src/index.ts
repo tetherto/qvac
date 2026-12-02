@@ -934,6 +934,7 @@ export type {
   BciFitStatus,
   BciFitDevice,
   BciFitStats,
+  BciFitUnknownReason,
 } from "./lib/fit";
 
 export default BCIWhispercpp;
