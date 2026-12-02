@@ -143,9 +143,14 @@ the existing `[Unreleased]` entry into the new heading like any other; under `un
 
 Each entry carries, in this order:
 
-1. `` `@qvac/fabric` dependency bumped `^<old>` -> `^<new>`, which carries `qvac-fabric` `<old>` -> `<new>` ``
-   with a link to the fabric bump PR and a one-line summary of what that fabric brings; the mobile dev and
-   peer dependencies move with it.
+1. `` `@qvac/fabric` dependency bumped `^<old>` -> `^<new>`, which carries `qvac-fabric` `<SHIPPED>` -> `<VERSION>` ``.
+   It links the fabric bump PR and gives a one-line summary of what that fabric brings; the mobile dev
+   and peer dependencies move with it.
+   - `<SHIPPED>` is the qvac-fabric inside the `@qvac/fabric` `<old>` the consumers were on: the
+     validation PR's 🎯 Problem names it.
+   - Check it against `<old>`'s chain, as `/qv-fabric-rollout` § The shipped baseline says. It is never
+     simply the newest tag before `<VERSION>`.
+   - The summary covers every fabric PR since `v<SHIPPED>`.
 2. The compatibility note when the minor broke ABI: which structs changed, that every addon loaded in one
    process must resolve the same `@qvac/fabric` minor, and that mobile apps move `@qvac/fabric` and its
    platform package together. State the RPC protocol version if it did not move.

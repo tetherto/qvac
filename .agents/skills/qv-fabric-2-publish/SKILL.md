@@ -59,6 +59,7 @@ Resolve read-only and show each result. A row whose mode does not need it shows 
 | mobile results | every Phase 1 Step 7 mobile run for `<fabric-commit>` (Android and iOS, per consumer), as linked in the validation PR's 🔬 Validation runs | all completed; each passed, or its failure is classified with evidence as not the fabric's (full run). A run still queued or in progress, or not yet read, stops the full run before Step 1 |
 | registry published | the command below | lists `<VERSION>` (and `#<n>` for a rebuild) from `--bump-only` on |
 | npm | `npm view @qvac/fabric versions --json` and `git -C <repo> show origin/main:packages/fabric/package.json` | before 2b, the `origin/main` version is published; before 2c, it is not (the test the auto-release applies) |
+| shipped baseline | `/qv-fabric-rollout` § The shipped baseline: npm `latest` → `fabric-v<ver>` → publish run → `v<SHIPPED>` | every link matches, and it is the same `<SHIPPED>` the validation PR's 🎯 Problem names. If npm moved since Phase 1, the PR list is stale: stop and ask |
 | chat-format owners | Phase 1 Step 9's chat-format findings | on a patch (no Phase 3 follows), every **new** finding has a fix PR or ticket before the 2b PR merges; ask if not |
 | overlay absent from `main` | `git -C <repo> grep -l "overlay-ports" origin/main -- "**/vcpkg-configuration.json"` | no output |
 
@@ -136,9 +137,11 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    the repo's changelog convention). Fold a populated `## [Unreleased]` block into it rather than leaving
    it above. Sections in Keep-a-Changelog order:
    - `### Breaking` — the ABI/API changes, naming each struct or signature and what consumers must do.
-   - `### Added` / `### Changed` / `### Fixed` — one line per fabric PR, linked, crash and correctness
-     fixes first. Read each PR, not just its title.
-   - The first bullet names the dependency move: `` `qvac-fabric` dependency bumped `<old>` -> `<new>` ``.
+   - `### Added` / `### Changed` / `### Fixed` — one line per fabric PR in
+     `compare/v<SHIPPED>...v<VERSION>`, linked, crash and correctness fixes first. Use the same list as
+     the validation PR. A tag between them that never reached npm adds no heading of its own: its PRs
+     are in this release. Read each PR, not just its title.
+   - The first bullet names the dependency move: `` `qvac-fabric` dependency bumped `<SHIPPED>` -> `<VERSION>` ``.
    - A rebuild says what changed in the build and that the source is the same.
 4. **Lockfile.** Regenerate with `pnpm install --lockfile-only`, as `CONTRIBUTING.md` describes, and
    commit it with the bump. Consumers still on the previous caret then resolve the previous

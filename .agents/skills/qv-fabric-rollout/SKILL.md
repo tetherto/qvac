@@ -21,9 +21,13 @@ derivations below. Every executable step lives in a gated phase skill. `<fabric-
 verbatim to Phases 1 and 2; Phase 3 takes no version (only an optional base branch, default `main`) and
 reads its target from `origin/<base-branch>:packages/fabric/package.json`.
 
-Two version placeholders recur and are never interchangeable: `<VERSION>` is the **qvac-fabric** version
-(`12032.2.0`, the registry port and the `v<VERSION>` tag), `<ver>` is the **`@qvac/fabric`** npm version
-(`0.34.1`).
+Three version placeholders recur and are never interchangeable:
+
+- `<VERSION>` is the **qvac-fabric** version being rolled out (`12032.4.0`, the registry port and the
+  `v<VERSION>` tag).
+- `<ver>` is the **`@qvac/fabric`** npm version (`0.35.0`).
+- `<SHIPPED>` is the qvac-fabric version inside the **latest `@qvac/fabric` on npm**: what consumers
+  run today (§ The shipped baseline).
 
 | Phase | Skill | What it does |
 |---|---|---|
@@ -114,6 +118,71 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
   changes then reach consumers through the fabric changelog only, so it must list them.
 - A caret on `0.x` locks the minor, so every `@qvac/fabric` minor needs Phase 3's range bump; a patch is
   picked up by the existing caret on the next install.
+
+## The shipped baseline — npm version and fabric tag must match
+
+Every list of fabric PRs and changes in a rollout starts from **`v<SHIPPED>`**, the fabric tag inside the
+latest `@qvac/fabric` on npm. That covers the Phase 1 PR's 🎯 Problem and ⚠️ Breaking sections, the
+API/ABI review, the chat-format comparison, the 2b changelog and the 3b consumer changelogs.
+
+Never start from the newest `v<build>.*` tag. A tag can exist without being published: a teammate's
+`v12032.3.0` was tagged while npm still shipped 12032.2.0. Listing from it would hide every change
+between the two from consumers.
+
+Resolve it read-only, and record each value:
+
+1. **The npm release.**
+
+   ```bash
+   npm view @qvac/fabric dist-tags.latest
+   ```
+
+   ```bash
+   npm view @qvac/fabric@<npm-latest> gitHead
+   ```
+
+2. **Its release tag in this repo.**
+
+   ```bash
+   git ls-remote --tags https://github.com/tetherto/qvac.git "refs/tags/fabric-v<npm-latest>*"
+   ```
+
+   Use the `^{}` line when the tag is annotated.
+3. **The floor it built with:** the top-level `qvac-fabric` `version>=` in
+   `packages/fabric/vcpkg.json` at that tag.
+
+   ```bash
+   gh api -H "Accept: application/vnd.github.raw" "repos/tetherto/qvac/contents/packages/fabric/vcpkg.json?ref=fabric-v<npm-latest>"
+   ```
+
+4. **The version its publish actually built.** Find the successful `publish-npm.yml` run on
+   `release-fabric-<npm-latest>`. Save its `providers / fabric linux-x64` job log
+   (`gh api --allow-escape-sequences repos/tetherto/qvac/actions/jobs/<job-id>/logs`) and read the
+   `qvac-fabric[…]:x64-linux@<SHIPPED>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<sha>`
+   line.
+
+   ```bash
+   gh run list --repo tetherto/qvac --workflow publish-npm.yml --branch release-fabric-<npm-latest> --json databaseId,conclusion,headSha
+   ```
+
+5. **The fabric tag.**
+
+   ```bash
+   git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "refs/tags/v<SHIPPED>"
+   ```
+
+All of these must match:
+
+- npm's `gitHead` is the commit of `fabric-v<npm-latest>`;
+- the publish run succeeded at that commit;
+- the built version (port-version aside) equals the floor;
+- `v<SHIPPED>` exists.
+
+A port-version rebuild (`<SHIPPED>#<n>`) ships the same tag. If any link fails, stop: report what
+each source says, and ask which tag to start from. Never fall back to the newest tag.
+
+Example, 12-02: npm `latest` 0.34.0, `gitHead` 6e5f8c926 = `fabric-v0.34.0`, floor `12032.2.0`, and
+publish run 45905018535 built `@12032.2.0`. So `v12032.2.0` is the base, although `v12032.3.0` exists.
 
 ## The rule that decides whether a result means anything
 
@@ -236,7 +305,9 @@ completes (`/qv-fabric-1-validate` Step 5). The checks still run before each edi
    against its source, never against a PR title or a fabric PR's own summary:
    - commit and PR counts against the compare;
    - what the port builds against its `portfile.cmake` and the fabric `CMakeLists.txt` options;
-   - API/ABI and behaviour lines against the diff itself (`git diff v<PREV> <sha> -- <path>` in the
+   - the npm version and `v<SHIPPED>` against § The shipped baseline, and the PR list against
+     `compare/v<SHIPPED>...<sha>`;
+   - API/ABI and behaviour lines against the diff itself (`git diff v<SHIPPED> <sha> -- <path>` in the
      commits-only clone);
    - rosters and exclusions against `origin/main`.
 

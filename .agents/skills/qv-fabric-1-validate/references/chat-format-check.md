@@ -38,7 +38,7 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
 `~` stay reachable.
 
 1. **Fabric source at the ref under test.** Extract the Step 1 tarball into a fresh directory, named
-   `fabric-src` here (`fabric-src-prev` for the `v<PREV>` run, see "Classifying findings"). (Under
+   `fabric-src` here (`fabric-src-prev` for the `v<SHIPPED>` run, see "Classifying findings"). (Under
    `--registry-pr` the check runs only when the registry PR changes source patches — see Step 6b; then
    download `https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<VERSION>.tar.gz` the way Step 1
    does, and apply the PR's patches to the extracted tree before building.)
@@ -124,8 +124,9 @@ none of them needs one. This is not a sandbox: the `gh` keyring, the ssh agent a
 
 ## New chat formats
 
-The registry may not list a new format's model yet. List the chat-format files changed since the
-previous tag from a commits-only clone (about 20 MB; `git diff` fetches the two trees it needs). The
+The registry may not list a new format's model yet. List the chat-format files changed since
+`v<SHIPPED>`, the fabric tag in the latest `@qvac/fabric` on npm (`/qv-fabric-rollout` § The shipped
+baseline), from a commits-only clone (about 20 MB; `git diff` fetches the two trees it needs). The
 GitHub compare API is no substitute: it lists at most 300 files, and even 12032.0.1 → 12032.2.0
 reaches that cap and drops `src/llama-arch.cpp` and `src/llama-vocab.cpp`.
 
@@ -134,7 +135,7 @@ git clone --filter=tree:0 --no-checkout --quiet https://github.com/tetherto/qvac
 ```
 
 ```bash
-git -C <scratchpad>/fabric-git diff --no-renames --name-status v<PREV> <sha> -- common/parsers "common/chat*" common/jinja src/llama-vocab.cpp src/llama-arch.cpp
+git -C <scratchpad>/fabric-git diff --no-renames --name-status v<SHIPPED> <sha> -- common/parsers "common/chat*" common/jinja src/llama-vocab.cpp src/llama-arch.cpp
 ```
 
 - An **added** `common/parsers/<name>.cpp`, or an added `is_<name>_template` / init call in
@@ -149,9 +150,9 @@ git -C <scratchpad>/fabric-git diff --no-renames --name-status v<PREV> <sha> -- 
 ## Classifying findings
 
 A finding is new when it is caused by this release. When the report flags anything, run steps 1–3 and
-5 again at the previous tag (`v<PREV>`), keeping the new ref's results:
+5 again at `v<SHIPPED>`, the fabric consumers run today, keeping the new ref's results:
 
-- download `https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<PREV>.tar.gz` the way Phase 1
+- download `https://github.com/tetherto/qvac-fabric-llm.cpp/archive/v<SHIPPED>.tar.gz` the way Phase 1
   Step 1 downloads the ref under test, and extract it into `fabric-src-prev` (its build goes to
   `fabric-src-prev/build-audit`);
 - compile the harness from that tree as `chat_format_audit-prev`;

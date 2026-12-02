@@ -98,10 +98,22 @@ pending). `v<VERSION>` must **exist** and its port `vcpkg.json` must carry `"ver
 `port-version` one above the registry's latest entry. The fabric ref is the tag; its compare and PR rows
 above do not apply.
 
-What changed since the previous tag:
+**What consumers ship today.** Resolve the latest `@qvac/fabric` on npm and the fabric tag it was
+built from, `v<SHIPPED>`, as `/qv-fabric-rollout` § The shipped baseline says.
+
+- Check that every link matches: npm `gitHead`, the `fabric-v<ver>` tag, the floor, the publish run's
+  built version, and the fabric tag. On a mismatch, stop and ask.
+- Every change list below starts from `v<SHIPPED>`, not the newest tag on the branch. The newest tag
+  only sets the proposed version.
+- Name any tag between `v<SHIPPED>` and the ref that was never published (`v12032.3.0` in the 12032.4.0
+  rollout). Its changes are in the list, because consumers never received them.
+
+Under `--registry-pr` the tag is `v<VERSION>` itself, so the compare below does not apply.
+
+What changed since the shipped tag:
 
 ```bash
-gh api repos/tetherto/qvac-fabric-llm.cpp/compare/v<PREV>...<sha> --paginate --jq '.commits[] | "\(.sha[0:9]) \(.commit.message | split("\n")[0])"'
+gh api repos/tetherto/qvac-fabric-llm.cpp/compare/v<SHIPPED>...<sha> --paginate --jq '.commits[] | "\(.sha[0:9]) \(.commit.message | split("\n")[0])"'
 ```
 
 Do not compare against `master`; it tracks upstream, not the release line. `--paginate` matters: each
@@ -132,7 +144,9 @@ Phase 1 — confirm before proceeding:
   fabric nightly   <run> built 2aa8dbece: 269 of 276 passed; desktop run reused (user chose the nightly)
   origin           on temp-11739 (compare: identical) ✓
   tag v11739.4.0   does not exist yet ✓
-  since v11739.3.0 10 merged fabric PRs: #429 #525 …
+  shipped on npm   @qvac/fabric 0.30.1 (latest; gitHead = fabric-v0.30.1) = qvac-fabric 11739.3.0#1
+                   (floor 11739.3.0; publish run <id> built @11739.3.0#1) → tag v11739.3.0 ✓
+  since v11739.3.0 10 merged fabric PRs: #429 #525 …   (unpublished tags in between: none)
   API/ABI          common_params_speculative_draft gains n_auto (#525); RPC protocol unchanged
   chat formats     new: none; changed: none
   overlay on       packages/fabric   (derived: vcpkg roster)
@@ -233,8 +247,11 @@ the trailer is `Rollout-Overlay: qvac-fabric <VERSION>#<n> ref=v<VERSION> regist
 PR body, in this order:
 
 1. `## DO NOT MERGE` — validation scaffolding, closed unmerged by Phase 2.
-2. `## 🎯 Problem` — the release branch, how many fabric PRs it is past the previous tag (linked), the
-   pinned sha.
+2. `## 🎯 Problem` — the release branch and the pinned sha. Then:
+   - the latest `@qvac/fabric` on npm and the fabric tag it ships: `` `@qvac/fabric` <ver> (npm
+     `latest`) ships qvac-fabric `<SHIPPED>` ([`v<SHIPPED>`](<url>)) ``, the pair checked in Step 0;
+   - how many commits and fabric PRs the ref is past `v<SHIPPED>`, with every PR listed and linked;
+   - any unpublished tag in between, named.
 3. `## 📝 How` — the overlay (copied from which registry port version, what differs), which config points
    at it, the derived rosters, and that `version>=` and the baseline are untouched.
 4. `## 🧪 Tested` — one line: a `[CI run](<url>)` link and the commit it ran at, filled in as soon as
@@ -320,7 +337,7 @@ otherwise found only in the release run, after the bump has merged: `tarball siz
 before the npm gate, and the publish fails it after approval (see `/qv-fabric-rollout` § Gotchas). Once
 the providers finish, compare each `prebuild-fabric-<config>` artifact's size (`gh api
 "repos/tetherto/qvac/actions/runs/<run>/artifacts?per_page=100" --paginate`) with the same artifact from
-the previous release's publish run. If any grew by more than a few MB, download the providers' artifacts
+the publish run of the latest `@qvac/fabric` on npm (the one Step 0 resolved). If any grew by more than a few MB, download the providers' artifacts
 into a fresh scratchpad directory, place them as the publish job does (`prebuilds-place`), run
 `node scripts/ci/slice-platform-packages.mjs --workdir <fabric-dir> --out-dir <slices-dir> --keep-dirs "include share"`
 (the `prebuildExtraDirs` in `packages/fabric/project.json`) and
@@ -352,7 +369,7 @@ model (metadata only, no weights), and judge the result with
 `scripts/chat_format_report.py` against `origin/main`.
 
 - Every `LOST`, `TAG-DROPPED` and `NO-DIALECT` finding is classified **new** or **pre-existing** by
-  re-running at `v<PREV>`, and every new one gets an owner (fix PR or ticket) before consumers can
+  re-running at `v<SHIPPED>` (what consumers run today), and every new one gets an owner (fix PR or ticket) before consumers can
   pick up this fabric: before Phase 3's PR merges on a minor, before the Phase 2b bump PR merges on a
   patch (no Phase 3 follows; the existing carets pick the patch up). They do not block the tag;
   present them at Step 9.
