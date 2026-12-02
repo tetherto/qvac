@@ -720,6 +720,60 @@ describe('createRagBackend', () => {
     })
   })
 
+  it('lists a file whose attach stopped after RAG stored it but before its count was saved', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_cut', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      await backend.attach('vs_cut', model, { fileId: 'file-2', fileName: 'o.txt', text: 'Oven.' })
+      const before = await backend.listFiles('vs_cut', lazy(model))
+      await backend.close()
+
+      const recordPath = path.join(dir, 'stores', 'vs_cut', 'store.json')
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        fileDetails: Record<string, Record<string, unknown>>
+      }
+      delete record.fileDetails['file-2']?.['chunkCount']
+      await writeFile(recordPath, JSON.stringify(record))
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      assert.deepEqual(await reopened.listFiles('vs_cut', lazy(model)), before)
+      assert.deepEqual(await reopened.getFile('vs_cut', lazy(model), 'file-2'), before[1])
+      // Reconciled once; later reads need no model.
+      const unresolved = () => Promise.reject(new Error('model resolved'))
+      assert.deepEqual(await reopened.listFiles('vs_cut', unresolved), before)
+      await reopened.close()
+    })
+  })
+
+  it('drops a file whose attach stopped before RAG stored it', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_lost', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      const before = await backend.listFiles('vs_lost', lazy(model))
+      await backend.close()
+
+      const recordPath = path.join(dir, 'stores', 'vs_lost', 'store.json')
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        files: Record<string, string>
+        fileDetails: Record<string, Record<string, unknown>>
+      }
+      record.files['file-2'] = 'o.txt'
+      record.fileDetails['file-2'] = { createdAt: 1, usageBytes: 5, chunking: null, seq: 2 }
+      await writeFile(recordPath, JSON.stringify(record))
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      assert.deepEqual(await reopened.listFiles('vs_lost', lazy(model)), before)
+      assert.equal(await reopened.getFile('vs_lost', lazy(model), 'file-2'), null)
+      const saved = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        files: Record<string, string>
+        fileDetails: Record<string, unknown>
+      }
+      assert.deepEqual(Object.keys(saved.files), ['file-1'])
+      assert.deepEqual(Object.keys(saved.fileDetails), ['file-1'])
+      await reopened.close()
+    })
+  })
+
   it('rejects searching or deleting files with another embedding model', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })

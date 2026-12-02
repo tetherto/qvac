@@ -148,7 +148,7 @@ export interface RagBackend {
   ) => Promise<VectorStoreFileInfo>
   /**
    * The store's files in attach order; empty when the store holds none. The
-   * model is resolved only for a record that needs migrating.
+   * model is resolved only for a record that needs reconciling with RAG.
    */
   listFiles: (id: string, model: ModelSource) => Promise<VectorStoreFileInfo[]>
   /** One file of the store, or null when the store does not have it. */
@@ -290,15 +290,23 @@ function nextSeq(record: StoreRecord): number {
   return Math.max(0, ...seqs) + 1
 }
 
-function needsMigration(record: StoreRecord): boolean {
+function hasLegacyFiles(record: StoreRecord): boolean {
   return Object.keys(record.files).some((id) => record.fileDetails?.[id]?.seq === undefined)
 }
 
-// Records written before attach order and chunk counts were kept: take both
-// from RAG once and keep them in the record. Files without an order go first,
-// in RAG's ingest order, then the ones attached since in their own order.
-function migrated(record: StoreRecord, docs: DocumentSummary[]): StoreRecord {
-  const files = { ...record.files }
+// Legacy files, and attaches that stopped before their chunk count was saved.
+function needsReconcile(record: StoreRecord): boolean {
+  return Object.keys(record.files).some((id) => {
+    const details = record.fileDetails?.[id]
+    return details?.seq === undefined || details.chunkCount === undefined
+  })
+}
+
+// Takes attach order and chunk counts from RAG and keeps them in the record.
+// Files without an order go first, in RAG's ingest order, then the ones
+// attached since in their own order. Files RAG does not have are dropped.
+function reconciled(record: StoreRecord, docs: DocumentSummary[]): StoreRecord {
+  const files: Record<string, string> = {}
   const fileDetails: Record<string, FileDetails> = {}
   const ordered = [...docs].sort((a, b) => {
     const sa = record.fileDetails?.[a.documentId]?.seq
@@ -312,7 +320,7 @@ function migrated(record: StoreRecord, docs: DocumentSummary[]): StoreRecord {
   for (const doc of ordered) {
     const filename = doc.metadata?.['filename']
     files[doc.documentId] =
-      typeof filename === 'string' ? filename : (files[doc.documentId] ?? doc.documentId)
+      typeof filename === 'string' ? filename : (record.files[doc.documentId] ?? doc.documentId)
     fileDetails[doc.documentId] = {
       createdAt: 0,
       usageBytes: 0,
@@ -321,19 +329,6 @@ function migrated(record: StoreRecord, docs: DocumentSummary[]): StoreRecord {
       seq: ++seq,
       chunkCount: doc.chunkCount
     }
-  }
-  // In the record only: an ingest that never landed.
-  for (const fileId of Object.keys(files)) {
-    if (fileDetails[fileId]) continue
-    const details: FileDetails = {
-      createdAt: 0,
-      usageBytes: 0,
-      chunking: null,
-      ...record.fileDetails?.[fileId],
-      seq: ++seq
-    }
-    delete details.chunkCount
-    fileDetails[fileId] = details
   }
   return { ...record, files, fileDetails }
 }
@@ -749,14 +744,21 @@ export function createRagBackend(
     return info
   }
 
-  // The record the file routes read. Only records from before attach order
-  // was kept need the model, to open RAG once.
+  // The record the file routes read. Only a record that needs reconciling
+  // with RAG needs the model, to open RAG once.
   async function fileRecord(id: string, source: ModelSource): Promise<StoreRecord | null> {
     const record = await readStore(id)
-    if (!record || !needsMigration(record)) return record
+    if (!record || !needsReconcile(record)) return record
     const model = await source()
     assertModel(id, record, model)
-    const opened = await openRag(id, record, model)
+    let opened: OpenRag | null
+    try {
+      opened = await openRag(id, record, model)
+    } catch (err) {
+      // Another server is attaching; its unfinished file stays hidden until it lands.
+      if (err instanceof VectorStoreInUseError && !hasLegacyFiles(record)) return record
+      throw err
+    }
     if (!opened) return null
     const docs: DocumentSummary[] = []
     let after: string | undefined
@@ -772,7 +774,7 @@ export function createRagBackend(
     }
     const latest = await readStore(id)
     if (!latest || latest.dataDir !== record.dataDir) return null
-    const next = migrated(latest, docs)
+    const next = reconciled(latest, docs)
     await writeStore(id, next)
     return next
   }
