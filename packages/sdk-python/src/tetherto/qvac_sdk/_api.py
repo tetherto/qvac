@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 import warnings
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, RootModel, ValidationError
@@ -37,6 +37,7 @@ from .errors import (  # noqa: F401
     DeleteCacheFailedError,
     InvalidCancelParamsError,
     InvalidDeleteCacheParamsError,
+    InvalidResponseError,
     ModelLoadFailedError,
     ModelRegistryQueryFailedError,
     ModelTypeRequiredError,
@@ -66,6 +67,8 @@ from .schemas import (
     DeleteCacheRequest,
     DeleteCacheResponse,
     LoadModelRequest,
+    MintSessionTokenRequest,
+    MintSessionTokenResponse,
     ModelProgressResponse,
     ModelRegistryGetModelRequest,
     ModelRegistryGetModelResponse,
@@ -609,6 +612,43 @@ async def unload_model(
         raise ModelUnloadFailedError(model_id)
     if response.released is not False:
         stop_logging_stream_for_model(model_id, transport)
+
+
+async def mint_session_token(
+    transport: Transport, name: str | None = None, *, grant: Sequence[str]
+) -> MintSessionTokenResponse:
+    """Issues a token that opens one session on this runtime. The result's
+    `descriptor` is what another process passes to `connect_session`;
+    `session_id` is the id the session gets once that process connects.
+    `transport` is the owner client's: a session's transport raises
+    `OwnerOnlyError`.
+
+    `grant` lists the permissions of the session, as `open_session` takes
+    them, and is required: a token never opens an unrestricted session. `name`
+    labels the session in worker logs.
+
+    A token opens one session, once. It stops working at the result's
+    `expires_at`, and when the runtime closes. Hand the descriptor to the other
+    process over a channel only that process reads, such as its stdin: a
+    command line argument or an environment variable is readable by other
+    processes of the same user.
+
+    The worker raises `SessionGrantInvalidError` for a permission it does not
+    have, and `SessionEndpointUnavailableError` when it cannot listen for
+    session connections."""
+    payload: dict[str, Any] = {"type": "mintSessionToken", "grant": list(grant)}
+    if name is not None:
+        payload["name"] = name
+    request = MintSessionTokenRequest.model_validate(payload)
+    response = await transport.call(_dump(request))
+    if response.get("type") != "mintSessionToken":
+        raise InvalidResponseError("mintSessionToken")
+    try:
+        return MintSessionTokenResponse.model_validate(response)
+    except ValidationError:
+        # pydantic quotes the reply in its message, and the reply holds the
+        # descriptor.
+        raise InvalidResponseError("mintSessionToken") from None
 
 
 async def invoke_plugin(

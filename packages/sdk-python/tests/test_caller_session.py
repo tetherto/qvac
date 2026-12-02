@@ -148,6 +148,8 @@ async def test_runtime_wide_operations_are_refused_on_a_session_before_the_wire(
         await session.transport.call({"type": "closeSession", "sessionId": "other"})
     with pytest.raises(OwnerOnlyError):
         await session.transport.call({"type": "openSession", "sessionId": "other"})
+    with pytest.raises(OwnerOnlyError):
+        await api.mint_session_token(session.transport, grant=[])
     assert [p["type"] for p in owner.sent] == [
         "openSession"
     ], "nothing reached the wire"

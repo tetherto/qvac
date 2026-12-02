@@ -134,7 +134,12 @@ export function parseSessionDescriptor(text: string): SessionDescriptor {
   }
   const version = trimmed.slice(DESCRIPTOR_PREFIX.length, colon)
   if (!ENDPOINT_PROTOCOL_VERSIONS.includes(Number(version))) {
-    throw new EndpointProtocolIncompatibleError(version, ENDPOINT_PROTOCOL_VERSIONS)
+    // Only a short number is reported. Malformed text can hold token bytes
+    // where the version belongs.
+    throw new EndpointProtocolIncompatibleError(
+      /^\d{1,4}$/.test(version) ? version : 'unknown',
+      ENDPOINT_PROTOCOL_VERSIONS
+    )
   }
   const body = fromHex(trimmed.slice(colon + 1))
   try {

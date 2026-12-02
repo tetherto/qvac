@@ -108,11 +108,11 @@ await session.close() // ends this session; the runtime keeps running
 - The caller process starts no worker. The owner's configuration, plugins and model cache apply to it.
 - Pass the descriptor over a channel only the caller reads, such as its stdin. Other processes of the same user can read command-line arguments and environment variables.
 
-The runtime listens on a Unix domain socket under its home folder, or on a named pipe on Windows. Both are restricted to the current user, and no TCP port is opened. It starts listening when the owner mints the first token.
+The runtime listens on a Unix domain socket, or on a named pipe on Windows. Both are restricted to the current user, and no TCP port is opened. The socket file is under the runtime's home folder, or under the temporary folder when the home path is longer than the platform's limit for a socket path, as in an iOS app. The runtime starts listening when the owner mints the first token.
 
 When the connection ends, calls in flight and later calls on the handle fail with `EndpointConnectionLostError`. The SDK does not reconnect: ask the owner of the runtime for a new descriptor. When a caller process exits or is killed, the runtime closes its session and the other sessions continue.
 
-`connectSession()` runs in a Node.js process. React Native JavaScript has no socket API, so it cannot connect from there.
+`connectSession()` runs in a Node.js process and in a Bare process. React Native JavaScript has no socket API, so it cannot connect from there.
 
 ## Runtime loss
 
@@ -177,7 +177,7 @@ The following script opens two sessions that share one model by lease, shows tha
 - `OwnerOnlyError` — a session called an owner-only operation.
 - `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover.
 - `SessionGrantInvalidError` — the grant passed to `openSession()` or `mintSessionToken()` names a permission the worker does not have.
-- `SessionEndpointUnavailableError` — `mintSessionToken()` could not start the listener, for example because the socket path under the home folder is too long.
+- `SessionEndpointUnavailableError` — `mintSessionToken()` could not start the listener, for example because the socket path is too long under both the home folder and the temporary folder.
 - `SessionTokenRejectedError` — `connectSession()` with a token that was already used, has expired, or belongs to a runtime that has closed.
 - `EndpointProtocolIncompatibleError` — `connectSession()` with text that is not a descriptor this SDK version understands.
 - `EndpointConnectFailedError` — `connectSession()` could not reach the runtime or got no answer in time.

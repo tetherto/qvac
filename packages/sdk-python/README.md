@@ -22,8 +22,8 @@ pip install tetherto-qvac-sdk \
 ```
 
 pip selects the bundled wheel for your platform and pulls its dependencies from
-PyPI: `pydantic`, Holepunch's `bare-rpc` and `bare-stow-host`, and
-`bare-sidecar`, whose wheel ships the Bare runtime. Then
+PyPI: `pydantic`, Holepunch's `bare-rpc`, `compact-encoding` and
+`bare-stow-host`, and `bare-sidecar`, whose wheel ships the Bare runtime. Then
 `async with Client() as client: ...` just works — the bundled worker is found
 automatically, zero configuration. Optional extras: `vla` (numpy),
 `notebook` (numpy + pandas).
@@ -122,9 +122,17 @@ live in `tetherto.qvac_sdk.models`.
   to every call.
 - **Ergonomic wrappers** (kwargs + typed results): `load_model`,
   `assess_model_fit`, `unload_model`, `completion`, `translate`, `cancel`, `delete_cache`, `invoke_plugin` /
-  `invoke_plugin_stream`, `model_registry_list` / `_search` / `_get_model`.
+  `invoke_plugin_stream`, `model_registry_list` / `_search` / `_get_model`,
+  `mint_session_token`.
   (Tool calling is `completion(tools=...)`; the worker-orchestrated loop is an
   advanced path at `tetherto.qvac_sdk._completion.completion_orchestrate`, not flat-public.)
+- **Sessions**: `Client.open_session` opens a caller session on the client's
+  runtime and returns a `Session`; pass `session.transport` wherever a
+  transport goes. To let another process use the runtime, the owner calls
+  `mint_session_token` (or `Client.mint_session_token`) with a grant and hands
+  the result's `descriptor` to that process, which calls
+  `connect_session(descriptor)`. That returns a `Session` too: its calls run on
+  the owner's runtime within the grant, and the process starts no worker.
 - **Result types**: `CompletionRun` (`.events`, `.final`), `CompletionFinal`,
   `ToolCall`, `TranslateRun`.
 - **Generated method stubs** for every other contract method (`embed`,

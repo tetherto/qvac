@@ -12,7 +12,7 @@ Model constants live in `tetherto.qvac_sdk.models`. Every generated request/resp
 and enum is re-exported here (and available in full from `tetherto.qvac_sdk.schemas`); the
 raw generated method stubs live in `tetherto.qvac_sdk.methods`. The ergonomic wrappers below
 shadow the few generated methods that have one (load_model, cancel, translate,
-unload_model, delete_cache, model_registry_*).
+unload_model, delete_cache, mint_session_token, model_registry_*).
 """
 
 # ruff: noqa: I001
@@ -33,6 +33,7 @@ from ._generated.numeric_constants import *  # noqa: F401,F403
 from ._generated.numeric_constants import __all__ as _numeric_constants_all
 from .client import Client, WorkerNotFoundError  # noqa: F401
 from .caller_session import Session, open_session  # noqa: F401
+from .session_endpoint import connect_session  # noqa: F401
 from .deadlines import DeadlineTransport, with_deadline  # noqa: F401
 from .logging_streams import (  # noqa: F401
     SDK_ALL_LOG_ID,
@@ -70,6 +71,7 @@ from ._api import (  # noqa: F401
     invoke_plugin,
     invoke_plugin_stream,
     load_model,
+    mint_session_token,
     model_registry_get_model,
     model_registry_list,
     model_registry_search,
@@ -106,6 +108,8 @@ _ERGONOMIC = [
     "TranslateRun",
     "invoke_plugin",
     "invoke_plugin_stream",
+    "mint_session_token",
+    "connect_session",
     "model_registry_list",
     "model_registry_search",
     "model_registry_get_model",

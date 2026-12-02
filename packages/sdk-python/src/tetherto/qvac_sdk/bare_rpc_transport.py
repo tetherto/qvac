@@ -119,6 +119,26 @@ async def _iter_json_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[Any]:
         yield _json_or_raise(bytes(buffer))
 
 
+async def _pump_up(
+    up: AsyncIterable[bytes],
+    outgoing: bare_rpc.OutgoingStream,
+    incoming: bare_rpc.IncomingStream,
+) -> None:
+    """Writes the chunks of `up` to a duplex call's request stream and ends it."""
+    try:
+        async for chunk in up:
+            try:
+                await outgoing.write(chunk)
+            except Exception:
+                # The worker stopped reading; its reply says why.
+                return
+    except BaseException:
+        outgoing.destroy()
+        incoming.destroy()
+        raise
+    await outgoing.end()
+
+
 class BareRpcTransport:
     """Starts a QVAC SDK worker with `start` and speaks to it via
     `bare_rpc.RPC`, satisfying `tetherto.qvac_sdk._transport.Transport`'s async
@@ -394,21 +414,7 @@ class BareRpcTransport:
             )
             await outgoing.write(json.dumps(payload).encode("utf-8"))
 
-        async def _pump_up() -> None:
-            try:
-                async for chunk in up:
-                    try:
-                        await outgoing.write(chunk)
-                    except Exception:
-                        # The worker stopped reading; its reply says why.
-                        return
-            except BaseException:
-                outgoing.destroy()
-                incoming.destroy()
-                raise
-            await outgoing.end()
-
-        pump_task = asyncio.ensure_future(_pump_up())
+        pump_task = asyncio.ensure_future(_pump_up(up, outgoing, incoming))
         try:
             with self._session_errors():
                 async for value in _iter_json_lines(incoming):

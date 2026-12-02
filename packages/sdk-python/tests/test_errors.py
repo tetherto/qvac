@@ -358,3 +358,52 @@ def test_session_grant_errors_round_trip_their_typed_fields():
         "embedding/embed",
         "no registered plugin declares it",
     )
+
+
+def test_session_endpoint_errors_carry_the_contract_names_codes_and_fields():
+    from tetherto.qvac_sdk.errors import (
+        EndpointConnectFailedError,
+        EndpointConnectionLostError,
+        EndpointProtocolIncompatibleError,
+        SessionEndpointUnavailableError,
+        SessionTokenRejectedError,
+    )
+
+    # What a `mintSessionToken` on a runtime that cannot listen answers with.
+    unavailable = reconstruct_error(
+        _envelope(
+            name="SESSION_ENDPOINT_UNAVAILABLE",
+            code=53628,
+            message="The runtime cannot accept session connections: cannot listen",
+            typedFields={"details": "cannot listen"},
+        )
+    )
+    assert isinstance(unavailable, SessionEndpointUnavailableError)
+    assert unavailable.details == "cannot listen"
+    assert unavailable.code == 53628
+
+    lost = EndpointConnectionLostError("runtime-lost")
+    assert (lost.name, lost.code, lost.reason, lost.terminal) == (
+        "ENDPOINT_CONNECTION_LOST",
+        53630,
+        "runtime-lost",
+        True,
+    )
+    incompatible = EndpointProtocolIncompatibleError(2, (1,))
+    assert (incompatible.name, incompatible.code) == (
+        "ENDPOINT_PROTOCOL_INCOMPATIBLE",
+        53629,
+    )
+    assert (incompatible.offered, incompatible.supported) == ("2", (1,))
+    rejected = SessionTokenRejectedError()
+    assert (rejected.name, rejected.code) == ("SESSION_TOKEN_REJECTED", 53627)
+    failed = EndpointConnectFailedError("no answer")
+    assert (failed.name, failed.code, failed.details) == (
+        "ENDPOINT_CONNECT_FAILED",
+        53631,
+        "no answer",
+    )
+    assert all(
+        isinstance(error, QvacError)
+        for error in (unavailable, lost, incompatible, rejected, failed)
+    )

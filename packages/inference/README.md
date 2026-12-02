@@ -198,7 +198,7 @@ const reply = JSON.parse(await request.reply('utf-8'))
 
 `connection.rpc` sends requests of the SDK wire contract. `@qvac/sdk` builds the typed session handle of `connectSession()` on this connection.
 
-- The first mint starts a listener on a Unix domain socket under `<home>/.qvac/ep/`, or on a named pipe on Windows. Both are restricted to the current user. No TCP port is opened.
+- The first mint starts a listener on a Unix domain socket under `<home>/.qvac/ep/`, or on a named pipe on Windows. Both are restricted to the current user. No TCP port is opened. When the path under the home directory is longer than the platform accepts for a socket (103 bytes on macOS and iOS, 107 elsewhere), the socket goes under `<temporary directory>/qe/`.
 - A token opens one session, once. It needs a grant, expires 60 seconds after it is minted, and stops working when `close()` runs.
 - The engine sets the session on every request of a connection and ignores a `sessionId` the caller sends. A connection cannot open sessions, mint tokens or call the owner-only operations.
 - When a connection ends, the engine closes its session. `close()` ends every connection.

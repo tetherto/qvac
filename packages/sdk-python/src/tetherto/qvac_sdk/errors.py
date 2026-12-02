@@ -16,7 +16,7 @@ consumers can branch on the error code without a dedicated class.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from ._generated.error_codes import (
@@ -69,6 +69,11 @@ _CODE_SET_CONFIG_FAILED = _CODES["SET_CONFIG_FAILED"]
 _CODE_WORKER_CRASHED = _CODES["WORKER_CRASHED"]
 _CODE_WORKER_SHUTDOWN = _CODES["WORKER_SHUTDOWN"]
 _CODE_WORKER_STARTUP_FAILED = _CODES["WORKER_STARTUP_FAILED"]
+_CODE_SESSION_TOKEN_REJECTED = _CODES["SESSION_TOKEN_REJECTED"]
+_CODE_SESSION_ENDPOINT_UNAVAILABLE = _CODES["SESSION_ENDPOINT_UNAVAILABLE"]
+_CODE_ENDPOINT_PROTOCOL_INCOMPATIBLE = _CODES["ENDPOINT_PROTOCOL_INCOMPATIBLE"]
+_CODE_ENDPOINT_CONNECTION_LOST = _CODES["ENDPOINT_CONNECTION_LOST"]
+_CODE_ENDPOINT_CONNECT_FAILED = _CODES["ENDPOINT_CONNECT_FAILED"]
 
 
 class QvacError(Exception):
@@ -698,6 +703,84 @@ class ModelHandleInvalidatedError(QvacError):
         )
 
 
+class SessionTokenRejectedError(QvacError):
+    """The runtime did not accept the token of a session descriptor: it is
+    unknown, has expired or was already used."""
+
+    def __init__(self, *, cause: Any = None) -> None:
+        super().__init__(
+            "The session token is unknown, expired or already used",
+            name="SESSION_TOKEN_REJECTED",
+            code=_CODE_SESSION_TOKEN_REJECTED,
+            cause=cause,
+        )
+
+
+class SessionEndpointUnavailableError(QvacError):
+    """The runtime has no session endpoint, or could not open its listener."""
+
+    def __init__(
+        self, details: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.details = details
+        super().__init__(
+            message or f"The runtime cannot accept session connections: {details}",
+            name="SESSION_ENDPOINT_UNAVAILABLE",
+            code=_CODE_SESSION_ENDPOINT_UNAVAILABLE,
+            cause=cause,
+        )
+
+
+class EndpointProtocolIncompatibleError(QvacError):
+    """A session descriptor or `hello` with a protocol version this side does
+    not speak. `offered` is "unknown" for text that is not a descriptor and
+    "unreadable" for a descriptor whose body does not decode."""
+
+    def __init__(
+        self, offered: str | int, supported: Sequence[int], *, cause: Any = None
+    ) -> None:
+        self.offered = str(offered)
+        self.supported = tuple(supported)
+        listed = ", ".join(str(version) for version in self.supported)
+        super().__init__(
+            f"Session endpoint protocol {self.offered} is not supported; "
+            f"this side supports {listed}",
+            name="ENDPOINT_PROTOCOL_INCOMPATIBLE",
+            code=_CODE_ENDPOINT_PROTOCOL_INCOMPATIBLE,
+            cause=cause,
+        )
+
+
+class EndpointConnectionLostError(QvacError):
+    """A call on a connected session after its connection ended, or one in
+    flight when it ended. `reason` is "runtime-lost", or "session-closed" when
+    this side closed the session. `terminal` is true when the descriptor can
+    never be used again: the caller needs a new one from the runtime owner."""
+
+    def __init__(self, reason: str, *, cause: Any = None) -> None:
+        self.reason = reason
+        self.terminal = True
+        super().__init__(
+            f"The connection to the runtime ended: {reason}",
+            name="ENDPOINT_CONNECTION_LOST",
+            code=_CODE_ENDPOINT_CONNECTION_LOST,
+            cause=cause,
+        )
+
+
+class EndpointConnectFailedError(QvacError):
+    """The connection to a runtime, or its `hello`, did not complete."""
+
+    def __init__(self, details: str, *, cause: Any = None) -> None:
+        self.details = details
+        super().__init__(
+            f"Connecting to the runtime failed: {details}",
+            name="ENDPOINT_CONNECT_FAILED",
+            code=_CODE_ENDPOINT_CONNECT_FAILED,
+            cause=cause,
+        )
+
+
 class InvalidCancelParamsError(QvacError):
     """cancel() was called with neither request_id nor model_id. JS forbids
     this at compile time via its CancelClientInput union; Python guards it at
@@ -980,7 +1063,20 @@ def _reconstruct_model_reconfigured(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_session_endpoint_unavailable(response: dict[str, Any]) -> QvacError:
+    return SessionEndpointUnavailableError(
+        _str_field(
+            _typed_fields(response), "details", str(response.get("message", ""))
+        ),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+# The other session endpoint errors are raised by `connect_session` and by the
+# connection's transport in this process; no error envelope carries them.
 _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
+    "SESSION_ENDPOINT_UNAVAILABLE": _reconstruct_session_endpoint_unavailable,
     "SESSION_ID_CONFLICT": _reconstruct_session_id_conflict,
     "SESSION_NOT_OPEN": _reconstruct_session_not_open,
     "MODEL_LEASED": _reconstruct_model_leased,
@@ -1069,5 +1165,10 @@ __all__ = [
     "SessionGrantInvalidError",
     "SessionInvalidatedError",
     "ModelHandleInvalidatedError",
+    "SessionTokenRejectedError",
+    "SessionEndpointUnavailableError",
+    "EndpointProtocolIncompatibleError",
+    "EndpointConnectionLostError",
+    "EndpointConnectFailedError",
     "reconstruct_error",
 ]

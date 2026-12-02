@@ -59,6 +59,7 @@ def test_ergonomic_wrappers_shadow_generated_stubs():
     assert qvac.model_registry_list.__module__ == "tetherto.qvac_sdk._api"
     assert qvac.model_registry_search.__module__ == "tetherto.qvac_sdk._api"
     assert qvac.model_registry_get_model.__module__ == "tetherto.qvac_sdk._api"
+    assert qvac.mint_session_token.__module__ == "tetherto.qvac_sdk._api"
     # completion is a wrapper with no generated namesake (completionStream is).
     assert qvac.completion.__module__ == "tetherto.qvac_sdk._completion"
 
@@ -113,9 +114,14 @@ def test_js_client_api_capabilities_have_python_equivalents():
         # reaches the same worker operations through the generated stub.
         "createVectorIndex": "vector_index",
         "loadVectorIndex": "vector_index",
+        # These two are exported from the JS package root, beside `openSession`.
+        "mintSessionToken": "mint_session_token",
+        "connectSession": "connect_session",
     }
     missing = {js: py for js, py in js_to_python.items() if not hasattr(qvac, py)}
     assert not missing, f"JS client/api capabilities missing from qvac: {missing}"
+    assert "connect_session" in qvac.__all__
+    assert qvac.connect_session.__module__ == "tetherto.qvac_sdk.session_endpoint"
 
 
 def test_asr_backend_ids_decode_backend_id_without_hardcoding():

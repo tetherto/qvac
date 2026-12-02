@@ -133,6 +133,18 @@ test('text that is not a descriptor of this protocol version is refused before a
   )
 })
 
+test('a refused descriptor does not appear in the error', function (t) {
+  const secret = 'ab'.repeat(32)
+  for (const text of [`qvac-session-${secret}:00`, `qvac-session-${secret}`, secret]) {
+    try {
+      parseSessionDescriptor(text)
+      t.fail('the text was accepted')
+    } catch (error) {
+      t.absent((error as Error).message.includes(secret))
+    }
+  }
+})
+
 test('hello messages decode to what was encoded', function (t) {
   const token = new Uint8Array(32).fill(9)
   const request = c.decode(

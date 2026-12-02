@@ -13,14 +13,24 @@ session's `unload_model` releases, and `close()` ends the session without
 shutting the runtime down. Only `Client.close()`, the owner's call, does that.
 The operations that change the runtime for every session (`suspend`,
 `resume`, `delete_cache`, `start_rpc_server`, `stop_rpc_server`) and the
-session management calls (`open_session`, `close_session`) raise
-`OwnerOnlyError` on a session transport.
+session management calls (`open_session`, `close_session`,
+`mint_session_token`) raise `OwnerOnlyError` on a session transport.
+
+A session of another process's runtime comes from
+`session_endpoint.connect_session`. It is the same `Session`, over a transport
+that sends on the connection to that runtime.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
+from collections.abc import (
+    AsyncIterable,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Sequence,
+)
 from typing import Any
 
 from ._api import generate_client_request_id
@@ -34,9 +44,10 @@ from .errors import (
 
 # Operations reserved for the owner client: the ones that change the shared
 # runtime for every session, and session management itself, since a session
-# must not open or close sessions by naming their ids. The session transport
-# refuses them before any wire traffic, like a call on an ended session; the
-# worker refuses the runtime-wide ones from a session as well.
+# must not open or close sessions by naming their ids, or mint the token of a
+# new one. The session transport refuses them before any wire traffic, like a
+# call on an ended session; the worker refuses the runtime-wide ones and the
+# minting from a session as well.
 OWNER_ONLY_OPERATIONS = frozenset(
     {
         "suspend",
@@ -46,6 +57,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "stopRpcServer",
         "openSession",
         "closeSession",
+        "mintSessionToken",
     }
 )
 
@@ -149,9 +161,13 @@ class Session:
         name: str | None,
         on_closed: Callable[[Session], None] | None = None,
         grant: tuple[str, ...] | None = None,
+        disconnect: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._owner = owner
         self._on_closed = on_closed
+        # Set for a session on another process's runtime, where `owner` is the
+        # transport over the connection to it: closes that connection.
+        self._disconnect = disconnect
         self.session_id = session_id
         self.name = name
         # The permissions the session was opened with; None when unrestricted.
@@ -168,7 +184,8 @@ class Session:
     async def close(self) -> None:
         """Cancels the session's requests, disposes the vector indexes it
         opened, releases its model leases and ends the handle. Later calls
-        through `transport` raise `SessionInvalidatedError`.
+        through `transport` raise `SessionInvalidatedError`. A session from
+        `connect_session` then closes its connection; the runtime keeps running.
 
         Cancelling the caller does not stop the `closeSession` round trip: the
         handle is already ended, so no retry could send it."""
@@ -177,11 +194,18 @@ class Session:
         self._transport.end("closed")
         if self._on_closed is not None:
             self._on_closed(self)
-        response = await asyncio.shield(
-            self._owner.call({"type": "closeSession", "sessionId": self.session_id})
-        )
+        response = await asyncio.shield(self._close_on_runtime())
         if response.get("type") != "closeSession":
             raise InvalidResponseError("closeSession")
+
+    async def _close_on_runtime(self) -> dict[str, Any]:
+        try:
+            return await self._owner.call(
+                {"type": "closeSession", "sessionId": self.session_id}
+            )
+        finally:
+            if self._disconnect is not None:
+                await self._disconnect()
 
     async def __aenter__(self) -> Session:
         return self

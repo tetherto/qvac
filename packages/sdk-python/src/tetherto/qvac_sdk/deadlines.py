@@ -32,6 +32,7 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "getSystemResources",
         "heartbeat",
         "loggingStream",
+        "mintSessionToken",
         "openSession",
         "resume",
         "state",

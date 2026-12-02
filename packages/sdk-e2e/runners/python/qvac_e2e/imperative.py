@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import random
+import sys
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from pathlib import Path
 from typing import Any
 
 from tetherto.qvac_sdk import (
@@ -14,14 +17,17 @@ from tetherto.qvac_sdk import (
     cancel,
     completion,
     generate_client_request_id,
+    mint_session_token,
 )
 from tetherto.qvac_sdk.methods import (
     discover_rpc_servers,
+    get_loaded_model_info,
     start_rpc_server,
     stop_rpc_server,
 )
 from tetherto.qvac_sdk.schemas import (
     DiscoverRpcServersRequest,
+    GetLoadedModelInfoRequest,
     StartRpcServerRequest,
     StopRpcServerRequest,
 )
@@ -267,6 +273,177 @@ async def rpc_server_cancel_discovery(
         await asyncio.gather(selected, other, return_exceptions=True)
 
 
+#: Seconds a caller process gets to print its next event.
+_CALLER_EVENT_TIMEOUT_S = 45.0
+
+#: `python -m qvac_e2e.<module>` resolves the package from this directory.
+_RUNNER_ROOT = Path(__file__).resolve().parents[1]
+
+
+class _Caller:
+    """A caller process and the events it prints."""
+
+    def __init__(self, process: asyncio.subprocess.Process) -> None:
+        self._process = process
+
+    @classmethod
+    async def start(cls, model_id: str, descriptor: str) -> _Caller:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "qvac_e2e.shared_runtime_caller",
+            model_id,
+            stdin=asyncio.subprocess.PIPE,
+            # This process's stdout is the bridge protocol, so the caller's is read here.
+            # Its stderr is inherited and reaches the run log like this process's own.
+            stdout=asyncio.subprocess.PIPE,
+            cwd=_RUNNER_ROOT,
+        )
+        caller = cls(process)
+        # The descriptor travels on stdin, where no other process can read it.
+        await caller.send(descriptor)
+        return caller
+
+    async def send(self, line: str) -> None:
+        assert self._process.stdin is not None
+        self._process.stdin.write(f"{line}\n".encode())
+        await self._process.stdin.drain()
+
+    async def next(self, expected: str) -> dict[str, Any]:
+        """The next event the caller prints, which must be `expected`."""
+        assert self._process.stdout is not None
+        who = f"caller process {self._process.pid}"
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _CALLER_EVENT_TIMEOUT_S
+        while True:
+            try:
+                line = await asyncio.wait_for(
+                    self._process.stdout.readline(), deadline - loop.time()
+                )
+            except asyncio.TimeoutError:
+                line = b""
+            if not line:
+                raise RuntimeError(f'{who} reported no "{expected}" event')
+            try:
+                event = json.loads(line)
+            except ValueError:
+                # Not one of the caller's own lines.
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("event") != expected:
+                raise RuntimeError(
+                    f'{who} reported {json.dumps(event)} instead of "{expected}"'
+                )
+            return event
+
+    async def stop(self) -> None:
+        if self._process.returncode is None:
+            with suppress(ProcessLookupError):
+                self._process.kill()
+        await self._process.wait()
+
+
+async def _lease_count(transport: Any, model_id: str) -> Any:
+    response = await get_loaded_model_info(
+        transport,
+        GetLoadedModelInfoRequest.model_validate(
+            {"type": "getLoadedModelInfo", "modelId": model_id}
+        ),
+    )
+    return response.info.lease_count
+
+
+async def shared_runtime_two_callers(
+    resources: Any, params: dict[str, Any], _expectation: dict[str, Any]
+) -> StepResult:
+    """The owner loads one model. Two other processes connect with a token each: one may
+    run completions and does so on the owner's model; the other has an empty grant and is
+    refused."""
+    transport = resources.transport
+    model_id = await resources.ensure_loaded("llm")
+    leases_before = await _lease_count(transport, model_id)
+    callers: list[_Caller] = []
+
+    try:
+        allowed_access = await mint_session_token(
+            transport, "e2e-allowed", grant=["completion/completionStream"]
+        )
+        refused_access = await mint_session_token(transport, "e2e-refused", grant=[])
+        if allowed_access.runtime_id != refused_access.runtime_id:
+            return StepResult.fail("the two tokens name different runtimes")
+
+        allowed = await _Caller.start(model_id, allowed_access.descriptor)
+        callers.append(allowed)
+        refused = await _Caller.start(model_id, refused_access.descriptor)
+        callers.append(refused)
+
+        allowed_connected = await allowed.next("connected")
+        refused_connected = await refused.next("connected")
+        if (
+            allowed_connected.get("sessionId") != allowed_access.session_id
+            or refused_connected.get("sessionId") != refused_access.session_id
+        ):
+            return StepResult.fail(
+                "a caller did not get the session of its token: "
+                f"{json.dumps(allowed_connected)} / {json.dumps(refused_connected)}"
+            )
+
+        # Both callers are connected at the same time when the calls are made.
+        await allowed.send(json.dumps({"prompt": params["prompt"]}))
+        await refused.send(json.dumps({"prompt": params["prompt"]}))
+        answer = await allowed.next("completion")
+        refusal = await refused.next("completion")
+
+        text = answer.get("text")
+        if (
+            not isinstance(text, str)
+            or params["expectedAnswerContains"] not in text.upper()
+        ):
+            return StepResult.fail(
+                "the granted caller did not get an answer from the owner's model: "
+                f"{json.dumps(answer)}"
+            )
+        refusal_error = refusal.get("error") or {}
+        if (
+            refusal_error.get("className") != "CapabilityNotGrantedError"
+            or refusal_error.get("required") != "completion/completionStream"
+        ):
+            return StepResult.fail(
+                f"the caller with an empty grant was not refused: {json.dumps(refusal)}"
+            )
+
+        await allowed.send("CLOSE")
+        await refused.send("CLOSE")
+        await allowed.next("closed")
+        await refused.next("closed")
+
+        # A used token opens nothing: the runtime answers a second connection with a
+        # refusal.
+        reused = await _Caller.start(model_id, allowed_access.descriptor)
+        callers.append(reused)
+        failure = (await reused.next("failed")).get("error") or {}
+        if failure.get("className") != "SessionTokenRejectedError":
+            return StepResult.fail(
+                f"a used token was not refused: {json.dumps(failure)}"
+            )
+
+        leases_after = await _lease_count(transport, model_id)
+        if leases_after != leases_before:
+            return StepResult.fail(
+                f"the callers changed the model's leases: {leases_before} -> {leases_after}"
+            )
+
+        return StepResult.ok(
+            f"two processes connected to runtime {allowed_access.runtime_id}; the granted "
+            "one completed on the owner's model, the other was refused with "
+            "CapabilityNotGrantedError"
+        )
+    finally:
+        for caller in callers:
+            await caller.stop()
+
+
 #: testId -> the body that runs it on this client.
 IMPERATIVE: dict[str, Body] = {
     "completion-concurrent-overlap": completion_concurrent_overlap,
@@ -275,4 +452,5 @@ IMPERATIVE: dict[str, Body] = {
     "rpc-server-unknown-stop": rpc_server_unknown_stop,
     "rpc-server-unsafe-advertisement": rpc_server_unsafe_advertisement,
     "rpc-server-cancel-discovery": rpc_server_cancel_discovery,
+    "shared-runtime-two-callers": shared_runtime_two_callers,
 }

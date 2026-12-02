@@ -44,9 +44,11 @@ from typing import Any
 from bare_sidecar import Sidecar, spawn
 from bare_stow_host import IPC, wrap
 
+from ._api import mint_session_token
 from ._generated.sdk_version import SDK_VERSION
 from .bare_rpc_transport import BareRpcTransport
 from .caller_session import Session, open_session
+from .schemas import MintSessionTokenResponse
 
 SHUTDOWN_GRACE = 10.0
 """Seconds a stopping worker gets to unload its engines before it is killed."""
@@ -311,6 +313,14 @@ class Client:
         )
         self._sessions.append(session)
         return session
+
+    async def mint_session_token(
+        self, name: str | None = None, *, grant: Sequence[str]
+    ) -> MintSessionTokenResponse:
+        """Issues a token that opens one session on this runtime for another
+        process, which passes the result's `descriptor` to `connect_session`;
+        see `_api.mint_session_token`."""
+        return await mint_session_token(self.transport, name, grant=grant)
 
     def _end_sessions(self, reason: str) -> None:
         for session in self._sessions:
