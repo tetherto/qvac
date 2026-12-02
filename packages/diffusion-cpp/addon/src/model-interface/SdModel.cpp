@@ -1146,18 +1146,12 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
         const int align = explicitInitial && isFlux2 ? 16 : 8;
         const int targetW = explicitInitial ? genParams.width : imgW;
         const int targetH = explicitInitial ? genParams.height : imgH;
-        if (targetW > image_codec::MAX_IMAGE_DIMENSION ||
-            targetH > image_codec::MAX_IMAGE_DIMENSION)
-          throw StatusError(
-              general_error::InvalidArgument,
-              "img2img: output dimensions exceed the image dimension limit");
-        const int alignedW = (targetW + align - 1) / align * align;
-        const int alignedH = (targetH + align - 1) / align * align;
-        if (explicitInitial &&
-            static_cast<uint64_t>(alignedW) * alignedH > config_.maxImagePixels)
-          throw StatusError(
-              general_error::InvalidArgument,
-              "img2img: output size exceeds the configured image pixel limit");
+        const auto [alignedW, alignedH] = image_utils::alignedImg2ImgOutputSize(
+            targetW,
+            targetH,
+            align,
+            explicitInitial ? std::make_optional(config_.maxImagePixels)
+                            : std::nullopt);
 
         genParams.width = alignedW;
         genParams.height = alignedH;

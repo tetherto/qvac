@@ -5,8 +5,10 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -19,6 +21,7 @@
 #include "handlers/SdCtxHandlers.hpp"
 #include "model-interface/SdModel.hpp"
 #include "test_common.hpp"
+#include "utils/ImageUtils.hpp"
 #include "utils/ReferenceImages.hpp"
 
 using namespace qvac_lib_inference_addon_sd;
@@ -165,6 +168,31 @@ protected:
 };
 
 std::unique_ptr<SdModel> SdImg2ImgTest::model = nullptr;
+
+TEST(SdImg2ImgOutputSizeTest, RejectsEitherDimensionAboveLimit) {
+  EXPECT_THROW(
+      image_utils::alignedImg2ImgOutputSize(16392, 16, 16, std::nullopt),
+      qvac_errors::StatusError);
+  EXPECT_THROW(
+      image_utils::alignedImg2ImgOutputSize(16, 16392, 16, std::nullopt),
+      qvac_errors::StatusError);
+  EXPECT_EQ(
+      image_utils::alignedImg2ImgOutputSize(16384, 16, 16, std::nullopt),
+      (std::pair{16384, 16}));
+}
+
+TEST(SdImg2ImgOutputSizeTest, EnforcesPixelBudgetAfterAlignment) {
+  constexpr uint64_t pixelLimit = 512 * 512;
+  EXPECT_EQ(
+      image_utils::alignedImg2ImgOutputSize(504, 504, 16, pixelLimit),
+      (std::pair{512, 512}));
+  EXPECT_THROW(
+      image_utils::alignedImg2ImgOutputSize(520, 504, 16, pixelLimit),
+      qvac_errors::StatusError);
+  EXPECT_EQ(
+      image_utils::alignedImg2ImgOutputSize(520, 504, 16, std::nullopt),
+      (std::pair{528, 512}));
+}
 
 TEST_F(SdImg2ImgTest, ExplicitInitialModeRejectsOutOfBudgetDimensions) {
   const struct {
