@@ -364,3 +364,14 @@ test('cleanupStorage(): the in-process API returns the models no app links', asy
   t.ok(child.result().ok, child.result().error)
   t.ok(child.result().unlinked?.includes(sharedRelPath(old)!))
 })
+
+test('removeApp: a request whose engine closes before startup reaches the removal does not run', async (t) => {
+  const home = useTempHome(t)
+  const release = claimAppForRemoval(getAppDir('closing-at-once'))
+  t.ok(release)
+  t.teardown(() => release?.())
+  const engine = startChild(t, 'close-now', home, 'closing-at-once', 0)
+  await waitUntil(() => fs.existsSync(engine.resultFile))
+  t.ok(engine.result().ok, engine.result().error)
+  t.is(engine.result().outcome, 'rejected')
+})

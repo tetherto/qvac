@@ -34,7 +34,7 @@ import {
   getConfig
 } from '@/runtime/state'
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
-import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
+import { getAppDir, getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -50,6 +50,7 @@ import { resolveConfig } from '@/config/resolve-config'
 import { setGlobalLogLevel, setGlobalConsoleOutput, getAppLogger } from '@/logging/index'
 import { profileReplyHandler, profileStreamHandler } from '@/profiling/index'
 import {
+  CleanupStorageFailedError,
   RPCNoHandlerError,
   PluginsNotRegisteredError,
   RequestValidationFailedError
@@ -120,6 +121,12 @@ async function takeRunFolder(gen: number): Promise<void> {
     // leak it, and the requests waiting on startup must not run against the removal.
     if (gen !== generation) {
       if (blocked !== undefined) throw blocked
+      // Closed before the first attempt: the removal still owns the app's storage.
+      if (isAppStorageBeingRemoved()) {
+        throw new CleanupStorageFailedError(
+          `The storage of ${getAppDir()} is being removed; try again`
+        )
+      }
       return
     }
     try {

@@ -7,6 +7,7 @@
 //   hold      Link <sharedPath> into the app and hold it as a loaded model does.
 //   engine    Start the engine with a first request, as an app does.
 //   close     Start the engine, then close it while it is still starting.
+//   close-now Start the engine and close it at once, before startup reaches the run folder.
 //   cleanup   List storage through the public cleanupStorage() and report it.
 import fs from 'bare-fs'
 import env from 'bare-env'
@@ -49,13 +50,13 @@ async function run(): Promise<void> {
     registerPlugin(makeFakePlugin('fake-storage'))
     const listed = await cleanupStorage()
     report({ ok: true, unlinked: listed.unlinked.map((model) => model.model) })
-  } else if (mode === 'engine' || mode === 'close') {
+  } else if (mode === 'engine' || mode === 'close' || mode === 'close-now') {
     // Engine startup takes its home from the environment.
     env['HOME'] = home!
     if (env['SNAP_USER_COMMON'] !== undefined) env['SNAP_USER_COMMON'] = home!
     const started = send({ type: 'getRuntimeCapabilities' } as Request)
-    if (mode === 'close') {
-      await new Promise<void>((resolve) => setTimeout(resolve, 300))
+    if (mode === 'close' || mode === 'close-now') {
+      if (mode === 'close') await new Promise<void>((resolve) => setTimeout(resolve, 300))
       await close()
       const outcome = await started.then(
         () => 'ran',
