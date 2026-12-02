@@ -23,6 +23,9 @@ and loaded vocab-only.
 | `TAG-DROPPED` | a special token inside a thinking tag is not preserved, so the addon drops it | llm-llamacpp (or the fabric parser) |
 | `NO-DIALECT` | the format preserves markers other than its thinking tags, none is `<tool_call>`, and neither the architecture nor the model name (`owner__repo` for a registry model, plus the file stem for a `--url` model) maps to an SDK tool dialect (`packages/inference/src/utils/tools/dialect.ts`), so the SDK parses them as `hermes` | SDK |
 | `NOT-AUDITED` | the GGUF did not load or render | use the fallback below |
+| `INCOMPLETE` | the GGUF loaded, but the audit output lacks some of its four tools × thinking scenarios | re-run the audit for that model |
+
+The report exits 1 when it flags anything, and 2 when the audit files hold no rows.
 
 A `LOST` marker noted "also in the generation prompt" is one the prompt already supplies; the model
 emits it only if it starts another turn. Report it, but it is not what breaks a format's output.

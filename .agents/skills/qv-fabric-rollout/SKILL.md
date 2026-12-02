@@ -116,6 +116,10 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
   headers changed in comments only, RPC protocol unchanged) — the existing caret picks it up and no
   consumer needs a rebuild or Phase 3 (first done for 11739.5.0 → `@qvac/fabric` 0.31.2). Behaviour
   changes then reach consumers through the fabric changelog only, so it must list them.
+- **A consumer code change makes it a minor.** If Phase 1 needed any consumer fix to pass (Step 8), a
+  patch would let existing carets pick up the new fabric without that fix, because a patch has no
+  Phase 3 to carry it. Bump the minor instead, unless the fix has already merged and been released, and
+  works on both the old and the new fabric.
 - A caret on `0.x` locks the minor, so every `@qvac/fabric` minor needs Phase 3's range bump; a patch is
   picked up by the existing caret on the next install.
 
@@ -210,8 +214,10 @@ it before reporting any result.
   built and run by the same CI. A CI or toolchain change hits both sides of the A/B equally; a fabric
   regression hits one.
 - **The large platform packages sit near the size limit** (win32-x64, linux-x64-cuda, linux-x64). The hard
-  limit is `checkPackageSizes` in `.github/actions/npm-publish-platform-packages/npm-publish-platform-packages.mjs`:
-  **190,000,000 bytes packed** per `@qvac/fabric` platform package. The real publish enforces it after the
+  limit is the `maxBytes` default of `checkPackageSizes` in
+  `.github/actions/npm-publish-platform-packages/npm-publish-platform-packages.mjs`, in packed bytes per
+  `@qvac/fabric` platform package: **190,000,000** today, but read it from that file on `origin/main`
+  before every comparison. The real publish enforces it after the
   npm gate is approved, before anything publishes. `maxTarballBytes` in `packages/fabric/project.json`
   (200,417,383) only warns and moves over-budget slices to the front of the publish order. The
   `tarball size fabric` job runs both checks before the gate, but it is advisory: `publish` does not check

@@ -336,15 +336,13 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
 **Size check** — `pr-build-test.yml` never packs the npm platform packages, so an over-size fabric is
 otherwise found only in the release run, after the bump has merged: `tarball size fabric` reports it
 before the npm gate, and the publish fails it after approval (see `/qv-fabric-rollout` § Gotchas). Once
-the providers finish, compare each `prebuild-fabric-<config>` artifact's size (`gh api
-"repos/tetherto/qvac/actions/runs/<run>/artifacts?per_page=100" --paginate`) with the same artifact from
-the publish run of the latest `@qvac/fabric` on npm (the one Step 0 resolved). If any grew by more than a few MB, download the providers' artifacts
-into a fresh scratchpad directory, place them as the publish job does (`prebuilds-place`), run
+the providers finish, always download every `prebuild-fabric-<config>` artifact into a fresh scratchpad
+directory, place them as the publish job does (`prebuilds-place`), run
 `node scripts/ci/slice-platform-packages.mjs --workdir <fabric-dir> --out-dir <slices-dir> --keep-dirs "include share"`
 (the `prebuildExtraDirs` in `packages/fabric/project.json`) and
 `npm pack --dry-run --json --ignore-scripts` in each slice, and report every slice's packed bytes against
-the 190,000,000-byte cap. A slice over the cap blocks the release: report it in Step 9 before anything is
-tagged.
+the `checkPackageSizes` cap (`/qv-fabric-rollout` § Gotchas). A slice over the cap blocks the release:
+report it in Step 9 before anything is tagged.
 
 **Monitor, investigate, retry once** — follow `/qv-fabric-rollout` § CI runs:
 
@@ -433,7 +431,8 @@ Mobile mechanics — inputs, test filters, devices, reading results — are owne
 ## Step 8 — Fix, or prove it is not the fabric
 
 - **Consumer breaks** (API drift, new failure modes): fix the specific lines in the consumer on the
-  validation branch, as separate commits. They move into Phase 3's PR later.
+  validation branch, as separate commits. They move into Phase 3's PR later, which makes the
+  `@qvac/fabric` release a minor (`/qv-fabric-rollout` § Versions has the one exception).
 - **Timeouts**: calibrate with a comment saying why. Never skip, disable or weaken a test.
 - **A failure you believe is pre-existing** must be shown, not asserted: the same job failing in a run of
   `main` itself (for `pr-build-test.yml`, a `workflow_dispatch` run on `main` titled

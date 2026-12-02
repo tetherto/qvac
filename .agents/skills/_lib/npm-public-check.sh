@@ -29,7 +29,8 @@
 # npm answers an unauthenticated request for a restricted package with 404, so
 # MISSING can mean "not public" as well as "not published yet".
 #
-# Exit 0 = every package installed and its version matched.
+# Exit 0 = every package installed and its version matched; in install mode, every
+#          @qvac optional dependency named for this host's <platform>-<arch> installed too.
 # Exit 1 = at least one failed; the summary names which and why.
 #
 # This file is script-internal: chaining, redirects and $VAR expansion are fine
@@ -108,6 +109,8 @@ for SPEC in "$@"; do
     @*) NAME="@${SPEC#@}"; NAME="${NAME%@*}" ;;
   esac
   WANT="${SPEC##*@}"
+  GOT=""
+  NOHOST=""
 
   DIR="$WORK/$(printf '%s' "$NAME" | tr '/@' '__')"
   mkdir -p "$DIR"
@@ -136,6 +139,28 @@ for SPEC in "$@"; do
     ok=$?
     if [ "$ok" -eq 0 ]; then
       GOT="$("${CLEAN_ENV[@]}" HOME="$DIR" node -e 'try{process.stdout.write(require(process.argv[1]).version)}catch(e){}' "$DIR/node_modules/$NAME/package.json" 2>/dev/null)"
+      # npm succeeds when an optional dependency fails to install, so a missing
+      # host platform package (@qvac/fabric-<platform>-<arch>, declared by fabric
+      # and by its consumers) would otherwise pass.
+      NOHOST="$(node -e '
+        const fs = require("fs"), path = require("path")
+        const root = path.join(process.argv[1], "node_modules"), suffix = `-${process.platform}-${process.arch}`
+        let names = []
+        try { names = fs.readdirSync(path.join(root, "@qvac")) } catch {}
+        const missing = []
+        for (const n of names) {
+          const dir = path.join(root, "@qvac", n)
+          let pj
+          try { pj = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) } catch { continue }
+          for (const dep of Object.keys(pj.optionalDependencies || {})) {
+            if (!dep.endsWith(suffix)) continue
+            const found = [path.join(dir, "node_modules", dep), path.join(root, dep)]
+              .some((d) => fs.existsSync(path.join(d, "package.json")))
+            if (!found) missing.push(`${pj.name} -> ${dep}`)
+          }
+        }
+        process.stdout.write(missing.join(", "))
+      ' "$DIR")"
     fi
   fi
 
@@ -145,7 +170,10 @@ for SPEC in "$@"; do
     RESULTS+=("MISSING  $SPEC  (not published at this version, or not public; see $DIR/install.log)")
     failed=1
   elif [ "$ok" -eq 0 ]; then
-    if [ "$GOT" = "$WANT" ]; then
+    if [ "$MODE" = "install" ] && [ -n "$NOHOST" ]; then
+      RESULTS+=("MISSING-HOST $SPEC  (installed $GOT without this host's platform package: $NOHOST; see $DIR/install.log)")
+      failed=1
+    elif [ "$GOT" = "$WANT" ]; then
       RESULTS+=("OK       $SPEC  ($MODE $GOT)")
     else
       RESULTS+=("MISMATCH $SPEC  ($MODE '${GOT:-none}', wanted $WANT)")

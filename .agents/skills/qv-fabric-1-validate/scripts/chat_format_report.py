@@ -21,10 +21,12 @@ Findings, per model (all scenarios merged):
                for a --url model) maps to an SDK tool dialect, so the SDK falls back to
                `hermes` and parses none of them
   NOT-AUDITED  the model could not be loaded or rendered
+  INCOMPLETE   the model loaded but the audit output lacks some of its four tools x thinking
+               scenarios (the audit stopped early or a file is missing)
 A NOT-AUDITED model whose template rendered on a stand-in (the fallback run with
 TEMPLATE_FILE=<model stem>.jinja, passed in the same invocation) is printed as
 `covered` and not counted; the stand-in's own line carries the findings.
-Exit status 1 when anything is reported.
+Exit status 1 when anything is reported, 2 when the audit files hold no rows.
 """
 import argparse
 import json
@@ -79,6 +81,9 @@ def main():
                     row = json.loads(line)
                     key = (row['model'], row.get('template_file', ''))
                     models.setdefault(key, []).append(row)
+    if not models:
+        print('no audit rows in %s' % ' '.join(args.audit))
+        raise SystemExit(2)
 
     def stem(path, suffix):
         name = path.rsplit('/', 1)[-1]
@@ -128,6 +133,13 @@ def main():
             if strings and '<tool_call>' not in strings and not mapped:
                 key = 'NO-DIALECT arch %s maps to no SDK tool dialect; markers: %s' % (arch, ' '.join(strings))
                 findings.setdefault(key, []).append(scen)
+        # A model-level error row (load or template init) has no tools/thinking keys.
+        if not any('error' in r and 'tools' not in r for r in rows):
+            seen = {(bool(r['tools']), bool(r['thinking'])) for r in rows if 'tools' in r}
+            missing = ['tools=%d thinking=%d' % (t, k)
+                       for t in (0, 1) for k in (1, 0) if (bool(t), bool(k)) not in seen]
+            if missing:
+                findings['INCOMPLETE no audit row for %s' % ', '.join(missing)] = None
         label = model.rsplit('/', 1)[-1]
         template_file = rows[0].get('template_file')
         if template_file:
@@ -139,6 +151,9 @@ def main():
         flagged += 1
         print('FLAGGED     %s  [%s, %s]' % (label, arch, fmt))
         for key, scens in findings.items():
+            if scens is None:
+                print('  - %s' % key)
+                continue
             where = 'all scenarios' if len(scens) == len(rows) else ', '.join(scens)
             print('  - %s  [%s]' % (key, where))
     print()

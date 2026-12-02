@@ -67,6 +67,13 @@ as usual.
   `compare/refs/heads/<branch>...<sha>` is `identical` or `behind`.
 - The `packages:` line is `fabric` plus the npm roster minus `model-fit`. When a roster consumer is
   missing from it, the nightly can still be offered, but that consumer needs a Step 6 dispatch (below).
+- The registry's `ports/qvac-fabric/` has not changed since the nightly's registry commit, so the nightly
+  built the recipe Phase 2 publishes. Resolve `<reg-sha>` with
+  `gh api repos/tetherto/qvac-registry-vcpkg/commits/<reg9> --jq .sha`; then
+  `gh api repos/tetherto/qvac-registry-vcpkg/compare/<reg-sha>...HEAD --jq '[.files[].filename | select(startswith("ports/qvac-fabric/"))]'`
+  must be empty.
+- The portfile reads `${VERSION}` only in the fabric `REF` line. The nightly keeps the registry's
+  version label while Step 2 writes `<VERSION>`, so the label must not reach the build.
 
 ## What to present, and the question
 
@@ -95,21 +102,9 @@ Silence is not consent. The answer fixes the ref, and the regular Step 0 **Proce
 
 ## What starting from it changes
 
-**Steps 1, 3, 4 and 5 are unchanged** and pin the nightly's sha. The `Rollout-Overlay:` trailer names
-it, so Phase 2 tags it.
-
-**Step 2:** copy the port files from the registry commit the nightly used
-(`gh api repos/tetherto/qvac-registry-vcpkg/commits/<reg9> --jq .sha` resolves it), not from HEAD.
-The nightly's run counts only when both of these hold:
-
-- the registry's `ports/qvac-fabric/` has not changed since that commit:
-  `gh api repos/tetherto/qvac-registry-vcpkg/compare/<reg-sha>...HEAD --jq '[.files[].filename | select(startswith("ports/qvac-fabric/"))]'`
-  is empty;
-- the portfile reads `${VERSION}` only in the fabric `REF` line. The nightly keeps the registry's
-  version label while Step 2 writes `<VERSION>`, so the label must not reach the build.
-
-If either fails, the nightly tested a different recipe. The sha can still be the ref, but run Step 6
-as usual.
+**Steps 1–5 are unchanged** and pin the nightly's sha. Step 2's port files from the registry's HEAD are
+the ones the nightly built, since the offer requires them unchanged. The `Rollout-Overlay:` trailer
+names the sha, so Phase 2 tags it.
 
 **Step 6:** the child run is the desktop run, after these checks:
 
@@ -165,7 +160,7 @@ gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> 
 - **Provenance line:** desktop ran in the nightly's child run at fabric `<sha>`, plus the re-test run
   if there was one.
 - **Desktop line:** links the nightly run, the child run, and any re-test run.
-- **Tested line:** the child run, `` [CI run](<child-run-url>) at `<child-head-sha9>` ``. The run
+- **Tested line:** the child run, `` [CI run](<url>) at `<child-head-sha9>` `` with the child run's URL. The run
   already exists, so Step 5's first body carries this line and the **Desktop** line. The 2b bump PR's
   Tested line can cite it as the Phase 1 desktop run for the same source.
 

@@ -56,7 +56,7 @@ Resolve read-only and show each result. A row whose mode does not need it shows 
 | tag | `git ls-remote --tags https://github.com/tetherto/qvac-fabric-llm.cpp "v<VERSION>"` | absent (full run); present (every other mode) |
 | commit on the release line | `gh api repos/tetherto/qvac-fabric-llm.cpp/compare/refs/heads/<release-branch>...<sha> --jq .status`, where `<release-branch>` is `temp-<build>`, or `temp-<build>.<minor>` for a fix-only patch (`/qv-fabric-rollout` § Versions) | `identical` or `behind` (full run) |
 | validated ref | the overlay `portfile.cmake`'s fabric `REF` (the `REPO tetherto/qvac-fabric-llm.cpp` call, not CUTLASS's) at the Phase 1 branch head, and the branch's **newest** `Rollout-Overlay:` trailer | both equal `<fabric-commit>` (full run). If Phase 1 validated a fabric PR head that was squash- or rebase-merged, the merged commit's tree must equal the validated commit's (`gh api repos/tetherto/qvac-fabric-llm.cpp/commits/<sha> --jq .commit.tree.sha` for both); otherwise it was never validated. `--rebuild port-version`: the trailer names the registry PR and its head sha, and that head is unchanged |
-| mobile results | every Phase 1 Step 7 mobile run for `<fabric-commit>` (Android and iOS, per consumer), as linked in the validation PR's 🔬 Validation runs | all completed; each passed, or its failure is classified with evidence as not the fabric's (full run). A run still queued or in progress, or not yet read, stops the full run before Step 1 |
+| mobile results | every Phase 1 Step 7 mobile run for `<fabric-commit>` (Android and iOS, per consumer), as linked in the validation PR's 🔬 Validation runs. Under `--on-top-of-pr` the feature PR's body carries none: list `gh run list --repo tetherto/qvac --workflow mobile-tests.yml --branch <feature-branch> --event workflow_dispatch --json databaseId,headSha,status,conclusion,createdAt`, keep the runs whose `headSha` contains the overlay commit (`gh api repos/tetherto/qvac/compare/<overlay-sha>...<headSha> --jq .status` is `identical` or `ahead`), and read each one's consumer and platform from its `mobile / <pkg> <platform>` job name | all completed; each passed, or its failure is classified with evidence as not the fabric's (full run). A run still queued or in progress, or not yet read, stops the full run before Step 1 |
 | registry published | the command below | lists `<VERSION>` (and `#<n>` for a rebuild) from `--bump-only` on |
 | npm | `npm view @qvac/fabric versions --json` and `git -C <repo> show origin/main:packages/fabric/package.json` | before 2b, the `origin/main` version is published; before 2c, it is not (the test the auto-release applies) |
 | shipped baseline | `/qv-fabric-rollout` § The shipped baseline: npm `latest` → `fabric-v<ver>` → publish run → `v<SHIPPED>` | every link matches, and it is the same `<SHIPPED>` the validation PR's 🎯 Problem names. If npm moved since Phase 1, the PR list is stale: stop and ask |
@@ -129,8 +129,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    `features.*.dependencies` select features and carry no floor. `--rebuild ci` leaves the floor alone.
 2. **Version.** Read `packages/fabric/package.json` on `origin/main` and compare with npm `latest`. Bump
    the **minor** when the fabric changes a struct layout, an exported signature, the RPC protocol version
-   or op/type numbering (the Phase 1 ⚠️ list); bump the **patch** for a rebuild, or for a new fabric
-   version with none of those changes (see `/qv-fabric-rollout` § Versions). If the `origin/main`
+   or op/type numbering (the Phase 1 ⚠️ list), or when the validation branch carries consumer fixes
+   (Phase 1 Step 8) that have not been released; bump the **patch** for a rebuild, or for a new fabric
+   version with none of those (see `/qv-fabric-rollout` § Versions). If the `origin/main`
    version is not in `npm view @qvac/fabric versions --json`, a bump is unreleased — ask before adding
    another.
 3. **Changelog.** In `packages/fabric/CHANGELOG.md`, a `## [<ver>] - <date>` heading at the top (bracketed,
@@ -225,7 +226,7 @@ run of the same commit is a duplicate, and the hourly scan skips a branch it did
    After approval, `create-tag` pushes `fabric-v<ver>`; fabric gets no GitHub Release.
 4. **Checks before handing over the gate** — report each:
    - `tarball size fabric` succeeded, and its `<name>@<ver>: <n> bytes packed` lines are each at or under
-     **190,000,000** — the hard cap the real publish enforces after approval (`/qv-fabric-rollout`
+     the `checkPackageSizes` cap, which the real publish enforces after approval (`/qv-fabric-rollout`
      § Gotchas). The job is advisory: `publish` reaches the gate even when it fails, so a failed or
      over-cap size check is a stop, reported before the gate, never handed over. Its `maxTarballBytes`
      warnings (200,417,383) are not the cap.
@@ -255,7 +256,7 @@ run of the same commit is a duplicate, and the hourly scan skips a branch it did
    is expected.
 
 **Partial publish.** Platform packages publish one by one and the run stops at the first failure. The
-190,000,000-byte check runs before any of them publishes, so an oversized slice stops the run with
+`checkPackageSizes` check runs before any of them publishes, so an oversized slice stops the run with
 nothing published. A rerun of the same run (the flaky rule below) skips each slice already on npm with
 identical contents and picks up where it stopped. A new build of the same version is refused, because its
 slices would differ from the published ones, and published versions cannot be replaced: report exactly

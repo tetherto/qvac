@@ -160,25 +160,28 @@ Each entry carries, in this order:
 **Lockfile.** `pnpm install --lockfile-only` (see `CONTRIBUTING.md`); the consumers should now link the
 workspace `packages/fabric` again. Run `node scripts/ci/check-workspace-ranges.mjs` and report its result.
 
-**CI.** One dispatch for the whole set, bare directory names, any excluded-from-CI packages left out:
-
-```bash
-gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f packages=<pkg>,<pkg>,...
-```
-
-Monitor it to completion, investigate every failed job and retry flaky ones at most once, per
-`/qv-fabric-rollout` § CI runs.
-
-**PR.** Title `chore[bc|notask]: move the fabric consumers to @qvac/fabric ^<fabric-ver>` (`[bc]` when the
+**PR texts.** Title `chore[bc|notask]: move the fabric consumers to @qvac/fabric ^<fabric-ver>` (`[bc]` when the
 minor broke ABI or a consumer's behaviour changed; the user's ticket replaces `notask`). Body: 🎯 Problem /
-📝 How / 🧪 Tested / ⚠️ Breaking; Tested is one line, a `[CI run](<url>)` link and its commit. If it bumps
-versions, say that merging it starts the npm release of every package it bumps, each stopping at the
-`npm` gate.
+📝 How / 🧪 Tested / ⚠️ Breaking; Tested is one line, the CI run below as a `[CI run](<url>)` link and its
+commit. If it bumps versions, say that merging it starts the npm release of every package it bumps, each
+stopping at the `npm` gate.
 
 Assert the diff touches only the roster's `package.json` and `CHANGELOG.md`, the consumer-fix files, and
 `pnpm-lock.yaml`. Check the PR body as `/qv-fabric-rollout` § PR descriptions says (links, accuracy,
 concision). Show the diff and the texts, then ask **Proceed** · **Abort** before committing, pushing and
-opening the PR. Recheck the rendered links once it exists. Never merge it.
+opening the PR.
+
+**CI.** After the push, one dispatch on the pushed branch for the whole set, bare directory names, any
+excluded-from-CI packages left out:
+
+```bash
+gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f packages=<pkg>,<pkg>,...
+gh run list --repo tetherto/qvac --workflow pr-build-test.yml --branch <branch> --event workflow_dispatch --limit 1 --json databaseId,headSha,url
+```
+
+The run's `headSha` must be the pushed commit; otherwise it tested something else. Open the PR with that
+run in the Tested line and recheck the rendered links. Monitor the run to completion, investigate every
+failed job and retry flaky ones at most once, per `/qv-fabric-rollout` § CI runs. Never merge the PR.
 
 ## Phase 3c — release
 
