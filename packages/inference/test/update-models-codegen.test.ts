@@ -1,5 +1,9 @@
 import test from 'brittle'
-import { generateModelsFileContent } from '@/models/update-models/codegen'
+import {
+  assertAliasesPointAtConstants,
+  generateModelsFileContent,
+  MODEL_EXPORT_COMPATIBILITY_ALIASES
+} from '@/models/update-models/codegen'
 import { groupCompanionSets } from '@/models/update-models/companions'
 import type { ProcessedModel } from '@/models/update-models/types'
 
@@ -415,6 +419,14 @@ test('codegen keeps a public name when only companion files share it', (t) => {
     ]
   )
   t.alike(exportedNames(output), ['TTS_MECAB_IPADIC_CHATTERBOX'])
+})
+
+test('codegen rejects an alias that points at another alias', (t) => {
+  t.execution(() => assertAliasesPointAtConstants(MODEL_EXPORT_COMPATIBILITY_ALIASES))
+  t.exception(
+    () => assertAliasesPointAtConstants({ OLD: 'NEW', NEW: 'NEWER' }),
+    /Compatibility alias OLD points to NEW, which is itself an alias; point it at NEWER/
+  )
 })
 
 test('codegen never gives a retired name to another file', (t) => {

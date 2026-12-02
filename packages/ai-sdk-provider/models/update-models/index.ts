@@ -3,13 +3,18 @@ import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
 
 import { isCoremlBundleComponent } from './companions.ts'
-import { generateModelsFileContent, nameCatalogModels } from './codegen.ts'
+import {
+  generateModelsFileContent,
+  MODEL_EXPORT_COMPATIBILITY_ALIASES,
+  nameCatalogModels
+} from './codegen.ts'
 import {
   assertNamesKeepTheirFiles,
   assignNames,
   compareModels,
   createHistoryFile,
   loadCurrentModels,
+  loadPublishedNames,
   separateUpdates
 } from './history.ts'
 import { collectModels } from './registry.ts'
@@ -65,7 +70,12 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
 
     const { remoteModels, currentModels } = result
     const named = nameCatalogModels(remoteModels)
-    assertNamesKeepTheirFiles(named, currentModels)
+    assertNamesKeepTheirFiles(
+      named,
+      currentModels,
+      loadPublishedNames(OUTPUT_FILE),
+      MODEL_EXPORT_COMPATIBILITY_ALIASES
+    )
     const { added: rawAdded, removed: rawRemoved } = compareModels(remoteModels, currentModels)
 
     if (rawAdded.length === 0 && rawRemoved.length === 0) {
@@ -138,7 +148,12 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
   )
 
   const named = nameCatalogModels(models)
-  assertNamesKeepTheirFiles(named, currentModels)
+  assertNamesKeepTheirFiles(
+    named,
+    currentModels,
+    loadPublishedNames(OUTPUT_FILE),
+    MODEL_EXPORT_COMPATIBILITY_ALIASES
+  )
   fs.writeFileSync(OUTPUT_FILE, generateModelsFileContent(models))
 
   try {

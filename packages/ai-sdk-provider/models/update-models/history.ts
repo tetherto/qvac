@@ -63,22 +63,56 @@ export function assignNames(named: NamedModel[], added: ProcessedModel[]): Named
   return named.filter((m) => addedKeys.has(key(m)))
 }
 
-// A published name must keep loading the same model. It may follow its file to
-// a new revision or storage location, which keeps the filename, but it must
-// never pass to a different file.
-export function assertNamesKeepTheirFiles(named: NamedModel[], current: CurrentModel[]): void {
+// The names the catalog exports as model constants, without the compatibility
+// aliases (those copy an `allModels` entry under their old name).
+export function loadPublishedNames(outputFile: string): Set<string> {
+  if (!fs.existsSync(outputFile)) return new Set()
+  const content = fs.readFileSync(outputFile, 'utf-8')
+  return new Set(
+    [...content.matchAll(/^export const (\w+): ModelConstant<[^>]+> =\s*allModels\[/gm)].map(
+      (m) => m[1]!
+    )
+  )
+}
+
+// A published name must keep loading the same model, and a model must keep
+// its published name. A name may follow its file to a new revision or storage
+// location, which keeps the filename, but it must never pass to a different
+// file. A file that stays in the catalog under a new name must keep its old
+// one as a compatibility alias of the new name: names can change when another
+// file joins or leaves a clash, and that must not drop a constant apps use.
+export function assertNamesKeepTheirFiles(
+  named: NamedModel[],
+  current: CurrentModel[],
+  published: ReadonlySet<string>,
+  aliases: Readonly<Record<string, string>>
+): void {
   const previous = new Map(current.map((m) => [m.name, m.registryPath]))
+  const nameByPath = new Map(named.map((m) => [m.registryPath, m.name]))
   const filename = (registryPath: string) => registryPath.split('/').pop()
+
   const moved = named.flatMap((m) => {
     const before = previous.get(m.name)
     if (before === undefined || filename(before) === filename(m.registryPath)) return []
     return [`${m.name}: ${before} -> ${m.registryPath}`]
   })
-  if (moved.length > 0) {
+  const dropped = current.flatMap(({ name, registryPath }) => {
+    const now = nameByPath.get(registryPath)
+    if (!published.has(name) || now === undefined || now === name || aliases[name] === now) {
+      return []
+    }
+    return [`${name}: renamed to ${now}`]
+  })
+
+  const problems = [
+    ...(moved.length > 0 ? [`Published names would load a different file:`, ...moved] : []),
+    ...(dropped.length > 0 ? [`Published names would disappear:`, ...dropped] : [])
+  ]
+  if (problems.length > 0) {
     throw new Error(
-      `Published model names would load a different file:\n  ${moved.join('\n  ')}\n` +
-        'Keep each name on its file: give the new file another name, or retire the old ' +
-        'name as an alias in update-models/codegen.ts.'
+      `${problems.join('\n  ')}\n` +
+        'Keep each name on its file: give the new file another name, or keep the old name ' +
+        'as an alias of the new one in update-models/codegen.ts.'
     )
   }
 }

@@ -126,10 +126,26 @@ function nameTier(
   }
 }
 
+// A renamed constant's aliases must follow it: an alias of an alias names
+// nothing the catalog exports, so it would silently stop being generated.
+export function assertAliasesPointAtConstants(aliases: Readonly<Record<string, string>>): void {
+  for (const [legacyName, canonicalName] of Object.entries(aliases)) {
+    const next = aliases[canonicalName]
+    if (next) {
+      throw new Error(
+        `Compatibility alias ${legacyName} points to ${canonicalName}, which is itself an ` +
+          `alias; point it at ${next}.`
+      )
+    }
+  }
+}
+
 function assertDistinctNames(
   models: ProcessedModel[],
   named: Map<ProcessedModel, NamedEntry>
 ): void {
+  assertAliasesPointAtConstants(MODEL_EXPORT_COMPATIBILITY_ALIASES)
+
   const byName = new Map<string, ProcessedModel[]>()
   for (const model of models) {
     const { name } = named.get(model)!

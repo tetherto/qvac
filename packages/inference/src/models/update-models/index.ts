@@ -1,13 +1,18 @@
 import fs from 'bare-fs'
 import path from 'bare-path'
 import os from 'bare-os'
-import { generateModelsFileContent, nameCatalogModels } from './codegen'
+import {
+  generateModelsFileContent,
+  MODEL_EXPORT_COMPATIBILITY_ALIASES,
+  nameCatalogModels
+} from './codegen'
 import {
   assertNamesKeepTheirFiles,
   assignNames,
   compareModels,
   createHistoryFile,
   loadCurrentModels,
+  loadPublishedNames,
   separateUpdates
 } from './history'
 import { collectModels } from './registry'
@@ -54,7 +59,12 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
 
     const { remoteModels, currentModels } = result
     const named = nameCatalogModels(remoteModels)
-    assertNamesKeepTheirFiles(named, currentModels)
+    assertNamesKeepTheirFiles(
+      named,
+      currentModels,
+      loadPublishedNames(OUTPUT_FILE),
+      MODEL_EXPORT_COMPATIBILITY_ALIASES
+    )
     const { added: rawAdded, removed: rawRemoved } = compareModels(remoteModels, currentModels)
 
     if (rawAdded.length === 0 && rawRemoved.length === 0) {
@@ -127,7 +137,12 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
   )
 
   const named = nameCatalogModels(models)
-  assertNamesKeepTheirFiles(named, currentModels)
+  assertNamesKeepTheirFiles(
+    named,
+    currentModels,
+    loadPublishedNames(OUTPUT_FILE),
+    MODEL_EXPORT_COMPATIBILITY_ALIASES
+  )
   fs.writeFileSync(OUTPUT_FILE, generateModelsFileContent(models))
 
   console.log(`✅ Generated ${models.length} models → ${OUTPUT_FILE}`)

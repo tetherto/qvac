@@ -14,7 +14,11 @@ import {
 } from '@/models/update-models/naming'
 import { groupShardedModels } from '@/models/update-models/shards'
 import { generateModelsFileContent } from '@/models/update-models/codegen'
-import { assertNamesKeepTheirFiles, loadCurrentModels } from '@/models/update-models/history'
+import {
+  assertNamesKeepTheirFiles,
+  loadCurrentModels,
+  loadPublishedNames
+} from '@/models/update-models/history'
 import type { ProcessedModel } from '@/models/update-models/types'
 
 // ---------------------------------------------------------------------------
@@ -1264,28 +1268,83 @@ test('addDistinguishingTags: adds the tags the other clashing files lack, before
 // assertNamesKeepTheirFiles: a published name never moves to another file
 // ---------------------------------------------------------------------------
 
-test('assertNamesKeepTheirFiles: a name may follow its file but not pass to another', (t) => {
-  const named = (name: string, registryPath: string) =>
-    ({ name, registryPath, registrySource: 'hf' }) as ProcessedModel & { name: string }
-  const current = [{ name: 'MODEL_Q8_0', registryPath: 'org/repo/resolve/aaa/model-q8_0.gguf' }]
+function namedModel(name: string, registryPath: string) {
+  return { name, registryPath, registrySource: 'hf' } as ProcessedModel & { name: string }
+}
 
-  t.execution(() =>
-    assertNamesKeepTheirFiles(
-      [named('MODEL_Q8_0', 'org/repo/resolve/bbb/model-q8_0.gguf')],
-      current
-    )
-  )
-  t.execution(() =>
-    assertNamesKeepTheirFiles(
-      [named('MODEL_FLASH_Q8_0', 'org/repo/model-flash-q8_0.gguf')],
-      current
-    )
-  )
+test('assertNamesKeepTheirFiles: a name may follow its file but not pass to another', (t) => {
+  const current = [{ name: 'MODEL_Q8_0', registryPath: 'org/repo/resolve/aaa/model-q8_0.gguf' }]
+  const published = new Set(['MODEL_Q8_0'])
+  const check = (named: (ProcessedModel & { name: string })[]) =>
+    assertNamesKeepTheirFiles(named, current, published, {})
+
+  t.execution(() => check([namedModel('MODEL_Q8_0', 'org/repo/resolve/bbb/model-q8_0.gguf')]))
+  t.execution(() => check([namedModel('MODEL_FLASH_Q8_0', 'org/repo/model-flash-q8_0.gguf')]))
   t.exception(
-    () =>
-      assertNamesKeepTheirFiles([named('MODEL_Q8_0', 'org/repo/model-flash-q8_0.gguf')], current),
+    () => check([namedModel('MODEL_Q8_0', 'org/repo/model-flash-q8_0.gguf')]),
     /MODEL_Q8_0: org\/repo\/resolve\/aaa\/model-q8_0\.gguf -> org\/repo\/model-flash-q8_0\.gguf/
   )
+})
+
+test('assertNamesKeepTheirFiles: a published name is not dropped when its file stays', (t) => {
+  // voice-en leaves the registry, so `zh` no longer sets zh-female apart.
+  const voices = 'cosy_voice/2026-07-23'
+  const current = [
+    { name: 'VOICE_COSYVOICE_EN', registryPath: `${voices}/voice-en.gguf` },
+    { name: 'VOICE_COSYVOICE_ZH', registryPath: `${voices}/voice-zh-2.gguf` },
+    { name: 'VOICE_COSYVOICE_ZH_FEMALE', registryPath: `${voices}/voice-zh-female.gguf` },
+    { name: 'PRIVATE_COMPANION_1', registryPath: `${voices}/companion.bin` }
+  ]
+  const published = new Set([
+    'VOICE_COSYVOICE_EN',
+    'VOICE_COSYVOICE_ZH',
+    'VOICE_COSYVOICE_ZH_FEMALE'
+  ])
+  const named = [
+    namedModel('VOICE_COSYVOICE_ZH_2', `${voices}/voice-zh-2.gguf`),
+    namedModel('VOICE_COSYVOICE_FEMALE', `${voices}/voice-zh-female.gguf`),
+    namedModel('PRIVATE_COMPANION_COMPANION', `${voices}/companion.bin`)
+  ]
+
+  t.exception(
+    () => assertNamesKeepTheirFiles(named, current, published, {}),
+    /Published names would disappear:\n {2}VOICE_COSYVOICE_ZH: renamed to VOICE_COSYVOICE_ZH_2\n {2}VOICE_COSYVOICE_ZH_FEMALE: renamed to VOICE_COSYVOICE_FEMALE/
+  )
+  t.execution(
+    () =>
+      assertNamesKeepTheirFiles(named, current, published, {
+        VOICE_COSYVOICE_ZH: 'VOICE_COSYVOICE_ZH_2',
+        VOICE_COSYVOICE_ZH_FEMALE: 'VOICE_COSYVOICE_FEMALE'
+      }),
+    'an alias of the new name keeps the old one, and private names may change'
+  )
+})
+
+test('loadPublishedNames: reads model constants, not compatibility aliases', (t) => {
+  const source = generateModelsFileContent([
+    {
+      registryPath: 'example/parakeet-nemotron-0.6b-f16.gguf',
+      registrySource: 'hf',
+      blobCoreKey: 'ab',
+      blobBlockOffset: 0,
+      blobBlockLength: 1,
+      blobByteOffset: 0,
+      modelId: 'parakeet-nemotron-0.6b-f16.gguf',
+      addon: 'parakeet',
+      expectedSize: 1,
+      sha256Checksum: 'cd',
+      engine: 'parakeet-transcription',
+      modelName: 'example',
+      quantization: 'f16',
+      params: '0.6B',
+      tags: []
+    }
+  ])
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-models-')), 'models.ts')
+  fs.writeFileSync(file, source)
+
+  t.alike([...loadPublishedNames(file)], ['PARAKEET_NEMOTRON_0_6B_F16'])
+  t.alike([...loadPublishedNames(`${file}.missing`)], [])
 })
 
 // ---------------------------------------------------------------------------
