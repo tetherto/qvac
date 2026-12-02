@@ -14,7 +14,10 @@ import type {
 } from '@qvac/sdk'
 import { buildServer } from '@/serve/index'
 import { openaiState } from '@/serve/extensions/openai/state'
-import type { FineTuningOperations } from '@/serve/extensions/openai/routes/fine-tuning'
+import {
+  tearDownFineTuningJob,
+  type FineTuningOperations
+} from '@/serve/extensions/openai/routes/fine-tuning'
 import { createFineTuningJobsStore } from '@/serve/extensions/openai/fine-tuning-jobs-store'
 import { checkTrainingFile } from '@/serve/extensions/openai/schemas/fine-tuning'
 
@@ -165,6 +168,7 @@ interface Job {
   error: { code: string; message: string } | null
   hyperparameters: Record<string, unknown>
   finished_at: number | null
+  result_files: string[]
 }
 
 describe('fine-tuning without --enable-admin', () => {
@@ -180,7 +184,7 @@ describe('fine-tuning without --enable-admin', () => {
     ['POST', '/v1/fine_tuning/jobs'],
     ['GET', '/v1/fine_tuning/jobs'],
     ['GET', '/v1/fine_tuning/jobs/ftjob-x'],
-    ['GET', '/v1/fine_tuning/jobs/ftjob-x/content']
+    ['GET', '/v1/fine_tuning/jobs/ftjob-x/events']
   ] as const) {
     it(`refuses ${method} ${url} with 403 admin_disabled`, async () => {
       const res = await app.inject(
@@ -354,7 +358,23 @@ describe('fine-tuning jobs', () => {
     ops.runs[0]!.finish('CANCELLED')
   })
 
-  it('runs a job to success and serves the adapter', async () => {
+  async function succeed(): Promise<{ job: Job; adapter: string }> {
+    const job = await createJob()
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const run = ops.runs[0]!
+    const out = run.params.options.outputParametersDir
+    await mkdir(out, { recursive: true })
+    const adapter = join(out, 'trained-lora-adapter.gguf')
+    await writeFile(adapter, 'GGUF-bytes')
+    run.finish('COMPLETED')
+    await waitFor(
+      () => openaiState(app.qvac).fineTuningJobs.get(job.id)!.status === 'succeeded',
+      'success'
+    )
+    return { job: await get(job.id), adapter }
+  }
+
+  it('runs a job to success and lists the adapter in result_files', async () => {
     const job = await createJob()
     await waitFor(() => ops.runs.length === 1, 'the SDK run')
     const run = ops.runs[0]!
@@ -369,9 +389,7 @@ describe('fine-tuning jobs', () => {
     assert.equal(busy.statusCode, 409)
     assert.equal(code(busy), 'model_busy')
 
-    const early = await app.inject({ method: 'GET', url: `/v1/fine_tuning/jobs/${job.id}/content` })
-    assert.equal(early.statusCode, 409)
-    assert.equal(code(early), 'job_not_succeeded')
+    assert.deepEqual((await get(job.id)).result_files, [])
 
     const out = run.params.options.outputParametersDir
     await mkdir(out, { recursive: true })
@@ -384,14 +402,26 @@ describe('fine-tuning jobs', () => {
 
     const done = await get(job.id)
     assert.ok(done.finished_at !== null)
+    assert.equal(done.result_files.length, 1)
+    const fileId = done.result_files[0]!
 
-    const content = await app.inject({
-      method: 'GET',
-      url: `/v1/fine_tuning/jobs/${job.id}/content`
-    })
+    const meta = await app.inject({ method: 'GET', url: `/v1/files/${fileId}` })
+    assert.equal(meta.statusCode, 200, meta.payload)
+    assert.deepEqual(
+      (({ purpose, bytes, filename }) => ({ purpose, bytes, filename }))(
+        meta.json() as { purpose: string; bytes: number; filename: string }
+      ),
+      { purpose: 'fine-tune-results', bytes: 10, filename: `${job.id}.gguf` }
+    )
+
+    const content = await app.inject({ method: 'GET', url: `/v1/files/${fileId}/content` })
     assert.equal(content.statusCode, 200)
     assert.equal(content.payload, 'GGUF-bytes')
     assert.equal(content.headers['content-type'], 'application/octet-stream')
+
+    const files = await app.inject({ method: 'GET', url: '/v1/files' })
+    const ids = (files.json() as { data: Array<{ id: string }> }).data.map((f) => f.id)
+    assert.ok(ids.includes(fileId))
 
     const events = await app.inject({ method: 'GET', url: `/v1/fine_tuning/jobs/${job.id}/events` })
     const list = events.json() as {
@@ -415,6 +445,28 @@ describe('fine-tuning jobs', () => {
 
     const listed = await app.inject({ method: 'GET', url: '/v1/fine_tuning/jobs?limit=1' })
     assert.equal((listed.json() as { data: Job[] }).data[0]!.id, job.id)
+  })
+
+  it('deletes the adapter with its file', async () => {
+    const { job, adapter } = await succeed()
+    const fileId = job.result_files[0]!
+    const del = await app.inject({ method: 'DELETE', url: `/v1/files/${fileId}` })
+    assert.equal(del.statusCode, 200, del.payload)
+    assert.deepEqual(del.json(), { id: fileId, object: 'file', deleted: true })
+    await waitFor(() => !existsSync(adapter), 'the adapter to be deleted')
+    const gone = await app.inject({ method: 'GET', url: `/v1/files/${fileId}/content` })
+    assert.equal(gone.statusCode, 404)
+    assert.equal(code(gone), 'file_not_found')
+    const again = await app.inject({ method: 'DELETE', url: `/v1/files/${fileId}` })
+    assert.equal(again.statusCode, 404)
+  })
+
+  it('drops the result file when the job is torn down', async () => {
+    const { job, adapter } = await succeed()
+    const fileId = job.result_files[0]!
+    await tearDownFineTuningJob(app.qvac, openaiState(app.qvac).fineTuningJobs.get(job.id)!, 0)
+    assert.equal(app.qvac.files.entry(fileId), null)
+    assert.equal(existsSync(adapter), false)
   })
 
   it('reports a failed run with its error', async () => {
@@ -506,7 +558,7 @@ describe('fine-tuning jobs', () => {
     assert.equal(other.statusCode, 200, other.payload)
   })
 
-  for (const suffix of ['', '/events', '/cancel', '/pause', '/resume', '/content']) {
+  for (const suffix of ['', '/events', '/cancel', '/pause', '/resume']) {
     it(`answers 404 job_not_found on ${suffix || 'retrieve'}`, async () => {
       const method = ['/cancel', '/pause', '/resume'].includes(suffix) ? 'POST' : 'GET'
       const res = await app.inject({ method, url: `/v1/fine_tuning/jobs/ftjob-none${suffix}` })
@@ -523,7 +575,8 @@ describe('fine-tuning jobs', () => {
     const createOp = doc.paths['/v1/fine_tuning/jobs']!['post']!
     assert.match(createOp.responses['409']!.description, /model_busy/)
     assert.match(createOp.responses['403']!.description, /admin_disabled/)
-    assert.ok(doc.paths['/v1/fine_tuning/jobs/{id}/content'])
+    assert.equal(doc.paths['/v1/fine_tuning/jobs/{id}/content'], undefined)
+    assert.ok(doc.paths['/v1/files/{id}']!['delete'])
   })
 })
 

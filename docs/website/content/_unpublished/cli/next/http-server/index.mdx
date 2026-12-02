@@ -1687,6 +1687,7 @@ Served by the `--openai` extension. All endpoints follow the [OpenAI API](https:
 | | `GET` | [`/v1/files`](#get-v1files) |
 | | `GET` | [`/v1/files/:id`](#get-v1filesid) |
 | | `GET` | [`/v1/files/:id/content`](#get-v1filesidcontent) |
+| | `DELETE` | [`/v1/files/:id`](#delete-v1filesid) |
 | [Vector stores](#vector-stores) | `GET` | [`/v1/vector_stores`](#get-v1vector_stores) |
 | | `POST` | [`/v1/vector_stores`](#post-v1vector_stores) |
 | | `GET` | [`/v1/vector_stores/:id`](#get-v1vector_storesid) |
@@ -1706,7 +1707,6 @@ Served by the `--openai` extension. All endpoints follow the [OpenAI API](https:
 | | `POST` | [`/v1/fine_tuning/jobs/:id/pause`](#pause-resume-and-cancel) |
 | | `POST` | [`/v1/fine_tuning/jobs/:id/resume`](#pause-resume-and-cancel) |
 | | `GET` | [`/v1/fine_tuning/jobs/:id/events`](#get-v1fine_tuningjobsidevents) |
-| | `GET` | [`/v1/fine_tuning/jobs/:id/content`](#get-v1fine_tuningjobsidcontent) |
 
 <Callout type="info">
 All multipart endpoints (`/v1/audio/*`, `/v1/images/edits`, `/v1/files`) cap the request body at **100 MB**.
@@ -2736,7 +2736,7 @@ The server passes every reference as SDK `initImages` in upload order. A single 
 
 ### Files
 
-The `/v1/files` endpoints expose an **in-memory** ephemeral file store used as the backing storage for image `url` responses and for vector-store ingestion. There is no disk or P2P persistence; entries are evicted by TTL or capacity.
+The `/v1/files` endpoints expose an **in-memory** ephemeral file store used as the backing storage for image `url` responses and for vector-store ingestion. There is no P2P persistence; entries are evicted by TTL or capacity. The exception is a [fine-tuning](#fine-tuning) result (`purpose: "fine-tune-results"`): its bytes stay on disk in the job's temp directory, outside the TTL and caps, until the file is deleted or the job is evicted.
 
 #### `POST /v1/files`
 
@@ -2764,7 +2764,7 @@ Response:
 
 #### `GET /v1/files`
 
-List files currently held in memory.
+List current files, including fine-tuning results.
 
 #### `GET /v1/files/:id`
 
@@ -2772,7 +2772,11 @@ Retrieve file metadata.
 
 #### `GET /v1/files/:id/content`
 
-Return the raw bytes with the stored `Content-Type` (used by image `response_format=url`).
+Return the raw bytes with the stored `Content-Type` (used by image `response_format=url` and to download fine-tuning adapters).
+
+#### `DELETE /v1/files/:id`
+
+Delete a file. Returns `{ "id", "object": "file", "deleted": true }`. Deleting a fine-tuning result also deletes the adapter from disk.
 
 #### Eviction
 
@@ -3074,7 +3078,7 @@ Abort the job (if still `queued` / `in_progress`) and drop its rendered assets.
 
 ### Fine-tuning
 
-OpenAI-compatible LoRA fine-tuning backed by the SDK's `finetune()`. **Admin-only:** every route answers `403 admin_disabled` unless the server starts with `--enable-admin`. Creating a job returns at once with `status: "queued"`; training runs in the background. The trained adapter is a GGUF file you download from the job.
+OpenAI-compatible LoRA fine-tuning backed by the SDK's `finetune()`. **Admin-only:** every route answers `403 admin_disabled` unless the server starts with `--enable-admin`. Creating a job returns at once with `status: "queued"`; training runs in the background. The trained LoRA adapter is a GGUF file the job lists in `result_files`; download it through [`/v1/files`](#files).
 
 Only supervised fine-tuning of `chat` (llama.cpp) models is supported. Datasets come from [`POST /v1/files`](#post-v1files), never from paths on the server.
 
@@ -3124,7 +3128,7 @@ curl http://localhost:11435/v1/fine_tuning/jobs \
 | `suffix`, `metadata` | Echoed on the job. |
 | `qvac` | `learning_rate`, `lora_rank`, `lora_alpha`, `lora_modules`, `context_length`: training options OpenAI's shape has no field for. |
 
-The response is a `fine_tuning.job` object. `fine_tuned_model` stays `null` and `result_files` stays empty: the adapter is not registered as a model.
+The response is a `fine_tuning.job` object. `fine_tuned_model` stays `null`: the adapter is not registered as a model. Once the job succeeds, `result_files` holds the adapter's file id.
 
 One job per model at a time: a second job on a model that already has a queued, running or paused job answers `409 model_busy`. Jobs on different models run side by side. Training holds the model exclusively, so chat requests on the same alias wait until the job finishes or pauses.
 
@@ -3146,12 +3150,13 @@ Status changes (`type: "message"`) and one `type: "metrics"` event per training 
 - `POST /v1/fine_tuning/jobs/:id/resume` continues a `paused` job from its checkpoint, loading the model again if it was unloaded.
 - `POST /v1/fine_tuning/jobs/:id/cancel` stops a `queued`, `running` or `paused` job and deletes its checkpoints. A cancelled job cannot resume.
 
-#### `GET /v1/fine_tuning/jobs/:id/content`
+#### Download the adapter
 
-Download the adapter of a `succeeded` job as `application/octet-stream`:
+A `succeeded` job lists the adapter in `result_files`, as a file with `purpose: "fine-tune-results"`. Download it with [`GET /v1/files/:id/content`](#get-v1filesidcontent):
 
 ```bash
-curl http://localhost:11435/v1/fine_tuning/jobs/ftjob-abc123/content --output adapter.gguf
+FILE_ID=$(curl -s http://localhost:11435/v1/fine_tuning/jobs/ftjob-abc123 | jq -r '.result_files[0]')
+curl http://localhost:11435/v1/files/$FILE_ID/content --output adapter.gguf
 ```
 
 Apply it by declaring a model with `config.lora` set to the file:
@@ -3166,7 +3171,9 @@ Apply it by declaring a model with `config.lora` set to the file:
 }
 ```
 
-Jobs, checkpoints and adapters live in memory and a temp directory, so a restart loses them; download the adapter once the job succeeds. The store keeps 256 jobs and drops the oldest, cancelling it if it still runs.
+Jobs, checkpoints and adapters live in memory and a temp directory, so a restart loses them; download the adapter once the job succeeds. The store keeps 256 jobs and drops the oldest, cancelling it if it still runs and deleting its result file. `DELETE /v1/files/:id` on the result file deletes the adapter.
+
+Where this differs from OpenAI's API: the `qvac` options object, the admin opt-in, and a job's output being a local LoRA adapter file rather than a hosted `fine_tuned_model`.
 
 #### Errors
 
@@ -3185,8 +3192,6 @@ Jobs, checkpoints and adapters live in memory and a temp directory, so a restart
 | 404 | `job_not_found` | Unknown job id. |
 | 409 | `model_busy` | The model already has a queued, running or paused job. |
 | 409 | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action. |
-| 409 | `job_not_succeeded` | `/content` before the job succeeded. |
-| 410 | `adapter_missing` | The adapter file is gone from the server's temp directory. |
 | 500 | `pause_failed` | The SDK could not pause the job. |
 | 503 | `runtime_suspended` | The runtime is suspended. |
 | 503 | `model_not_loaded` / `model_load_failed` / `model_load_timeout` | The model could not be loaded. |

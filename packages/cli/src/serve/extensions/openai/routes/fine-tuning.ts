@@ -1,5 +1,4 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
@@ -69,6 +68,12 @@ loses them.
 \`status\` moves \`queued\` → \`running\` → \`succeeded | failed | cancelled\`.
 \`running\` starts at the first training step, so a job waiting for the model
 stays \`queued\`. \`paused\` jobs continue with \`POST /resume\`.
+
+A \`succeeded\` job lists the trained LoRA adapter (GGUF) in \`result_files\`,
+with \`purpose: "fine-tune-results"\`. Download it from
+\`GET /v1/files/{id}/content\` and load it on a model with \`config.lora\` in
+\`serve.models\`. Deleting the file deletes the adapter; evicting the job
+deletes the file.
 `.trim(),
   cancel:
     'Cancel a queued, running or paused job. Its checkpoints are deleted; a cancelled job cannot resume.',
@@ -81,10 +86,6 @@ trainer has stopped, or after 30 s with the job still \`running\`.
 Status changes and per-step training metrics, newest first. \`metrics\` events
 carry \`data.step\`, \`data.epoch\` and \`train_loss\` / \`train_mean_token_accuracy\`
 or \`valid_loss\` / \`valid_mean_token_accuracy\`. The last 1000 events are kept.
-`.trim(),
-  content: `
-Download the trained LoRA adapter (GGUF) of a \`succeeded\` job. Load it on a
-model with \`config.lora\` in \`serve.models\`.
 `.trim()
 }
 
@@ -128,6 +129,7 @@ function recordProgress(store: FineTuningJobsStore, job: FineTuningJob, p: Finet
 }
 
 async function removeJobDir(ctx: QvacContext, job: FineTuningJob): Promise<void> {
+  for (const fileId of job.result_files) ctx.files.remove(fileId)
   await rm(job.dir, { recursive: true, force: true }).catch((err: unknown) => {
     ctx.logger.debug(`  fine_tuning job=${job.id} cleanup failed: ${errorMessage(err)}`)
   })
@@ -165,11 +167,20 @@ async function runJob(
     if (job.cancelRequested) return
     if (result.status === 'COMPLETED') {
       const adapter = join(job.sdkOptions.outputParametersDir, ADAPTER_FILE)
-      const exists = await stat(adapter).then(
-        (s) => s.isFile(),
-        () => false
+      const size = await stat(adapter).then(
+        (s) => (s.isFile() ? s.size : null),
+        () => null
       )
-      if (!exists) throw new Error('Training finished without writing an adapter.')
+      if (size === null) throw new Error('Training finished without writing an adapter.')
+      if (job.cancelRequested) return
+      job.result_files = [
+        ctx.files.link({
+          path: adapter,
+          bytes: size,
+          fileName: `${job.id}.gguf`,
+          purpose: 'fine-tune-results'
+        })
+      ]
       store.setStatus(job, 'succeeded')
       ctx.logger.info(`  fine_tuning job=${job.id} succeeded`)
     } else if (result.status === 'PAUSED') {
@@ -612,50 +623,6 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         ...(req.query.limit !== undefined && { limit: req.query.limit })
       })
       return { object: 'list' as const, ...page }
-    }
-  )
-
-  app.get(
-    '/v1/fine_tuning/jobs/:id/content',
-    {
-      config: { admin: true },
-      schema: {
-        params: fineTuningJobIdParam,
-        tags: ['Fine-tuning'],
-        summary: 'Download the trained adapter',
-        description: descriptions.content,
-        produces: ['application/octet-stream'],
-        response: errorResponses({
-          403: ADMIN_REFUSED,
-          404: NOT_FOUND,
-          409: { job_not_succeeded: 'The job has not succeeded' },
-          410: { adapter_missing: 'The adapter file is gone from the server' },
-          503: SUSPENDED
-        })
-      }
-    },
-    async (req, reply) => {
-      const job = getJob(store, req.params.id)
-      if (job.status !== 'succeeded') {
-        throw new HttpError(
-          409,
-          'job_not_succeeded',
-          `Job ${job.id} is ${job.status}; the adapter is available once it succeeds.`
-        )
-      }
-      const path = join(job.sdkOptions.outputParametersDir, ADAPTER_FILE)
-      const size = await stat(path).then(
-        (s) => s.size,
-        () => null
-      )
-      if (size === null) {
-        throw new HttpError(410, 'adapter_missing', `The adapter for job ${job.id} is gone.`)
-      }
-      return reply
-        .type('application/octet-stream')
-        .header('Content-Length', size)
-        .header('Content-Disposition', `attachment; filename="${job.id}.gguf"`)
-        .send(createReadStream(path))
     }
   )
 }

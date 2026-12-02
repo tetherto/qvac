@@ -43,9 +43,10 @@ private text or metadata; these warnings do not copy that content into server lo
 | `DELETE` | `/v1/videos/{id}`                | Cancel and remove a video job                                                                               |
 | `POST`   | `/v1/fine_tuning/jobs`           | Fine-tuning jobs and their `/{id}` routes, admin-only; see [below](#fine-tuning-jobs-v1fine_tuningjobs)     |
 | `POST`   | `/v1/files`                      | Upload a file into the in-memory store (used by image URL responses + vector stores)                        |
-| `GET`    | `/v1/files`                      | List in-memory files                                                                                        |
+| `GET`    | `/v1/files`                      | List files, including fine-tuning results                                                                   |
 | `GET`    | `/v1/files/{id}`                 | File metadata                                                                                               |
-| `GET`    | `/v1/files/{id}/content`         | Stream the bytes (used by image `response_format=url`)                                                      |
+| `GET`    | `/v1/files/{id}/content`         | Stream the bytes (image `response_format=url`, fine-tuning adapters)                                        |
+| `DELETE` | `/v1/files/{id}`                 | Delete a file                                                                                               |
 | `GET`    | `/v1/vector_stores`              | List vector stores                                                                                          |
 | `POST`   | `/v1/vector_stores`              | Create a vector store                                                                                       |
 | `GET`    | `/v1/vector_stores/{id}`         | Retrieve a vector store                                                                                     |
@@ -1122,16 +1123,15 @@ LoRA fine-tuning of a `chat` (llama.cpp) model, backed by the SDK's
 `finetune()`. **Admin-only:** every route answers `403 admin_disabled` unless the
 server starts with `--enable-admin`.
 
-| Method | Path                                | Notes                                             |
-| ------ | ----------------------------------- | ------------------------------------------------- |
-| `POST` | `/v1/fine_tuning/jobs`              | Start a job; returns it `queued`                  |
-| `GET`  | `/v1/fine_tuning/jobs`              | List jobs, newest first (`after`, `limit`)        |
-| `GET`  | `/v1/fine_tuning/jobs/{id}`         | Get a job                                         |
-| `POST` | `/v1/fine_tuning/jobs/{id}/cancel`  | Cancel a queued, running or paused job            |
-| `POST` | `/v1/fine_tuning/jobs/{id}/pause`   | Pause a running job at a checkpoint               |
-| `POST` | `/v1/fine_tuning/jobs/{id}/resume`  | Resume a paused job from its checkpoint           |
-| `GET`  | `/v1/fine_tuning/jobs/{id}/events`  | Status changes and per-step metrics, newest first |
-| `GET`  | `/v1/fine_tuning/jobs/{id}/content` | Download the trained adapter (GGUF)               |
+| Method | Path                               | Notes                                             |
+| ------ | ---------------------------------- | ------------------------------------------------- |
+| `POST` | `/v1/fine_tuning/jobs`             | Start a job; returns it `queued`                  |
+| `GET`  | `/v1/fine_tuning/jobs`             | List jobs, newest first (`after`, `limit`)        |
+| `GET`  | `/v1/fine_tuning/jobs/{id}`        | Get a job                                         |
+| `POST` | `/v1/fine_tuning/jobs/{id}/cancel` | Cancel a queued, running or paused job            |
+| `POST` | `/v1/fine_tuning/jobs/{id}/pause`  | Pause a running job at a checkpoint               |
+| `POST` | `/v1/fine_tuning/jobs/{id}/resume` | Resume a paused job from its checkpoint           |
+| `GET`  | `/v1/fine_tuning/jobs/{id}/events` | Status changes and per-step metrics, newest first |
 
 1. Upload chat-format JSONL with `POST /v1/files` and `purpose=fine-tune`. Each
    line is `{"messages": [{"role", "content"}, ...]}` with at least one
@@ -1140,7 +1140,9 @@ server starts with `--enable-admin`.
    `validation_file`). The server checks every line, copies the bytes into the
    job and returns it `queued`.
 3. Poll `GET /v1/fine_tuning/jobs/{id}` or read `.../events` until `succeeded`.
-4. Download the adapter from `.../content` and apply it with `config.lora` on a
+4. The succeeded job lists the LoRA adapter (GGUF) in `result_files`, as a file
+   with `purpose: "fine-tune-results"`. Download it with
+   `GET /v1/files/{id}/content` and apply it with `config.lora` on a
    `serve.models` entry.
 
 Only `method.type: "supervised"` is accepted. `n_epochs` and `batch_size` map to
@@ -1150,7 +1152,12 @@ the SDK; `learning_rate_multiplier` must be `"auto"`. The `qvac` object takes
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that
 `resume` continues from; `cancel` deletes it. Jobs, checkpoints and adapters are
-in memory and a temp directory, and a restart loses them.
+in memory and a temp directory, and a restart loses them. The adapter file stays
+on disk, outside the in-memory files cap and TTL: `DELETE /v1/files/{id}`
+deletes it, and evicting the job deletes the file.
+
+Beyond OpenAI's API: the `qvac` options object, and the result file being a
+LoRA adapter rather than a hosted `fine_tuned_model` (always `null`).
 
 | HTTP | `error.code`                                                     | When                                                        |
 | ---- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -1161,5 +1168,3 @@ in memory and a temp directory, and a restart loses them.
 | 404  | `file_not_found` / `job_not_found`                               | Unknown dataset or job id                                   |
 | 409  | `model_busy`                                                     | The model already has a queued, running or paused job       |
 | 409  | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action                  |
-| 409  | `job_not_succeeded`                                              | Adapter requested before the job succeeded                  |
-| 410  | `adapter_missing`                                                | The adapter file is gone from the temp directory            |

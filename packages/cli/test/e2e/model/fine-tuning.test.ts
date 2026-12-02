@@ -21,6 +21,7 @@ interface Job {
   id: string
   status: string
   error: { message: string } | null
+  result_files: string[]
 }
 
 async function upload(app: FastifyInstance, file: string): Promise<string> {
@@ -82,7 +83,12 @@ describe('qvac serve: fine-tuning jobs', () => {
       'expected training metrics'
     )
 
-    const content = await app.inject({ method: 'GET', url: `/v1/fine_tuning/jobs/${id}/content` })
+    assert.equal(job.result_files.length, 1)
+    const fileId = job.result_files[0]!
+    const file = await app.inject({ method: 'GET', url: `/v1/files/${fileId}` })
+    assert.equal((file.json() as { purpose: string }).purpose, 'fine-tune-results')
+
+    const content = await app.inject({ method: 'GET', url: `/v1/files/${fileId}/content` })
     assert.equal(content.statusCode, 200)
     assert.equal(content.rawPayload.subarray(0, 4).toString('latin1'), 'GGUF')
   })
