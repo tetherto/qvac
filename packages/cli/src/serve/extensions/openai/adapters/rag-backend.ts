@@ -15,9 +15,6 @@ import path from 'node:path'
 import Corestore from 'corestore'
 import {
   createRag,
-  ERR_CODES,
-  QvacErrorRAG,
-  type DocumentPage,
   type DocumentSummary,
   type EmbeddingSpace,
   type EmbeddingsPort,
@@ -128,7 +125,7 @@ export interface RagBackend {
     file: VectorStoreFile & { text: string; usageBytes?: number },
     options?: AttachOptions
   ) => Promise<VectorStoreFileInfo>
-  /** The store's files in ingest order; empty when the store holds none. */
+  /** The store's files in attach order; empty when the store holds none. */
   listFiles: (id: string, model: EmbeddingModelRef) => Promise<VectorStoreFileInfo[]>
   /** One file of the store, or null when the store does not have it. */
   getFile: (
@@ -170,6 +167,10 @@ interface FileDetails {
   createdAt: number
   usageBytes: number
   chunking: Chunking | null
+  /** Attach order within the store; every attach takes a new one. */
+  seq?: number
+  /** Set once the ingest lands. */
+  chunkCount?: number
 }
 
 type IngestFile = VectorStoreFile & { text: string; usageBytes?: number }
@@ -214,21 +215,80 @@ function withoutFile(record: StoreRecord, fileId: string): StoreRecord {
   return next
 }
 
-function fileInfo(
-  record: StoreRecord,
-  doc: Pick<DocumentSummary, 'documentId' | 'chunkCount' | 'metadata'>
-): VectorStoreFileInfo {
-  const details = record.fileDetails?.[doc.documentId]
-  const filename = doc.metadata?.['filename']
+// Null for a file whose ingest has not landed.
+function fileInfo(record: StoreRecord, fileId: string): VectorStoreFileInfo | null {
+  const details = record.fileDetails?.[fileId]
+  const fileName = record.files[fileId]
+  if (fileName === undefined || details?.chunkCount === undefined) return null
   return {
-    fileId: doc.documentId,
-    fileName:
-      typeof filename === 'string' ? filename : (record.files[doc.documentId] ?? doc.documentId),
-    createdAt: details?.createdAt ?? 0,
-    usageBytes: details?.usageBytes ?? 0,
-    chunking: details?.chunking ?? DEFAULT_CHUNKING,
-    chunkCount: doc.chunkCount
+    fileId,
+    fileName,
+    createdAt: details.createdAt,
+    usageBytes: details.usageBytes,
+    chunking: details.chunking ?? DEFAULT_CHUNKING,
+    chunkCount: details.chunkCount
   }
+}
+
+function filesInOrder(record: StoreRecord): VectorStoreFileInfo[] {
+  return Object.keys(record.files)
+    .map((fileId) => ({ fileId, seq: record.fileDetails?.[fileId]?.seq ?? 0 }))
+    .sort((a, b) => a.seq - b.seq)
+    .map(({ fileId }) => fileInfo(record, fileId))
+    .filter((info): info is VectorStoreFileInfo => info !== null)
+}
+
+function nextSeq(record: StoreRecord): number {
+  const seqs = Object.values(record.fileDetails ?? {}).map((d) => d.seq ?? 0)
+  return Math.max(0, ...seqs) + 1
+}
+
+function needsMigration(record: StoreRecord): boolean {
+  return Object.keys(record.files).some((id) => record.fileDetails?.[id]?.seq === undefined)
+}
+
+// Records written before attach order and chunk counts were kept: take both
+// from RAG once and keep them in the record. Files without an order go first,
+// in RAG's ingest order, then the ones attached since in their own order.
+function migrated(record: StoreRecord, docs: DocumentSummary[]): StoreRecord {
+  const files = { ...record.files }
+  const fileDetails: Record<string, FileDetails> = {}
+  const ordered = [...docs].sort((a, b) => {
+    const sa = record.fileDetails?.[a.documentId]?.seq
+    const sb = record.fileDetails?.[b.documentId]?.seq
+    if (sa === undefined && sb === undefined) return a.revision - b.revision
+    if (sa === undefined) return -1
+    if (sb === undefined) return 1
+    return sa - sb
+  })
+  let seq = 0
+  for (const doc of ordered) {
+    const filename = doc.metadata?.['filename']
+    files[doc.documentId] =
+      typeof filename === 'string' ? filename : (files[doc.documentId] ?? doc.documentId)
+    fileDetails[doc.documentId] = {
+      createdAt: 0,
+      usageBytes: 0,
+      chunking: null,
+      ...record.fileDetails?.[doc.documentId],
+      seq: ++seq,
+      chunkCount: doc.chunkCount
+    }
+  }
+  // In the record only: an ingest that never landed.
+  for (const fileId of Object.keys(files)) {
+    if (fileDetails[fileId]) continue
+    const details: FileDetails = {
+      createdAt: 0,
+      usageBytes: 0,
+      chunking: null,
+      ...record.fileDetails?.[fileId],
+      seq: ++seq
+    }
+    delete details.chunkCount
+    fileDetails[fileId] = details
+  }
+  return { ...record, files, fileDetails }
 }
 
 function identityOf(model: ModelIdentity): ModelIdentity {
@@ -505,7 +565,8 @@ export function createRagBackend(
     const details: FileDetails = {
       createdAt: Date.now(),
       usageBytes: file.usageBytes ?? Buffer.byteLength(file.text),
-      chunking: effectiveChunking(record, options)
+      chunking: effectiveChunking(record, options),
+      seq: nextSeq(record)
     }
     return {
       ...record,
@@ -527,6 +588,18 @@ export function createRagBackend(
       usageBytes: details?.usageBytes ?? 0,
       chunking: details?.chunking ?? DEFAULT_CHUNKING,
       chunkCount: result.documents[0]?.chunkCount ?? 0
+    }
+  }
+
+  function withChunkCount(record: StoreRecord, info: VectorStoreFileInfo): StoreRecord {
+    const details = record.fileDetails?.[info.fileId]
+    if (!details) return record
+    return {
+      ...record,
+      fileDetails: {
+        ...record.fileDetails,
+        [info.fileId]: { ...details, chunkCount: info.chunkCount }
+      }
     }
   }
 
@@ -565,8 +638,9 @@ export function createRagBackend(
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') return null
       throw err
     }
+    let info: VectorStoreFileInfo
     try {
-      return await ingest(rag, record, file)
+      info = await ingest(rag, record, file)
     } catch (err) {
       // This server still holds the lock, so nothing else was added.
       await closeOpen(id).catch(() => {})
@@ -574,6 +648,8 @@ export function createRagBackend(
       await rm(dir, { recursive: true, force: true }).catch(() => {})
       throw err
     }
+    await writeStore(id, withChunkCount(record, info))
+    return info
   }
 
   // Takes the store's lock before changing its record. Returns null when the
@@ -599,12 +675,43 @@ export function createRagBackend(
     // document, so the previous record goes back with it.
     const updated = withFile(record, file, options)
     await writeStore(id, updated)
+    let info: VectorStoreFileInfo
     try {
-      return await ingest(rag, updated, file)
+      info = await ingest(rag, updated, file)
     } catch (err) {
       await writeStore(id, record).catch(() => {})
       throw err
     }
+    await writeStore(id, withChunkCount(updated, info))
+    return info
+  }
+
+  // The record the file routes read. Only records from before attach order
+  // was kept open RAG, once.
+  async function fileRecord(id: string, model: EmbeddingModelRef): Promise<StoreRecord | null> {
+    const record = await readStore(id)
+    if (!record) return null
+    assertModel(id, record, model)
+    if (!needsMigration(record)) return record
+    const opened = await openRag(id, record, model)
+    if (!opened) return null
+    const docs: DocumentSummary[] = []
+    let after: string | undefined
+    for (;;) {
+      const page = await opened.rag.listDocuments({
+        namespace: NAMESPACE,
+        limit: LIST_PAGE_SIZE,
+        ...(after !== undefined ? { after } : {})
+      })
+      docs.push(...page.documents)
+      if (page.next === null) break
+      after = page.next
+    }
+    const latest = await readStore(id)
+    if (!latest || latest.dataDir !== record.dataDir) return null
+    const next = migrated(latest, docs)
+    await writeStore(id, next)
+    return next
   }
 
   return {
@@ -667,48 +774,14 @@ export function createRagBackend(
 
     listFiles: (id, model) =>
       serialize(id, async () => {
-        const record = await readStore(id)
-        if (!record) return []
-        assertModel(id, record, model)
-        const opened = await openRag(id, record, model)
-        if (!opened) return []
-        const docs: DocumentSummary[] = []
-        let after: string | undefined
-        for (;;) {
-          const page = await opened.rag.listDocuments({
-            namespace: NAMESPACE,
-            limit: LIST_PAGE_SIZE,
-            ...(after !== undefined ? { after } : {})
-          })
-          docs.push(...page.documents)
-          if (page.next === null) break
-          after = page.next
-        }
-        docs.sort((a, b) => a.revision - b.revision)
-        return docs.map((doc) => fileInfo(record, doc))
+        const record = await fileRecord(id, model)
+        return record ? filesInOrder(record) : []
       }),
 
     getFile: (id, model, fileId) =>
       serialize(id, async () => {
-        const record = await readStore(id)
-        if (!record) return null
-        assertModel(id, record, model)
-        const opened = await openRag(id, record, model)
-        if (!opened) return null
-        let doc: DocumentPage
-        try {
-          doc = await opened.rag.readDocument({
-            namespace: NAMESPACE,
-            documentId: fileId,
-            limit: 1
-          })
-        } catch (err) {
-          if (err instanceof QvacErrorRAG && err.code === ERR_CODES.DOCUMENT_OUT_OF_SCOPE) {
-            return null
-          }
-          throw err
-        }
-        return fileInfo(record, doc)
+        const record = await fileRecord(id, model)
+        return record && Object.hasOwn(record.files, fileId) ? fileInfo(record, fileId) : null
       }),
 
     deleteFile: (id, model, fileId) =>

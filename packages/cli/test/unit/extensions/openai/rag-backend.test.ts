@@ -534,7 +534,54 @@ describe('createRagBackend', () => {
         (await backend.listFiles('vs_list', model)).map((f) => f.fileId),
         ['file-a', 'file-z']
       )
+
+      // So does attaching it again with unchanged content.
+      await backend.attach('vs_list', model, { fileId: 'file-a', fileName: 'a.txt', text: 'Oven.' })
+      assert.deepEqual(
+        (await backend.listFiles('vs_list', model)).map((f) => f.fileId),
+        ['file-z', 'file-a']
+      )
       await backend.close()
+    })
+  })
+
+  it('keeps the listing order of records written before attach order was kept', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      const seeded: [string, string][] = [
+        ['file-1', 'Moon.'],
+        ['file-2', 'Oven.'],
+        ['file-3', 'Tide.']
+      ]
+      for (const [fileId, text] of seeded) {
+        await backend.attach('vs_mig', model, { fileId, fileName: `${fileId}.txt`, text })
+      }
+      const before = await backend.listFiles('vs_mig', model)
+      await backend.close()
+
+      const recordPath = path.join(dir, 'stores', 'vs_mig', 'store.json')
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        fileDetails: Record<string, Record<string, unknown>>
+      }
+      for (const details of Object.values(record.fileDetails)) {
+        delete details['seq']
+        delete details['chunkCount']
+      }
+      await writeFile(recordPath, JSON.stringify(record))
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      assert.deepEqual(await reopened.listFiles('vs_mig', model), before)
+      // Unchanged content leaves RAG's order alone; the attach order still moves.
+      await reopened.attach('vs_mig', model, {
+        fileId: 'file-1',
+        fileName: 'file-1.txt',
+        text: 'Moon.'
+      })
+      assert.deepEqual(
+        (await reopened.listFiles('vs_mig', model)).map((f) => f.fileId),
+        ['file-2', 'file-3', 'file-1']
+      )
+      await reopened.close()
     })
   })
 
