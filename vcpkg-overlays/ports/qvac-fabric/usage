@@ -27,11 +27,12 @@ links it dynamically to match XRT. Both use the same CMake configure.
 No NPU is required to compile. The XDNA module and its kernel artifacts must
 be installed together. Hosts without XRT skip the optional module.
 
-qvac-fabric[cuda-backend] compiles flash attention for every K/V cache type
-pair. The Linux and Windows CUDA 13 modules also build the NVRTC fusion pass,
-so the CUDA toolkit used to build them must include NVRTC (cuda_nvrtc), and
-the Windows module needs nvrtc64_*.dll beside cudart in %CUDA_PATH%\bin\x64 at
-load time. GGML_CUDA_NVRTC_FUSION=0 turns the pass off at run time.
+qvac-fabric[cuda-backend] compiles flash attention for ggml's default K/V cache
+type pairs plus q8_0-q4_0, f16-q8_0, f16-q4_0 and q4_1-q4_1; other pairs run
+without it. The Linux and Windows CUDA 13 modules also build the NVRTC fusion
+pass, so the CUDA toolkit used to build them must include NVRTC (cuda_nvrtc),
+and the Windows module needs nvrtc64_*.dll beside cudart in %CUDA_PATH%\bin\x64
+at load time. GGML_CUDA_NVRTC_FUSION=0 turns the pass off at run time.
 
 qvac-fabric[coreml-ffn] (macOS, iOS) builds the Qwen3.8-27B Core ML FFN
 sidecar; llama_supports_coreml_ffn() then returns true. A common_params with

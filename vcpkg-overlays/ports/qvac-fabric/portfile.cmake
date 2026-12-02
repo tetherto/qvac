@@ -194,16 +194,18 @@ if(BUILD_CUDA_BACKEND)
     message(WARNING "qvac-fabric: building with unpinned CUDA ${QVAC_NVCC_VERSION}, port expects ${QVAC_CUDA_NVCC_VERSION}. Not for release builds.")
   endif()
   message(STATUS "qvac-fabric: cuda-backend ON, nvcc ${NVCC_EXECUTABLE} (V${QVAC_NVCC_VERSION}), arch ${QVAC_CUDA_ARCHS}")
+  # Flash attention K/V cache type pairs: ggml's default list plus q8_0-q4_0,
+  # f16-q8_0, f16-q4_0 and q4_1-q4_1. "all" pushes the win32-x64 and
+  # linux-x64-cuda npm packages past the 190 MB publish cap.
+  set(QVAC_CUDA_FA_QUANTS "q4_0-q4_0\;q8_0-q8_0\;f16-f16\;bf16-bf16\;f16-f8_e4m3\;f8_e4m3-f16\;bf16-f8_e4m3\;f8_e4m3-bf16\;f8_e4m3-f8_e4m3\;q8_0-q4_0\;f16-q8_0\;f16-q4_0\;q4_1-q4_1")
 
   list(APPEND PLATFORM_OPTIONS
     -DGGML_CUDA=ON
     "-DCMAKE_CUDA_ARCHITECTURES=${QVAC_CUDA_ARCHS}"
     "-DCMAKE_CUDA_COMPILER=${NVCC_EXECUTABLE}"
-    # Flash attention is compiled for every K/V cache type pair, not only
-    # ggml's default list, so any quantized K/V cache runs it on the GPU.
     -DGGML_CUDA_GRAPHS=ON
     -DGGML_CUDA_FA=ON
-    -DGGML_CUDA_FA_QUANTS=all)
+    "-DGGML_CUDA_FA_QUANTS=${QVAC_CUDA_FA_QUANTS}")
   if(QVAC_CUDA_MODULE_SUFFIX)
     list(APPEND PLATFORM_OPTIONS "-DGGML_CUDA_MODULE_SUFFIX=${QVAC_CUDA_MODULE_SUFFIX}")
   endif()
