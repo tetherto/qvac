@@ -1,0 +1,114 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { useServer } from '../helpers/server.js'
+import { assertStatusAndError } from '../helpers/http.js'
+
+// No models are configured: these cover validation and the stores that hold
+// no files yet, which never reach the embedding model.
+describe('serve: vector store files without an embedding model', () => {
+  const server = useServer()
+
+  function post(url: string, payload: unknown) {
+    return server().inject({ method: 'POST', url, payload: payload as object })
+  }
+  function get(url: string) {
+    return server().inject({ method: 'GET', url })
+  }
+  async function createStore(body: unknown = {}): Promise<string> {
+    const res = await post('/v1/vector_stores', body)
+    assert.equal(res.statusCode, 200, res.payload)
+    return (res.json() as { id: string }).id
+  }
+
+  it('create accepts auto and static chunking strategies', async () => {
+    await createStore({ chunking_strategy: { type: 'auto' } })
+    await createStore({
+      chunking_strategy: {
+        type: 'static',
+        static: { max_chunk_size_tokens: 400, chunk_overlap_tokens: 100 }
+      }
+    })
+  })
+
+  it('create rejects an invalid chunking strategy with invalid_chunking_strategy', async () => {
+    for (const chunking_strategy of [
+      { type: 'semantic' },
+      { type: 'static', static: { max_chunk_size_tokens: 50, chunk_overlap_tokens: 0 } },
+      { type: 'static', static: { max_chunk_size_tokens: 400, chunk_overlap_tokens: 300 } }
+    ]) {
+      const res = await post('/v1/vector_stores', { chunking_strategy })
+      assertStatusAndError(res, 400, 'invalid_chunking_strategy')
+    }
+  })
+
+  it('attach rejects an invalid chunking strategy before resolving the file', async () => {
+    const id = await createStore()
+    const res = await post(`/v1/vector_stores/${id}/files`, {
+      file_id: 'file-doesnotexist',
+      chunking_strategy: { type: 'static', static: { max_chunk_size_tokens: 5000 } }
+    })
+    assertStatusAndError(res, 400, 'invalid_chunking_strategy')
+  })
+
+  it('lists no files for a store that holds none', async () => {
+    const id = await createStore()
+    const res = await get(`/v1/vector_stores/${id}/files`)
+    assert.equal(res.statusCode, 200, res.payload)
+    assert.deepEqual(res.json(), {
+      object: 'list',
+      data: [],
+      first_id: null,
+      last_id: null,
+      has_more: false
+    })
+  })
+
+  it('rejects bad list parameters', async () => {
+    const id = await createStore()
+    assertStatusAndError(await get(`/v1/vector_stores/${id}/files?limit=0`), 400, 'invalid_limit')
+    assertStatusAndError(await get(`/v1/vector_stores/${id}/files?order=up`), 400, 'invalid_order')
+    assertStatusAndError(
+      await get(`/v1/vector_stores/${id}/files?filter=done`),
+      400,
+      'invalid_filter'
+    )
+    assertStatusAndError(
+      await get(`/v1/vector_stores/${id}/files?after=file-nope`),
+      400,
+      'invalid_cursor'
+    )
+  })
+
+  it('returns file_not_found for a file the store does not have', async () => {
+    const id = await createStore()
+    assertStatusAndError(
+      await get(`/v1/vector_stores/${id}/files/file-nope`),
+      404,
+      'file_not_found'
+    )
+    assertStatusAndError(
+      await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${id}/files/file-nope` }),
+      404,
+      'file_not_found'
+    )
+  })
+
+  it('returns vector_store_not_found for an unknown store', async () => {
+    const missing = 'vs_doesnotexist'
+    assertStatusAndError(
+      await get(`/v1/vector_stores/${missing}/files`),
+      404,
+      'vector_store_not_found'
+    )
+    assertStatusAndError(
+      await get(`/v1/vector_stores/${missing}/files/file-1`),
+      404,
+      'vector_store_not_found'
+    )
+    assertStatusAndError(
+      await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${missing}/files/file-1` }),
+      404,
+      'vector_store_not_found'
+    )
+  })
+})

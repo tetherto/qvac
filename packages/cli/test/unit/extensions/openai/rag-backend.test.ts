@@ -1,10 +1,11 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {
   createRagBackend,
+  DEFAULT_CHUNKING,
   EmbeddingModelChangedError,
   VectorStoreInUseError,
   vectorStoreDirFor,
@@ -436,6 +437,172 @@ describe('createRagBackend', () => {
       )
       await first.close()
       await second.close()
+    })
+  })
+
+  // ~600 tokens: one chunk at 4096 tokens, several at 100.
+  const LONG_TEXT = Array.from({ length: 150 }, (_, i) => `The moon ${i} orbits a planet.`).join(
+    ' '
+  )
+  const SMALL = { chunkSize: 100, chunkOverlap: 10 }
+  const LARGE = { chunkSize: 4096, chunkOverlap: 0 }
+
+  it("chunks files with the store's chunking unless a file brings its own", async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      const first = await backend.attach(
+        'vs_chunk',
+        model,
+        { fileId: 'file-small', fileName: 'a.txt', text: LONG_TEXT },
+        { storeChunking: SMALL }
+      )
+      assert.deepEqual(first.chunking, SMALL)
+      assert.ok(first.chunkCount > 1)
+
+      const own = await backend.attach(
+        'vs_chunk',
+        model,
+        { fileId: 'file-large', fileName: 'b.txt', text: LONG_TEXT },
+        { storeChunking: LARGE, chunking: LARGE }
+      )
+      assert.deepEqual(own.chunking, LARGE)
+      assert.equal(own.chunkCount, 1)
+
+      // The store keeps the chunking it was created with.
+      const inherited = await backend.attach(
+        'vs_chunk',
+        model,
+        { fileId: 'file-default', fileName: 'c.txt', text: LONG_TEXT },
+        { storeChunking: LARGE }
+      )
+      assert.deepEqual(inherited.chunking, SMALL)
+      assert.equal(inherited.chunkCount, first.chunkCount)
+
+      const auto = await backend.attach(
+        'vs_chunk',
+        model,
+        { fileId: 'file-auto', fileName: 'd.txt', text: LONG_TEXT },
+        { chunking: null }
+      )
+      assert.deepEqual(auto.chunking, DEFAULT_CHUNKING)
+      await backend.close()
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      const files = await reopened.listFiles('vs_chunk', model)
+      assert.deepEqual(
+        files.map((f) => [f.fileId, f.chunking, f.chunkCount]),
+        [
+          ['file-small', SMALL, first.chunkCount],
+          ['file-large', LARGE, 1],
+          ['file-default', SMALL, first.chunkCount],
+          ['file-auto', DEFAULT_CHUNKING, auto.chunkCount]
+        ]
+      )
+      await reopened.close()
+    })
+  })
+
+  it('lists files in ingest order with their size and attach time', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      assert.deepEqual(await backend.listFiles('vs_list', model), [])
+      const before = Date.now()
+      await backend.attach('vs_list', model, {
+        fileId: 'file-z',
+        fileName: 'z.txt',
+        text: 'A moon.',
+        usageBytes: 9
+      })
+      await backend.attach('vs_list', model, { fileId: 'file-a', fileName: 'a.txt', text: 'Oven.' })
+      const files = await backend.listFiles('vs_list', model)
+      assert.deepEqual(
+        files.map((f) => [f.fileId, f.fileName, f.usageBytes]),
+        [
+          ['file-z', 'z.txt', 9],
+          ['file-a', 'a.txt', 5]
+        ]
+      )
+      assert.ok(files.every((f) => f.createdAt >= before && f.chunkCount === 1))
+
+      // Attaching a file again moves it to the end.
+      await backend.attach('vs_list', model, {
+        fileId: 'file-z',
+        fileName: 'z.txt',
+        text: 'A moon in orbit.'
+      })
+      assert.deepEqual(
+        (await backend.listFiles('vs_list', model)).map((f) => f.fileId),
+        ['file-a', 'file-z']
+      )
+      await backend.close()
+    })
+  })
+
+  it('lists files attached before their details were recorded', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_old', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      await backend.close()
+      const recordPath = path.join(dir, 'stores', 'vs_old', 'store.json')
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as Record<string, unknown>
+      delete record['chunking']
+      delete record['fileDetails']
+      await writeFile(recordPath, JSON.stringify(record))
+
+      const reopened = createRagBackend({ dir, embedTexts })
+      const [file] = await reopened.listFiles('vs_old', model)
+      assert.deepEqual(
+        { ...file },
+        {
+          fileId: 'file-1',
+          fileName: 'm.txt',
+          createdAt: 0,
+          usageBytes: 0,
+          chunking: DEFAULT_CHUNKING,
+          chunkCount: 1
+        }
+      )
+      await reopened.close()
+    })
+  })
+
+  it('deletes one file and keeps the store and its other files', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      assert.equal(await backend.deleteFile('vs_del', model, 'file-1'), false)
+      await backend.attach('vs_del', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      await backend.attach('vs_del', model, { fileId: 'file-2', fileName: 'o.txt', text: 'Oven.' })
+
+      assert.equal(await backend.deleteFile('vs_del', model, 'file-1'), true)
+      assert.equal(await backend.deleteFile('vs_del', model, 'file-1'), false)
+      assert.deepEqual(
+        (await backend.listFiles('vs_del', model)).map((f) => f.fileId),
+        ['file-2']
+      )
+      const hits = await backend.search('vs_del', model, 'moon oven', 5)
+      assert.deepEqual(
+        hits.map((h) => h.fileId),
+        ['file-2']
+      )
+
+      assert.equal(await backend.deleteFile('vs_del', model, 'file-2'), true)
+      assert.deepEqual(await backend.list(), ['vs_del'])
+      assert.deepEqual(await backend.listFiles('vs_del', model), [])
+      await backend.close()
+    })
+  })
+
+  it('rejects listing or deleting files with another embedding model', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_m', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      const swapped = { ...model, revision: 'def456' }
+      await assert.rejects(backend.listFiles('vs_m', swapped), EmbeddingModelChangedError)
+      await assert.rejects(
+        backend.deleteFile('vs_m', swapped, 'file-1'),
+        EmbeddingModelChangedError
+      )
+      await backend.close()
     })
   })
 

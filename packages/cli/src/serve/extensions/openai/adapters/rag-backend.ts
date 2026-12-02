@@ -13,7 +13,13 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 import Corestore from 'corestore'
-import { createRag, type EmbeddingSpace, type EmbeddingsPort, type Rag } from '@qvac/rag'
+import {
+  createRag,
+  type DocumentSummary,
+  type EmbeddingSpace,
+  type EmbeddingsPort,
+  type Rag
+} from '@qvac/rag'
 import { embedBatch } from '@qvac/sdk'
 
 // Snap's HOME can be revision-scoped; SNAP_USER_COMMON is stable, as in the SDK.
@@ -25,6 +31,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 // Not a valid store id, so a folder being deleted is never listed as a store.
 const DELETED_PREFIX = '.deleted-'
 const IDLE_CLOSE_MS = 60_000
+const LIST_PAGE_SIZE = 1024
 
 /** Vector stores live next to the SDK's model cache, like the rest of its data. */
 export function vectorStoreDirFor(cacheDirectory: string | undefined): string {
@@ -73,6 +80,31 @@ export interface VectorStoreFile {
   fileName: string
 }
 
+/** Chunk size and overlap in tokens. `null` stands for the `@qvac/rag` defaults. */
+export interface Chunking {
+  chunkSize: number
+  chunkOverlap: number
+}
+
+export const DEFAULT_CHUNKING: Chunking = { chunkSize: 256, chunkOverlap: 50 }
+
+export interface AttachOptions {
+  /** The store's default, recorded when this attach creates the store. */
+  storeChunking?: Chunking | null
+  /** This file only. Without it the file gets the store's default. */
+  chunking?: Chunking | null
+}
+
+export interface VectorStoreFileInfo {
+  fileId: string
+  fileName: string
+  /** Milliseconds; 0 for files attached before attach times were recorded. */
+  createdAt: number
+  usageBytes: number
+  chunking: Chunking
+  chunkCount: number
+}
+
 export interface VectorStoreHit {
   fileId: string
   fileName: string
@@ -90,8 +122,13 @@ export interface RagBackend {
   attach: (
     id: string,
     model: EmbeddingModelRef,
-    file: VectorStoreFile & { text: string }
-  ) => Promise<{ chunkCount: number }>
+    file: VectorStoreFile & { text: string; usageBytes?: number },
+    options?: AttachOptions
+  ) => Promise<VectorStoreFileInfo>
+  /** The store's files in ingest order; empty when the store holds none. */
+  listFiles: (id: string, model: EmbeddingModelRef) => Promise<VectorStoreFileInfo[]>
+  /** Removes one file's chunks. Returns false when the store does not have it. */
+  deleteFile: (id: string, model: EmbeddingModelRef, fileId: string) => Promise<boolean>
   search: (
     id: string,
     model: EmbeddingModelRef,
@@ -114,10 +151,23 @@ interface StoreRecord {
   /** Folder inside the store that holds its Corestore and index. */
   dataDir: string
   files: Record<string, string>
+  /** Default for files attached without their own; absent means the rag defaults. */
+  chunking?: Chunking | null
+  /** Absent for files attached before these were recorded. */
+  fileDetails?: Record<string, FileDetails>
 }
+
+interface FileDetails {
+  createdAt: number
+  usageBytes: number
+  chunking: Chunking | null
+}
+
+type IngestFile = VectorStoreFile & { text: string; usageBytes?: number }
 
 interface OpenRag {
   dataDir: string
+  chunkingKey: string
   rag: Rag
   corestore: Corestore
   port: EmbeddingsPort & { sdkModelId: string }
@@ -137,6 +187,36 @@ function flatten(rows: number[][]): Float32Array {
   const out = new Float32Array(rows.length * dim)
   rows.forEach((row, i) => out.set(row, i * dim))
   return out
+}
+
+function chunkingKey(chunking: Chunking | null): string {
+  return chunking ? `${chunking.chunkSize}:${chunking.chunkOverlap}` : 'default'
+}
+
+function withoutFile(record: StoreRecord, fileId: string): StoreRecord {
+  const files = { ...record.files }
+  delete files[fileId]
+  const next: StoreRecord = { ...record, files }
+  if (record.fileDetails) {
+    const details = { ...record.fileDetails }
+    delete details[fileId]
+    next.fileDetails = details
+  }
+  return next
+}
+
+function fileInfo(record: StoreRecord, doc: DocumentSummary): VectorStoreFileInfo {
+  const details = record.fileDetails?.[doc.documentId]
+  const filename = doc.metadata?.['filename']
+  return {
+    fileId: doc.documentId,
+    fileName:
+      typeof filename === 'string' ? filename : (record.files[doc.documentId] ?? doc.documentId),
+    createdAt: details?.createdAt ?? 0,
+    usageBytes: details?.usageBytes ?? 0,
+    chunking: details?.chunking ?? DEFAULT_CHUNKING,
+    chunkCount: doc.chunkCount
+  }
 }
 
 function identityOf(model: ModelIdentity): ModelIdentity {
@@ -265,19 +345,28 @@ export function createRagBackend(
 
   // Returns null when the store was deleted or recreated before this server
   // took its lock. `published: false` is for a store this server is creating.
+  // Chunking is fixed per RAG instance, so asking for other chunking reopens
+  // the store; without `chunking` any open instance will do.
   async function openRag(
     id: string,
     record: StoreRecord,
     model: EmbeddingModelRef,
-    { published = true }: { published?: boolean } = {}
+    { published = true, chunking }: { published?: boolean; chunking?: Chunking | null } = {}
   ): Promise<OpenRag | null> {
     const current = open.get(id)
-    if (current && current.dataDir === record.dataDir) {
+    const wanted = chunking === undefined ? undefined : chunkingKey(chunking)
+    if (
+      current &&
+      current.dataDir === record.dataDir &&
+      (wanted === undefined || current.chunkingKey === wanted)
+    ) {
       current.port.sdkModelId = model.sdkModelId
       return current
     }
-    // Another server deleted and recreated the store since this one opened it.
+    // Other chunking, or another server deleted and recreated the store since
+    // this one opened it.
     await closeOpen(id)
+    const useChunking = chunking === undefined ? (record.chunking ?? null) : chunking
 
     const probe = await embedTexts(model.sdkModelId, ['dimension probe'])
     const space: EmbeddingSpace = {
@@ -309,7 +398,12 @@ export function createRagBackend(
 
     const dir = dataPath(id, record)
     const corestore = new Corestore(path.join(dir, 'corestore'))
-    const rag = createRag({ corestore, embeddings: port, index: { dir: path.join(dir, 'index') } })
+    const rag = createRag({
+      corestore,
+      embeddings: port,
+      ...(useChunking ? { chunking: useChunking } : {}),
+      index: { dir: path.join(dir, 'index') }
+    })
     try {
       await rag.ready()
       if (published) {
@@ -330,7 +424,13 @@ export function createRagBackend(
       if (isLockError(err)) throw new VectorStoreInUseError(id)
       throw err
     }
-    const opened = { dataDir: record.dataDir, rag, corestore, port }
+    const opened = {
+      dataDir: record.dataDir,
+      chunkingKey: chunkingKey(useChunking),
+      rag,
+      corestore,
+      port
+    }
     open.set(id, opened)
     return opened
   }
@@ -385,12 +485,37 @@ export function createRagBackend(
     throw new VectorStoreInUseError(id)
   }
 
-  async function ingest(rag: Rag, file: VectorStoreFile & { text: string }) {
+  function effectiveChunking(record: StoreRecord, options: AttachOptions): Chunking | null {
+    return options.chunking !== undefined ? options.chunking : (record.chunking ?? null)
+  }
+
+  function withFile(record: StoreRecord, file: IngestFile, options: AttachOptions): StoreRecord {
+    const details: FileDetails = {
+      createdAt: Date.now(),
+      usageBytes: file.usageBytes ?? Buffer.byteLength(file.text),
+      chunking: effectiveChunking(record, options)
+    }
+    return {
+      ...record,
+      files: { ...record.files, [file.fileId]: file.fileName },
+      fileDetails: { ...record.fileDetails, [file.fileId]: details }
+    }
+  }
+
+  async function ingest(rag: Rag, record: StoreRecord, file: IngestFile) {
     const result = await rag.ingest({
       namespace: NAMESPACE,
       documents: [{ id: file.fileId, text: file.text, metadata: { filename: file.fileName } }]
     })
-    return { chunkCount: result.documents[0]?.chunkCount ?? 0 }
+    const details = record.fileDetails?.[file.fileId]
+    return {
+      fileId: file.fileId,
+      fileName: file.fileName,
+      createdAt: details?.createdAt ?? Date.now(),
+      usageBytes: details?.usageBytes ?? 0,
+      chunking: details?.chunking ?? DEFAULT_CHUNKING,
+      chunkCount: result.documents[0]?.chunkCount ?? 0
+    }
   }
 
   // Opens a fresh data folder, which takes its Corestore lock, before the
@@ -400,19 +525,25 @@ export function createRagBackend(
   async function createStore(
     id: string,
     model: EmbeddingModelRef,
-    file: VectorStoreFile & { text: string }
+    file: IngestFile,
+    options: AttachOptions
   ) {
-    const record: StoreRecord = {
+    const empty: StoreRecord = {
       embeddingAlias: model.alias,
       embeddingModel: identityOf(model),
       dataDir: `data-${randomBytes(6).toString('hex')}`,
-      files: { [file.fileId]: file.fileName }
+      files: {},
+      chunking: options.storeChunking ?? null
     }
+    const record = withFile(empty, file, options)
     const dir = dataPath(id, record)
     await mkdir(dir, { recursive: true })
     let rag: Rag
     try {
-      const opened = await openRag(id, record, model, { published: false })
+      const opened = await openRag(id, record, model, {
+        published: false,
+        chunking: effectiveChunking(record, options)
+      })
       if (!opened) throw new Error('unreachable: an unpublished store is never stale')
       rag = opened.rag
       await publishStore(id, record)
@@ -423,7 +554,7 @@ export function createRagBackend(
       throw err
     }
     try {
-      return await ingest(rag, file)
+      return await ingest(rag, record, file)
     } catch (err) {
       // This server still holds the lock, so nothing else was added.
       await closeOpen(id).catch(() => {})
@@ -439,9 +570,10 @@ export function createRagBackend(
     id: string,
     seen: StoreRecord,
     model: EmbeddingModelRef,
-    file: VectorStoreFile & { text: string }
+    file: IngestFile,
+    options: AttachOptions
   ) {
-    const opened = await openRag(id, seen, model)
+    const opened = await openRag(id, seen, model, { chunking: effectiveChunking(seen, options) })
     if (!opened) return null
     const { rag } = opened
     const record = await readStore(id)
@@ -453,9 +585,10 @@ export function createRagBackend(
     const isNewFile = !(file.fileId in record.files)
     // Record the file before ingesting it, so a half-landed ingest is still
     // covered by the store's delete.
-    await writeStore(id, { ...record, files: { ...record.files, [file.fileId]: file.fileName } })
+    const updated = withFile(record, file, options)
+    await writeStore(id, updated)
     try {
-      return await ingest(rag, file)
+      return await ingest(rag, updated, file)
     } catch (err) {
       if (isNewFile) await writeStore(id, record).catch(() => {})
       throw err
@@ -485,14 +618,14 @@ export function createRagBackend(
 
     embeddingAlias: async (id) => (await readStore(id))?.embeddingAlias ?? null,
 
-    attach: (id, model, file) =>
+    attach: (id, model, file, options = {}) =>
       serialize(id, async () => {
         for (let attempt = 0; attempt < 3; attempt++) {
           const existing = await readStore(id)
           if (existing) assertModel(id, existing, model)
           const result = existing
-            ? await attachToStore(id, existing, model, file)
-            : await createStore(id, model, file)
+            ? await attachToStore(id, existing, model, file, options)
+            : await createStore(id, model, file, options)
           if (result) return result
         }
         throw new VectorStoreInUseError(id)
@@ -518,6 +651,48 @@ export function createRagBackend(
             score: hit.score
           }
         })
+      }),
+
+    listFiles: (id, model) =>
+      serialize(id, async () => {
+        const record = await readStore(id)
+        if (!record) return []
+        assertModel(id, record, model)
+        const opened = await openRag(id, record, model)
+        if (!opened) return []
+        const docs: DocumentSummary[] = []
+        let after: string | undefined
+        for (;;) {
+          const page = await opened.rag.listDocuments({
+            namespace: NAMESPACE,
+            limit: LIST_PAGE_SIZE,
+            ...(after !== undefined ? { after } : {})
+          })
+          docs.push(...page.documents)
+          if (page.next === null) break
+          after = page.next
+        }
+        docs.sort((a, b) => a.revision - b.revision)
+        return docs.map((doc) => fileInfo(record, doc))
+      }),
+
+    deleteFile: (id, model, fileId) =>
+      serialize(id, async () => {
+        const record = await readStore(id)
+        if (!record) return false
+        assertModel(id, record, model)
+        const opened = await openRag(id, record, model)
+        if (!opened) return false
+        const { deleted } = await opened.rag.deleteDocuments({
+          namespace: NAMESPACE,
+          documentIds: [fileId]
+        })
+        // A file whose ingest failed half way is in the record only.
+        const latest = await readStore(id)
+        const recorded =
+          latest !== null && latest.dataDir === record.dataDir && fileId in latest.files
+        if (recorded) await writeStore(id, withoutFile(latest, fileId))
+        return deleted.length > 0 || recorded
       }),
 
     // The store is gone once its record moves, even if removing its data
