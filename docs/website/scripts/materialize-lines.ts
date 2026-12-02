@@ -190,7 +190,11 @@ async function extractSnapshot(
   tarballUrl: string,
 ): Promise<void> {
   const stamp = path.join(snapshot, MARKER)
-  if (line.source.kind === 'commit' && (await readText(stamp)) === line.source.sha) return
+  // A snapshot is reused only for the same commit and the same declared
+  // paths: a versions file that adds or changes a path extracts it again.
+  const stampText =
+    line.source.kind === 'commit' ? [line.source.sha, ...line.software.paths].join('\n') + '\n' : ''
+  if (line.source.kind === 'commit' && (await readText(stamp)) === stampText) return
 
   await fs.rm(snapshot, { recursive: true, force: true })
   await fs.mkdir(snapshot, { recursive: true })
@@ -216,7 +220,7 @@ async function extractSnapshot(
     gitDir = await ensureCommit(line.source, monorepoRoot, websiteRoot, line, monorepoUrl)
   } catch (gitError) {
     await extractFromTarball(line, line.source, snapshot, tarballUrl, gitError as Error)
-    await fs.writeFile(stamp, line.source.sha)
+    await fs.writeFile(stamp, stampText)
     return
   }
   if (!pathExistsAt(gitDir, line.source.sha, docsRoot)) {
@@ -235,7 +239,7 @@ async function extractSnapshot(
     const untar = spawnSync('tar', ['-x', '-C', snapshot], { input: archive.stdout })
     if (untar.status !== 0) throw new Error(`tar failed for ${line.slug} ${line.version}: ${untar.stderr}`)
   }
-  await fs.writeFile(stamp, line.source.sha)
+  await fs.writeFile(stamp, stampText)
 }
 
 /**

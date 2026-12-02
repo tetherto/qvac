@@ -151,6 +151,30 @@ describe('materializing pinned lines', () => {
   }, 120_000)
 })
 
+describe('a snapshot already extracted', () => {
+  it('extracts again when the versions file changes the declared paths', async () => {
+    const site = await fs.mkdtemp(path.join(tmpdir(), 'materialize-paths-'))
+    const files = (paths: string[]) => {
+      const file = demoFile([{ version: 'v1.0', ref: 'release-demo-1.0.0', sha: older }])
+      file['demo.json'].paths = paths
+      return file
+    }
+    const example = path.join(site, '.lines/demo/v1.0/packages/demo/examples/hello.ts')
+    try {
+      await materializeLines({ ...options(), websiteRoot: site, files: files(['packages/demo/docs/users']) })
+      expect(existsSync(example)).toBe(false)
+      await materializeLines({
+        ...options(),
+        websiteRoot: site,
+        files: files(['packages/demo/docs/users', 'packages/demo/examples']),
+      })
+      expect(await fs.readFile(example, 'utf-8')).toContain('"old"')
+    } finally {
+      await fs.rm(site, { recursive: true, force: true })
+    }
+  }, 120_000)
+})
+
 describe('a line that cannot be materialized', () => {
   it('names a pin whose commit has no documentation', async () => {
     const bare = git(...IDENTITY, 'commit-tree', git('mktree', '--missing'), '-m', 'empty')
