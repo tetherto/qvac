@@ -210,12 +210,18 @@ export async function removeModelForAllApps(
         (linked) => linked.unit === unit && (linked.modelsDir ?? configured) === modelsDir
       )
       if (app.current || !links) continue
-      if (app.running && !force) {
+      // Held while removing, so an app that started since the listing keeps its link.
+      const releaseApp = force ? () => {} : claimAppForRemoval(getAppDir(app.folder))
+      if (!releaseApp) {
         outcome.skipped.push({ appName: app.appName, model: unit, reason: 'running' })
         continue
       }
-      if ((await removeUnitForApp(unit, { appFolder: app.folder, modelsDir })) === 'in-use') {
-        outcome.skipped.push({ appName: app.appName, model: unit, reason: 'in-use' })
+      try {
+        if ((await removeUnitForApp(unit, { appFolder: app.folder, modelsDir })) === 'in-use') {
+          outcome.skipped.push({ appName: app.appName, model: unit, reason: 'in-use' })
+        }
+      } finally {
+        releaseApp()
       }
     }
     // Last, as this app: also removes files that only older SDKs used, which hold no links.

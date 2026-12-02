@@ -126,6 +126,24 @@ test('removeModel: removes it for every app, skipping running apps unless forced
   t.absent(fs.existsSync(shared))
 })
 
+test('removeModel: an app that starts after the listing keeps its link', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('starting.gguf')
+  await linkHere(shared)
+  addApp('starting-app', [shared])
+  const unit = sharedRelPath(shared)!
+  // A starting app holds its app lock before it has a run folder.
+  const lockDir = path.join(path.dirname(getAppDir('starting-app')), '.locks')
+  fs.mkdirSync(lockDir, { recursive: true })
+  const starting = tryLockFile(path.join(lockDir, 'starting-app.lock'), true)
+  t.ok(typeof starting === 'number')
+  t.teardown(() => unlockAndClose(starting as number))
+
+  const outcome = await removeModelForAllApps(unit)
+  t.alike(outcome.skipped, [{ appName: 'starting-app', model: unit, reason: 'running' }])
+  t.ok(fs.existsSync(path.join(getAppLinksDir('starting-app'), unit)))
+})
+
 test('removeModel: a model this app has loaded stays', async (t) => {
   useTempHome(t)
   const shared = sharedFile('loaded.gguf')
