@@ -21,7 +21,7 @@ endif()
 
 # CUDA is opt-in through SD_CUDA; Linux and Windows release prebuilds enable it in CI.
 # Ordinary source, unit-test, coverage and fuzz builds need no CUDA toolkit.
-# Vulkan and Metal use the registry ports' platform-specific defaults.
+# Vulkan and Metal use the vcpkg ports' platform-specific defaults.
 #
 # GGML_BACKEND_DL is ON on Android, desktop Linux and Windows (set in the
 # ggml portfile), mirroring qvac-fabric: GPU backends are runtime-loaded
@@ -57,7 +57,7 @@ find_path(QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS "inference-addon-cpp/JsInter
 # parse/transform drivers keep full ASan + LSan.
 qvac_addon_fuzz_only_return()
 
-# stable-diffusion.cpp – uses the CMake config installed by the registry port
+# The package-local overlay installs the stable-diffusion.cpp CMake config.
 find_package(stable-diffusion-cpp CONFIG REQUIRED)
 
 # ggml is installed alongside stable-diffusion.cpp as separate static libs.

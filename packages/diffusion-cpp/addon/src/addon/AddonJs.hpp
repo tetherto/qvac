@@ -96,6 +96,17 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   config.vaePath = args.getMapEntry(1, "vaePath");
   config.taesdPath = args.getMapEntry(1, "taesdPath");
   config.coremlUnetPath = args.getMapEntry(1, "coremlUnetPath");
+  auto files = args.getJsObject(1, "model files");
+  config.coremlDiffusionPath =
+      files
+          .getOptionalPropertyAs<js::String, std::string>(
+              env, "coremlDiffusionPath")
+          .value_or("");
+  config.coremlTextEncoderPath =
+      files
+          .getOptionalPropertyAs<js::String, std::string>(
+              env, "coremlTextEncoderPath")
+          .value_or("");
   config.coremlTaeDecoderPath = args.getMapEntry(1, "coremlTaeDecoderPath");
   config.clipVisionPath = args.getMapEntry(1, "clipVisionPath");
   config.esrganPath = args.getMapEntry(1, "esrganPath");
@@ -583,6 +594,17 @@ inline FitTask parseFitRequest(js_env_t* env, js_callback_info_t* info) {
   config.vaePath = args.getMapEntry(0, "vaePath");
   config.taesdPath = args.getMapEntry(0, "taesdPath");
   config.coremlUnetPath = args.getMapEntry(0, "coremlUnetPath");
+  auto files = args.getJsObject(0, "model files");
+  config.coremlDiffusionPath =
+      files
+          .getOptionalPropertyAs<js::String, std::string>(
+              env, "coremlDiffusionPath")
+          .value_or("");
+  config.coremlTextEncoderPath =
+      files
+          .getOptionalPropertyAs<js::String, std::string>(
+              env, "coremlTextEncoderPath")
+          .value_or("");
   config.coremlTaeDecoderPath = args.getMapEntry(0, "coremlTaeDecoderPath");
   config.clipVisionPath = args.getMapEntry(0, "clipVisionPath");
   config.esrganPath = args.getMapEntry(0, "esrganPath");
