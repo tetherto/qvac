@@ -667,15 +667,17 @@ bool nmtDecodeInternal(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
     const int offset = 2;
     const int actual_pos = logical_pos + offset;
     const int table_size = actual_pos + 1;
+    const size_t dim = static_cast<size_t>(d_model);
+    const size_t row = static_cast<size_t>(actual_pos);
 
-    std::vector<float> pos_table(d_model * table_size);
+    std::vector<float> pos_table(dim * (row + 1));
     indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
         pos_table.data(), d_model, table_size);
 
-    std::vector<float> pos_embeds(d_model);
+    std::vector<float> pos_embeds(dim);
     std::copy(
-        pos_table.begin() + actual_pos * d_model,
-        pos_table.begin() + (actual_pos + 1) * d_model,
+        pos_table.begin() + row * dim,
+        pos_table.begin() + (row + 1) * dim,
         pos_embeds.begin());
 
     ggml_backend_tensor_set(
