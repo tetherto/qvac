@@ -4,15 +4,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import Sidecar from 'bare-sidecar'
 import { findBareChildren } from './fixtures/bare-children'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SDK_DIR = path.resolve(__dirname, '..')
 const CONSUMER_SCRIPT = path.resolve(__dirname, 'fixtures/endpoint-consumer.ts')
+const BARE_CALLER_SCRIPT = path.resolve(__dirname, 'fixtures/endpoint-bare-caller.mjs')
 
 // The SDK host path of the session endpoint: this process owns one worker, and
-// two other Node processes connect to it with `connectSession`, each as the
-// session its token selected. The worker's only plugin needs no native addon.
+// other processes connect to it with `connectSession`, each as the session its
+// token selected: two on Node and one on Bare. The worker's only plugin needs
+// no native addon.
 
 type Json = Record<string, unknown>
 
@@ -71,7 +74,10 @@ test('two processes connect to one worker, each as its own session', async funct
     return caller
   }
 
+  const bareProcesses: Sidecar[] = []
+
   t.teardown(async () => {
+    for (const bareProcess of bareProcesses) bareProcess.kill('SIGKILL')
     for (const caller of callers) caller.child.kill('SIGKILL')
     await Promise.all(callers.map((caller) => caller.exited))
     resetSessionRegistry()
@@ -130,6 +136,24 @@ test('two processes connect to one worker, each as its own session', async funct
     SessionGrantInvalidError as unknown as new () => Error,
     'a grant the worker cannot give fails at mint'
   )
+
+  t.comment('a process on Bare connects with the same SDK call')
+  const bareAccess = await mintSessionToken({ name: 'bare-caller', grant: [] })
+  const bareResultFile = path.join(work, 'bare.json')
+  const bareProcess = new Sidecar(BARE_CALLER_SCRIPT, [bareResultFile], {
+    stdio: ['pipe', 'inherit', 'inherit']
+  })
+  bareProcesses.push(bareProcess)
+  bareProcess.stdin!.end(bareAccess.descriptor)
+  const bareCaller = await resultOf(bareResultFile, 'the Bare caller to finish its calls')
+  t.is(bareCaller['onBare'], true)
+  t.is(bareCaller['sessionId'], bareAccess.sessionId, 'the Bare caller runs as its token')
+  t.is((bareCaller['heartbeat'] as Json)['ok'], true)
+  t.is((bareCaller['capabilities'] as Json)['ok'], true)
+  const bareRefusedLoad = (bareCaller['loadModel'] as Json)['error'] as Json
+  t.is(bareRefusedLoad['className'], 'CapabilityNotGrantedError')
+  t.is((bareCaller['afterClose'] as Json)['ok'], false, 'a closed session makes no calls')
+  t.is(findBareChildren(process.pid).length, 1, 'the owner still runs one worker')
 
   t.comment('one caller is killed; the other keeps its stream')
   callerProcess.child.kill('SIGKILL')

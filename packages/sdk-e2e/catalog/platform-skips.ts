@@ -88,14 +88,6 @@ const RULES: Rule[] = [
     }
   },
   {
-    match: /^shared-runtime-/,
-    skip: {
-      reason:
-        'The body starts its caller processes with the Node executable that runs the consumer. The packaged Electron app, Snap included, and the React Native app have no body that starts a caller yet',
-      platforms: ['electron', 'snap', 'mobile-ios', 'mobile-android']
-    }
-  },
-  {
     match: [
       'kv-cache-seed-ignored-once-cached',
       'kv-cache-seed-without-named-key',

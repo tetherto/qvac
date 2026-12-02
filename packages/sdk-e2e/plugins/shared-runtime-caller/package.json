@@ -1,0 +1,9 @@
+{
+  "name": "shared-runtime-caller-worklet",
+  "version": "1.0.0",
+  "description": "Bare worklet that connects to the app's QVAC runtime with connectSession, for the mobile e2e suite",
+  "main": "app.plugin.js",
+  "peerDependencies": {
+    "@qvac/sdk": "*"
+  }
+}

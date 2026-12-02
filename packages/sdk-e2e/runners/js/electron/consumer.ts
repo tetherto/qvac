@@ -61,6 +61,7 @@ import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-
 import { SessionExecutor } from '../shared/executors/session-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 import { SnapStorageExecutor } from '../shared/executors/node/snap-storage-executor.js'
+import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
 import { runSnapRefreshProbe as executeSnapRefreshProbe } from './snap-refresh-probe.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
@@ -211,6 +212,7 @@ export const executor = createExecutor({
     new ConfigExecutor(),
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
+    new NodeSharedRuntimeExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {
