@@ -1,5 +1,36 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `assessFit` takes `kind`, typed as `EmbedFitKind`: `embedding` (the
+  default) or `rerank`. A `rerank` fit applies the `Reranker` load's own
+  context setup, so its context is the batch size
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `EmbedFitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- An `embedding` fit runs the `GGMLBert` load's own context setup, so it
+  rejects rank pooling, from `pooling: 'rank'` or the GGUF, as the load does
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+
+## [0.60.0] - 2026-12-01
+
+### Changed
+
+- With `files.projectionModel`, the load caps the per-image token budget
+  (`image-max-tokens`, or the projector's default) to half of `batch_size`,
+  with a warning, as llama-server does. A large image now embeds with a small
+  `batch_size` instead of failing with `InputTokensExceedBatchSize`. At the
+  default `batch_size` of 2048, EmbeddingGemma 2's budget goes from 1120 to
+  1024 tokens, so the embeddings of the largest images change slightly
+  ([#5645](https://github.com/tetherto/qvac/pull/5645)).
+
 ## [0.59.1] - 2026-11-27
 
 ### Changed

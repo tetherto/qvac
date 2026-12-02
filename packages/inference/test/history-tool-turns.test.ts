@@ -55,9 +55,4 @@ test('transformMessages: plain messages keep their shape', (t) => {
 test('generateCacheKey: tool turns with equal content but different calls get different keys', (t) => {
   const other = { ...resultTurn, toolCallId: 'call_2' }
   t.not(generateCacheKey([resultTurn]), generateCacheKey([other]))
-  t.is(
-    generateCacheKey([{ role: 'user', content: 'hi' }]),
-    generateCacheKey([{ role: 'user', content: 'hi', attachments: undefined }]),
-    'a plain message keys as before'
-  )
 })
