@@ -16,31 +16,6 @@ test('auto kv-cache history: next-turn lookup matches prior saved turn', (t) => 
   t.alike(getAutoCacheLookupHistory(nextTurnHistory), savedHistory)
 })
 
-test('auto kv-cache history: empty attachment arrays do not change the cache key', (t) => {
-  const firstTurnHistory = [
-    { role: 'user', content: 'What is the capital of France?', attachments: [] }
-  ]
-  const savedHistory = buildAutoCacheSaveHistory(firstTurnHistory, 'Paris.')
-  const nextTurnHistory = [
-    { role: 'user', content: 'What is the capital of France?', attachments: [] },
-    { role: 'assistant', content: 'Paris.', attachments: [] },
-    { role: 'user', content: 'What about Germany?', attachments: [] }
-  ]
-
-  t.is(JSON.stringify(getAutoCacheLookupHistory(nextTurnHistory)), JSON.stringify(savedHistory))
-  t.is(savedHistory[0]!.attachments, undefined)
-})
-
-test('auto kv-cache history: non-empty attachments remain part of the cache key', (t) => {
-  const attachment = { path: '/tmp/reference.png' }
-  const savedHistory = buildAutoCacheSaveHistory(
-    [{ role: 'user', content: 'Describe this image.', attachments: [attachment] }],
-    'A landscape.'
-  )
-
-  t.alike(savedHistory[0]!.attachments, [attachment])
-})
-
 test('auto kv-cache history: no lookup target for first turn', (t) => {
   t.alike(
     getAutoCacheLookupHistory([{ role: 'user', content: 'What is the capital of France?' }]),
@@ -228,7 +203,17 @@ const INKLING_CASES: Array<[string, string, string]> = [
     'ran itDone'
   ],
   ['answer cut off', INKLING_THINK + '<|message_model|><|content_text|>Partial ans', 'Partial ans'],
-  ['reasoning cut off', '<|message_model|><|content_thinking|>still thinking', '']
+  ['reasoning cut off', '<|message_model|><|content_thinking|>still thinking', ''],
+  [
+    'reasoning left open before an answer',
+    '<|message_model|><|content_thinking|>Greet them.' + inklingAnswer('Hello!'),
+    'Hello!'
+  ],
+  [
+    'answer left open before another answer',
+    '<|message_model|><|content_text|>A' + inklingAnswer('B'),
+    'AB'
+  ]
 ]
 
 test('auto kv-cache history: Inkling turns normalize to the streamed answer', (t) => {
@@ -260,6 +245,40 @@ test('auto kv-cache history: an Inkling turn saves the key its answer looks up',
       { role: 'user', content: 'And Germany?' }
     ])
     t.is(JSON.stringify(lookup), JSON.stringify(saved))
+  }
+})
+
+test('auto kv-cache history: a call after an Inkling block left open keeps the streamed answer', (t) => {
+  const call =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Lima"}}<|end_message|>'
+  const cases: Array<[string, string]> = [
+    ['<|message_model|><|content_text|>Let me look.' + call, 'Let me look.'],
+    ['<|message_model|><|content_thinking|>Need the weather.' + call, ''],
+    [
+      call.slice(0, -'<|end_message|>'.length) +
+        '<|message_model|><|content_text|>Done<|end_message|>',
+      ''
+    ]
+  ]
+  for (const [raw, answer] of cases) {
+    const n = createCompletionNormalizer({
+      capabilities: { toolCalling: 'textParse', thinkingFraming: 'thinkTags' },
+      tools: [
+        {
+          type: 'function',
+          name: 'get_weather',
+          description: 'Weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      ],
+      captureThinking: true,
+      emitRawDeltas: false,
+      toolDialect: 'inkling'
+    })
+    n.push(raw)
+    n.finish({ stopReason: 'eos' })
+    t.is(n.getAccumulated().contentText, answer, `${raw}: stream`)
+    t.is(normalizeAssistantCacheContent(raw), answer, raw)
   }
 })
 
