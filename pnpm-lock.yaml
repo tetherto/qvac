@@ -753,7 +753,7 @@ importers:
         specifier: ^0.12.1
         version: 0.12.1(@qvac/fabric-android-arm64@0.34.0)(@qvac/fabric-ios@0.34.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/inference':
-        specifier: ^0.25.1
+        specifier: ^0.25.2
         version: link:../inference
       '@qvac/langdetect-text':
         specifier: ^0.1.2
