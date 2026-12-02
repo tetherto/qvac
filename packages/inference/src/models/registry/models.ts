@@ -198,7 +198,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_COREMLDATA',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -215,7 +215,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_COREMLDATA_1',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -232,7 +232,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_METADATA',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_METADATA_JSON',
     registryPath: 'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
@@ -248,7 +248,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_MODEL',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_MODEL_MIL',
     registryPath: 'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/model.mil',
     registrySource: 's3',
     blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
@@ -264,7 +264,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_WEIGHT',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -281,7 +281,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_MODEL_1',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_MODEL_MLMODEL',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel',
     registrySource: 's3',
@@ -298,7 +298,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_WEIGHT_1',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin',
     registrySource: 's3',
@@ -315,7 +315,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_MANIFEST',
+    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_MANIFEST_JSON',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Manifest.json',
     registrySource: 's3',
@@ -4650,7 +4650,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA',
+    name: 'BERGAMOT_AREN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-aren/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -4772,7 +4772,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_1',
+    name: 'BERGAMOT_AZEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-azen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -4894,7 +4894,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_2',
+    name: 'BERGAMOT_BEEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-been/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5016,7 +5016,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_3',
+    name: 'BERGAMOT_BGEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-bgen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5138,7 +5138,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_4',
+    name: 'BERGAMOT_BNEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-bnen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5260,7 +5260,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_5',
+    name: 'BERGAMOT_BSEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-bsen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5382,7 +5382,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_6',
+    name: 'BERGAMOT_CAEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-caen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5504,7 +5504,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_7',
+    name: 'BERGAMOT_CSEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-csen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -5626,7 +5626,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_8',
+    name: 'BERGAMOT_DAEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-daen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5748,7 +5748,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_9',
+    name: 'BERGAMOT_DEEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-deen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5870,7 +5870,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_10',
+    name: 'BERGAMOT_ELEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-elen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -5992,7 +5992,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_11',
+    name: 'BERGAMOT_ENAR_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enar/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -6114,7 +6114,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_12',
+    name: 'BERGAMOT_ENAZ_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enaz/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -6236,7 +6236,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_13',
+    name: 'BERGAMOT_ENBG_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enbg/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -6358,7 +6358,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_14',
+    name: 'BERGAMOT_ENBN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enbn/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -6480,7 +6480,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_15',
+    name: 'BERGAMOT_ENBS_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enbs/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -6602,7 +6602,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_16',
+    name: 'BERGAMOT_ENCA_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enca/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -6724,7 +6724,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_17',
+    name: 'BERGAMOT_ENCS_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-encs/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -6846,7 +6846,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_18',
+    name: 'BERGAMOT_ENDA_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enda/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -6968,7 +6968,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_19',
+    name: 'BERGAMOT_ENDE_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ende/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -7090,7 +7090,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_20',
+    name: 'BERGAMOT_ENEL_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enel/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -7212,7 +7212,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_21',
+    name: 'BERGAMOT_ENES_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enes/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -7334,7 +7334,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_22',
+    name: 'BERGAMOT_ENET_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enet/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -7456,7 +7456,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_23',
+    name: 'BERGAMOT_ENFA_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enfa/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -7578,7 +7578,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_24',
+    name: 'BERGAMOT_ENFI_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enfi/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -7700,7 +7700,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_25',
+    name: 'BERGAMOT_ENFR_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enfr/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -7822,7 +7822,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_26',
+    name: 'BERGAMOT_ENGU_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-engu/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -7944,7 +7944,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_27',
+    name: 'BERGAMOT_ENHE_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhe/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -8066,7 +8066,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_28',
+    name: 'BERGAMOT_ENHI_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhi/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -8188,7 +8188,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_29',
+    name: 'BERGAMOT_ENHR_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhr/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -8310,7 +8310,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_30',
+    name: 'BERGAMOT_ENHU_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhu/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -8432,7 +8432,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_31',
+    name: 'BERGAMOT_ENID_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enid/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -8554,7 +8554,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_32',
+    name: 'BERGAMOT_ENIS_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enis/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -8676,7 +8676,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_33',
+    name: 'BERGAMOT_ENIT_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enit/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -8798,7 +8798,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_34',
+    name: 'BERGAMOT_ENJA_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enja/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -8948,7 +8948,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_35',
+    name: 'BERGAMOT_ENKN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enkn/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -9070,7 +9070,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_36',
+    name: 'BERGAMOT_ENKO_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enko/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -9220,7 +9220,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_37',
+    name: 'BERGAMOT_ENLT_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enlt/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -9342,7 +9342,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_38',
+    name: 'BERGAMOT_ENLV_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enlv/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -9464,7 +9464,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_39',
+    name: 'BERGAMOT_ENML_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enml/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -9586,7 +9586,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_40',
+    name: 'BERGAMOT_ENMS_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enms/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -9708,7 +9708,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_41',
+    name: 'BERGAMOT_ENNB_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ennb/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -9830,7 +9830,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_42',
+    name: 'BERGAMOT_ENNL_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ennl/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -9952,7 +9952,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_43',
+    name: 'BERGAMOT_ENNO_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enno/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -10074,7 +10074,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_44',
+    name: 'BERGAMOT_ENPL_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enpl/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -10196,7 +10196,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_45',
+    name: 'BERGAMOT_ENPT_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enpt/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -10318,7 +10318,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_46',
+    name: 'BERGAMOT_ENRO_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enro/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -10440,7 +10440,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_47',
+    name: 'BERGAMOT_ENRU_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enru/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -10562,7 +10562,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_48',
+    name: 'BERGAMOT_ENSK_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensk/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -10684,7 +10684,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_49',
+    name: 'BERGAMOT_ENSL_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensl/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -10806,7 +10806,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_50',
+    name: 'BERGAMOT_ENSQ_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensq/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -10928,7 +10928,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_51',
+    name: 'BERGAMOT_ENSR_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensr/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -11050,7 +11050,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_52',
+    name: 'BERGAMOT_ENSV_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensv/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -11172,7 +11172,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_53',
+    name: 'BERGAMOT_ENTA_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enta/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -11294,7 +11294,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_54',
+    name: 'BERGAMOT_ENTE_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ente/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -11416,7 +11416,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_55',
+    name: 'BERGAMOT_ENTH_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enth/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -11538,7 +11538,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_56',
+    name: 'BERGAMOT_ENTR_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-entr/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -11660,7 +11660,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_57',
+    name: 'BERGAMOT_ENUK_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enuk/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -11782,7 +11782,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_58',
+    name: 'BERGAMOT_ENVI_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-envi/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -11904,7 +11904,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_59',
+    name: 'BERGAMOT_ENZH_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enzh/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -12054,7 +12054,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_60',
+    name: 'BERGAMOT_ESEN_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-esen/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -12176,7 +12176,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_61',
+    name: 'BERGAMOT_ETEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-eten/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -12298,7 +12298,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_62',
+    name: 'BERGAMOT_FAEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-faen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -12420,7 +12420,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_63',
+    name: 'BERGAMOT_FIEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-fien/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -12542,7 +12542,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_64',
+    name: 'BERGAMOT_FREN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-fren/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -12664,7 +12664,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_65',
+    name: 'BERGAMOT_GUEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-guen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -12786,7 +12786,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_66',
+    name: 'BERGAMOT_HBSEN_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-hbsen/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -12908,7 +12908,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_67',
+    name: 'BERGAMOT_HEEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-heen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -13030,7 +13030,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_68',
+    name: 'BERGAMOT_HIEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-hien/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -13152,7 +13152,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_69',
+    name: 'BERGAMOT_HREN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-hren/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -13274,7 +13274,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_70',
+    name: 'BERGAMOT_HUEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-huen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -13396,7 +13396,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_71',
+    name: 'BERGAMOT_IDEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-iden/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -13518,7 +13518,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_72',
+    name: 'BERGAMOT_ISEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-isen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -13640,7 +13640,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_73',
+    name: 'BERGAMOT_ITEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-iten/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -13762,7 +13762,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_74',
+    name: 'BERGAMOT_JAEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-jaen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -13884,7 +13884,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_75',
+    name: 'BERGAMOT_KNEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-knen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14006,7 +14006,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_76',
+    name: 'BERGAMOT_KOEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-koen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14128,7 +14128,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_77',
+    name: 'BERGAMOT_LTEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-lten/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14250,7 +14250,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_78',
+    name: 'BERGAMOT_LVEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-lven/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14372,7 +14372,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_79',
+    name: 'BERGAMOT_MLEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-mlen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14494,7 +14494,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_80',
+    name: 'BERGAMOT_MSEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-msen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14616,7 +14616,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_81',
+    name: 'BERGAMOT_MTEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-mten/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14738,7 +14738,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_82',
+    name: 'BERGAMOT_NBEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-nben/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14860,7 +14860,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_83',
+    name: 'BERGAMOT_NLEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-nlen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -14982,7 +14982,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_84',
+    name: 'BERGAMOT_NNEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-nnen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -15104,7 +15104,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_85',
+    name: 'BERGAMOT_NOEN_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-noen/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -15226,7 +15226,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_86',
+    name: 'BERGAMOT_PLEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-plen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -15348,7 +15348,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_87',
+    name: 'BERGAMOT_PTEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-pten/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -15470,7 +15470,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_88',
+    name: 'BERGAMOT_ROEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-roen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -15592,7 +15592,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_89',
+    name: 'BERGAMOT_RUEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ruen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -15714,7 +15714,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_90',
+    name: 'BERGAMOT_SKEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sken/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -15836,7 +15836,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_91',
+    name: 'BERGAMOT_SLEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-slen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -15958,7 +15958,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_92',
+    name: 'BERGAMOT_SQEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sqen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16080,7 +16080,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_93',
+    name: 'BERGAMOT_SREN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sren/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16202,7 +16202,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_94',
+    name: 'BERGAMOT_SVEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sven/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16324,7 +16324,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_95',
+    name: 'BERGAMOT_TAEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-taen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16446,7 +16446,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_96',
+    name: 'BERGAMOT_TEEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-teen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16568,7 +16568,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_97',
+    name: 'BERGAMOT_THEN_2026_04_28_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-then/2026-04-28/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -16690,7 +16690,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_98',
+    name: 'BERGAMOT_TREN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-tren/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16812,7 +16812,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_99',
+    name: 'BERGAMOT_UKEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-uken/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -16934,7 +16934,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_100',
+    name: 'BERGAMOT_VIEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-vien/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -17056,7 +17056,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'BERGAMOT_METADATA_101',
+    name: 'BERGAMOT_ZHEN_2025_12_18_METADATA',
     registryPath: 'qvac_models_compiled/bergamot/bergamot-zhen/2025-12-18/metadata.json',
     registrySource: 's3',
     blobCoreKey: '6309722b3460d91d38ad7526875ecfa29183245826b717949c55ba443093d963',
@@ -17542,7 +17542,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_COREMLDATA',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17559,7 +17559,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_COREMLDATA_1',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17576,7 +17576,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_METADATA',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17593,7 +17593,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_MODEL',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17610,7 +17610,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_WEIGHT',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17627,7 +17627,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_COREMLDATA_2',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17644,7 +17644,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_COREMLDATA_3',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17661,7 +17661,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_METADATA_1',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17678,7 +17678,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_MODEL_1',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17695,7 +17695,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_WEIGHT_1',
+    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17712,7 +17712,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_INDIC_CONFORMER_COREMLDATA',
+    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17729,7 +17729,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_INDIC_CONFORMER_COREMLDATA_1',
+    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17746,7 +17746,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_INDIC_CONFORMER_METADATA',
+    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17763,7 +17763,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_INDIC_CONFORMER_MODEL',
+    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17780,7 +17780,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_INDIC_CONFORMER_WEIGHT',
+    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17797,7 +17797,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_NEMOTRON_COREMLDATA',
+    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17814,7 +17814,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_NEMOTRON_COREMLDATA_1',
+    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17831,7 +17831,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_NEMOTRON_METADATA',
+    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17848,7 +17848,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_NEMOTRON_MODEL',
+    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17865,7 +17865,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_NEMOTRON_WEIGHT',
+    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17882,7 +17882,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_COREMLDATA_4',
+    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17899,7 +17899,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_COREMLDATA_5',
+    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17916,7 +17916,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_METADATA_2',
+    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17933,7 +17933,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_MODEL_2',
+    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17950,7 +17950,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_WEIGHT_2',
+    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17967,7 +17967,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_CTC_COREMLDATA',
+    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17984,7 +17984,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_CTC_COREMLDATA_1',
+    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18001,7 +18001,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_CTC_METADATA',
+    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18018,7 +18018,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_CTC_MODEL',
+    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18035,7 +18035,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_CTC_WEIGHT',
+    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18052,7 +18052,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TDT_COREMLDATA',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18069,7 +18069,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TDT_COREMLDATA_1',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18086,7 +18086,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TDT_METADATA',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18103,7 +18103,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TDT_MODEL',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18120,7 +18120,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TDT_WEIGHT',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18137,7 +18137,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TDT_COREMLDATA_2',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18154,7 +18154,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_TDT_COREMLDATA_3',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18171,7 +18171,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_TDT_METADATA_1',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18188,7 +18188,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_TDT_MODEL_1',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18205,7 +18205,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_TDT_WEIGHT_1',
+    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18222,7 +18222,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_UNIFIED_COREMLDATA',
+    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18239,7 +18239,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_UNIFIED_COREMLDATA_1',
+    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18256,7 +18256,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_UNIFIED_METADATA',
+    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18273,7 +18273,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_UNIFIED_MODEL',
+    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18290,7 +18290,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_UNIFIED_WEIGHT',
+    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18658,7 +18658,7 @@ export const models = [
     params: '99.2M'
   },
   {
-    name: 'PARAKEET_COREMLDATA_6',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18675,7 +18675,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_COREMLDATA_7',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18692,7 +18692,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_MODEL_3',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18709,7 +18709,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_WEIGHT_3',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18742,7 +18742,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_COREMLDATA_8',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18759,7 +18759,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_COREMLDATA_9',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18776,7 +18776,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_MODEL_4',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18793,7 +18793,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_WEIGHT_4',
+    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18842,7 +18842,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_COREMLDATA',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 'hf',
@@ -18859,7 +18859,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_COREMLDATA_1',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/coremldata.bin',
     registrySource: 'hf',
@@ -18876,7 +18876,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_METADATA',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/metadata.json',
     registrySource: 'hf',
@@ -18893,7 +18893,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_MODEL',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/model.mil',
     registrySource: 'hf',
@@ -18910,7 +18910,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_WEIGHT',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/weights/weight.bin',
     registrySource: 'hf',
@@ -18927,7 +18927,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_COREMLDATA_2',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 'hf',
@@ -18944,7 +18944,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_COREMLDATA_3',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/coremldata.bin',
     registrySource: 'hf',
@@ -18961,7 +18961,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_METADATA_1',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/metadata.json',
     registrySource: 'hf',
@@ -18978,7 +18978,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_MODEL_1',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/model.mil',
     registrySource: 'hf',
@@ -18995,7 +18995,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_WEIGHT_1',
+    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/weights/weight.bin',
     registrySource: 'hf',

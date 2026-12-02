@@ -118,7 +118,6 @@ export {
   type RerankConfig,
   type TranscribeStats,
   VERBOSITY,
-  type Attachment,
   type HistoryContent,
   type HistoryContentPart,
   type TranscribeStreamSession,
