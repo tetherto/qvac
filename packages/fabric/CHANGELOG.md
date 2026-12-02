@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- iOS builds request `qvac-fabric[coreml-ffn]`, so `coreml-ffn: true` runs the
+  Core ML FFN sidecar instead of falling back to Metal.
+
 ## [0.34.0] - 2026-11-26
 
 ### Breaking
