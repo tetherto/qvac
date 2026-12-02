@@ -12,6 +12,7 @@ import { getEngineLogger } from '@/logging/index'
 import { getConfig } from '@/runtime/state'
 import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
 import { DownloadCancelledError } from '@/errors/index'
+import '@/runtime/dispose-symbols'
 
 const logger = getEngineLogger()
 

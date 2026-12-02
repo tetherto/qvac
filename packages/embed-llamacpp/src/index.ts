@@ -71,7 +71,8 @@ export type {
   EmbedFitRequest,
   EmbedFitResult,
   EmbedFitStats,
-  EmbedFitStatus
+  EmbedFitStatus,
+  EmbedFitUnknownReason
 } from "./fit";
 export type { QvacResponse };
 

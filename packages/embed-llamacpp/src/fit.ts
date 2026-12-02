@@ -44,11 +44,26 @@ export interface EmbedFitDevice {
  */
 export type EmbedFitStats = { ctxSize: number; gpuLayers: number } | Record<string, never>
 
+/**
+ * Why a load is `unknown`: it runs on the CPU, carries LoRA adapters or a
+ * projector, turns fitting off, or the breakdown or host device could not be
+ * measured.
+ */
+export type EmbedFitUnknownReason =
+  | 'cpu-load'
+  | 'lora-adapter'
+  | 'projector'
+  | 'fit-disabled'
+  | 'measurement-failed'
+  | 'host-device-unavailable'
+
 export interface EmbedFitResult {
   status: EmbedFitStatus
   /** One row per device the model is assigned to, then the host CPU. Empty when `unknown`. */
   devices: EmbedFitDevice[]
   stats: EmbedFitStats
+  /** Set when `unknown`. */
+  reason?: EmbedFitUnknownReason
 }
 
 interface FitBinding {

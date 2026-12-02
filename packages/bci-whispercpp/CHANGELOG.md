@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An `unknown` `assessFit` result carries the engine's `reason`, typed as
+  `BciFitUnknownReason`: `coreml-memory-estimate-unavailable`,
+  `measurement-failed`, `memory-capacity-unavailable` or
+  `backend-memory-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Fixed
+
+- Map `coreml-memory-estimate-unavailable` to an `unknown` fit result with no
+  device rows instead of throwing `InternalError` on Apple
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
 ### Changed
 
 - The README is now a short overview in the structure shared by the speech
