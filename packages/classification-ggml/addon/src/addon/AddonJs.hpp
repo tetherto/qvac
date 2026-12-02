@@ -128,7 +128,8 @@ struct JsPoseOutputHandler
       : JsBaseOutputHandler<cleanpose::PoseOutput>(
             [this](const cleanpose::PoseOutput& out) -> js_value_t* {
               auto result = jsu::Object::create(this->env_);
-              auto add = [&](const char* name, const std::vector<float>& values) {
+              auto add = [&](const char* name,
+                             const std::vector<float>& values) {
                 std::span<const float> data(values);
                 result.setProperty(
                     this->env_,
@@ -356,25 +357,35 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   }
   if (type == "pose") {
     auto read = [&]<typename T>(const char* name, size_t count) {
-      const auto values = inputObj.getPropertyAs<
-          jsu::TypedArray<T>, std::span<const T>>(env, name);
+      const auto values =
+          inputObj.getPropertyAs<jsu::TypedArray<T>, std::span<const T>>(
+              env, name);
       if (values.size() != count)
-        throw StatusError(InvalidArgument, std::string("CleanPose: invalid length for ") + name);
+        throw StatusError(
+            InvalidArgument,
+            std::string("CleanPose: invalid length for ") + name);
       return std::vector<T>(values.begin(), values.end());
     };
-    const double category = inputObj.getProperty<jsu::Number>(env, "category").as<double>(env);
-    if (!std::isfinite(category) || category < 0 || category >= 10 || std::floor(category) != category)
-      throw StatusError(InvalidArgument, "CleanPose: category must be an integer between 0 and 9");
+    const double category =
+        inputObj.getProperty<jsu::Number>(env, "category").as<double>(env);
+    if (!std::isfinite(category) || category < 0 || category >= 10 ||
+        std::floor(category) != category)
+      throw StatusError(
+          InvalidArgument,
+          "CleanPose: category must be an integer between 0 and 9");
     cleanpose::PoseInput pose{
-        read.operator()<float>("rgb", 3 * cleanpose::imageSide * cleanpose::imageSide),
-        read.operator()<float>("points", 3 * cleanpose::pointCount),
-        read.operator()<int32_t>("pixels", cleanpose::pointCount),
+        read.operator()<float>(
+            "rgb", 3 * cleanpose::IMAGE_SIDE * cleanpose::IMAGE_SIDE),
+        read.operator()<float>("points", 3 * cleanpose::POINT_COUNT),
+        read.operator()<int32_t>("pixels", cleanpose::POINT_COUNT),
         {},
         static_cast<int>(category)};
-    if (auto bank = inputObj.getOptionalProperty<jsu::TypedArray<int32_t>>(env, "bankIndices")) {
+    if (auto bank = inputObj.getOptionalProperty<jsu::TypedArray<int32_t>>(
+            env, "bankIndices")) {
       const auto values = bank->as<std::span<const int32_t>>(env);
       if (values.size() != 12)
-        throw StatusError(InvalidArgument, "CleanPose: expected 12 feature-bank indices");
+        throw StatusError(
+            InvalidArgument, "CleanPose: expected 12 feature-bank indices");
       pose.bankIndices.assign(values.begin(), values.end());
     }
     return instance.runJob(std::any(std::move(pose)));
@@ -382,7 +393,8 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   if (type != "image" && type != "embedding") {
     throw StatusError(
         InvalidArgument,
-        "Classification addon accepts 'image', 'embedding', 'stereo', or 'pose' "
+        "Classification addon accepts 'image', 'embedding', 'stereo', or "
+        "'pose' "
         "input types, got '" +
             type + "'");
   }

@@ -4,12 +4,12 @@
 
 namespace classification_ggml::cleanpose {
 
-inline constexpr int imageSide = 224;
-inline constexpr int patchSide = 14;
-inline constexpr int patchGrid = imageSide / patchSide;
-inline constexpr int pointCount = 1024;
-inline constexpr int embedWidth = 384;
-inline constexpr int featureWidth = 128;
+inline constexpr int IMAGE_SIDE = 224;
+inline constexpr int PATCH_SIDE = 14;
+inline constexpr int PATCH_GRID = IMAGE_SIDE / PATCH_SIDE;
+inline constexpr int POINT_COUNT = 1024;
+inline constexpr int EMBED_WIDTH = 384;
+inline constexpr int FEATURE_WIDTH = 128;
 
 // RGB [224,224,3], position [384,257], and four bilinear taps per point.
 ggml_tensor* buildRgbFeatures(

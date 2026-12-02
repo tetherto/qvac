@@ -1,5 +1,5 @@
 // CleanPose GGUF version 1 inference tensor shapes in GGML dimension order.
-constexpr WeightSpec fixedWeights[] = {
+constexpr WeightSpec FIXED_WEIGHTS[] = {
     {"rgb.cls_token", {384, 1, 1}},
     {"rgb.pos_embed", {384, 1370, 1}},
     {"rgb.mask_token", {384, 1}},
@@ -238,7 +238,7 @@ constexpr WeightSpec fixedWeights[] = {
     {"frontdoor.ori_linear.bias", {1}},
 };
 
-constexpr WeightSpec rgbBlocks[] = {
+constexpr WeightSpec RGB_BLOCKS[] = {
     {"norm1.weight", {384}},
     {"norm1.bias", {384}},
     {"attn.qkv.weight", {384, 1152}, true},
@@ -255,7 +255,7 @@ constexpr WeightSpec rgbBlocks[] = {
     {"ls2.gamma", {384}},
 };
 
-constexpr WeightSpec keypointBlocks[] = {
+constexpr WeightSpec KEYPOINT_BLOCKS[] = {
     {"mha.in_proj_weight", {256, 768}},
     {"mha.in_proj_bias", {768}},
     {"mha.out_proj.weight", {256, 256}},
@@ -276,7 +276,7 @@ constexpr WeightSpec keypointBlocks[] = {
     {"ffn.3.bias", {256}},
 };
 
-constexpr WeightSpec geometryBlocks[] = {
+constexpr WeightSpec GEOMETRY_BLOCKS[] = {
     {"fc_in.0.weight", {1, 256, 256}},
     {"fc_in.0.bias", {256}},
     {"fc_in.1.weight", {256}},
@@ -325,7 +325,7 @@ constexpr WeightSpec geometryBlocks[] = {
     {"out_mlp.2.bias", {256}},
 };
 
-constexpr WeightSpec nocsSelfBlocks[] = {
+constexpr WeightSpec NOCS_SELF_BLOCKS[] = {
     {"self_attn.in_proj_weight", {256, 768}},
     {"self_attn.in_proj_bias", {768}},
     {"self_attn.out_proj.weight", {256, 256}},
@@ -340,11 +340,11 @@ constexpr WeightSpec nocsSelfBlocks[] = {
     {"ffn.3.bias", {256}},
 };
 
-constexpr LayerGroup groups[] = {
-    {"rgb.blocks.", 12, rgbBlocks},
-    {"keypoint.attn_layer.layers.", 4, keypointBlocks},
-    {"geometry.layers.", 2, geometryBlocks},
-    {"frontdoor.self_attn_layer.layers.", 2, nocsSelfBlocks},
-    {"frontdoor.cross_attn_layer.layers.", 4, keypointBlocks},
-    {"nocs.self_attn_layer.layers.", 2, nocsSelfBlocks},
+constexpr LayerGroup LAYER_GROUPS[] = {
+    {"rgb.blocks.", 12, RGB_BLOCKS},
+    {"keypoint.attn_layer.layers.", 4, KEYPOINT_BLOCKS},
+    {"geometry.layers.", 2, GEOMETRY_BLOCKS},
+    {"frontdoor.self_attn_layer.layers.", 2, NOCS_SELF_BLOCKS},
+    {"frontdoor.cross_attn_layer.layers.", 4, KEYPOINT_BLOCKS},
+    {"nocs.self_attn_layer.layers.", 2, NOCS_SELF_BLOCKS},
 };

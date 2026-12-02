@@ -28,9 +28,9 @@ using qvac_errors::StatusError;
 using qvac_errors::general_error::InternalError;
 using qvac_errors::general_error::InvalidArgument;
 
-constexpr int keypointCount = 96;
-constexpr int bankSampleCount = 12;
-constexpr int categoryRows = 3 * 64;
+constexpr int KEYPOINT_COUNT = 96;
+constexpr int BANK_SAMPLE_COUNT = 12;
+constexpr int CATEGORY_ROWS = 3 * 64;
 
 struct WeightSpec {
   const char* name;
@@ -69,9 +69,9 @@ void verifyWeight(
 
 void verifyWeights(
     ggml_context* ctx, ggml_type matrixType, int vectors, int categories) {
-  for (const auto& weight : fixedWeights)
+  for (const auto& weight : FIXED_WEIGHTS)
     verifyWeight(ctx, weight.name, weight.shape, GGML_TYPE_F32);
-  for (const auto& group : groups) {
+  for (const auto& group : LAYER_GROUPS) {
     for (int i = 0; i < group.depth; ++i) {
       const auto prefix = std::string(group.prefix) + std::to_string(i) + ".";
       for (const auto& weight : group.weights)
@@ -86,10 +86,13 @@ void verifyWeights(
   verifyWeight(
       ctx,
       "nocs.atten_mlp.4.weight",
-      {1, 512, categories * categoryRows},
+      {1, 512, categories * CATEGORY_ROWS},
       GGML_TYPE_F32);
   verifyWeight(
-      ctx, "nocs.atten_mlp.4.bias", {categories * categoryRows}, GGML_TYPE_F32);
+      ctx,
+      "nocs.atten_mlp.4.bias",
+      {categories * CATEGORY_ROWS},
+      GGML_TYPE_F32);
 }
 
 uint32_t integer(const gguf_context* gguf, const char* key) {
@@ -170,10 +173,11 @@ void CleanPoseModel::Impl::load(const std::string& path) {
           integer(gguf.get(), "cleanpose.format_version") == 1,
       "unsupported GGUF architecture or version");
   check(
-      integer(gguf.get(), "cleanpose.image_size") == imageSide &&
-          integer(gguf.get(), "cleanpose.point_count") == pointCount &&
-          integer(gguf.get(), "cleanpose.keypoint_count") == keypointCount &&
-          integer(gguf.get(), "cleanpose.bank_sample_count") == bankSampleCount,
+      integer(gguf.get(), "cleanpose.image_size") == IMAGE_SIDE &&
+          integer(gguf.get(), "cleanpose.point_count") == POINT_COUNT &&
+          integer(gguf.get(), "cleanpose.keypoint_count") == KEYPOINT_COUNT &&
+          integer(gguf.get(), "cleanpose.bank_sample_count") ==
+              BANK_SAMPLE_COUNT,
       "unsupported inference dimensions");
   const auto profile = value(gguf.get(), "cleanpose.profile");
   check(
@@ -244,14 +248,14 @@ void CleanPoseModel::Impl::load(const std::string& path) {
         InternalError, "CleanPose graph context allocation failed");
   auto* g = ctx.get();
   graph = ggml_new_graph_custom(g, maxNodes, false);
-  rgb = ggml_new_tensor_3d(g, GGML_TYPE_F32, imageSide, imageSide, 3);
-  points = ggml_new_tensor_2d(g, GGML_TYPE_F32, 3, pointCount);
+  rgb = ggml_new_tensor_3d(g, GGML_TYPE_F32, IMAGE_SIDE, IMAGE_SIDE, 3);
+  points = ggml_new_tensor_2d(g, GGML_TYPE_F32, 3, POINT_COUNT);
   auto* position = ggml_new_tensor_2d(
-      g, GGML_TYPE_F32, embedWidth, 1 + patchGrid * patchGrid);
-  tapIndices = ggml_new_tensor_1d(g, GGML_TYPE_I32, 4 * pointCount);
-  tapWeights = ggml_new_tensor_3d(g, GGML_TYPE_F32, 1, pointCount, 4);
-  bank = ggml_new_tensor_1d(g, GGML_TYPE_I32, bankSampleCount);
-  rows = ggml_new_tensor_1d(g, GGML_TYPE_I32, categoryRows);
+      g, GGML_TYPE_F32, EMBED_WIDTH, 1 + PATCH_GRID * PATCH_GRID);
+  tapIndices = ggml_new_tensor_1d(g, GGML_TYPE_I32, 4 * POINT_COUNT);
+  tapWeights = ggml_new_tensor_3d(g, GGML_TYPE_F32, 1, POINT_COUNT, 4);
+  bank = ggml_new_tensor_1d(g, GGML_TYPE_I32, BANK_SAMPLE_COUNT);
+  rows = ggml_new_tensor_1d(g, GGML_TYPE_I32, CATEGORY_ROWS);
   for (auto* tensor :
        {rgb, points, position, tapIndices, tapWeights, bank, rows}) {
     ggml_set_input(tensor);
@@ -290,7 +294,7 @@ void CleanPoseModel::Impl::load(const std::string& path) {
   std::vector<float> stored(ggml_nelements(table));
   ggml_backend_tensor_get(table, stored.data(), 0, ggml_nbytes(table));
   const auto interpolated =
-      bridgedepth::interpolatePosEmbed(stored, 37, patchGrid, patchGrid);
+      bridgedepth::interpolatePosEmbed(stored, 37, PATCH_GRID, PATCH_GRID);
   writeTensor(position, std::span<const float>(interpolated));
 }
 
@@ -300,25 +304,25 @@ PoseOutput CleanPoseModel::Impl::infer(const PoseInput& input) {
         values.begin(), values.end(), [](float x) { return std::isfinite(x); });
   };
   check(
-      input.rgb.size() == 3 * imageSide * imageSide && finite(input.rgb),
+      input.rgb.size() == 3 * IMAGE_SIDE * IMAGE_SIDE && finite(input.rgb),
       "expected 224x224 normalized RGB");
   check(
-      input.points.size() == 3 * pointCount && finite(input.points),
+      input.points.size() == 3 * POINT_COUNT && finite(input.points),
       "expected 1024 finite XYZ points");
-  check(input.pixels.size() == pointCount, "expected 1024 RGB pixel indices");
+  check(input.pixels.size() == POINT_COUNT, "expected 1024 RGB pixel indices");
   check(
       input.category >= 0 && input.category < categoryCount,
       "category is out of range");
 
-  std::array<int32_t, bankSampleCount> bankRows;
+  std::array<int32_t, BANK_SAMPLE_COUNT> bankRows;
   if (input.bankIndices.empty()) {
     std::array<int32_t, 100> candidates;
     std::iota(candidates.begin(), candidates.begin() + bankVectors, 0);
     std::shuffle(candidates.begin(), candidates.begin() + bankVectors, random);
-    std::copy_n(candidates.begin(), bankSampleCount, bankRows.begin());
+    std::copy_n(candidates.begin(), BANK_SAMPLE_COUNT, bankRows.begin());
   } else {
     check(
-        input.bankIndices.size() == bankSampleCount,
+        input.bankIndices.size() == BANK_SAMPLE_COUNT,
         "expected 12 feature-bank indices");
     std::array<bool, 100> seen{};
     for (size_t i = 0; i < bankRows.size(); ++i) {
@@ -332,11 +336,11 @@ PoseOutput CleanPoseModel::Impl::infer(const PoseInput& input) {
   }
   for (auto& index : bankRows)
     index += input.category * bankVectors;
-  std::array<int32_t, categoryRows> nocsRows;
-  std::iota(nocsRows.begin(), nocsRows.end(), input.category * categoryRows);
+  std::array<int32_t, CATEGORY_ROWS> nocsRows;
+  std::iota(nocsRows.begin(), nocsRows.end(), input.category * CATEGORY_ROWS);
 
-  std::array<int32_t, 4 * pointCount> indices;
-  std::array<float, 4 * pointCount> alphas;
+  std::array<int32_t, 4 * POINT_COUNT> indices;
+  std::array<float, 4 * POINT_COUNT> alphas;
   try {
     rgbTaps(input.pixels.data(), indices.data(), alphas.data());
   } catch (const std::invalid_argument& error) {
