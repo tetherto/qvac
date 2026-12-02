@@ -129,9 +129,11 @@ struct JsPoseOutputHandler
             [this](const cleanpose::PoseOutput& out) -> js_value_t* {
               auto result = jsu::Object::create(this->env_);
               auto add = [&](const char* name, const std::vector<float>& values) {
+                std::span<const float> data(values);
                 result.setProperty(
-                    this->env_, name, jsu::TypedArray<float>::create(
-                        this->env_, std::span<const float>(values)));
+                    this->env_,
+                    name,
+                    jsu::TypedArray<float>::create(this->env_, data));
               };
               add("rotation", out.rotation);
               add("translation", out.translation);
@@ -354,8 +356,8 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   }
   if (type == "pose") {
     auto read = [&]<typename T>(const char* name, size_t count) {
-      const auto values = inputObj.getProperty<jsu::TypedArray<T>>(env, name)
-                              .template as<std::span<const T>>(env);
+      const auto values = inputObj.getPropertyAs<
+          jsu::TypedArray<T>, std::span<const T>>(env, name);
       if (values.size() != count)
         throw StatusError(InvalidArgument, std::string("CleanPose: invalid length for ") + name);
       return std::vector<T>(values.begin(), values.end());
