@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "schema": [
+    {
+      "name": "hello-request",
+      "namespace": "qvac",
+      "compact": false,
+      "flagsPosition": -1,
+      "fields": [
+        {
+          "name": "protocol",
+          "required": true,
+          "type": "uint",
+          "version": 1
+        },
+        {
+          "name": "token",
+          "required": true,
+          "type": "fixed32",
+          "version": 1
+        },
+        {
+          "name": "client",
+          "required": true,
+          "type": "string",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "name": "hello-response",
+      "namespace": "qvac",
+      "compact": false,
+      "flagsPosition": -1,
+      "fields": [
+        {
+          "name": "protocol",
+          "required": true,
+          "type": "uint",
+          "version": 1
+        },
+        {
+          "name": "sessionId",
+          "required": true,
+          "type": "string",
+          "version": 1
+        },
+        {
+          "name": "grant",
+          "required": true,
+          "array": true,
+          "type": "string",
+          "version": 1
+        },
+        {
+          "name": "runtimeId",
+          "required": true,
+          "type": "string",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "name": "session-descriptor",
+      "namespace": "qvac",
+      "compact": false,
+      "flagsPosition": -1,
+      "fields": [
+        {
+          "name": "address",
+          "required": true,
+          "type": "string",
+          "version": 1
+        },
+        {
+          "name": "token",
+          "required": true,
+          "type": "fixed32",
+          "version": 1
+        },
+        {
+          "name": "runtimeId",
+          "required": true,
+          "type": "string",
+          "version": 1
+        }
+      ]
+    }
+  ]
+}

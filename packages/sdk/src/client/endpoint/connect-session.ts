@@ -1,4 +1,4 @@
-import { connectEndpoint, parseSessionDescriptor } from '@qvac/inference/connect'
+import { connectEndpoint, parseSessionDescriptor } from '@qvac/inference/surface'
 import { openEndpointSocket } from '#rpc'
 import { createSessionHandle, type QvacSession } from '@/client/session'
 import { createSessionRecord, endSession, isSessionEnded } from '@/client/session-registry'

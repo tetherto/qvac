@@ -311,6 +311,83 @@ test('a hello with an unknown protocol version is refused and spends no token', 
   })
 })
 
+test('the client class the hrpc builder generated runs every command of the contract', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startHost, startCaller }) => {
+    const { access, abortedFile } = await startHost()
+    const result = await resultOf(
+      startCaller('generated-client', 'generated', access['streamer']!).resultFile,
+      'the generated client to finish its calls'
+    )
+
+    t.is(result['sessionId'], access['streamer']!['sessionId'], '`hello` opens the token session')
+    t.alike(result['grant'], ['test.endpoint/wait', 'transcription/transcribeStream'])
+    t.is(result['runtimeId'], access['streamer']!['runtimeId'])
+    t.is((result['heartbeat'] as Json)['type'], 'heartbeat', '`call` returns the response JSON')
+    t.is(
+      (result['echoed'] as Json[]).map((line) => line['text']).join(''),
+      'ab',
+      '`call-duplex` returns the input written after the request'
+    )
+    t.is(
+      ((result['firstLine'] as Json)['result'] as Json)['n'],
+      1,
+      '`call-stream` yields the first line of the answer'
+    )
+
+    // The hrpc runtime sends no cancel frame. Destroying the response stream
+    // is all it does, and the engine has to stop the handler on that.
+    const abortedLine = `${String(result['sessionId'])} generated-client-wait\n`
+    await waitUntil(
+      () => fs.existsSync(abortedFile) && readText(abortedFile) === abortedLine,
+      'the engine to abort the stream the generated client destroyed'
+    )
+    t.pass('the engine aborted the handler when the client destroyed its stream')
+    t.is((result['afterStream'] as Json)['type'], 'heartbeat', 'the connection serves a later call')
+  })
+})
+
+test('a connection is refused a command outside the contract and a request that does not fit its command', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startHost, startCaller }) => {
+    const { access } = await startHost()
+    const result = await resultOf(
+      startCaller('commands', 'commands', access['caller']!).resultFile,
+      'the caller to finish its requests'
+    )
+
+    t.is(
+      (result['outsideContract'] as Json)['code'],
+      'RPC_UNKNOWN_REQUEST_TYPE',
+      'command 7 is not in the contract'
+    )
+
+    const streamOnCall = result['streamOnCall'] as Json
+    t.is(streamOnCall['type'], 'error', 'a stream request on `call` is answered with one reply')
+    t.is(streamOnCall['name'], 'PLUGIN_HANDLER_TYPE_MISMATCH')
+
+    const replyOnCallStream = result['replyOnCallStream'] as Json
+    t.is(
+      replyOnCallStream['type'],
+      'error',
+      'a reply request on `call-stream` is answered on the stream'
+    )
+    t.is(replyOnCallStream['name'], 'PLUGIN_HANDLER_TYPE_MISMATCH')
+
+    const bodyOnCallDuplex = result['bodyOnCallDuplex'] as Json
+    t.is(
+      bodyOnCallDuplex['type'],
+      'error',
+      'a request body on `call-duplex` is answered on the stream'
+    )
+    t.is(bodyOnCallDuplex['name'], 'PLUGIN_HANDLER_TYPE_MISMATCH')
+
+    t.is((result['heartbeat'] as Json)['type'], 'heartbeat', 'the connection serves a later call')
+  })
+})
+
 test('a runtime that closes ends its connections and removes its socket', async (t) => {
   t.timeout(60_000)
 

@@ -1,15 +1,38 @@
 import c, { type Encoding } from 'compact-encoding'
 import { EndpointProtocolIncompatibleError } from '@/errors/index'
+// A relative path: the alias step of the build would point an `@/` path at
+// the source tree, because the generated file is copied in after it runs.
+import spec from './spec/hyperschema/index.js'
 
-// The connection contract of the session endpoint. A connection carries bare-rpc
-// frames. Its first request has the command `HELLO_COMMAND` and the body below;
-// every later request is a request of the wire contract, framed as on the
-// runtime owner's stream, where the command number carries no meaning.
+// The connection contract of the session endpoint. It is declared in
+// scripts/build-endpoint-spec.ts with hyperschema and the hrpc builder, and the
+// generated files are in ./spec. A connection carries bare-rpc frames. Its
+// first request is `hello`; every later one carries a request of the wire
+// contract as JSON, under the command that names how the answer is framed.
 
 export const ENDPOINT_PROTOCOL_VERSION = 1
 export const ENDPOINT_PROTOCOL_VERSIONS: readonly number[] = [ENDPOINT_PROTOCOL_VERSION]
 
-export const HELLO_COMMAND = 0
+/** The command ids of spec/hrpc/hrpc.json. */
+export const ENDPOINT_COMMAND = {
+  hello: 0,
+  /** Request JSON in, response JSON out. */
+  call: 1,
+  /** Request JSON in, newline-delimited response JSON streamed out. */
+  callStream: 2,
+  /** A request stream whose first chunk is the request JSON, and a response stream. */
+  callDuplex: 3
+} as const
+
+export type EndpointFraming = 'reply' | 'stream' | 'duplex'
+
+/** How the answer to a command is framed. Undefined for `hello` and for an id outside the contract. */
+export function framingOfCommand(command: number): EndpointFraming | undefined {
+  if (command === ENDPOINT_COMMAND.call) return 'reply'
+  if (command === ENDPOINT_COMMAND.callStream) return 'stream'
+  if (command === ENDPOINT_COMMAND.callDuplex) return 'duplex'
+  return undefined
+}
 
 export const SESSION_TOKEN_BYTES = 32
 
@@ -27,50 +50,13 @@ export interface HelloResponse {
   runtimeId: string
 }
 
-export const helloRequestEncoding: Encoding<HelloRequest> = {
-  preencode(state, message) {
-    c.uint.preencode(state, message.protocol)
-    c.fixed32.preencode(state, message.token)
-    c.string.preencode(state, message.client)
-  },
-  encode(state, message) {
-    c.uint.encode(state, message.protocol)
-    c.fixed32.encode(state, message.token)
-    c.string.encode(state, message.client)
-  },
-  decode(state) {
-    return {
-      protocol: c.uint.decode(state),
-      token: c.fixed32.decode(state),
-      client: c.string.decode(state)
-    }
-  }
-}
+export const helloRequestEncoding = spec.getEncoding(
+  '@qvac/hello-request'
+) as Encoding<HelloRequest>
 
-const grantEncoding = c.array(c.string)
-
-export const helloResponseEncoding: Encoding<HelloResponse> = {
-  preencode(state, message) {
-    c.uint.preencode(state, message.protocol)
-    c.string.preencode(state, message.sessionId)
-    grantEncoding.preencode(state, message.grant)
-    c.string.preencode(state, message.runtimeId)
-  },
-  encode(state, message) {
-    c.uint.encode(state, message.protocol)
-    c.string.encode(state, message.sessionId)
-    grantEncoding.encode(state, message.grant)
-    c.string.encode(state, message.runtimeId)
-  },
-  decode(state) {
-    return {
-      protocol: c.uint.decode(state),
-      sessionId: c.string.decode(state),
-      grant: grantEncoding.decode(state),
-      runtimeId: c.string.decode(state)
-    }
-  }
-}
+export const helloResponseEncoding = spec.getEncoding(
+  '@qvac/hello-response'
+) as Encoding<HelloResponse>
 
 /** What a runtime owner hands to a caller: where the runtime listens and the token for one session. */
 export interface SessionDescriptor {
@@ -79,25 +65,9 @@ export interface SessionDescriptor {
   runtimeId: string
 }
 
-const descriptorEncoding: Encoding<SessionDescriptor> = {
-  preencode(state, descriptor) {
-    c.string.preencode(state, descriptor.address)
-    c.fixed32.preencode(state, descriptor.token)
-    c.string.preencode(state, descriptor.runtimeId)
-  },
-  encode(state, descriptor) {
-    c.string.encode(state, descriptor.address)
-    c.fixed32.encode(state, descriptor.token)
-    c.string.encode(state, descriptor.runtimeId)
-  },
-  decode(state) {
-    return {
-      address: c.string.decode(state),
-      token: c.fixed32.decode(state),
-      runtimeId: c.string.decode(state)
-    }
-  }
-}
+const descriptorEncoding = spec.getEncoding(
+  '@qvac/session-descriptor'
+) as Encoding<SessionDescriptor>
 
 const DESCRIPTOR_PREFIX = 'qvac-session-'
 const HEX = '0123456789abcdef'

@@ -1,8 +1,11 @@
 // The engine surface for a host that owns its own transport: it deserializes a
 // request, calls `send`/`stream`/`duplex`, and serializes the reply. Config and
 // runtime context are injected via `setConfig`/`setRuntimeContext`;
-// `initialize`/`cleanupForTerminate`/`close` bracket the process lifecycle. This is
-// pure engine — no wire framing lives here.
+// `initialize`/`cleanupForTerminate`/`close` bracket the process lifecycle.
+//
+// A host that speaks the wire contract over bare-rpc can hand each request to
+// `serveRequest` instead, which frames the answer, and can accept session
+// connections from other processes with `enableSessionEndpoint`.
 //
 // Bare consumers use the public API in `index.ts` instead.
 
@@ -21,6 +24,14 @@ export {
 } from '@/dispatch'
 export { setConfig, setRuntimeContext } from '@/runtime/state'
 export { initialize, cleanupForTerminate, type InitializeOptions } from '@/runtime/lifecycle'
+export { serveRequest, type Caller, type ServeOptions } from '@/endpoint/serve'
+export {
+  enableSessionEndpoint,
+  HELLO_TIMEOUT_MS,
+  MAX_ENDPOINT_CONNECTIONS
+} from '@/endpoint/listen'
+export { SESSION_TOKEN_REDEEM_WINDOW_MS } from '@/runtime/session-tokens'
+export { getRuntimeId } from '@/runtime/runtime-id'
 
 // The wire transport a request needs: reply, stream, progress, or duplex.
 // Returns undefined for an unknown type. A host reads it to pick the matching

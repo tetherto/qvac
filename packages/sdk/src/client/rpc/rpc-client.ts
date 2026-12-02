@@ -17,6 +17,7 @@ import {
   recordFailure,
   renameLegacyRequestKeys,
   untilAborted,
+  ENDPOINT_COMMAND,
   EndpointConnectionLostError,
   type AbortSignalLike,
   type AbortableRPCOptions,
@@ -65,6 +66,15 @@ let firstConnectionPending = true
 function getNextCommandId() {
   commandCounter = (commandCounter + 1) % Number.MAX_SAFE_INTEGER
   return commandCounter
+}
+
+type EndpointCommand = (typeof ENDPOINT_COMMAND)[keyof typeof ENDPOINT_COMMAND]
+
+// On a session connection the command is part of the endpoint's contract and
+// names how the answer is framed. On the worker's own stream the worker reads
+// the framing from the request, and the command only numbers the request.
+function commandOf(channel: SessionChannel | undefined, command: EndpointCommand): number {
+  return channel ? command : getNextCommandId()
 }
 
 // On a failed request parse, re-validate against the single `requestSchema`
@@ -471,22 +481,24 @@ export async function send<T extends Request>(
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
   const ctx = await prepareRPCContext(request.type, options, rpc)
+  const command = commandOf(ctx.channel, ENDPOINT_COMMAND.call)
 
   if (!ctx.profilingEnabled) {
-    return sendBase(request, ctx.rpc, ctx.lifeline, options, ctx.signalDisable)
+    return sendBase(request, ctx.rpc, command, ctx.lifeline, options, ctx.signalDisable)
   }
-  return sendProfiled(request, ctx.rpc, ctx.lifeline, options)
+  return sendProfiled(request, ctx.rpc, command, ctx.lifeline, options)
 }
 
 async function sendBase<T extends Request>(
   request: T,
   rpc: RPC,
+  command: number,
   lifeline: Lifeline,
   options?: RPCOptions,
   signalDisable: boolean = false
 ): Promise<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = rpc.request(command)
   logger.debug('RPC Client sending:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -507,6 +519,7 @@ async function sendBase<T extends Request>(
 async function sendProfiled<T extends Request>(
   request: T,
   rpc: RPC,
+  command: number,
   lifeline: Lifeline,
   options?: RPCOptions
 ): Promise<Response> {
@@ -521,7 +534,7 @@ async function sendProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = rpc.request(command)
     logger.debug('RPC Client sending:', summarizeRequest(request))
 
     const profilingMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -582,23 +595,25 @@ export async function* stream<T extends Request>(
   assertStampedSessionUsable(request, options)
   const ctx = await prepareRPCContext(request.type, options, rpc)
   if (options.signal?.aborted) return
+  const command = commandOf(ctx.channel, ENDPOINT_COMMAND.callStream)
 
   if (!ctx.profilingEnabled) {
-    yield* streamBase(request, ctx.rpc, ctx.lifeline, options, ctx.signalDisable)
+    yield* streamBase(request, ctx.rpc, command, ctx.lifeline, options, ctx.signalDisable)
     return
   }
-  yield* streamProfiled(request, ctx.rpc, ctx.lifeline, options)
+  yield* streamProfiled(request, ctx.rpc, command, ctx.lifeline, options)
 }
 
 async function* streamBase<T extends Request>(
   request: T,
   rpc: RPC,
+  command: number,
   lifeline: Lifeline,
   options: AbortableRPCOptions = {},
   signalDisable: boolean = false
 ): AsyncGenerator<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = rpc.request(command)
   logger.debug('RPC Client streaming:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -649,6 +664,7 @@ async function* streamBase<T extends Request>(
 async function* streamProfiled<T extends Request>(
   request: T,
   rpc: RPC,
+  command: number,
   lifeline: Lifeline,
   options: AbortableRPCOptions = {}
 ): AsyncGenerator<Response> {
@@ -666,7 +682,7 @@ async function* streamProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = rpc.request(command)
     logger.debug('RPC Client streaming:', summarizeRequest(request))
 
     const requestMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -774,13 +790,8 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
 }
 
 /** The duplex request of a connected session, on its connection instead of this process's worker. */
-function createChannelDuplexSession(
-  channel: SessionChannel,
-  lifeline: Lifeline,
-  payload: string,
-  commandId: number
-) {
-  const req = channel.rpc.request(commandId)
+function createChannelDuplexSession(channel: SessionChannel, lifeline: Lifeline, payload: string) {
+  const req = channel.rpc.request(ENDPOINT_COMMAND.callDuplex)
   const requestStream = req.createRequestStream()
   const responseStream = req.createResponseStream({ encoding: 'utf-8' })
   // See `createDuplexSession` in the worker client: a cancel destroys the
@@ -805,7 +816,7 @@ function createChannelDuplexSession(
 
 async function openDuplexSession(ctx: PreparedRPCContext, payload: string) {
   return ctx.channel
-    ? createChannelDuplexSession(ctx.channel, ctx.lifeline, payload, getNextCommandId())
+    ? createChannelDuplexSession(ctx.channel, ctx.lifeline, payload)
     : createDuplexSession(payload, getNextCommandId())
 }
 

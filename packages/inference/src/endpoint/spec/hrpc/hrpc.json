@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "schema": [
+    {
+      "id": 0,
+      "name": "@qvac/hello",
+      "request": {
+        "name": "@qvac/hello-request",
+        "stream": false
+      },
+      "response": {
+        "name": "@qvac/hello-response",
+        "stream": false
+      },
+      "version": 1
+    },
+    {
+      "id": 1,
+      "name": "@qvac/call",
+      "request": {
+        "name": "raw",
+        "stream": false
+      },
+      "response": {
+        "name": "raw",
+        "stream": false
+      },
+      "version": 1
+    },
+    {
+      "id": 2,
+      "name": "@qvac/call-stream",
+      "request": {
+        "name": "raw",
+        "stream": false
+      },
+      "response": {
+        "name": "raw",
+        "stream": true
+      },
+      "version": 1
+    },
+    {
+      "id": 3,
+      "name": "@qvac/call-duplex",
+      "request": {
+        "name": "raw",
+        "stream": true
+      },
+      "response": {
+        "name": "raw",
+        "stream": true
+      },
+      "version": 1
+    }
+  ]
+}

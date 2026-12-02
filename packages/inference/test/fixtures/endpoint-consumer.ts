@@ -18,17 +18,33 @@
 //   old-protocol
 //            Sends `hello` with a protocol version the runtime does not speak,
 //            then connects again with the same token and the right version.
+//   generated-client
+//            Connects with the client class the hrpc builder generated and
+//            makes one call of each command. Writes the outcomes to
+//            <resultFile> and exits.
+//   commands Sends a command outside the contract and requests on commands
+//            that do not fit them. Writes the outcomes to <resultFile> and
+//            exits.
+import Buffer from 'bare-buffer'
 import fs from 'bare-fs'
 import Pipe from 'bare-pipe'
 import RPC from 'bare-rpc'
 import c from 'compact-encoding'
-import { connectEndpoint, parseSessionDescriptor } from '@/endpoint/connect'
-import { HELLO_COMMAND, helloRequestEncoding } from '@/endpoint/protocol'
+import { connectEndpoint } from '@/endpoint/connect'
+import {
+  ENDPOINT_COMMAND,
+  ENDPOINT_PROTOCOL_VERSION,
+  helloRequestEncoding,
+  parseSessionDescriptor
+} from '@/endpoint/protocol'
+import EndpointRpc from '../../src/endpoint/spec/hrpc/index.js'
 import { LOG_ID } from '@/logging/index'
 import { ENDPOINT_MODEL_ID } from './endpoint-plugin'
 
 const SHARED_REQUEST_ID = 'shared-request-id'
+const GENERATED_CLIENT_REQUEST_ID = 'generated-client-wait'
 const UNKNOWN_PROTOCOL_VERSION = 99
+const UNDECLARED_COMMAND = 7
 
 const [mode, descriptorFile, resultFile, otherSessionId] = Bare.argv.slice(2)
 
@@ -43,16 +59,22 @@ function describeError(error: unknown): Json {
   return { name: e?.name, message: e?.message, reason: e?.reason, terminal: e?.terminal }
 }
 
-let command = 0
-
-async function call(rpc: RPC, request: Json): Promise<Json> {
-  const req = rpc.request(++command)
+async function call(
+  rpc: RPC,
+  request: Json,
+  command: number = ENDPOINT_COMMAND.call
+): Promise<Json> {
+  const req = rpc.request(command)
   req.send(JSON.stringify(request), 'utf-8')
   return JSON.parse((await req.reply('utf-8')) as string) as Json
 }
 
-async function firstStreamLine(rpc: RPC, request: Json): Promise<Json> {
-  const req = rpc.request(++command)
+async function firstStreamLine(
+  rpc: RPC,
+  request: Json,
+  command: number = ENDPOINT_COMMAND.callStream
+): Promise<Json> {
+  const req = rpc.request(command)
   req.send(JSON.stringify(request), 'utf-8')
   let buffer = ''
   for await (const chunk of req.createResponseStream({ encoding: 'utf-8' })) {
@@ -72,7 +94,7 @@ function parseLines(text: string): Json[] {
 
 /** Opens a duplex request, sends `chunks` and returns every line of the answer. */
 async function duplexLines(rpc: RPC, request: Json, chunks: string[]): Promise<Json[]> {
-  const req = rpc.request(++command)
+  const req = rpc.request(ENDPOINT_COMMAND.callDuplex)
   const input = req.createRequestStream()
   const output = req.createResponseStream({ encoding: 'utf-8' })
   input.on('error', () => {})
@@ -96,7 +118,7 @@ async function helloWithUnknownVersion(address: string, token: Uint8Array): Prom
     pipe.once('close', () => resolve())
   })
   const rpc = new RPC(pipe)
-  const hello = rpc.request(HELLO_COMMAND)
+  const hello = rpc.request(ENDPOINT_COMMAND.hello)
   hello.send(
     c.encode(helloRequestEncoding, {
       protocol: UNKNOWN_PROTOCOL_VERSION,
@@ -113,7 +135,7 @@ async function helloWithUnknownVersion(address: string, token: Uint8Array): Prom
   }
   // A request on a connection without a session is not answered: the runtime
   // closes the connection.
-  const req = rpc.request(1)
+  const req = rpc.request(ENDPOINT_COMMAND.call)
   req.send(JSON.stringify({ type: 'heartbeat' }), 'utf-8')
   req.reply('utf-8').catch(() => {})
   const closedAfterRequest = await Promise.race([
@@ -124,8 +146,75 @@ async function helloWithUnknownVersion(address: string, token: Uint8Array): Prom
   return { ...refusal, closedAfterRequest }
 }
 
+const bytes = (value: Json): Uint8Array => Buffer.from(JSON.stringify(value))
+const text = (chunk: Uint8Array): string => Buffer.from(chunk).toString()
+
+/**
+ * The calls of a client that uses the class the hrpc builder generated, on
+ * the hrpc runtime. That runtime has no cancel frame; it stops a stream by
+ * destroying its end.
+ */
+async function runGeneratedClient(address: string, token: Uint8Array): Promise<Json> {
+  const pipe = Pipe.createConnection(address)
+  pipe.on('error', () => {})
+  const rpc = new EndpointRpc(pipe)
+
+  const hello = await rpc.hello({
+    protocol: ENDPOINT_PROTOCOL_VERSION,
+    token,
+    client: 'generated-client'
+  })
+  const heartbeat = JSON.parse(text(await rpc.call(bytes({ type: 'heartbeat' })))) as Json
+
+  const duplex = rpc.callDuplex()
+  duplex.write(bytes({ type: 'transcribeStream', modelId: ENDPOINT_MODEL_ID }))
+  duplex.write(Buffer.from('a'))
+  duplex.write(Buffer.from('b'))
+  duplex.end()
+  let echoed = ''
+  for await (const chunk of duplex) echoed += text(chunk)
+
+  const waiting = rpc.callStream(
+    bytes({
+      type: 'pluginInvokeStream',
+      modelId: ENDPOINT_MODEL_ID,
+      handler: 'wait',
+      params: {},
+      requestId: GENERATED_CLIENT_REQUEST_ID
+    })
+  )
+  waiting.on('error', () => {})
+  let buffered = ''
+  let firstLine: Json | undefined
+  // Leaving the loop destroys the stream, which is how this client stops it.
+  for await (const chunk of waiting) {
+    buffered += text(chunk)
+    const newline = buffered.indexOf('\n')
+    if (newline === -1) continue
+    firstLine = JSON.parse(buffered.slice(0, newline)) as Json
+    break
+  }
+
+  const afterStream = JSON.parse(text(await rpc.call(bytes({ type: 'heartbeat' })))) as Json
+  pipe.destroy()
+  return {
+    sessionId: hello.sessionId,
+    grant: hello.grant,
+    runtimeId: hello.runtimeId,
+    heartbeat,
+    echoed: parseLines(echoed),
+    firstLine,
+    afterStream
+  }
+}
+
 async function run(): Promise<void> {
   const descriptor = parseSessionDescriptor(fs.readFileSync(descriptorFile!, 'utf8') as string)
+
+  if (mode === 'generated-client') {
+    report(await runGeneratedClient(descriptor.address, descriptor.token))
+    Bare.exit(0)
+  }
 
   if (mode === 'old-protocol') {
     const refused = await helloWithUnknownVersion(descriptor.address, descriptor.token)
@@ -164,7 +253,7 @@ async function run(): Promise<void> {
       report({ ...identity, lost: describeError(connection.lost.reason) })
       Bare.exit(0)
     })
-    const req = rpc.request(++command)
+    const req = rpc.request(ENDPOINT_COMMAND.callStream)
     req.send(JSON.stringify({ type: 'loggingStream', id: LOG_ID }), 'utf-8')
     const logs = req.createResponseStream({ encoding: 'utf-8' })
     logs.on('error', () => {})
@@ -208,7 +297,7 @@ async function run(): Promise<void> {
       ['a', 'b']
     )
 
-    const req = rpc.request(++command)
+    const req = rpc.request(ENDPOINT_COMMAND.callStream)
     req.send(
       JSON.stringify({
         type: 'pluginInvokeStream',
@@ -245,6 +334,35 @@ async function run(): Promise<void> {
     // The connection and the session outlive the cancelled request.
     const heartbeat = await call(rpc, { type: 'heartbeat' })
     report({ ...identity, cancel, lines: parseLines(text), streamError, heartbeat })
+    connection.close()
+    Bare.exit(0)
+  }
+
+  if (mode === 'commands') {
+    const outsideContract = await call(rpc, { type: 'heartbeat' }, UNDECLARED_COMMAND).then(
+      () => ({ answered: true }) as Json,
+      (error: unknown) => {
+        const e = error as { code?: string; message?: string }
+        return { code: e.code, message: e.message } as Json
+      }
+    )
+    const streamOnCall = await call(rpc, { type: 'loggingStream', id: LOG_ID })
+    const replyOnCallStream = await firstStreamLine(rpc, { type: 'heartbeat' })
+    const bodyOnCallDuplex = await firstStreamLine(
+      rpc,
+      { type: 'heartbeat' },
+      ENDPOINT_COMMAND.callDuplex
+    )
+    // The connection and the session outlive the refused requests.
+    const heartbeat = await call(rpc, { type: 'heartbeat' })
+    report({
+      ...identity,
+      outsideContract,
+      streamOnCall,
+      replyOnCallStream,
+      bodyOnCallDuplex,
+      heartbeat
+    })
     connection.close()
     Bare.exit(0)
   }

@@ -138,9 +138,16 @@ def test_a_refused_descriptor_leaves_no_token_in_the_error(text: str):
     assert info.value.__cause__ is None
 
 
+# The command ids of packages/inference/src/endpoint/spec/hrpc/hrpc.json for
+# `call`, `call-stream` and `call-duplex`. Written out here, not imported from
+# the client, so that a wrong constant in the client fails these tests.
+CONTRACT_COMMANDS = (1, 2, 3)
+
+
 class FakeRuntime:
     """The runtime's side of the session endpoint on a Unix socket: it answers
-    `hello` for one token and then serves requests of the wire contract."""
+    `hello` for one token and then serves requests of the wire contract that
+    arrive on a command of the endpoint's contract."""
 
     def __init__(self, path: str) -> None:
         self.path = path
@@ -203,6 +210,12 @@ class FakeRuntime:
                     return
                 hello_seen = True
                 await self._hello(req)
+            elif req.command not in CONTRACT_COMMANDS:
+                # As the listener: bare-rpc answers the request with this error.
+                raise bare_rpc.RPCRemoteError(
+                    f"Unknown request type received: command {req.command}",
+                    "RPC_UNKNOWN_REQUEST_TYPE",
+                )
             else:
                 await self._serve(req)
 
@@ -339,7 +352,9 @@ async def test_streams_and_error_replies_are_read_as_on_a_worker_stream(
     await session.close()
 
 
-async def test_requests_after_hello_never_use_the_hello_command(runtime: FakeRuntime):
+async def test_reply_stream_and_duplex_requests_are_sent_on_commands_1_2_and_3(
+    runtime: FakeRuntime,
+):
     session = await connect_session(runtime.descriptor())
 
     await session.transport.call({"type": "heartbeat"})
@@ -351,16 +366,16 @@ async def test_requests_after_hello_never_use_the_hello_command(runtime: FakeRun
 
     async for _ in session.transport.call_duplex({"type": "duplex"}, up()):
         pass
+    await session.transport.call({"type": "heartbeat"})
     await session.close()
 
-    commands = [command for command, _ in runtime.requests]
-    assert [payload["type"] for _, payload in runtime.requests] == [
-        "heartbeat",
-        "stream",
-        "duplex",
-        "closeSession",
+    assert [(command, payload["type"]) for command, payload in runtime.requests] == [
+        (1, "heartbeat"),
+        (2, "stream"),
+        (3, "duplex"),
+        (1, "heartbeat"),
+        (1, "closeSession"),
     ]
-    assert all(command != HELLO_COMMAND for command in commands), commands
 
 
 async def test_close_sends_close_session_on_the_socket_and_then_closes_it(

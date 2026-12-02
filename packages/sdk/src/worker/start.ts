@@ -1,7 +1,6 @@
 import type { Duplex } from 'bare-stream'
 import type RPC from 'bare-rpc'
-import { close as closeEngine } from '@qvac/inference/engine'
-import { enableSessionEndpoint, serveRequest } from '@qvac/inference/endpoint'
+import { close as closeEngine, enableSessionEndpoint, serveRequest } from '@qvac/inference/engine'
 import { registerPlugins } from '@qvac/inference/plugins'
 import { registerRpcServerProvider } from '@qvac/inference/rpc-server-provider'
 import type { QvacPlugin, RpcServerProvider } from '@qvac/inference/surface'

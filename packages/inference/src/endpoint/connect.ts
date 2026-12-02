@@ -8,25 +8,17 @@ import {
   SessionTokenRejectedError
 } from '@/errors/index'
 import {
+  ENDPOINT_COMMAND,
   ENDPOINT_PROTOCOL_VERSION,
   ENDPOINT_PROTOCOL_VERSIONS,
-  HELLO_COMMAND,
   helloRequestEncoding,
   helloResponseEncoding,
-  parseSessionDescriptor,
   type SessionDescriptor
 } from '@/endpoint/protocol'
 
 // The connecting side of the session endpoint. It imports no native module and
 // no engine, so it loads on Node as well as on Bare. The host opens the socket
 // with its own platform's module and passes it in.
-
-export {
-  ENDPOINT_PROTOCOL_VERSION,
-  ENDPOINT_PROTOCOL_VERSIONS,
-  parseSessionDescriptor,
-  type SessionDescriptor
-}
 
 /** Connecting and `hello` together complete or fail within this time. */
 export const ENDPOINT_CONNECT_TIMEOUT_MS = 5000
@@ -138,7 +130,7 @@ export async function connectEndpoint(
     ])
 
     const rpc = new RPC(stream)
-    const hello = rpc.request(HELLO_COMMAND)
+    const hello = rpc.request(ENDPOINT_COMMAND.hello)
     hello.send(
       c.encode(helloRequestEncoding, {
         protocol: ENDPOINT_PROTOCOL_VERSION,

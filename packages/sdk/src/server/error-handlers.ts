@@ -1,1 +1,1 @@
-export { sendErrorResponse, sendStreamErrorResponse } from '@qvac/inference/framing'
+export { sendErrorResponse, sendStreamErrorResponse } from '@qvac/inference/surface'

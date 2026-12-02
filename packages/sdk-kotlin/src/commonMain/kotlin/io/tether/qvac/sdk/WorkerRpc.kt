@@ -40,21 +40,30 @@ class QvacWorkerProtocolException(message: String) : Exception(message)
  * connection. [send] writes one frame. [close] fails the pending and later
  * calls; the owner then closes the transport.
  *
- * [command] is the bare-rpc command number every JSON request is sent with.
- * The worker ignores it on its own stream. A session endpoint reads command 0
- * as `hello`, so a connection to one sends its JSON requests with another.
+ * The bare-rpc command number of a JSON request depends on how the request
+ * and its answer are framed: [call], [stream] and [duplex] each send their
+ * own. The worker ignores the command on its own stream, and the public
+ * constructor sends 0 for all three. On a connection to a session endpoint
+ * the command names how the answer is framed and is part of the endpoint's
+ * contract, so that connection passes the endpoint's numbers.
  *
  * Frames are split here, before the library sees them, so that a frame over
  * [RpcLimits.maxFrameBytes] fails only the call it addresses: the library
  * would fail the whole connection. The rest of such a frame is read and
  * dropped.
  */
-class WorkerRpc(
+class WorkerRpc internal constructor(
     data: Flow<ByteArray>,
     send: suspend (ByteArray) -> Unit,
-    private val limits: RpcLimits = RpcLimits(),
-    private val command: ULong = 0u,
+    private val limits: RpcLimits,
+    private val commands: RequestCommands,
 ) {
+    constructor(
+        data: Flow<ByteArray>,
+        send: suspend (ByteArray) -> Unit,
+        limits: RpcLimits = RpcLimits(),
+    ) : this(data, send, limits, RequestCommands.WORKER)
+
     private val maxFrameBytes = limits.maxFrameBytes.toLong()
 
     // Several full-size frames can be on the wire before the worker sees a
@@ -77,7 +86,7 @@ class WorkerRpc(
 
     suspend fun call(payload: JsonObject): JsonObject {
         val reply = try {
-            rpc.request(command, encode(payload))
+            rpc.request(commands.reply, encode(payload))
         } catch (error: RemoteException) {
             throw error.unwrapped()
         }
@@ -87,7 +96,7 @@ class WorkerRpc(
     /** One request outside the JSON contract, with a binary payload and reply: a session endpoint's `hello`. */
     internal suspend fun request(command: ULong, data: ByteArray): ByteArray = rpc.request(command, data)
 
-    fun stream(payload: JsonObject): Flow<JsonObject> = decodeLines(rpc.requestFlow(command, encode(payload)))
+    fun stream(payload: JsonObject): Flow<JsonObject> = decodeLines(rpc.requestFlow(commands.stream, encode(payload)))
 
     /**
      * The payload is the first chunk on the request stream, then [input]. The
@@ -109,7 +118,7 @@ class WorkerRpc(
         val replies = Channel<ByteArray>(Channel.RENDEZVOUS)
         val reply = scope.launch {
             try {
-                rpc.requestFlow(command, body).collect { chunk ->
+                rpc.requestFlow(commands.duplex, body).collect { chunk ->
                     select {
                         replies.onSend(chunk) {}
                         stop.onJoin {}
@@ -235,6 +244,19 @@ class WorkerRpc(
         const val STREAM_ERROR = 0x80uL
         const val STREAM_RESPONSE = 0x200uL
         const val FRAME_TOO_LARGE = "ERR_FRAME_TOO_LARGE"
+    }
+}
+
+/**
+ * The bare-rpc command number of a JSON request, by how the request and its
+ * answer are framed: [reply] for a request body answered by one reply,
+ * [stream] for a request body answered by a response stream, [duplex] for a
+ * request stream answered by a response stream.
+ */
+internal class RequestCommands(val reply: ULong, val stream: ULong, val duplex: ULong) {
+    companion object {
+        /** The worker's own stream, where the worker ignores the command. */
+        val WORKER = RequestCommands(reply = 0u, stream = 0u, duplex = 0u)
     }
 }
 

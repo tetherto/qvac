@@ -188,7 +188,7 @@ await session.close() // cancels the session's requests and releases its leases
 A Bare process that runs the engine can let other processes call it. The process that runs the engine is the owner. It mints one session token per caller, each with the permissions that caller may use:
 
 ```js
-import { enableSessionEndpoint, mintSessionToken } from '@qvac/inference/endpoint'
+import { enableSessionEndpoint, mintSessionToken } from '@qvac/inference'
 
 enableSessionEndpoint()
 
@@ -199,21 +199,34 @@ const access = await mintSessionToken({
 // Hand access.descriptor to the other process over a channel only it reads, such as its stdin.
 ```
 
-A caller connects with the descriptor. `@qvac/inference/connect` loads no engine and no native module, so it also runs on Node:
+A caller connects with the descriptor. `@qvac/inference/surface` loads no engine and no native module, so it also runs on Node:
 
 ```js
 import Pipe from 'bare-pipe'
-import { connectEndpoint, parseSessionDescriptor } from '@qvac/inference/connect'
+import { connectEndpoint, parseSessionDescriptor, ENDPOINT_COMMAND } from '@qvac/inference/surface'
 
 const descriptor = parseSessionDescriptor(text)
 const connection = await connectEndpoint(Pipe.createConnection(descriptor.address), descriptor)
 
-const request = connection.rpc.request(1)
+const request = connection.rpc.request(ENDPOINT_COMMAND.call)
 request.send(JSON.stringify({ type: 'embed', modelId, text: 'hello' }))
 const reply = JSON.parse(await request.reply('utf-8'))
 ```
 
-`connection.rpc` sends requests of the SDK wire contract. `@qvac/sdk` builds the typed session handle of `connectSession()` on this connection.
+`connection.rpc` is a bare-rpc session. `@qvac/sdk` builds the typed session handle of `connectSession()` on this connection.
+
+The connection contract is declared with [hyperschema](https://github.com/holepunchto/hyperschema) and the [hrpc](https://github.com/holepunchto/hrpc) builder in `scripts/build-endpoint-spec.ts`. The generated files are in `src/endpoint/spec`; `npm run build:endpoint-spec` writes them again after a change. A command names how its answer is framed:
+
+| Id  | Command       | Request                                        | Response                                                        |
+| --- | ------------- | ---------------------------------------------- | --------------------------------------------------------------- |
+| 0   | `hello`       | `hello-request`: `protocol`, `token`, `client` | `hello-response`: `protocol`, `sessionId`, `grant`, `runtimeId` |
+| 1   | `call`        | request JSON                                   | response JSON                                                   |
+| 2   | `call-stream` | request JSON                                   | newline-delimited response JSON, streamed                       |
+| 3   | `call-duplex` | a stream whose first chunk is the request JSON | newline-delimited response JSON, streamed                       |
+
+The request and response JSON are those of the SDK wire contract. The engine refuses a command outside this table, and a request that needs a framing other than the one its command names.
+
+The engine serves the contract with bare-rpc 2. The runtime that the hrpc builder's generated class runs on uses bare-rpc 1, which sends no cancel frame, so a client on it stops a stream by destroying the stream.
 
 - The first mint starts a listener on a Unix domain socket under `<home>/.qvac/ep/`, or on a named pipe on Windows. Both are restricted to the current user. No TCP port is opened. When the path under the home directory is longer than the platform accepts for a socket (103 bytes on macOS and iOS, 107 elsewhere), the socket goes under `<temporary directory>/qe/`.
 - A token opens one session, once. It needs a grant, expires 60 seconds after it is minted, and stops working when `close()` runs.

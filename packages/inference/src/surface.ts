@@ -1,7 +1,8 @@
-// The value-clean surface: schemas, types, consts, error codes and classes, and
-// the model registry. Every `bare-*` import here is `import type` (erased at
-// build), so it pulls no runtime dependency and no engine. `index.ts` re-exports
-// it alongside the engine.
+// The surface that loads without the engine: schemas, types, consts, error
+// codes and classes, the model registry, and the caller side of sessions and
+// of the session endpoint. It imports no native module, so it loads on Node
+// and React Native as well as on Bare. `index.ts` re-exports it alongside the
+// engine.
 
 export {
   type LifecycleState,
@@ -304,6 +305,48 @@ export {
   type SessionEndReason,
   type SessionRecord
 } from '@/session/record'
+
+// The session endpoint without the engine. First the connecting side: the
+// descriptor a runtime owner hands out, `hello`, and the command ids of the
+// connection contract. Then the helpers a host frames answers with, which its
+// tests load on Node. These import `bare-rpc`, `bare-abort-controller`,
+// `compact-encoding` and `hyperschema` at run time, all of them JavaScript.
+export {
+  connectEndpoint,
+  ENDPOINT_CONNECT_TIMEOUT_MS,
+  type ConnectEndpointOptions,
+  type EndpointConnection
+} from '@/endpoint/connect'
+export {
+  ENDPOINT_COMMAND,
+  ENDPOINT_PROTOCOL_VERSION,
+  ENDPOINT_PROTOCOL_VERSIONS,
+  framingOfCommand,
+  parseSessionDescriptor,
+  type EndpointFraming,
+  type SessionDescriptor
+} from '@/endpoint/protocol'
+export {
+  createWorkerRpc,
+  getNextCommandId,
+  signalOnCancelOrStreamClose,
+  isTerminalChunk,
+  createResponseStreamLoggingErrors
+} from '@/endpoint/rpc-utils'
+export {
+  createProgressThrottle,
+  PROGRESS_THROTTLE_MS,
+  PROGRESS_MAX_PENDING,
+  type ProgressThrottle
+} from '@/endpoint/progress-throttle'
+export { createServerProfiler, type ServerProfiler } from '@/endpoint/profiling/index'
+export {
+  createProfilingContext,
+  injectProfilingIntoString,
+  type ServerProfilingContext,
+  type ProfilingInjectionOptions
+} from '@/endpoint/profiling/context'
+export { sendErrorResponse, sendStreamErrorResponse } from '@/endpoint/error-responses'
 
 // Logging
 export { getLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'

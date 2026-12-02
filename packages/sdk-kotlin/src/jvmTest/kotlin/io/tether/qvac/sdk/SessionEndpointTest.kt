@@ -10,8 +10,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -19,8 +22,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import to.holepunch.bare.rpc.IncomingRequest
 import to.holepunch.bare.rpc.RemoteException
 import to.holepunch.bare.rpc.Reply
@@ -93,7 +98,7 @@ class SessionEndpointTest {
     }
 
     @Test
-    fun connectsAsTheSessionOfTheTokenAndSendsLaterRequestsOnAnotherCommand() = runBlocking {
+    fun connectsAsTheSessionOfTheTokenAndSendsReplyRequestsOnTheCallCommand() = runBlocking {
         withEndpoint { endpoint ->
             val session = connectSession(endpoint.descriptor, client = "kotlin-test")
 
@@ -110,8 +115,41 @@ class SessionEndpointTest {
 
             val requests = endpoint.requests.value
             assertEquals(listOf("heartbeat", "heartbeat"), requests.map { it.type })
-            assertTrue(requests.all { it.command >= 1uL }, "command 0 is `hello`: ${requests.map { it.command }}")
+            assertEquals(listOf(CALL_COMMAND, CALL_COMMAND), requests.map { it.command })
             assertTrue(requests.all { it.payload["sessionId"]?.jsonPrimitive?.content == SESSION_ID })
+        }
+    }
+
+    @Test
+    fun aStreamRequestIsSentOnTheCallStreamCommandAndAnsweredByAResponseStream() = runBlocking {
+        withEndpoint { endpoint ->
+            val session = connectSession(endpoint.descriptor)
+
+            val lines = session.stream(buildJsonObject { put("type", "loggingStream") }).toList()
+
+            assertEquals(listOf("first", "second"), lines.map { it["line"]?.jsonPrimitive?.content })
+            val request = endpoint.requests.value.single()
+            assertEquals("loggingStream", request.type)
+            assertEquals(CALL_STREAM_COMMAND, request.command)
+            assertEquals(SESSION_ID, request.payload["sessionId"]?.jsonPrimitive?.content)
+        }
+    }
+
+    @Test
+    fun aDuplexRequestIsSentOnTheCallDuplexCommandWithTheRequestFirstOnItsRequestStream() = runBlocking {
+        withEndpoint { endpoint ->
+            val session = connectSession(endpoint.descriptor)
+
+            val output = session.duplex(
+                buildJsonObject { put("type", "transcribeStream") },
+                flowOf("one".encodeToByteArray(), "two".encodeToByteArray()),
+            ).toList()
+
+            assertEquals(listOf("one", "two"), output.map { it["input"]?.jsonPrimitive?.content })
+            val request = endpoint.requests.value.single()
+            assertEquals("transcribeStream", request.type)
+            assertEquals(CALL_DUPLEX_COMMAND, request.command)
+            assertEquals(SESSION_ID, request.payload["sessionId"]?.jsonPrimitive?.content)
         }
     }
 
@@ -124,7 +162,7 @@ class SessionEndpointTest {
 
             val close = endpoint.requests.value.single()
             assertEquals("closeSession", close.type)
-            assertTrue(close.command >= 1uL)
+            assertEquals(CALL_COMMAND, close.command)
             assertEquals(SESSION_ID, close.payload["sessionId"]?.jsonPrimitive?.content)
             endpoint.disconnected.await()
             assertEquals("closed", assertFailsWith<QvacSessionClosedException> { session.heartbeat() }.reason)
@@ -255,6 +293,11 @@ private const val SESSION_ID = "session-7"
 private val GRANT = listOf("completion/completionStream", "runtime/loadModel")
 private val TOKEN = ByteArray(32) { (it + 1).toByte() }
 
+// The command ids packages/inference/src/endpoint/spec/hrpc/hrpc.json declares after `hello`.
+private const val CALL_COMMAND = 1uL
+private const val CALL_STREAM_COMMAND = 2uL
+private const val CALL_DUPLEX_COMMAND = 3uL
+
 // Encoded by `compact-encoding` with the codecs of packages/inference/src/endpoint/protocol.ts:
 // address /home/qvac/.qvac/ep/4242.a1b2c3, token bytes 1 to 32, runtime id a1b2c3d4e5f60718;
 // hello request with the client label kotlin-test; hello response for session-7 with the two
@@ -279,8 +322,10 @@ private class Received(val command: ULong, val payload: JsonObject) {
 
 /**
  * The listener's part of one session connection, on a Unix domain socket, with
- * the bare-rpc library the client uses. [answer] replies to every request; the
- * default admits the `hello` and answers the JSON requests the tests send.
+ * the bare-rpc library the client uses. A request on a command the contract
+ * does not declare is refused with a bare-rpc error, as the runtime refuses
+ * it. [answer] replies to every other request; the default admits the `hello`
+ * and answers each JSON request with the framing its command names.
  */
 private class Endpoint(
     private val address: String,
@@ -315,28 +360,58 @@ private class Endpoint(
             ) { channel.close() },
             scope = scope,
             onRequest = { request ->
-                if (request.command == HELLO_COMMAND) {
-                    hellos.update { it + decode(helloRequestCodec, request.data) }
-                } else {
-                    val payload = Json.parseToJsonElement(request.data.decodeToString()).jsonObject
-                    requests.update { it + Received(request.command, payload) }
+                when (request.command) {
+                    HELLO_COMMAND -> hellos.update { it + decode(helloRequestCodec, request.data) }
+                    CALL_COMMAND, CALL_STREAM_COMMAND -> record(request.command, request.data)
+                    // The request JSON is the first chunk of the request stream, which the answer reads.
+                    CALL_DUPLEX_COMMAND -> Unit
+                    else -> throw RemoteException(
+                        "Unknown request type received: command ${request.command}",
+                        "RPC_UNKNOWN_REQUEST_TYPE",
+                        0,
+                    )
                 }
                 answer(request)
             },
         )
     }
 
+    private fun record(command: ULong, requestJson: ByteArray): Received {
+        val received = Received(command, Json.parseToJsonElement(requestJson.decodeToString()).jsonObject)
+        requests.update { it + received }
+        return received
+    }
+
     fun admit(runtimeId: String = RUNTIME_ID): Reply =
         Reply.Data(encode(helloResponseCodec, HelloResponse(1, SESSION_ID, GRANT, runtimeId)))
 
-    fun answerAsTheRuntime(request: IncomingRequest): Reply {
-        if (request.command == HELLO_COMMAND) return admit()
-        val reply = when (requests.value.last().type) {
-            "heartbeat" -> "{\"type\":\"heartbeat\",\"number\":1}"
-            "closeSession" -> "{\"type\":\"closeSession\",\"success\":true,\"sessionId\":\"$SESSION_ID\"}"
-            else -> "{\"type\":\"error\",\"message\":\"unexpected request\"}"
+    fun answerAsTheRuntime(request: IncomingRequest): Reply = when (request.command) {
+        HELLO_COMMAND -> admit()
+        CALL_COMMAND -> Reply.Data(
+            when (requests.value.last().type) {
+                "heartbeat" -> "{\"type\":\"heartbeat\",\"number\":1}"
+                "closeSession" -> "{\"type\":\"closeSession\",\"success\":true,\"sessionId\":\"$SESSION_ID\"}"
+                else -> "{\"type\":\"error\",\"message\":\"unexpected request\"}"
+            }.encodeToByteArray(),
+        )
+        CALL_STREAM_COMMAND -> {
+            val type = requests.value.last().type
+            Reply.Stream(flowOf("first", "second").map { "{\"type\":\"$type\",\"line\":\"$it\"}\n".encodeToByteArray() })
         }
-        return Reply.Data(reply.encodeToByteArray())
+        else -> Reply.Stream(inputLines(request))
+    }
+
+    /** One response line for each chunk of the request stream after the request JSON, which is its first chunk. */
+    private fun inputLines(request: IncomingRequest): Flow<ByteArray> = flow {
+        var received: Received? = null
+        requireNotNull(request.body) { "a duplex request has a request stream" }.collect { chunk ->
+            val type = received?.type
+            if (received == null) {
+                received = record(request.command, chunk)
+            } else {
+                emit("{\"type\":\"$type\",\"input\":\"${chunk.decodeToString()}\"}\n".encodeToByteArray())
+            }
+        }
     }
 
     /** Ends the connection from the runtime's side. */

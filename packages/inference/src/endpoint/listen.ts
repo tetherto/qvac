@@ -2,12 +2,17 @@ import Pipe from 'bare-pipe'
 import RPC from 'bare-rpc'
 import c from 'compact-encoding'
 import { send } from '@/dispatch'
-import { EndpointProtocolIncompatibleError, SessionEndpointUnavailableError } from '@/errors/index'
+import {
+  EndpointProtocolIncompatibleError,
+  RPCUnknownRequestTypeError,
+  SessionEndpointUnavailableError
+} from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { prepareEndpointAddress, releaseEndpointAddress } from '@/endpoint/address'
 import {
+  ENDPOINT_COMMAND,
   ENDPOINT_PROTOCOL_VERSIONS,
-  HELLO_COMMAND,
+  framingOfCommand,
   helloRequestEncoding,
   helloResponseEncoding
 } from '@/endpoint/protocol'
@@ -94,15 +99,16 @@ async function closeListener(): Promise<void> {
 }
 
 /**
- * The error a failed `hello` is answered with. bare-rpc sends the `message`
- * and `code` of an error a handler throws; the connecting side maps the code
- * back to a typed error.
+ * The error a request is answered with when no response of the wire contract
+ * fits: a failed `hello`, or a command outside the contract. bare-rpc sends
+ * the `message` and `code` of an error a handler throws; the connecting side
+ * maps the code back to a typed error.
  */
-function helloFailure(error: unknown): Error {
+function rpcFailure(error: unknown): Error {
   const failure = new Error(error instanceof Error ? error.message : String(error)) as Error & {
     code: string
   }
-  failure.code = error instanceof Error ? error.name : 'HELLO_FAILED'
+  failure.code = error instanceof Error ? error.name : 'REQUEST_FAILED'
   return failure
 }
 
@@ -140,7 +146,7 @@ function accept(pipe: Pipe, connections: Set<Pipe>): void {
   })
 
   new RPC(pipe, async (req) => {
-    if (req.command === HELLO_COMMAND) {
+    if (req.command === ENDPOINT_COMMAND.hello) {
       // One `hello` per connection. A failed one leaves the connection without
       // a session; the timer above closes it.
       if (helloSeen) return pipe.destroy()
@@ -167,16 +173,21 @@ function accept(pipe: Pipe, connections: Set<Pipe>): void {
           }) as never
         )
       } catch (error) {
-        throw helloFailure(error)
+        throw rpcFailure(error)
       }
       return
     }
 
     if (sessionId === undefined) return pipe.destroy()
 
+    const framing = framingOfCommand(req.command)
+    if (framing === undefined) {
+      throw rpcFailure(new RPCUnknownRequestTypeError(`command ${req.command}`))
+    }
+
     inFlight++
     try {
-      await serveRequest(req, { caller: { sessionId } })
+      await serveRequest(req, { caller: { sessionId }, framing })
     } finally {
       inFlight--
       if (sessionClosed && inFlight === 0) finish()

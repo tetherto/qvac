@@ -13,7 +13,7 @@ import { initialize } from '@/runtime/lifecycle'
 import { close } from '@/dispatch'
 import { registerPlugins } from '@/plugins/index'
 import { registerModel, type AnyModel } from '@/runtime/model-registry'
-import { enableSessionEndpoint, mintSessionToken } from '@/endpoint/index'
+import { enableSessionEndpoint, mintSessionToken } from '@/index'
 import { makeFakePlugin } from './fake-plugin'
 import {
   DUPLEX_PERMISSION,

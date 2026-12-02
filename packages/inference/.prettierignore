@@ -1,0 +1,4 @@
+src/endpoint/spec/hrpc/*.js
+src/endpoint/spec/hrpc/*.json
+src/endpoint/spec/hyperschema/*.js
+src/endpoint/spec/hyperschema/*.json

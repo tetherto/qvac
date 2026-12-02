@@ -151,7 +151,7 @@ internal class EndpointConnection private constructor(
             }
         },
         limits = limits,
-        command = REQUEST_COMMAND,
+        commands = REQUEST_COMMANDS,
     )
 
     private fun end(reason: String) {
@@ -253,9 +253,12 @@ internal class EndpointConnection private constructor(
     }
 }
 
-// The listener reads command 0 as `hello` and ends a connection that sends a
-// second one, so every JSON request carries another number.
-private const val REQUEST_COMMAND = 1uL
+// The command ids packages/inference declares after `hello` in
+// src/endpoint/spec/hrpc/hrpc.json: `call`, `call-stream` and `call-duplex`.
+// The command names how the answer is framed and is part of the endpoint's
+// contract: the runtime refuses any other command, and a request whose framing
+// is not the one its command names.
+private val REQUEST_COMMANDS = RequestCommands(reply = 1u, stream = 2u, duplex = 3u)
 
 private const val RUNTIME_LOST = "runtime-lost"
 private const val SESSION_CLOSED = "session-closed"

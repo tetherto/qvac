@@ -1,1 +1,3 @@
 dist
+src/endpoint/spec/hrpc
+src/endpoint/spec/hyperschema

@@ -1,4 +1,5 @@
 import type { OpenSessionRequest } from '@/schemas/index'
+import type { SessionAccess, SessionTokenOptions } from '@/schemas/session-endpoint'
 import * as operations from '@/api/index'
 import { createVectorIndexClient } from '@/api/vector-index'
 import { send } from '@/dispatch'
@@ -56,6 +57,30 @@ export function openSession(options: OpenSessionOptions = {}): QvacSession {
     send,
     createVectorIndexClient
   })
+}
+
+/**
+ * Issues a token that opens one session with `options.grant` on the runtime in
+ * this process, and returns the descriptor a caller in another process passes
+ * to its connect function. Call `enableSessionEndpoint()` first.
+ *
+ * A token opens one session, once, and stops working 60 seconds after it is
+ * minted or when the runtime closes.
+ *
+ * @throws {SessionEndpointUnavailableError} When no endpoint is enabled or the
+ *   listener cannot start.
+ * @throws {SessionGrantInvalidError} When the grant names a permission the
+ *   runtime does not have.
+ */
+export async function mintSessionToken(options: SessionTokenOptions): Promise<SessionAccess> {
+  const response = await send({
+    type: 'mintSessionToken',
+    grant: [...options.grant],
+    ...(options.name !== undefined && { name: options.name })
+  })
+  if (response.type !== 'mintSessionToken') throw new InvalidResponseError('mintSessionToken')
+  const { descriptor, tokenId, sessionId, runtimeId, expiresAt } = response
+  return { descriptor, tokenId, sessionId, runtimeId, expiresAt }
 }
 
 async function sendOpenSession(request: OpenSessionRequest): Promise<void> {

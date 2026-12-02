@@ -10,7 +10,12 @@ import {
 import { nowMs } from '@/profiling/clock'
 import { send, stream, duplex } from '@/dispatch'
 import { dispatchTransport } from '@/engine'
-import { OwnerOnlyError, PluginHandlerTypeMismatchError } from '@/errors/index'
+import {
+  OwnerOnlyError,
+  PluginHandlerTypeMismatchError,
+  RPCNoDataReceivedError
+} from '@/errors/index'
+import type { EndpointFraming } from '@/endpoint/protocol'
 import { sendErrorResponse, sendStreamErrorResponse } from '@/endpoint/error-responses'
 import { createServerProfiler, type ServerProfiler } from '@/endpoint/profiling/index'
 import {
@@ -35,6 +40,14 @@ export interface ServeOptions {
    */
   caller?: Caller
   /**
+   * The framing the command of the request declares. Set for an endpoint
+   * connection, where the command is part of the contract: a request that
+   * needs another framing is refused, and every answer, a refusal included,
+   * is framed this way. Omitted on the runtime owner's stream, where the
+   * request alone decides the framing.
+   */
+  framing?: EndpointFraming
+  /**
    * Called on the owner's stream with each parsed reply-shaped message before
    * the engine sees it. Return true when the message was handled. A host uses
    * it for control messages that are not engine requests.
@@ -54,6 +67,7 @@ export async function serveRequest(
 ): Promise<void> {
   let profiler: ServerProfiler | undefined
   let transport: Transport
+  const declared = options.framing
 
   try {
     const rawData = req.data?.toString()
@@ -61,8 +75,12 @@ export async function serveRequest(
     // Duplex stream request: metadata arrives as the first chunk on the
     // request stream (client used createRequestStream instead of send).
     if (!rawData) {
+      if (declared !== undefined && declared !== 'duplex') throw new RPCNoDataReceivedError()
       await serveDuplexRequest(req, options.caller)
       return
+    }
+    if (declared === 'duplex') {
+      throw new PluginHandlerTypeMismatchError('call-duplex', 'a request stream', 'a request body')
     }
 
     // Timing runs unconditionally since we can't know if the client
@@ -83,6 +101,11 @@ export async function serveRequest(
     const request = asCaller(cleanData as Request, options.caller)
     attachProfilingMetaToRequest(request, profilingMeta)
 
+    const needed = transport === 'progress' ? 'stream' : transport
+    if (declared !== undefined && needed !== undefined && needed !== declared) {
+      throw new PluginHandlerTypeMismatchError(request.type, declared, needed)
+    }
+
     if (transport === 'stream' || transport === 'progress') {
       await streamToResponse(req, request, profiler, transport === 'progress')
     } else if (transport === 'duplex') {
@@ -94,7 +117,11 @@ export async function serveRequest(
       req.reply(profiler.serialize(response, true), 'utf-8')
     }
   } catch (error) {
-    if (transport === 'stream' || transport === 'progress') {
+    const streamed =
+      declared === undefined
+        ? transport === 'stream' || transport === 'progress'
+        : declared !== 'reply'
+    if (streamed) {
       sendStreamErrorResponse(createResponseStreamLoggingErrors(req), error, profiler)
     } else {
       sendErrorResponse(req, error, profiler)

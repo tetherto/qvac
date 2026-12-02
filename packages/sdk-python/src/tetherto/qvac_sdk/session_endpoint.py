@@ -20,7 +20,6 @@ The runtime decides which session the connection runs as.
 from __future__ import annotations
 
 import asyncio
-import itertools
 import json
 import re
 import sys
@@ -45,6 +44,12 @@ ENDPOINT_PROTOCOL_VERSION = 1
 ENDPOINT_PROTOCOL_VERSIONS = (ENDPOINT_PROTOCOL_VERSION,)
 
 HELLO_COMMAND = 0
+# The commands of the requests after `hello`. A command names how the answer
+# is framed and is part of the endpoint's contract: the runtime refuses any
+# other command, and a request whose framing does not match its command.
+CALL_COMMAND = 1  # one reply
+CALL_STREAM_COMMAND = 2  # a response stream of newline-delimited JSON
+CALL_DUPLEX_COMMAND = 3  # a request stream and a response stream
 
 SESSION_TOKEN_BYTES = 32
 
@@ -141,9 +146,6 @@ class EndpointTransport:
     ) -> None:
         self._failure: Exception | None = None
         self._closed_here = False
-        # The runtime ends a connection that sends the `hello` command a
-        # second time, so the later requests are numbered from 1.
-        self._commands = itertools.count(HELLO_COMMAND + 1)
         self._rpc = bare_rpc.RPC(
             bare_rpc.StreamTransport(reader, writer), on_error=self._on_failure
         )
@@ -212,7 +214,7 @@ class EndpointTransport:
     async def call(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lost_errors():
             data = await self._rpc.request(
-                next(self._commands), json.dumps(payload).encode("utf-8")
+                CALL_COMMAND, json.dumps(payload).encode("utf-8")
             )
         response: dict[str, Any] = _json_or_raise(data)
         return response
@@ -222,7 +224,7 @@ class EndpointTransport:
     ) -> AsyncIterator[dict[str, Any]]:
         with self._lost_errors():
             stream = await self._rpc.request_with_response_stream(
-                next(self._commands), json.dumps(payload).encode("utf-8")
+                CALL_STREAM_COMMAND, json.dumps(payload).encode("utf-8")
             )
             try:
                 async for value in _iter_json_lines(stream):
@@ -237,7 +239,7 @@ class EndpointTransport:
     ) -> AsyncIterator[dict[str, Any]]:
         with self._lost_errors():
             outgoing, incoming = await self._rpc.create_bidirectional_stream(
-                next(self._commands)
+                CALL_DUPLEX_COMMAND
             )
             await outgoing.write(json.dumps(payload).encode("utf-8"))
 

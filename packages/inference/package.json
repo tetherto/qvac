@@ -56,18 +56,6 @@
       "types": "./dist/surface.d.ts",
       "import": "./dist/surface.js"
     },
-    "./endpoint": {
-      "types": "./dist/endpoint/index.d.ts",
-      "import": "./dist/endpoint/index.js"
-    },
-    "./connect": {
-      "types": "./dist/endpoint/connect.d.ts",
-      "import": "./dist/endpoint/connect.js"
-    },
-    "./framing": {
-      "types": "./dist/endpoint/framing.d.ts",
-      "import": "./dist/endpoint/framing.js"
-    },
     "./package": "./package.json",
     "./plugins": {
       "types": "./dist/plugins/index.d.ts",
@@ -188,9 +176,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "compile": "tsc -p tsconfig.build.json",
     "postcompile:aliases": "tsc-alias -p tsconfig.alias.json",
-    "build": "npm run compile && npm run postcompile:aliases",
+    "build": "npm run compile && npm run postcompile:aliases && node scripts/copy-endpoint-spec.mjs dist",
     "prepare": "npm run build",
-    "build:test": "tsc -p test/tsconfig.build.json && tsc-alias -p test/tsconfig.alias.json",
+    "build:test": "tsc -p test/tsconfig.build.json && tsc-alias -p test/tsconfig.alias.json && node scripts/copy-endpoint-spec.mjs test/dist/src",
+    "build:endpoint-spec": "bare scripts/build-endpoint-spec.ts",
     "test": "npm run build:test && brittle-bare 'test/dist/test/**/*.test.js'",
     "test:bare": "npm run test",
     "check-models": "bare ./dist/models/update-models/index.js --check",
@@ -225,6 +214,7 @@
     "fast-safe-stringify": "^2.1.1",
     "fs-native-extensions": "^1.5.0",
     "hyperdrive": "^13.3.3",
+    "hyperschema": "^1.26.2",
     "hyperswarm": "^4.17.0",
     "jsonrepair": "^3.15.0",
     "semver": "^7.8.5",
@@ -320,6 +310,7 @@
     "bare-subprocess": "^6.1.0",
     "bare-timers": "*",
     "brittle": "^4.1.0",
+    "hrpc": "^4.3.2",
     "lunte": "^1.8.4",
     "prettier": "^3.9.4",
     "prettier-config-holepunch": "^2.0.0",

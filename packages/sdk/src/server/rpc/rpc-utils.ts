@@ -4,4 +4,4 @@ export {
   signalOnCancelOrStreamClose,
   isTerminalChunk,
   createResponseStreamLoggingErrors
-} from '@qvac/inference/framing'
+} from '@qvac/inference/surface'

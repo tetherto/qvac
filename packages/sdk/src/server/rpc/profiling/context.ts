@@ -3,4 +3,4 @@ export {
   injectProfilingIntoString,
   type ServerProfilingContext,
   type ProfilingInjectionOptions
-} from '@qvac/inference/framing'
+} from '@qvac/inference/surface'

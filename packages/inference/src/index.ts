@@ -76,7 +76,8 @@ export {
   type FinetuneHandle
 } from '@/api/index'
 
-export { openSession, type QvacSession } from '@/api/session'
+export { openSession, mintSessionToken, type QvacSession } from '@/api/session'
+export { enableSessionEndpoint } from '@/endpoint/listen'
 
 // Engine lifecycle and explicit plugin assembly. No plugins are registered by
 // default: an app assembles the engines it needs via `plugins([...])` or the

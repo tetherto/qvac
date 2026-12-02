@@ -11,7 +11,8 @@ import to.holepunch.compactEncoding.utf8
 // The connection contract of the session endpoint, as packages/inference
 // defines it in src/endpoint/protocol.ts. A connection carries bare-rpc frames.
 // Its first request has the command HELLO_COMMAND and the body below; every
-// later request is a JSON request of the wire contract.
+// later request is a JSON request of the wire contract, sent with the command
+// that names how its answer is framed.
 
 internal const val ENDPOINT_PROTOCOL_VERSION = 1
 internal val ENDPOINT_PROTOCOL_VERSIONS = listOf(ENDPOINT_PROTOCOL_VERSION)
