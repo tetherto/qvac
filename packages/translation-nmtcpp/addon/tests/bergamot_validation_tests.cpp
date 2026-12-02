@@ -298,7 +298,8 @@ TEST(BergamotValidation, LoadingAModelKeepsTheHostErrorHandlers) {
 
   ASSERT_TRUE(loaded);
   EXPECT_FALSE(output.empty());
-  EXPECT_TRUE(terminateKept) << "Marian replaced the host's std::terminate handler";
+  EXPECT_TRUE(terminateKept)
+      << "Marian replaced the host's std::terminate handler";
 #ifdef __unix__
   EXPECT_TRUE(segvKept) << "Marian replaced the host's SIGSEGV handler";
   EXPECT_TRUE(fpeKept) << "Marian replaced the host's SIGFPE handler";
