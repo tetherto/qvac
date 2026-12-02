@@ -7,6 +7,7 @@
 //   hold      Link <sharedPath> into the app and hold it as a loaded model does.
 //   engine    Start the engine with a first request, as an app does.
 //   close     Start the engine, then close it while it is still starting.
+//   cleanup   List storage through the public cleanupStorage() and report it.
 import fs from 'bare-fs'
 import env from 'bare-env'
 import { QVACRegistryClient } from '@qvac/registry-client'
@@ -16,6 +17,9 @@ import { getRunDir } from '@/runtime/app-storage'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { linkModelPath } from '@/utils/cache/model-links'
 import { close, send } from '@/dispatch'
+import { cleanupStorage } from '@/api/cleanup-storage'
+import { registerPlugin } from '@/plugins'
+import { makeFakePlugin } from './fake-plugin'
 import type { Request } from '@/schemas'
 
 const [mode, home, resultFile, ms, appName, modelsDir, sharedPath] = Bare.argv.slice(2)
@@ -39,6 +43,12 @@ async function run(): Promise<void> {
   } else if (mode === 'hold') {
     const linked = await linkModelPath(sharedPath!)
     report({ ok: true, runDir: getRunDir(), path: linked.path })
+  } else if (mode === 'cleanup') {
+    env['HOME'] = home!
+    if (env['SNAP_USER_COMMON'] !== undefined) env['SNAP_USER_COMMON'] = home!
+    registerPlugin(makeFakePlugin('fake-storage'))
+    const listed = await cleanupStorage()
+    report({ ok: true, unlinked: listed.unlinked.map((model) => model.model) })
   } else if (mode === 'engine' || mode === 'close') {
     // Engine startup takes its home from the environment.
     env['HOME'] = home!

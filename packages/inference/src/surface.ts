@@ -253,6 +253,7 @@ export {
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
+  CleanupStorageFailedError,
   TranslationFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,

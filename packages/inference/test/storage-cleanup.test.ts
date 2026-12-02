@@ -354,3 +354,12 @@ test('removeApp: an engine closed while it waits does not take a run folder late
   claim?.()
   await engine.exited
 })
+
+test('cleanupStorage(): the in-process API returns the models no app links', async (t) => {
+  const home = useTempHome(t)
+  const old = sharedFile('api-unlinked.gguf')
+  const child = startChild(t, 'cleanup', home, 'api-app', 0)
+  await waitUntil(() => fs.existsSync(child.resultFile))
+  t.ok(child.result().ok, child.result().error)
+  t.ok(child.result().unlinked?.includes(sharedRelPath(old)!))
+})

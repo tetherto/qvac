@@ -16,6 +16,7 @@ const CHILD_SCRIPT = path.resolve(os.cwd(), 'test/dist/test/fixtures/app-storage
 export interface ChildResult {
   ok: boolean
   runDir?: string
+  unlinked?: string[]
   path?: string
   error?: string
 }

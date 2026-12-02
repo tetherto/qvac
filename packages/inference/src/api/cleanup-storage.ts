@@ -5,7 +5,7 @@ import { CleanupStorageFailedError } from '@/errors/index'
 type CleanupStorageParams =
   | { action?: 'list' }
   | { action: 'removeApp'; appName: string; force?: boolean }
-  | { action: 'removeModel'; model: string; force?: boolean }
+  | { action: 'removeModel'; model: string; modelsDir?: string; force?: boolean }
   | { action: 'removePartials' }
 
 /**
@@ -16,8 +16,9 @@ type CleanupStorageParams =
  * @param params.action - `list` (the default); `removeApp` to remove one app's links and registry stores; `removeModel` to remove a model for every app; `removePartials` to remove partial downloads that nobody is writing
  * @param params.appName - The app to remove, as the listing names it
  * @param params.model - The model to remove, as the listing names it
+ * @param params.modelsDir - The model's models folder, as the listing gives it; defaults to this engine's
  * @param params.force - Also act on apps that are running. A model a process has loaded is never removed
- * @returns The apps after the action, and what it removed or skipped
+ * @returns The apps after the action, the models no app links, and what it removed or skipped
  * @throws {QvacErrorBase} When the engine reports a cleanup failure (`CleanupStorageFailedError`).
  * @example
  * ```typescript
@@ -37,6 +38,7 @@ export async function cleanupStorage(params: CleanupStorageParams = {}) {
 
   return {
     apps: response.apps ?? [],
+    unlinked: response.unlinked ?? [],
     removed: response.removed ?? [],
     skipped: response.skipped ?? [],
     partials: response.partials ?? 0

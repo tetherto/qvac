@@ -789,18 +789,6 @@ export class PartialDownloadOfflineError extends QvacErrorBase {
 
 // ============== Cache Operation Errors ==============
 
-export class CleanupStorageFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
 export class DeleteCacheFailedError extends QvacErrorBase {
   constructor(details?: string, cause?: unknown) {
     super(
@@ -1234,4 +1222,8 @@ export class ModelRegistryModelNotFoundError extends QvacErrorBase {
   }
 }
 
-export { RpcServerOperationError, ModelRegistryBusyError } from '@qvac/inference/surface'
+export {
+  RpcServerOperationError,
+  ModelRegistryBusyError,
+  CleanupStorageFailedError
+} from '@qvac/inference/surface'
