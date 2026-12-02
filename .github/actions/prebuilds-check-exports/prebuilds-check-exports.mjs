@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs verify-prebuild-symbols' checker; it moves here when that action is deleted.
 
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -29,7 +29,16 @@ export function providerDirs(workdir, provider) {
           .filter(existsSync)
       : []
   )
-  return [...new Set(found.map((d) => realpathSync(d)))]
+  const dirs = found.flatMap((prebuilds) => {
+    // link:platform stages each host as a directory link. The verifier walks
+    // real directories, so pass the linked host directories as roots too.
+    const linkedHosts = readdirSync(prebuilds, { withFileTypes: true })
+      .filter((entry) => entry.isSymbolicLink())
+      .map((entry) => join(prebuilds, entry.name))
+      .filter((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory())
+    return [prebuilds, ...linkedHosts].map((path) => realpathSync(path))
+  })
+  return [...new Set(dirs)]
 }
 
 function main(env) {
