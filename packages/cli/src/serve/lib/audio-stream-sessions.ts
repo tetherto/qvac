@@ -1,5 +1,5 @@
 import { cancel, textToSpeechStream, transcribeStream } from '@qvac/sdk'
-import type { TextToSpeechStreamResponse } from '@qvac/sdk'
+import type { TextToSpeechStreamResponse, TranscribeSegment } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
 import { int16SamplesToBuffer } from '@/serve/lib/pcm'
 
@@ -44,21 +44,23 @@ export async function openTranscriptionPipe(
 ): Promise<AudioPipe<Uint8Array>> {
   const session = await (opts.streamFn ?? transcribeStream)({
     modelId: opts.modelId,
+    metadata: true,
     ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {})
   })
   let ended = false
   let aborted = false
 
   async function run(): Promise<void> {
-    const texts: string[] = []
-    for await (const text of session) {
+    let text = ''
+    for await (const segment of session) {
       if (aborted) continue
-      texts.push(text.trim())
-      opts.sink.delta(text)
+      const delta = segmentDelta(segment, text.length === 0)
+      if (delta.length === 0) continue
+      text += delta
+      opts.sink.delta(delta)
     }
     if (aborted) return
-    // Each segment carries its own edge whitespace, or none at all on some engines.
-    opts.sink.done(texts.filter((text) => text.length > 0).join(' '))
+    opts.sink.done(text)
   }
 
   return {
@@ -83,11 +85,22 @@ export async function openTranscriptionPipe(
   }
 }
 
+/**
+ * A segment's text as it extends the transcript so far: trimmed, with one
+ * leading space unless it is the first or Parakeet marks it as the rest of
+ * the previous word (`startsWord: false`).
+ */
+export function segmentDelta(segment: TranscribeSegment, first: boolean): string {
+  const text = segment.text.trim()
+  if (text.length === 0) return ''
+  return first || segment.startsWord === false ? text : ` ${text}`
+}
+
 export interface SpeechSink {
   /** Called once, before the first audio, with the rate the engine emits. */
   start(sampleRate: number): void
-  /** Little-endian signed 16-bit mono PCM. */
-  audio(pcm: Buffer): void
+  /** Little-endian signed 16-bit mono PCM. The next frame waits for a returned promise. */
+  audio(pcm: Buffer): void | Promise<void>
   done(): void
 }
 
@@ -118,7 +131,7 @@ export async function openSpeechPipe(opts: SpeechPipeOptions): Promise<AudioPipe
           started = true
           opts.sink.start(frame.sampleRate ?? opts.fallbackSampleRate)
         }
-        opts.sink.audio(int16SamplesToBuffer(frame.buffer))
+        await opts.sink.audio(int16SamplesToBuffer(frame.buffer))
       }
       if (frame.done) break
     }

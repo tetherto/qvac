@@ -40,13 +40,18 @@ const SPEECH = '/qvac/v1/audio/speech/stream'
 // socket gets the same budget as an HTTP upload, plus an idle cutoff.
 const MAX_INPUT_BYTES = 100 * 1024 * 1024
 const IDLE_TIMEOUT_MS = 60_000
+// Synthesis waits while this much audio is unsent, and fails if it stays that way.
+const OUTPUT_HIGH_WATER_BYTES = 1024 * 1024
+const OUTPUT_STALL_TIMEOUT_MS = 60_000
 
 const ERROR_EVENT = `
 A socket takes at most 100 MiB of input frames in total, and closes when the client
-sends nothing for 60 s before ending its input.
+sends nothing for 60 s before ending its input. Speech pauses while more than 1 MiB
+of audio is unread, and the socket closes when it stays unread for 60 s.
 
 A failure sends \`{ "type": "error", "error": { "message", "type", "code" } }\` and
-closes the socket: \`1008\` for a client error (\`invalid_event\`, \`input_timeout\`),
+closes the socket: \`1008\` for a client error (\`invalid_event\`, \`input_timeout\`,
+\`output_timeout\`),
 \`1009\` past the input limit (\`input_too_large\`), \`1013\` when the runtime is
 suspended or the model's queue is full, \`1011\` for a server error.
 `.trim()
@@ -65,8 +70,9 @@ The client sends audio as binary frames: raw PCM in the alias's \`audioFormat\`
 Send \`{ "type": "input_audio.done" }\` when the audio ends.
 
 The server sends \`{ "type": "transcript.text.delta", "delta" }\` per segment, then
-\`{ "type": "transcript.text.done", "text" }\` with the segments joined by spaces,
-and closes with \`1000\`.
+\`{ "type": "transcript.text.done", "text" }\`, and closes with \`1000\`. Each delta
+is the segment's trimmed text with a leading space when it starts a new word, so
+the deltas concatenated equal \`text\`.
 
 ${ERROR_EVENT}
 
@@ -344,6 +350,11 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
   const state = defaultState(req.server.qvac)
   const { entry, sdkModelId } = req.qvacModel!
   const wav = query.response_format === 'wav'
+  const limits = state.audioStreamLimitsOverride
+  const output = {
+    highWaterBytes: limits?.outputHighWaterBytes ?? OUTPUT_HIGH_WATER_BYTES,
+    stallTimeoutMs: limits?.outputStallTimeoutMs ?? OUTPUT_STALL_TIMEOUT_MS
+  }
   let header: Buffer | undefined
 
   return runSession<string>(socket, req, {
@@ -367,8 +378,9 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
             if (wav) header = buildStreamingWavHeader(sampleRate)
           },
           audio(pcm) {
-            sendBinary(socket, header !== undefined ? Buffer.concat([header, pcm]) : pcm)
+            const frame = header !== undefined ? Buffer.concat([header, pcm]) : pcm
             header = undefined
+            return sendBinary(socket, frame, output)
           },
           done() {
             // Local synthesis has no billable tokens; the SSE event carries the same zeros.

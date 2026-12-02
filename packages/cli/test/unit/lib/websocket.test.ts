@@ -8,15 +8,22 @@ import {
   WS_CLOSE,
   closeWithError,
   parseControlFrame,
+  sendBinary,
   wsErrorFor,
   type WsSocket
 } from '@/serve/lib/websocket'
 
 const logger = createLogger('silent')
 
-function fakeSocket(): WsSocket & { sent: unknown[]; closed?: [number, string] | undefined } {
+function fakeSocket(): WsSocket & {
+  readyState: number
+  bufferedAmount: number
+  sent: unknown[]
+  closed?: [number, string] | undefined
+} {
   const socket = {
     readyState: 1,
+    bufferedAmount: 0,
     sent: [] as unknown[],
     closed: undefined as [number, string] | undefined,
     send(data: string | Buffer) {
@@ -83,6 +90,49 @@ describe('closeWithError', () => {
     assert.deepEqual(socket.closed, [WS_CLOSE.policyViolation, 'model_not_found'])
 
     closeWithError(socket, new Error('late'), logger, 'test')
+    assert.equal(socket.sent.length, 1)
+  })
+})
+
+describe('sendBinary', () => {
+  const limits = { highWaterBytes: 4, stallTimeoutMs: 1000, pollMs: 5 }
+
+  it('returns at once while the backlog is under the mark', async () => {
+    const socket = fakeSocket()
+    socket.bufferedAmount = 4
+    await sendBinary(socket, Buffer.from([1]), limits)
+    assert.equal(socket.sent.length, 1)
+  })
+
+  it('waits for the client to drain the backlog', async () => {
+    const socket = fakeSocket()
+    socket.bufferedAmount = 10
+    let settled = false
+    const sent = sendBinary(socket, Buffer.from([1]), limits).then(() => (settled = true))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(settled, false)
+    socket.bufferedAmount = 3
+    await sent
+    assert.equal(settled, true)
+  })
+
+  it('rejects with output_timeout when the backlog stays above the mark', async () => {
+    const socket = fakeSocket()
+    socket.bufferedAmount = 10
+    await assert.rejects(
+      sendBinary(socket, Buffer.from([1]), { ...limits, stallTimeoutMs: 20 }),
+      (err) => err instanceof HttpError && err.status === 408 && err.code === 'output_timeout'
+    )
+    assert.equal(wsErrorFor(new HttpError(408, 'output_timeout', 'x'), logger, 't').closeCode, 1008)
+  })
+
+  it('stops waiting, and sends nothing, once the socket closes', async () => {
+    const socket = fakeSocket()
+    socket.bufferedAmount = 10
+    const sent = sendBinary(socket, Buffer.from([1]), limits)
+    socket.readyState = 3
+    await sent
+    await sendBinary(socket, Buffer.from([2]), limits)
     assert.equal(socket.sent.length, 1)
   })
 })

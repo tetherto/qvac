@@ -1374,7 +1374,8 @@ Text frames carry JSON events named like the SSE events of `/v1/audio/speech` an
 Each message is at most 4 MiB, and a socket takes at most 100 MiB of input in total, the
 same budget as an HTTP upload: about 54 minutes of 16 kHz `s16le` audio. Longer input needs
 a new socket. A socket whose client sends nothing for 60 seconds before ending its input
-is closed.
+is closed. Speech synthesis pauses while more than 1 MiB of audio waits to be sent, and the
+socket is closed when that audio stays unread for 60 seconds.
 
 ### `/qvac/v1/audio/transcriptions/stream`
 
@@ -1387,12 +1388,16 @@ Send audio as binary frames of raw PCM in the alias's `audioFormat` (`s16le` unl
 configured), 16 kHz mono, in chunks of any size. Send `{"type":"input_audio.done"}` when it
 ends. The model's VAD cuts the audio into segments, so a whisper alias needs a
 `vadModelSrc`. The server sends one event per segment, then the full text, and closes with
-`1000`:
+`1000`. A delta is the segment's trimmed text, with a leading space when it starts a new word,
+so the deltas concatenated equal the final `text`. A parakeet segment that continues the
+previous word gets no space:
 
 ```text
 → <binary PCM> ... {"type":"input_audio.done"}
-← {"type":"transcript.text.delta","delta":" Hello there."}
-← {"type":"transcript.text.done","text":"Hello there."}
+← {"type":"transcript.text.delta","delta":"Hello there."}
+← {"type":"transcript.text.delta","delta":" Pun"}
+← {"type":"transcript.text.delta","delta":"ctuation."}
+← {"type":"transcript.text.done","text":"Hello there. Punctuation."}
 ```
 
 Closing the socket early drops the rest of the transcript.
@@ -1461,6 +1466,7 @@ closes the socket:
 | ------ | ------------------------------------------------- | ----------------------------------------------- |
 | `1008` | `invalid_event`                                   | A frame the endpoint does not take              |
 | `1008` | `input_timeout`                                   | No frame for 60 s before the input ended        |
+| `1008` | `output_timeout`                                  | Speech: over 1 MiB of audio unread for 60 s     |
 | `1009` | `input_too_large`                                 | The socket's input passed 100 MiB               |
 | `1011` | `speech_empty`                                    | Speech: the run produced no audio               |
 | `1011` | `internal_error`                                  | The model failed                                |

@@ -1,8 +1,12 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import type { textToSpeechStream, transcribeStream } from '@qvac/sdk'
+import type { TranscribeSegment, textToSpeechStream, transcribeStream } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
-import { openSpeechPipe, openTranscriptionPipe } from '@/serve/lib/audio-stream-sessions'
+import {
+  openSpeechPipe,
+  openTranscriptionPipe,
+  segmentDelta
+} from '@/serve/lib/audio-stream-sessions'
 
 // A duplex session whose output the test pushes, recording what it was fed.
 function fakeSession<Out>() {
@@ -43,7 +47,18 @@ function fakeSession<Out>() {
   }
 }
 
-function sttFn(fake: ReturnType<typeof fakeSession<string>>, params: unknown[]) {
+function seg(text: string, startsWord?: boolean): TranscribeSegment {
+  return {
+    text,
+    startMs: 0,
+    endMs: 0,
+    append: true,
+    id: 0,
+    ...(startsWord !== undefined ? { startsWord } : {})
+  }
+}
+
+function sttFn(fake: ReturnType<typeof fakeSession<TranscribeSegment>>, params: unknown[]) {
   return ((p: unknown) => {
     params.push(p)
     return Promise.resolve(fake.session)
@@ -56,7 +71,7 @@ function ttsFn(fake: ReturnType<typeof fakeSession<unknown>>) {
 
 describe('openTranscriptionPipe', () => {
   it('forwards audio, reports each segment and joins them on done', async () => {
-    const fake = fakeSession<string>()
+    const fake = fakeSession<TranscribeSegment>()
     const params: unknown[] = []
     const events: string[] = []
     const pipe = await openTranscriptionPipe({
@@ -65,7 +80,7 @@ describe('openTranscriptionPipe', () => {
       streamFn: sttFn(fake, params),
       sink: { delta: (t) => events.push(`delta:${t}`), done: (t) => events.push(`done:${t}`) }
     })
-    assert.deepEqual(params, [{ modelId: 'm1', prompt: 'names' }])
+    assert.deepEqual(params, [{ modelId: 'm1', metadata: true, prompt: 'names' }])
 
     pipe.write(new Uint8Array([1, 2]))
     pipe.end()
@@ -73,15 +88,35 @@ describe('openTranscriptionPipe', () => {
     assert.equal(fake.state.written.length, 1)
     assert.equal(fake.state.ended, true)
 
-    fake.emit(' Hello.')
-    fake.emit('World ')
+    fake.emit(seg(' Hello.'))
+    fake.emit(seg('  '))
+    fake.emit(seg('World '))
     fake.finish()
     await pipe.done
-    assert.deepEqual(events, ['delta: Hello.', 'delta:World ', 'done:Hello. World'])
+    assert.deepEqual(events, ['delta:Hello.', 'delta: World', 'done:Hello. World'])
+  })
+
+  it('joins a parakeet word split across segments without a space', async () => {
+    const fake = fakeSession<TranscribeSegment>()
+    const deltas: string[] = []
+    let done = ''
+    const pipe = await openTranscriptionPipe({
+      modelId: 'm1',
+      streamFn: sttFn(fake, []),
+      sink: { delta: (t) => deltas.push(t), done: (t) => (done = t) }
+    })
+    fake.emit(seg('Check the', true))
+    fake.emit(seg('pun', true))
+    fake.emit(seg('ctuation.', false))
+    fake.finish()
+    await pipe.done
+    assert.deepEqual(deltas, ['Check the', ' pun', 'ctuation.'])
+    assert.equal(done, 'Check the punctuation.')
+    assert.equal(deltas.join(''), done)
   })
 
   it('drops output after abort and still drains the run', async () => {
-    const fake = fakeSession<string>()
+    const fake = fakeSession<TranscribeSegment>()
     const events: string[] = []
     const pipe = await openTranscriptionPipe({
       modelId: 'm1',
@@ -90,14 +125,14 @@ describe('openTranscriptionPipe', () => {
     })
     pipe.abort()
     assert.equal(fake.state.ended, true)
-    fake.emit('late')
+    fake.emit(seg('late'))
     fake.finish()
     await pipe.done
     assert.deepEqual(events, [])
   })
 
   it('rejects done when the run fails', async () => {
-    const fake = fakeSession<string>()
+    const fake = fakeSession<TranscribeSegment>()
     const pipe = await openTranscriptionPipe({
       modelId: 'm1',
       streamFn: sttFn(fake, []),
@@ -105,6 +140,19 @@ describe('openTranscriptionPipe', () => {
     })
     fake.fail(new Error('decoder failed'))
     await assert.rejects(pipe.done, /decoder failed/)
+  })
+})
+
+describe('segmentDelta', () => {
+  it('spaces a new word and trims edge whitespace', () => {
+    assert.equal(segmentDelta(seg(' Hi '), true), 'Hi')
+    assert.equal(segmentDelta(seg(' there'), false), ' there')
+    assert.equal(segmentDelta(seg('there', true), false), ' there')
+  })
+
+  it('glues a word continuation and drops blank segments', () => {
+    assert.equal(segmentDelta(seg('ell', false), false), 'ell')
+    assert.equal(segmentDelta(seg(' ', true), false), '')
   })
 })
 
@@ -118,7 +166,9 @@ describe('openSpeechPipe', () => {
       streamFn: ttsFn(fake),
       sink: {
         start: (rate) => events.push(['start', rate]),
-        audio: (pcm) => events.push(['audio', [...pcm]]),
+        audio(pcm) {
+          events.push(['audio', [...pcm]])
+        },
         done: () => events.push(['done'])
       }
     })
@@ -137,6 +187,34 @@ describe('openSpeechPipe', () => {
       ['audio', [255, 127]],
       ['done']
     ])
+  })
+
+  it('pulls the next frame only once the sink has taken the last one', async () => {
+    const fake = fakeSession<unknown>()
+    const sent: number[] = []
+    let release: () => void = () => {}
+    const pipe = await openSpeechPipe({
+      modelId: 't1',
+      fallbackSampleRate: 24000,
+      streamFn: ttsFn(fake),
+      sink: {
+        start: () => {},
+        audio(pcm) {
+          sent.push(pcm[0]!)
+          return new Promise<void>((resolve) => (release = resolve))
+        },
+        done: () => {}
+      }
+    })
+    fake.emit({ buffer: [1], done: false })
+    fake.emit({ buffer: [2], done: true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(sent, [1])
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(sent, [1, 2])
+    release()
+    await pipe.done
   })
 
   it('falls back to the configured rate when the engine reports none', async () => {
@@ -182,7 +260,9 @@ describe('openSpeechPipe', () => {
       },
       sink: {
         start: () => events.push('start'),
-        audio: () => events.push('audio'),
+        audio() {
+          events.push('audio')
+        },
         done: () => events.push('done')
       }
     })

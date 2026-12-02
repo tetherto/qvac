@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
 import { RequestRejectedByPolicyError, TextToSpeechStreamFailedError } from '@qvac/sdk'
-import type { textToSpeechStream, transcribeStream } from '@qvac/sdk'
+import type { cancel, textToSpeechStream, transcribeStream } from '@qvac/sdk'
 import { buildServer } from '@/serve/index'
 import { defaultState } from '@/serve/extensions/default/state'
 import {
@@ -241,7 +241,16 @@ describe('transcription socket', () => {
     const opened: unknown[] = []
     defaultState(app.qvac).transcribeStreamOverride = ((params: unknown) => {
       opened.push(params)
-      return Promise.resolve(fakeSession([' Hello', ' world.'], record))
+      return Promise.resolve(
+        fakeSession(
+          [
+            { text: ' Hello', startMs: 0, endMs: 0, append: true, id: 0 },
+            { text: ' wor', startMs: 0, endMs: 0, append: true, id: 1, startsWord: true },
+            { text: 'ld.', startMs: 0, endMs: 0, append: true, id: 2, startsWord: false }
+          ],
+          record
+        )
+      )
     }) as unknown as typeof transcribeStream
 
     const got = await converse(`${STT}?model=whisper&prompt=greeting`, (ws) => {
@@ -250,7 +259,9 @@ describe('transcription socket', () => {
       ws.send(JSON.stringify({ type: 'input_audio.done' }))
     })
 
-    assert.equal((opened[0] as { prompt: string }).prompt, 'greeting')
+    const params = opened[0] as { metadata: boolean; prompt: string }
+    assert.equal(params.metadata, true)
+    assert.equal(params.prompt, 'greeting')
     assert.deepEqual(
       record.written.map((chunk) => [...(chunk as Uint8Array)]),
       [
@@ -259,8 +270,9 @@ describe('transcription socket', () => {
       ]
     )
     assert.deepEqual(got.events, [
-      { type: 'transcript.text.delta', delta: ' Hello' },
-      { type: 'transcript.text.delta', delta: ' world.' },
+      { type: 'transcript.text.delta', delta: 'Hello' },
+      { type: 'transcript.text.delta', delta: ' wor' },
+      { type: 'transcript.text.delta', delta: 'ld.' },
       { type: 'transcript.text.done', text: 'Hello world.' }
     ])
     assert.equal(got.close.code, 1000)
@@ -365,7 +377,10 @@ describe('audio stream limits', () => {
     delayMs = 0
   ): typeof record {
     defaultState(app.qvac).transcribeStreamOverride = (() => {
-      const session = fakeSession([' Hi.'], record)
+      const session = fakeSession(
+        [{ text: ' Hi.', startMs: 0, endMs: 0, append: true, id: 0 }],
+        record
+      )
       const iterate = session[Symbol.asyncIterator].bind(session)
       return Promise.resolve({
         ...session,
@@ -380,7 +395,9 @@ describe('audio stream limits', () => {
     return record
   }
 
-  function limit(limits: { maxInputBytes?: number; idleTimeoutMs?: number }): void {
+  function limit(
+    limits: NonNullable<ReturnType<typeof defaultState>['audioStreamLimitsOverride']>
+  ): void {
     defaultState(app.qvac).audioStreamLimitsOverride = limits
   }
 
@@ -420,6 +437,38 @@ describe('audio stream limits', () => {
     })
     assert.deepEqual(got.close, { code: 1008, reason: 'input_timeout' })
     assert.equal(record.ended, true)
+  })
+
+  it('closes 1008 with output_timeout and cancels when speech audio stays unread', async () => {
+    // A mark below zero counts every send as a backlog, as if the client never read.
+    limit({ outputHighWaterBytes: -1, outputStallTimeoutMs: 50 })
+    const cancelled: unknown[] = []
+    defaultState(app.qvac).cancelOverride = ((opts: unknown) => {
+      cancelled.push(opts)
+      return Promise.resolve()
+    }) as unknown as typeof cancel
+    defaultState(app.qvac).textToSpeechStreamOverride = (() =>
+      Promise.resolve(
+        fakeSession(
+          [
+            { buffer: [1], sampleRate: 24000, done: false },
+            { buffer: [2], done: true }
+          ],
+          { written: [], ended: false }
+        )
+      )) as unknown as typeof textToSpeechStream
+    try {
+      const got = await converse(`${TTS}?model=tts`, (ws) => {
+        ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hi' }))
+        ws.send(JSON.stringify({ type: 'input_text.done' }))
+      })
+      assert.equal(got.binary.length, 1)
+      assert.equal((got.events.at(-1)?.['error'] as { code: string }).code, 'output_timeout')
+      assert.deepEqual(got.close, { code: 1008, reason: 'output_timeout' })
+      assert.deepEqual(cancelled, [{ requestId: 'req-ws' }])
+    } finally {
+      delete defaultState(app.qvac).cancelOverride
+    }
   })
 
   it('stops the idle clock once the input has ended', async () => {

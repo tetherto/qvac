@@ -8,6 +8,8 @@ import { HttpError, errorType } from '@/serve/lib/http-error'
 /** The part of a `ws` socket the routes use, so tests can pass a fake. */
 export interface WsSocket {
   readonly readyState: number
+  /** Bytes sent but not yet written to the network. */
+  readonly bufferedAmount: number
   send(data: string | Buffer, options?: { binary?: boolean }): void
   close(code?: number, reason?: string): void
   on(
@@ -41,8 +43,38 @@ export function sendEvent(socket: WsSocket, data: object): void {
   if (isOpen(socket)) socket.send(JSON.stringify(data))
 }
 
-export function sendBinary(socket: WsSocket, chunk: Buffer): void {
-  if (isOpen(socket)) socket.send(chunk, { binary: true })
+export interface OutputLimits {
+  /** Unwritten bytes above which the sender waits. */
+  highWaterBytes: number
+  /** How long the backlog may stay above the mark before the send fails. */
+  stallTimeoutMs: number
+  pollMs?: number
+}
+
+/**
+ * Sends a binary frame, then waits while more than `highWaterBytes` are
+ * unwritten, so a client that stops reading stops the producer too. Rejects
+ * with `output_timeout` when the backlog stays above the mark for `stallTimeoutMs`.
+ */
+export async function sendBinary(
+  socket: WsSocket,
+  chunk: Buffer,
+  limits: OutputLimits
+): Promise<void> {
+  if (!isOpen(socket)) return
+  socket.send(chunk, { binary: true })
+  if (socket.bufferedAmount <= limits.highWaterBytes) return
+  const deadline = performance.now() + limits.stallTimeoutMs
+  while (isOpen(socket) && socket.bufferedAmount > limits.highWaterBytes) {
+    if (performance.now() >= deadline) {
+      throw new HttpError(
+        408,
+        'output_timeout',
+        `More than ${limits.highWaterBytes} bytes of output stayed unread for ${limits.stallTimeoutMs / 1000}s.`
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, limits.pollMs ?? 20))
+  }
 }
 
 export function messageBytes(data: Buffer | ArrayBuffer | Buffer[]): Buffer {

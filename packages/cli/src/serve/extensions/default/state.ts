@@ -30,7 +30,12 @@ export interface DefaultState {
   bciTranscribeStreamOverride?: typeof sdk.bciTranscribeStream
   transcribeStreamOverride?: typeof sdk.transcribeStream
   textToSpeechStreamOverride?: typeof sdk.textToSpeechStream
-  audioStreamLimitsOverride?: { maxInputBytes?: number; idleTimeoutMs?: number }
+  audioStreamLimitsOverride?: {
+    maxInputBytes?: number
+    idleTimeoutMs?: number
+    outputHighWaterBytes?: number
+    outputStallTimeoutMs?: number
+  }
 }
 
 declare module '@/serve/core/context' {
