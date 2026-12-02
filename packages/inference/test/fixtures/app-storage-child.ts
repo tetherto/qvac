@@ -57,8 +57,11 @@ async function run(): Promise<void> {
     if (mode === 'close') {
       await new Promise<void>((resolve) => setTimeout(resolve, 300))
       await close()
-      report({ ok: true })
-      await started.catch(() => {})
+      const outcome = await started.then(
+        () => 'ran',
+        () => 'rejected'
+      )
+      report({ ok: true, outcome })
     } else {
       await started
       report({ ok: true, runDir: getRunDir() })

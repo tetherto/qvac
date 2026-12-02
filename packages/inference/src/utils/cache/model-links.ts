@@ -32,6 +32,8 @@ const COMPLETE_SUFFIX = '.complete'
 const TEMP_LINK_SUFFIX = '.qvac-link'
 // Beside a copy: the shared file's identity when it was copied.
 const COPY_SOURCE_SUFFIX = '.qvac-source'
+// Beside a copy: held while the copy and its source record are checked or replaced.
+const COPY_LOCK_SUFFIX = '.qvac-copy-lock'
 const SHARED_MARK_DIR = 'loaded'
 const LINK_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK'])
 const NO_WRITE_CODES = new Set(['EACCES', 'EROFS'])
@@ -199,7 +201,8 @@ async function holdSharedPaths(
   }
 }
 
-function sharedMarkPath(modelsDir: string, unit: string): string {
+/** The mark a process loading `unit` from the shared path holds, and a removal takes. */
+export function sharedMarkPath(modelsDir: string, unit: string): string {
   return path.join(modelsDir, LOCK_DIR_NAME, SHARED_MARK_DIR, `${generateShortHash(unit)}.lock`)
 }
 
@@ -249,33 +252,22 @@ async function linkFile(shared: string, link: string): Promise<void> {
   }
   // Built under a temporary name and renamed over the link, so a link is never
   // half made. The pid keeps processes of one app off each other's names.
+  if (copyMode) return copyIntoApp(shared, link)
   const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
   try {
-    if (copyMode) {
-      await fsPromises.copyFile(shared, temporary)
-    } else {
-      try {
-        await fsPromises.link(shared, temporary)
-      } catch (error) {
-        const code = errorCode(error)
-        if (code === 'ENOENT') throw new SharedFileGoneError(shared)
-        if (!LINK_FALLBACK_CODES.has(code ?? '')) throw error
-        copyMode = true
-        logger.warn(`⚠️ This filesystem has no hard links; apps copy model files instead`, {
-          code
-        })
-        // The copy an earlier process made is judged only now that copies are known to be in use.
-        if (linkStats && isCurrentLink(sharedStats, linkStats, link)) return
-        await fsPromises.copyFile(shared, temporary)
-      }
+    try {
+      await fsPromises.link(shared, temporary)
+    } catch (error) {
+      const code = errorCode(error)
+      if (code === 'ENOENT') throw new SharedFileGoneError(shared)
+      if (!LINK_FALLBACK_CODES.has(code ?? '')) throw error
+      copyMode = true
+      logger.warn(`⚠️ This filesystem has no hard links; apps copy model files instead`, {
+        code
+      })
+      return await copyIntoApp(shared, link)
     }
     await fsPromises.rename(temporary, link)
-    if (copyMode) {
-      await fsPromises.writeFile(
-        `${link}${COPY_SOURCE_SUFFIX}`,
-        JSON.stringify(identity(sharedStats))
-      )
-    }
   } finally {
     // Also after a rename: one between two names of the same file, as when
     // another process made the same link first, leaves both names in place.
@@ -284,6 +276,44 @@ async function linkFile(shared: string, link: string): Promise<void> {
 }
 
 type FileStats = Awaited<ReturnType<typeof fsPromises.stat>>
+
+// A copy and the record of what it was copied from are checked and replaced under one
+// lock per destination, across processes, so the two always describe the same bytes.
+async function copyIntoApp(shared: string, link: string): Promise<void> {
+  const release = await lockExclusive(`${link}${COPY_LOCK_SUFFIX}`)
+  try {
+    const sharedStats = await statOrNull(shared)
+    if (!sharedStats) throw new SharedFileGoneError(shared)
+    const linkStats = await statOrNull(link)
+    if (linkStats && isCurrentLink(sharedStats, linkStats, link)) return
+    const source = `${link}${COPY_SOURCE_SUFFIX}`
+    const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
+    try {
+      await fsPromises.copyFile(shared, temporary)
+      // Dropped before the copy changes, so a record never describes other bytes.
+      await fsPromises.rm(source, { force: true })
+      await fsPromises.rename(temporary, link)
+      const after = await statOrNull(shared)
+      // A file changed while it was copied gets no record, so the next load copies it again.
+      if (after && JSON.stringify(identity(after)) === JSON.stringify(identity(sharedStats))) {
+        await fsPromises.writeFile(source, JSON.stringify(identity(sharedStats)))
+      }
+    } finally {
+      await fsPromises.rm(temporary, { force: true }).catch(() => {})
+    }
+  } finally {
+    release()
+  }
+}
+
+async function lockExclusive(file: string): Promise<() => void> {
+  for (;;) {
+    const lock = tryLockFile(file, false)
+    if (typeof lock === 'number') return once(() => unlockAndClose(lock))
+    if (lock === 'unsupported') return () => {}
+    await sleep(MARK_POLL_MS)
+  }
+}
 
 function isCurrentLink(shared: FileStats, link: FileStats, linkPath: string): boolean {
   if (shared.ino && shared.ino === link.ino && shared.dev === link.dev) return true
@@ -327,7 +357,8 @@ function isModelFile(name: string): boolean {
     !name.endsWith(PARTIAL_SUFFIX) &&
     !name.endsWith(COMPLETE_SUFFIX) &&
     !name.endsWith(TEMP_LINK_SUFFIX) &&
-    !name.endsWith(COPY_SOURCE_SUFFIX)
+    !name.endsWith(COPY_SOURCE_SUFFIX) &&
+    !name.endsWith(COPY_LOCK_SUFFIX)
   )
 }
 
@@ -520,7 +551,12 @@ export async function removeUnitForApp(
     await removeStaleTempLinks(link)
     if (options.linkOnly === true) return 'kept'
     // A process that loads the model from the shared path holds this mark.
-    const sharedClaim = tryLockFile(sharedMarkPath(modelsDir, unit), false, false)
+    // Created if missing and held through the removal, so a reader arriving meanwhile waits.
+    const sharedMark = sharedMarkPath(modelsDir, unit)
+    try {
+      fs.mkdirSync(path.dirname(sharedMark), { recursive: true })
+    } catch {}
+    const sharedClaim = tryLockFile(sharedMark, false)
     if (sharedClaim === 'held') return 'kept'
     try {
       const remaining = await removeUnlinked(

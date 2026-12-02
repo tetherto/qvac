@@ -322,8 +322,14 @@ export function isAppRunning(appDir: string): boolean {
  */
 export function removeRunDir(runDir: string, appClaimed = false): boolean {
   if (slot?.dir === runDir) return false
-  const lock = tryLockFile(path.join(runDir, RUN_LOCK_FILE), false, false)
+  const lockFile = path.join(runDir, RUN_LOCK_FILE)
+  const lock = tryLockFile(lockFile, false, false)
   if (lock === 'held') return false
+  // Another cleanup may have moved the folder aside and a process taken the name since the open.
+  if (typeof lock === 'number' && !isFileAt(lock, lockFile)) {
+    unlockAndClose(lock)
+    return false
+  }
   // Moved aside while still locked: a process starting now cannot claim a name it no longer has.
   let target = runDir
   try {

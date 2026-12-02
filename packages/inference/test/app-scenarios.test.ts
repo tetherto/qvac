@@ -3,7 +3,13 @@ import fs, { promises as fsPromises } from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import { QVACRegistryClient } from '@qvac/registry-client'
-import { getAppLinksDir, getAppName, getLinksRoot } from '@/runtime/app-storage'
+import {
+  getAppLinksDir,
+  getAppName,
+  getLinksRoot,
+  tryLockFile,
+  unlockAndClose
+} from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
   isUnitInUse,
@@ -11,6 +17,7 @@ import {
   managedRelPath,
   removeUnitForApp,
   resetModelLinksForTest,
+  sharedMarkPath,
   sharedRelPath,
   unitOf
 } from '@/utils/cache/model-links'
@@ -261,6 +268,22 @@ test('a filesystem without hard links: each app keeps its own copy', async (t) =
   rewritten.hold.release()
   t.is(fs.readFileSync(rewritten.path, 'utf8'), 'other bytes!', 'a rewritten model is copied again')
 
+  // Another process checking or replacing the copy holds its lock: this one waits its turn.
+  fs.writeFileSync(shared, 'third bytes!')
+  const busy = tryLockFile(`${linked.path}.qvac-copy-lock`, false)
+  t.ok(typeof busy === 'number')
+  let settled = false
+  const waiting = linkModelPath(shared).then((result) => {
+    settled = true
+    return result
+  })
+  await sleep(300)
+  t.absent(settled, 'waits for the other copy')
+  unlockAndClose(busy as number)
+  const third = await waiting
+  third.hold.release()
+  t.is(fs.readFileSync(third.path, 'utf8'), 'third bytes!')
+
   t.is(await removeUnitForApp(sharedRelPath(shared)!), 'removed')
   t.absent(fs.existsSync(linked.path) || fs.existsSync(shared))
 })
@@ -311,3 +334,24 @@ function isWritable(dir: string): boolean {
     return false
   }
 }
+
+test('a removal holds the shared mark until the files are gone, so a reader waits', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('removing.gguf')
+  const unit = sharedRelPath(shared)!
+  const original = fsPromises.rm
+  let markWhileRemoving: ReturnType<typeof tryLockFile> | undefined
+  fsPromises.rm = ((target: string, options?: unknown) => {
+    if (target === shared) {
+      markWhileRemoving = tryLockFile(sharedMarkPath(getConfiguredCacheDir(), unit), true)
+      if (typeof markWhileRemoving === 'number') unlockAndClose(markWhileRemoving)
+    }
+    return original(target, options as Parameters<typeof original>[1])
+  }) as typeof fsPromises.rm
+  t.teardown(() => {
+    fsPromises.rm = original
+  })
+
+  t.is(await removeUnitForApp(unit), 'removed')
+  t.is(markWhileRemoving, 'held', 'a reader cannot take the mark mid-removal')
+})

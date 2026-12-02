@@ -346,6 +346,7 @@ test('removeApp: an engine closed while it waits does not take a run folder late
   const engine = startChild(t, 'close', home, 'closing-engine', 3_000)
   await waitUntil(() => fs.existsSync(engine.resultFile))
   t.ok(engine.result().ok, engine.result().error)
+  t.is(engine.result().outcome, 'rejected', 'the request waiting on startup does not run')
 
   release!()
   await sleep(500)

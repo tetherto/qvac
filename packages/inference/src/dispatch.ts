@@ -114,13 +114,19 @@ const STORAGE_REMOVAL_WAIT_MS = 30_000
 async function takeRunFolder(gen: number): Promise<void> {
   const deadline = Date.now() + STORAGE_REMOVAL_WAIT_MS
   let waited = false
+  let blocked: unknown
   for (;;) {
-    // A close() during the wait has released the engine; taking a folder now would leak it.
-    if (gen !== generation) return
+    // A close() during the wait has released the engine: taking a folder now would
+    // leak it, and the requests waiting on startup must not run against the removal.
+    if (gen !== generation) {
+      if (blocked !== undefined) throw blocked
+      return
+    }
     try {
       getRunDir()
       return
     } catch (error) {
+      blocked = error
       const removing = isAppStorageBeingRemoved()
       // A removal that ended since the attempt gets one more try.
       if (!removing && !waited) {
