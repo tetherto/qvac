@@ -193,7 +193,7 @@ async function extractSnapshot(
   // A snapshot is reused only for the same commit and the same declared
   // paths: a versions file that adds or changes a path extracts it again.
   const stampText =
-    line.source.kind === 'commit' ? [line.source.sha, ...line.software.paths].join('\n') + '\n' : ''
+    line.source.kind === 'commit' ? [line.source.sha, ...line.software.paths].join('\n') : ''
   if (line.source.kind === 'commit' && (await readText(stamp)) === stampText) return
 
   await fs.rm(snapshot, { recursive: true, force: true })
