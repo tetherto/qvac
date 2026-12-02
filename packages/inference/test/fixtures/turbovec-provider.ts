@@ -6,16 +6,14 @@ import { z } from 'zod'
 import type {
   TurboVecCallOptions,
   TurboVecIndexProvider,
-  TurboVecIndexSearchResult as SearchResult
+  TurboVecIndexSearchResult as SearchResult,
+  TurboVecWriteOptions
 } from '@/plugins/turbovec-index'
+import type { VectorIndexStorage } from '@/schemas/index'
 import { registerPlugin } from '@/plugins'
 import type { IndexWithControls } from '@/plugins/turbovec-backend'
 
-type FakeIndex = IndexWithControls & {
-  // Mirrors the real IdMapIndex getter that a loaded snapshot exposes; the
-  // TurboVecIndex interface itself does not declare it.
-  bitWidth?: number
-}
+type FakeIndex = IndexWithControls
 
 /**
  * With `ivf: true`, `searchIvf` throws on stale lists as the native index
@@ -23,13 +21,23 @@ type FakeIndex = IndexWithControls & {
  * index has `searchFiltered`, which returns only the allowed entries it holds,
  * each once, as the native index does. Index methods return
  * promises as `@qvac/turbovec-ggml` does; `sync: true` returns values
- * directly, as another provider may.
+ * directly, as another provider may. `threadsAndSnapshotSync: true` adds the
+ * `setThreads()` and `sync()` calls of `@qvac/turbovec-ggml` 0.9. A loaded
+ * index reports a bit width of 8, and also `loadStorage` when it is set.
  */
 export function observableIndexProvider({
   ivf = false,
   filtered = false,
-  sync = false
-}: { ivf?: boolean; filtered?: boolean; sync?: boolean } = {}) {
+  sync = false,
+  threadsAndSnapshotSync = false,
+  loadStorage
+}: {
+  ivf?: boolean
+  filtered?: boolean
+  sync?: boolean
+  threadsAndSnapshotSync?: boolean
+  loadStorage?: VectorIndexStorage
+} = {}) {
   const calls = {
     create: 0,
     load: 0,
@@ -42,7 +50,17 @@ export function observableIndexProvider({
     dispose: 0,
     buildIvf: 0,
     searchIvf: 0,
-    searchFiltered: 0
+    searchFiltered: 0,
+    setThreads: 0,
+    sync: 0
+  }
+
+  // Arguments the provider received, in call order.
+  const received = {
+    create: [] as { dim: number; storage: string; threads?: number }[],
+    write: [] as { path: string; options: TurboVecWriteOptions | undefined }[],
+    setThreads: [] as number[],
+    sync: [] as string[]
   }
 
   // The allow-list the last `searchFiltered` call received.
@@ -64,7 +82,9 @@ export function observableIndexProvider({
     write: false,
     dispose: false,
     buildIvf: false,
-    searchFiltered: false
+    searchFiltered: false,
+    setThreads: false,
+    sync: false
   }
 
   // `remove` is the one batched call, so its switch names a single id rather
@@ -94,7 +114,10 @@ export function observableIndexProvider({
     throw new Error(`native ${call} failed`)
   }
 
-  function createIndex(dim: number, bitWidth?: number): FakeIndex {
+  function createIndex(
+    dim: number,
+    loaded?: { bitWidth: number; storage: VectorIndexStorage | undefined }
+  ): FakeIndex {
     const indexIds: bigint[] = []
     let ivfBuilt = false
     let disposed = false
@@ -105,7 +128,8 @@ export function observableIndexProvider({
         return indexIds.length
       },
       dim,
-      ...(bitWidth !== undefined && { bitWidth }),
+      ...(loaded && { bitWidth: loaded.bitWidth }),
+      ...(loaded?.storage !== undefined && { storage: loaded.storage }),
       addWithIds(_vectors, ids) {
         calls.addWithIds++
         if (failures.addWithIds) fail('addWithIds')
@@ -138,8 +162,10 @@ export function observableIndexProvider({
         calls.prepare++
         if (failures.prepare) fail('prepare')
       },
-      write(snapshotPath) {
+      write(snapshotPath, options) {
         calls.write++
+        received.write.push({ path: snapshotPath, options })
+        if (disposed) throw new Error('IdMapIndex has been disposed')
         if (failures.write) fail('write')
         fs.writeFileSync(snapshotPath, 'test index\n')
       },
@@ -192,6 +218,20 @@ export function observableIndexProvider({
         )
       }
     }
+    if (threadsAndSnapshotSync) {
+      index.setThreads = (threads) => {
+        calls.setThreads++
+        received.setThreads.push(threads)
+        if (failures.setThreads) fail('setThreads')
+      }
+      index.sync = (snapshotPath) => {
+        calls.sync++
+        received.sync.push(snapshotPath)
+        if (disposed) throw new Error('IdMapIndex has been disposed')
+        if (failures.sync) fail('sync')
+        fs.writeFileSync(snapshotPath, 'test index\n')
+      }
+    }
     if (sync) return index
     const asyncIndex = asAsync(index)
     const search = asyncIndex.search
@@ -230,6 +270,7 @@ export function observableIndexProvider({
   const provider: TurboVecIndexProvider = {
     async create(options) {
       calls.create++
+      received.create.push({ ...options })
       if (failures.create) fail('create')
       if (gates.create) await gates.create()
       return createIndex(options.dim)
@@ -238,10 +279,10 @@ export function observableIndexProvider({
       calls.load++
       if (failures.load) fail('load')
       if (gates.load) await gates.load()
-      return createIndex(8, 8)
+      return createIndex(8, { bitWidth: 8, storage: loadStorage })
     }
   }
-  return { provider, calls, failures, failRemoveId, lastIvfArgs, lastFilter, gates }
+  return { provider, calls, received, failures, failRemoveId, lastIvfArgs, lastFilter, gates }
 }
 
 const INDEX_METHODS = [
@@ -254,7 +295,9 @@ const INDEX_METHODS = [
   'dispose',
   'buildIvf',
   'searchIvf',
-  'searchFiltered'
+  'searchFiltered',
+  'setThreads',
+  'sync'
 ] as const
 
 // Each call settles after a microtask, so a caller that forgets to await sees

@@ -12,11 +12,13 @@ import {
   disposeVectorIndex,
   getOpenVectorIndexCount,
   removeVectors,
-  resolveVectorIndexPath
+  resolveVectorIndexPath,
+  syncVectorIndex,
+  writeVectorIndex
 } from '@/runtime/vector-index-registry'
 import { handleCloseSession, handleOpenSession } from '@/handlers/session'
 import { getConfiguredCacheDir } from '@/runtime/state'
-import { storageFromBitWidth } from '@/plugins/turbovec-backend'
+import { storageOfLoadedIndex } from '@/plugins/turbovec-backend'
 import {
   InferenceCancelledError,
   RequestValidationFailedError,
@@ -29,6 +31,7 @@ import type { Response } from '@/schemas/index'
 import { makeFakePlugin } from './fixtures/fake-plugin'
 import { observableIndexProvider, registerProviderPlugin } from './fixtures/turbovec-provider'
 import { handleVectorIndex } from '@/handlers/vector-index'
+import type { TurboVecCallOptions, TurboVecIndex } from '@/plugins/turbovec-index'
 import { getRequestRegistry } from '@/runtime/index'
 
 // Keep the storage-root lock out of the real home, as dispatch.test.ts does.
@@ -41,6 +44,7 @@ type ProviderFailRemoveId = Provider['failRemoveId']
 type ProviderLastIvfArgs = Provider['lastIvfArgs']
 type ProviderLastFilter = Provider['lastFilter']
 type ProviderGates = Provider['gates']
+type ProviderReceived = Provider['received']
 
 function tempSnapshotPath(suffix: string) {
   return path.join(os.tmpdir(), `qvac-vector-index-${os.pid()}-${suffix}.qvi`)
@@ -53,16 +57,17 @@ async function withProvider(
     failRemoveId: ProviderFailRemoveId,
     lastIvfArgs: ProviderLastIvfArgs,
     gates: ProviderGates,
-    lastFilter: ProviderLastFilter
+    lastFilter: ProviderLastFilter,
+    received: ProviderReceived
   ) => Promise<void>,
-  options: { ivf?: boolean; filtered?: boolean; sync?: boolean } = {}
+  options: Parameters<typeof observableIndexProvider>[0] = {}
 ) {
   clearPlugins()
-  const { provider, calls, failures, failRemoveId, lastIvfArgs, gates, lastFilter } =
+  const { provider, calls, received, failures, failRemoveId, lastIvfArgs, lastFilter, gates } =
     observableIndexProvider(options)
   registerProviderPlugin('test-vector-index-provider', provider)
   try {
-    await run(calls, failures, failRemoveId, lastIvfArgs, gates, lastFilter)
+    await run(calls, failures, failRemoveId, lastIvfArgs, gates, lastFilter, received)
   } finally {
     failures.dispose = false
     await disposeAllVectorIndexes()
@@ -86,12 +91,21 @@ async function expectRejects(
   }
 }
 
-test('storageFromBitWidth: maps unambiguous widths and leaves 4 bits undefined', (t) => {
-  t.is(storageFromBitWidth(32), 'f32')
-  t.is(storageFromBitWidth(8), 'q8')
-  t.is(storageFromBitWidth(2), 'turbovec-q2')
-  t.is(storageFromBitWidth(4), undefined, 'q4 and turbovec-q4 share a bit width')
-  t.is(storageFromBitWidth(undefined), undefined)
+test('storageOfLoadedIndex: reads the reported storage, else maps unambiguous widths', (t) => {
+  t.is(storageOfLoadedIndex({ storage: 'turbovec-q4', bitWidth: 4 }), 'turbovec-q4')
+  t.is(storageOfLoadedIndex({ storage: 'q4', bitWidth: 4 }), 'q4')
+  t.is(storageOfLoadedIndex({ storage: 'turbovec-q3', bitWidth: 3 }), 'turbovec-q3')
+  t.is(storageOfLoadedIndex({ bitWidth: 32 }), 'f32')
+  t.is(storageOfLoadedIndex({ bitWidth: 8 }), 'q8')
+  t.is(storageOfLoadedIndex({ bitWidth: 3 }), 'turbovec-q3')
+  t.is(storageOfLoadedIndex({ bitWidth: 2 }), 'turbovec-q2')
+  t.is(storageOfLoadedIndex({ bitWidth: 4 }), undefined, 'q4 and turbovec-q4 share a bit width')
+  t.is(
+    storageOfLoadedIndex({ storage: 'turbovec-q5', bitWidth: 8 }),
+    'q8',
+    'an unknown storage name falls back to the bit width'
+  )
+  t.is(storageOfLoadedIndex({}), undefined)
 })
 
 // A cancel that lands while the native open is in flight: the call reports
@@ -872,6 +886,31 @@ for (const sync of [false, true]) {
   })
 }
 
+test('vector index: a save queued before dispose creates the directory and snapshot', async (t) => {
+  await withProvider(
+    async () => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-save-dispose-'))
+      try {
+        for (const [operation, save] of [
+          ['write', writeVectorIndex],
+          ['sync', syncVectorIndex]
+        ] as const) {
+          const index = await createVectorIndex({ dim: 8 })
+          const snapshotPath = path.join(directory, operation, 'index.qvi')
+          await Promise.all([
+            save({ indexId: index.indexId, path: snapshotPath }),
+            disposeVectorIndex({ indexId: index.indexId })
+          ])
+          t.ok(fs.existsSync(snapshotPath), `the ${operation} finished before dispose`)
+        }
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true })
+      }
+    },
+    { threadsAndSnapshotSync: true }
+  )
+})
+
 test('vector index: a contains queued during a remove sees the whole batch removed', async (t) => {
   await withProvider(async () => {
     const index = await createVectorIndex({ dim: 2 })
@@ -1545,5 +1584,182 @@ test('vector index: providers without filtered search reject allowedIds', async 
     }
     t.is(calls.search, 0, 'the refused search does not fall back to an unfiltered scan')
     t.is((await index.search({ query: [1, 0], k: 1 })).length, 1, 'plain search still works')
+  })
+})
+
+test('vector index: create passes threads to the provider only when set', async (t) => {
+  await withProvider(
+    async (_calls, _failures, _failRemoveId, _lastIvfArgs, _gates, _lastFilter, received) => {
+      await createVectorIndex({ dim: 8 })
+      await createVectorIndex({ dim: 8, storage: 'turbovec-q3', threads: 8 })
+      t.alike(received.create, [
+        { dim: 8, storage: 'turbovec-q4' },
+        { dim: 8, storage: 'turbovec-q3', threads: 8 }
+      ])
+    }
+  )
+})
+
+test('vector index: load reports the storage the provider reads from the snapshot', async (t) => {
+  await withProvider(
+    async () => {
+      const loaded = await loadVectorIndex({ path: tempSnapshotPath('storage') })
+      t.is(loaded.storage, 'turbovec-q4', 'a 4-bit TurboVec snapshot reports its storage')
+    },
+    { loadStorage: 'turbovec-q4' }
+  )
+})
+
+test('vector index: load applies threads before the index is registered', async (t) => {
+  await withProvider(
+    async (calls, _failures, _failRemoveId, _lastIvfArgs, _gates, _lastFilter, received) => {
+      const plain = await loadVectorIndex({ path: tempSnapshotPath('threads-default') })
+      t.is(calls.setThreads, 0, 'without threads the native default stays')
+      const threaded = await loadVectorIndex({ path: tempSnapshotPath('threads'), threads: 4 })
+      t.alike(received.setThreads, [4])
+      t.is(getOpenVectorIndexCount(), 2)
+      await plain.dispose()
+      await threaded.dispose()
+    },
+    { threadsAndSnapshotSync: true }
+  )
+})
+
+test('vector index: a load whose threads cannot be applied frees the index', async (t) => {
+  await withProvider(async (calls) => {
+    await expectRejects(
+      t,
+      () => loadVectorIndex({ path: tempSnapshotPath('no-threads'), threads: 2 }),
+      VectorIndexFailedError,
+      'a provider without setThreads reports a coded error'
+    )
+    t.is(calls.dispose, 1, 'the loaded index is disposed')
+    t.is(getOpenVectorIndexCount(), 0)
+  })
+  await withProvider(
+    async (calls, failures) => {
+      failures.setThreads = true
+      await expectRejects(
+        t,
+        () => loadVectorIndex({ path: tempSnapshotPath('threads-fail'), threads: 2 }),
+        VectorIndexFailedError,
+        'a native setThreads failure reports a coded error'
+      )
+      t.is(calls.dispose, 1, 'the loaded index is disposed')
+      t.is(getOpenVectorIndexCount(), 0)
+    },
+    { threadsAndSnapshotSync: true }
+  )
+})
+
+test('vector index: a load whose threads and dispose both fail stays registered for shutdown', async (t) => {
+  await withProvider(
+    async (calls, failures) => {
+      failures.setThreads = true
+      failures.dispose = true
+      await expectRejects(
+        t,
+        () => loadVectorIndex({ path: tempSnapshotPath('threads-dispose-fail'), threads: 2 }),
+        VectorIndexFailedError,
+        'the setThreads failure is reported'
+      )
+      t.is(calls.dispose, 1, 'the worker tried to free the index')
+      t.is(getOpenVectorIndexCount(), 1, 'the index stays registered')
+
+      failures.dispose = false
+      await disposeAllVectorIndexes()
+      t.is(calls.dispose, 2, 'shutdown disposes it again')
+      t.is(getOpenVectorIndexCount(), 0)
+    },
+    { threadsAndSnapshotSync: true }
+  )
+})
+
+test('vector index: invalid threads are rejected before create reaches the provider', async (t) => {
+  await withProvider(async (calls) => {
+    await expectRejects(
+      t,
+      () => send({ type: 'vectorIndex', operation: 'create', dim: 8, threads: 0 }),
+      RequestValidationFailedError,
+      'create rejects zero threads'
+    )
+    t.is(calls.create, 0)
+  })
+})
+
+test('vector index: a provider whose write takes only a signal still fits the provider type', (t) => {
+  // Checked by the compiler: write options that lacked `signal` rejected such
+  // a provider with TS2322.
+  const write: TurboVecIndex['write'] = (_path: string, options?: TurboVecCallOptions) => {
+    t.absent(options?.signal)
+  }
+  void write('index.qvi', { durability: 'fast' })
+})
+
+test('vector index: write passes durability only when set', async (t) => {
+  await withProvider(
+    async (_calls, _failures, _failRemoveId, _lastIvfArgs, _gates, _lastFilter, received) => {
+      const index = await createVectorIndex({ dim: 8 })
+      const snapshotPath = tempSnapshotPath('durability')
+      try {
+        await index.write({ path: snapshotPath })
+        await index.write({ path: snapshotPath, durability: 'fast' })
+        await index.write({ path: snapshotPath, durability: 'durable' })
+        t.alike(
+          received.write.map((call) => call.options),
+          [undefined, { durability: 'fast' }, { durability: 'durable' }]
+        )
+      } finally {
+        fs.rmSync(snapshotPath, { force: true })
+      }
+    }
+  )
+})
+
+test('vector index: sync resolves the path like write and reaches the provider', async (t) => {
+  await withProvider(
+    async (calls, failures, _failRemoveId, _lastIvfArgs, _gates, _lastFilter, received) => {
+      const index = await createVectorIndex({ dim: 8 })
+      await index.add({ ids: ['1'], vectors: [new Array(8).fill(1)] })
+      const relative = `vector-index-sync-test/${os.pid()}/snapshot.tvim`
+      const expected = path.join(path.dirname(getConfiguredCacheDir()), relative)
+      try {
+        const synced = await index.sync({ path: relative })
+        t.is(synced.path, expected)
+        t.alike(received.sync, [expected])
+        t.ok(fs.existsSync(expected), 'parent directories are created')
+
+        failures.sync = true
+        await expectRejects(
+          t,
+          () => index.sync({ path: relative }),
+          VectorIndexFailedError,
+          'a native sync failure reports a coded error'
+        )
+        t.is(calls.sync, 2)
+        t.is(getOpenVectorIndexCount(), 1, 'a failed sync leaves the index open')
+      } finally {
+        fs.rmSync(path.dirname(expected), { recursive: true, force: true })
+      }
+    },
+    { threadsAndSnapshotSync: true }
+  )
+})
+
+test('vector index: providers without incremental sync reject sync', async (t) => {
+  await withProvider(async (calls) => {
+    const index = await createVectorIndex({ dim: 8 })
+    const snapshotPath = tempSnapshotPath('no-sync')
+    try {
+      await expectRejects(
+        t,
+        () => index.sync({ path: snapshotPath }),
+        VectorIndexFailedError,
+        'unsupported provider reports a coded error'
+      )
+      t.is(calls.sync, 0)
+    } finally {
+      fs.rmSync(snapshotPath, { force: true })
+    }
   })
 })

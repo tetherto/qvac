@@ -50,6 +50,7 @@ test('vector index: native controls round trip through the adapter', async (t) =
     t.is(index.stagedSearch, true)
     await index.write({ path: snapshotPath })
     const loaded = await loadVectorIndex({ path: snapshotPath })
+    t.is(loaded.storage, 'turbovec-q4')
     t.is(loaded.calibrated, true, 'load reports calibration')
     t.is(loaded.stagedSearch, false, 'load reports the reset setting')
 
@@ -382,6 +383,56 @@ test('vector index: a native IVF build cancelled while it runs finishes', async 
     const [probed] = await index.search({ query: vectors[3]!, k: 1, nProbe: 64 })
     t.is(probed?.id, '3', 'search probes the lists the cancelled call built')
   } finally {
+    await disposeAllVectorIndexes()
+    await close()
+    clearPlugins()
+  }
+})
+
+test('vector index: native threads, storage, sync and fast write round trip', async (t) => {
+  const { IdMapIndex } = await import('@qvac/turbovec-ggml')
+  clearPlugins()
+  registerProviderPlugin('test-native-vector-index-snapshots', {
+    create: (options) => new IdMapIndex(options),
+    load: (snapshotPath) => IdMapIndex.load(snapshotPath)
+  })
+  const directory = path.join(os.tmpdir(), `qvac-vector-index-native-sync-${os.pid()}`)
+  const syncPath = path.join(directory, 'synced.tvim')
+  const fastPath = path.join(directory, 'fast.tvim')
+  const vector = new Array(8).fill(0.5)
+  try {
+    const threaded = await createVectorIndex({ dim: 8, storage: 'turbovec-q3', threads: 8 })
+    await threaded.add({ ids: ['1', '2'], vectors: [vector, vector] })
+    await threaded.sync({ path: syncPath })
+    await threaded.remove({ ids: ['1'] })
+    await threaded.sync({ path: syncPath })
+    await threaded.write({ path: fastPath, durability: 'fast' })
+
+    const fromSync = await loadVectorIndex({ path: syncPath, threads: 4 })
+    t.is(fromSync.storage, 'turbovec-q3', 'load reads the storage from the snapshot')
+    t.alike(await fromSync.contains({ ids: ['1', '2'] }), [false, true])
+    const fromFast = await loadVectorIndex({ path: fastPath })
+    t.is(fromFast.length, 1)
+
+    const generic = await createVectorIndex({ dim: 8, storage: 'q4' })
+    await generic.add({ ids: ['1'], vectors: [new Array(8).fill(0.5)] })
+    const genericPath = path.join(directory, 'generic.qvi')
+    await generic.write({ path: genericPath })
+    const reloadedGeneric = await loadVectorIndex({ path: genericPath })
+    t.is(reloadedGeneric.storage, 'q4', 'a generic 4-bit snapshot reports q4')
+    for (const [label, action] of [
+      ['fast write', () => generic.write({ path: genericPath, durability: 'fast' })],
+      ['sync', () => generic.sync({ path: path.join(directory, 'generic.tvim') })]
+    ] as const) {
+      try {
+        await action()
+        t.fail(`generic storage should reject ${label}`)
+      } catch (error) {
+        t.ok(error instanceof VectorIndexFailedError, `generic ${label} maps to a coded error`)
+      }
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
     await disposeAllVectorIndexes()
     await close()
     clearPlugins()

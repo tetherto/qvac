@@ -228,8 +228,15 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { present: await vectorIndex(p.indexId).contains({ ids: p.ids as never }) }
   },
   vectorIndexWrite: async (params: never) => {
+    const p = params as { indexId: string; path: string; durability?: 'durable' | 'fast' }
+    return await vectorIndex(p.indexId).write({
+      path: p.path,
+      ...(p.durability !== undefined && { durability: p.durability })
+    })
+  },
+  vectorIndexSync: async (params: never) => {
     const p = params as { indexId: string; path: string }
-    return await vectorIndex(p.indexId).write({ path: p.path })
+    return await vectorIndex(p.indexId).sync({ path: p.path })
   },
   vectorIndexDispose: async (params: never) => {
     const p = params as { indexId: string }

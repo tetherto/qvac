@@ -282,10 +282,13 @@ export interface VectorIndexIvfParams {
 const unitVectors = Array.from({ length: 8 }, (_row, i) =>
   Array.from({ length: 8 }, (_column, j) => (i === j ? 1 : 0))
 )
-const ivfParams = {
+const fixedVectors = {
   dim: 8,
   ids: unitVectors.map((_row, i) => String(i + 1)),
-  vectors: unitVectors,
+  vectors: unitVectors
+}
+const ivfParams = {
+  ...fixedVectors,
   query: unitVectors[2] ?? [],
   expectedId: '3',
   nLists: 4,
@@ -449,6 +452,135 @@ export const vectorIndexFilteredSearch: TestDefinition = {
   metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
 }
 
+export interface VectorIndexSnapshotParams {
+  dim: number
+  ids: string[]
+  vectors: number[][]
+  storage: VectorIndexStorage
+  threads: number
+  loadThreads: number
+  removeId: string
+  syncPath: string
+  fastPath: string
+}
+
+const snapshotParams = {
+  ...fixedVectors,
+  storage: 'turbovec-q3',
+  threads: 4,
+  loadThreads: 2,
+  removeId: '1',
+  syncPath: 'vector-index-e2e/synced.tvim',
+  fastPath: 'vector-index-e2e/fast.tvim'
+} satisfies VectorIndexSnapshotParams
+
+export const vectorIndexThreadsSync: TestDefinition = {
+  testId: 'vector-index-threads-sync',
+  params: snapshotParams,
+  expectation: {
+    validation: 'contains-all',
+    contains: ['storage:turbovec-q3', 'length:7', 'present:false', 'fast-length:7']
+  },
+  steps: [
+    {
+      call: {
+        method: 'createVectorIndex',
+        params: { dim: '$params.dim', storage: '$params.storage', threads: '$params.threads' },
+        as: 'index'
+      }
+    },
+    { project: { from: '$index', path: 'indexId', as: 'indexId' } },
+    {
+      call: {
+        method: 'vectorIndexAdd',
+        params: { indexId: '$indexId', ids: '$params.ids', vectors: '$params.vectors' }
+      }
+    },
+    {
+      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$params.syncPath' } }
+    },
+    {
+      call: {
+        method: 'vectorIndexRemove',
+        params: { indexId: '$indexId', ids: ['$params.removeId'] }
+      }
+    },
+    {
+      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$params.syncPath' } }
+    },
+    {
+      call: {
+        method: 'vectorIndexWrite',
+        params: { indexId: '$indexId', path: '$params.fastPath', durability: 'fast' }
+      }
+    },
+    {
+      call: {
+        method: 'loadVectorIndex',
+        params: { path: '$params.fastPath' },
+        as: 'fast'
+      }
+    },
+    { project: { from: '$fast', path: 'indexId', as: 'fastId' } },
+    { project: { from: '$fast', path: 'length', as: 'fastLength' } },
+    { assert: { on: '$fastLength', named: 'valueIn', with: { values: [7] } } },
+    {
+      call: {
+        method: 'loadVectorIndex',
+        params: { path: '$params.syncPath', threads: '$params.loadThreads' },
+        as: 'reloaded'
+      }
+    },
+    { project: { from: '$reloaded', path: 'indexId', as: 'reloadedId' } },
+    { project: { from: '$reloaded', path: 'storage', as: 'storage' } },
+    { assert: { on: '$storage', named: 'valueIn', with: { values: ['$params.storage'] } } },
+    { project: { from: '$reloaded', path: 'length', as: 'length' } },
+    { assert: { on: '$length', named: 'valueIn', with: { values: [7] } } },
+    {
+      call: {
+        method: 'vectorIndexContains',
+        params: { indexId: '$reloadedId', ids: ['$params.removeId'] },
+        as: 'presence'
+      }
+    },
+    { project: { from: '$presence', path: 'present', join: ',', as: 'present' } },
+    { assert: { on: '$present', named: 'valueIn', with: { values: ['false'] } } }
+  ],
+  finally: [
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$indexId?' } } },
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$fastId?' } } },
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$reloadedId?' } } }
+  ],
+  metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
+}
+
+export const vectorIndexSyncUnsupported: TestDefinition = {
+  testId: 'vector-index-sync-unsupported',
+  params: { dim: 8, storage: 'q8' } satisfies VectorIndexRejectionParams,
+  expectation: { validation: 'throws-error', errorContains: 'InvalidArgument' },
+  steps: [
+    {
+      call: {
+        method: 'createVectorIndex',
+        params: { dim: '$params.dim', storage: '$params.storage' },
+        as: 'index'
+      }
+    },
+    { project: { from: '$index', path: 'indexId', as: 'indexId' } },
+    {
+      callError: {
+        method: 'vectorIndexSync',
+        params: { indexId: '$indexId', path: 'vector-index-e2e/generic.tvim' },
+        as: 'error'
+      }
+    },
+    { project: { from: '$error', path: 'message', as: 'message' } },
+    { assert: { on: '$message', use: 'expectation' } }
+  ],
+  finally: disposeIndex,
+  metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
+}
+
 export const vectorIndexTests = [
   vectorIndexAddSearch,
   vectorIndexRemoveContains,
@@ -457,5 +589,7 @@ export const vectorIndexTests = [
   vectorIndexIvfSearch,
   vectorIndexIvfStale,
   vectorIndexIvfProbeWithoutIvf,
-  vectorIndexFilteredSearch
+  vectorIndexFilteredSearch,
+  vectorIndexThreadsSync,
+  vectorIndexSyncUnsupported
 ]

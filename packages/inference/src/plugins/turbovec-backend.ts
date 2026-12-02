@@ -1,4 +1,7 @@
 import type { AbortSignal } from 'bare-abort-controller'
+import { promises as fs } from 'bare-fs'
+import path from 'bare-path'
+import { VectorIndexFailedError } from '@/errors/index'
 import type {
   TurboVecCallOptions,
   TurboVecIndex,
@@ -24,18 +27,21 @@ const PADDING_ID = BigInt(VECTOR_ID_RESERVED)
 const IVF_UNSUPPORTED_MESSAGE = 'The vector index provider does not support IVF search'
 const FILTERED_UNSUPPORTED_MESSAGE = 'The vector index provider does not support filtered search'
 
-/**
- * The native index reports only its effective bit width after a load. Three
- * widths map to one storage mode each; 4 bits is either `q4` or
- * `turbovec-q4`, which the snapshot header distinguishes but the addon does
- * not expose yet, so those loads report no storage mode.
- */
-export function storageFromBitWidth(bitWidth: unknown): VectorIndexStorage | undefined {
-  switch (bitWidth) {
+const STORAGE_MODES: readonly unknown[] = Object.values(VectorIndexStorage)
+
+// Older providers may report only the bit width, which both 4-bit formats share.
+export function storageOfLoadedIndex(index: {
+  storage?: unknown
+  bitWidth?: unknown
+}): VectorIndexStorage | undefined {
+  if (STORAGE_MODES.includes(index.storage)) return index.storage as VectorIndexStorage
+  switch (index.bitWidth) {
     case 32:
       return VectorIndexStorage.F32
     case 8:
       return VectorIndexStorage.Q8
+    case 3:
+      return VectorIndexStorage.TURBOVEC_Q3
     case 2:
       return VectorIndexStorage.TURBOVEC_Q2
     default:
@@ -65,9 +71,13 @@ function callOptions(signal: AbortSignal | undefined): TurboVecCallOptions {
 // The native index exposes these beyond the TurboVecIndex interface, which
 // does not declare them; a provider that predates them leaves them out.
 export type IndexWithControls = TurboVecIndex & {
+  readonly storage?: unknown
+  readonly bitWidth?: unknown
   readonly calibrated?: boolean
   readonly stagedSearch?: boolean
   setStagedSearch?: (enabled: boolean) => void | Promise<void>
+  setThreads?: (threads: number) => void | Promise<void>
+  sync?: (path: string, options?: TurboVecCallOptions) => void | Promise<void>
   buildIvf?: (nLists: number, nIter?: number) => void | Promise<void>
   searchIvf?: (
     queries: Float32Array,
@@ -85,6 +95,18 @@ export type IndexWithControls = TurboVecIndex & {
 
 function sameListBuild(a: VectorIndexIvfSettings, b: VectorIndexIvfSettings) {
   return a.nLists === b.nLists && (a.nIter ?? 0) === (b.nIter ?? 0)
+}
+
+// Keep mkdir inside the queued save so a later dispose cannot overtake it.
+async function ensureSnapshotDirectory(snapshotPath: string) {
+  try {
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true })
+  } catch (error) {
+    throw new VectorIndexFailedError(
+      `cannot create the snapshot directory for ${snapshotPath}: ${error instanceof Error ? error.message : String(error)}`,
+      error
+    )
+  }
 }
 
 function openIndex(
@@ -238,7 +260,28 @@ function openIndex(
         }
         return state()
       }),
-    write: (path, signal) => exclusive(signal, async () => await index.write(path)),
+    write: (path, durability, signal) =>
+      exclusive(signal, async () => {
+        await ensureSnapshotDirectory(path)
+        signal?.throwIfAborted()
+        await (durability === undefined ? index.write(path) : index.write(path, { durability }))
+      }),
+    sync: (path, signal) =>
+      exclusive(signal, async () => {
+        if (!index.sync) {
+          throw new Error('The vector index provider does not support incremental sync')
+        }
+        await ensureSnapshotDirectory(path)
+        signal?.throwIfAborted()
+        await index.sync(path)
+      }),
+    setThreads: (threads, signal) =>
+      exclusive(signal, async () => {
+        if (!index.setThreads) {
+          throw new Error('The vector index provider does not support setting threads')
+        }
+        await index.setThreads(threads)
+      }),
     dispose: () => exclusive(undefined, async () => await index.dispose())
   }
 }
@@ -246,7 +289,7 @@ function openIndex(
 /**
  * The vector index feature's only backend: the fabric vector index that the
  * embedding plugin exposes through the `turbovecIndexProvider` capability.
- * It serves every `VectorIndexStorage` mode; the two TurboVec modes add the
+ * It serves every `VectorIndexStorage` mode; the TurboVec modes add the
  * dimension rule (multiple of 8, at most 16384), which the native index
  * enforces itself.
  */
@@ -254,12 +297,17 @@ export function getTurboVecBackend(): VectorIndexBackend | undefined {
   const provider = getTurboVecIndexProvider()
   if (!provider) return undefined
   return {
-    async create(dim, storage) {
-      return openIndex(await provider.create({ dim, storage }), storage)
+    async create(dim, storage, threads) {
+      const index = await provider.create({
+        dim,
+        storage,
+        ...(threads !== undefined && { threads })
+      })
+      return openIndex(index, storage)
     },
     async load(path) {
-      const index = await provider.load(path)
-      return openIndex(index, storageFromBitWidth((index as { bitWidth?: unknown }).bitWidth))
+      const index: IndexWithControls = await provider.load(path)
+      return openIndex(index, storageOfLoadedIndex(index))
     }
   }
 }

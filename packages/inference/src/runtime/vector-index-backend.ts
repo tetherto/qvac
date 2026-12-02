@@ -3,7 +3,8 @@ import type {
   VectorIndexHit,
   VectorIndexIvfSettings,
   VectorIndexIvfState,
-  VectorIndexStorage
+  VectorIndexStorage,
+  VectorIndexWriteDurability
 } from '@/schemas/index'
 
 export interface VectorIndexState {
@@ -66,12 +67,22 @@ export interface OpenVectorIndex extends VectorIndexState {
    * present to `removed`, so a failure part-way leaves the applied count there.
    */
   remove(ids: bigint[], removed: boolean[], signal?: AbortSignal): Promise<VectorIndexState>
-  write(path: string, signal?: AbortSignal): Promise<void>
+  write(
+    path: string,
+    durability: VectorIndexWriteDurability | undefined,
+    signal?: AbortSignal
+  ): Promise<void>
+  sync(path: string, signal?: AbortSignal): Promise<void>
+  setThreads(threads: number, signal?: AbortSignal): Promise<void>
   /** Waits for calls already made on the index, then frees it. */
   dispose(): Promise<void>
 }
 
 export interface VectorIndexBackend {
-  create(dim: number, storage: VectorIndexStorage): OpenVectorIndex | Promise<OpenVectorIndex>
+  create(
+    dim: number,
+    storage: VectorIndexStorage,
+    threads: number | undefined
+  ): OpenVectorIndex | Promise<OpenVectorIndex>
   load(path: string): OpenVectorIndex | Promise<OpenVectorIndex>
 }

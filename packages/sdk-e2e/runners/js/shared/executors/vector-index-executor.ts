@@ -7,11 +7,14 @@ import {
   vectorIndexIvfSearch,
   vectorIndexIvfStale,
   vectorIndexStagedSearchUnsupported,
+  vectorIndexSyncUnsupported,
   vectorIndexTests,
+  vectorIndexThreadsSync,
   type VectorIndexFilteredParams,
   type VectorIndexIvfParams,
   type VectorIndexParams,
-  type VectorIndexRejectionParams
+  type VectorIndexRejectionParams,
+  type VectorIndexSnapshotParams
 } from '../../../../catalog/vector-index-tests.js'
 
 async function rejectionMessage(call: () => Promise<unknown>): Promise<string | undefined> {
@@ -40,7 +43,9 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
     [vectorIndexIvfSearch, this.ivfSearch.bind(this)],
     [vectorIndexIvfStale, this.ivfStale.bind(this)],
     [vectorIndexIvfProbeWithoutIvf, this.ivfProbeWithoutIvf.bind(this)],
-    [vectorIndexFilteredSearch, this.filteredSearch.bind(this)]
+    [vectorIndexFilteredSearch, this.filteredSearch.bind(this)],
+    [vectorIndexThreadsSync, this.threadsSync.bind(this)],
+    [vectorIndexSyncUnsupported, this.rejectsSync.bind(this)]
   ])
 
   protected handlers = Object.fromEntries(
@@ -133,6 +138,54 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
       if (message === undefined) {
         return { passed: false, output: 'Generic storage accepted staged search' }
       }
+      return ValidationHelpers.validate(message, expectation as Expectation)
+    } finally {
+      await index.dispose()
+    }
+  }
+
+  async threadsSync(params: unknown, expectation: unknown): Promise<TestResult> {
+    const p = params as VectorIndexSnapshotParams
+    const open: VectorIndex[] = []
+    try {
+      const index = await createVectorIndex({ dim: p.dim, storage: p.storage, threads: p.threads })
+      open.push(index)
+      await index.add({ ids: p.ids, vectors: p.vectors })
+      await index.sync({ path: p.syncPath })
+      await index.remove({ ids: [p.removeId] })
+      await index.sync({ path: p.syncPath })
+      await index.write({ path: p.fastPath, durability: 'fast' })
+
+      const fast = await loadVectorIndex({ path: p.fastPath })
+      open.push(fast)
+
+      const reloaded = await loadVectorIndex({ path: p.syncPath, threads: p.loadThreads })
+      open.push(reloaded)
+      const [present] = await reloaded.contains({ ids: [p.removeId] })
+      const output = [
+        `storage:${reloaded.storage ?? 'unknown'}`,
+        `length:${reloaded.length}`,
+        `present:${String(present)}`,
+        `fast-length:${fast.length}`
+      ]
+      return ValidationHelpers.validate(output.join('\n'), expectation as Expectation)
+    } finally {
+      for (const index of open) {
+        try {
+          await index.dispose()
+        } catch {}
+      }
+    }
+  }
+
+  async rejectsSync(params: unknown, expectation: unknown): Promise<TestResult> {
+    const p = params as VectorIndexRejectionParams
+    const index = await createVectorIndex({ dim: p.dim, storage: p.storage })
+    try {
+      const message = await rejectionMessage(() =>
+        index.sync({ path: 'vector-index-e2e/generic.tvim' })
+      )
+      if (message === undefined) return { passed: false, output: 'Generic storage accepted sync' }
       return ValidationHelpers.validate(message, expectation as Expectation)
     } finally {
       await index.dispose()
