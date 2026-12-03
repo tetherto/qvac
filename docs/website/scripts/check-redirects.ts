@@ -54,6 +54,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "node:url";
 import type { UrlInventory } from "./capture-url-inventory.js";
+import { lineTargetOf, normalizePath } from "./lib/url-resolver.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_WEBSITE_DIR = path.resolve(SCRIPT_DIR, "..");
@@ -260,12 +261,18 @@ export function resolve(
   url: string,
   rules: Rule[],
   built: Set<string>,
+  /**
+   * True for a request into a line another build serves, which this replay
+   * cannot see: a shell built without the store's origin proxies no line.
+   */
+  servedElsewhere: (request: string) => boolean = () => false,
 ): Resolution {
   const chain: string[] = [url];
   let current = url;
 
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     const request = prettyUrl(current);
+    if (servedElsewhere(request)) return { ok: true, chain };
     const forced = rules.some(
       (rule) => rule.force && !rule.conditional && matchRule(rule, request),
     );
@@ -382,6 +389,18 @@ async function main() {
   }
   const rules = parseRules(text);
 
+  // Without the store's origin, a shell proxies no line, so a line this build
+  // did not emit is another build's to serve. With it, every line must be
+  // reachable through these rules.
+  const origin = process.env.DOCS_OBJECTS_ORIGIN?.trim();
+  const servedElsewhere = (request: string) => {
+    if (origin) return false;
+    const line = lineTargetOf(request);
+    // Only a path naming its line: an alias is followed through the rules.
+    if (!line || line.path !== normalizePath(request)) return false;
+    return !built.has(`${line.software.path.slice(1)}/${line.version}/index.html`);
+  };
+
   const failures: Array<{ url: string; resolution: Resolution }> = [];
   const detours: string[] = [];
   const replayed: string[] = [];
@@ -393,7 +412,7 @@ async function main() {
     const urls = [...inventory.pages, ...inventory.markdown];
 
     for (const url of urls) {
-      const resolution = resolve(url, rules, built);
+      const resolution = resolve(url, rules, built, servedElsewhere);
       if (!resolution.ok) {
         failures.push({ url, resolution });
         continue;
@@ -413,7 +432,7 @@ async function main() {
 
   const bare = barePageUrls(built);
   for (const url of bare) {
-    const resolution = resolve(url, rules, built);
+    const resolution = resolve(url, rules, built, servedElsewhere);
     if (!resolution.ok) failures.push({ url, resolution });
   }
   replayed.push(`${bare.length} bare page URLs`);
@@ -424,7 +443,7 @@ async function main() {
   for (const rule of rules) {
     if (rule.conditional || rule.status !== 301) continue;
     if (rule.to.includes(":") || rule.to.includes("*")) continue;
-    const resolution = resolve(rule.to, rules, built);
+    const resolution = resolve(rule.to, rules, built, servedElsewhere);
     if (!resolution.ok) {
       failures.push({ url: `${rule.from} (line ${rule.line})`, resolution });
     }

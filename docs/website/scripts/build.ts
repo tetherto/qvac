@@ -40,7 +40,11 @@ export function planBuild(args: readonly string[]): { env: Record<string, string
         ['npx', 'next', 'build'],
         ['bun', 'run', 'scripts/write-line-redirects.ts'],
         ['bun', 'run', 'scripts/generate-llm-md-files.ts'],
+        ['bun', 'run', 'scripts/check-links.ts'],
         ['bun', 'run', 'scripts/check-redirects.ts'],
+        ['bun', 'run', 'scripts/check-artifacts.ts'],
+        ['bun', 'run', 'scripts/check-navbar-links.ts'],
+        ['bun', 'run', 'scripts/check-breadcrumb-row.ts'],
       ],
     }
   }
@@ -55,6 +59,10 @@ export function planBuild(args: readonly string[]): { env: Record<string, string
         ['bun', 'run', 'scripts/copy-line-images.ts'],
         ['npx', 'next', 'build'],
         ['bun', 'run', 'scripts/generate-llm-md-files.ts'],
+        ['bun', 'run', 'scripts/check-links.ts'],
+        ['bun', 'run', 'scripts/check-artifacts.ts'],
+        ['bun', 'run', 'scripts/check-navbar-links.ts'],
+        ['bun', 'run', 'scripts/check-breadcrumb-row.ts'],
       ],
     }
   }

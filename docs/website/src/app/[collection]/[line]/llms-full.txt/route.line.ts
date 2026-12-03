@@ -40,9 +40,7 @@ export async function GET(
 ) {
   const { collection: segment, line: version } = await context.params;
   const collection = versionedCollection(`/${segment}`);
-  const line = collection?.lines.find(
-    (entry) => entry.version === version && !entry.current,
-  );
+  const line = collection?.lines.find((entry) => entry.version === version);
   if (!collection || !line) notFound();
 
   const all = pagesOfLine(line);

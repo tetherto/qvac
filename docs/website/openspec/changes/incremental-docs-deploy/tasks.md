@@ -94,14 +94,14 @@ Each numbered group below is one commit. For each group:
 
 ## 7. Link checking
 
-- [ ] 7.1 Write `scripts/check-links.ts`. It reads `out/**/*.html` (`a[href]`, `img[src]`) and resolves internal URLs against:
+- [x] 7.1 Write `scripts/check-links.ts`. It reads `out/**/*.html` (`a[href]`, `img[src]`) and resolves internal URLs against:
   - the build's pages and `public/`;
   - the unversioned pages;
   - other lines' `urls.json`, with `latest` links resolved against the latest line
 
   Share the resolver with `check-artifacts.ts`
-- [ ] 7.2 Remove `@vahor/next-broken-links` from `package.json` and the lockfile, and call `check-links` from every build script
-- [ ] 7.3 Run `check-artifacts`, `check-navbar-links` and `check-breadcrumb-row` per build target
+- [x] 7.2 Remove `@vahor/next-broken-links` from `package.json` and the lockfile, and call `check-links` from every build script
+- [x] 7.3 Run `check-artifacts`, `check-navbar-links` and `check-breadcrumb-row` per build target
 
 ## 8. Object packaging and upload
 

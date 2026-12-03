@@ -32,6 +32,8 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { fileURLToPath } from 'node:url';
 import { cutLineFolders } from './lib/sample-lines.js';
+import { existsSync } from 'node:fs';
+import { DOCUMENTED_SOFTWARE } from '../src/lib/versions.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'out');
@@ -40,19 +42,27 @@ const OUT = path.join(ROOT, 'out');
 const MAIN_SITE = 'https://qvac.tether.io';
 
 /**
- * One page per collection, plus a cut line of each versioned collection. The
+ * One page per collection, plus a past line of each versioned collection. The
  * bar is chrome, so a handful of pages drawn from every layout the site has
  * is enough to show it does not vary. The lines come from the manifest, so a
- * cut or a retirement does not have to edit this list.
+ * release or a retirement does not have to edit this list.
+ *
+ * A build holds only part of the site — the shell, or one line — so the bar
+ * is checked on the candidates this build emitted, and at least one must be.
  */
-const PAGES = [
+const CANDIDATES = [
   'ecosystem/index.html',
-  'sdk/index.html',
-  'cli/index.html',
   'resources/index.html',
-  `sdk/${cutLineFolders('/sdk')[0]}/index.html`,
-  `cli/${cutLineFolders('/cli')[0]}/index.html`,
+  ...['/sdk', '/cli'].flatMap((collection) => {
+    const software = DOCUMENTED_SOFTWARE.find((entry) => entry.path === collection);
+    const current = software?.versions.find((line) => line.current);
+    return [
+      ...(current ? [`${collection.slice(1)}/${current.version}/index.html`] : []),
+      ...cutLineFolders(collection).map((folder) => `${collection.slice(1)}/${folder}/index.html`),
+    ];
+  }),
 ];
+const PAGES = CANDIDATES.filter((page) => existsSync(path.join(OUT, page)));
 
 /**
  * The class Fumadocs puts on an icon-sized button. It is what distinguishes
@@ -138,6 +148,8 @@ async function main(): Promise<void> {
   const problems: string[] = [];
   const shapes = new Map<string, string[]>();
   let menus = 0;
+
+  if (PAGES.length === 0) problems.push(`none of ${CANDIDATES.join(', ')} is in the build`);
 
   for (const page of PAGES) {
     const file = path.join(OUT, page);

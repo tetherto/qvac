@@ -16,12 +16,11 @@
  *     what the lines exist to prevent, and it arrives by ordinary editing: a
  *     paragraph copied from one line into another keeps the paths it named.
  *   - **Resolution** — every URL an artifact lists exists in the build.
- *     `@vahor/next-broken-links` globs HTML and sitemaps and pulls links out
- *     of `<a href>`; it never opens a `.txt`, a `.json`, or a `.md`, and the
- *     file set it validates against comes from those same globs. The
- *     artifacts are invisible to it both as sources and as targets, so their
- *     URLs are resolved here instead — in the pass that is already reading
- *     them line by line.
+ *     `scripts/check-links.ts` reads `<a href>` and `<img src>` of the HTML
+ *     only; it never opens a `.txt`, a `.json`, or a `.md`, so the
+ *     artifacts' URLs are resolved here instead — in the pass that is already
+ *     reading them line by line. A URL into a line this build does not hold
+ *     is left to that line's own build.
  *   - **Agreement** — the metadata a page publishes matches where the page is
  *     served from, in both places it appears: the front matter of its
  *     Markdown, and the `inkeep:` meta tags the search index reads. It is
@@ -54,6 +53,8 @@ import {
   type Scope,
 } from './lib/artifact-leakage.js';
 import { DOCUMENTED_SOFTWARE } from '../src/lib/versions.js';
+import { readBuildTarget, rendersLine } from '../src/lib/build-target.js';
+import { createResolver, shellInventoryOf } from './lib/url-resolver.js';
 import { dependencySegment, lineDependenciesOf } from '../src/lib/remark-line-links.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -150,19 +151,27 @@ function artifacts(
     else found.push({ url, file: path.join(OUT_DIR, url), kind, scope });
   }
 
-  add('/llms.txt', 'list', null);
+  // The root and collection-level artifacts belong to the shell; each line's
+  // belong to the line's own build. A build is held to what it renders.
+  const target = readBuildTarget();
+  if (target.kind !== 'object') {
+    add('/llms.txt', 'list', null);
 
-  // Each collection that publishes no versions carries its own corpus; there
-  // is no site-wide one.
-  for (const collection of unversionedCollectionPaths()) {
-    add(`${collection}/llms-full.txt`, 'corpus', null);
+    // Each collection that publishes no versions carries its own corpus; there
+    // is no site-wide one.
+    for (const collection of unversionedCollectionPaths()) {
+      add(`${collection}/llms-full.txt`, 'corpus', null);
+    }
   }
 
   for (const collection of collections) {
-    add(`${collection.path}/llms.txt`, 'list', null);
-    add(`${collection.path}/versions.json`, 'list', null);
+    if (target.kind !== 'object') {
+      add(`${collection.path}/llms.txt`, 'list', null);
+      add(`${collection.path}/versions.json`, 'list', null);
+    }
 
     for (const line of collection.lines) {
+      if (!rendersLine(collection.path, line.version, target)) continue;
       const scope = { collection: collection.path, version: line.version };
       add(`${collection.path}/${line.version}/llms.txt`, 'list', scope);
       add(`${collection.path}/${line.version}/llms-full.txt`, 'corpus', scope);
@@ -221,9 +230,7 @@ function uncutLines(collections: Collection[], served: Set<string>): Set<string>
   const uncut = new Set<string>();
   for (const collection of collections) {
     for (const line of collection.lines) {
-      const index = line.current
-        ? collection.path
-        : `${collection.path}/${line.version}`;
+      const index = `${collection.path}/${line.version}`;
       if (!served.has(index)) uncut.add(`${collection.path}@${line.version}`);
     }
   }
@@ -326,6 +333,14 @@ async function main() {
 
   const problems: string[] = [];
   const notes: string[] = [];
+  // Aliases resolve to the current line, and a line this build does not
+  // hold is left to its own build (see scripts/lib/url-resolver.ts).
+  const resolver = createResolver({
+    served,
+    holdsShell: readBuildTarget().kind !== 'object',
+    shellInventory: shellInventoryOf(DOCS_WEBSITE_DIR),
+    inventories: new Map(),
+  });
 
   /** True when a URL points into a line that has no content yet. */
   function intoUncutLine(url: string): boolean {
@@ -374,7 +389,7 @@ async function main() {
           if (reason) {
             problems.push(`${artifact.url} references ${url} in its header, which ${reason}`);
           }
-          if (!served.has(normalize(url)) && !intoUncutLine(url)) {
+          if (resolver.resolve(url) === 'broken') {
             problems.push(
               `${artifact.url} references ${url} in its header, which the build does not serve`,
             );
@@ -387,7 +402,7 @@ async function main() {
         checkedUrls += 1;
         const reason = leakReason(page, artifact.scope, collections, dependencyLine);
         if (reason) problems.push(`${artifact.url} carries ${page}, which ${reason}`);
-        if (!served.has(normalize(page))) {
+        if (resolver.resolve(page) === 'broken') {
           problems.push(`${artifact.url} carries ${page}, which the build does not serve`);
         }
       }
@@ -398,7 +413,7 @@ async function main() {
       checkedUrls += 1;
       const reason = leakReason(url, artifact.scope, collections, dependencyLine);
       if (reason) problems.push(`${artifact.url} references ${url}, which ${reason}`);
-      if (!served.has(normalize(url)) && !intoUncutLine(url)) {
+      if (resolver.resolve(url) === 'broken') {
         problems.push(`${artifact.url} references ${url}, which the build does not serve`);
       }
     }
@@ -432,7 +447,7 @@ async function main() {
       checkedUrls += 1;
       const reason = leakReason(link, scope, collections, dependencyLine);
       if (reason) problems.push(`${url}.md references ${link}, which ${reason}`);
-      if (!served.has(normalize(link))) {
+      if (resolver.resolve(link) === 'broken') {
         problems.push(`${url}.md references ${link}, which the build does not serve`);
       }
     }
