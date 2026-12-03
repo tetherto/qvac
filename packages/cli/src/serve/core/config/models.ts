@@ -1,5 +1,6 @@
 import {
   createLegacyKeyWarner,
+  getModelByPath,
   renameLegacyModelConfigKeys,
   type LegacyKeyWarn,
   type ModelConstant
@@ -17,6 +18,7 @@ export interface ConstantModelEntry {
   default?: boolean
   preload?: boolean
   modelFitPolicy?: string
+  fallbackSrc?: string
   config?: Record<string, unknown>
 }
 
@@ -26,6 +28,7 @@ export interface ExplicitModelEntry {
   default?: boolean
   preload?: boolean
   modelFitPolicy?: string
+  fallbackSrc?: string
   config?: Record<string, unknown>
 }
 
@@ -148,6 +151,7 @@ export function resolveModelConstant(alias: string, entry: ConstantModelEntry): 
   }
 
   const rawConfig = entry.config ?? {}
+  rejectFallbackSrcInConfig(alias, rawConfig)
   const resolved = resolveForAlias(alias, entry.type || model.engine || model.addon, rawConfig)
 
   return {
@@ -158,6 +162,7 @@ export function resolveModelConstant(alias: string, entry: ConstantModelEntry): 
     isDefault: entry.default === true,
     preload: entry.preload !== false,
     ...modelFitPolicyOf(alias, entry.modelFitPolicy),
+    ...fallbackSrcOf(alias, entry.fallbackSrc, model),
     config: resolveModelConfig(alias, resolved.sdkType, resolved.config)
   }
 }
@@ -168,6 +173,7 @@ function parseExplicitEntry(alias: string, entry: ExplicitModelEntry): ResolvedM
   }
 
   const rawConfig = entry.config ?? {}
+  rejectFallbackSrcInConfig(alias, rawConfig)
   const resolved = resolveForAlias(alias, entry.type, rawConfig)
 
   if (!entry.src) {
@@ -189,6 +195,7 @@ function parseExplicitEntry(alias: string, entry: ExplicitModelEntry): ResolvedM
     isDefault: entry.default === true,
     preload: entry.preload === true,
     ...modelFitPolicyOf(alias, entry.modelFitPolicy),
+    ...fallbackSrcOf(alias, entry.fallbackSrc, modelSrc),
     config: resolveModelConfig(alias, resolved.sdkType, resolved.config)
   }
 }
@@ -207,6 +214,47 @@ function modelFitPolicyOf(
     )
   }
   return { modelFitPolicy: parsed.data }
+}
+
+function fallbackSrcOf(
+  alias: string,
+  value: unknown,
+  modelSrc: string | ModelConstant
+): { fallbackSrc?: string } {
+  if (value === undefined) return {}
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`serve.models.${alias}.fallbackSrc: expected an HTTP URL or a local file path`)
+  }
+  const catalogModel = catalogModelOf(typeof modelSrc === 'string' ? modelSrc : modelSrc.src)
+  if (!catalogModel) {
+    throw new Error(
+      `serve.models.${alias}.fallbackSrc: only applies to a catalog model. ` +
+        '"src" must be an SDK model constant name or a catalogued registry:// URL to use it.'
+    )
+  }
+  if (catalogModel.shardMetadata || catalogModel.companionSet) {
+    throw new Error(
+      `serve.models.${alias}.fallbackSrc: not supported for sharded or multi-file models`
+    )
+  }
+  return { fallbackSrc: value }
+}
+
+// Same lookup as the SDK's loadModel, which validates a fallback against the catalog entry.
+function catalogModelOf(src: string): ReturnType<typeof getModelByPath> {
+  const registryPath = /^registry:\/\/[^/]+\/(.+)$/.exec(src)?.[1]
+  return registryPath === undefined ? undefined : getModelByPath(registryPath)
+}
+
+// `config` is forwarded to the SDK as modelConfig, which rejects fallbackSrc as
+// an unknown key.
+function rejectFallbackSrcInConfig(alias: string, config: Record<string, unknown>): void {
+  if ('fallbackSrc' in config) {
+    throw new Error(
+      `serve.models.${alias}.config.fallbackSrc: fallbackSrc is a load option, not a model ` +
+        `config field. Set serve.models.${alias}.fallbackSrc instead.`
+    )
+  }
 }
 
 export function resolveDefaults(models: Map<string, ResolvedModelEntry>): Map<string, string> {
