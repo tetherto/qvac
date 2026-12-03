@@ -43,6 +43,7 @@ Each numbered group below is one commit. For each group:
 
   Keep Next `Link` and the prefetch policy in `src/app/provider.tsx` for links inside one build
 - [ ] 3.6 Verify that `custom-tree.ts` builds platform-package entries from the versions files, not from pages
+- [ ] 3.7 Make `custom-tree.ts` build sidebars only for the lines the build target holds: every line in a build of every line, the object's own line in an object build, and the preview lines in a shell. Today `lineChildren` throws for every declared line absent from the page tree, which stops every shell and object build
 
 ## 4. Line switcher
 
