@@ -273,12 +273,7 @@ test('completion: tools-only auto prefill with a configured system prompt is reu
   const modelId = 'tools-only-prefill'
   const calls: RecordedCall[] = []
   const paths: string[] = []
-  registerRecordingModel(
-    modelId,
-    calls,
-    { tools: true, system_prompt: 'Use the area tool.' },
-    paths
-  )
+  registerRecordingModel(modelId, calls, { tools: true, systemPrompt: 'Use the area tool.' }, paths)
   const complete = completer(modelId, true)
   await complete([], [areaTool], undefined, true)
   t.alike(shape(calls[0]!), ['system', 'tool'], 'the configured system prompt leads the tools')
@@ -303,7 +298,7 @@ test('completion: a prefill with no message is rejected before the model runs', 
     }
     t.ok(error instanceof RequestValidationFailedError, `${String(kvCache)}: a validation error`)
     t.ok(
-      (error as Error | undefined)?.message.includes('modelConfig.system_prompt'),
+      (error as Error | undefined)?.message.includes('modelConfig.systemPrompt'),
       `${String(kvCache)}: names the ways to supply a message`
     )
     t.is(calls.length, 0, `${String(kvCache)}: the model is never called`)
@@ -321,7 +316,7 @@ test('completion: unrelated requests do not consume tool-bearing auto prefills',
     registerRecordingModel(
       modelId,
       calls,
-      configured ? { tools: true, system_prompt: 'Use the area tool.' } : { tools: true },
+      configured ? { tools: true, systemPrompt: 'Use the area tool.' } : { tools: true },
       paths
     )
     const complete = completer(modelId, true)
@@ -718,7 +713,7 @@ test('completion: kv-cache sends one tool block on a turn whose tool_choice dema
   const third = user('Thanks. What about base 6 height 2?')
 
   await complete([first], [areaTool])
-  await complete([first, reply, second], [areaTool], { tool_choice: 'required' })
+  await complete([first, reply, second], [areaTool], { toolChoice: 'required' })
   await complete([first, reply, second, reply, third], [areaTool])
 
   const turnCalls = calls.filter((call) => !call.prefill)
@@ -752,7 +747,7 @@ test('completion: kv-cache sends the full tool block under a named tool_choice',
   const tools = [areaTool, makeTool('calculate_perimeter')]
   const complete = completer(modelId, 'tools-named-key')
   const first = user('Area of a triangle, base 10 height 5?')
-  await complete([first], tools, { tool_choice: 'calculate_triangle_area' })
+  await complete([first], tools, { toolChoice: 'calculate_triangle_area' })
   await complete([first, assistant('25.'), user('And base 4 height 3?')], tools)
 
   const turnCalls = calls.filter((call) => !call.prefill)
@@ -777,7 +772,7 @@ test('completion: parallel_tool_calls reaches the addon as true unless the calle
   const complete = completer(modelId, undefined)
   const question = user('Area of a triangle, base 10 height 5?')
   await complete([question], [areaTool])
-  await complete([question], [areaTool], { parallel_tool_calls: false })
+  await complete([question], [areaTool], { parallelToolCalls: false })
   await complete([question])
 
   const turnCalls = calls.filter((call) => !call.prefill)
@@ -796,14 +791,15 @@ function registerSecondTurnThrowingModel(
   modelId: string,
   calls: RecordedCall[],
   cachePaths: string[],
-  thrown: Error,
+  thrown: Error | ((cacheKey: string | undefined) => Error),
   throwOnRun = 2
-): void {
+): ReturnType<typeof heldConversations> {
   let runCount = 0
   const conversations = heldConversations()
   registerModel(modelId, {
     model: {
       saveCache: conversations.saveCache,
+      discardCache: conversations.discardCache,
       run(prompt: unknown, opts?: { prefill?: boolean; cacheKey?: string }) {
         calls.push({
           messages: prompt as RecordedCall['messages'],
@@ -812,7 +808,9 @@ function registerSecondTurnThrowingModel(
         if (opts?.cacheKey !== undefined) cachePaths.push(opts.cacheKey)
         if (!opts?.prefill) {
           runCount += 1
-          if (runCount === throwOnRun) throw thrown
+          if (runCount === throwOnRun) {
+            throw typeof thrown === 'function' ? thrown(opts?.cacheKey) : thrown
+          }
         }
         conversations.hold(opts?.cacheKey)
         return {
@@ -828,6 +826,7 @@ function registerSecondTurnThrowingModel(
     config: {},
     modelType: ModelType.llamacppCompletion
   })
+  return conversations
 }
 
 // Turn one commits, turn two fails or stops early, turn three retries the same
@@ -1058,6 +1057,69 @@ test('completion: kv-cache survives an unrecognised addon failure between turns'
   t.ok(fileSurvivedRefusal, 'the committed cache file is still on disk after the failure')
   t.ok(refusal instanceof Error && /exploded mid-decode/.test(refusal.message), 'turn two fails')
   assertRetryReusesCache(t, turnCalls, cachePaths)
+
+  unregisterModel(modelId)
+  clearRegistry()
+})
+
+// A file the addon cannot load fails every request that loads it, so the
+// failed turn removes it and the retry starts cold on the same key.
+test('completion: kv-cache drops a cache file the addon cannot load', async (t) => {
+  await setIsolatedHome()
+  clearRegistry()
+
+  const modelId = `kvcache-unloadable-${Date.now()}`
+  const calls: RecordedCall[] = []
+  const cachePaths: string[] = []
+  registerSecondTurnThrowingModel(
+    modelId,
+    calls,
+    cachePaths,
+    (cacheKey) => new Error(`TextLlmContext::loadCache: failed to load cache '${cacheKey}'`)
+  )
+  const { refusal, fileSurvivedRefusal, turnCalls } = await runRefusalScenario(
+    modelId,
+    calls,
+    cachePaths,
+    'unloadable-key'
+  )
+  t.absent(fileSurvivedRefusal, 'the failed turn removes the cache file')
+  t.ok(refusal instanceof Error && /failed to load cache/.test(refusal.message), 'turn two fails')
+  t.is(turnCalls.length, 3, 'the retry reaches the model')
+  t.ok(await holdsCommittedBytes(cachePaths.at(-1)), 'the retry saves a new cache file')
+
+  unregisterModel(modelId)
+  clearRegistry()
+})
+
+test('completion: kv-cache drops a cache file over the slot limit as a context overflow', async (t) => {
+  await setIsolatedHome()
+  clearRegistry()
+
+  const modelId = `kvcache-over-limit-${Date.now()}`
+  const calls: RecordedCall[] = []
+  const cachePaths: string[] = []
+  const conversations = registerSecondTurnThrowingModel(
+    modelId,
+    calls,
+    cachePaths,
+    (cacheKey) =>
+      new Error(
+        `TextLlmContext::loadCache: cache '${cacheKey}' exceeds the context limit of 8192 tokens`
+      )
+  )
+  const { refusal, fileSurvivedRefusal, turnCalls } = await runRefusalScenario(
+    modelId,
+    calls,
+    cachePaths,
+    'over-limit-key'
+  )
+  t.absent(fileSurvivedRefusal, 'the failed turn removes the cache file')
+  t.ok(refusal instanceof Error && refusal.name === 'CONTEXT_OVERFLOW', 'turn two is refused typed')
+  t.alike(conversations.discarded, [cachePaths[1]], 'rollback discards the held conversation')
+  t.is((refusal as { ctxSize?: number }).ctxSize, 8192, 'the limit is the slot limit')
+  t.is(turnCalls.length, 3, 'the retry reaches the model')
+  t.ok(await holdsCommittedBytes(cachePaths.at(-1)), 'the retry saves a new cache file')
 
   unregisterModel(modelId)
   clearRegistry()
@@ -1518,7 +1580,7 @@ test('completion: kv-cache seeds the configured system prompt when the history o
   const calls: RecordedCall[] = []
   registerRecordingModel(modelId, calls, {
     tools: true,
-    system_prompt: 'Always answer with the single word BANANA.'
+    systemPrompt: 'Always answer with the single word BANANA.'
   })
 
   const complete = completer(modelId, 'sysprompt-regression-key')
@@ -1550,7 +1612,7 @@ test('completion: kv-cache keeps the caller system message over the configured o
   const calls: RecordedCall[] = []
   registerRecordingModel(modelId, calls, {
     tools: true,
-    system_prompt: 'Always answer with the single word BANANA.'
+    systemPrompt: 'Always answer with the single word BANANA.'
   })
 
   const complete = completer(modelId, 'sysprompt-override-key')
@@ -1702,7 +1764,7 @@ test('completion: loading a deferred tool declares it and keeps the grammar on',
       { role: 'tool', content: loaded }
     ],
     tools,
-    { tool_choice: 'auto' }
+    { toolChoice: 'auto' }
   )
   const explicitAuto = calls.filter((call) => !call.prefill).at(-1)!
 

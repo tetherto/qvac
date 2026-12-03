@@ -1,5 +1,5 @@
 name: Check Windows runtime
-description: Fail when a Windows prebuild imports the dynamic C/C++ runtime instead of linking the static one.
+description: Require host-root Release MSVC runtimes; reject backend-local copies and Debug or legacy imports.
 
 inputs:
   workdir:

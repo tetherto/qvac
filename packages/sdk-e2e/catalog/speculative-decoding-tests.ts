@@ -27,7 +27,7 @@ const completesWith = (
         modelId: '$model',
         history: [{ role: 'user', content: '$params.prompt' }],
         stream: false,
-        generationParams: { temp: 0, seed: 42, predict: 96, reasoning_budget: 0 }
+        generationParams: { temperature: 0, seed: 42, predict: 96, reasoningBudget: 0 }
       },
       as: 'run'
     }
@@ -45,7 +45,7 @@ export const speculativeDecodingMtp: TestDefinition = {
   expectation: { validation: 'contains-all', contains: ['Mercury', 'Venus', 'Earth'] },
   suites: ['smoke'],
   steps: [
-    ...completesWith({ ctx_size: 2048, spec_type: 'draft-mtp' }),
+    ...completesWith({ ctxSize: 2048, specType: 'draft-mtp' }),
     { project: { from: '$stats', path: 'draftTokens', as: 'draftTokens' } },
     { assert: { on: '$draftTokens', named: 'atLeast', with: { value: 1 } } },
     {
@@ -72,7 +72,7 @@ export const speculativeDecodingMtpExternalHead: TestDefinition = {
   steps: [
     // The base model has no MTP layers; the MTP model's head drafts for it.
     ...completesWith(
-      { ctx_size: 2048, spec_type: 'draft-mtp', draftModelSrc: '$head.modelSrc' },
+      { ctxSize: 2048, specType: 'draft-mtp', draftModelSrc: '$head.modelSrc' },
       'llm-no-mtp',
       [{ modelSource: { dep: 'llm-mtp', as: 'head' } }]
     ),
@@ -100,7 +100,7 @@ export const speculativeDecodingNone: TestDefinition = {
   params: { prompt: PLANETS_PROMPT },
   expectation: { validation: 'contains-all', contains: ['Mercury', 'Venus', 'Earth'] },
   steps: [
-    ...completesWith({ ctx_size: 2048, spec_type: 'none' }),
+    ...completesWith({ ctxSize: 2048, specType: 'none' }),
     {
       assert: {
         on: '$stats',
@@ -121,7 +121,7 @@ export const speculativeDecodingNone: TestDefinition = {
 export const speculativeDecodingDraftNMaxOutOfRangeRejected: TestDefinition = {
   testId: 'speculative-decoding-draft-n-max-out-of-range-rejected',
   params: { draftNMax: 65 },
-  expectation: { validation: 'throws-error', errorContains: 'spec_draft_n_max' },
+  expectation: { validation: 'throws-error', errorContains: 'specDraftNMax' },
   steps: [
     { modelSource: { dep: 'llm-mtp', as: 'src' } },
     {
@@ -130,7 +130,7 @@ export const speculativeDecodingDraftNMaxOutOfRangeRejected: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { spec_type: 'draft-mtp', spec_draft_n_max: '$params.draftNMax' }
+          modelConfig: { specType: 'draft-mtp', specDraftNMax: '$params.draftNMax' }
         },
         as: 'err'
       }
@@ -142,7 +142,7 @@ export const speculativeDecodingDraftNMaxOutOfRangeRejected: TestDefinition = {
         on: '$err',
         named: 'errorMatches',
         with: {
-          messageContains: 'spec_draft_n_max',
+          messageContains: 'specDraftNMax',
           messageNotMatching: 'must be an integer between'
         }
       }
@@ -151,9 +151,116 @@ export const speculativeDecodingDraftNMaxOutOfRangeRejected: TestDefinition = {
   metadata: { category: 'speculative-decoding', dependency: 'none', estimatedDurationMs: 5000 }
 }
 
+/** Asserts the completion drafted at least one token and accepted no more than it drafted. */
+const drafts: Step[] = [
+  { project: { from: '$stats', path: 'draftTokens', as: 'draftTokens' } },
+  { assert: { on: '$draftTokens', named: 'atLeast', with: { value: 1 } } },
+  {
+    assert: {
+      on: '$stats',
+      named: 'atLeastField',
+      with: { field: 'draftTokens', atLeast: 'draftAcceptedTokens' }
+    }
+  }
+]
+
+// The drafter's block is 9 tokens; the default n_max of 3 would use a third of it.
+const DSPARK_DRAFT_N_MAX = 9
+
+export const speculativeDecodingDspark: TestDefinition = {
+  testId: 'speculative-decoding-dspark',
+  params: { prompt: PLANETS_PROMPT },
+  expectation: { validation: 'contains-all', contains: ['Mercury', 'Venus', 'Earth'] },
+  steps: [
+    ...completesWith(
+      {
+        ctxSize: 2048,
+        specType: 'draft-dspark',
+        specDraftNMax: DSPARK_DRAFT_N_MAX,
+        draftModelSrc: '$draft.modelSrc'
+      },
+      'llm-dspark',
+      [{ modelSource: { dep: 'llm-dspark-draft', as: 'draft' } }]
+    ),
+    ...drafts
+  ],
+  finally: unloads,
+  metadata: {
+    category: 'speculative-decoding',
+    dependency: 'none',
+    dependencies: ['llm-dspark', 'llm-dspark-draft'],
+    estimatedDurationMs: 300000
+  }
+}
+
+export const speculativeDecodingAuto: TestDefinition = {
+  testId: 'speculative-decoding-auto',
+  params: { prompt: PLANETS_PROMPT },
+  expectation: { validation: 'contains-all', contains: ['Mercury', 'Venus', 'Earth'] },
+  steps: [
+    // `auto` reads `draft-dspark` from the drafter's header.
+    ...completesWith(
+      {
+        ctxSize: 2048,
+        specType: 'auto',
+        specDraftNMax: DSPARK_DRAFT_N_MAX,
+        draftModelSrc: '$draft.modelSrc'
+      },
+      'llm-dspark',
+      [{ modelSource: { dep: 'llm-dspark-draft', as: 'draft' } }]
+    ),
+    ...drafts
+  ],
+  finally: unloads,
+  metadata: {
+    category: 'speculative-decoding',
+    dependency: 'none',
+    dependencies: ['llm-dspark', 'llm-dspark-draft'],
+    estimatedDurationMs: 300000
+  }
+}
+
+export const speculativeDecodingAutoUndetectedRejected: TestDefinition = {
+  testId: 'speculative-decoding-auto-undetected-rejected',
+  params: {},
+  expectation: { validation: 'throws-error', errorContains: 'detected no speculative type' },
+  steps: [
+    // A plain model has no DFlash, DSpark or MTP header for `auto` to read.
+    { modelSource: { dep: 'llm-no-mtp', as: 'src' } },
+    { modelSource: { dep: 'llm-no-mtp', as: 'draft' } },
+    {
+      callError: {
+        method: 'loadModel',
+        params: {
+          modelSrc: '$src.modelSrc',
+          modelType: '$src.modelType',
+          modelConfig: { ctxSize: 2048, specType: 'auto', draftModelSrc: '$draft.modelSrc' }
+        },
+        as: 'err'
+      }
+    },
+    {
+      assert: {
+        on: '$err',
+        named: 'errorMatches',
+        with: { messageContains: 'detected no speculative type' }
+      }
+    }
+  ],
+  metadata: {
+    category: 'speculative-decoding',
+    dependency: 'none',
+    dependencies: ['llm-no-mtp'],
+    estimatedDurationMs: 120000
+  }
+}
+
 export const speculativeDecodingTests = [
   speculativeDecodingMtp,
   speculativeDecodingMtpExternalHead,
   speculativeDecodingNone,
-  speculativeDecodingDraftNMaxOutOfRangeRejected
+  speculativeDecodingDraftNMaxOutOfRangeRejected,
+  speculativeDecodingDspark,
+  speculativeDecodingAuto,
+  speculativeDecodingAutoUndetectedRejected
 ]

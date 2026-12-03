@@ -57,7 +57,7 @@ import {
   type CanonicalModelType,
   type ModelTypeInput
 } from './model-types'
-import { sdcppConfigSchema, type SdcppConfig } from './sdcpp-config'
+import { refineSdcppPerformanceLimits, sdcppConfigSchema, type SdcppConfig } from './sdcpp-config'
 import { vlaConfigSchema } from './vla'
 import { decisionConfigBaseSchema } from './decision'
 import { rerankConfigBaseSchema } from './rerank'
@@ -72,6 +72,7 @@ export function isBuiltInModelType(modelType: unknown): boolean {
 }
 import { reloadConfigRequestSchema } from './reload-config'
 import { modelFitPolicySchema, type ModelFitPolicy } from './model-fit-policy'
+import type { LegacyModelConfigOf, WithLegacyModelConfig } from './legacy-keys'
 
 const MODEL_SRC_DESCRIPTION = `The model to load: a registry model constant for a built-in model, or a model source — ${MODEL_SOURCE_URI_HINT} — for HTTP, local, or P2P models.`
 
@@ -258,7 +259,7 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
     .object({
       ...loadModelCommonFields,
       modelType: diffusionModelTypeSchema,
-      modelConfig: sdcppConfigSchema.strict().optional()
+      modelConfig: sdcppConfigSchema.strict().superRefine(refineSdcppPerformanceLimits).optional()
     })
     .strict(),
   z
@@ -513,7 +514,7 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
     .object({
       ...loadModelRequestCommonFields,
       modelType: diffusionModelTypeSchema,
-      modelConfig: sdcppConfigSchema.strict().optional()
+      modelConfig: sdcppConfigSchema.strict().superRefine(refineSdcppPerformanceLimits).optional()
     })
     .strict()
     .transform((data) => ({
@@ -793,7 +794,7 @@ export const loadOcrModelRequestSchema = commonModelConfigSchema
 export const loadDiffusionModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.sdcppGeneration),
-    modelConfig: sdcppConfigSchema.optional()
+    modelConfig: sdcppConfigSchema.superRefine(refineSdcppPerformanceLimits).optional()
   })
   .strict()
 
@@ -964,7 +965,9 @@ export type ModelProgressUpdate = z.infer<typeof modelProgressUpdateSchema>
  * `loadModel` options for built-in model types.
  * Custom plugin types use {@link LoadCustomPluginModelOptions}.
  */
-export type LoadModelOptions = z.input<typeof loadBuiltinModelOptionsBaseSchema> & {
+export type LoadModelOptions = WithLegacyModelConfig<
+  z.input<typeof loadBuiltinModelOptionsBaseSchema>
+> & {
   onProgress?: (progress: ModelProgressUpdate) => void
   logger?: Logger
 }
@@ -1003,7 +1006,10 @@ export type LoadModelDescriptorOnlyOptions = {
  * shape. Engines without a known literal fall through to
  * `Record<string, unknown>` (handled by {@link LoadModelDescriptorParam}).
  */
-export type InferredConfig<S> = S extends {
+export type InferredConfig<S> = InferredEngineConfig<S> &
+  (S extends { engine: infer Engine } ? LegacyModelConfigOf<Engine> : unknown)
+
+type InferredEngineConfig<S> = S extends {
   engine: typeof ModelType.llamacppCompletion
 }
   ? z.input<typeof llmConfigBaseSchema>

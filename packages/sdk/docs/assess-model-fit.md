@@ -22,7 +22,7 @@ const result = await assessModelFit({
     {
       modelSrc: QWEN3_8B_INST_Q4_K_M,
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 8192 }
+      modelConfig: { ctxSize: 8192 }
     },
     { modelSrc: WHISPER_EN_SMALL_Q8_0, modelType: 'whispercpp-transcription' }
   ]
@@ -147,13 +147,14 @@ placement.
 The fitter runs for `llamacpp-completion`, `llamacpp-embedding`,
 `whispercpp-transcription`, `parakeet-transcription`, `moss-transcribe`,
 `bci-whispercpp-transcription`, `tts-ggml`, `audiogen-ggml`, `sdcpp-generation`,
-`ggml-ocr`, `nmtcpp-translation`, `ggml-classification` and
-`ggml-image-embedding`, on every platform the engine's addon is built for.
+`ggml-ocr`, `nmtcpp-translation`, `ggml-classification`,
+`ggml-image-embedding` and `ggml-stereo-depth`, on every platform the engine's
+addon is built for.
 
 What each engine's rows cover:
 
 - **llama.cpp completion and embedding**: model, context and compute memory on
-  each device the model is assigned to, then the host. With `load_mode: 'mmap'`
+  each device the model is assigned to, then the host. With `loadMode: 'mmap'`
   the host row leaves out the mapped weights, which the OS can evict. A CPU
   load, a LoRA adapter, a multimodal projector, or `fit` turned off is
   `unknown`.
@@ -178,9 +179,15 @@ What each engine's rows cover:
   classification load is one host row. A MegaLoc load is the selected device,
   then the host. Both read the model file itself, so they answer for files on
   disk only.
+- **stereo depth**: the measured weights and the compute one 1280x720 pair
+  takes, on the selected device and then the host. That is the largest size
+  BridgeDepth runs the model at, since a larger pair is downsampled first. A
+  larger pair still needs bigger host buffers, which the rows leave out. It
+  reads the model file itself, so it answers for files on disk only.
 
 Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation,
-classification or image-embedding model not yet downloaded, MOSS-Speech, a TTS load with a LavaSR
+classification, image-embedding or stereo-depth model not yet downloaded,
+MOSS-Speech, a TTS load with a LavaSR
 enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load naming
 an ESRGAN checkpoint not yet downloaded (the catalog's `.pth` checkpoints have no
 registry description), a split model, a multimodal completion load naming a

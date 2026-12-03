@@ -13,6 +13,8 @@ export interface SdConfigurationParams {
   llmVisionPath?: string
   tokenizerPath?: string
   taesdPath?: string
+  coremlDiffusionPath?: string
+  coremlTextEncoderPath?: string
   coremlUnetPath?: string
   coremlTaeDecoderPath?: string
   vaePath?: string
@@ -216,6 +218,8 @@ export class SdInterface {
 
     // Older SdInterface callers omit these optional image paths; native reads strings.
     configurationParams.taesdPath ??= ''
+    configurationParams.coremlDiffusionPath ??= ''
+    configurationParams.coremlTextEncoderPath ??= ''
     configurationParams.coremlUnetPath ??= ''
     configurationParams.coremlTaeDecoderPath ??= ''
 
