@@ -242,41 +242,48 @@ function createInstance(owner, configurationParams, outputCb) {
 }
 
 function activate(handle) {
-  return serializeHandle(handle, () =>
-    enqueue(async () => {
-      const { config } = handle.params
-      handle.cooperative = config?.parallel !== undefined && Number(config.parallel) > 1
-      checkLoadFiles(handle.params)
-      const engine = await loadEngine()
-      handle.engine = engine
-      // loadEngine() caches a healthy engine across unload/reload cycles. The
-      // last unload removes an idle engine from the pump's registry, so make
-      // every activation register the cached engine again before it can admit
-      // cooperative work.
-      engines.add(engine)
-      engine.handles.add(handle)
-      const { module } = engine
-      try {
-        const files = await mountLoadFiles(handle.params, (filePath) =>
-          mount(module, handle, filePath)
+  try {
+    const { config } = handle.params
+    handle.cooperative = config?.parallel !== undefined && Number(config.parallel) > 1
+  } catch (error) {
+    return Promise.reject(error)
+  }
+  // Straight onto the engine queue, like a single-slot run, so a run or cache
+  // call made right after activate() reaches the engine after the model is
+  // created. Handle-serialized work still waits for it.
+  const activation = enqueue(async () => {
+    checkLoadFiles(handle.params)
+    const engine = await loadEngine()
+    handle.engine = engine
+    // loadEngine() caches a healthy engine across unload/reload cycles. The
+    // last unload removes an idle engine from the pump's registry, so make
+    // every activation register the cached engine again before it can admit
+    // cooperative work.
+    engines.add(engine)
+    engine.handles.add(handle)
+    const { module } = engine
+    try {
+      const files = await mountLoadFiles(handle.params, (filePath) =>
+        mount(module, handle, filePath)
+      )
+      handle.native = check(
+        module,
+        module.ccall(
+          'qvac_web_create',
+          'number',
+          ['string', 'string', 'string'],
+          [files.modelPath, files.projectionPath, JSON.stringify(files.config)]
         )
-        handle.native = check(
-          module,
-          module.ccall(
-            'qvac_web_create',
-            'number',
-            ['string', 'string', 'string'],
-            [files.modelPath, files.projectionPath, JSON.stringify(files.config)]
-          )
-        )
-        engine.instances.set(handle.native, handle)
-        await call(handle, 'qvac_web_activate', ['number'], [handle.native])
-      } catch (error) {
-        if (isFatalWasmError(error)) poison(engine, error)
-        throw error
-      }
-    })
-  )
+      )
+      engine.instances.set(handle.native, handle)
+      await call(handle, 'qvac_web_activate', ['number'], [handle.native])
+    } catch (error) {
+      if (isFatalWasmError(error)) poison(engine, error)
+      throw error
+    }
+  })
+  handle.control = handle.control.then(() => activation).catch(() => {})
+  return activation
 }
 
 function stageMedia(module, handle, id, media) {
