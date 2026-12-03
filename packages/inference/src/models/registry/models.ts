@@ -198,7 +198,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -215,7 +215,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_COREMLDATA_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -232,7 +232,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_METADATA_JSON',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_METADATA_JSON',
     registryPath: 'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
@@ -248,7 +248,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_MODEL_MIL',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_MODEL_MIL',
     registryPath: 'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/model.mil',
     registrySource: 's3',
     blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
@@ -264,7 +264,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -281,7 +281,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_MODEL_MLMODEL',
+    name: 'AUDIOGEN_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_MODEL_MLMODEL',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel',
     registrySource: 's3',
@@ -298,7 +298,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_WEIGHTS_WEIGHT_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin',
     registrySource: 's3',
@@ -315,7 +315,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_MANIFEST_JSON',
+    name: 'AUDIOGEN_VAE_DECODER_MLPACKAGE_MANIFEST_JSON',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Manifest.json',
     registrySource: 's3',
@@ -525,7 +525,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'WAN2_1_I2V_14B_Q4_K_M',
+    name: 'WAN2_1_I2V_14B_480P_Q4_K_M',
     registryPath:
       'city96/Wan2.1-I2V-14B-480P-gguf/resolve/b4b6b3b3f0f64975fb33b1d5d1a46ca24e065f03/wan2.1-i2v-14b-480p-Q4_K_M.gguf',
     registrySource: 'hf',
@@ -542,7 +542,7 @@ export const models = [
     params: '14B'
   },
   {
-    name: 'WAN2_1_I2V_14B_Q4_K_M_1',
+    name: 'WAN2_1_I2V_14B_720P_Q4_K_M',
     registryPath:
       'city96/Wan2.1-I2V-14B-720P-gguf/resolve/ea36d5421cc5f5c57e50067a432a8b2c16dd0dae/wan2.1-i2v-14b-720p-Q4_K_M.gguf',
     registrySource: 'hf',
@@ -961,6 +961,346 @@ export const models = [
     params: ''
   },
   {
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7086896,
+    blobBlockLength: 1,
+    blobByteOffset: 464443349185,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: '844e6dc35c6816a35d16b7ea7470956d0f54eb833fdc4074704516072202baff',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7086897,
+    blobBlockLength: 1,
+    blobByteOffset: 464443349428,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 519,
+    sha256Checksum: '902b5a33e98afac9e4c761f8960f587ca7372c6469116d0848897e9387acb375',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_METADATA_JSON',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/metadata.json',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7086898,
+    blobBlockLength: 1,
+    blobByteOffset: 464443349947,
+    modelId: 'metadata.json',
+    addon: 'diffusion',
+    expectedSize: 3074,
+    sha256Checksum: '0ed9c9d7082758b42779bb7e9a9405c03d9bd534bd81b98dda882cfab775c634',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7086899,
+    blobBlockLength: 32,
+    blobByteOffset: 464443353021,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 2084667,
+    sha256Checksum: '680526f6caac71d46dda2b77e4a81667a48b41346e4477c21961c38499d778d3',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7086931,
+    blobBlockLength: 9921,
+    blobByteOffset: 464445437688,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 650117760,
+    sha256Checksum: 'bbb5d639888274a68f6dd6c2fd2b3842c2ef33f62e2d475226c5d35e079159c3',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096852,
+    blobBlockLength: 1,
+    blobByteOffset: 465095555448,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: '379ae7c60ed43fd65e016dd21b21647e21ce8c48f5a9c6d5a699c6939399d307',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096853,
+    blobBlockLength: 1,
+    blobByteOffset: 465095555691,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 434,
+    sha256Checksum: 'da1963edd8626a59aed6e96d75e5ddacd0aecd16db9150add55b2bdb3e568f4f',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_METADATA_JSON',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/metadata.json',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096854,
+    blobBlockLength: 1,
+    blobByteOffset: 465095556125,
+    modelId: 'metadata.json',
+    addon: 'diffusion',
+    expectedSize: 1869,
+    sha256Checksum: '049d3b7deff233176f93afda4ae5cfe86d515a8c3507670de452f45a2b3d8dbb',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096855,
+    blobBlockLength: 2,
+    blobByteOffset: 465095557994,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 65718,
+    sha256Checksum: '4b0e5ed054c345f5b441b7b1e68238aaa36e5f23f34aabdf25ae209f0e907f11',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096857,
+    blobBlockLength: 38,
+    blobByteOffset: 465095623712,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 2449344,
+    sha256Checksum: 'a44fa556bc97afb64ea9920a1224b88d036c3104073bf8205975e442785ef16c',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096895,
+    blobBlockLength: 1,
+    blobByteOffset: 465098073056,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: 'b777837ce9fb158c70510378a1e03d70c4a96021ec21fd7bf018756b0c07feab',
+    engine: 'sdcpp-generation',
+    quantization: 'fp16',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096896,
+    blobBlockLength: 1,
+    blobByteOffset: 465098073299,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 517,
+    sha256Checksum: 'f1769ac264e0875a337e245f53a8d62a46cbc43c24fac73bb42c38fad90821c2',
+    engine: 'sdcpp-generation',
+    quantization: 'fp16',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_METADATA_JSON',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/metadata.json',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096897,
+    blobBlockLength: 1,
+    blobByteOffset: 465098073816,
+    modelId: 'metadata.json',
+    addon: 'diffusion',
+    expectedSize: 2986,
+    sha256Checksum: '3ea342477154d05885091f246d61072b0d6d477493c42d463d4edec6ca5bb19f',
+    engine: 'sdcpp-generation',
+    quantization: 'fp16',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096898,
+    blobBlockLength: 6,
+    blobByteOffset: 465098076802,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 362649,
+    sha256Checksum: '009e2f85750f08fcc5fa5c0db5009ebd4edb29138b694461350d1d0065cbb397',
+    engine: 'sdcpp-generation',
+    quantization: 'fp16',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7096904,
+    blobBlockLength: 9637,
+    blobByteOffset: 465098439451,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 631542272,
+    sha256Checksum: 'deb83dc3734e12799067dc24e56d55f1c6d8799be672299d400d7fd1a035c335',
+    engine: 'sdcpp-generation',
+    quantization: 'fp16',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106692,
+    blobBlockLength: 1,
+    blobByteOffset: 465739788055,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: '98fb83be02cf76b6fd32060600941b6524a0f2743c947a028c6372c5b1571069',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106693,
+    blobBlockLength: 1,
+    blobByteOffset: 465739788298,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 431,
+    sha256Checksum: '565a24154395296783f105186eac9aab0fd60df7235921761fc277c847f16d25',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_METADATA_JSON',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/metadata.json',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106694,
+    blobBlockLength: 1,
+    blobByteOffset: 465739788729,
+    modelId: 'metadata.json',
+    addon: 'diffusion',
+    expectedSize: 1862,
+    sha256Checksum: 'faea8522825f3c61809a6f8c6710d96ce7aced8abe0eba7b61deb7b9c0ed01fc',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106695,
+    blobBlockLength: 2,
+    blobByteOffset: 465739790591,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 65716,
+    sha256Checksum: '5f0bb845ca376e5dbe9746b4c1aa0eb7c1631600ef89219a538d07fa868b73f3',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106697,
+    blobBlockLength: 38,
+    blobByteOffset: 465739856307,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 2449344,
+    sha256Checksum: 'b7265fd9c08ec84bdbe262e773a5c0a754709de3c1b6d230f1befdaff8600f9e',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
     name: 'TAESD_VAE',
     registryPath: 'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd.safetensors',
     registrySource: 's3',
@@ -972,6 +1312,346 @@ export const models = [
     addon: 'diffusion',
     expectedSize: 9793292,
     sha256Checksum: 'db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106735,
+    blobBlockLength: 1,
+    blobByteOffset: 465742305651,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: '92dee9ae7dfd3005cb8e0730d2948e5d9ef731ce8ea4dc2130d3eed6862bbb07',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106736,
+    blobBlockLength: 1,
+    blobByteOffset: 465742305894,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 735,
+    sha256Checksum: 'cbb0deab591bc185503941f30244e8494bf59cf582785aa1aa6c8bd908ff592e',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106737,
+    blobBlockLength: 90,
+    blobByteOffset: 465742306629,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 5866318,
+    sha256Checksum: '19019883d363dde0db275541a341fde15f863ff18d5601caa706c5c1cd4d1c96',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7106827,
+    blobBlockLength: 11093,
+    blobByteOffset: 465748172947,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 726949504,
+    sha256Checksum: '61d805527b2ac364c9e4b400cfc5d71aedae0f2f0e94130f7a3adc07d8b782aa',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7117920,
+    blobBlockLength: 1,
+    blobByteOffset: 466475122451,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: '89cd2b10d8c0feaf08198118bc7e5c9143eca2fe9e2d87b071705d3a44e5fe4c',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7117921,
+    blobBlockLength: 1,
+    blobByteOffset: 466475122694,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 659,
+    sha256Checksum: '93057112bd04900e4f199d4ee1710283c2b50ef6c51e80b84bab46d7866eb4cc',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7117922,
+    blobBlockLength: 91,
+    blobByteOffset: 466475123353,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 5920125,
+    sha256Checksum: '3c081acc61daa8466110ef8c537df3debe94bedd7fb85f104f0aa83dec0f3efd',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7118013,
+    blobBlockLength: 10983,
+    blobByteOffset: 466481043478,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 719722240,
+    sha256Checksum: 'b5d58c065c37a16a3871d6e40f351eb666ed3af814fe6323bff6493cddcffeed',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7128996,
+    blobBlockLength: 1,
+    blobByteOffset: 467200765718,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: 'b6d64351aff224b09aa47c7f0070b61fc5ae6da54de5a32fd916532edbe52c75',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7128997,
+    blobBlockLength: 1,
+    blobByteOffset: 467200765961,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 704,
+    sha256Checksum: '388013d566000d1d9f4951cf9e0e616b11c88c0948ca458f67d737922d9fefe6',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7128998,
+    blobBlockLength: 87,
+    blobByteOffset: 467200766665,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 5699150,
+    sha256Checksum: 'a9d710b4576047ee52b5288172a4339b51113852ec2cb0912794448168741b48',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7129085,
+    blobBlockLength: 14772,
+    blobByteOffset: 467206465815,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 968066944,
+    sha256Checksum: '596a5787eefc68987bce1840382950106321bbb0d224053b86afb8bde4ee671e',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7143857,
+    blobBlockLength: 1,
+    blobByteOffset: 468174532759,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: 'e3ffeb305722042d0e832608ee3a761fa5d644a9e44fb984c5f9bea8f6cbe0d4',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7143858,
+    blobBlockLength: 1,
+    blobByteOffset: 468174533002,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 628,
+    sha256Checksum: 'a816240fab6d6c21ff70968b3282ee074916fa163e24cedc9e1a63607670b529',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7143859,
+    blobBlockLength: 93,
+    blobByteOffset: 468174533630,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 6087048,
+    sha256Checksum: 'dd78fd383878cb8f155aae72e190b5c4d727111f4696142dfe51e2cb3c66b509',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7143952,
+    blobBlockLength: 14646,
+    blobByteOffset: 468180620678,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 959821632,
+    sha256Checksum: '698b6babc445308c528827d7e2737f6725da124791ed8c835b82fee250f22df9',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7158598,
+    blobBlockLength: 1,
+    blobByteOffset: 469140442310,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 243,
+    sha256Checksum: '3022b4f61fa145f4b01c1f094d0500be67a496187a5536a630b788e73e75742a',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7158599,
+    blobBlockLength: 1,
+    blobByteOffset: 469140442553,
+    modelId: 'coremldata.bin',
+    addon: 'diffusion',
+    expectedSize: 404,
+    sha256Checksum: 'a2ab912dfc98a9035fc2e19cef160649e8911cc3b76e85f9f4161a69e10971ec',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7158600,
+    blobBlockLength: 2,
+    blobByteOffset: 469140442957,
+    modelId: 'model.mil',
+    addon: 'diffusion',
+    expectedSize: 65719,
+    sha256Checksum: '981b16e0a5019d6869ccfa84098e40e38200ecb8ae8595fadc5297c6ed97a4a4',
+    engine: 'sdcpp-generation',
+    quantization: '',
+    params: ''
+  },
+  {
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7158602,
+    blobBlockLength: 38,
+    blobByteOffset: 469140508676,
+    modelId: 'weight.bin',
+    addon: 'diffusion',
+    expectedSize: 2449344,
+    sha256Checksum: '6e11a5c94616616bd8fe4379858c30f24b04ab2766946c9f4613ea9a152b2ccd',
     engine: 'sdcpp-generation',
     quantization: '',
     params: ''
@@ -3473,7 +4153,7 @@ export const models = [
     params: '4B'
   },
   {
-    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0',
     registryPath:
       'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/mmproj-visionpsy-nano-460m-flash-q8.gguf',
     registrySource: 'hf',
@@ -3490,7 +4170,7 @@ export const models = [
     params: '460M'
   },
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M',
     registryPath:
       'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/visionpsy-nano-460m-flash-q4_k_m-imat.gguf',
     registrySource: 'hf',
@@ -3507,7 +4187,7 @@ export const models = [
     params: '460M'
   },
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0',
     registryPath:
       'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/visionpsy-nano-460m-flash-q8_0.gguf',
     registrySource: 'hf',
@@ -3524,7 +4204,7 @@ export const models = [
     params: '460M'
   },
   {
-    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1',
+    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
     registryPath:
       'qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/mmproj-visionpsy-nano-460m-q8.gguf',
     registrySource: 'hf',
@@ -3541,7 +4221,7 @@ export const models = [
     params: '460M'
   },
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M',
     registryPath:
       'qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/visionpsy-nano-460m-q4_k_m-imat.gguf',
     registrySource: 'hf',
@@ -3558,7 +4238,7 @@ export const models = [
     params: '460M'
   },
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
     registryPath:
       'qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/visionpsy-nano-460m-q8_0.gguf',
     registrySource: 'hf',
@@ -17366,7 +18046,1171 @@ export const models = [
     params: '320M'
   },
   {
-    name: 'OCR_DOCTR',
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_LEX',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159463,
+    blobBlockLength: 4,
+    blobByteOffset: 469196571426,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 257084,
+    sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7158791,
+    blobBlockLength: 657,
+    blobByteOffset: 469152764352,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: 'd7f4b4c4399f2f5f782cb67bb67a768151a5989f59b23d74af6d77699a01f453',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    companionSet: {
+      setKey: '3dfbb26a91874f4c',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: 'd7f4b4c4399f2f5f782cb67bb67a768151a5989f59b23d74af6d77699a01f453',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7158791,
+          blobBlockLength: 657,
+          blobByteOffset: 469152764352,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 257084,
+          sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159463,
+          blobBlockLength: 4,
+          blobByteOffset: 469196571426
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800823,
+          sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159449,
+          blobBlockLength: 13,
+          blobByteOffset: 469195770059
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159449,
+    blobBlockLength: 13,
+    blobByteOffset: 469195770059,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800823,
+    sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159965,
+    blobBlockLength: 4,
+    blobByteOffset: 469229208032,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 257084,
+    sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159468,
+    blobBlockLength: 482,
+    blobByteOffset: 469196828894,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: 'aecf161fcae61943dcd16e45444858312b4b41237c9b297b7b381c7644a76e81',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    companionSet: {
+      setKey: '29adc30d31664443',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: 'aecf161fcae61943dcd16e45444858312b4b41237c9b297b7b381c7644a76e81',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159468,
+          blobBlockLength: 482,
+          blobByteOffset: 469196828894,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 257084,
+          sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159965,
+          blobBlockLength: 4,
+          blobByteOffset: 469229208032
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800823,
+          sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159951,
+          blobBlockLength: 13,
+          blobByteOffset: 469228406665
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159951,
+    blobBlockLength: 13,
+    blobByteOffset: 469228406665,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800823,
+    sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160247,
+    blobBlockLength: 4,
+    blobByteOffset: 469247420670,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 257084,
+    sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159970,
+    blobBlockLength: 262,
+    blobByteOffset: 469229465500,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: '674ce8775a4f2602b7471d5156ed4edda9b872e372c6cbbf083ba59f931585e3',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    companionSet: {
+      setKey: '93aa62cdaa09c301',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: '674ce8775a4f2602b7471d5156ed4edda9b872e372c6cbbf083ba59f931585e3',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159970,
+          blobBlockLength: 262,
+          blobByteOffset: 469229465500,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 257084,
+          sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160247,
+          blobBlockLength: 4,
+          blobByteOffset: 469247420670
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800823,
+          sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160233,
+          blobBlockLength: 13,
+          blobByteOffset: 469246619303
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160233,
+    blobBlockLength: 13,
+    blobByteOffset: 469246619303,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800823,
+    sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_LEX',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160924,
+    blobBlockLength: 4,
+    blobByteOffset: 469291484775,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 256056,
+    sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160252,
+    blobBlockLength: 657,
+    blobByteOffset: 469247678138,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: '5af5212975c4b298ac529b1050b94b6c34e82b5ecbc270477bd322285841cb8f',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    companionSet: {
+      setKey: 'e12dd9ab850bc1eb',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: '5af5212975c4b298ac529b1050b94b6c34e82b5ecbc270477bd322285841cb8f',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160252,
+          blobBlockLength: 657,
+          blobByteOffset: 469247678138,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 256056,
+          sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160924,
+          blobBlockLength: 4,
+          blobByteOffset: 469291484775
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800386,
+          sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160910,
+          blobBlockLength: 13,
+          blobByteOffset: 469290683845
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160910,
+    blobBlockLength: 13,
+    blobByteOffset: 469290683845,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800386,
+    sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161426,
+    blobBlockLength: 4,
+    blobByteOffset: 469324119916,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 256056,
+    sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160929,
+    blobBlockLength: 482,
+    blobByteOffset: 469291741215,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: '913da98d410d0f21a72b5b25c10fb7736c441f5341c8a66c716e3c74d999ba1a',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    companionSet: {
+      setKey: 'c6ab0dc17a53de16',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: '913da98d410d0f21a72b5b25c10fb7736c441f5341c8a66c716e3c74d999ba1a',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160929,
+          blobBlockLength: 482,
+          blobByteOffset: 469291741215,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 256056,
+          sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161426,
+          blobBlockLength: 4,
+          blobByteOffset: 469324119916
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800386,
+          sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161412,
+          blobBlockLength: 13,
+          blobByteOffset: 469323318986
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161412,
+    blobBlockLength: 13,
+    blobByteOffset: 469323318986,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800386,
+    sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161708,
+    blobBlockLength: 4,
+    blobByteOffset: 469342331089,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 256056,
+    sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161431,
+    blobBlockLength: 262,
+    blobByteOffset: 469324376356,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: '446c0cd0110e5cf47abc5d30e188a4b3493b2357dca01eebdbbf76432d9469f8',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    companionSet: {
+      setKey: '7ff06730fe7dad3d',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: '446c0cd0110e5cf47abc5d30e188a4b3493b2357dca01eebdbbf76432d9469f8',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161431,
+          blobBlockLength: 262,
+          blobByteOffset: 469324376356,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 256056,
+          sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161708,
+          blobBlockLength: 4,
+          blobByteOffset: 469342331089
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800386,
+          sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161694,
+          blobBlockLength: 13,
+          blobByteOffset: 469341530159
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161694,
+    blobBlockLength: 13,
+    blobByteOffset: 469341530159,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800386,
+    sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_LEX',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162385,
+    blobBlockLength: 10,
+    blobByteOffset: 469386398984,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 614636,
+    sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161713,
+    blobBlockLength: 657,
+    blobByteOffset: 469342587529,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: '45f8472add63cc9e00950b4711afb37ac3c6b2bc81f1daff592ab497a4cbb61d',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    companionSet: {
+      setKey: 'eedcc9a4152df09e',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: '45f8472add63cc9e00950b4711afb37ac3c6b2bc81f1daff592ab497a4cbb61d',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161713,
+          blobBlockLength: 657,
+          blobByteOffset: 469342587529,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 614636,
+          sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162385,
+          blobBlockLength: 10,
+          blobByteOffset: 469386398984
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 805236,
+          sha256Checksum: '167fb634e5e65a0beeef3d1961d6f6d8d2c64b0ac6c6db2017fa4bae63e08239',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162371,
+          blobBlockLength: 13,
+          blobByteOffset: 469385593236
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162371,
+    blobBlockLength: 13,
+    blobByteOffset: 469385593236,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 805236,
+    sha256Checksum: '167fb634e5e65a0beeef3d1961d6f6d8d2c64b0ac6c6db2017fa4bae63e08239',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162893,
+    blobBlockLength: 10,
+    blobByteOffset: 469419397530,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 614636,
+    sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162396,
+    blobBlockLength: 482,
+    blobByteOffset: 469387014004,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: '6532976b0900332294e3e8e9c16ccd19282aeedac23fcbfce73437e64702b2c3',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    companionSet: {
+      setKey: '3344b7751adf3d4a',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: '6532976b0900332294e3e8e9c16ccd19282aeedac23fcbfce73437e64702b2c3',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162396,
+          blobBlockLength: 482,
+          blobByteOffset: 469387014004,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 614636,
+          sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162893,
+          blobBlockLength: 10,
+          blobByteOffset: 469419397530
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 805243,
+          sha256Checksum: '44d03c7e8fbd64771e7ab88c47199b95634555350e859ac7fdcd9de1390a578a',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162879,
+          blobBlockLength: 13,
+          blobByteOffset: 469418591775
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162879,
+    blobBlockLength: 13,
+    blobByteOffset: 469418591775,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 805243,
+    sha256Checksum: '44d03c7e8fbd64771e7ab88c47199b95634555350e859ac7fdcd9de1390a578a',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163181,
+    blobBlockLength: 10,
+    blobByteOffset: 469437972096,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 614636,
+    sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162904,
+    blobBlockLength: 262,
+    blobByteOffset: 469420012550,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: '646c87844fd9917e929feed627ec7f21b245f7bfded5442b61dc8b4b1b1e68dd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    companionSet: {
+      setKey: 'b9214b7cfd9e43a5',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: '646c87844fd9917e929feed627ec7f21b245f7bfded5442b61dc8b4b1b1e68dd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162904,
+          blobBlockLength: 262,
+          blobByteOffset: 469420012550,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 614636,
+          sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163181,
+          blobBlockLength: 10,
+          blobByteOffset: 469437972096
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 805231,
+          sha256Checksum: 'f76ce75a335872f27c812c7d122051f923565b5111adc36f207a15be4cbc9a51',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163167,
+          blobBlockLength: 13,
+          blobByteOffset: 469437166353
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163167,
+    blobBlockLength: 13,
+    blobByteOffset: 469437166353,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 805231,
+    sha256Checksum: 'f76ce75a335872f27c812c7d122051f923565b5111adc36f207a15be4cbc9a51',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_LEX',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163864,
+    blobBlockLength: 13,
+    blobByteOffset: 469482390895,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 840864,
+    sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163192,
+    blobBlockLength: 657,
+    blobByteOffset: 469438587116,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: '50f86c092f4c55055eab7c9052e3c952d38ef601d906d375e6245c0ba129fc2b',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    companionSet: {
+      setKey: '553df21ce562ef9e',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: '50f86c092f4c55055eab7c9052e3c952d38ef601d906d375e6245c0ba129fc2b',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163192,
+          blobBlockLength: 657,
+          blobByteOffset: 469438587116,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 840864,
+          sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163864,
+          blobBlockLength: 13,
+          blobByteOffset: 469482390895
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 797560,
+          sha256Checksum: '772276ad54e95628b7ded9a835b6a9eaf08e76b8e754bc57b99bf1cd3d99c138',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163850,
+          blobBlockLength: 13,
+          blobByteOffset: 469481592823
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163850,
+    blobBlockLength: 13,
+    blobByteOffset: 469481592823,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 797560,
+    sha256Checksum: '772276ad54e95628b7ded9a835b6a9eaf08e76b8e754bc57b99bf1cd3d99c138',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164375,
+    blobBlockLength: 13,
+    blobByteOffset: 469515607993,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 840864,
+    sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163878,
+    blobBlockLength: 482,
+    blobByteOffset: 469483232143,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: 'd47039eec08617973972416ca82f46d6d53bb487a961475d6baf9a80e67fbe35',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    companionSet: {
+      setKey: '78ffe4d716828702',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: 'd47039eec08617973972416ca82f46d6d53bb487a961475d6baf9a80e67fbe35',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163878,
+          blobBlockLength: 482,
+          blobByteOffset: 469483232143,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 840864,
+          sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164375,
+          blobBlockLength: 13,
+          blobByteOffset: 469515607993
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 797567,
+          sha256Checksum: '3b776103596574e80910de6cb0f4126f08d00549c7e92dd2eba043909c297932',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164361,
+          blobBlockLength: 13,
+          blobByteOffset: 469514809914
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164361,
+    blobBlockLength: 13,
+    blobByteOffset: 469514809914,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 797567,
+    sha256Checksum: '3b776103596574e80910de6cb0f4126f08d00549c7e92dd2eba043909c297932',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY_LEX',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164666,
+    blobBlockLength: 13,
+    blobByteOffset: 469534401116,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 840864,
+    sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164389,
+    blobBlockLength: 262,
+    blobByteOffset: 469516449241,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: 'f71fe9824c5652e5915d372c2cbbc01e1a48e05e3028bd0331a13a84be886ff1',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    companionSet: {
+      setKey: '7ae2f092af4b7f9e',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: 'f71fe9824c5652e5915d372c2cbbc01e1a48e05e3028bd0331a13a84be886ff1',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164389,
+          blobBlockLength: 262,
+          blobByteOffset: 469516449241,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 840864,
+          sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164666,
+          blobBlockLength: 13,
+          blobByteOffset: 469534401116
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 797560,
+          sha256Checksum: 'c40c2a0ea584da6eacc3e643da1255adb156611cdf5932b50b7455594ea6f97b',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164652,
+          blobBlockLength: 13,
+          blobByteOffset: 469533603044
+        }
+      ]
+    }
+  },
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY_VOCAB',
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164652,
+    blobBlockLength: 13,
+    blobByteOffset: 469533603044,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 797560,
+    sha256Checksum: 'c40c2a0ea584da6eacc3e643da1255adb156611cdf5932b50b7455594ea6f97b',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M'
+  },
+  {
+    name: 'OCR_DOCTR_RECOGNIZER',
     registryPath: 'qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/crnn_mobilenet_v3_small.gguf',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -17382,7 +19226,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'OCR_DOCTR_1',
+    name: 'OCR_DOCTR_DETECTOR',
     registryPath: 'qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/db_mobilenet_v3_large.gguf',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -17542,7 +19386,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17559,7 +19403,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17576,7 +19420,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17593,7 +19437,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17610,7 +19454,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17627,7 +19471,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17644,7 +19488,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17661,7 +19505,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17678,7 +19522,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17695,7 +19539,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17712,7 +19556,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17729,7 +19573,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17746,7 +19590,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17763,7 +19607,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17780,7 +19624,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17797,7 +19641,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17814,7 +19658,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17831,7 +19675,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17848,7 +19692,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17865,7 +19709,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17882,7 +19726,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17899,7 +19743,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -17916,7 +19760,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -17933,7 +19777,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -17950,7 +19794,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -17967,7 +19811,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -17984,7 +19828,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18001,7 +19845,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18018,7 +19862,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18035,7 +19879,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18052,7 +19896,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18069,7 +19913,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18086,7 +19930,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18103,7 +19947,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18120,7 +19964,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18137,7 +19981,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18154,7 +19998,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18171,7 +20015,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18188,7 +20032,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18205,7 +20049,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18222,7 +20066,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18239,7 +20083,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18256,7 +20100,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -18273,7 +20117,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18290,7 +20134,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18658,7 +20502,7 @@ export const models = [
     params: '99.2M'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18675,7 +20519,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18692,7 +20536,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18709,7 +20553,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18742,7 +20586,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -18759,7 +20603,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -18776,7 +20620,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -18793,7 +20637,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -18826,6 +20670,142 @@ export const models = [
     params: '0.6B'
   },
   {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250575,
+    blobBlockLength: 1,
+    blobByteOffset: 475164377916,
+    modelId: 'coremldata.bin',
+    addon: 'parakeet',
+    expectedSize: 243,
+    sha256Checksum: '20a61fc4e3629b5eb41fb40a25af983f0ae4559bf9b4a5bd10e3fccda90ba369',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250576,
+    blobBlockLength: 1,
+    blobByteOffset: 475164378159,
+    modelId: 'coremldata.bin',
+    addon: 'parakeet',
+    expectedSize: 495,
+    sha256Checksum: '02f594a8a165ed263d97d2a8ca5b612986023834bfb20cfe7f9954e761669ae6',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250577,
+    blobBlockLength: 1,
+    blobByteOffset: 475164378654,
+    modelId: 'model.mil',
+    addon: 'parakeet',
+    expectedSize: 11315,
+    sha256Checksum: '2d08297e51445e3d627387e1ab6ac35bf87f945e498a743a2fb84a3f885a638f',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250578,
+    blobBlockLength: 286,
+    blobByteOffset: 475164389969,
+    modelId: 'weight.bin',
+    addon: 'parakeet',
+    expectedSize: 18708812,
+    sha256Checksum: '457a6edd97fb500c0fdc35150078a263b707ec197d45b204949b6e1eefae8ef1',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/analytics/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250864,
+    blobBlockLength: 1,
+    blobByteOffset: 475183098781,
+    modelId: 'coremldata.bin',
+    addon: 'parakeet',
+    expectedSize: 243,
+    sha256Checksum: '7c41c11dc2bde295588f3f1e7f4cf73b69767a44cd4b08bd0fc7f3a9430d9eeb',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_COREMLDATA_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/coremldata.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250865,
+    blobBlockLength: 1,
+    blobByteOffset: 475183099024,
+    modelId: 'coremldata.bin',
+    addon: 'parakeet',
+    expectedSize: 796,
+    sha256Checksum: '4b8dc7b8df637c15f88c181d49615d0c88060e4f9a9235a408a247ae876c0520',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_MODEL_MIL',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/model.mil',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250866,
+    blobBlockLength: 32,
+    blobByteOffset: 475183099820,
+    modelId: 'model.mil',
+    addon: 'parakeet',
+    expectedSize: 2074159,
+    sha256Checksum: 'ed0fe5c60db367b92bf533f2793ef12cb3bf1eb434074dadb1d20465accbe658',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    registryPath:
+      'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/weights/weight.bin',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7250898,
+    blobBlockLength: 7255,
+    blobByteOffset: 475185173979,
+    modelId: 'weight.bin',
+    addon: 'parakeet',
+    expectedSize: 475424704,
+    sha256Checksum: 'fadbfac8ecf9cd5b03a832f4e2fdab1fc995b60d858307927cdd9c4416d40d48',
+    engine: 'parakeet-transcription',
+    quantization: '',
+    params: '250M'
+  },
+  {
     name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0',
     registryPath: 'qvac_models_compiled/ggml/transcribepsy/2026-11-09/transcribepsy-250m-eu.gguf',
     registrySource: 's3',
@@ -18842,7 +20822,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 'hf',
@@ -18859,7 +20839,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/coremldata.bin',
     registrySource: 'hf',
@@ -18876,7 +20856,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/metadata.json',
     registrySource: 'hf',
@@ -18893,7 +20873,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/model.mil',
     registrySource: 'hf',
@@ -18910,7 +20890,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/weights/weight.bin',
     registrySource: 'hf',
@@ -18927,7 +20907,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 'hf',
@@ -18944,7 +20924,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/coremldata.bin',
     registrySource: 'hf',
@@ -18961,7 +20941,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/metadata.json',
     registrySource: 'hf',
@@ -18978,7 +20958,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/model.mil',
     registrySource: 'hf',
@@ -18995,7 +20975,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/weights/weight.bin',
     registrySource: 'hf',
@@ -19205,7 +21185,7 @@ export const models = [
     }
   },
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_1',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_DICRC',
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/dicrc',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -19221,7 +21201,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_2',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_MATRIX',
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/matrix.bin',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -19237,7 +21217,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_3',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_MECABRC',
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/mecabrc',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -19253,7 +21233,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_4',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_SYS',
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/sys.dic',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -19269,7 +21249,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_5',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_UNK',
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/unk.dic',
     registrySource: 's3',
     blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
@@ -19381,7 +21361,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19398,7 +21378,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_1',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19415,7 +21395,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_2',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19432,7 +21412,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_3',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19449,7 +21429,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_4',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19817,7 +21797,7 @@ export const models = [
     }
   },
   {
-    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE',
+    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES',
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/merges.txt',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -19833,7 +21813,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1',
+    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB',
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/vocab.json',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -19849,7 +21829,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE',
+    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_EN',
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-en.gguf',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -19865,7 +21845,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1',
+    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH',
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-zh-2.gguf',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -19881,7 +21861,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2',
+    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE',
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-zh-female.gguf',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -21380,7 +23360,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'WHISPER_Q8_0',
+    name: 'WHISPER_TINY_ACFT_Q8_0',
     registryPath: 'qvac_models_compiled/ggml/whisper/ggml-futo/2025-10-20/tiny_acft_q8_0.bin',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -21396,7 +23376,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'WHISPER_Q8_0_1',
+    name: 'WHISPER_TINY_EN_ACFT_Q8_0',
     registryPath: 'qvac_models_compiled/ggml/whisper/ggml-futo/2025-10-20/tiny_en_acft_q8_0.bin',
     registrySource: 's3',
     blobCoreKey: '4035e66388340ff7c1f291e7c0101855f5d0b2c7085f3ff62213573a2cd5dd17',
@@ -21721,8 +23701,8 @@ export const FLUX_2_KLEIN_4B_VAE = {
   params: models[25].params
 } as const
 
-export const WAN2_1_I2V_14B_Q4_K_M = {
-  name: 'WAN2_1_I2V_14B_Q4_K_M',
+export const WAN2_1_I2V_14B_480P_Q4_K_M = {
+  name: 'WAN2_1_I2V_14B_480P_Q4_K_M',
   src: `registry://${models[26].registrySource}/${models[26].registryPath}`,
   registryPath: models[26].registryPath,
   registrySource: models[26].registrySource,
@@ -21739,8 +23719,8 @@ export const WAN2_1_I2V_14B_Q4_K_M = {
   params: models[26].params
 } as const
 
-export const WAN2_1_I2V_14B_Q4_K_M_1 = {
-  name: 'WAN2_1_I2V_14B_Q4_K_M_1',
+export const WAN2_1_I2V_14B_720P_Q4_K_M = {
+  name: 'WAN2_1_I2V_14B_720P_Q4_K_M',
   src: `registry://${models[27].registrySource}/${models[27].registryPath}`,
   registryPath: models[27].registryPath,
   registrySource: models[27].registrySource,
@@ -22191,366 +24171,6 @@ export const REALESRNET_X4PLUS = {
 
 export const TAESD_VAE = {
   name: 'TAESD_VAE',
-  src: `registry://${models[52].registrySource}/${models[52].registryPath}`,
-  registryPath: models[52].registryPath,
-  registrySource: models[52].registrySource,
-  blobCoreKey: models[52].blobCoreKey,
-  blobBlockOffset: models[52].blobBlockOffset,
-  blobBlockLength: models[52].blobBlockLength,
-  blobByteOffset: models[52].blobByteOffset,
-  modelId: models[52].modelId,
-  expectedSize: models[52].expectedSize,
-  sha256Checksum: models[52].sha256Checksum,
-  addon: models[52].addon,
-  engine: models[52].engine,
-  quantization: models[52].quantization,
-  params: models[52].params
-} as const
-
-export const FLUX_2_KLEIN_4B_Q4_0 = {
-  name: 'FLUX_2_KLEIN_4B_Q4_0',
-  src: `registry://${models[53].registrySource}/${models[53].registryPath}`,
-  registryPath: models[53].registryPath,
-  registrySource: models[53].registrySource,
-  blobCoreKey: models[53].blobCoreKey,
-  blobBlockOffset: models[53].blobBlockOffset,
-  blobBlockLength: models[53].blobBlockLength,
-  blobByteOffset: models[53].blobByteOffset,
-  modelId: models[53].modelId,
-  expectedSize: models[53].expectedSize,
-  sha256Checksum: models[53].sha256Checksum,
-  addon: models[53].addon,
-  engine: models[53].engine,
-  quantization: models[53].quantization,
-  params: models[53].params
-} as const
-
-export const FLUX_2_KLEIN_4B_Q4_K_M = {
-  name: 'FLUX_2_KLEIN_4B_Q4_K_M',
-  src: `registry://${models[54].registrySource}/${models[54].registryPath}`,
-  registryPath: models[54].registryPath,
-  registrySource: models[54].registrySource,
-  blobCoreKey: models[54].blobCoreKey,
-  blobBlockOffset: models[54].blobBlockOffset,
-  blobBlockLength: models[54].blobBlockLength,
-  blobByteOffset: models[54].blobByteOffset,
-  modelId: models[54].modelId,
-  expectedSize: models[54].expectedSize,
-  sha256Checksum: models[54].sha256Checksum,
-  addon: models[54].addon,
-  engine: models[54].engine,
-  quantization: models[54].quantization,
-  params: models[54].params
-} as const
-
-export const FLUX_2_KLEIN_4B_Q6_K = {
-  name: 'FLUX_2_KLEIN_4B_Q6_K',
-  src: `registry://${models[55].registrySource}/${models[55].registryPath}`,
-  registryPath: models[55].registryPath,
-  registrySource: models[55].registrySource,
-  blobCoreKey: models[55].blobCoreKey,
-  blobBlockOffset: models[55].blobBlockOffset,
-  blobBlockLength: models[55].blobBlockLength,
-  blobByteOffset: models[55].blobByteOffset,
-  modelId: models[55].modelId,
-  expectedSize: models[55].expectedSize,
-  sha256Checksum: models[55].sha256Checksum,
-  addon: models[55].addon,
-  engine: models[55].engine,
-  quantization: models[55].quantization,
-  params: models[55].params
-} as const
-
-export const FLUX_2_KLEIN_4B_Q8_0 = {
-  name: 'FLUX_2_KLEIN_4B_Q8_0',
-  src: `registry://${models[56].registrySource}/${models[56].registryPath}`,
-  registryPath: models[56].registryPath,
-  registrySource: models[56].registrySource,
-  blobCoreKey: models[56].blobCoreKey,
-  blobBlockOffset: models[56].blobBlockOffset,
-  blobBlockLength: models[56].blobBlockLength,
-  blobByteOffset: models[56].blobByteOffset,
-  modelId: models[56].modelId,
-  expectedSize: models[56].expectedSize,
-  sha256Checksum: models[56].sha256Checksum,
-  addon: models[56].addon,
-  engine: models[56].engine,
-  quantization: models[56].quantization,
-  params: models[56].params
-} as const
-
-export const GEMMA_3_12B_Q4_K_XL = {
-  name: 'GEMMA_3_12B_Q4_K_XL',
-  src: `registry://${models[57].registrySource}/${models[57].registryPath}`,
-  registryPath: models[57].registryPath,
-  registrySource: models[57].registrySource,
-  blobCoreKey: models[57].blobCoreKey,
-  blobBlockOffset: models[57].blobBlockOffset,
-  blobBlockLength: models[57].blobBlockLength,
-  blobByteOffset: models[57].blobByteOffset,
-  modelId: models[57].modelId,
-  expectedSize: models[57].expectedSize,
-  sha256Checksum: models[57].sha256Checksum,
-  addon: models[57].addon,
-  engine: models[57].engine,
-  quantization: models[57].quantization,
-  params: models[57].params
-} as const
-
-export const LTX_2_3_22B_DISTILLED_EMBEDDINGS_CONNECTORS = {
-  name: 'LTX_2_3_22B_DISTILLED_EMBEDDINGS_CONNECTORS',
-  src: `registry://${models[58].registrySource}/${models[58].registryPath}`,
-  registryPath: models[58].registryPath,
-  registrySource: models[58].registrySource,
-  blobCoreKey: models[58].blobCoreKey,
-  blobBlockOffset: models[58].blobBlockOffset,
-  blobBlockLength: models[58].blobBlockLength,
-  blobByteOffset: models[58].blobByteOffset,
-  modelId: models[58].modelId,
-  expectedSize: models[58].expectedSize,
-  sha256Checksum: models[58].sha256Checksum,
-  addon: models[58].addon,
-  engine: models[58].engine,
-  quantization: models[58].quantization,
-  params: models[58].params
-} as const
-
-export const LTX_2_3_AUDIO_VAE = {
-  name: 'LTX_2_3_AUDIO_VAE',
-  src: `registry://${models[59].registrySource}/${models[59].registryPath}`,
-  registryPath: models[59].registryPath,
-  registrySource: models[59].registrySource,
-  blobCoreKey: models[59].blobCoreKey,
-  blobBlockOffset: models[59].blobBlockOffset,
-  blobBlockLength: models[59].blobBlockLength,
-  blobByteOffset: models[59].blobByteOffset,
-  modelId: models[59].modelId,
-  expectedSize: models[59].expectedSize,
-  sha256Checksum: models[59].sha256Checksum,
-  addon: models[59].addon,
-  engine: models[59].engine,
-  quantization: models[59].quantization,
-  params: models[59].params
-} as const
-
-export const LTX_2_3_VIDEO_VAE = {
-  name: 'LTX_2_3_VIDEO_VAE',
-  src: `registry://${models[60].registrySource}/${models[60].registryPath}`,
-  registryPath: models[60].registryPath,
-  registrySource: models[60].registrySource,
-  blobCoreKey: models[60].blobCoreKey,
-  blobBlockOffset: models[60].blobBlockOffset,
-  blobBlockLength: models[60].blobBlockLength,
-  blobByteOffset: models[60].blobByteOffset,
-  modelId: models[60].modelId,
-  expectedSize: models[60].expectedSize,
-  sha256Checksum: models[60].sha256Checksum,
-  addon: models[60].addon,
-  engine: models[60].engine,
-  quantization: models[60].quantization,
-  params: models[60].params
-} as const
-
-export const GTE_LARGE_FP16 = {
-  name: 'GTE_LARGE_FP16',
-  src: `registry://${models[61].registrySource}/${models[61].registryPath}`,
-  registryPath: models[61].registryPath,
-  registrySource: models[61].registrySource,
-  blobCoreKey: models[61].blobCoreKey,
-  blobBlockOffset: models[61].blobBlockOffset,
-  blobBlockLength: models[61].blobBlockLength,
-  blobByteOffset: models[61].blobByteOffset,
-  modelId: models[61].modelId,
-  expectedSize: models[61].expectedSize,
-  sha256Checksum: models[61].sha256Checksum,
-  addon: models[61].addon,
-  engine: models[61].engine,
-  quantization: models[61].quantization,
-  params: models[61].params
-} as const
-
-export const EMBEDDINGGEMMA_2_Q8_0 = {
-  name: 'EMBEDDINGGEMMA_2_Q8_0',
-  src: `registry://${models[62].registrySource}/${models[62].registryPath}`,
-  registryPath: models[62].registryPath,
-  registrySource: models[62].registrySource,
-  blobCoreKey: models[62].blobCoreKey,
-  blobBlockOffset: models[62].blobBlockOffset,
-  blobBlockLength: models[62].blobBlockLength,
-  blobByteOffset: models[62].blobByteOffset,
-  modelId: models[62].modelId,
-  expectedSize: models[62].expectedSize,
-  sha256Checksum: models[62].sha256Checksum,
-  addon: models[62].addon,
-  engine: models[62].engine,
-  quantization: models[62].quantization,
-  params: models[62].params
-} as const
-
-export const MMPROJ_EMBEDDINGGEMMA_2_Q8_0 = {
-  name: 'MMPROJ_EMBEDDINGGEMMA_2_Q8_0',
-  src: `registry://${models[63].registrySource}/${models[63].registryPath}`,
-  registryPath: models[63].registryPath,
-  registrySource: models[63].registrySource,
-  blobCoreKey: models[63].blobCoreKey,
-  blobBlockOffset: models[63].blobBlockOffset,
-  blobBlockLength: models[63].blobBlockLength,
-  blobByteOffset: models[63].blobByteOffset,
-  modelId: models[63].modelId,
-  expectedSize: models[63].expectedSize,
-  sha256Checksum: models[63].sha256Checksum,
-  addon: models[63].addon,
-  engine: models[63].engine,
-  quantization: models[63].quantization,
-  params: models[63].params
-} as const
-
-export const EMBEDDINGGEMMA_300M_BF16 = {
-  name: 'EMBEDDINGGEMMA_300M_BF16',
-  src: `registry://${models[64].registrySource}/${models[64].registryPath}`,
-  registryPath: models[64].registryPath,
-  registrySource: models[64].registrySource,
-  blobCoreKey: models[64].blobCoreKey,
-  blobBlockOffset: models[64].blobBlockOffset,
-  blobBlockLength: models[64].blobBlockLength,
-  blobByteOffset: models[64].blobByteOffset,
-  modelId: models[64].modelId,
-  expectedSize: models[64].expectedSize,
-  sha256Checksum: models[64].sha256Checksum,
-  addon: models[64].addon,
-  engine: models[64].engine,
-  quantization: models[64].quantization,
-  params: models[64].params
-} as const
-
-export const EMBEDDINGGEMMA_300M_Q4_0 = {
-  name: 'EMBEDDINGGEMMA_300M_Q4_0',
-  src: `registry://${models[65].registrySource}/${models[65].registryPath}`,
-  registryPath: models[65].registryPath,
-  registrySource: models[65].registrySource,
-  blobCoreKey: models[65].blobCoreKey,
-  blobBlockOffset: models[65].blobBlockOffset,
-  blobBlockLength: models[65].blobBlockLength,
-  blobByteOffset: models[65].blobByteOffset,
-  modelId: models[65].modelId,
-  expectedSize: models[65].expectedSize,
-  sha256Checksum: models[65].sha256Checksum,
-  addon: models[65].addon,
-  engine: models[65].engine,
-  quantization: models[65].quantization,
-  params: models[65].params
-} as const
-
-export const EMBEDDINGGEMMA_300M_Q8_0 = {
-  name: 'EMBEDDINGGEMMA_300M_Q8_0',
-  src: `registry://${models[66].registrySource}/${models[66].registryPath}`,
-  registryPath: models[66].registryPath,
-  registrySource: models[66].registrySource,
-  blobCoreKey: models[66].blobCoreKey,
-  blobBlockOffset: models[66].blobBlockOffset,
-  blobBlockLength: models[66].blobBlockLength,
-  blobByteOffset: models[66].blobByteOffset,
-  modelId: models[66].modelId,
-  expectedSize: models[66].expectedSize,
-  sha256Checksum: models[66].sha256Checksum,
-  addon: models[66].addon,
-  engine: models[66].engine,
-  quantization: models[66].quantization,
-  params: models[66].params
-} as const
-
-export const GTE_LARGE_335M_FP16_SHARD = {
-  name: 'GTE_LARGE_335M_FP16_SHARD',
-  src: `registry://${models[67].registrySource}/${models[67].registryPath}`,
-  registryPath: models[67].registryPath,
-  registrySource: models[67].registrySource,
-  blobCoreKey: models[67].blobCoreKey,
-  blobBlockOffset: models[67].blobBlockOffset,
-  blobBlockLength: models[67].blobBlockLength,
-  blobByteOffset: models[67].blobByteOffset,
-  modelId: models[67].modelId,
-  expectedSize: models[67].expectedSize,
-  sha256Checksum: models[67].sha256Checksum,
-  addon: models[67].addon,
-  engine: models[67].engine,
-  quantization: models[67].quantization,
-  params: models[67].params
-} as const
-
-export const GTE_LARGE_335M_FP16_TENSORS = {
-  name: 'GTE_LARGE_335M_FP16_TENSORS',
-  src: `registry://${models[68].registrySource}/${models[68].registryPath}`,
-  registryPath: models[68].registryPath,
-  registrySource: models[68].registrySource,
-  blobCoreKey: models[68].blobCoreKey,
-  blobBlockOffset: models[68].blobBlockOffset,
-  blobBlockLength: models[68].blobBlockLength,
-  blobByteOffset: models[68].blobByteOffset,
-  modelId: models[68].modelId,
-  expectedSize: models[68].expectedSize,
-  sha256Checksum: models[68].sha256Checksum,
-  addon: models[68].addon,
-  engine: models[68].engine,
-  quantization: models[68].quantization,
-  params: models[68].params
-} as const
-
-export const LAYA_421M_F16 = {
-  name: 'LAYA_421M_F16',
-  src: `registry://${models[69].registrySource}/${models[69].registryPath}`,
-  registryPath: models[69].registryPath,
-  registrySource: models[69].registrySource,
-  blobCoreKey: models[69].blobCoreKey,
-  blobBlockOffset: models[69].blobBlockOffset,
-  blobBlockLength: models[69].blobBlockLength,
-  blobByteOffset: models[69].blobByteOffset,
-  modelId: models[69].modelId,
-  expectedSize: models[69].expectedSize,
-  sha256Checksum: models[69].sha256Checksum,
-  addon: models[69].addon,
-  engine: models[69].engine,
-  quantization: models[69].quantization,
-  params: models[69].params
-} as const
-
-export const LAYA_MULTILINGUAL_322M_F16 = {
-  name: 'LAYA_MULTILINGUAL_322M_F16',
-  src: `registry://${models[70].registrySource}/${models[70].registryPath}`,
-  registryPath: models[70].registryPath,
-  registrySource: models[70].registrySource,
-  blobCoreKey: models[70].blobCoreKey,
-  blobBlockOffset: models[70].blobBlockOffset,
-  blobBlockLength: models[70].blobBlockLength,
-  blobByteOffset: models[70].blobByteOffset,
-  modelId: models[70].modelId,
-  expectedSize: models[70].expectedSize,
-  sha256Checksum: models[70].sha256Checksum,
-  addon: models[70].addon,
-  engine: models[70].engine,
-  quantization: models[70].quantization,
-  params: models[70].params
-} as const
-
-export const LAYA_MULTILINGUAL_322M_Q8_0 = {
-  name: 'LAYA_MULTILINGUAL_322M_Q8_0',
-  src: `registry://${models[71].registrySource}/${models[71].registryPath}`,
-  registryPath: models[71].registryPath,
-  registrySource: models[71].registrySource,
-  blobCoreKey: models[71].blobCoreKey,
-  blobBlockOffset: models[71].blobBlockOffset,
-  blobBlockLength: models[71].blobBlockLength,
-  blobByteOffset: models[71].blobByteOffset,
-  modelId: models[71].modelId,
-  expectedSize: models[71].expectedSize,
-  sha256Checksum: models[71].sha256Checksum,
-  addon: models[71].addon,
-  engine: models[71].engine,
-  quantization: models[71].quantization,
-  params: models[71].params
-} as const
-
-export const LAYA_421M_Q8_0 = {
-  name: 'LAYA_421M_Q8_0',
   src: `registry://${models[72].registrySource}/${models[72].registryPath}`,
   registryPath: models[72].registryPath,
   registrySource: models[72].registrySource,
@@ -22567,368 +24187,8 @@ export const LAYA_421M_Q8_0 = {
   params: models[72].params
 } as const
 
-export const LAYA_TYPED_DECISIONS_421M_F16 = {
-  name: 'LAYA_TYPED_DECISIONS_421M_F16',
-  src: `registry://${models[73].registrySource}/${models[73].registryPath}`,
-  registryPath: models[73].registryPath,
-  registrySource: models[73].registrySource,
-  blobCoreKey: models[73].blobCoreKey,
-  blobBlockOffset: models[73].blobBlockOffset,
-  blobBlockLength: models[73].blobBlockLength,
-  blobByteOffset: models[73].blobByteOffset,
-  modelId: models[73].modelId,
-  expectedSize: models[73].expectedSize,
-  sha256Checksum: models[73].sha256Checksum,
-  addon: models[73].addon,
-  engine: models[73].engine,
-  quantization: models[73].quantization,
-  params: models[73].params
-} as const
-
-export const LAYA_TYPED_DECISIONS_421M_Q8_0 = {
-  name: 'LAYA_TYPED_DECISIONS_421M_Q8_0',
-  src: `registry://${models[74].registrySource}/${models[74].registryPath}`,
-  registryPath: models[74].registryPath,
-  registrySource: models[74].registrySource,
-  blobCoreKey: models[74].blobCoreKey,
-  blobBlockOffset: models[74].blobBlockOffset,
-  blobBlockLength: models[74].blobBlockLength,
-  blobByteOffset: models[74].blobByteOffset,
-  modelId: models[74].modelId,
-  expectedSize: models[74].expectedSize,
-  sha256Checksum: models[74].sha256Checksum,
-  addon: models[74].addon,
-  engine: models[74].engine,
-  quantization: models[74].quantization,
-  params: models[74].params
-} as const
-
-export const QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M = {
-  name: 'QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M',
-  src: `registry://${models[75].registrySource}/${models[75].registryPath}`,
-  registryPath: models[75].registryPath,
-  registrySource: models[75].registrySource,
-  blobCoreKey: models[75].blobCoreKey,
-  blobBlockOffset: models[75].blobBlockOffset,
-  blobBlockLength: models[75].blobBlockLength,
-  blobByteOffset: models[75].blobByteOffset,
-  modelId: models[75].modelId,
-  expectedSize: models[75].expectedSize,
-  sha256Checksum: models[75].sha256Checksum,
-  addon: models[75].addon,
-  engine: models[75].engine,
-  quantization: models[75].quantization,
-  params: models[75].params
-} as const
-
-export const QWEN3_5_4B_DFLASH_Q8_0 = {
-  name: 'QWEN3_5_4B_DFLASH_Q8_0',
-  src: `registry://${models[76].registrySource}/${models[76].registryPath}`,
-  registryPath: models[76].registryPath,
-  registrySource: models[76].registrySource,
-  blobCoreKey: models[76].blobCoreKey,
-  blobBlockOffset: models[76].blobBlockOffset,
-  blobBlockLength: models[76].blobBlockLength,
-  blobByteOffset: models[76].blobByteOffset,
-  modelId: models[76].modelId,
-  expectedSize: models[76].expectedSize,
-  sha256Checksum: models[76].sha256Checksum,
-  addon: models[76].addon,
-  engine: models[76].engine,
-  quantization: models[76].quantization,
-  params: models[76].params
-} as const
-
-export const QWEN3_5_9B_DFLASH_Q8_0 = {
-  name: 'QWEN3_5_9B_DFLASH_Q8_0',
-  src: `registry://${models[77].registrySource}/${models[77].registryPath}`,
-  registryPath: models[77].registryPath,
-  registrySource: models[77].registrySource,
-  blobCoreKey: models[77].blobCoreKey,
-  blobBlockOffset: models[77].blobBlockOffset,
-  blobBlockLength: models[77].blobBlockLength,
-  blobByteOffset: models[77].blobByteOffset,
-  modelId: models[77].modelId,
-  expectedSize: models[77].expectedSize,
-  sha256Checksum: models[77].sha256Checksum,
-  addon: models[77].addon,
-  engine: models[77].engine,
-  quantization: models[77].quantization,
-  params: models[77].params
-} as const
-
-export const GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD = {
-  name: 'GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD',
-  src: `registry://${models[78].registrySource}/${models[78].registryPath}`,
-  registryPath: models[78].registryPath,
-  registrySource: models[78].registrySource,
-  blobCoreKey: models[78].blobCoreKey,
-  blobBlockOffset: models[78].blobBlockOffset,
-  blobBlockLength: models[78].blobBlockLength,
-  blobByteOffset: models[78].blobByteOffset,
-  modelId: models[78].modelId,
-  expectedSize: models[78].expectedSize,
-  sha256Checksum: models[78].sha256Checksum,
-  addon: models[78].addon,
-  engine: models[78].engine,
-  quantization: models[78].quantization,
-  params: models[78].params
-} as const
-
-export const MMPROJ_GLM_5_3_FLASH_320B_A18B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_GLM_5_3_FLASH_320B_A18B_MULTIMODAL_BF16',
-  src: `registry://${models[79].registrySource}/${models[79].registryPath}`,
-  registryPath: models[79].registryPath,
-  registrySource: models[79].registrySource,
-  blobCoreKey: models[79].blobCoreKey,
-  blobBlockOffset: models[79].blobBlockOffset,
-  blobBlockLength: models[79].blobBlockLength,
-  blobByteOffset: models[79].blobByteOffset,
-  modelId: models[79].modelId,
-  expectedSize: models[79].expectedSize,
-  sha256Checksum: models[79].sha256Checksum,
-  addon: models[79].addon,
-  engine: models[79].engine,
-  quantization: models[79].quantization,
-  params: models[79].params
-} as const
-
-export const GEMMA4_31B_MULTIMODAL_Q4_K_M = {
-  name: 'GEMMA4_31B_MULTIMODAL_Q4_K_M',
-  src: `registry://${models[80].registrySource}/${models[80].registryPath}`,
-  registryPath: models[80].registryPath,
-  registrySource: models[80].registrySource,
-  blobCoreKey: models[80].blobCoreKey,
-  blobBlockOffset: models[80].blobBlockOffset,
-  blobBlockLength: models[80].blobBlockLength,
-  blobByteOffset: models[80].blobByteOffset,
-  modelId: models[80].modelId,
-  expectedSize: models[80].expectedSize,
-  sha256Checksum: models[80].sha256Checksum,
-  addon: models[80].addon,
-  engine: models[80].engine,
-  quantization: models[80].quantization,
-  params: models[80].params
-} as const
-
-export const GEMMA4_31B_MULTIMODAL_Q6_K = {
-  name: 'GEMMA4_31B_MULTIMODAL_Q6_K',
-  src: `registry://${models[81].registrySource}/${models[81].registryPath}`,
-  registryPath: models[81].registryPath,
-  registrySource: models[81].registrySource,
-  blobCoreKey: models[81].blobCoreKey,
-  blobBlockOffset: models[81].blobBlockOffset,
-  blobBlockLength: models[81].blobBlockLength,
-  blobByteOffset: models[81].blobByteOffset,
-  modelId: models[81].modelId,
-  expectedSize: models[81].expectedSize,
-  sha256Checksum: models[81].sha256Checksum,
-  addon: models[81].addon,
-  engine: models[81].engine,
-  quantization: models[81].quantization,
-  params: models[81].params
-} as const
-
-export const MMPROJ_GEMMA4_31B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_GEMMA4_31B_MULTIMODAL_BF16',
-  src: `registry://${models[82].registrySource}/${models[82].registryPath}`,
-  registryPath: models[82].registryPath,
-  registrySource: models[82].registrySource,
-  blobCoreKey: models[82].blobCoreKey,
-  blobBlockOffset: models[82].blobBlockOffset,
-  blobBlockLength: models[82].blobBlockLength,
-  blobByteOffset: models[82].blobByteOffset,
-  modelId: models[82].modelId,
-  expectedSize: models[82].expectedSize,
-  sha256Checksum: models[82].sha256Checksum,
-  addon: models[82].addon,
-  engine: models[82].engine,
-  quantization: models[82].quantization,
-  params: models[82].params
-} as const
-
-export const MMPROJ_GEMMA4_31B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_GEMMA4_31B_MULTIMODAL_F16',
-  src: `registry://${models[83].registrySource}/${models[83].registryPath}`,
-  registryPath: models[83].registryPath,
-  registrySource: models[83].registrySource,
-  blobCoreKey: models[83].blobCoreKey,
-  blobBlockOffset: models[83].blobBlockOffset,
-  blobBlockLength: models[83].blobBlockLength,
-  blobByteOffset: models[83].blobByteOffset,
-  modelId: models[83].modelId,
-  expectedSize: models[83].expectedSize,
-  sha256Checksum: models[83].sha256Checksum,
-  addon: models[83].addon,
-  engine: models[83].engine,
-  quantization: models[83].quantization,
-  params: models[83].params
-} as const
-
-export const GEMMA4_2B_MULTIMODAL_Q4_K_M = {
-  name: 'GEMMA4_2B_MULTIMODAL_Q4_K_M',
-  src: `registry://${models[84].registrySource}/${models[84].registryPath}`,
-  registryPath: models[84].registryPath,
-  registrySource: models[84].registrySource,
-  blobCoreKey: models[84].blobCoreKey,
-  blobBlockOffset: models[84].blobBlockOffset,
-  blobBlockLength: models[84].blobBlockLength,
-  blobByteOffset: models[84].blobByteOffset,
-  modelId: models[84].modelId,
-  expectedSize: models[84].expectedSize,
-  sha256Checksum: models[84].sha256Checksum,
-  addon: models[84].addon,
-  engine: models[84].engine,
-  quantization: models[84].quantization,
-  params: models[84].params
-} as const
-
-export const GEMMA4_2B_MULTIMODAL_Q6_K = {
-  name: 'GEMMA4_2B_MULTIMODAL_Q6_K',
-  src: `registry://${models[85].registrySource}/${models[85].registryPath}`,
-  registryPath: models[85].registryPath,
-  registrySource: models[85].registrySource,
-  blobCoreKey: models[85].blobCoreKey,
-  blobBlockOffset: models[85].blobBlockOffset,
-  blobBlockLength: models[85].blobBlockLength,
-  blobByteOffset: models[85].blobByteOffset,
-  modelId: models[85].modelId,
-  expectedSize: models[85].expectedSize,
-  sha256Checksum: models[85].sha256Checksum,
-  addon: models[85].addon,
-  engine: models[85].engine,
-  quantization: models[85].quantization,
-  params: models[85].params
-} as const
-
-export const GEMMA4_2B_MULTIMODAL_Q8_0 = {
-  name: 'GEMMA4_2B_MULTIMODAL_Q8_0',
-  src: `registry://${models[86].registrySource}/${models[86].registryPath}`,
-  registryPath: models[86].registryPath,
-  registrySource: models[86].registrySource,
-  blobCoreKey: models[86].blobCoreKey,
-  blobBlockOffset: models[86].blobBlockOffset,
-  blobBlockLength: models[86].blobBlockLength,
-  blobByteOffset: models[86].blobByteOffset,
-  modelId: models[86].modelId,
-  expectedSize: models[86].expectedSize,
-  sha256Checksum: models[86].sha256Checksum,
-  addon: models[86].addon,
-  engine: models[86].engine,
-  quantization: models[86].quantization,
-  params: models[86].params
-} as const
-
-export const MMPROJ_GEMMA4_2B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_GEMMA4_2B_MULTIMODAL_BF16',
-  src: `registry://${models[87].registrySource}/${models[87].registryPath}`,
-  registryPath: models[87].registryPath,
-  registrySource: models[87].registrySource,
-  blobCoreKey: models[87].blobCoreKey,
-  blobBlockOffset: models[87].blobBlockOffset,
-  blobBlockLength: models[87].blobBlockLength,
-  blobByteOffset: models[87].blobByteOffset,
-  modelId: models[87].modelId,
-  expectedSize: models[87].expectedSize,
-  sha256Checksum: models[87].sha256Checksum,
-  addon: models[87].addon,
-  engine: models[87].engine,
-  quantization: models[87].quantization,
-  params: models[87].params
-} as const
-
-export const MMPROJ_GEMMA4_2B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_GEMMA4_2B_MULTIMODAL_F16',
-  src: `registry://${models[88].registrySource}/${models[88].registryPath}`,
-  registryPath: models[88].registryPath,
-  registrySource: models[88].registrySource,
-  blobCoreKey: models[88].blobCoreKey,
-  blobBlockOffset: models[88].blobBlockOffset,
-  blobBlockLength: models[88].blobBlockLength,
-  blobByteOffset: models[88].blobByteOffset,
-  modelId: models[88].modelId,
-  expectedSize: models[88].expectedSize,
-  sha256Checksum: models[88].sha256Checksum,
-  addon: models[88].addon,
-  engine: models[88].engine,
-  quantization: models[88].quantization,
-  params: models[88].params
-} as const
-
-export const GEMMA4_4B_MULTIMODAL_Q4_K_M = {
-  name: 'GEMMA4_4B_MULTIMODAL_Q4_K_M',
-  src: `registry://${models[89].registrySource}/${models[89].registryPath}`,
-  registryPath: models[89].registryPath,
-  registrySource: models[89].registrySource,
-  blobCoreKey: models[89].blobCoreKey,
-  blobBlockOffset: models[89].blobBlockOffset,
-  blobBlockLength: models[89].blobBlockLength,
-  blobByteOffset: models[89].blobByteOffset,
-  modelId: models[89].modelId,
-  expectedSize: models[89].expectedSize,
-  sha256Checksum: models[89].sha256Checksum,
-  addon: models[89].addon,
-  engine: models[89].engine,
-  quantization: models[89].quantization,
-  params: models[89].params
-} as const
-
-export const GEMMA4_4B_MULTIMODAL_Q6_K = {
-  name: 'GEMMA4_4B_MULTIMODAL_Q6_K',
-  src: `registry://${models[90].registrySource}/${models[90].registryPath}`,
-  registryPath: models[90].registryPath,
-  registrySource: models[90].registrySource,
-  blobCoreKey: models[90].blobCoreKey,
-  blobBlockOffset: models[90].blobBlockOffset,
-  blobBlockLength: models[90].blobBlockLength,
-  blobByteOffset: models[90].blobByteOffset,
-  modelId: models[90].modelId,
-  expectedSize: models[90].expectedSize,
-  sha256Checksum: models[90].sha256Checksum,
-  addon: models[90].addon,
-  engine: models[90].engine,
-  quantization: models[90].quantization,
-  params: models[90].params
-} as const
-
-export const MMPROJ_GEMMA4_4B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_GEMMA4_4B_MULTIMODAL_BF16',
-  src: `registry://${models[91].registrySource}/${models[91].registryPath}`,
-  registryPath: models[91].registryPath,
-  registrySource: models[91].registrySource,
-  blobCoreKey: models[91].blobCoreKey,
-  blobBlockOffset: models[91].blobBlockOffset,
-  blobBlockLength: models[91].blobBlockLength,
-  blobByteOffset: models[91].blobByteOffset,
-  modelId: models[91].modelId,
-  expectedSize: models[91].expectedSize,
-  sha256Checksum: models[91].sha256Checksum,
-  addon: models[91].addon,
-  engine: models[91].engine,
-  quantization: models[91].quantization,
-  params: models[91].params
-} as const
-
-export const MMPROJ_GEMMA4_4B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_GEMMA4_4B_MULTIMODAL_F16',
-  src: `registry://${models[92].registrySource}/${models[92].registryPath}`,
-  registryPath: models[92].registryPath,
-  registrySource: models[92].registrySource,
-  blobCoreKey: models[92].blobCoreKey,
-  blobBlockOffset: models[92].blobBlockOffset,
-  blobBlockLength: models[92].blobBlockLength,
-  blobByteOffset: models[92].blobByteOffset,
-  modelId: models[92].modelId,
-  expectedSize: models[92].expectedSize,
-  sha256Checksum: models[92].sha256Checksum,
-  addon: models[92].addon,
-  engine: models[92].engine,
-  quantization: models[92].quantization,
-  params: models[92].params
-} as const
-
-export const MOE_35B_INST_IQ2_XXS = {
-  name: 'MOE_35B_INST_IQ2_XXS',
+export const FLUX_2_KLEIN_4B_Q4_0 = {
+  name: 'FLUX_2_KLEIN_4B_Q4_0',
   src: `registry://${models[93].registrySource}/${models[93].registryPath}`,
   registryPath: models[93].registryPath,
   registrySource: models[93].registrySource,
@@ -22945,8 +24205,8 @@ export const MOE_35B_INST_IQ2_XXS = {
   params: models[93].params
 } as const
 
-export const MOE_35B_INST_Q4_K_M = {
-  name: 'MOE_35B_INST_Q4_K_M',
+export const FLUX_2_KLEIN_4B_Q4_K_M = {
+  name: 'FLUX_2_KLEIN_4B_Q4_K_M',
   src: `registry://${models[94].registrySource}/${models[94].registryPath}`,
   registryPath: models[94].registryPath,
   registrySource: models[94].registrySource,
@@ -22963,8 +24223,8 @@ export const MOE_35B_INST_Q4_K_M = {
   params: models[94].params
 } as const
 
-export const MOE_35B_INST_Q8_0 = {
-  name: 'MOE_35B_INST_Q8_0',
+export const FLUX_2_KLEIN_4B_Q6_K = {
+  name: 'FLUX_2_KLEIN_4B_Q6_K',
   src: `registry://${models[95].registrySource}/${models[95].registryPath}`,
   registryPath: models[95].registryPath,
   registrySource: models[95].registrySource,
@@ -22981,8 +24241,8 @@ export const MOE_35B_INST_Q8_0 = {
   params: models[95].params
 } as const
 
-export const SALAMANDRATA_2B_INST_Q4 = {
-  name: 'SALAMANDRATA_2B_INST_Q4',
+export const FLUX_2_KLEIN_4B_Q8_0 = {
+  name: 'FLUX_2_KLEIN_4B_Q8_0',
   src: `registry://${models[96].registrySource}/${models[96].registryPath}`,
   registryPath: models[96].registryPath,
   registrySource: models[96].registrySource,
@@ -22999,8 +24259,8 @@ export const SALAMANDRATA_2B_INST_Q4 = {
   params: models[96].params
 } as const
 
-export const SALAMANDRATA_2B_INST_Q8 = {
-  name: 'SALAMANDRATA_2B_INST_Q8',
+export const GEMMA_3_12B_Q4_K_XL = {
+  name: 'GEMMA_3_12B_Q4_K_XL',
   src: `registry://${models[97].registrySource}/${models[97].registryPath}`,
   registryPath: models[97].registryPath,
   registrySource: models[97].registrySource,
@@ -23017,8 +24277,8 @@ export const SALAMANDRATA_2B_INST_Q8 = {
   params: models[97].params
 } as const
 
-export const MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0',
+export const LTX_2_3_22B_DISTILLED_EMBEDDINGS_CONNECTORS = {
+  name: 'LTX_2_3_22B_DISTILLED_EMBEDDINGS_CONNECTORS',
   src: `registry://${models[98].registrySource}/${models[98].registryPath}`,
   registryPath: models[98].registryPath,
   registrySource: models[98].registrySource,
@@ -23035,8 +24295,8 @@ export const MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0 = {
   params: models[98].params
 } as const
 
-export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16 = {
-  name: 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16',
+export const LTX_2_3_AUDIO_VAE = {
+  name: 'LTX_2_3_AUDIO_VAE',
   src: `registry://${models[99].registrySource}/${models[99].registryPath}`,
   registryPath: models[99].registryPath,
   registrySource: models[99].registrySource,
@@ -23053,8 +24313,8 @@ export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16 = {
   params: models[99].params
 } as const
 
-export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0',
+export const LTX_2_3_VIDEO_VAE = {
+  name: 'LTX_2_3_VIDEO_VAE',
   src: `registry://${models[100].registrySource}/${models[100].registryPath}`,
   registryPath: models[100].registryPath,
   registrySource: models[100].registrySource,
@@ -23071,8 +24331,8 @@ export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0 = {
   params: models[100].params
 } as const
 
-export const SMOLVLM2_500M_MULTIMODAL_F16 = {
-  name: 'SMOLVLM2_500M_MULTIMODAL_F16',
+export const GTE_LARGE_FP16 = {
+  name: 'GTE_LARGE_FP16',
   src: `registry://${models[101].registrySource}/${models[101].registryPath}`,
   registryPath: models[101].registryPath,
   registrySource: models[101].registrySource,
@@ -23089,8 +24349,8 @@ export const SMOLVLM2_500M_MULTIMODAL_F16 = {
   params: models[101].params
 } as const
 
-export const SMOLVLM2_500M_MULTIMODAL_Q8_0 = {
-  name: 'SMOLVLM2_500M_MULTIMODAL_Q8_0',
+export const EMBEDDINGGEMMA_2_Q8_0 = {
+  name: 'EMBEDDINGGEMMA_2_Q8_0',
   src: `registry://${models[102].registrySource}/${models[102].registryPath}`,
   registryPath: models[102].registryPath,
   registrySource: models[102].registrySource,
@@ -23107,8 +24367,8 @@ export const SMOLVLM2_500M_MULTIMODAL_Q8_0 = {
   params: models[102].params
 } as const
 
-export const SMOLLM2_360M_INST_Q8 = {
-  name: 'SMOLLM2_360M_INST_Q8',
+export const MMPROJ_EMBEDDINGGEMMA_2_Q8_0 = {
+  name: 'MMPROJ_EMBEDDINGGEMMA_2_Q8_0',
   src: `registry://${models[103].registrySource}/${models[103].registryPath}`,
   registryPath: models[103].registryPath,
   registrySource: models[103].registrySource,
@@ -23125,8 +24385,8 @@ export const SMOLLM2_360M_INST_Q8 = {
   params: models[103].params
 } as const
 
-export const QWEN3_8_27B_DFLASH2_Q8_0 = {
-  name: 'QWEN3_8_27B_DFLASH2_Q8_0',
+export const EMBEDDINGGEMMA_300M_BF16 = {
+  name: 'EMBEDDINGGEMMA_300M_BF16',
   src: `registry://${models[104].registrySource}/${models[104].registryPath}`,
   registryPath: models[104].registryPath,
   registrySource: models[104].registrySource,
@@ -23143,8 +24403,8 @@ export const QWEN3_8_27B_DFLASH2_Q8_0 = {
   params: models[104].params
 } as const
 
-export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0 = {
-  name: 'QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0',
+export const EMBEDDINGGEMMA_300M_Q4_0 = {
+  name: 'EMBEDDINGGEMMA_300M_Q4_0',
   src: `registry://${models[105].registrySource}/${models[105].registryPath}`,
   registryPath: models[105].registryPath,
   registrySource: models[105].registrySource,
@@ -23161,8 +24421,8 @@ export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0 = {
   params: models[105].params
 } as const
 
-export const LASER_DOLPHIN_2X7B_INST_Q2_K = {
-  name: 'LASER_DOLPHIN_2X7B_INST_Q2_K',
+export const EMBEDDINGGEMMA_300M_Q8_0 = {
+  name: 'EMBEDDINGGEMMA_300M_Q8_0',
   src: `registry://${models[106].registrySource}/${models[106].registryPath}`,
   registryPath: models[106].registryPath,
   registrySource: models[106].registrySource,
@@ -23179,8 +24439,8 @@ export const LASER_DOLPHIN_2X7B_INST_Q2_K = {
   params: models[106].params
 } as const
 
-export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0 = {
-  name: 'INKLING2_MINI_26B_A3B_DFLASH2_Q8_0',
+export const GTE_LARGE_335M_FP16_SHARD = {
+  name: 'GTE_LARGE_335M_FP16_SHARD',
   src: `registry://${models[107].registrySource}/${models[107].registryPath}`,
   registryPath: models[107].registryPath,
   registrySource: models[107].registrySource,
@@ -23197,8 +24457,8 @@ export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0 = {
   params: models[107].params
 } as const
 
-export const AFRICAN_4B_TRANSLATION_Q4_K_M = {
-  name: 'AFRICAN_4B_TRANSLATION_Q4_K_M',
+export const GTE_LARGE_335M_FP16_TENSORS = {
+  name: 'GTE_LARGE_335M_FP16_TENSORS',
   src: `registry://${models[108].registrySource}/${models[108].registryPath}`,
   registryPath: models[108].registryPath,
   registrySource: models[108].registrySource,
@@ -23215,8 +24475,8 @@ export const AFRICAN_4B_TRANSLATION_Q4_K_M = {
   params: models[108].params
 } as const
 
-export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M = {
-  name: 'LLAMA_TOOL_CALLING_1B_INST_Q4_K_M',
+export const LAYA_421M_F16 = {
+  name: 'LAYA_421M_F16',
   src: `registry://${models[109].registrySource}/${models[109].registryPath}`,
   registryPath: models[109].registryPath,
   registrySource: models[109].registrySource,
@@ -23233,8 +24493,8 @@ export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M = {
   params: models[109].params
 } as const
 
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0',
+export const LAYA_MULTILINGUAL_322M_F16 = {
+  name: 'LAYA_MULTILINGUAL_322M_F16',
   src: `registry://${models[110].registrySource}/${models[110].registryPath}`,
   registryPath: models[110].registryPath,
   registrySource: models[110].registrySource,
@@ -23251,8 +24511,8 @@ export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0 = {
   params: models[110].params
 } as const
 
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0',
+export const LAYA_MULTILINGUAL_322M_Q8_0 = {
+  name: 'LAYA_MULTILINGUAL_322M_Q8_0',
   src: `registry://${models[111].registrySource}/${models[111].registryPath}`,
   registryPath: models[111].registryPath,
   registrySource: models[111].registrySource,
@@ -23269,8 +24529,8 @@ export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0 = {
   params: models[111].params
 } as const
 
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0',
+export const LAYA_421M_Q8_0 = {
+  name: 'LAYA_421M_Q8_0',
   src: `registry://${models[112].registrySource}/${models[112].registryPath}`,
   registryPath: models[112].registryPath,
   registrySource: models[112].registrySource,
@@ -23287,8 +24547,8 @@ export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0 = {
   params: models[112].params
 } as const
 
-export const OCR_0_6B_MULTIMODAL_Q4_K_M = {
-  name: 'OCR_0_6B_MULTIMODAL_Q4_K_M',
+export const LAYA_TYPED_DECISIONS_421M_F16 = {
+  name: 'LAYA_TYPED_DECISIONS_421M_F16',
   src: `registry://${models[113].registrySource}/${models[113].registryPath}`,
   registryPath: models[113].registryPath,
   registrySource: models[113].registrySource,
@@ -23305,8 +24565,8 @@ export const OCR_0_6B_MULTIMODAL_Q4_K_M = {
   params: models[113].params
 } as const
 
-export const MMPROJ_OCR_0_6B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_OCR_0_6B_MULTIMODAL_F16',
+export const LAYA_TYPED_DECISIONS_421M_Q8_0 = {
+  name: 'LAYA_TYPED_DECISIONS_421M_Q8_0',
   src: `registry://${models[114].registrySource}/${models[114].registryPath}`,
   registryPath: models[114].registryPath,
   registrySource: models[114].registrySource,
@@ -23323,8 +24583,8 @@ export const MMPROJ_OCR_0_6B_MULTIMODAL_F16 = {
   params: models[114].params
 } as const
 
-export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0',
+export const QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M = {
+  name: 'QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M',
   src: `registry://${models[115].registrySource}/${models[115].registryPath}`,
   registryPath: models[115].registryPath,
   registrySource: models[115].registrySource,
@@ -23341,8 +24601,8 @@ export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0 = {
   params: models[115].params
 } as const
 
-export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0 = {
-  name: 'TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0',
+export const QWEN3_5_4B_DFLASH_Q8_0 = {
+  name: 'QWEN3_5_4B_DFLASH_Q8_0',
   src: `registry://${models[116].registrySource}/${models[116].registryPath}`,
   registryPath: models[116].registryPath,
   registrySource: models[116].registrySource,
@@ -23359,8 +24619,8 @@ export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0 = {
   params: models[116].params
 } as const
 
-export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0 = {
-  name: 'TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0',
+export const QWEN3_5_9B_DFLASH_Q8_0 = {
+  name: 'QWEN3_5_9B_DFLASH_Q8_0',
   src: `registry://${models[117].registrySource}/${models[117].registryPath}`,
   registryPath: models[117].registryPath,
   registrySource: models[117].registrySource,
@@ -23377,8 +24637,8 @@ export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0 = {
   params: models[117].params
 } as const
 
-export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0 = {
-  name: 'TERNARY_BONSAI_2_5_27B_MTP_Q2_0',
+export const GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD = {
+  name: 'GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD',
   src: `registry://${models[118].registrySource}/${models[118].registryPath}`,
   registryPath: models[118].registryPath,
   registrySource: models[118].registrySource,
@@ -23395,8 +24655,8 @@ export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0 = {
   params: models[118].params
 } as const
 
-export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0 = {
-  name: 'TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0',
+export const MMPROJ_GLM_5_3_FLASH_320B_A18B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_GLM_5_3_FLASH_320B_A18B_MULTIMODAL_BF16',
   src: `registry://${models[119].registrySource}/${models[119].registryPath}`,
   registryPath: models[119].registryPath,
   registrySource: models[119].registrySource,
@@ -23413,8 +24673,8 @@ export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0 = {
   params: models[119].params
 } as const
 
-export const BITNET_B1_58_3B_BASE_TQ2_0 = {
-  name: 'BITNET_B1_58_3B_BASE_TQ2_0',
+export const GEMMA4_31B_MULTIMODAL_Q4_K_M = {
+  name: 'GEMMA4_31B_MULTIMODAL_Q4_K_M',
   src: `registry://${models[120].registrySource}/${models[120].registryPath}`,
   registryPath: models[120].registryPath,
   registrySource: models[120].registrySource,
@@ -23431,8 +24691,8 @@ export const BITNET_B1_58_3B_BASE_TQ2_0 = {
   params: models[120].params
 } as const
 
-export const BITNET_0_7B_BASE_TQ2_0 = {
-  name: 'BITNET_0_7B_BASE_TQ2_0',
+export const GEMMA4_31B_MULTIMODAL_Q6_K = {
+  name: 'GEMMA4_31B_MULTIMODAL_Q6_K',
   src: `registry://${models[121].registrySource}/${models[121].registryPath}`,
   registryPath: models[121].registryPath,
   registrySource: models[121].registrySource,
@@ -23449,8 +24709,8 @@ export const BITNET_0_7B_BASE_TQ2_0 = {
   params: models[121].params
 } as const
 
-export const BITNET_1B_BASE_TQ2_0 = {
-  name: 'BITNET_1B_BASE_TQ2_0',
+export const MMPROJ_GEMMA4_31B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_GEMMA4_31B_MULTIMODAL_BF16',
   src: `registry://${models[122].registrySource}/${models[122].registryPath}`,
   registryPath: models[122].registryPath,
   registrySource: models[122].registrySource,
@@ -23467,8 +24727,8 @@ export const BITNET_1B_BASE_TQ2_0 = {
   params: models[122].params
 } as const
 
-export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD = {
-  name: 'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD',
+export const MMPROJ_GEMMA4_31B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_GEMMA4_31B_MULTIMODAL_F16',
   src: `registry://${models[123].registrySource}/${models[123].registryPath}`,
   registryPath: models[123].registryPath,
   registrySource: models[123].registrySource,
@@ -23485,8 +24745,8 @@ export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD = {
   params: models[123].params
 } as const
 
-export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD = {
-  name: 'DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD',
+export const GEMMA4_2B_MULTIMODAL_Q4_K_M = {
+  name: 'GEMMA4_2B_MULTIMODAL_Q4_K_M',
   src: `registry://${models[124].registrySource}/${models[124].registryPath}`,
   registryPath: models[124].registryPath,
   registrySource: models[124].registrySource,
@@ -23503,8 +24763,8 @@ export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD = {
   params: models[124].params
 } as const
 
-export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS = {
-  name: 'DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS',
+export const GEMMA4_2B_MULTIMODAL_Q6_K = {
+  name: 'GEMMA4_2B_MULTIMODAL_Q6_K',
   src: `registry://${models[125].registrySource}/${models[125].registryPath}`,
   registryPath: models[125].registryPath,
   registrySource: models[125].registrySource,
@@ -23521,8 +24781,8 @@ export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS = {
   params: models[125].params
 } as const
 
-export const GPT_OSS_120B_INST_Q4_K_M_SHARD = {
-  name: 'GPT_OSS_120B_INST_Q4_K_M_SHARD',
+export const GEMMA4_2B_MULTIMODAL_Q8_0 = {
+  name: 'GEMMA4_2B_MULTIMODAL_Q8_0',
   src: `registry://${models[126].registrySource}/${models[126].registryPath}`,
   registryPath: models[126].registryPath,
   registrySource: models[126].registrySource,
@@ -23539,8 +24799,8 @@ export const GPT_OSS_120B_INST_Q4_K_M_SHARD = {
   params: models[126].params
 } as const
 
-export const GPT_OSS_120B_INST_Q4_K_M_TENSORS = {
-  name: 'GPT_OSS_120B_INST_Q4_K_M_TENSORS',
+export const MMPROJ_GEMMA4_2B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_GEMMA4_2B_MULTIMODAL_BF16',
   src: `registry://${models[127].registrySource}/${models[127].registryPath}`,
   registryPath: models[127].registryPath,
   registrySource: models[127].registrySource,
@@ -23557,8 +24817,8 @@ export const GPT_OSS_120B_INST_Q4_K_M_TENSORS = {
   params: models[127].params
 } as const
 
-export const LLAMA_3_2_1B_INST_Q4_0_SHARD = {
-  name: 'LLAMA_3_2_1B_INST_Q4_0_SHARD',
+export const MMPROJ_GEMMA4_2B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_GEMMA4_2B_MULTIMODAL_F16',
   src: `registry://${models[128].registrySource}/${models[128].registryPath}`,
   registryPath: models[128].registryPath,
   registrySource: models[128].registrySource,
@@ -23575,8 +24835,8 @@ export const LLAMA_3_2_1B_INST_Q4_0_SHARD = {
   params: models[128].params
 } as const
 
-export const LLAMA_3_2_1B_INST_Q4_0_TENSORS = {
-  name: 'LLAMA_3_2_1B_INST_Q4_0_TENSORS',
+export const GEMMA4_4B_MULTIMODAL_Q4_K_M = {
+  name: 'GEMMA4_4B_MULTIMODAL_Q4_K_M',
   src: `registry://${models[129].registrySource}/${models[129].registryPath}`,
   registryPath: models[129].registryPath,
   registrySource: models[129].registrySource,
@@ -23593,8 +24853,8 @@ export const LLAMA_3_2_1B_INST_Q4_0_TENSORS = {
   params: models[129].params
 } as const
 
-export const MEDGEMMA_4B_IT_Q4_1_SHARD = {
-  name: 'MEDGEMMA_4B_IT_Q4_1_SHARD',
+export const GEMMA4_4B_MULTIMODAL_Q6_K = {
+  name: 'GEMMA4_4B_MULTIMODAL_Q6_K',
   src: `registry://${models[130].registrySource}/${models[130].registryPath}`,
   registryPath: models[130].registryPath,
   registrySource: models[130].registrySource,
@@ -23611,8 +24871,8 @@ export const MEDGEMMA_4B_IT_Q4_1_SHARD = {
   params: models[130].params
 } as const
 
-export const MEDGEMMA_4B_IT_Q4_1_TENSORS = {
-  name: 'MEDGEMMA_4B_IT_Q4_1_TENSORS',
+export const MMPROJ_GEMMA4_4B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_GEMMA4_4B_MULTIMODAL_BF16',
   src: `registry://${models[131].registrySource}/${models[131].registryPath}`,
   registryPath: models[131].registryPath,
   registrySource: models[131].registrySource,
@@ -23629,8 +24889,8 @@ export const MEDGEMMA_4B_IT_Q4_1_TENSORS = {
   params: models[131].params
 } as const
 
-export const MEDGEMMA_4B_IT_Q8_0_SHARD = {
-  name: 'MEDGEMMA_4B_IT_Q8_0_SHARD',
+export const MMPROJ_GEMMA4_4B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_GEMMA4_4B_MULTIMODAL_F16',
   src: `registry://${models[132].registrySource}/${models[132].registryPath}`,
   registryPath: models[132].registryPath,
   registrySource: models[132].registrySource,
@@ -23647,8 +24907,8 @@ export const MEDGEMMA_4B_IT_Q8_0_SHARD = {
   params: models[132].params
 } as const
 
-export const QWEN3_1_7B_INST_Q4_SHARD = {
-  name: 'QWEN3_1_7B_INST_Q4_SHARD',
+export const MOE_35B_INST_IQ2_XXS = {
+  name: 'MOE_35B_INST_IQ2_XXS',
   src: `registry://${models[133].registrySource}/${models[133].registryPath}`,
   registryPath: models[133].registryPath,
   registrySource: models[133].registrySource,
@@ -23665,8 +24925,8 @@ export const QWEN3_1_7B_INST_Q4_SHARD = {
   params: models[133].params
 } as const
 
-export const QWEN3_1_7B_INST_Q4_TENSORS = {
-  name: 'QWEN3_1_7B_INST_Q4_TENSORS',
+export const MOE_35B_INST_Q4_K_M = {
+  name: 'MOE_35B_INST_Q4_K_M',
   src: `registry://${models[134].registrySource}/${models[134].registryPath}`,
   registryPath: models[134].registryPath,
   registrySource: models[134].registrySource,
@@ -23683,8 +24943,8 @@ export const QWEN3_1_7B_INST_Q4_TENSORS = {
   params: models[134].params
 } as const
 
-export const QWEN3_4B_INST_Q4_K_M = {
-  name: 'QWEN3_4B_INST_Q4_K_M',
+export const MOE_35B_INST_Q8_0 = {
+  name: 'MOE_35B_INST_Q8_0',
   src: `registry://${models[135].registrySource}/${models[135].registryPath}`,
   registryPath: models[135].registryPath,
   registrySource: models[135].registrySource,
@@ -23701,8 +24961,8 @@ export const QWEN3_4B_INST_Q4_K_M = {
   params: models[135].params
 } as const
 
-export const QWEN3_4B_INST_Q4_SHARD = {
-  name: 'QWEN3_4B_INST_Q4_SHARD',
+export const SALAMANDRATA_2B_INST_Q4 = {
+  name: 'SALAMANDRATA_2B_INST_Q4',
   src: `registry://${models[136].registrySource}/${models[136].registryPath}`,
   registryPath: models[136].registryPath,
   registrySource: models[136].registrySource,
@@ -23719,8 +24979,8 @@ export const QWEN3_4B_INST_Q4_SHARD = {
   params: models[136].params
 } as const
 
-export const QWEN3_4B_INST_Q4_TENSORS = {
-  name: 'QWEN3_4B_INST_Q4_TENSORS',
+export const SALAMANDRATA_2B_INST_Q8 = {
+  name: 'SALAMANDRATA_2B_INST_Q8',
   src: `registry://${models[137].registrySource}/${models[137].registryPath}`,
   registryPath: models[137].registryPath,
   registrySource: models[137].registrySource,
@@ -23737,8 +24997,8 @@ export const QWEN3_4B_INST_Q4_TENSORS = {
   params: models[137].params
 } as const
 
-export const SALAMANDRATA_2B_INST_Q4_SHARD = {
-  name: 'SALAMANDRATA_2B_INST_Q4_SHARD',
+export const MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0',
   src: `registry://${models[138].registrySource}/${models[138].registryPath}`,
   registryPath: models[138].registryPath,
   registrySource: models[138].registrySource,
@@ -23755,8 +25015,8 @@ export const SALAMANDRATA_2B_INST_Q4_SHARD = {
   params: models[138].params
 } as const
 
-export const SALAMANDRATA_2B_INST_Q4_TENSORS = {
-  name: 'SALAMANDRATA_2B_INST_Q4_TENSORS',
+export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16 = {
+  name: 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16',
   src: `registry://${models[139].registrySource}/${models[139].registryPath}`,
   registryPath: models[139].registryPath,
   registrySource: models[139].registrySource,
@@ -23773,8 +25033,8 @@ export const SALAMANDRATA_2B_INST_Q4_TENSORS = {
   params: models[139].params
 } as const
 
-export const SALAMANDRATA_2B_INST_Q8_SHARD = {
-  name: 'SALAMANDRATA_2B_INST_Q8_SHARD',
+export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0',
   src: `registry://${models[140].registrySource}/${models[140].registryPath}`,
   registryPath: models[140].registryPath,
   registrySource: models[140].registrySource,
@@ -23791,8 +25051,8 @@ export const SALAMANDRATA_2B_INST_Q8_SHARD = {
   params: models[140].params
 } as const
 
-export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_OCR_3B_MULTIMODAL_Q8_0',
+export const SMOLVLM2_500M_MULTIMODAL_F16 = {
+  name: 'SMOLVLM2_500M_MULTIMODAL_F16',
   src: `registry://${models[141].registrySource}/${models[141].registryPath}`,
   registryPath: models[141].registryPath,
   registrySource: models[141].registrySource,
@@ -23809,8 +25069,8 @@ export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0 = {
   params: models[141].params
 } as const
 
-export const BOTPSY_0_8B_TOOL_CALLING_BF16 = {
-  name: 'BOTPSY_0_8B_TOOL_CALLING_BF16',
+export const SMOLVLM2_500M_MULTIMODAL_Q8_0 = {
+  name: 'SMOLVLM2_500M_MULTIMODAL_Q8_0',
   src: `registry://${models[142].registrySource}/${models[142].registryPath}`,
   registryPath: models[142].registryPath,
   registrySource: models[142].registrySource,
@@ -23827,8 +25087,8 @@ export const BOTPSY_0_8B_TOOL_CALLING_BF16 = {
   params: models[142].params
 } as const
 
-export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M = {
-  name: 'BOTPSY_0_8B_TOOL_CALLING_Q4_K_M',
+export const SMOLLM2_360M_INST_Q8 = {
+  name: 'SMOLLM2_360M_INST_Q8',
   src: `registry://${models[143].registrySource}/${models[143].registryPath}`,
   registryPath: models[143].registryPath,
   registrySource: models[143].registrySource,
@@ -23845,8 +25105,8 @@ export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M = {
   params: models[143].params
 } as const
 
-export const BOTPSY_0_8B_TOOL_CALLING_Q8_0 = {
-  name: 'BOTPSY_0_8B_TOOL_CALLING_Q8_0',
+export const QWEN3_8_27B_DFLASH2_Q8_0 = {
+  name: 'QWEN3_8_27B_DFLASH2_Q8_0',
   src: `registry://${models[144].registrySource}/${models[144].registryPath}`,
   registryPath: models[144].registryPath,
   registrySource: models[144].registrySource,
@@ -23863,8 +25123,8 @@ export const BOTPSY_0_8B_TOOL_CALLING_Q8_0 = {
   params: models[144].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_BF16 = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_BF16',
+export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0 = {
+  name: 'QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0',
   src: `registry://${models[145].registrySource}/${models[145].registryPath}`,
   registryPath: models[145].registryPath,
   registrySource: models[145].registrySource,
@@ -23881,8 +25141,8 @@ export const HEALTHCARE_1_7B_MEDICAL_BF16 = {
   params: models[145].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_IQ3_M = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_IQ3_M',
+export const LASER_DOLPHIN_2X7B_INST_Q2_K = {
+  name: 'LASER_DOLPHIN_2X7B_INST_Q2_K',
   src: `registry://${models[146].registrySource}/${models[146].registryPath}`,
   registryPath: models[146].registryPath,
   registrySource: models[146].registrySource,
@@ -23899,8 +25159,8 @@ export const HEALTHCARE_1_7B_MEDICAL_IQ3_M = {
   params: models[146].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_IQ3_XXS',
+export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0 = {
+  name: 'INKLING2_MINI_26B_A3B_DFLASH2_Q8_0',
   src: `registry://${models[147].registrySource}/${models[147].registryPath}`,
   registryPath: models[147].registryPath,
   registrySource: models[147].registrySource,
@@ -23917,8 +25177,8 @@ export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS = {
   params: models[147].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_IQ4_NL',
+export const AFRICAN_4B_TRANSLATION_Q4_K_M = {
+  name: 'AFRICAN_4B_TRANSLATION_Q4_K_M',
   src: `registry://${models[148].registrySource}/${models[148].registryPath}`,
   registryPath: models[148].registryPath,
   registrySource: models[148].registrySource,
@@ -23935,8 +25195,8 @@ export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL = {
   params: models[148].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_IQ4_XS',
+export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M = {
+  name: 'LLAMA_TOOL_CALLING_1B_INST_Q4_K_M',
   src: `registry://${models[149].registrySource}/${models[149].registryPath}`,
   registryPath: models[149].registryPath,
   registrySource: models[149].registrySource,
@@ -23953,8 +25213,8 @@ export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS = {
   params: models[149].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_Q4_K_M',
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0',
   src: `registry://${models[150].registrySource}/${models[150].registryPath}`,
   registryPath: models[150].registryPath,
   registrySource: models[150].registrySource,
@@ -23971,8 +25231,8 @@ export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M = {
   params: models[150].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_Q5_K_M',
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0',
   src: `registry://${models[151].registrySource}/${models[151].registryPath}`,
   registryPath: models[151].registryPath,
   registrySource: models[151].registrySource,
@@ -23989,8 +25249,8 @@ export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M = {
   params: models[151].params
 } as const
 
-export const HEALTHCARE_1_7B_MEDICAL_Q8_0 = {
-  name: 'HEALTHCARE_1_7B_MEDICAL_Q8_0',
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0',
   src: `registry://${models[152].registrySource}/${models[152].registryPath}`,
   registryPath: models[152].registryPath,
   registrySource: models[152].registrySource,
@@ -24007,8 +25267,8 @@ export const HEALTHCARE_1_7B_MEDICAL_Q8_0 = {
   params: models[152].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_BF16 = {
-  name: 'HEALTHCARE_4B_MEDICAL_BF16',
+export const OCR_0_6B_MULTIMODAL_Q4_K_M = {
+  name: 'OCR_0_6B_MULTIMODAL_Q4_K_M',
   src: `registry://${models[153].registrySource}/${models[153].registryPath}`,
   registryPath: models[153].registryPath,
   registrySource: models[153].registrySource,
@@ -24025,8 +25285,8 @@ export const HEALTHCARE_4B_MEDICAL_BF16 = {
   params: models[153].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_IQ3_M = {
-  name: 'HEALTHCARE_4B_MEDICAL_IQ3_M',
+export const MMPROJ_OCR_0_6B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_OCR_0_6B_MULTIMODAL_F16',
   src: `registry://${models[154].registrySource}/${models[154].registryPath}`,
   registryPath: models[154].registryPath,
   registrySource: models[154].registrySource,
@@ -24043,8 +25303,8 @@ export const HEALTHCARE_4B_MEDICAL_IQ3_M = {
   params: models[154].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_IQ3_XXS = {
-  name: 'HEALTHCARE_4B_MEDICAL_IQ3_XXS',
+export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0',
   src: `registry://${models[155].registrySource}/${models[155].registryPath}`,
   registryPath: models[155].registryPath,
   registrySource: models[155].registrySource,
@@ -24061,8 +25321,8 @@ export const HEALTHCARE_4B_MEDICAL_IQ3_XXS = {
   params: models[155].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_IQ4_NL = {
-  name: 'HEALTHCARE_4B_MEDICAL_IQ4_NL',
+export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0 = {
+  name: 'TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0',
   src: `registry://${models[156].registrySource}/${models[156].registryPath}`,
   registryPath: models[156].registryPath,
   registrySource: models[156].registrySource,
@@ -24079,8 +25339,8 @@ export const HEALTHCARE_4B_MEDICAL_IQ4_NL = {
   params: models[156].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_IQ4_XS = {
-  name: 'HEALTHCARE_4B_MEDICAL_IQ4_XS',
+export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0 = {
+  name: 'TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0',
   src: `registry://${models[157].registrySource}/${models[157].registryPath}`,
   registryPath: models[157].registryPath,
   registrySource: models[157].registrySource,
@@ -24097,8 +25357,8 @@ export const HEALTHCARE_4B_MEDICAL_IQ4_XS = {
   params: models[157].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_Q4_K_M = {
-  name: 'HEALTHCARE_4B_MEDICAL_Q4_K_M',
+export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0 = {
+  name: 'TERNARY_BONSAI_2_5_27B_MTP_Q2_0',
   src: `registry://${models[158].registrySource}/${models[158].registryPath}`,
   registryPath: models[158].registryPath,
   registrySource: models[158].registrySource,
@@ -24115,8 +25375,8 @@ export const HEALTHCARE_4B_MEDICAL_Q4_K_M = {
   params: models[158].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_Q5_K_M = {
-  name: 'HEALTHCARE_4B_MEDICAL_Q5_K_M',
+export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0 = {
+  name: 'TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0',
   src: `registry://${models[159].registrySource}/${models[159].registryPath}`,
   registryPath: models[159].registryPath,
   registrySource: models[159].registrySource,
@@ -24133,8 +25393,8 @@ export const HEALTHCARE_4B_MEDICAL_Q5_K_M = {
   params: models[159].params
 } as const
 
-export const HEALTHCARE_4B_MEDICAL_Q8_0 = {
-  name: 'HEALTHCARE_4B_MEDICAL_Q8_0',
+export const BITNET_B1_58_3B_BASE_TQ2_0 = {
+  name: 'BITNET_B1_58_3B_BASE_TQ2_0',
   src: `registry://${models[160].registrySource}/${models[160].registryPath}`,
   registryPath: models[160].registryPath,
   registrySource: models[160].registrySource,
@@ -24151,8 +25411,8 @@ export const HEALTHCARE_4B_MEDICAL_Q8_0 = {
   params: models[160].params
 } as const
 
-export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M = {
-  name: 'TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M',
+export const BITNET_0_7B_BASE_TQ2_0 = {
+  name: 'BITNET_0_7B_BASE_TQ2_0',
   src: `registry://${models[161].registrySource}/${models[161].registryPath}`,
   registryPath: models[161].registryPath,
   registrySource: models[161].registrySource,
@@ -24169,8 +25429,8 @@ export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M = {
   params: models[161].params
 } as const
 
-export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0 = {
-  name: 'TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0',
+export const BITNET_1B_BASE_TQ2_0 = {
+  name: 'BITNET_1B_BASE_TQ2_0',
   src: `registry://${models[162].registrySource}/${models[162].registryPath}`,
   registryPath: models[162].registryPath,
   registrySource: models[162].registrySource,
@@ -24187,8 +25447,8 @@ export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0 = {
   params: models[162].params
 } as const
 
-export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M = {
-  name: 'TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M',
+export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD = {
+  name: 'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD',
   src: `registry://${models[163].registrySource}/${models[163].registryPath}`,
   registryPath: models[163].registryPath,
   registrySource: models[163].registrySource,
@@ -24205,8 +25465,8 @@ export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M = {
   params: models[163].params
 } as const
 
-export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0 = {
-  name: 'TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0',
+export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD = {
+  name: 'DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD',
   src: `registry://${models[164].registrySource}/${models[164].registryPath}`,
   registryPath: models[164].registryPath,
   registrySource: models[164].registrySource,
@@ -24223,8 +25483,8 @@ export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0 = {
   params: models[164].params
 } as const
 
-export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M = {
-  name: 'TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M',
+export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS = {
+  name: 'DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS',
   src: `registry://${models[165].registrySource}/${models[165].registryPath}`,
   registryPath: models[165].registryPath,
   registrySource: models[165].registrySource,
@@ -24241,8 +25501,8 @@ export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M = {
   params: models[165].params
 } as const
 
-export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0 = {
-  name: 'TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0',
+export const GPT_OSS_120B_INST_Q4_K_M_SHARD = {
+  name: 'GPT_OSS_120B_INST_Q4_K_M_SHARD',
   src: `registry://${models[166].registrySource}/${models[166].registryPath}`,
   registryPath: models[166].registryPath,
   registrySource: models[166].registrySource,
@@ -24259,8 +25519,8 @@ export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0 = {
   params: models[166].params
 } as const
 
-export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0 = {
-  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+export const GPT_OSS_120B_INST_Q4_K_M_TENSORS = {
+  name: 'GPT_OSS_120B_INST_Q4_K_M_TENSORS',
   src: `registry://${models[167].registrySource}/${models[167].registryPath}`,
   registryPath: models[167].registryPath,
   registrySource: models[167].registrySource,
@@ -24277,8 +25537,8 @@ export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0 = {
   params: models[167].params
 } as const
 
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M = {
-  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M',
+export const LLAMA_3_2_1B_INST_Q4_0_SHARD = {
+  name: 'LLAMA_3_2_1B_INST_Q4_0_SHARD',
   src: `registry://${models[168].registrySource}/${models[168].registryPath}`,
   registryPath: models[168].registryPath,
   registrySource: models[168].registrySource,
@@ -24295,8 +25555,8 @@ export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M = {
   params: models[168].params
 } as const
 
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0 = {
-  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+export const LLAMA_3_2_1B_INST_Q4_0_TENSORS = {
+  name: 'LLAMA_3_2_1B_INST_Q4_0_TENSORS',
   src: `registry://${models[169].registrySource}/${models[169].registryPath}`,
   registryPath: models[169].registryPath,
   registrySource: models[169].registrySource,
@@ -24313,8 +25573,8 @@ export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0 = {
   params: models[169].params
 } as const
 
-export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1 = {
-  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1',
+export const MEDGEMMA_4B_IT_Q4_1_SHARD = {
+  name: 'MEDGEMMA_4B_IT_Q4_1_SHARD',
   src: `registry://${models[170].registrySource}/${models[170].registryPath}`,
   registryPath: models[170].registryPath,
   registrySource: models[170].registrySource,
@@ -24331,8 +25591,8 @@ export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1 = {
   params: models[170].params
 } as const
 
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1 = {
-  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1',
+export const MEDGEMMA_4B_IT_Q4_1_TENSORS = {
+  name: 'MEDGEMMA_4B_IT_Q4_1_TENSORS',
   src: `registry://${models[171].registrySource}/${models[171].registryPath}`,
   registryPath: models[171].registryPath,
   registrySource: models[171].registrySource,
@@ -24349,8 +25609,8 @@ export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1 = {
   params: models[171].params
 } as const
 
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1 = {
-  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1',
+export const MEDGEMMA_4B_IT_Q8_0_SHARD = {
+  name: 'MEDGEMMA_4B_IT_Q8_0_SHARD',
   src: `registry://${models[172].registrySource}/${models[172].registryPath}`,
   registryPath: models[172].registryPath,
   registrySource: models[172].registrySource,
@@ -24367,8 +25627,8 @@ export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1 = {
   params: models[172].params
 } as const
 
-export const QWEN3_8B_INST_Q4_K_M = {
-  name: 'QWEN3_8B_INST_Q4_K_M',
+export const QWEN3_1_7B_INST_Q4_SHARD = {
+  name: 'QWEN3_1_7B_INST_Q4_SHARD',
   src: `registry://${models[173].registrySource}/${models[173].registryPath}`,
   registryPath: models[173].registryPath,
   registrySource: models[173].registrySource,
@@ -24385,8 +25645,8 @@ export const QWEN3_8B_INST_Q4_K_M = {
   params: models[173].params
 } as const
 
-export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K = {
-  name: 'MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K',
+export const QWEN3_1_7B_INST_Q4_TENSORS = {
+  name: 'QWEN3_1_7B_INST_Q4_TENSORS',
   src: `registry://${models[174].registrySource}/${models[174].registryPath}`,
   registryPath: models[174].registryPath,
   registrySource: models[174].registrySource,
@@ -24403,8 +25663,8 @@ export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K = {
   params: models[174].params
 } as const
 
-export const QWEN3VL_2B_MULTIMODAL_Q4_K = {
-  name: 'QWEN3VL_2B_MULTIMODAL_Q4_K',
+export const QWEN3_4B_INST_Q4_K_M = {
+  name: 'QWEN3_4B_INST_Q4_K_M',
   src: `registry://${models[175].registrySource}/${models[175].registryPath}`,
   registryPath: models[175].registryPath,
   registrySource: models[175].registrySource,
@@ -24421,8 +25681,8 @@ export const QWEN3VL_2B_MULTIMODAL_Q4_K = {
   params: models[175].params
 } as const
 
-export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD = {
-  name: 'DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD',
+export const QWEN3_4B_INST_Q4_SHARD = {
+  name: 'QWEN3_4B_INST_Q4_SHARD',
   src: `registry://${models[176].registrySource}/${models[176].registryPath}`,
   registryPath: models[176].registryPath,
   registrySource: models[176].registrySource,
@@ -24439,8 +25699,8 @@ export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD = {
   params: models[176].params
 } as const
 
-export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0 = {
-  name: 'DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0',
+export const QWEN3_4B_INST_Q4_TENSORS = {
+  name: 'QWEN3_4B_INST_Q4_TENSORS',
   src: `registry://${models[177].registrySource}/${models[177].registryPath}`,
   registryPath: models[177].registryPath,
   registrySource: models[177].registrySource,
@@ -24457,8 +25717,8 @@ export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0 = {
   params: models[177].params
 } as const
 
-export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16',
+export const SALAMANDRATA_2B_INST_Q4_SHARD = {
+  name: 'SALAMANDRATA_2B_INST_Q4_SHARD',
   src: `registry://${models[178].registrySource}/${models[178].registryPath}`,
   registryPath: models[178].registryPath,
   registrySource: models[178].registrySource,
@@ -24475,8 +25735,8 @@ export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16 = {
   params: models[178].params
 } as const
 
-export const GPT_OSS_20B_INST_Q4_K_M = {
-  name: 'GPT_OSS_20B_INST_Q4_K_M',
+export const SALAMANDRATA_2B_INST_Q4_TENSORS = {
+  name: 'SALAMANDRATA_2B_INST_Q4_TENSORS',
   src: `registry://${models[179].registrySource}/${models[179].registryPath}`,
   registryPath: models[179].registryPath,
   registrySource: models[179].registrySource,
@@ -24493,8 +25753,8 @@ export const GPT_OSS_20B_INST_Q4_K_M = {
   params: models[179].params
 } as const
 
-export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0 = {
-  name: 'INKLING2_MINI_26B_A3B_DSPARK_Q8_0',
+export const SALAMANDRATA_2B_INST_Q8_SHARD = {
+  name: 'SALAMANDRATA_2B_INST_Q8_SHARD',
   src: `registry://${models[180].registrySource}/${models[180].registryPath}`,
   registryPath: models[180].registryPath,
   registrySource: models[180].registrySource,
@@ -24511,8 +25771,8 @@ export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0 = {
   params: models[180].params
 } as const
 
-export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M = {
-  name: 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M',
+export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0 = {
+  name: 'MMPROJ_OCR_3B_MULTIMODAL_Q8_0',
   src: `registry://${models[181].registrySource}/${models[181].registryPath}`,
   registryPath: models[181].registryPath,
   registrySource: models[181].registrySource,
@@ -24529,8 +25789,8 @@ export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M = {
   params: models[181].params
 } as const
 
-export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16',
+export const BOTPSY_0_8B_TOOL_CALLING_BF16 = {
+  name: 'BOTPSY_0_8B_TOOL_CALLING_BF16',
   src: `registry://${models[182].registrySource}/${models[182].registryPath}`,
   registryPath: models[182].registryPath,
   registrySource: models[182].registrySource,
@@ -24547,8 +25807,8 @@ export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16 = {
   params: models[182].params
 } as const
 
-export const LLAMA_3_2_1B_INST_Q4_0 = {
-  name: 'LLAMA_3_2_1B_INST_Q4_0',
+export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M = {
+  name: 'BOTPSY_0_8B_TOOL_CALLING_Q4_K_M',
   src: `registry://${models[183].registrySource}/${models[183].registryPath}`,
   registryPath: models[183].registryPath,
   registrySource: models[183].registrySource,
@@ -24565,8 +25825,8 @@ export const LLAMA_3_2_1B_INST_Q4_0 = {
   params: models[183].params
 } as const
 
-export const MEDGEMMA_4B_IT_Q4_1 = {
-  name: 'MEDGEMMA_4B_IT_Q4_1',
+export const BOTPSY_0_8B_TOOL_CALLING_Q8_0 = {
+  name: 'BOTPSY_0_8B_TOOL_CALLING_Q8_0',
   src: `registry://${models[184].registrySource}/${models[184].registryPath}`,
   registryPath: models[184].registryPath,
   registrySource: models[184].registrySource,
@@ -24583,8 +25843,8 @@ export const MEDGEMMA_4B_IT_Q4_1 = {
   params: models[184].params
 } as const
 
-export const MEDGEMMA_4B_IT_Q8_0 = {
-  name: 'MEDGEMMA_4B_IT_Q8_0',
+export const HEALTHCARE_1_7B_MEDICAL_BF16 = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_BF16',
   src: `registry://${models[185].registrySource}/${models[185].registryPath}`,
   registryPath: models[185].registryPath,
   registrySource: models[185].registrySource,
@@ -24601,8 +25861,8 @@ export const MEDGEMMA_4B_IT_Q8_0 = {
   params: models[185].params
 } as const
 
-export const QWEN3_600M_INST_Q4 = {
-  name: 'QWEN3_600M_INST_Q4',
+export const HEALTHCARE_1_7B_MEDICAL_IQ3_M = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_IQ3_M',
   src: `registry://${models[186].registrySource}/${models[186].registryPath}`,
   registryPath: models[186].registryPath,
   registrySource: models[186].registrySource,
@@ -24619,8 +25879,8 @@ export const QWEN3_600M_INST_Q4 = {
   params: models[186].params
 } as const
 
-export const QWEN3_1_7B_INST_Q4 = {
-  name: 'QWEN3_1_7B_INST_Q4',
+export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_IQ3_XXS',
   src: `registry://${models[187].registrySource}/${models[187].registryPath}`,
   registryPath: models[187].registryPath,
   registrySource: models[187].registrySource,
@@ -24637,8 +25897,8 @@ export const QWEN3_1_7B_INST_Q4 = {
   params: models[187].params
 } as const
 
-export const QWEN3_4B_Q4_K_M = {
-  name: 'QWEN3_4B_Q4_K_M',
+export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_IQ4_NL',
   src: `registry://${models[188].registrySource}/${models[188].registryPath}`,
   registryPath: models[188].registryPath,
   registrySource: models[188].registrySource,
@@ -24655,8 +25915,8 @@ export const QWEN3_4B_Q4_K_M = {
   params: models[188].params
 } as const
 
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16',
+export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_IQ4_XS',
   src: `registry://${models[189].registrySource}/${models[189].registryPath}`,
   registryPath: models[189].registryPath,
   registrySource: models[189].registrySource,
@@ -24673,8 +25933,8 @@ export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16 = {
   params: models[189].params
 } as const
 
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16',
+export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_Q4_K_M',
   src: `registry://${models[190].registrySource}/${models[190].registryPath}`,
   registryPath: models[190].registryPath,
   registrySource: models[190].registrySource,
@@ -24691,8 +25951,8 @@ export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16 = {
   params: models[190].params
 } as const
 
-export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M = {
-  name: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M',
+export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_Q5_K_M',
   src: `registry://${models[191].registrySource}/${models[191].registryPath}`,
   registryPath: models[191].registryPath,
   registrySource: models[191].registrySource,
@@ -24709,8 +25969,8 @@ export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M = {
   params: models[191].params
 } as const
 
-export const QWEN3_5_0_8B_MULTIMODAL_Q6_K = {
-  name: 'QWEN3_5_0_8B_MULTIMODAL_Q6_K',
+export const HEALTHCARE_1_7B_MEDICAL_Q8_0 = {
+  name: 'HEALTHCARE_1_7B_MEDICAL_Q8_0',
   src: `registry://${models[192].registrySource}/${models[192].registryPath}`,
   registryPath: models[192].registryPath,
   registrySource: models[192].registrySource,
@@ -24727,8 +25987,8 @@ export const QWEN3_5_0_8B_MULTIMODAL_Q6_K = {
   params: models[192].params
 } as const
 
-export const QWEN3_5_0_8B_MULTIMODAL_Q8_0 = {
-  name: 'QWEN3_5_0_8B_MULTIMODAL_Q8_0',
+export const HEALTHCARE_4B_MEDICAL_BF16 = {
+  name: 'HEALTHCARE_4B_MEDICAL_BF16',
   src: `registry://${models[193].registrySource}/${models[193].registryPath}`,
   registryPath: models[193].registryPath,
   registrySource: models[193].registrySource,
@@ -24745,8 +26005,8 @@ export const QWEN3_5_0_8B_MULTIMODAL_Q8_0 = {
   params: models[193].params
 } as const
 
-export const QWEN3_5_0_8B_MTP_Q4_K_M = {
-  name: 'QWEN3_5_0_8B_MTP_Q4_K_M',
+export const HEALTHCARE_4B_MEDICAL_IQ3_M = {
+  name: 'HEALTHCARE_4B_MEDICAL_IQ3_M',
   src: `registry://${models[194].registrySource}/${models[194].registryPath}`,
   registryPath: models[194].registryPath,
   registrySource: models[194].registrySource,
@@ -24763,8 +26023,8 @@ export const QWEN3_5_0_8B_MTP_Q4_K_M = {
   params: models[194].params
 } as const
 
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16',
+export const HEALTHCARE_4B_MEDICAL_IQ3_XXS = {
+  name: 'HEALTHCARE_4B_MEDICAL_IQ3_XXS',
   src: `registry://${models[195].registrySource}/${models[195].registryPath}`,
   registryPath: models[195].registryPath,
   registrySource: models[195].registrySource,
@@ -24781,8 +26041,8 @@ export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16 = {
   params: models[195].params
 } as const
 
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_5_2B_MULTIMODAL_F16',
+export const HEALTHCARE_4B_MEDICAL_IQ4_NL = {
+  name: 'HEALTHCARE_4B_MEDICAL_IQ4_NL',
   src: `registry://${models[196].registrySource}/${models[196].registryPath}`,
   registryPath: models[196].registryPath,
   registrySource: models[196].registrySource,
@@ -24799,8 +26059,8 @@ export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16 = {
   params: models[196].params
 } as const
 
-export const QWEN3_5_2B_MULTIMODAL_Q4_K_M = {
-  name: 'QWEN3_5_2B_MULTIMODAL_Q4_K_M',
+export const HEALTHCARE_4B_MEDICAL_IQ4_XS = {
+  name: 'HEALTHCARE_4B_MEDICAL_IQ4_XS',
   src: `registry://${models[197].registrySource}/${models[197].registryPath}`,
   registryPath: models[197].registryPath,
   registrySource: models[197].registrySource,
@@ -24817,8 +26077,8 @@ export const QWEN3_5_2B_MULTIMODAL_Q4_K_M = {
   params: models[197].params
 } as const
 
-export const QWEN3_5_2B_MULTIMODAL_Q6_K = {
-  name: 'QWEN3_5_2B_MULTIMODAL_Q6_K',
+export const HEALTHCARE_4B_MEDICAL_Q4_K_M = {
+  name: 'HEALTHCARE_4B_MEDICAL_Q4_K_M',
   src: `registry://${models[198].registrySource}/${models[198].registryPath}`,
   registryPath: models[198].registryPath,
   registrySource: models[198].registrySource,
@@ -24835,8 +26095,8 @@ export const QWEN3_5_2B_MULTIMODAL_Q6_K = {
   params: models[198].params
 } as const
 
-export const QWEN3_5_2B_MULTIMODAL_Q8_0 = {
-  name: 'QWEN3_5_2B_MULTIMODAL_Q8_0',
+export const HEALTHCARE_4B_MEDICAL_Q5_K_M = {
+  name: 'HEALTHCARE_4B_MEDICAL_Q5_K_M',
   src: `registry://${models[199].registrySource}/${models[199].registryPath}`,
   registryPath: models[199].registryPath,
   registrySource: models[199].registrySource,
@@ -24853,8 +26113,8 @@ export const QWEN3_5_2B_MULTIMODAL_Q8_0 = {
   params: models[199].params
 } as const
 
-export const QWEN3_5_2B_MTP_Q4_K_M = {
-  name: 'QWEN3_5_2B_MTP_Q4_K_M',
+export const HEALTHCARE_4B_MEDICAL_Q8_0 = {
+  name: 'HEALTHCARE_4B_MEDICAL_Q8_0',
   src: `registry://${models[200].registrySource}/${models[200].registryPath}`,
   registryPath: models[200].registryPath,
   registrySource: models[200].registrySource,
@@ -24871,8 +26131,8 @@ export const QWEN3_5_2B_MTP_Q4_K_M = {
   params: models[200].params
 } as const
 
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16',
+export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M = {
+  name: 'TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M',
   src: `registry://${models[201].registrySource}/${models[201].registryPath}`,
   registryPath: models[201].registryPath,
   registrySource: models[201].registrySource,
@@ -24889,8 +26149,8 @@ export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16 = {
   params: models[201].params
 } as const
 
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_5_4B_MULTIMODAL_F16',
+export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0 = {
+  name: 'TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0',
   src: `registry://${models[202].registrySource}/${models[202].registryPath}`,
   registryPath: models[202].registryPath,
   registrySource: models[202].registrySource,
@@ -24907,8 +26167,8 @@ export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16 = {
   params: models[202].params
 } as const
 
-export const QWEN3_5_4B_MULTIMODAL_Q4_K_M = {
-  name: 'QWEN3_5_4B_MULTIMODAL_Q4_K_M',
+export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M = {
+  name: 'TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M',
   src: `registry://${models[203].registrySource}/${models[203].registryPath}`,
   registryPath: models[203].registryPath,
   registrySource: models[203].registrySource,
@@ -24925,8 +26185,8 @@ export const QWEN3_5_4B_MULTIMODAL_Q4_K_M = {
   params: models[203].params
 } as const
 
-export const QWEN3_5_4B_MULTIMODAL_Q6_K = {
-  name: 'QWEN3_5_4B_MULTIMODAL_Q6_K',
+export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0 = {
+  name: 'TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0',
   src: `registry://${models[204].registrySource}/${models[204].registryPath}`,
   registryPath: models[204].registryPath,
   registrySource: models[204].registrySource,
@@ -24943,8 +26203,8 @@ export const QWEN3_5_4B_MULTIMODAL_Q6_K = {
   params: models[204].params
 } as const
 
-export const QWEN3_5_4B_MTP_Q4_K_M = {
-  name: 'QWEN3_5_4B_MTP_Q4_K_M',
+export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M = {
+  name: 'TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M',
   src: `registry://${models[205].registrySource}/${models[205].registryPath}`,
   registryPath: models[205].registryPath,
   registrySource: models[205].registrySource,
@@ -24961,8 +26221,8 @@ export const QWEN3_5_4B_MTP_Q4_K_M = {
   params: models[205].params
 } as const
 
-export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16',
+export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0 = {
+  name: 'TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0',
   src: `registry://${models[206].registrySource}/${models[206].registryPath}`,
   registryPath: models[206].registryPath,
   registrySource: models[206].registrySource,
@@ -24979,8 +26239,8 @@ export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16 = {
   params: models[206].params
 } as const
 
-export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_5_9B_MULTIMODAL_F16',
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0 = {
+  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0',
   src: `registry://${models[207].registrySource}/${models[207].registryPath}`,
   registryPath: models[207].registryPath,
   registrySource: models[207].registrySource,
@@ -24997,8 +26257,8 @@ export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16 = {
   params: models[207].params
 } as const
 
-export const QWEN3_5_9B_MULTIMODAL_Q4_K_M = {
-  name: 'QWEN3_5_9B_MULTIMODAL_Q4_K_M',
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M = {
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M',
   src: `registry://${models[208].registrySource}/${models[208].registryPath}`,
   registryPath: models[208].registryPath,
   registrySource: models[208].registrySource,
@@ -25015,8 +26275,8 @@ export const QWEN3_5_9B_MULTIMODAL_Q4_K_M = {
   params: models[208].params
 } as const
 
-export const QWEN3_5_9B_MULTIMODAL_Q6_K = {
-  name: 'QWEN3_5_9B_MULTIMODAL_Q6_K',
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0 = {
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0',
   src: `registry://${models[209].registrySource}/${models[209].registryPath}`,
   registryPath: models[209].registryPath,
   registrySource: models[209].registrySource,
@@ -25033,8 +26293,8 @@ export const QWEN3_5_9B_MULTIMODAL_Q6_K = {
   params: models[209].params
 } as const
 
-export const QWEN3_5_9B_MTP_Q4_K_M = {
-  name: 'QWEN3_5_9B_MTP_Q4_K_M',
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0 = {
+  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
   src: `registry://${models[210].registrySource}/${models[210].registryPath}`,
   registryPath: models[210].registryPath,
   registrySource: models[210].registrySource,
@@ -25051,8 +26311,8 @@ export const QWEN3_5_9B_MTP_Q4_K_M = {
   params: models[210].params
 } as const
 
-export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16',
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M = {
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M',
   src: `registry://${models[211].registrySource}/${models[211].registryPath}`,
   registryPath: models[211].registryPath,
   registrySource: models[211].registrySource,
@@ -25069,8 +26329,8 @@ export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16 = {
   params: models[211].params
 } as const
 
-export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_6_27B_MULTIMODAL_F16',
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0 = {
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
   src: `registry://${models[212].registrySource}/${models[212].registryPath}`,
   registryPath: models[212].registryPath,
   registrySource: models[212].registrySource,
@@ -25087,8 +26347,8 @@ export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16 = {
   params: models[212].params
 } as const
 
-export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL = {
-  name: 'QWEN3_6_27B_MULTIMODAL_Q4_K_XL',
+export const QWEN3_8B_INST_Q4_K_M = {
+  name: 'QWEN3_8B_INST_Q4_K_M',
   src: `registry://${models[213].registrySource}/${models[213].registryPath}`,
   registryPath: models[213].registryPath,
   registrySource: models[213].registrySource,
@@ -25105,8 +26365,8 @@ export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL = {
   params: models[213].params
 } as const
 
-export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL = {
-  name: 'QWEN3_6_27B_MULTIMODAL_Q6_K_XL',
+export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K = {
+  name: 'MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K',
   src: `registry://${models[214].registrySource}/${models[214].registryPath}`,
   registryPath: models[214].registryPath,
   registrySource: models[214].registrySource,
@@ -25123,8 +26383,8 @@ export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL = {
   params: models[214].params
 } as const
 
-export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16 = {
-  name: 'MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16',
+export const QWEN3VL_2B_MULTIMODAL_Q4_K = {
+  name: 'QWEN3VL_2B_MULTIMODAL_Q4_K',
   src: `registry://${models[215].registrySource}/${models[215].registryPath}`,
   registryPath: models[215].registryPath,
   registrySource: models[215].registrySource,
@@ -25141,8 +26401,8 @@ export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16 = {
   params: models[215].params
 } as const
 
-export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16',
+export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD = {
+  name: 'DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD',
   src: `registry://${models[216].registrySource}/${models[216].registryPath}`,
   registryPath: models[216].registryPath,
   registrySource: models[216].registrySource,
@@ -25159,8 +26419,8 @@ export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16 = {
   params: models[216].params
 } as const
 
-export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M = {
-  name: 'QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M',
+export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0 = {
+  name: 'DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0',
   src: `registry://${models[217].registrySource}/${models[217].registryPath}`,
   registryPath: models[217].registryPath,
   registrySource: models[217].registrySource,
@@ -25177,8 +26437,8 @@ export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M = {
   params: models[217].params
 } as const
 
-export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL = {
-  name: 'QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL',
+export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16',
   src: `registry://${models[218].registrySource}/${models[218].registryPath}`,
   registryPath: models[218].registryPath,
   registrySource: models[218].registrySource,
@@ -25195,8 +26455,8 @@ export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL = {
   params: models[218].params
 } as const
 
-export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_8_27B_MULTIMODAL_F16',
+export const GPT_OSS_20B_INST_Q4_K_M = {
+  name: 'GPT_OSS_20B_INST_Q4_K_M',
   src: `registry://${models[219].registrySource}/${models[219].registryPath}`,
   registryPath: models[219].registryPath,
   registrySource: models[219].registrySource,
@@ -25213,8 +26473,8 @@ export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16 = {
   params: models[219].params
 } as const
 
-export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL = {
-  name: 'QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL',
+export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0 = {
+  name: 'INKLING2_MINI_26B_A3B_DSPARK_Q8_0',
   src: `registry://${models[220].registrySource}/${models[220].registryPath}`,
   registryPath: models[220].registryPath,
   registrySource: models[220].registrySource,
@@ -25231,8 +26491,8 @@ export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL = {
   params: models[220].params
 } as const
 
-export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL = {
-  name: 'QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL',
+export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M = {
+  name: 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M',
   src: `registry://${models[221].registrySource}/${models[221].registryPath}`,
   registryPath: models[221].registryPath,
   registrySource: models[221].registrySource,
@@ -25249,8 +26509,8 @@ export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL = {
   params: models[221].params
 } as const
 
-export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16',
+export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16',
   src: `registry://${models[222].registrySource}/${models[222].registryPath}`,
   registryPath: models[222].registryPath,
   registrySource: models[222].registrySource,
@@ -25267,8 +26527,8 @@ export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16 = {
   params: models[222].params
 } as const
 
-export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD = {
-  name: 'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD',
+export const LLAMA_3_2_1B_INST_Q4_0 = {
+  name: 'LLAMA_3_2_1B_INST_Q4_0',
   src: `registry://${models[223].registrySource}/${models[223].registryPath}`,
   registryPath: models[223].registryPath,
   registrySource: models[223].registrySource,
@@ -25285,8 +26545,8 @@ export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD = {
   params: models[223].params
 } as const
 
-export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD = {
-  name: 'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD',
+export const MEDGEMMA_4B_IT_Q4_1 = {
+  name: 'MEDGEMMA_4B_IT_Q4_1',
   src: `registry://${models[224].registrySource}/${models[224].registryPath}`,
   registryPath: models[224].registryPath,
   registrySource: models[224].registrySource,
@@ -25303,8 +26563,8 @@ export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD = {
   params: models[224].params
 } as const
 
-export const MMPROJ_OCR_3B_MULTIMODAL_F16 = {
-  name: 'MMPROJ_OCR_3B_MULTIMODAL_F16',
+export const MEDGEMMA_4B_IT_Q8_0 = {
+  name: 'MEDGEMMA_4B_IT_Q8_0',
   src: `registry://${models[225].registrySource}/${models[225].registryPath}`,
   registryPath: models[225].registryPath,
   registrySource: models[225].registrySource,
@@ -25321,8 +26581,8 @@ export const MMPROJ_OCR_3B_MULTIMODAL_F16 = {
   params: models[225].params
 } as const
 
-export const OCR_3B_MULTIMODAL_Q4_0 = {
-  name: 'OCR_3B_MULTIMODAL_Q4_0',
+export const QWEN3_600M_INST_Q4 = {
+  name: 'QWEN3_600M_INST_Q4',
   src: `registry://${models[226].registrySource}/${models[226].registryPath}`,
   registryPath: models[226].registryPath,
   registrySource: models[226].registrySource,
@@ -25339,8 +26599,8 @@ export const OCR_3B_MULTIMODAL_Q4_0 = {
   params: models[226].params
 } as const
 
-export const MOSS_TRANSCRIBE_DIARIZE_F16 = {
-  name: 'MOSS_TRANSCRIBE_DIARIZE_F16',
+export const QWEN3_1_7B_INST_Q4 = {
+  name: 'QWEN3_1_7B_INST_Q4',
   src: `registry://${models[227].registrySource}/${models[227].registryPath}`,
   registryPath: models[227].registryPath,
   registrySource: models[227].registrySource,
@@ -25357,8 +26617,8 @@ export const MOSS_TRANSCRIBE_DIARIZE_F16 = {
   params: models[227].params
 } as const
 
-export const MOSS_TRANSCRIBE_DIARIZE_Q5_0 = {
-  name: 'MOSS_TRANSCRIBE_DIARIZE_Q5_0',
+export const QWEN3_4B_Q4_K_M = {
+  name: 'QWEN3_4B_Q4_K_M',
   src: `registry://${models[228].registrySource}/${models[228].registryPath}`,
   registryPath: models[228].registryPath,
   registrySource: models[228].registrySource,
@@ -25375,8 +26635,8 @@ export const MOSS_TRANSCRIBE_DIARIZE_Q5_0 = {
   params: models[228].params
 } as const
 
-export const MOSS_TRANSCRIBE_DIARIZE_Q8_0 = {
-  name: 'MOSS_TRANSCRIBE_DIARIZE_Q8_0',
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16',
   src: `registry://${models[229].registrySource}/${models[229].registryPath}`,
   registryPath: models[229].registryPath,
   registrySource: models[229].registrySource,
@@ -25393,8 +26653,44 @@ export const MOSS_TRANSCRIBE_DIARIZE_Q8_0 = {
   params: models[229].params
 } as const
 
-export const BERGAMOT_AR_EN = {
-  name: 'BERGAMOT_AR_EN',
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16',
+  src: `registry://${models[230].registrySource}/${models[230].registryPath}`,
+  registryPath: models[230].registryPath,
+  registrySource: models[230].registrySource,
+  blobCoreKey: models[230].blobCoreKey,
+  blobBlockOffset: models[230].blobBlockOffset,
+  blobBlockLength: models[230].blobBlockLength,
+  blobByteOffset: models[230].blobByteOffset,
+  modelId: models[230].modelId,
+  expectedSize: models[230].expectedSize,
+  sha256Checksum: models[230].sha256Checksum,
+  addon: models[230].addon,
+  engine: models[230].engine,
+  quantization: models[230].quantization,
+  params: models[230].params
+} as const
+
+export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M = {
+  name: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M',
+  src: `registry://${models[231].registrySource}/${models[231].registryPath}`,
+  registryPath: models[231].registryPath,
+  registrySource: models[231].registrySource,
+  blobCoreKey: models[231].blobCoreKey,
+  blobBlockOffset: models[231].blobBlockOffset,
+  blobBlockLength: models[231].blobBlockLength,
+  blobByteOffset: models[231].blobByteOffset,
+  modelId: models[231].modelId,
+  expectedSize: models[231].expectedSize,
+  sha256Checksum: models[231].sha256Checksum,
+  addon: models[231].addon,
+  engine: models[231].engine,
+  quantization: models[231].quantization,
+  params: models[231].params
+} as const
+
+export const QWEN3_5_0_8B_MULTIMODAL_Q6_K = {
+  name: 'QWEN3_5_0_8B_MULTIMODAL_Q6_K',
   src: `registry://${models[232].registrySource}/${models[232].registryPath}`,
   registryPath: models[232].registryPath,
   registrySource: models[232].registrySource,
@@ -25411,8 +26707,62 @@ export const BERGAMOT_AR_EN = {
   params: models[232].params
 } as const
 
-export const BERGAMOT_AZ_EN = {
-  name: 'BERGAMOT_AZ_EN',
+export const QWEN3_5_0_8B_MULTIMODAL_Q8_0 = {
+  name: 'QWEN3_5_0_8B_MULTIMODAL_Q8_0',
+  src: `registry://${models[233].registrySource}/${models[233].registryPath}`,
+  registryPath: models[233].registryPath,
+  registrySource: models[233].registrySource,
+  blobCoreKey: models[233].blobCoreKey,
+  blobBlockOffset: models[233].blobBlockOffset,
+  blobBlockLength: models[233].blobBlockLength,
+  blobByteOffset: models[233].blobByteOffset,
+  modelId: models[233].modelId,
+  expectedSize: models[233].expectedSize,
+  sha256Checksum: models[233].sha256Checksum,
+  addon: models[233].addon,
+  engine: models[233].engine,
+  quantization: models[233].quantization,
+  params: models[233].params
+} as const
+
+export const QWEN3_5_0_8B_MTP_Q4_K_M = {
+  name: 'QWEN3_5_0_8B_MTP_Q4_K_M',
+  src: `registry://${models[234].registrySource}/${models[234].registryPath}`,
+  registryPath: models[234].registryPath,
+  registrySource: models[234].registrySource,
+  blobCoreKey: models[234].blobCoreKey,
+  blobBlockOffset: models[234].blobBlockOffset,
+  blobBlockLength: models[234].blobBlockLength,
+  blobByteOffset: models[234].blobByteOffset,
+  modelId: models[234].modelId,
+  expectedSize: models[234].expectedSize,
+  sha256Checksum: models[234].sha256Checksum,
+  addon: models[234].addon,
+  engine: models[234].engine,
+  quantization: models[234].quantization,
+  params: models[234].params
+} as const
+
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16',
+  src: `registry://${models[235].registrySource}/${models[235].registryPath}`,
+  registryPath: models[235].registryPath,
+  registrySource: models[235].registrySource,
+  blobCoreKey: models[235].blobCoreKey,
+  blobBlockOffset: models[235].blobBlockOffset,
+  blobBlockLength: models[235].blobBlockLength,
+  blobByteOffset: models[235].blobByteOffset,
+  modelId: models[235].modelId,
+  expectedSize: models[235].expectedSize,
+  sha256Checksum: models[235].sha256Checksum,
+  addon: models[235].addon,
+  engine: models[235].engine,
+  quantization: models[235].quantization,
+  params: models[235].params
+} as const
+
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_5_2B_MULTIMODAL_F16',
   src: `registry://${models[236].registrySource}/${models[236].registryPath}`,
   registryPath: models[236].registryPath,
   registrySource: models[236].registrySource,
@@ -25429,8 +26779,62 @@ export const BERGAMOT_AZ_EN = {
   params: models[236].params
 } as const
 
-export const BERGAMOT_BE_EN = {
-  name: 'BERGAMOT_BE_EN',
+export const QWEN3_5_2B_MULTIMODAL_Q4_K_M = {
+  name: 'QWEN3_5_2B_MULTIMODAL_Q4_K_M',
+  src: `registry://${models[237].registrySource}/${models[237].registryPath}`,
+  registryPath: models[237].registryPath,
+  registrySource: models[237].registrySource,
+  blobCoreKey: models[237].blobCoreKey,
+  blobBlockOffset: models[237].blobBlockOffset,
+  blobBlockLength: models[237].blobBlockLength,
+  blobByteOffset: models[237].blobByteOffset,
+  modelId: models[237].modelId,
+  expectedSize: models[237].expectedSize,
+  sha256Checksum: models[237].sha256Checksum,
+  addon: models[237].addon,
+  engine: models[237].engine,
+  quantization: models[237].quantization,
+  params: models[237].params
+} as const
+
+export const QWEN3_5_2B_MULTIMODAL_Q6_K = {
+  name: 'QWEN3_5_2B_MULTIMODAL_Q6_K',
+  src: `registry://${models[238].registrySource}/${models[238].registryPath}`,
+  registryPath: models[238].registryPath,
+  registrySource: models[238].registrySource,
+  blobCoreKey: models[238].blobCoreKey,
+  blobBlockOffset: models[238].blobBlockOffset,
+  blobBlockLength: models[238].blobBlockLength,
+  blobByteOffset: models[238].blobByteOffset,
+  modelId: models[238].modelId,
+  expectedSize: models[238].expectedSize,
+  sha256Checksum: models[238].sha256Checksum,
+  addon: models[238].addon,
+  engine: models[238].engine,
+  quantization: models[238].quantization,
+  params: models[238].params
+} as const
+
+export const QWEN3_5_2B_MULTIMODAL_Q8_0 = {
+  name: 'QWEN3_5_2B_MULTIMODAL_Q8_0',
+  src: `registry://${models[239].registrySource}/${models[239].registryPath}`,
+  registryPath: models[239].registryPath,
+  registrySource: models[239].registrySource,
+  blobCoreKey: models[239].blobCoreKey,
+  blobBlockOffset: models[239].blobBlockOffset,
+  blobBlockLength: models[239].blobBlockLength,
+  blobByteOffset: models[239].blobByteOffset,
+  modelId: models[239].modelId,
+  expectedSize: models[239].expectedSize,
+  sha256Checksum: models[239].sha256Checksum,
+  addon: models[239].addon,
+  engine: models[239].engine,
+  quantization: models[239].quantization,
+  params: models[239].params
+} as const
+
+export const QWEN3_5_2B_MTP_Q4_K_M = {
+  name: 'QWEN3_5_2B_MTP_Q4_K_M',
   src: `registry://${models[240].registrySource}/${models[240].registryPath}`,
   registryPath: models[240].registryPath,
   registrySource: models[240].registrySource,
@@ -25447,8 +26851,62 @@ export const BERGAMOT_BE_EN = {
   params: models[240].params
 } as const
 
-export const BERGAMOT_BG_EN = {
-  name: 'BERGAMOT_BG_EN',
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16',
+  src: `registry://${models[241].registrySource}/${models[241].registryPath}`,
+  registryPath: models[241].registryPath,
+  registrySource: models[241].registrySource,
+  blobCoreKey: models[241].blobCoreKey,
+  blobBlockOffset: models[241].blobBlockOffset,
+  blobBlockLength: models[241].blobBlockLength,
+  blobByteOffset: models[241].blobByteOffset,
+  modelId: models[241].modelId,
+  expectedSize: models[241].expectedSize,
+  sha256Checksum: models[241].sha256Checksum,
+  addon: models[241].addon,
+  engine: models[241].engine,
+  quantization: models[241].quantization,
+  params: models[241].params
+} as const
+
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_5_4B_MULTIMODAL_F16',
+  src: `registry://${models[242].registrySource}/${models[242].registryPath}`,
+  registryPath: models[242].registryPath,
+  registrySource: models[242].registrySource,
+  blobCoreKey: models[242].blobCoreKey,
+  blobBlockOffset: models[242].blobBlockOffset,
+  blobBlockLength: models[242].blobBlockLength,
+  blobByteOffset: models[242].blobByteOffset,
+  modelId: models[242].modelId,
+  expectedSize: models[242].expectedSize,
+  sha256Checksum: models[242].sha256Checksum,
+  addon: models[242].addon,
+  engine: models[242].engine,
+  quantization: models[242].quantization,
+  params: models[242].params
+} as const
+
+export const QWEN3_5_4B_MULTIMODAL_Q4_K_M = {
+  name: 'QWEN3_5_4B_MULTIMODAL_Q4_K_M',
+  src: `registry://${models[243].registrySource}/${models[243].registryPath}`,
+  registryPath: models[243].registryPath,
+  registrySource: models[243].registrySource,
+  blobCoreKey: models[243].blobCoreKey,
+  blobBlockOffset: models[243].blobBlockOffset,
+  blobBlockLength: models[243].blobBlockLength,
+  blobByteOffset: models[243].blobByteOffset,
+  modelId: models[243].modelId,
+  expectedSize: models[243].expectedSize,
+  sha256Checksum: models[243].sha256Checksum,
+  addon: models[243].addon,
+  engine: models[243].engine,
+  quantization: models[243].quantization,
+  params: models[243].params
+} as const
+
+export const QWEN3_5_4B_MULTIMODAL_Q6_K = {
+  name: 'QWEN3_5_4B_MULTIMODAL_Q6_K',
   src: `registry://${models[244].registrySource}/${models[244].registryPath}`,
   registryPath: models[244].registryPath,
   registrySource: models[244].registrySource,
@@ -25465,8 +26923,62 @@ export const BERGAMOT_BG_EN = {
   params: models[244].params
 } as const
 
-export const BERGAMOT_BN_EN = {
-  name: 'BERGAMOT_BN_EN',
+export const QWEN3_5_4B_MTP_Q4_K_M = {
+  name: 'QWEN3_5_4B_MTP_Q4_K_M',
+  src: `registry://${models[245].registrySource}/${models[245].registryPath}`,
+  registryPath: models[245].registryPath,
+  registrySource: models[245].registrySource,
+  blobCoreKey: models[245].blobCoreKey,
+  blobBlockOffset: models[245].blobBlockOffset,
+  blobBlockLength: models[245].blobBlockLength,
+  blobByteOffset: models[245].blobByteOffset,
+  modelId: models[245].modelId,
+  expectedSize: models[245].expectedSize,
+  sha256Checksum: models[245].sha256Checksum,
+  addon: models[245].addon,
+  engine: models[245].engine,
+  quantization: models[245].quantization,
+  params: models[245].params
+} as const
+
+export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16',
+  src: `registry://${models[246].registrySource}/${models[246].registryPath}`,
+  registryPath: models[246].registryPath,
+  registrySource: models[246].registrySource,
+  blobCoreKey: models[246].blobCoreKey,
+  blobBlockOffset: models[246].blobBlockOffset,
+  blobBlockLength: models[246].blobBlockLength,
+  blobByteOffset: models[246].blobByteOffset,
+  modelId: models[246].modelId,
+  expectedSize: models[246].expectedSize,
+  sha256Checksum: models[246].sha256Checksum,
+  addon: models[246].addon,
+  engine: models[246].engine,
+  quantization: models[246].quantization,
+  params: models[246].params
+} as const
+
+export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_5_9B_MULTIMODAL_F16',
+  src: `registry://${models[247].registrySource}/${models[247].registryPath}`,
+  registryPath: models[247].registryPath,
+  registrySource: models[247].registrySource,
+  blobCoreKey: models[247].blobCoreKey,
+  blobBlockOffset: models[247].blobBlockOffset,
+  blobBlockLength: models[247].blobBlockLength,
+  blobByteOffset: models[247].blobByteOffset,
+  modelId: models[247].modelId,
+  expectedSize: models[247].expectedSize,
+  sha256Checksum: models[247].sha256Checksum,
+  addon: models[247].addon,
+  engine: models[247].engine,
+  quantization: models[247].quantization,
+  params: models[247].params
+} as const
+
+export const QWEN3_5_9B_MULTIMODAL_Q4_K_M = {
+  name: 'QWEN3_5_9B_MULTIMODAL_Q4_K_M',
   src: `registry://${models[248].registrySource}/${models[248].registryPath}`,
   registryPath: models[248].registryPath,
   registrySource: models[248].registrySource,
@@ -25483,8 +26995,62 @@ export const BERGAMOT_BN_EN = {
   params: models[248].params
 } as const
 
-export const BERGAMOT_BS_EN = {
-  name: 'BERGAMOT_BS_EN',
+export const QWEN3_5_9B_MULTIMODAL_Q6_K = {
+  name: 'QWEN3_5_9B_MULTIMODAL_Q6_K',
+  src: `registry://${models[249].registrySource}/${models[249].registryPath}`,
+  registryPath: models[249].registryPath,
+  registrySource: models[249].registrySource,
+  blobCoreKey: models[249].blobCoreKey,
+  blobBlockOffset: models[249].blobBlockOffset,
+  blobBlockLength: models[249].blobBlockLength,
+  blobByteOffset: models[249].blobByteOffset,
+  modelId: models[249].modelId,
+  expectedSize: models[249].expectedSize,
+  sha256Checksum: models[249].sha256Checksum,
+  addon: models[249].addon,
+  engine: models[249].engine,
+  quantization: models[249].quantization,
+  params: models[249].params
+} as const
+
+export const QWEN3_5_9B_MTP_Q4_K_M = {
+  name: 'QWEN3_5_9B_MTP_Q4_K_M',
+  src: `registry://${models[250].registrySource}/${models[250].registryPath}`,
+  registryPath: models[250].registryPath,
+  registrySource: models[250].registrySource,
+  blobCoreKey: models[250].blobCoreKey,
+  blobBlockOffset: models[250].blobBlockOffset,
+  blobBlockLength: models[250].blobBlockLength,
+  blobByteOffset: models[250].blobByteOffset,
+  modelId: models[250].modelId,
+  expectedSize: models[250].expectedSize,
+  sha256Checksum: models[250].sha256Checksum,
+  addon: models[250].addon,
+  engine: models[250].engine,
+  quantization: models[250].quantization,
+  params: models[250].params
+} as const
+
+export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16',
+  src: `registry://${models[251].registrySource}/${models[251].registryPath}`,
+  registryPath: models[251].registryPath,
+  registrySource: models[251].registrySource,
+  blobCoreKey: models[251].blobCoreKey,
+  blobBlockOffset: models[251].blobBlockOffset,
+  blobBlockLength: models[251].blobBlockLength,
+  blobByteOffset: models[251].blobByteOffset,
+  modelId: models[251].modelId,
+  expectedSize: models[251].expectedSize,
+  sha256Checksum: models[251].sha256Checksum,
+  addon: models[251].addon,
+  engine: models[251].engine,
+  quantization: models[251].quantization,
+  params: models[251].params
+} as const
+
+export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_6_27B_MULTIMODAL_F16',
   src: `registry://${models[252].registrySource}/${models[252].registryPath}`,
   registryPath: models[252].registryPath,
   registrySource: models[252].registrySource,
@@ -25501,8 +27067,62 @@ export const BERGAMOT_BS_EN = {
   params: models[252].params
 } as const
 
-export const BERGAMOT_CA_EN = {
-  name: 'BERGAMOT_CA_EN',
+export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL = {
+  name: 'QWEN3_6_27B_MULTIMODAL_Q4_K_XL',
+  src: `registry://${models[253].registrySource}/${models[253].registryPath}`,
+  registryPath: models[253].registryPath,
+  registrySource: models[253].registrySource,
+  blobCoreKey: models[253].blobCoreKey,
+  blobBlockOffset: models[253].blobBlockOffset,
+  blobBlockLength: models[253].blobBlockLength,
+  blobByteOffset: models[253].blobByteOffset,
+  modelId: models[253].modelId,
+  expectedSize: models[253].expectedSize,
+  sha256Checksum: models[253].sha256Checksum,
+  addon: models[253].addon,
+  engine: models[253].engine,
+  quantization: models[253].quantization,
+  params: models[253].params
+} as const
+
+export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL = {
+  name: 'QWEN3_6_27B_MULTIMODAL_Q6_K_XL',
+  src: `registry://${models[254].registrySource}/${models[254].registryPath}`,
+  registryPath: models[254].registryPath,
+  registrySource: models[254].registrySource,
+  blobCoreKey: models[254].blobCoreKey,
+  blobBlockOffset: models[254].blobBlockOffset,
+  blobBlockLength: models[254].blobBlockLength,
+  blobByteOffset: models[254].blobByteOffset,
+  modelId: models[254].modelId,
+  expectedSize: models[254].expectedSize,
+  sha256Checksum: models[254].sha256Checksum,
+  addon: models[254].addon,
+  engine: models[254].engine,
+  quantization: models[254].quantization,
+  params: models[254].params
+} as const
+
+export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16 = {
+  name: 'MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16',
+  src: `registry://${models[255].registrySource}/${models[255].registryPath}`,
+  registryPath: models[255].registryPath,
+  registrySource: models[255].registrySource,
+  blobCoreKey: models[255].blobCoreKey,
+  blobBlockOffset: models[255].blobBlockOffset,
+  blobBlockLength: models[255].blobBlockLength,
+  blobByteOffset: models[255].blobByteOffset,
+  modelId: models[255].modelId,
+  expectedSize: models[255].expectedSize,
+  sha256Checksum: models[255].sha256Checksum,
+  addon: models[255].addon,
+  engine: models[255].engine,
+  quantization: models[255].quantization,
+  params: models[255].params
+} as const
+
+export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16',
   src: `registry://${models[256].registrySource}/${models[256].registryPath}`,
   registryPath: models[256].registryPath,
   registrySource: models[256].registrySource,
@@ -25519,8 +27139,62 @@ export const BERGAMOT_CA_EN = {
   params: models[256].params
 } as const
 
-export const BERGAMOT_CS_EN = {
-  name: 'BERGAMOT_CS_EN',
+export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M = {
+  name: 'QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M',
+  src: `registry://${models[257].registrySource}/${models[257].registryPath}`,
+  registryPath: models[257].registryPath,
+  registrySource: models[257].registrySource,
+  blobCoreKey: models[257].blobCoreKey,
+  blobBlockOffset: models[257].blobBlockOffset,
+  blobBlockLength: models[257].blobBlockLength,
+  blobByteOffset: models[257].blobByteOffset,
+  modelId: models[257].modelId,
+  expectedSize: models[257].expectedSize,
+  sha256Checksum: models[257].sha256Checksum,
+  addon: models[257].addon,
+  engine: models[257].engine,
+  quantization: models[257].quantization,
+  params: models[257].params
+} as const
+
+export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL = {
+  name: 'QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL',
+  src: `registry://${models[258].registrySource}/${models[258].registryPath}`,
+  registryPath: models[258].registryPath,
+  registrySource: models[258].registrySource,
+  blobCoreKey: models[258].blobCoreKey,
+  blobBlockOffset: models[258].blobBlockOffset,
+  blobBlockLength: models[258].blobBlockLength,
+  blobByteOffset: models[258].blobByteOffset,
+  modelId: models[258].modelId,
+  expectedSize: models[258].expectedSize,
+  sha256Checksum: models[258].sha256Checksum,
+  addon: models[258].addon,
+  engine: models[258].engine,
+  quantization: models[258].quantization,
+  params: models[258].params
+} as const
+
+export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_8_27B_MULTIMODAL_F16',
+  src: `registry://${models[259].registrySource}/${models[259].registryPath}`,
+  registryPath: models[259].registryPath,
+  registrySource: models[259].registrySource,
+  blobCoreKey: models[259].blobCoreKey,
+  blobBlockOffset: models[259].blobBlockOffset,
+  blobBlockLength: models[259].blobBlockLength,
+  blobByteOffset: models[259].blobByteOffset,
+  modelId: models[259].modelId,
+  expectedSize: models[259].expectedSize,
+  sha256Checksum: models[259].sha256Checksum,
+  addon: models[259].addon,
+  engine: models[259].engine,
+  quantization: models[259].quantization,
+  params: models[259].params
+} as const
+
+export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL = {
+  name: 'QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL',
   src: `registry://${models[260].registrySource}/${models[260].registryPath}`,
   registryPath: models[260].registryPath,
   registrySource: models[260].registrySource,
@@ -25537,8 +27211,62 @@ export const BERGAMOT_CS_EN = {
   params: models[260].params
 } as const
 
-export const BERGAMOT_DA_EN = {
-  name: 'BERGAMOT_DA_EN',
+export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL = {
+  name: 'QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL',
+  src: `registry://${models[261].registrySource}/${models[261].registryPath}`,
+  registryPath: models[261].registryPath,
+  registrySource: models[261].registrySource,
+  blobCoreKey: models[261].blobCoreKey,
+  blobBlockOffset: models[261].blobBlockOffset,
+  blobBlockLength: models[261].blobBlockLength,
+  blobByteOffset: models[261].blobByteOffset,
+  modelId: models[261].modelId,
+  expectedSize: models[261].expectedSize,
+  sha256Checksum: models[261].sha256Checksum,
+  addon: models[261].addon,
+  engine: models[261].engine,
+  quantization: models[261].quantization,
+  params: models[261].params
+} as const
+
+export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16',
+  src: `registry://${models[262].registrySource}/${models[262].registryPath}`,
+  registryPath: models[262].registryPath,
+  registrySource: models[262].registrySource,
+  blobCoreKey: models[262].blobCoreKey,
+  blobBlockOffset: models[262].blobBlockOffset,
+  blobBlockLength: models[262].blobBlockLength,
+  blobByteOffset: models[262].blobByteOffset,
+  modelId: models[262].modelId,
+  expectedSize: models[262].expectedSize,
+  sha256Checksum: models[262].sha256Checksum,
+  addon: models[262].addon,
+  engine: models[262].engine,
+  quantization: models[262].quantization,
+  params: models[262].params
+} as const
+
+export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD = {
+  name: 'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD',
+  src: `registry://${models[263].registrySource}/${models[263].registryPath}`,
+  registryPath: models[263].registryPath,
+  registrySource: models[263].registrySource,
+  blobCoreKey: models[263].blobCoreKey,
+  blobBlockOffset: models[263].blobBlockOffset,
+  blobBlockLength: models[263].blobBlockLength,
+  blobByteOffset: models[263].blobByteOffset,
+  modelId: models[263].modelId,
+  expectedSize: models[263].expectedSize,
+  sha256Checksum: models[263].sha256Checksum,
+  addon: models[263].addon,
+  engine: models[263].engine,
+  quantization: models[263].quantization,
+  params: models[263].params
+} as const
+
+export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD = {
+  name: 'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD',
   src: `registry://${models[264].registrySource}/${models[264].registryPath}`,
   registryPath: models[264].registryPath,
   registrySource: models[264].registrySource,
@@ -25555,8 +27283,62 @@ export const BERGAMOT_DA_EN = {
   params: models[264].params
 } as const
 
-export const BERGAMOT_DE_EN = {
-  name: 'BERGAMOT_DE_EN',
+export const MMPROJ_OCR_3B_MULTIMODAL_F16 = {
+  name: 'MMPROJ_OCR_3B_MULTIMODAL_F16',
+  src: `registry://${models[265].registrySource}/${models[265].registryPath}`,
+  registryPath: models[265].registryPath,
+  registrySource: models[265].registrySource,
+  blobCoreKey: models[265].blobCoreKey,
+  blobBlockOffset: models[265].blobBlockOffset,
+  blobBlockLength: models[265].blobBlockLength,
+  blobByteOffset: models[265].blobByteOffset,
+  modelId: models[265].modelId,
+  expectedSize: models[265].expectedSize,
+  sha256Checksum: models[265].sha256Checksum,
+  addon: models[265].addon,
+  engine: models[265].engine,
+  quantization: models[265].quantization,
+  params: models[265].params
+} as const
+
+export const OCR_3B_MULTIMODAL_Q4_0 = {
+  name: 'OCR_3B_MULTIMODAL_Q4_0',
+  src: `registry://${models[266].registrySource}/${models[266].registryPath}`,
+  registryPath: models[266].registryPath,
+  registrySource: models[266].registrySource,
+  blobCoreKey: models[266].blobCoreKey,
+  blobBlockOffset: models[266].blobBlockOffset,
+  blobBlockLength: models[266].blobBlockLength,
+  blobByteOffset: models[266].blobByteOffset,
+  modelId: models[266].modelId,
+  expectedSize: models[266].expectedSize,
+  sha256Checksum: models[266].sha256Checksum,
+  addon: models[266].addon,
+  engine: models[266].engine,
+  quantization: models[266].quantization,
+  params: models[266].params
+} as const
+
+export const MOSS_TRANSCRIBE_DIARIZE_F16 = {
+  name: 'MOSS_TRANSCRIBE_DIARIZE_F16',
+  src: `registry://${models[267].registrySource}/${models[267].registryPath}`,
+  registryPath: models[267].registryPath,
+  registrySource: models[267].registrySource,
+  blobCoreKey: models[267].blobCoreKey,
+  blobBlockOffset: models[267].blobBlockOffset,
+  blobBlockLength: models[267].blobBlockLength,
+  blobByteOffset: models[267].blobByteOffset,
+  modelId: models[267].modelId,
+  expectedSize: models[267].expectedSize,
+  sha256Checksum: models[267].sha256Checksum,
+  addon: models[267].addon,
+  engine: models[267].engine,
+  quantization: models[267].quantization,
+  params: models[267].params
+} as const
+
+export const MOSS_TRANSCRIBE_DIARIZE_Q5_0 = {
+  name: 'MOSS_TRANSCRIBE_DIARIZE_Q5_0',
   src: `registry://${models[268].registrySource}/${models[268].registryPath}`,
   registryPath: models[268].registryPath,
   registrySource: models[268].registrySource,
@@ -25573,8 +27355,26 @@ export const BERGAMOT_DE_EN = {
   params: models[268].params
 } as const
 
-export const BERGAMOT_EL_EN = {
-  name: 'BERGAMOT_EL_EN',
+export const MOSS_TRANSCRIBE_DIARIZE_Q8_0 = {
+  name: 'MOSS_TRANSCRIBE_DIARIZE_Q8_0',
+  src: `registry://${models[269].registrySource}/${models[269].registryPath}`,
+  registryPath: models[269].registryPath,
+  registrySource: models[269].registrySource,
+  blobCoreKey: models[269].blobCoreKey,
+  blobBlockOffset: models[269].blobBlockOffset,
+  blobBlockLength: models[269].blobBlockLength,
+  blobByteOffset: models[269].blobByteOffset,
+  modelId: models[269].modelId,
+  expectedSize: models[269].expectedSize,
+  sha256Checksum: models[269].sha256Checksum,
+  addon: models[269].addon,
+  engine: models[269].engine,
+  quantization: models[269].quantization,
+  params: models[269].params
+} as const
+
+export const BERGAMOT_AR_EN = {
+  name: 'BERGAMOT_AR_EN',
   src: `registry://${models[272].registrySource}/${models[272].registryPath}`,
   registryPath: models[272].registryPath,
   registrySource: models[272].registrySource,
@@ -25591,8 +27391,8 @@ export const BERGAMOT_EL_EN = {
   params: models[272].params
 } as const
 
-export const BERGAMOT_EN_AR = {
-  name: 'BERGAMOT_EN_AR',
+export const BERGAMOT_AZ_EN = {
+  name: 'BERGAMOT_AZ_EN',
   src: `registry://${models[276].registrySource}/${models[276].registryPath}`,
   registryPath: models[276].registryPath,
   registrySource: models[276].registrySource,
@@ -25609,8 +27409,8 @@ export const BERGAMOT_EN_AR = {
   params: models[276].params
 } as const
 
-export const BERGAMOT_EN_AZ = {
-  name: 'BERGAMOT_EN_AZ',
+export const BERGAMOT_BE_EN = {
+  name: 'BERGAMOT_BE_EN',
   src: `registry://${models[280].registrySource}/${models[280].registryPath}`,
   registryPath: models[280].registryPath,
   registrySource: models[280].registrySource,
@@ -25627,8 +27427,8 @@ export const BERGAMOT_EN_AZ = {
   params: models[280].params
 } as const
 
-export const BERGAMOT_EN_BG = {
-  name: 'BERGAMOT_EN_BG',
+export const BERGAMOT_BG_EN = {
+  name: 'BERGAMOT_BG_EN',
   src: `registry://${models[284].registrySource}/${models[284].registryPath}`,
   registryPath: models[284].registryPath,
   registrySource: models[284].registrySource,
@@ -25645,8 +27445,8 @@ export const BERGAMOT_EN_BG = {
   params: models[284].params
 } as const
 
-export const BERGAMOT_EN_BN = {
-  name: 'BERGAMOT_EN_BN',
+export const BERGAMOT_BN_EN = {
+  name: 'BERGAMOT_BN_EN',
   src: `registry://${models[288].registrySource}/${models[288].registryPath}`,
   registryPath: models[288].registryPath,
   registrySource: models[288].registrySource,
@@ -25663,8 +27463,8 @@ export const BERGAMOT_EN_BN = {
   params: models[288].params
 } as const
 
-export const BERGAMOT_EN_BS = {
-  name: 'BERGAMOT_EN_BS',
+export const BERGAMOT_BS_EN = {
+  name: 'BERGAMOT_BS_EN',
   src: `registry://${models[292].registrySource}/${models[292].registryPath}`,
   registryPath: models[292].registryPath,
   registrySource: models[292].registrySource,
@@ -25681,8 +27481,8 @@ export const BERGAMOT_EN_BS = {
   params: models[292].params
 } as const
 
-export const BERGAMOT_EN_CA = {
-  name: 'BERGAMOT_EN_CA',
+export const BERGAMOT_CA_EN = {
+  name: 'BERGAMOT_CA_EN',
   src: `registry://${models[296].registrySource}/${models[296].registryPath}`,
   registryPath: models[296].registryPath,
   registrySource: models[296].registrySource,
@@ -25699,8 +27499,8 @@ export const BERGAMOT_EN_CA = {
   params: models[296].params
 } as const
 
-export const BERGAMOT_EN_CS = {
-  name: 'BERGAMOT_EN_CS',
+export const BERGAMOT_CS_EN = {
+  name: 'BERGAMOT_CS_EN',
   src: `registry://${models[300].registrySource}/${models[300].registryPath}`,
   registryPath: models[300].registryPath,
   registrySource: models[300].registrySource,
@@ -25717,8 +27517,8 @@ export const BERGAMOT_EN_CS = {
   params: models[300].params
 } as const
 
-export const BERGAMOT_EN_DA = {
-  name: 'BERGAMOT_EN_DA',
+export const BERGAMOT_DA_EN = {
+  name: 'BERGAMOT_DA_EN',
   src: `registry://${models[304].registrySource}/${models[304].registryPath}`,
   registryPath: models[304].registryPath,
   registrySource: models[304].registrySource,
@@ -25735,8 +27535,8 @@ export const BERGAMOT_EN_DA = {
   params: models[304].params
 } as const
 
-export const BERGAMOT_EN_DE = {
-  name: 'BERGAMOT_EN_DE',
+export const BERGAMOT_DE_EN = {
+  name: 'BERGAMOT_DE_EN',
   src: `registry://${models[308].registrySource}/${models[308].registryPath}`,
   registryPath: models[308].registryPath,
   registrySource: models[308].registrySource,
@@ -25753,8 +27553,8 @@ export const BERGAMOT_EN_DE = {
   params: models[308].params
 } as const
 
-export const BERGAMOT_EN_EL = {
-  name: 'BERGAMOT_EN_EL',
+export const BERGAMOT_EL_EN = {
+  name: 'BERGAMOT_EL_EN',
   src: `registry://${models[312].registrySource}/${models[312].registryPath}`,
   registryPath: models[312].registryPath,
   registrySource: models[312].registrySource,
@@ -25771,8 +27571,8 @@ export const BERGAMOT_EN_EL = {
   params: models[312].params
 } as const
 
-export const BERGAMOT_EN_ES = {
-  name: 'BERGAMOT_EN_ES',
+export const BERGAMOT_EN_AR = {
+  name: 'BERGAMOT_EN_AR',
   src: `registry://${models[316].registrySource}/${models[316].registryPath}`,
   registryPath: models[316].registryPath,
   registrySource: models[316].registrySource,
@@ -25789,8 +27589,8 @@ export const BERGAMOT_EN_ES = {
   params: models[316].params
 } as const
 
-export const BERGAMOT_EN_ET = {
-  name: 'BERGAMOT_EN_ET',
+export const BERGAMOT_EN_AZ = {
+  name: 'BERGAMOT_EN_AZ',
   src: `registry://${models[320].registrySource}/${models[320].registryPath}`,
   registryPath: models[320].registryPath,
   registrySource: models[320].registrySource,
@@ -25807,8 +27607,8 @@ export const BERGAMOT_EN_ET = {
   params: models[320].params
 } as const
 
-export const BERGAMOT_EN_FA = {
-  name: 'BERGAMOT_EN_FA',
+export const BERGAMOT_EN_BG = {
+  name: 'BERGAMOT_EN_BG',
   src: `registry://${models[324].registrySource}/${models[324].registryPath}`,
   registryPath: models[324].registryPath,
   registrySource: models[324].registrySource,
@@ -25825,8 +27625,8 @@ export const BERGAMOT_EN_FA = {
   params: models[324].params
 } as const
 
-export const BERGAMOT_EN_FI = {
-  name: 'BERGAMOT_EN_FI',
+export const BERGAMOT_EN_BN = {
+  name: 'BERGAMOT_EN_BN',
   src: `registry://${models[328].registrySource}/${models[328].registryPath}`,
   registryPath: models[328].registryPath,
   registrySource: models[328].registrySource,
@@ -25843,8 +27643,8 @@ export const BERGAMOT_EN_FI = {
   params: models[328].params
 } as const
 
-export const BERGAMOT_EN_FR = {
-  name: 'BERGAMOT_EN_FR',
+export const BERGAMOT_EN_BS = {
+  name: 'BERGAMOT_EN_BS',
   src: `registry://${models[332].registrySource}/${models[332].registryPath}`,
   registryPath: models[332].registryPath,
   registrySource: models[332].registrySource,
@@ -25861,8 +27661,8 @@ export const BERGAMOT_EN_FR = {
   params: models[332].params
 } as const
 
-export const BERGAMOT_EN_GU = {
-  name: 'BERGAMOT_EN_GU',
+export const BERGAMOT_EN_CA = {
+  name: 'BERGAMOT_EN_CA',
   src: `registry://${models[336].registrySource}/${models[336].registryPath}`,
   registryPath: models[336].registryPath,
   registrySource: models[336].registrySource,
@@ -25879,8 +27679,8 @@ export const BERGAMOT_EN_GU = {
   params: models[336].params
 } as const
 
-export const BERGAMOT_EN_HE = {
-  name: 'BERGAMOT_EN_HE',
+export const BERGAMOT_EN_CS = {
+  name: 'BERGAMOT_EN_CS',
   src: `registry://${models[340].registrySource}/${models[340].registryPath}`,
   registryPath: models[340].registryPath,
   registrySource: models[340].registrySource,
@@ -25897,8 +27697,8 @@ export const BERGAMOT_EN_HE = {
   params: models[340].params
 } as const
 
-export const BERGAMOT_EN_HI = {
-  name: 'BERGAMOT_EN_HI',
+export const BERGAMOT_EN_DA = {
+  name: 'BERGAMOT_EN_DA',
   src: `registry://${models[344].registrySource}/${models[344].registryPath}`,
   registryPath: models[344].registryPath,
   registrySource: models[344].registrySource,
@@ -25915,8 +27715,8 @@ export const BERGAMOT_EN_HI = {
   params: models[344].params
 } as const
 
-export const BERGAMOT_EN_HR = {
-  name: 'BERGAMOT_EN_HR',
+export const BERGAMOT_EN_DE = {
+  name: 'BERGAMOT_EN_DE',
   src: `registry://${models[348].registrySource}/${models[348].registryPath}`,
   registryPath: models[348].registryPath,
   registrySource: models[348].registrySource,
@@ -25933,8 +27733,8 @@ export const BERGAMOT_EN_HR = {
   params: models[348].params
 } as const
 
-export const BERGAMOT_EN_HU = {
-  name: 'BERGAMOT_EN_HU',
+export const BERGAMOT_EN_EL = {
+  name: 'BERGAMOT_EN_EL',
   src: `registry://${models[352].registrySource}/${models[352].registryPath}`,
   registryPath: models[352].registryPath,
   registrySource: models[352].registrySource,
@@ -25951,8 +27751,8 @@ export const BERGAMOT_EN_HU = {
   params: models[352].params
 } as const
 
-export const BERGAMOT_EN_ID = {
-  name: 'BERGAMOT_EN_ID',
+export const BERGAMOT_EN_ES = {
+  name: 'BERGAMOT_EN_ES',
   src: `registry://${models[356].registrySource}/${models[356].registryPath}`,
   registryPath: models[356].registryPath,
   registrySource: models[356].registrySource,
@@ -25969,8 +27769,8 @@ export const BERGAMOT_EN_ID = {
   params: models[356].params
 } as const
 
-export const BERGAMOT_EN_IS = {
-  name: 'BERGAMOT_EN_IS',
+export const BERGAMOT_EN_ET = {
+  name: 'BERGAMOT_EN_ET',
   src: `registry://${models[360].registrySource}/${models[360].registryPath}`,
   registryPath: models[360].registryPath,
   registrySource: models[360].registrySource,
@@ -25987,8 +27787,8 @@ export const BERGAMOT_EN_IS = {
   params: models[360].params
 } as const
 
-export const BERGAMOT_EN_IT = {
-  name: 'BERGAMOT_EN_IT',
+export const BERGAMOT_EN_FA = {
+  name: 'BERGAMOT_EN_FA',
   src: `registry://${models[364].registrySource}/${models[364].registryPath}`,
   registryPath: models[364].registryPath,
   registrySource: models[364].registrySource,
@@ -26005,8 +27805,8 @@ export const BERGAMOT_EN_IT = {
   params: models[364].params
 } as const
 
-export const BERGAMOT_EN_JA = {
-  name: 'BERGAMOT_EN_JA',
+export const BERGAMOT_EN_FI = {
+  name: 'BERGAMOT_EN_FI',
   src: `registry://${models[368].registrySource}/${models[368].registryPath}`,
   registryPath: models[368].registryPath,
   registrySource: models[368].registrySource,
@@ -26023,224 +27823,224 @@ export const BERGAMOT_EN_JA = {
   params: models[368].params
 } as const
 
+export const BERGAMOT_EN_FR = {
+  name: 'BERGAMOT_EN_FR',
+  src: `registry://${models[372].registrySource}/${models[372].registryPath}`,
+  registryPath: models[372].registryPath,
+  registrySource: models[372].registrySource,
+  blobCoreKey: models[372].blobCoreKey,
+  blobBlockOffset: models[372].blobBlockOffset,
+  blobBlockLength: models[372].blobBlockLength,
+  blobByteOffset: models[372].blobByteOffset,
+  modelId: models[372].modelId,
+  expectedSize: models[372].expectedSize,
+  sha256Checksum: models[372].sha256Checksum,
+  addon: models[372].addon,
+  engine: models[372].engine,
+  quantization: models[372].quantization,
+  params: models[372].params
+} as const
+
+export const BERGAMOT_EN_GU = {
+  name: 'BERGAMOT_EN_GU',
+  src: `registry://${models[376].registrySource}/${models[376].registryPath}`,
+  registryPath: models[376].registryPath,
+  registrySource: models[376].registrySource,
+  blobCoreKey: models[376].blobCoreKey,
+  blobBlockOffset: models[376].blobBlockOffset,
+  blobBlockLength: models[376].blobBlockLength,
+  blobByteOffset: models[376].blobByteOffset,
+  modelId: models[376].modelId,
+  expectedSize: models[376].expectedSize,
+  sha256Checksum: models[376].sha256Checksum,
+  addon: models[376].addon,
+  engine: models[376].engine,
+  quantization: models[376].quantization,
+  params: models[376].params
+} as const
+
+export const BERGAMOT_EN_HE = {
+  name: 'BERGAMOT_EN_HE',
+  src: `registry://${models[380].registrySource}/${models[380].registryPath}`,
+  registryPath: models[380].registryPath,
+  registrySource: models[380].registrySource,
+  blobCoreKey: models[380].blobCoreKey,
+  blobBlockOffset: models[380].blobBlockOffset,
+  blobBlockLength: models[380].blobBlockLength,
+  blobByteOffset: models[380].blobByteOffset,
+  modelId: models[380].modelId,
+  expectedSize: models[380].expectedSize,
+  sha256Checksum: models[380].sha256Checksum,
+  addon: models[380].addon,
+  engine: models[380].engine,
+  quantization: models[380].quantization,
+  params: models[380].params
+} as const
+
+export const BERGAMOT_EN_HI = {
+  name: 'BERGAMOT_EN_HI',
+  src: `registry://${models[384].registrySource}/${models[384].registryPath}`,
+  registryPath: models[384].registryPath,
+  registrySource: models[384].registrySource,
+  blobCoreKey: models[384].blobCoreKey,
+  blobBlockOffset: models[384].blobBlockOffset,
+  blobBlockLength: models[384].blobBlockLength,
+  blobByteOffset: models[384].blobByteOffset,
+  modelId: models[384].modelId,
+  expectedSize: models[384].expectedSize,
+  sha256Checksum: models[384].sha256Checksum,
+  addon: models[384].addon,
+  engine: models[384].engine,
+  quantization: models[384].quantization,
+  params: models[384].params
+} as const
+
+export const BERGAMOT_EN_HR = {
+  name: 'BERGAMOT_EN_HR',
+  src: `registry://${models[388].registrySource}/${models[388].registryPath}`,
+  registryPath: models[388].registryPath,
+  registrySource: models[388].registrySource,
+  blobCoreKey: models[388].blobCoreKey,
+  blobBlockOffset: models[388].blobBlockOffset,
+  blobBlockLength: models[388].blobBlockLength,
+  blobByteOffset: models[388].blobByteOffset,
+  modelId: models[388].modelId,
+  expectedSize: models[388].expectedSize,
+  sha256Checksum: models[388].sha256Checksum,
+  addon: models[388].addon,
+  engine: models[388].engine,
+  quantization: models[388].quantization,
+  params: models[388].params
+} as const
+
+export const BERGAMOT_EN_HU = {
+  name: 'BERGAMOT_EN_HU',
+  src: `registry://${models[392].registrySource}/${models[392].registryPath}`,
+  registryPath: models[392].registryPath,
+  registrySource: models[392].registrySource,
+  blobCoreKey: models[392].blobCoreKey,
+  blobBlockOffset: models[392].blobBlockOffset,
+  blobBlockLength: models[392].blobBlockLength,
+  blobByteOffset: models[392].blobByteOffset,
+  modelId: models[392].modelId,
+  expectedSize: models[392].expectedSize,
+  sha256Checksum: models[392].sha256Checksum,
+  addon: models[392].addon,
+  engine: models[392].engine,
+  quantization: models[392].quantization,
+  params: models[392].params
+} as const
+
+export const BERGAMOT_EN_ID = {
+  name: 'BERGAMOT_EN_ID',
+  src: `registry://${models[396].registrySource}/${models[396].registryPath}`,
+  registryPath: models[396].registryPath,
+  registrySource: models[396].registrySource,
+  blobCoreKey: models[396].blobCoreKey,
+  blobBlockOffset: models[396].blobBlockOffset,
+  blobBlockLength: models[396].blobBlockLength,
+  blobByteOffset: models[396].blobByteOffset,
+  modelId: models[396].modelId,
+  expectedSize: models[396].expectedSize,
+  sha256Checksum: models[396].sha256Checksum,
+  addon: models[396].addon,
+  engine: models[396].engine,
+  quantization: models[396].quantization,
+  params: models[396].params
+} as const
+
+export const BERGAMOT_EN_IS = {
+  name: 'BERGAMOT_EN_IS',
+  src: `registry://${models[400].registrySource}/${models[400].registryPath}`,
+  registryPath: models[400].registryPath,
+  registrySource: models[400].registrySource,
+  blobCoreKey: models[400].blobCoreKey,
+  blobBlockOffset: models[400].blobBlockOffset,
+  blobBlockLength: models[400].blobBlockLength,
+  blobByteOffset: models[400].blobByteOffset,
+  modelId: models[400].modelId,
+  expectedSize: models[400].expectedSize,
+  sha256Checksum: models[400].sha256Checksum,
+  addon: models[400].addon,
+  engine: models[400].engine,
+  quantization: models[400].quantization,
+  params: models[400].params
+} as const
+
+export const BERGAMOT_EN_IT = {
+  name: 'BERGAMOT_EN_IT',
+  src: `registry://${models[404].registrySource}/${models[404].registryPath}`,
+  registryPath: models[404].registryPath,
+  registrySource: models[404].registrySource,
+  blobCoreKey: models[404].blobCoreKey,
+  blobBlockOffset: models[404].blobBlockOffset,
+  blobBlockLength: models[404].blobBlockLength,
+  blobByteOffset: models[404].blobByteOffset,
+  modelId: models[404].modelId,
+  expectedSize: models[404].expectedSize,
+  sha256Checksum: models[404].sha256Checksum,
+  addon: models[404].addon,
+  engine: models[404].engine,
+  quantization: models[404].quantization,
+  params: models[404].params
+} as const
+
+export const BERGAMOT_EN_JA = {
+  name: 'BERGAMOT_EN_JA',
+  src: `registry://${models[408].registrySource}/${models[408].registryPath}`,
+  registryPath: models[408].registryPath,
+  registrySource: models[408].registrySource,
+  blobCoreKey: models[408].blobCoreKey,
+  blobBlockOffset: models[408].blobBlockOffset,
+  blobBlockLength: models[408].blobBlockLength,
+  blobByteOffset: models[408].blobByteOffset,
+  modelId: models[408].modelId,
+  expectedSize: models[408].expectedSize,
+  sha256Checksum: models[408].sha256Checksum,
+  addon: models[408].addon,
+  engine: models[408].engine,
+  quantization: models[408].quantization,
+  params: models[408].params
+} as const
+
 export const BERGAMOT_EN_KN = {
   name: 'BERGAMOT_EN_KN',
-  src: `registry://${models[373].registrySource}/${models[373].registryPath}`,
-  registryPath: models[373].registryPath,
-  registrySource: models[373].registrySource,
-  blobCoreKey: models[373].blobCoreKey,
-  blobBlockOffset: models[373].blobBlockOffset,
-  blobBlockLength: models[373].blobBlockLength,
-  blobByteOffset: models[373].blobByteOffset,
-  modelId: models[373].modelId,
-  expectedSize: models[373].expectedSize,
-  sha256Checksum: models[373].sha256Checksum,
-  addon: models[373].addon,
-  engine: models[373].engine,
-  quantization: models[373].quantization,
-  params: models[373].params
+  src: `registry://${models[413].registrySource}/${models[413].registryPath}`,
+  registryPath: models[413].registryPath,
+  registrySource: models[413].registrySource,
+  blobCoreKey: models[413].blobCoreKey,
+  blobBlockOffset: models[413].blobBlockOffset,
+  blobBlockLength: models[413].blobBlockLength,
+  blobByteOffset: models[413].blobByteOffset,
+  modelId: models[413].modelId,
+  expectedSize: models[413].expectedSize,
+  sha256Checksum: models[413].sha256Checksum,
+  addon: models[413].addon,
+  engine: models[413].engine,
+  quantization: models[413].quantization,
+  params: models[413].params
 } as const
 
 export const BERGAMOT_EN_KO = {
   name: 'BERGAMOT_EN_KO',
-  src: `registry://${models[377].registrySource}/${models[377].registryPath}`,
-  registryPath: models[377].registryPath,
-  registrySource: models[377].registrySource,
-  blobCoreKey: models[377].blobCoreKey,
-  blobBlockOffset: models[377].blobBlockOffset,
-  blobBlockLength: models[377].blobBlockLength,
-  blobByteOffset: models[377].blobByteOffset,
-  modelId: models[377].modelId,
-  expectedSize: models[377].expectedSize,
-  sha256Checksum: models[377].sha256Checksum,
-  addon: models[377].addon,
-  engine: models[377].engine,
-  quantization: models[377].quantization,
-  params: models[377].params
+  src: `registry://${models[417].registrySource}/${models[417].registryPath}`,
+  registryPath: models[417].registryPath,
+  registrySource: models[417].registrySource,
+  blobCoreKey: models[417].blobCoreKey,
+  blobBlockOffset: models[417].blobBlockOffset,
+  blobBlockLength: models[417].blobBlockLength,
+  blobByteOffset: models[417].blobByteOffset,
+  modelId: models[417].modelId,
+  expectedSize: models[417].expectedSize,
+  sha256Checksum: models[417].sha256Checksum,
+  addon: models[417].addon,
+  engine: models[417].engine,
+  quantization: models[417].quantization,
+  params: models[417].params
 } as const
 
 export const BERGAMOT_EN_LT = {
   name: 'BERGAMOT_EN_LT',
-  src: `registry://${models[382].registrySource}/${models[382].registryPath}`,
-  registryPath: models[382].registryPath,
-  registrySource: models[382].registrySource,
-  blobCoreKey: models[382].blobCoreKey,
-  blobBlockOffset: models[382].blobBlockOffset,
-  blobBlockLength: models[382].blobBlockLength,
-  blobByteOffset: models[382].blobByteOffset,
-  modelId: models[382].modelId,
-  expectedSize: models[382].expectedSize,
-  sha256Checksum: models[382].sha256Checksum,
-  addon: models[382].addon,
-  engine: models[382].engine,
-  quantization: models[382].quantization,
-  params: models[382].params
-} as const
-
-export const BERGAMOT_EN_LV = {
-  name: 'BERGAMOT_EN_LV',
-  src: `registry://${models[386].registrySource}/${models[386].registryPath}`,
-  registryPath: models[386].registryPath,
-  registrySource: models[386].registrySource,
-  blobCoreKey: models[386].blobCoreKey,
-  blobBlockOffset: models[386].blobBlockOffset,
-  blobBlockLength: models[386].blobBlockLength,
-  blobByteOffset: models[386].blobByteOffset,
-  modelId: models[386].modelId,
-  expectedSize: models[386].expectedSize,
-  sha256Checksum: models[386].sha256Checksum,
-  addon: models[386].addon,
-  engine: models[386].engine,
-  quantization: models[386].quantization,
-  params: models[386].params
-} as const
-
-export const BERGAMOT_EN_ML = {
-  name: 'BERGAMOT_EN_ML',
-  src: `registry://${models[390].registrySource}/${models[390].registryPath}`,
-  registryPath: models[390].registryPath,
-  registrySource: models[390].registrySource,
-  blobCoreKey: models[390].blobCoreKey,
-  blobBlockOffset: models[390].blobBlockOffset,
-  blobBlockLength: models[390].blobBlockLength,
-  blobByteOffset: models[390].blobByteOffset,
-  modelId: models[390].modelId,
-  expectedSize: models[390].expectedSize,
-  sha256Checksum: models[390].sha256Checksum,
-  addon: models[390].addon,
-  engine: models[390].engine,
-  quantization: models[390].quantization,
-  params: models[390].params
-} as const
-
-export const BERGAMOT_EN_MS = {
-  name: 'BERGAMOT_EN_MS',
-  src: `registry://${models[394].registrySource}/${models[394].registryPath}`,
-  registryPath: models[394].registryPath,
-  registrySource: models[394].registrySource,
-  blobCoreKey: models[394].blobCoreKey,
-  blobBlockOffset: models[394].blobBlockOffset,
-  blobBlockLength: models[394].blobBlockLength,
-  blobByteOffset: models[394].blobByteOffset,
-  modelId: models[394].modelId,
-  expectedSize: models[394].expectedSize,
-  sha256Checksum: models[394].sha256Checksum,
-  addon: models[394].addon,
-  engine: models[394].engine,
-  quantization: models[394].quantization,
-  params: models[394].params
-} as const
-
-export const BERGAMOT_EN_NB = {
-  name: 'BERGAMOT_EN_NB',
-  src: `registry://${models[398].registrySource}/${models[398].registryPath}`,
-  registryPath: models[398].registryPath,
-  registrySource: models[398].registrySource,
-  blobCoreKey: models[398].blobCoreKey,
-  blobBlockOffset: models[398].blobBlockOffset,
-  blobBlockLength: models[398].blobBlockLength,
-  blobByteOffset: models[398].blobByteOffset,
-  modelId: models[398].modelId,
-  expectedSize: models[398].expectedSize,
-  sha256Checksum: models[398].sha256Checksum,
-  addon: models[398].addon,
-  engine: models[398].engine,
-  quantization: models[398].quantization,
-  params: models[398].params
-} as const
-
-export const BERGAMOT_EN_NL = {
-  name: 'BERGAMOT_EN_NL',
-  src: `registry://${models[402].registrySource}/${models[402].registryPath}`,
-  registryPath: models[402].registryPath,
-  registrySource: models[402].registrySource,
-  blobCoreKey: models[402].blobCoreKey,
-  blobBlockOffset: models[402].blobBlockOffset,
-  blobBlockLength: models[402].blobBlockLength,
-  blobByteOffset: models[402].blobByteOffset,
-  modelId: models[402].modelId,
-  expectedSize: models[402].expectedSize,
-  sha256Checksum: models[402].sha256Checksum,
-  addon: models[402].addon,
-  engine: models[402].engine,
-  quantization: models[402].quantization,
-  params: models[402].params
-} as const
-
-export const BERGAMOT_EN_NO = {
-  name: 'BERGAMOT_EN_NO',
-  src: `registry://${models[406].registrySource}/${models[406].registryPath}`,
-  registryPath: models[406].registryPath,
-  registrySource: models[406].registrySource,
-  blobCoreKey: models[406].blobCoreKey,
-  blobBlockOffset: models[406].blobBlockOffset,
-  blobBlockLength: models[406].blobBlockLength,
-  blobByteOffset: models[406].blobByteOffset,
-  modelId: models[406].modelId,
-  expectedSize: models[406].expectedSize,
-  sha256Checksum: models[406].sha256Checksum,
-  addon: models[406].addon,
-  engine: models[406].engine,
-  quantization: models[406].quantization,
-  params: models[406].params
-} as const
-
-export const BERGAMOT_EN_PL = {
-  name: 'BERGAMOT_EN_PL',
-  src: `registry://${models[410].registrySource}/${models[410].registryPath}`,
-  registryPath: models[410].registryPath,
-  registrySource: models[410].registrySource,
-  blobCoreKey: models[410].blobCoreKey,
-  blobBlockOffset: models[410].blobBlockOffset,
-  blobBlockLength: models[410].blobBlockLength,
-  blobByteOffset: models[410].blobByteOffset,
-  modelId: models[410].modelId,
-  expectedSize: models[410].expectedSize,
-  sha256Checksum: models[410].sha256Checksum,
-  addon: models[410].addon,
-  engine: models[410].engine,
-  quantization: models[410].quantization,
-  params: models[410].params
-} as const
-
-export const BERGAMOT_EN_PT = {
-  name: 'BERGAMOT_EN_PT',
-  src: `registry://${models[414].registrySource}/${models[414].registryPath}`,
-  registryPath: models[414].registryPath,
-  registrySource: models[414].registrySource,
-  blobCoreKey: models[414].blobCoreKey,
-  blobBlockOffset: models[414].blobBlockOffset,
-  blobBlockLength: models[414].blobBlockLength,
-  blobByteOffset: models[414].blobByteOffset,
-  modelId: models[414].modelId,
-  expectedSize: models[414].expectedSize,
-  sha256Checksum: models[414].sha256Checksum,
-  addon: models[414].addon,
-  engine: models[414].engine,
-  quantization: models[414].quantization,
-  params: models[414].params
-} as const
-
-export const BERGAMOT_EN_RO = {
-  name: 'BERGAMOT_EN_RO',
-  src: `registry://${models[418].registrySource}/${models[418].registryPath}`,
-  registryPath: models[418].registryPath,
-  registrySource: models[418].registrySource,
-  blobCoreKey: models[418].blobCoreKey,
-  blobBlockOffset: models[418].blobBlockOffset,
-  blobBlockLength: models[418].blobBlockLength,
-  blobByteOffset: models[418].blobByteOffset,
-  modelId: models[418].modelId,
-  expectedSize: models[418].expectedSize,
-  sha256Checksum: models[418].sha256Checksum,
-  addon: models[418].addon,
-  engine: models[418].engine,
-  quantization: models[418].quantization,
-  params: models[418].params
-} as const
-
-export const BERGAMOT_EN_RU = {
-  name: 'BERGAMOT_EN_RU',
   src: `registry://${models[422].registrySource}/${models[422].registryPath}`,
   registryPath: models[422].registryPath,
   registrySource: models[422].registrySource,
@@ -26257,8 +28057,8 @@ export const BERGAMOT_EN_RU = {
   params: models[422].params
 } as const
 
-export const BERGAMOT_EN_SK = {
-  name: 'BERGAMOT_EN_SK',
+export const BERGAMOT_EN_LV = {
+  name: 'BERGAMOT_EN_LV',
   src: `registry://${models[426].registrySource}/${models[426].registryPath}`,
   registryPath: models[426].registryPath,
   registrySource: models[426].registrySource,
@@ -26275,8 +28075,8 @@ export const BERGAMOT_EN_SK = {
   params: models[426].params
 } as const
 
-export const BERGAMOT_EN_SL = {
-  name: 'BERGAMOT_EN_SL',
+export const BERGAMOT_EN_ML = {
+  name: 'BERGAMOT_EN_ML',
   src: `registry://${models[430].registrySource}/${models[430].registryPath}`,
   registryPath: models[430].registryPath,
   registrySource: models[430].registrySource,
@@ -26293,8 +28093,8 @@ export const BERGAMOT_EN_SL = {
   params: models[430].params
 } as const
 
-export const BERGAMOT_EN_SQ = {
-  name: 'BERGAMOT_EN_SQ',
+export const BERGAMOT_EN_MS = {
+  name: 'BERGAMOT_EN_MS',
   src: `registry://${models[434].registrySource}/${models[434].registryPath}`,
   registryPath: models[434].registryPath,
   registrySource: models[434].registrySource,
@@ -26311,8 +28111,8 @@ export const BERGAMOT_EN_SQ = {
   params: models[434].params
 } as const
 
-export const BERGAMOT_EN_SR = {
-  name: 'BERGAMOT_EN_SR',
+export const BERGAMOT_EN_NB = {
+  name: 'BERGAMOT_EN_NB',
   src: `registry://${models[438].registrySource}/${models[438].registryPath}`,
   registryPath: models[438].registryPath,
   registrySource: models[438].registrySource,
@@ -26329,8 +28129,8 @@ export const BERGAMOT_EN_SR = {
   params: models[438].params
 } as const
 
-export const BERGAMOT_EN_SV = {
-  name: 'BERGAMOT_EN_SV',
+export const BERGAMOT_EN_NL = {
+  name: 'BERGAMOT_EN_NL',
   src: `registry://${models[442].registrySource}/${models[442].registryPath}`,
   registryPath: models[442].registryPath,
   registrySource: models[442].registrySource,
@@ -26347,8 +28147,8 @@ export const BERGAMOT_EN_SV = {
   params: models[442].params
 } as const
 
-export const BERGAMOT_EN_TA = {
-  name: 'BERGAMOT_EN_TA',
+export const BERGAMOT_EN_NO = {
+  name: 'BERGAMOT_EN_NO',
   src: `registry://${models[446].registrySource}/${models[446].registryPath}`,
   registryPath: models[446].registryPath,
   registrySource: models[446].registrySource,
@@ -26365,8 +28165,8 @@ export const BERGAMOT_EN_TA = {
   params: models[446].params
 } as const
 
-export const BERGAMOT_EN_TE = {
-  name: 'BERGAMOT_EN_TE',
+export const BERGAMOT_EN_PL = {
+  name: 'BERGAMOT_EN_PL',
   src: `registry://${models[450].registrySource}/${models[450].registryPath}`,
   registryPath: models[450].registryPath,
   registrySource: models[450].registrySource,
@@ -26383,8 +28183,8 @@ export const BERGAMOT_EN_TE = {
   params: models[450].params
 } as const
 
-export const BERGAMOT_EN_TH = {
-  name: 'BERGAMOT_EN_TH',
+export const BERGAMOT_EN_PT = {
+  name: 'BERGAMOT_EN_PT',
   src: `registry://${models[454].registrySource}/${models[454].registryPath}`,
   registryPath: models[454].registryPath,
   registrySource: models[454].registrySource,
@@ -26401,8 +28201,8 @@ export const BERGAMOT_EN_TH = {
   params: models[454].params
 } as const
 
-export const BERGAMOT_EN_TR = {
-  name: 'BERGAMOT_EN_TR',
+export const BERGAMOT_EN_RO = {
+  name: 'BERGAMOT_EN_RO',
   src: `registry://${models[458].registrySource}/${models[458].registryPath}`,
   registryPath: models[458].registryPath,
   registrySource: models[458].registrySource,
@@ -26419,8 +28219,8 @@ export const BERGAMOT_EN_TR = {
   params: models[458].params
 } as const
 
-export const BERGAMOT_EN_UK = {
-  name: 'BERGAMOT_EN_UK',
+export const BERGAMOT_EN_RU = {
+  name: 'BERGAMOT_EN_RU',
   src: `registry://${models[462].registrySource}/${models[462].registryPath}`,
   registryPath: models[462].registryPath,
   registrySource: models[462].registrySource,
@@ -26437,8 +28237,8 @@ export const BERGAMOT_EN_UK = {
   params: models[462].params
 } as const
 
-export const BERGAMOT_EN_VI = {
-  name: 'BERGAMOT_EN_VI',
+export const BERGAMOT_EN_SK = {
+  name: 'BERGAMOT_EN_SK',
   src: `registry://${models[466].registrySource}/${models[466].registryPath}`,
   registryPath: models[466].registryPath,
   registrySource: models[466].registrySource,
@@ -26455,8 +28255,8 @@ export const BERGAMOT_EN_VI = {
   params: models[466].params
 } as const
 
-export const BERGAMOT_EN_ZH = {
-  name: 'BERGAMOT_EN_ZH',
+export const BERGAMOT_EN_SL = {
+  name: 'BERGAMOT_EN_SL',
   src: `registry://${models[470].registrySource}/${models[470].registryPath}`,
   registryPath: models[470].registryPath,
   registrySource: models[470].registrySource,
@@ -26473,188 +28273,188 @@ export const BERGAMOT_EN_ZH = {
   params: models[470].params
 } as const
 
+export const BERGAMOT_EN_SQ = {
+  name: 'BERGAMOT_EN_SQ',
+  src: `registry://${models[474].registrySource}/${models[474].registryPath}`,
+  registryPath: models[474].registryPath,
+  registrySource: models[474].registrySource,
+  blobCoreKey: models[474].blobCoreKey,
+  blobBlockOffset: models[474].blobBlockOffset,
+  blobBlockLength: models[474].blobBlockLength,
+  blobByteOffset: models[474].blobByteOffset,
+  modelId: models[474].modelId,
+  expectedSize: models[474].expectedSize,
+  sha256Checksum: models[474].sha256Checksum,
+  addon: models[474].addon,
+  engine: models[474].engine,
+  quantization: models[474].quantization,
+  params: models[474].params
+} as const
+
+export const BERGAMOT_EN_SR = {
+  name: 'BERGAMOT_EN_SR',
+  src: `registry://${models[478].registrySource}/${models[478].registryPath}`,
+  registryPath: models[478].registryPath,
+  registrySource: models[478].registrySource,
+  blobCoreKey: models[478].blobCoreKey,
+  blobBlockOffset: models[478].blobBlockOffset,
+  blobBlockLength: models[478].blobBlockLength,
+  blobByteOffset: models[478].blobByteOffset,
+  modelId: models[478].modelId,
+  expectedSize: models[478].expectedSize,
+  sha256Checksum: models[478].sha256Checksum,
+  addon: models[478].addon,
+  engine: models[478].engine,
+  quantization: models[478].quantization,
+  params: models[478].params
+} as const
+
+export const BERGAMOT_EN_SV = {
+  name: 'BERGAMOT_EN_SV',
+  src: `registry://${models[482].registrySource}/${models[482].registryPath}`,
+  registryPath: models[482].registryPath,
+  registrySource: models[482].registrySource,
+  blobCoreKey: models[482].blobCoreKey,
+  blobBlockOffset: models[482].blobBlockOffset,
+  blobBlockLength: models[482].blobBlockLength,
+  blobByteOffset: models[482].blobByteOffset,
+  modelId: models[482].modelId,
+  expectedSize: models[482].expectedSize,
+  sha256Checksum: models[482].sha256Checksum,
+  addon: models[482].addon,
+  engine: models[482].engine,
+  quantization: models[482].quantization,
+  params: models[482].params
+} as const
+
+export const BERGAMOT_EN_TA = {
+  name: 'BERGAMOT_EN_TA',
+  src: `registry://${models[486].registrySource}/${models[486].registryPath}`,
+  registryPath: models[486].registryPath,
+  registrySource: models[486].registrySource,
+  blobCoreKey: models[486].blobCoreKey,
+  blobBlockOffset: models[486].blobBlockOffset,
+  blobBlockLength: models[486].blobBlockLength,
+  blobByteOffset: models[486].blobByteOffset,
+  modelId: models[486].modelId,
+  expectedSize: models[486].expectedSize,
+  sha256Checksum: models[486].sha256Checksum,
+  addon: models[486].addon,
+  engine: models[486].engine,
+  quantization: models[486].quantization,
+  params: models[486].params
+} as const
+
+export const BERGAMOT_EN_TE = {
+  name: 'BERGAMOT_EN_TE',
+  src: `registry://${models[490].registrySource}/${models[490].registryPath}`,
+  registryPath: models[490].registryPath,
+  registrySource: models[490].registrySource,
+  blobCoreKey: models[490].blobCoreKey,
+  blobBlockOffset: models[490].blobBlockOffset,
+  blobBlockLength: models[490].blobBlockLength,
+  blobByteOffset: models[490].blobByteOffset,
+  modelId: models[490].modelId,
+  expectedSize: models[490].expectedSize,
+  sha256Checksum: models[490].sha256Checksum,
+  addon: models[490].addon,
+  engine: models[490].engine,
+  quantization: models[490].quantization,
+  params: models[490].params
+} as const
+
+export const BERGAMOT_EN_TH = {
+  name: 'BERGAMOT_EN_TH',
+  src: `registry://${models[494].registrySource}/${models[494].registryPath}`,
+  registryPath: models[494].registryPath,
+  registrySource: models[494].registrySource,
+  blobCoreKey: models[494].blobCoreKey,
+  blobBlockOffset: models[494].blobBlockOffset,
+  blobBlockLength: models[494].blobBlockLength,
+  blobByteOffset: models[494].blobByteOffset,
+  modelId: models[494].modelId,
+  expectedSize: models[494].expectedSize,
+  sha256Checksum: models[494].sha256Checksum,
+  addon: models[494].addon,
+  engine: models[494].engine,
+  quantization: models[494].quantization,
+  params: models[494].params
+} as const
+
+export const BERGAMOT_EN_TR = {
+  name: 'BERGAMOT_EN_TR',
+  src: `registry://${models[498].registrySource}/${models[498].registryPath}`,
+  registryPath: models[498].registryPath,
+  registrySource: models[498].registrySource,
+  blobCoreKey: models[498].blobCoreKey,
+  blobBlockOffset: models[498].blobBlockOffset,
+  blobBlockLength: models[498].blobBlockLength,
+  blobByteOffset: models[498].blobByteOffset,
+  modelId: models[498].modelId,
+  expectedSize: models[498].expectedSize,
+  sha256Checksum: models[498].sha256Checksum,
+  addon: models[498].addon,
+  engine: models[498].engine,
+  quantization: models[498].quantization,
+  params: models[498].params
+} as const
+
+export const BERGAMOT_EN_UK = {
+  name: 'BERGAMOT_EN_UK',
+  src: `registry://${models[502].registrySource}/${models[502].registryPath}`,
+  registryPath: models[502].registryPath,
+  registrySource: models[502].registrySource,
+  blobCoreKey: models[502].blobCoreKey,
+  blobBlockOffset: models[502].blobBlockOffset,
+  blobBlockLength: models[502].blobBlockLength,
+  blobByteOffset: models[502].blobByteOffset,
+  modelId: models[502].modelId,
+  expectedSize: models[502].expectedSize,
+  sha256Checksum: models[502].sha256Checksum,
+  addon: models[502].addon,
+  engine: models[502].engine,
+  quantization: models[502].quantization,
+  params: models[502].params
+} as const
+
+export const BERGAMOT_EN_VI = {
+  name: 'BERGAMOT_EN_VI',
+  src: `registry://${models[506].registrySource}/${models[506].registryPath}`,
+  registryPath: models[506].registryPath,
+  registrySource: models[506].registrySource,
+  blobCoreKey: models[506].blobCoreKey,
+  blobBlockOffset: models[506].blobBlockOffset,
+  blobBlockLength: models[506].blobBlockLength,
+  blobByteOffset: models[506].blobByteOffset,
+  modelId: models[506].modelId,
+  expectedSize: models[506].expectedSize,
+  sha256Checksum: models[506].sha256Checksum,
+  addon: models[506].addon,
+  engine: models[506].engine,
+  quantization: models[506].quantization,
+  params: models[506].params
+} as const
+
+export const BERGAMOT_EN_ZH = {
+  name: 'BERGAMOT_EN_ZH',
+  src: `registry://${models[510].registrySource}/${models[510].registryPath}`,
+  registryPath: models[510].registryPath,
+  registrySource: models[510].registrySource,
+  blobCoreKey: models[510].blobCoreKey,
+  blobBlockOffset: models[510].blobBlockOffset,
+  blobBlockLength: models[510].blobBlockLength,
+  blobByteOffset: models[510].blobByteOffset,
+  modelId: models[510].modelId,
+  expectedSize: models[510].expectedSize,
+  sha256Checksum: models[510].sha256Checksum,
+  addon: models[510].addon,
+  engine: models[510].engine,
+  quantization: models[510].quantization,
+  params: models[510].params
+} as const
+
 export const BERGAMOT_ES_EN = {
   name: 'BERGAMOT_ES_EN',
-  src: `registry://${models[475].registrySource}/${models[475].registryPath}`,
-  registryPath: models[475].registryPath,
-  registrySource: models[475].registrySource,
-  blobCoreKey: models[475].blobCoreKey,
-  blobBlockOffset: models[475].blobBlockOffset,
-  blobBlockLength: models[475].blobBlockLength,
-  blobByteOffset: models[475].blobByteOffset,
-  modelId: models[475].modelId,
-  expectedSize: models[475].expectedSize,
-  sha256Checksum: models[475].sha256Checksum,
-  addon: models[475].addon,
-  engine: models[475].engine,
-  quantization: models[475].quantization,
-  params: models[475].params
-} as const
-
-export const BERGAMOT_ET_EN = {
-  name: 'BERGAMOT_ET_EN',
-  src: `registry://${models[479].registrySource}/${models[479].registryPath}`,
-  registryPath: models[479].registryPath,
-  registrySource: models[479].registrySource,
-  blobCoreKey: models[479].blobCoreKey,
-  blobBlockOffset: models[479].blobBlockOffset,
-  blobBlockLength: models[479].blobBlockLength,
-  blobByteOffset: models[479].blobByteOffset,
-  modelId: models[479].modelId,
-  expectedSize: models[479].expectedSize,
-  sha256Checksum: models[479].sha256Checksum,
-  addon: models[479].addon,
-  engine: models[479].engine,
-  quantization: models[479].quantization,
-  params: models[479].params
-} as const
-
-export const BERGAMOT_FA_EN = {
-  name: 'BERGAMOT_FA_EN',
-  src: `registry://${models[483].registrySource}/${models[483].registryPath}`,
-  registryPath: models[483].registryPath,
-  registrySource: models[483].registrySource,
-  blobCoreKey: models[483].blobCoreKey,
-  blobBlockOffset: models[483].blobBlockOffset,
-  blobBlockLength: models[483].blobBlockLength,
-  blobByteOffset: models[483].blobByteOffset,
-  modelId: models[483].modelId,
-  expectedSize: models[483].expectedSize,
-  sha256Checksum: models[483].sha256Checksum,
-  addon: models[483].addon,
-  engine: models[483].engine,
-  quantization: models[483].quantization,
-  params: models[483].params
-} as const
-
-export const BERGAMOT_FI_EN = {
-  name: 'BERGAMOT_FI_EN',
-  src: `registry://${models[487].registrySource}/${models[487].registryPath}`,
-  registryPath: models[487].registryPath,
-  registrySource: models[487].registrySource,
-  blobCoreKey: models[487].blobCoreKey,
-  blobBlockOffset: models[487].blobBlockOffset,
-  blobBlockLength: models[487].blobBlockLength,
-  blobByteOffset: models[487].blobByteOffset,
-  modelId: models[487].modelId,
-  expectedSize: models[487].expectedSize,
-  sha256Checksum: models[487].sha256Checksum,
-  addon: models[487].addon,
-  engine: models[487].engine,
-  quantization: models[487].quantization,
-  params: models[487].params
-} as const
-
-export const BERGAMOT_FR_EN = {
-  name: 'BERGAMOT_FR_EN',
-  src: `registry://${models[491].registrySource}/${models[491].registryPath}`,
-  registryPath: models[491].registryPath,
-  registrySource: models[491].registrySource,
-  blobCoreKey: models[491].blobCoreKey,
-  blobBlockOffset: models[491].blobBlockOffset,
-  blobBlockLength: models[491].blobBlockLength,
-  blobByteOffset: models[491].blobByteOffset,
-  modelId: models[491].modelId,
-  expectedSize: models[491].expectedSize,
-  sha256Checksum: models[491].sha256Checksum,
-  addon: models[491].addon,
-  engine: models[491].engine,
-  quantization: models[491].quantization,
-  params: models[491].params
-} as const
-
-export const BERGAMOT_GU_EN = {
-  name: 'BERGAMOT_GU_EN',
-  src: `registry://${models[495].registrySource}/${models[495].registryPath}`,
-  registryPath: models[495].registryPath,
-  registrySource: models[495].registrySource,
-  blobCoreKey: models[495].blobCoreKey,
-  blobBlockOffset: models[495].blobBlockOffset,
-  blobBlockLength: models[495].blobBlockLength,
-  blobByteOffset: models[495].blobByteOffset,
-  modelId: models[495].modelId,
-  expectedSize: models[495].expectedSize,
-  sha256Checksum: models[495].sha256Checksum,
-  addon: models[495].addon,
-  engine: models[495].engine,
-  quantization: models[495].quantization,
-  params: models[495].params
-} as const
-
-export const BERGAMOT = {
-  name: 'BERGAMOT',
-  src: `registry://${models[499].registrySource}/${models[499].registryPath}`,
-  registryPath: models[499].registryPath,
-  registrySource: models[499].registrySource,
-  blobCoreKey: models[499].blobCoreKey,
-  blobBlockOffset: models[499].blobBlockOffset,
-  blobBlockLength: models[499].blobBlockLength,
-  blobByteOffset: models[499].blobByteOffset,
-  modelId: models[499].modelId,
-  expectedSize: models[499].expectedSize,
-  sha256Checksum: models[499].sha256Checksum,
-  addon: models[499].addon,
-  engine: models[499].engine,
-  quantization: models[499].quantization,
-  params: models[499].params
-} as const
-
-export const BERGAMOT_HE_EN = {
-  name: 'BERGAMOT_HE_EN',
-  src: `registry://${models[503].registrySource}/${models[503].registryPath}`,
-  registryPath: models[503].registryPath,
-  registrySource: models[503].registrySource,
-  blobCoreKey: models[503].blobCoreKey,
-  blobBlockOffset: models[503].blobBlockOffset,
-  blobBlockLength: models[503].blobBlockLength,
-  blobByteOffset: models[503].blobByteOffset,
-  modelId: models[503].modelId,
-  expectedSize: models[503].expectedSize,
-  sha256Checksum: models[503].sha256Checksum,
-  addon: models[503].addon,
-  engine: models[503].engine,
-  quantization: models[503].quantization,
-  params: models[503].params
-} as const
-
-export const BERGAMOT_HI_EN = {
-  name: 'BERGAMOT_HI_EN',
-  src: `registry://${models[507].registrySource}/${models[507].registryPath}`,
-  registryPath: models[507].registryPath,
-  registrySource: models[507].registrySource,
-  blobCoreKey: models[507].blobCoreKey,
-  blobBlockOffset: models[507].blobBlockOffset,
-  blobBlockLength: models[507].blobBlockLength,
-  blobByteOffset: models[507].blobByteOffset,
-  modelId: models[507].modelId,
-  expectedSize: models[507].expectedSize,
-  sha256Checksum: models[507].sha256Checksum,
-  addon: models[507].addon,
-  engine: models[507].engine,
-  quantization: models[507].quantization,
-  params: models[507].params
-} as const
-
-export const BERGAMOT_HR_EN = {
-  name: 'BERGAMOT_HR_EN',
-  src: `registry://${models[511].registrySource}/${models[511].registryPath}`,
-  registryPath: models[511].registryPath,
-  registrySource: models[511].registrySource,
-  blobCoreKey: models[511].blobCoreKey,
-  blobBlockOffset: models[511].blobBlockOffset,
-  blobBlockLength: models[511].blobBlockLength,
-  blobByteOffset: models[511].blobByteOffset,
-  modelId: models[511].modelId,
-  expectedSize: models[511].expectedSize,
-  sha256Checksum: models[511].sha256Checksum,
-  addon: models[511].addon,
-  engine: models[511].engine,
-  quantization: models[511].quantization,
-  params: models[511].params
-} as const
-
-export const BERGAMOT_HU_EN = {
-  name: 'BERGAMOT_HU_EN',
   src: `registry://${models[515].registrySource}/${models[515].registryPath}`,
   registryPath: models[515].registryPath,
   registrySource: models[515].registrySource,
@@ -26671,8 +28471,8 @@ export const BERGAMOT_HU_EN = {
   params: models[515].params
 } as const
 
-export const BERGAMOT_ID_EN = {
-  name: 'BERGAMOT_ID_EN',
+export const BERGAMOT_ET_EN = {
+  name: 'BERGAMOT_ET_EN',
   src: `registry://${models[519].registrySource}/${models[519].registryPath}`,
   registryPath: models[519].registryPath,
   registrySource: models[519].registrySource,
@@ -26689,8 +28489,8 @@ export const BERGAMOT_ID_EN = {
   params: models[519].params
 } as const
 
-export const BERGAMOT_IS_EN = {
-  name: 'BERGAMOT_IS_EN',
+export const BERGAMOT_FA_EN = {
+  name: 'BERGAMOT_FA_EN',
   src: `registry://${models[523].registrySource}/${models[523].registryPath}`,
   registryPath: models[523].registryPath,
   registrySource: models[523].registrySource,
@@ -26707,8 +28507,8 @@ export const BERGAMOT_IS_EN = {
   params: models[523].params
 } as const
 
-export const BERGAMOT_IT_EN = {
-  name: 'BERGAMOT_IT_EN',
+export const BERGAMOT_FI_EN = {
+  name: 'BERGAMOT_FI_EN',
   src: `registry://${models[527].registrySource}/${models[527].registryPath}`,
   registryPath: models[527].registryPath,
   registrySource: models[527].registrySource,
@@ -26725,8 +28525,8 @@ export const BERGAMOT_IT_EN = {
   params: models[527].params
 } as const
 
-export const BERGAMOT_JA_EN = {
-  name: 'BERGAMOT_JA_EN',
+export const BERGAMOT_FR_EN = {
+  name: 'BERGAMOT_FR_EN',
   src: `registry://${models[531].registrySource}/${models[531].registryPath}`,
   registryPath: models[531].registryPath,
   registrySource: models[531].registrySource,
@@ -26743,8 +28543,8 @@ export const BERGAMOT_JA_EN = {
   params: models[531].params
 } as const
 
-export const BERGAMOT_KN_EN = {
-  name: 'BERGAMOT_KN_EN',
+export const BERGAMOT_GU_EN = {
+  name: 'BERGAMOT_GU_EN',
   src: `registry://${models[535].registrySource}/${models[535].registryPath}`,
   registryPath: models[535].registryPath,
   registrySource: models[535].registrySource,
@@ -26761,8 +28561,8 @@ export const BERGAMOT_KN_EN = {
   params: models[535].params
 } as const
 
-export const BERGAMOT_KO_EN = {
-  name: 'BERGAMOT_KO_EN',
+export const BERGAMOT = {
+  name: 'BERGAMOT',
   src: `registry://${models[539].registrySource}/${models[539].registryPath}`,
   registryPath: models[539].registryPath,
   registrySource: models[539].registrySource,
@@ -26779,8 +28579,8 @@ export const BERGAMOT_KO_EN = {
   params: models[539].params
 } as const
 
-export const BERGAMOT_LT_EN = {
-  name: 'BERGAMOT_LT_EN',
+export const BERGAMOT_HE_EN = {
+  name: 'BERGAMOT_HE_EN',
   src: `registry://${models[543].registrySource}/${models[543].registryPath}`,
   registryPath: models[543].registryPath,
   registrySource: models[543].registrySource,
@@ -26797,8 +28597,8 @@ export const BERGAMOT_LT_EN = {
   params: models[543].params
 } as const
 
-export const BERGAMOT_LV_EN = {
-  name: 'BERGAMOT_LV_EN',
+export const BERGAMOT_HI_EN = {
+  name: 'BERGAMOT_HI_EN',
   src: `registry://${models[547].registrySource}/${models[547].registryPath}`,
   registryPath: models[547].registryPath,
   registrySource: models[547].registrySource,
@@ -26815,8 +28615,8 @@ export const BERGAMOT_LV_EN = {
   params: models[547].params
 } as const
 
-export const BERGAMOT_ML_EN = {
-  name: 'BERGAMOT_ML_EN',
+export const BERGAMOT_HR_EN = {
+  name: 'BERGAMOT_HR_EN',
   src: `registry://${models[551].registrySource}/${models[551].registryPath}`,
   registryPath: models[551].registryPath,
   registrySource: models[551].registrySource,
@@ -26833,8 +28633,8 @@ export const BERGAMOT_ML_EN = {
   params: models[551].params
 } as const
 
-export const BERGAMOT_MS_EN = {
-  name: 'BERGAMOT_MS_EN',
+export const BERGAMOT_HU_EN = {
+  name: 'BERGAMOT_HU_EN',
   src: `registry://${models[555].registrySource}/${models[555].registryPath}`,
   registryPath: models[555].registryPath,
   registrySource: models[555].registrySource,
@@ -26851,8 +28651,8 @@ export const BERGAMOT_MS_EN = {
   params: models[555].params
 } as const
 
-export const BERGAMOT_MT_EN = {
-  name: 'BERGAMOT_MT_EN',
+export const BERGAMOT_ID_EN = {
+  name: 'BERGAMOT_ID_EN',
   src: `registry://${models[559].registrySource}/${models[559].registryPath}`,
   registryPath: models[559].registryPath,
   registrySource: models[559].registrySource,
@@ -26869,8 +28669,8 @@ export const BERGAMOT_MT_EN = {
   params: models[559].params
 } as const
 
-export const BERGAMOT_NB_EN = {
-  name: 'BERGAMOT_NB_EN',
+export const BERGAMOT_IS_EN = {
+  name: 'BERGAMOT_IS_EN',
   src: `registry://${models[563].registrySource}/${models[563].registryPath}`,
   registryPath: models[563].registryPath,
   registrySource: models[563].registrySource,
@@ -26887,8 +28687,8 @@ export const BERGAMOT_NB_EN = {
   params: models[563].params
 } as const
 
-export const BERGAMOT_NL_EN = {
-  name: 'BERGAMOT_NL_EN',
+export const BERGAMOT_IT_EN = {
+  name: 'BERGAMOT_IT_EN',
   src: `registry://${models[567].registrySource}/${models[567].registryPath}`,
   registryPath: models[567].registryPath,
   registrySource: models[567].registrySource,
@@ -26905,8 +28705,8 @@ export const BERGAMOT_NL_EN = {
   params: models[567].params
 } as const
 
-export const BERGAMOT_NN_EN = {
-  name: 'BERGAMOT_NN_EN',
+export const BERGAMOT_JA_EN = {
+  name: 'BERGAMOT_JA_EN',
   src: `registry://${models[571].registrySource}/${models[571].registryPath}`,
   registryPath: models[571].registryPath,
   registrySource: models[571].registrySource,
@@ -26923,8 +28723,8 @@ export const BERGAMOT_NN_EN = {
   params: models[571].params
 } as const
 
-export const BERGAMOT_NO_EN = {
-  name: 'BERGAMOT_NO_EN',
+export const BERGAMOT_KN_EN = {
+  name: 'BERGAMOT_KN_EN',
   src: `registry://${models[575].registrySource}/${models[575].registryPath}`,
   registryPath: models[575].registryPath,
   registrySource: models[575].registrySource,
@@ -26941,8 +28741,8 @@ export const BERGAMOT_NO_EN = {
   params: models[575].params
 } as const
 
-export const BERGAMOT_PL_EN = {
-  name: 'BERGAMOT_PL_EN',
+export const BERGAMOT_KO_EN = {
+  name: 'BERGAMOT_KO_EN',
   src: `registry://${models[579].registrySource}/${models[579].registryPath}`,
   registryPath: models[579].registryPath,
   registrySource: models[579].registrySource,
@@ -26959,8 +28759,8 @@ export const BERGAMOT_PL_EN = {
   params: models[579].params
 } as const
 
-export const BERGAMOT_PT_EN = {
-  name: 'BERGAMOT_PT_EN',
+export const BERGAMOT_LT_EN = {
+  name: 'BERGAMOT_LT_EN',
   src: `registry://${models[583].registrySource}/${models[583].registryPath}`,
   registryPath: models[583].registryPath,
   registrySource: models[583].registrySource,
@@ -26977,8 +28777,8 @@ export const BERGAMOT_PT_EN = {
   params: models[583].params
 } as const
 
-export const BERGAMOT_RO_EN = {
-  name: 'BERGAMOT_RO_EN',
+export const BERGAMOT_LV_EN = {
+  name: 'BERGAMOT_LV_EN',
   src: `registry://${models[587].registrySource}/${models[587].registryPath}`,
   registryPath: models[587].registryPath,
   registrySource: models[587].registrySource,
@@ -26995,8 +28795,8 @@ export const BERGAMOT_RO_EN = {
   params: models[587].params
 } as const
 
-export const BERGAMOT_RU_EN = {
-  name: 'BERGAMOT_RU_EN',
+export const BERGAMOT_ML_EN = {
+  name: 'BERGAMOT_ML_EN',
   src: `registry://${models[591].registrySource}/${models[591].registryPath}`,
   registryPath: models[591].registryPath,
   registrySource: models[591].registrySource,
@@ -27013,8 +28813,8 @@ export const BERGAMOT_RU_EN = {
   params: models[591].params
 } as const
 
-export const BERGAMOT_SK_EN = {
-  name: 'BERGAMOT_SK_EN',
+export const BERGAMOT_MS_EN = {
+  name: 'BERGAMOT_MS_EN',
   src: `registry://${models[595].registrySource}/${models[595].registryPath}`,
   registryPath: models[595].registryPath,
   registrySource: models[595].registrySource,
@@ -27031,8 +28831,8 @@ export const BERGAMOT_SK_EN = {
   params: models[595].params
 } as const
 
-export const BERGAMOT_SL_EN = {
-  name: 'BERGAMOT_SL_EN',
+export const BERGAMOT_MT_EN = {
+  name: 'BERGAMOT_MT_EN',
   src: `registry://${models[599].registrySource}/${models[599].registryPath}`,
   registryPath: models[599].registryPath,
   registrySource: models[599].registrySource,
@@ -27049,8 +28849,8 @@ export const BERGAMOT_SL_EN = {
   params: models[599].params
 } as const
 
-export const BERGAMOT_SQ_EN = {
-  name: 'BERGAMOT_SQ_EN',
+export const BERGAMOT_NB_EN = {
+  name: 'BERGAMOT_NB_EN',
   src: `registry://${models[603].registrySource}/${models[603].registryPath}`,
   registryPath: models[603].registryPath,
   registrySource: models[603].registrySource,
@@ -27067,8 +28867,8 @@ export const BERGAMOT_SQ_EN = {
   params: models[603].params
 } as const
 
-export const BERGAMOT_SR_EN = {
-  name: 'BERGAMOT_SR_EN',
+export const BERGAMOT_NL_EN = {
+  name: 'BERGAMOT_NL_EN',
   src: `registry://${models[607].registrySource}/${models[607].registryPath}`,
   registryPath: models[607].registryPath,
   registrySource: models[607].registrySource,
@@ -27085,8 +28885,8 @@ export const BERGAMOT_SR_EN = {
   params: models[607].params
 } as const
 
-export const BERGAMOT_SV_EN = {
-  name: 'BERGAMOT_SV_EN',
+export const BERGAMOT_NN_EN = {
+  name: 'BERGAMOT_NN_EN',
   src: `registry://${models[611].registrySource}/${models[611].registryPath}`,
   registryPath: models[611].registryPath,
   registrySource: models[611].registrySource,
@@ -27103,8 +28903,8 @@ export const BERGAMOT_SV_EN = {
   params: models[611].params
 } as const
 
-export const BERGAMOT_TA_EN = {
-  name: 'BERGAMOT_TA_EN',
+export const BERGAMOT_NO_EN = {
+  name: 'BERGAMOT_NO_EN',
   src: `registry://${models[615].registrySource}/${models[615].registryPath}`,
   registryPath: models[615].registryPath,
   registrySource: models[615].registrySource,
@@ -27121,8 +28921,8 @@ export const BERGAMOT_TA_EN = {
   params: models[615].params
 } as const
 
-export const BERGAMOT_TE_EN = {
-  name: 'BERGAMOT_TE_EN',
+export const BERGAMOT_PL_EN = {
+  name: 'BERGAMOT_PL_EN',
   src: `registry://${models[619].registrySource}/${models[619].registryPath}`,
   registryPath: models[619].registryPath,
   registrySource: models[619].registrySource,
@@ -27139,8 +28939,8 @@ export const BERGAMOT_TE_EN = {
   params: models[619].params
 } as const
 
-export const BERGAMOT_TH_EN = {
-  name: 'BERGAMOT_TH_EN',
+export const BERGAMOT_PT_EN = {
+  name: 'BERGAMOT_PT_EN',
   src: `registry://${models[623].registrySource}/${models[623].registryPath}`,
   registryPath: models[623].registryPath,
   registrySource: models[623].registrySource,
@@ -27157,8 +28957,8 @@ export const BERGAMOT_TH_EN = {
   params: models[623].params
 } as const
 
-export const BERGAMOT_TR_EN = {
-  name: 'BERGAMOT_TR_EN',
+export const BERGAMOT_RO_EN = {
+  name: 'BERGAMOT_RO_EN',
   src: `registry://${models[627].registrySource}/${models[627].registryPath}`,
   registryPath: models[627].registryPath,
   registrySource: models[627].registrySource,
@@ -27175,8 +28975,8 @@ export const BERGAMOT_TR_EN = {
   params: models[627].params
 } as const
 
-export const BERGAMOT_UK_EN = {
-  name: 'BERGAMOT_UK_EN',
+export const BERGAMOT_RU_EN = {
+  name: 'BERGAMOT_RU_EN',
   src: `registry://${models[631].registrySource}/${models[631].registryPath}`,
   registryPath: models[631].registryPath,
   registrySource: models[631].registrySource,
@@ -27193,8 +28993,8 @@ export const BERGAMOT_UK_EN = {
   params: models[631].params
 } as const
 
-export const BERGAMOT_VI_EN = {
-  name: 'BERGAMOT_VI_EN',
+export const BERGAMOT_SK_EN = {
+  name: 'BERGAMOT_SK_EN',
   src: `registry://${models[635].registrySource}/${models[635].registryPath}`,
   registryPath: models[635].registryPath,
   registrySource: models[635].registrySource,
@@ -27211,8 +29011,8 @@ export const BERGAMOT_VI_EN = {
   params: models[635].params
 } as const
 
-export const BERGAMOT_ZH_EN = {
-  name: 'BERGAMOT_ZH_EN',
+export const BERGAMOT_SL_EN = {
+  name: 'BERGAMOT_SL_EN',
   src: `registry://${models[639].registrySource}/${models[639].registryPath}`,
   registryPath: models[639].registryPath,
   registrySource: models[639].registrySource,
@@ -27229,44 +29029,8 @@ export const BERGAMOT_ZH_EN = {
   params: models[639].params
 } as const
 
-export const MARIAN_EN_HI_INDIC_1B_F16 = {
-  name: 'MARIAN_EN_HI_INDIC_1B_F16',
-  src: `registry://${models[641].registrySource}/${models[641].registryPath}`,
-  registryPath: models[641].registryPath,
-  registrySource: models[641].registrySource,
-  blobCoreKey: models[641].blobCoreKey,
-  blobBlockOffset: models[641].blobBlockOffset,
-  blobBlockLength: models[641].blobBlockLength,
-  blobByteOffset: models[641].blobByteOffset,
-  modelId: models[641].modelId,
-  expectedSize: models[641].expectedSize,
-  sha256Checksum: models[641].sha256Checksum,
-  addon: models[641].addon,
-  engine: models[641].engine,
-  quantization: models[641].quantization,
-  params: models[641].params
-} as const
-
-export const MARIAN_EN_HI_INDIC_200M_F16 = {
-  name: 'MARIAN_EN_HI_INDIC_200M_F16',
-  src: `registry://${models[642].registrySource}/${models[642].registryPath}`,
-  registryPath: models[642].registryPath,
-  registrySource: models[642].registrySource,
-  blobCoreKey: models[642].blobCoreKey,
-  blobBlockOffset: models[642].blobBlockOffset,
-  blobBlockLength: models[642].blobBlockLength,
-  blobByteOffset: models[642].blobByteOffset,
-  modelId: models[642].modelId,
-  expectedSize: models[642].expectedSize,
-  sha256Checksum: models[642].sha256Checksum,
-  addon: models[642].addon,
-  engine: models[642].engine,
-  quantization: models[642].quantization,
-  params: models[642].params
-} as const
-
-export const MARIAN_HI_EN_INDIC_1B_F16 = {
-  name: 'MARIAN_HI_EN_INDIC_1B_F16',
+export const BERGAMOT_SQ_EN = {
+  name: 'BERGAMOT_SQ_EN',
   src: `registry://${models[643].registrySource}/${models[643].registryPath}`,
   registryPath: models[643].registryPath,
   registrySource: models[643].registrySource,
@@ -27283,62 +29047,8 @@ export const MARIAN_HI_EN_INDIC_1B_F16 = {
   params: models[643].params
 } as const
 
-export const MARIAN_HI_EN_INDIC_200M_F16 = {
-  name: 'MARIAN_HI_EN_INDIC_200M_F16',
-  src: `registry://${models[644].registrySource}/${models[644].registryPath}`,
-  registryPath: models[644].registryPath,
-  registrySource: models[644].registrySource,
-  blobCoreKey: models[644].blobCoreKey,
-  blobBlockOffset: models[644].blobBlockOffset,
-  blobBlockLength: models[644].blobBlockLength,
-  blobByteOffset: models[644].blobByteOffset,
-  modelId: models[644].modelId,
-  expectedSize: models[644].expectedSize,
-  sha256Checksum: models[644].sha256Checksum,
-  addon: models[644].addon,
-  engine: models[644].engine,
-  quantization: models[644].quantization,
-  params: models[644].params
-} as const
-
-export const MARIAN_HI_HI_INDIC_1B_F16 = {
-  name: 'MARIAN_HI_HI_INDIC_1B_F16',
-  src: `registry://${models[645].registrySource}/${models[645].registryPath}`,
-  registryPath: models[645].registryPath,
-  registrySource: models[645].registrySource,
-  blobCoreKey: models[645].blobCoreKey,
-  blobBlockOffset: models[645].blobBlockOffset,
-  blobBlockLength: models[645].blobBlockLength,
-  blobByteOffset: models[645].blobByteOffset,
-  modelId: models[645].modelId,
-  expectedSize: models[645].expectedSize,
-  sha256Checksum: models[645].sha256Checksum,
-  addon: models[645].addon,
-  engine: models[645].engine,
-  quantization: models[645].quantization,
-  params: models[645].params
-} as const
-
-export const MARIAN_HI_HI_INDIC_320M_F16 = {
-  name: 'MARIAN_HI_HI_INDIC_320M_F16',
-  src: `registry://${models[646].registrySource}/${models[646].registryPath}`,
-  registryPath: models[646].registryPath,
-  registrySource: models[646].registrySource,
-  blobCoreKey: models[646].blobCoreKey,
-  blobBlockOffset: models[646].blobBlockOffset,
-  blobBlockLength: models[646].blobBlockLength,
-  blobByteOffset: models[646].blobByteOffset,
-  modelId: models[646].modelId,
-  expectedSize: models[646].expectedSize,
-  sha256Checksum: models[646].sha256Checksum,
-  addon: models[646].addon,
-  engine: models[646].engine,
-  quantization: models[646].quantization,
-  params: models[646].params
-} as const
-
-export const MARIAN_EN_HI_INDIC_1B_Q4_0 = {
-  name: 'MARIAN_EN_HI_INDIC_1B_Q4_0',
+export const BERGAMOT_SR_EN = {
+  name: 'BERGAMOT_SR_EN',
   src: `registry://${models[647].registrySource}/${models[647].registryPath}`,
   registryPath: models[647].registryPath,
   registrySource: models[647].registrySource,
@@ -27355,62 +29065,8 @@ export const MARIAN_EN_HI_INDIC_1B_Q4_0 = {
   params: models[647].params
 } as const
 
-export const MARIAN_EN_HI_INDIC_200M_Q4_0 = {
-  name: 'MARIAN_EN_HI_INDIC_200M_Q4_0',
-  src: `registry://${models[648].registrySource}/${models[648].registryPath}`,
-  registryPath: models[648].registryPath,
-  registrySource: models[648].registrySource,
-  blobCoreKey: models[648].blobCoreKey,
-  blobBlockOffset: models[648].blobBlockOffset,
-  blobBlockLength: models[648].blobBlockLength,
-  blobByteOffset: models[648].blobByteOffset,
-  modelId: models[648].modelId,
-  expectedSize: models[648].expectedSize,
-  sha256Checksum: models[648].sha256Checksum,
-  addon: models[648].addon,
-  engine: models[648].engine,
-  quantization: models[648].quantization,
-  params: models[648].params
-} as const
-
-export const MARIAN_HI_EN_INDIC_1B_Q4_0 = {
-  name: 'MARIAN_HI_EN_INDIC_1B_Q4_0',
-  src: `registry://${models[649].registrySource}/${models[649].registryPath}`,
-  registryPath: models[649].registryPath,
-  registrySource: models[649].registrySource,
-  blobCoreKey: models[649].blobCoreKey,
-  blobBlockOffset: models[649].blobBlockOffset,
-  blobBlockLength: models[649].blobBlockLength,
-  blobByteOffset: models[649].blobByteOffset,
-  modelId: models[649].modelId,
-  expectedSize: models[649].expectedSize,
-  sha256Checksum: models[649].sha256Checksum,
-  addon: models[649].addon,
-  engine: models[649].engine,
-  quantization: models[649].quantization,
-  params: models[649].params
-} as const
-
-export const MARIAN_HI_EN_INDIC_200M_Q4_0 = {
-  name: 'MARIAN_HI_EN_INDIC_200M_Q4_0',
-  src: `registry://${models[650].registrySource}/${models[650].registryPath}`,
-  registryPath: models[650].registryPath,
-  registrySource: models[650].registrySource,
-  blobCoreKey: models[650].blobCoreKey,
-  blobBlockOffset: models[650].blobBlockOffset,
-  blobBlockLength: models[650].blobBlockLength,
-  blobByteOffset: models[650].blobByteOffset,
-  modelId: models[650].modelId,
-  expectedSize: models[650].expectedSize,
-  sha256Checksum: models[650].sha256Checksum,
-  addon: models[650].addon,
-  engine: models[650].engine,
-  quantization: models[650].quantization,
-  params: models[650].params
-} as const
-
-export const MARIAN_HI_HI_INDIC_1B_Q4_0 = {
-  name: 'MARIAN_HI_HI_INDIC_1B_Q4_0',
+export const BERGAMOT_SV_EN = {
+  name: 'BERGAMOT_SV_EN',
   src: `registry://${models[651].registrySource}/${models[651].registryPath}`,
   registryPath: models[651].registryPath,
   registrySource: models[651].registrySource,
@@ -27427,62 +29083,8 @@ export const MARIAN_HI_HI_INDIC_1B_Q4_0 = {
   params: models[651].params
 } as const
 
-export const MARIAN_HI_HI_INDIC_320M_Q4_0 = {
-  name: 'MARIAN_HI_HI_INDIC_320M_Q4_0',
-  src: `registry://${models[652].registrySource}/${models[652].registryPath}`,
-  registryPath: models[652].registryPath,
-  registrySource: models[652].registrySource,
-  blobCoreKey: models[652].blobCoreKey,
-  blobBlockOffset: models[652].blobBlockOffset,
-  blobBlockLength: models[652].blobBlockLength,
-  blobByteOffset: models[652].blobByteOffset,
-  modelId: models[652].modelId,
-  expectedSize: models[652].expectedSize,
-  sha256Checksum: models[652].sha256Checksum,
-  addon: models[652].addon,
-  engine: models[652].engine,
-  quantization: models[652].quantization,
-  params: models[652].params
-} as const
-
-export const OCR_DOCTR = {
-  name: 'OCR_DOCTR',
-  src: `registry://${models[653].registrySource}/${models[653].registryPath}`,
-  registryPath: models[653].registryPath,
-  registrySource: models[653].registrySource,
-  blobCoreKey: models[653].blobCoreKey,
-  blobBlockOffset: models[653].blobBlockOffset,
-  blobBlockLength: models[653].blobBlockLength,
-  blobByteOffset: models[653].blobByteOffset,
-  modelId: models[653].modelId,
-  expectedSize: models[653].expectedSize,
-  sha256Checksum: models[653].sha256Checksum,
-  addon: models[653].addon,
-  engine: models[653].engine,
-  quantization: models[653].quantization,
-  params: models[653].params
-} as const
-
-export const OCR_DOCTR_1 = {
-  name: 'OCR_DOCTR_1',
-  src: `registry://${models[654].registrySource}/${models[654].registryPath}`,
-  registryPath: models[654].registryPath,
-  registrySource: models[654].registrySource,
-  blobCoreKey: models[654].blobCoreKey,
-  blobBlockOffset: models[654].blobBlockOffset,
-  blobBlockLength: models[654].blobBlockLength,
-  blobByteOffset: models[654].blobByteOffset,
-  modelId: models[654].modelId,
-  expectedSize: models[654].expectedSize,
-  sha256Checksum: models[654].sha256Checksum,
-  addon: models[654].addon,
-  engine: models[654].engine,
-  quantization: models[654].quantization,
-  params: models[654].params
-} as const
-
-export const OCR_CRAFT = {
-  name: 'OCR_CRAFT',
+export const BERGAMOT_TA_EN = {
+  name: 'BERGAMOT_TA_EN',
   src: `registry://${models[655].registrySource}/${models[655].registryPath}`,
   registryPath: models[655].registryPath,
   registrySource: models[655].registrySource,
@@ -27499,62 +29101,8 @@ export const OCR_CRAFT = {
   params: models[655].params
 } as const
 
-export const OCR_LATIN = {
-  name: 'OCR_LATIN',
-  src: `registry://${models[656].registrySource}/${models[656].registryPath}`,
-  registryPath: models[656].registryPath,
-  registrySource: models[656].registrySource,
-  blobCoreKey: models[656].blobCoreKey,
-  blobBlockOffset: models[656].blobBlockOffset,
-  blobBlockLength: models[656].blobBlockLength,
-  blobByteOffset: models[656].blobByteOffset,
-  modelId: models[656].modelId,
-  expectedSize: models[656].expectedSize,
-  sha256Checksum: models[656].sha256Checksum,
-  addon: models[656].addon,
-  engine: models[656].engine,
-  quantization: models[656].quantization,
-  params: models[656].params
-} as const
-
-export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0 = {
-  name: 'PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0',
-  src: `registry://${models[657].registrySource}/${models[657].registryPath}`,
-  registryPath: models[657].registryPath,
-  registrySource: models[657].registrySource,
-  blobCoreKey: models[657].blobCoreKey,
-  blobBlockOffset: models[657].blobBlockOffset,
-  blobBlockLength: models[657].blobBlockLength,
-  blobByteOffset: models[657].blobByteOffset,
-  modelId: models[657].modelId,
-  expectedSize: models[657].expectedSize,
-  sha256Checksum: models[657].sha256Checksum,
-  addon: models[657].addon,
-  engine: models[657].engine,
-  quantization: models[657].quantization,
-  params: models[657].params
-} as const
-
-export const PARAKEET_CTC_0_6B_Q8_0 = {
-  name: 'PARAKEET_CTC_0_6B_Q8_0',
-  src: `registry://${models[658].registrySource}/${models[658].registryPath}`,
-  registryPath: models[658].registryPath,
-  registrySource: models[658].registrySource,
-  blobCoreKey: models[658].blobCoreKey,
-  blobBlockOffset: models[658].blobBlockOffset,
-  blobBlockLength: models[658].blobBlockLength,
-  blobByteOffset: models[658].blobByteOffset,
-  modelId: models[658].modelId,
-  expectedSize: models[658].expectedSize,
-  sha256Checksum: models[658].sha256Checksum,
-  addon: models[658].addon,
-  engine: models[658].engine,
-  quantization: models[658].quantization,
-  params: models[658].params
-} as const
-
-export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0 = {
-  name: 'PARAKEET_SORTFORMER_4SPK_V1_Q8_0',
+export const BERGAMOT_TE_EN = {
+  name: 'BERGAMOT_TE_EN',
   src: `registry://${models[659].registrySource}/${models[659].registryPath}`,
   registryPath: models[659].registryPath,
   registrySource: models[659].registrySource,
@@ -27571,62 +29119,8 @@ export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0 = {
   params: models[659].params
 } as const
 
-export const PARAKEET_SORTFORMER_4SPK_V1_Q4_0 = {
-  name: 'PARAKEET_SORTFORMER_4SPK_V1_Q4_0',
-  src: `registry://${models[660].registrySource}/${models[660].registryPath}`,
-  registryPath: models[660].registryPath,
-  registrySource: models[660].registrySource,
-  blobCoreKey: models[660].blobCoreKey,
-  blobBlockOffset: models[660].blobBlockOffset,
-  blobBlockLength: models[660].blobBlockLength,
-  blobByteOffset: models[660].blobByteOffset,
-  modelId: models[660].modelId,
-  expectedSize: models[660].expectedSize,
-  sha256Checksum: models[660].sha256Checksum,
-  addon: models[660].addon,
-  engine: models[660].engine,
-  quantization: models[660].quantization,
-  params: models[660].params
-} as const
-
-export const PARAKEET_CTC_0_6B_F16 = {
-  name: 'PARAKEET_CTC_0_6B_F16',
-  src: `registry://${models[661].registrySource}/${models[661].registryPath}`,
-  registryPath: models[661].registryPath,
-  registrySource: models[661].registrySource,
-  blobCoreKey: models[661].blobCoreKey,
-  blobBlockOffset: models[661].blobBlockOffset,
-  blobBlockLength: models[661].blobBlockLength,
-  blobByteOffset: models[661].blobByteOffset,
-  modelId: models[661].modelId,
-  expectedSize: models[661].expectedSize,
-  sha256Checksum: models[661].sha256Checksum,
-  addon: models[661].addon,
-  engine: models[661].engine,
-  quantization: models[661].quantization,
-  params: models[661].params
-} as const
-
-export const PARAKEET_CTC_0_6B_Q4_0 = {
-  name: 'PARAKEET_CTC_0_6B_Q4_0',
-  src: `registry://${models[662].registrySource}/${models[662].registryPath}`,
-  registryPath: models[662].registryPath,
-  registrySource: models[662].registrySource,
-  blobCoreKey: models[662].blobCoreKey,
-  blobBlockOffset: models[662].blobBlockOffset,
-  blobBlockLength: models[662].blobBlockLength,
-  blobByteOffset: models[662].blobByteOffset,
-  modelId: models[662].modelId,
-  expectedSize: models[662].expectedSize,
-  sha256Checksum: models[662].sha256Checksum,
-  addon: models[662].addon,
-  engine: models[662].engine,
-  quantization: models[662].quantization,
-  params: models[662].params
-} as const
-
-export const PARAKEET_SORTFORMER_4SPK_V1_F16 = {
-  name: 'PARAKEET_SORTFORMER_4SPK_V1_F16',
+export const BERGAMOT_TH_EN = {
+  name: 'BERGAMOT_TH_EN',
   src: `registry://${models[663].registrySource}/${models[663].registryPath}`,
   registryPath: models[663].registryPath,
   registrySource: models[663].registrySource,
@@ -27643,8 +29137,386 @@ export const PARAKEET_SORTFORMER_4SPK_V1_F16 = {
   params: models[663].params
 } as const
 
-export const PARAKEET_SORTFORMER_4SPK_V2_1_F16 = {
-  name: 'PARAKEET_SORTFORMER_4SPK_V2_1_F16',
+export const BERGAMOT_TR_EN = {
+  name: 'BERGAMOT_TR_EN',
+  src: `registry://${models[667].registrySource}/${models[667].registryPath}`,
+  registryPath: models[667].registryPath,
+  registrySource: models[667].registrySource,
+  blobCoreKey: models[667].blobCoreKey,
+  blobBlockOffset: models[667].blobBlockOffset,
+  blobBlockLength: models[667].blobBlockLength,
+  blobByteOffset: models[667].blobByteOffset,
+  modelId: models[667].modelId,
+  expectedSize: models[667].expectedSize,
+  sha256Checksum: models[667].sha256Checksum,
+  addon: models[667].addon,
+  engine: models[667].engine,
+  quantization: models[667].quantization,
+  params: models[667].params
+} as const
+
+export const BERGAMOT_UK_EN = {
+  name: 'BERGAMOT_UK_EN',
+  src: `registry://${models[671].registrySource}/${models[671].registryPath}`,
+  registryPath: models[671].registryPath,
+  registrySource: models[671].registrySource,
+  blobCoreKey: models[671].blobCoreKey,
+  blobBlockOffset: models[671].blobBlockOffset,
+  blobBlockLength: models[671].blobBlockLength,
+  blobByteOffset: models[671].blobByteOffset,
+  modelId: models[671].modelId,
+  expectedSize: models[671].expectedSize,
+  sha256Checksum: models[671].sha256Checksum,
+  addon: models[671].addon,
+  engine: models[671].engine,
+  quantization: models[671].quantization,
+  params: models[671].params
+} as const
+
+export const BERGAMOT_VI_EN = {
+  name: 'BERGAMOT_VI_EN',
+  src: `registry://${models[675].registrySource}/${models[675].registryPath}`,
+  registryPath: models[675].registryPath,
+  registrySource: models[675].registrySource,
+  blobCoreKey: models[675].blobCoreKey,
+  blobBlockOffset: models[675].blobBlockOffset,
+  blobBlockLength: models[675].blobBlockLength,
+  blobByteOffset: models[675].blobByteOffset,
+  modelId: models[675].modelId,
+  expectedSize: models[675].expectedSize,
+  sha256Checksum: models[675].sha256Checksum,
+  addon: models[675].addon,
+  engine: models[675].engine,
+  quantization: models[675].quantization,
+  params: models[675].params
+} as const
+
+export const BERGAMOT_ZH_EN = {
+  name: 'BERGAMOT_ZH_EN',
+  src: `registry://${models[679].registrySource}/${models[679].registryPath}`,
+  registryPath: models[679].registryPath,
+  registrySource: models[679].registrySource,
+  blobCoreKey: models[679].blobCoreKey,
+  blobBlockOffset: models[679].blobBlockOffset,
+  blobBlockLength: models[679].blobBlockLength,
+  blobByteOffset: models[679].blobByteOffset,
+  modelId: models[679].modelId,
+  expectedSize: models[679].expectedSize,
+  sha256Checksum: models[679].sha256Checksum,
+  addon: models[679].addon,
+  engine: models[679].engine,
+  quantization: models[679].quantization,
+  params: models[679].params
+} as const
+
+export const MARIAN_EN_HI_INDIC_1B_F16 = {
+  name: 'MARIAN_EN_HI_INDIC_1B_F16',
+  src: `registry://${models[681].registrySource}/${models[681].registryPath}`,
+  registryPath: models[681].registryPath,
+  registrySource: models[681].registrySource,
+  blobCoreKey: models[681].blobCoreKey,
+  blobBlockOffset: models[681].blobBlockOffset,
+  blobBlockLength: models[681].blobBlockLength,
+  blobByteOffset: models[681].blobByteOffset,
+  modelId: models[681].modelId,
+  expectedSize: models[681].expectedSize,
+  sha256Checksum: models[681].sha256Checksum,
+  addon: models[681].addon,
+  engine: models[681].engine,
+  quantization: models[681].quantization,
+  params: models[681].params
+} as const
+
+export const MARIAN_EN_HI_INDIC_200M_F16 = {
+  name: 'MARIAN_EN_HI_INDIC_200M_F16',
+  src: `registry://${models[682].registrySource}/${models[682].registryPath}`,
+  registryPath: models[682].registryPath,
+  registrySource: models[682].registrySource,
+  blobCoreKey: models[682].blobCoreKey,
+  blobBlockOffset: models[682].blobBlockOffset,
+  blobBlockLength: models[682].blobBlockLength,
+  blobByteOffset: models[682].blobByteOffset,
+  modelId: models[682].modelId,
+  expectedSize: models[682].expectedSize,
+  sha256Checksum: models[682].sha256Checksum,
+  addon: models[682].addon,
+  engine: models[682].engine,
+  quantization: models[682].quantization,
+  params: models[682].params
+} as const
+
+export const MARIAN_HI_EN_INDIC_1B_F16 = {
+  name: 'MARIAN_HI_EN_INDIC_1B_F16',
+  src: `registry://${models[683].registrySource}/${models[683].registryPath}`,
+  registryPath: models[683].registryPath,
+  registrySource: models[683].registrySource,
+  blobCoreKey: models[683].blobCoreKey,
+  blobBlockOffset: models[683].blobBlockOffset,
+  blobBlockLength: models[683].blobBlockLength,
+  blobByteOffset: models[683].blobByteOffset,
+  modelId: models[683].modelId,
+  expectedSize: models[683].expectedSize,
+  sha256Checksum: models[683].sha256Checksum,
+  addon: models[683].addon,
+  engine: models[683].engine,
+  quantization: models[683].quantization,
+  params: models[683].params
+} as const
+
+export const MARIAN_HI_EN_INDIC_200M_F16 = {
+  name: 'MARIAN_HI_EN_INDIC_200M_F16',
+  src: `registry://${models[684].registrySource}/${models[684].registryPath}`,
+  registryPath: models[684].registryPath,
+  registrySource: models[684].registrySource,
+  blobCoreKey: models[684].blobCoreKey,
+  blobBlockOffset: models[684].blobBlockOffset,
+  blobBlockLength: models[684].blobBlockLength,
+  blobByteOffset: models[684].blobByteOffset,
+  modelId: models[684].modelId,
+  expectedSize: models[684].expectedSize,
+  sha256Checksum: models[684].sha256Checksum,
+  addon: models[684].addon,
+  engine: models[684].engine,
+  quantization: models[684].quantization,
+  params: models[684].params
+} as const
+
+export const MARIAN_HI_HI_INDIC_1B_F16 = {
+  name: 'MARIAN_HI_HI_INDIC_1B_F16',
+  src: `registry://${models[685].registrySource}/${models[685].registryPath}`,
+  registryPath: models[685].registryPath,
+  registrySource: models[685].registrySource,
+  blobCoreKey: models[685].blobCoreKey,
+  blobBlockOffset: models[685].blobBlockOffset,
+  blobBlockLength: models[685].blobBlockLength,
+  blobByteOffset: models[685].blobByteOffset,
+  modelId: models[685].modelId,
+  expectedSize: models[685].expectedSize,
+  sha256Checksum: models[685].sha256Checksum,
+  addon: models[685].addon,
+  engine: models[685].engine,
+  quantization: models[685].quantization,
+  params: models[685].params
+} as const
+
+export const MARIAN_HI_HI_INDIC_320M_F16 = {
+  name: 'MARIAN_HI_HI_INDIC_320M_F16',
+  src: `registry://${models[686].registrySource}/${models[686].registryPath}`,
+  registryPath: models[686].registryPath,
+  registrySource: models[686].registrySource,
+  blobCoreKey: models[686].blobCoreKey,
+  blobBlockOffset: models[686].blobBlockOffset,
+  blobBlockLength: models[686].blobBlockLength,
+  blobByteOffset: models[686].blobByteOffset,
+  modelId: models[686].modelId,
+  expectedSize: models[686].expectedSize,
+  sha256Checksum: models[686].sha256Checksum,
+  addon: models[686].addon,
+  engine: models[686].engine,
+  quantization: models[686].quantization,
+  params: models[686].params
+} as const
+
+export const MARIAN_EN_HI_INDIC_1B_Q4_0 = {
+  name: 'MARIAN_EN_HI_INDIC_1B_Q4_0',
+  src: `registry://${models[687].registrySource}/${models[687].registryPath}`,
+  registryPath: models[687].registryPath,
+  registrySource: models[687].registrySource,
+  blobCoreKey: models[687].blobCoreKey,
+  blobBlockOffset: models[687].blobBlockOffset,
+  blobBlockLength: models[687].blobBlockLength,
+  blobByteOffset: models[687].blobByteOffset,
+  modelId: models[687].modelId,
+  expectedSize: models[687].expectedSize,
+  sha256Checksum: models[687].sha256Checksum,
+  addon: models[687].addon,
+  engine: models[687].engine,
+  quantization: models[687].quantization,
+  params: models[687].params
+} as const
+
+export const MARIAN_EN_HI_INDIC_200M_Q4_0 = {
+  name: 'MARIAN_EN_HI_INDIC_200M_Q4_0',
+  src: `registry://${models[688].registrySource}/${models[688].registryPath}`,
+  registryPath: models[688].registryPath,
+  registrySource: models[688].registrySource,
+  blobCoreKey: models[688].blobCoreKey,
+  blobBlockOffset: models[688].blobBlockOffset,
+  blobBlockLength: models[688].blobBlockLength,
+  blobByteOffset: models[688].blobByteOffset,
+  modelId: models[688].modelId,
+  expectedSize: models[688].expectedSize,
+  sha256Checksum: models[688].sha256Checksum,
+  addon: models[688].addon,
+  engine: models[688].engine,
+  quantization: models[688].quantization,
+  params: models[688].params
+} as const
+
+export const MARIAN_HI_EN_INDIC_1B_Q4_0 = {
+  name: 'MARIAN_HI_EN_INDIC_1B_Q4_0',
+  src: `registry://${models[689].registrySource}/${models[689].registryPath}`,
+  registryPath: models[689].registryPath,
+  registrySource: models[689].registrySource,
+  blobCoreKey: models[689].blobCoreKey,
+  blobBlockOffset: models[689].blobBlockOffset,
+  blobBlockLength: models[689].blobBlockLength,
+  blobByteOffset: models[689].blobByteOffset,
+  modelId: models[689].modelId,
+  expectedSize: models[689].expectedSize,
+  sha256Checksum: models[689].sha256Checksum,
+  addon: models[689].addon,
+  engine: models[689].engine,
+  quantization: models[689].quantization,
+  params: models[689].params
+} as const
+
+export const MARIAN_HI_EN_INDIC_200M_Q4_0 = {
+  name: 'MARIAN_HI_EN_INDIC_200M_Q4_0',
+  src: `registry://${models[690].registrySource}/${models[690].registryPath}`,
+  registryPath: models[690].registryPath,
+  registrySource: models[690].registrySource,
+  blobCoreKey: models[690].blobCoreKey,
+  blobBlockOffset: models[690].blobBlockOffset,
+  blobBlockLength: models[690].blobBlockLength,
+  blobByteOffset: models[690].blobByteOffset,
+  modelId: models[690].modelId,
+  expectedSize: models[690].expectedSize,
+  sha256Checksum: models[690].sha256Checksum,
+  addon: models[690].addon,
+  engine: models[690].engine,
+  quantization: models[690].quantization,
+  params: models[690].params
+} as const
+
+export const MARIAN_HI_HI_INDIC_1B_Q4_0 = {
+  name: 'MARIAN_HI_HI_INDIC_1B_Q4_0',
+  src: `registry://${models[691].registrySource}/${models[691].registryPath}`,
+  registryPath: models[691].registryPath,
+  registrySource: models[691].registrySource,
+  blobCoreKey: models[691].blobCoreKey,
+  blobBlockOffset: models[691].blobBlockOffset,
+  blobBlockLength: models[691].blobBlockLength,
+  blobByteOffset: models[691].blobByteOffset,
+  modelId: models[691].modelId,
+  expectedSize: models[691].expectedSize,
+  sha256Checksum: models[691].sha256Checksum,
+  addon: models[691].addon,
+  engine: models[691].engine,
+  quantization: models[691].quantization,
+  params: models[691].params
+} as const
+
+export const MARIAN_HI_HI_INDIC_320M_Q4_0 = {
+  name: 'MARIAN_HI_HI_INDIC_320M_Q4_0',
+  src: `registry://${models[692].registrySource}/${models[692].registryPath}`,
+  registryPath: models[692].registryPath,
+  registrySource: models[692].registrySource,
+  blobCoreKey: models[692].blobCoreKey,
+  blobBlockOffset: models[692].blobBlockOffset,
+  blobBlockLength: models[692].blobBlockLength,
+  blobByteOffset: models[692].blobByteOffset,
+  modelId: models[692].modelId,
+  expectedSize: models[692].expectedSize,
+  sha256Checksum: models[692].sha256Checksum,
+  addon: models[692].addon,
+  engine: models[692].engine,
+  quantization: models[692].quantization,
+  params: models[692].params
+} as const
+
+export const TRANSLATEPSY_AFRINANO_EN_XX_BASE = {
+  name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE',
+  src: `registry://${models[694].registrySource}/${models[694].registryPath}`,
+  registryPath: models[694].registryPath,
+  registrySource: models[694].registrySource,
+  blobCoreKey: models[694].blobCoreKey,
+  blobBlockOffset: models[694].blobBlockOffset,
+  blobBlockLength: models[694].blobBlockLength,
+  blobByteOffset: models[694].blobByteOffset,
+  modelId: models[694].modelId,
+  expectedSize: models[694].expectedSize,
+  sha256Checksum: models[694].sha256Checksum,
+  addon: models[694].addon,
+  engine: models[694].engine,
+  quantization: models[694].quantization,
+  params: models[694].params
+} as const
+
+export const TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY = {
+  name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY',
+  src: `registry://${models[697].registrySource}/${models[697].registryPath}`,
+  registryPath: models[697].registryPath,
+  registrySource: models[697].registrySource,
+  blobCoreKey: models[697].blobCoreKey,
+  blobBlockOffset: models[697].blobBlockOffset,
+  blobBlockLength: models[697].blobBlockLength,
+  blobByteOffset: models[697].blobByteOffset,
+  modelId: models[697].modelId,
+  expectedSize: models[697].expectedSize,
+  sha256Checksum: models[697].sha256Checksum,
+  addon: models[697].addon,
+  engine: models[697].engine,
+  quantization: models[697].quantization,
+  params: models[697].params
+} as const
+
+export const TRANSLATEPSY_AFRINANO_EN_XX_TINY = {
+  name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY',
+  src: `registry://${models[700].registrySource}/${models[700].registryPath}`,
+  registryPath: models[700].registryPath,
+  registrySource: models[700].registrySource,
+  blobCoreKey: models[700].blobCoreKey,
+  blobBlockOffset: models[700].blobBlockOffset,
+  blobBlockLength: models[700].blobBlockLength,
+  blobByteOffset: models[700].blobByteOffset,
+  modelId: models[700].modelId,
+  expectedSize: models[700].expectedSize,
+  sha256Checksum: models[700].sha256Checksum,
+  addon: models[700].addon,
+  engine: models[700].engine,
+  quantization: models[700].quantization,
+  params: models[700].params
+} as const
+
+export const TRANSLATEPSY_AFRINANO_XX_EN_BASE = {
+  name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE',
+  src: `registry://${models[703].registrySource}/${models[703].registryPath}`,
+  registryPath: models[703].registryPath,
+  registrySource: models[703].registrySource,
+  blobCoreKey: models[703].blobCoreKey,
+  blobBlockOffset: models[703].blobBlockOffset,
+  blobBlockLength: models[703].blobBlockLength,
+  blobByteOffset: models[703].blobByteOffset,
+  modelId: models[703].modelId,
+  expectedSize: models[703].expectedSize,
+  sha256Checksum: models[703].sha256Checksum,
+  addon: models[703].addon,
+  engine: models[703].engine,
+  quantization: models[703].quantization,
+  params: models[703].params
+} as const
+
+export const TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY = {
+  name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY',
+  src: `registry://${models[706].registrySource}/${models[706].registryPath}`,
+  registryPath: models[706].registryPath,
+  registrySource: models[706].registrySource,
+  blobCoreKey: models[706].blobCoreKey,
+  blobBlockOffset: models[706].blobBlockOffset,
+  blobBlockLength: models[706].blobBlockLength,
+  blobByteOffset: models[706].blobByteOffset,
+  modelId: models[706].modelId,
+  expectedSize: models[706].expectedSize,
+  sha256Checksum: models[706].sha256Checksum,
+  addon: models[706].addon,
+  engine: models[706].engine,
+  quantization: models[706].quantization,
+  params: models[706].params
+} as const
+
+export const TRANSLATEPSY_AFRINANO_XX_EN_TINY = {
+  name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY',
   src: `registry://${models[709].registrySource}/${models[709].registryPath}`,
   registryPath: models[709].registryPath,
   registrySource: models[709].registrySource,
@@ -27661,44 +29533,8 @@ export const PARAKEET_SORTFORMER_4SPK_V2_1_F16 = {
   params: models[709].params
 } as const
 
-export const PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0 = {
-  name: 'PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0',
-  src: `registry://${models[710].registrySource}/${models[710].registryPath}`,
-  registryPath: models[710].registryPath,
-  registrySource: models[710].registrySource,
-  blobCoreKey: models[710].blobCoreKey,
-  blobBlockOffset: models[710].blobBlockOffset,
-  blobBlockLength: models[710].blobBlockLength,
-  blobByteOffset: models[710].blobByteOffset,
-  modelId: models[710].modelId,
-  expectedSize: models[710].expectedSize,
-  sha256Checksum: models[710].sha256Checksum,
-  addon: models[710].addon,
-  engine: models[710].engine,
-  quantization: models[710].quantization,
-  params: models[710].params
-} as const
-
-export const PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0 = {
-  name: 'PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0',
-  src: `registry://${models[711].registrySource}/${models[711].registryPath}`,
-  registryPath: models[711].registryPath,
-  registrySource: models[711].registrySource,
-  blobCoreKey: models[711].blobCoreKey,
-  blobBlockOffset: models[711].blobBlockOffset,
-  blobBlockLength: models[711].blobBlockLength,
-  blobByteOffset: models[711].blobByteOffset,
-  modelId: models[711].modelId,
-  expectedSize: models[711].expectedSize,
-  sha256Checksum: models[711].sha256Checksum,
-  addon: models[711].addon,
-  engine: models[711].engine,
-  quantization: models[711].quantization,
-  params: models[711].params
-} as const
-
-export const PARAKEET_INDIC_CONFORMER_600M_F16 = {
-  name: 'PARAKEET_INDIC_CONFORMER_600M_F16',
+export const TRANSLATEPSY_EURONANO_EN_XX_BASE = {
+  name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE',
   src: `registry://${models[712].registrySource}/${models[712].registryPath}`,
   registryPath: models[712].registryPath,
   registrySource: models[712].registrySource,
@@ -27715,44 +29551,8 @@ export const PARAKEET_INDIC_CONFORMER_600M_F16 = {
   params: models[712].params
 } as const
 
-export const PARAKEET_INDIC_CONFORMER_600M_Q4_0 = {
-  name: 'PARAKEET_INDIC_CONFORMER_600M_Q4_0',
-  src: `registry://${models[713].registrySource}/${models[713].registryPath}`,
-  registryPath: models[713].registryPath,
-  registrySource: models[713].registrySource,
-  blobCoreKey: models[713].blobCoreKey,
-  blobBlockOffset: models[713].blobBlockOffset,
-  blobBlockLength: models[713].blobBlockLength,
-  blobByteOffset: models[713].blobByteOffset,
-  modelId: models[713].modelId,
-  expectedSize: models[713].expectedSize,
-  sha256Checksum: models[713].sha256Checksum,
-  addon: models[713].addon,
-  engine: models[713].engine,
-  quantization: models[713].quantization,
-  params: models[713].params
-} as const
-
-export const PARAKEET_INDIC_CONFORMER_600M_Q8_0 = {
-  name: 'PARAKEET_INDIC_CONFORMER_600M_Q8_0',
-  src: `registry://${models[714].registrySource}/${models[714].registryPath}`,
-  registryPath: models[714].registryPath,
-  registrySource: models[714].registrySource,
-  blobCoreKey: models[714].blobCoreKey,
-  blobBlockOffset: models[714].blobBlockOffset,
-  blobBlockLength: models[714].blobBlockLength,
-  blobByteOffset: models[714].blobByteOffset,
-  modelId: models[714].modelId,
-  expectedSize: models[714].expectedSize,
-  sha256Checksum: models[714].sha256Checksum,
-  addon: models[714].addon,
-  engine: models[714].engine,
-  quantization: models[714].quantization,
-  params: models[714].params
-} as const
-
-export const PARAKEET_NEMOTRON_0_6B_F16 = {
-  name: 'PARAKEET_NEMOTRON_0_6B_F16',
+export const TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY = {
+  name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY',
   src: `registry://${models[715].registrySource}/${models[715].registryPath}`,
   registryPath: models[715].registryPath,
   registrySource: models[715].registrySource,
@@ -27769,44 +29569,8 @@ export const PARAKEET_NEMOTRON_0_6B_F16 = {
   params: models[715].params
 } as const
 
-export const PARAKEET_NEMOTRON_0_6B_Q4_0 = {
-  name: 'PARAKEET_NEMOTRON_0_6B_Q4_0',
-  src: `registry://${models[716].registrySource}/${models[716].registryPath}`,
-  registryPath: models[716].registryPath,
-  registrySource: models[716].registrySource,
-  blobCoreKey: models[716].blobCoreKey,
-  blobBlockOffset: models[716].blobBlockOffset,
-  blobBlockLength: models[716].blobBlockLength,
-  blobByteOffset: models[716].blobByteOffset,
-  modelId: models[716].modelId,
-  expectedSize: models[716].expectedSize,
-  sha256Checksum: models[716].sha256Checksum,
-  addon: models[716].addon,
-  engine: models[716].engine,
-  quantization: models[716].quantization,
-  params: models[716].params
-} as const
-
-export const PARAKEET_NEMOTRON_0_6B_Q8_0 = {
-  name: 'PARAKEET_NEMOTRON_0_6B_Q8_0',
-  src: `registry://${models[717].registrySource}/${models[717].registryPath}`,
-  registryPath: models[717].registryPath,
-  registrySource: models[717].registrySource,
-  blobCoreKey: models[717].blobCoreKey,
-  blobBlockOffset: models[717].blobBlockOffset,
-  blobBlockLength: models[717].blobBlockLength,
-  blobByteOffset: models[717].blobByteOffset,
-  modelId: models[717].modelId,
-  expectedSize: models[717].expectedSize,
-  sha256Checksum: models[717].sha256Checksum,
-  addon: models[717].addon,
-  engine: models[717].engine,
-  quantization: models[717].quantization,
-  params: models[717].params
-} as const
-
-export const PARAKEET_EOU_120M_V1_F16 = {
-  name: 'PARAKEET_EOU_120M_V1_F16',
+export const TRANSLATEPSY_EURONANO_EN_XX_TINY = {
+  name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY',
   src: `registry://${models[718].registrySource}/${models[718].registryPath}`,
   registryPath: models[718].registryPath,
   registrySource: models[718].registrySource,
@@ -27823,44 +29587,8 @@ export const PARAKEET_EOU_120M_V1_F16 = {
   params: models[718].params
 } as const
 
-export const PARAKEET_EOU_120M_V1_Q4_0 = {
-  name: 'PARAKEET_EOU_120M_V1_Q4_0',
-  src: `registry://${models[719].registrySource}/${models[719].registryPath}`,
-  registryPath: models[719].registryPath,
-  registrySource: models[719].registrySource,
-  blobCoreKey: models[719].blobCoreKey,
-  blobBlockOffset: models[719].blobBlockOffset,
-  blobBlockLength: models[719].blobBlockLength,
-  blobByteOffset: models[719].blobByteOffset,
-  modelId: models[719].modelId,
-  expectedSize: models[719].expectedSize,
-  sha256Checksum: models[719].sha256Checksum,
-  addon: models[719].addon,
-  engine: models[719].engine,
-  quantization: models[719].quantization,
-  params: models[719].params
-} as const
-
-export const PARAKEET_EOU_120M_V1_Q8_0 = {
-  name: 'PARAKEET_EOU_120M_V1_Q8_0',
-  src: `registry://${models[720].registrySource}/${models[720].registryPath}`,
-  registryPath: models[720].registryPath,
-  registrySource: models[720].registrySource,
-  blobCoreKey: models[720].blobCoreKey,
-  blobBlockOffset: models[720].blobBlockOffset,
-  blobBlockLength: models[720].blobBlockLength,
-  blobByteOffset: models[720].blobByteOffset,
-  modelId: models[720].modelId,
-  expectedSize: models[720].expectedSize,
-  sha256Checksum: models[720].sha256Checksum,
-  addon: models[720].addon,
-  engine: models[720].engine,
-  quantization: models[720].quantization,
-  params: models[720].params
-} as const
-
-export const PARAKEET_TDT_0_6B_V3_F16 = {
-  name: 'PARAKEET_TDT_0_6B_V3_F16',
+export const TRANSLATEPSY_EURONANO_XX_EN_BASE = {
+  name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE',
   src: `registry://${models[721].registrySource}/${models[721].registryPath}`,
   registryPath: models[721].registryPath,
   registrySource: models[721].registrySource,
@@ -27877,44 +29605,8 @@ export const PARAKEET_TDT_0_6B_V3_F16 = {
   params: models[721].params
 } as const
 
-export const PARAKEET_TDT_0_6B_V3_Q4_0 = {
-  name: 'PARAKEET_TDT_0_6B_V3_Q4_0',
-  src: `registry://${models[722].registrySource}/${models[722].registryPath}`,
-  registryPath: models[722].registryPath,
-  registrySource: models[722].registrySource,
-  blobCoreKey: models[722].blobCoreKey,
-  blobBlockOffset: models[722].blobBlockOffset,
-  blobBlockLength: models[722].blobBlockLength,
-  blobByteOffset: models[722].blobByteOffset,
-  modelId: models[722].modelId,
-  expectedSize: models[722].expectedSize,
-  sha256Checksum: models[722].sha256Checksum,
-  addon: models[722].addon,
-  engine: models[722].engine,
-  quantization: models[722].quantization,
-  params: models[722].params
-} as const
-
-export const PARAKEET_TDT_0_6B_V3_Q8_0 = {
-  name: 'PARAKEET_TDT_0_6B_V3_Q8_0',
-  src: `registry://${models[723].registrySource}/${models[723].registryPath}`,
-  registryPath: models[723].registryPath,
-  registrySource: models[723].registrySource,
-  blobCoreKey: models[723].blobCoreKey,
-  blobBlockOffset: models[723].blobBlockOffset,
-  blobBlockLength: models[723].blobBlockLength,
-  blobByteOffset: models[723].blobByteOffset,
-  modelId: models[723].modelId,
-  expectedSize: models[723].expectedSize,
-  sha256Checksum: models[723].sha256Checksum,
-  addon: models[723].addon,
-  engine: models[723].engine,
-  quantization: models[723].quantization,
-  params: models[723].params
-} as const
-
-export const PARAKEET_TDT_1_1B_F16 = {
-  name: 'PARAKEET_TDT_1_1B_F16',
+export const TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY = {
+  name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY',
   src: `registry://${models[724].registrySource}/${models[724].registryPath}`,
   registryPath: models[724].registryPath,
   registrySource: models[724].registrySource,
@@ -27931,44 +29623,8 @@ export const PARAKEET_TDT_1_1B_F16 = {
   params: models[724].params
 } as const
 
-export const PARAKEET_TDT_1_1B_Q8_0 = {
-  name: 'PARAKEET_TDT_1_1B_Q8_0',
-  src: `registry://${models[725].registrySource}/${models[725].registryPath}`,
-  registryPath: models[725].registryPath,
-  registrySource: models[725].registrySource,
-  blobCoreKey: models[725].blobCoreKey,
-  blobBlockOffset: models[725].blobBlockOffset,
-  blobBlockLength: models[725].blobBlockLength,
-  blobByteOffset: models[725].blobByteOffset,
-  modelId: models[725].modelId,
-  expectedSize: models[725].expectedSize,
-  sha256Checksum: models[725].sha256Checksum,
-  addon: models[725].addon,
-  engine: models[725].engine,
-  quantization: models[725].quantization,
-  params: models[725].params
-} as const
-
-export const PARAKEET_UNIFIED_0_6B_F16 = {
-  name: 'PARAKEET_UNIFIED_0_6B_F16',
-  src: `registry://${models[726].registrySource}/${models[726].registryPath}`,
-  registryPath: models[726].registryPath,
-  registrySource: models[726].registrySource,
-  blobCoreKey: models[726].blobCoreKey,
-  blobBlockOffset: models[726].blobBlockOffset,
-  blobBlockLength: models[726].blobBlockLength,
-  blobByteOffset: models[726].blobByteOffset,
-  modelId: models[726].modelId,
-  expectedSize: models[726].expectedSize,
-  sha256Checksum: models[726].sha256Checksum,
-  addon: models[726].addon,
-  engine: models[726].engine,
-  quantization: models[726].quantization,
-  params: models[726].params
-} as const
-
-export const PARAKEET_UNIFIED_0_6B_Q4_0 = {
-  name: 'PARAKEET_UNIFIED_0_6B_Q4_0',
+export const TRANSLATEPSY_EURONANO_XX_EN_TINY = {
+  name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY',
   src: `registry://${models[727].registrySource}/${models[727].registryPath}`,
   registryPath: models[727].registryPath,
   registrySource: models[727].registrySource,
@@ -27985,26 +29641,8 @@ export const PARAKEET_UNIFIED_0_6B_Q4_0 = {
   params: models[727].params
 } as const
 
-export const PARAKEET_UNIFIED_0_6B_Q8_0 = {
-  name: 'PARAKEET_UNIFIED_0_6B_Q8_0',
-  src: `registry://${models[728].registrySource}/${models[728].registryPath}`,
-  registryPath: models[728].registryPath,
-  registrySource: models[728].registrySource,
-  blobCoreKey: models[728].blobCoreKey,
-  blobBlockOffset: models[728].blobBlockOffset,
-  blobBlockLength: models[728].blobBlockLength,
-  blobByteOffset: models[728].blobByteOffset,
-  modelId: models[728].modelId,
-  expectedSize: models[728].expectedSize,
-  sha256Checksum: models[728].sha256Checksum,
-  addon: models[728].addon,
-  engine: models[728].engine,
-  quantization: models[728].quantization,
-  params: models[728].params
-} as const
-
-export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K = {
-  name: 'PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K',
+export const OCR_DOCTR_RECOGNIZER = {
+  name: 'OCR_DOCTR_RECOGNIZER',
   src: `registry://${models[729].registrySource}/${models[729].registryPath}`,
   registryPath: models[729].registryPath,
   registrySource: models[729].registrySource,
@@ -28021,8 +29659,80 @@ export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K = {
   params: models[729].params
 } as const
 
-export const PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S = {
-  name: 'PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S',
+export const OCR_DOCTR_DETECTOR = {
+  name: 'OCR_DOCTR_DETECTOR',
+  src: `registry://${models[730].registrySource}/${models[730].registryPath}`,
+  registryPath: models[730].registryPath,
+  registrySource: models[730].registrySource,
+  blobCoreKey: models[730].blobCoreKey,
+  blobBlockOffset: models[730].blobBlockOffset,
+  blobBlockLength: models[730].blobBlockLength,
+  blobByteOffset: models[730].blobByteOffset,
+  modelId: models[730].modelId,
+  expectedSize: models[730].expectedSize,
+  sha256Checksum: models[730].sha256Checksum,
+  addon: models[730].addon,
+  engine: models[730].engine,
+  quantization: models[730].quantization,
+  params: models[730].params
+} as const
+
+export const OCR_CRAFT = {
+  name: 'OCR_CRAFT',
+  src: `registry://${models[731].registrySource}/${models[731].registryPath}`,
+  registryPath: models[731].registryPath,
+  registrySource: models[731].registrySource,
+  blobCoreKey: models[731].blobCoreKey,
+  blobBlockOffset: models[731].blobBlockOffset,
+  blobBlockLength: models[731].blobBlockLength,
+  blobByteOffset: models[731].blobByteOffset,
+  modelId: models[731].modelId,
+  expectedSize: models[731].expectedSize,
+  sha256Checksum: models[731].sha256Checksum,
+  addon: models[731].addon,
+  engine: models[731].engine,
+  quantization: models[731].quantization,
+  params: models[731].params
+} as const
+
+export const OCR_LATIN = {
+  name: 'OCR_LATIN',
+  src: `registry://${models[732].registrySource}/${models[732].registryPath}`,
+  registryPath: models[732].registryPath,
+  registrySource: models[732].registrySource,
+  blobCoreKey: models[732].blobCoreKey,
+  blobBlockOffset: models[732].blobBlockOffset,
+  blobBlockLength: models[732].blobBlockLength,
+  blobByteOffset: models[732].blobByteOffset,
+  modelId: models[732].modelId,
+  expectedSize: models[732].expectedSize,
+  sha256Checksum: models[732].sha256Checksum,
+  addon: models[732].addon,
+  engine: models[732].engine,
+  quantization: models[732].quantization,
+  params: models[732].params
+} as const
+
+export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0 = {
+  name: 'PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0',
+  src: `registry://${models[733].registrySource}/${models[733].registryPath}`,
+  registryPath: models[733].registryPath,
+  registrySource: models[733].registrySource,
+  blobCoreKey: models[733].blobCoreKey,
+  blobBlockOffset: models[733].blobBlockOffset,
+  blobBlockLength: models[733].blobBlockLength,
+  blobByteOffset: models[733].blobByteOffset,
+  modelId: models[733].modelId,
+  expectedSize: models[733].expectedSize,
+  sha256Checksum: models[733].sha256Checksum,
+  addon: models[733].addon,
+  engine: models[733].engine,
+  quantization: models[733].quantization,
+  params: models[733].params
+} as const
+
+export const PARAKEET_CTC_0_6B_Q8_0 = {
+  name: 'PARAKEET_CTC_0_6B_Q8_0',
   src: `registry://${models[734].registrySource}/${models[734].registryPath}`,
   registryPath: models[734].registryPath,
   registrySource: models[734].registrySource,
@@ -28039,8 +29749,80 @@ export const PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S = {
   params: models[734].params
 } as const
 
-export const PARAKEET_MOSAIC_Q4_0_Q8_0 = {
-  name: 'PARAKEET_MOSAIC_Q4_0_Q8_0',
+export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0 = {
+  name: 'PARAKEET_SORTFORMER_4SPK_V1_Q8_0',
+  src: `registry://${models[735].registrySource}/${models[735].registryPath}`,
+  registryPath: models[735].registryPath,
+  registrySource: models[735].registrySource,
+  blobCoreKey: models[735].blobCoreKey,
+  blobBlockOffset: models[735].blobBlockOffset,
+  blobBlockLength: models[735].blobBlockLength,
+  blobByteOffset: models[735].blobByteOffset,
+  modelId: models[735].modelId,
+  expectedSize: models[735].expectedSize,
+  sha256Checksum: models[735].sha256Checksum,
+  addon: models[735].addon,
+  engine: models[735].engine,
+  quantization: models[735].quantization,
+  params: models[735].params
+} as const
+
+export const PARAKEET_SORTFORMER_4SPK_V1_Q4_0 = {
+  name: 'PARAKEET_SORTFORMER_4SPK_V1_Q4_0',
+  src: `registry://${models[736].registrySource}/${models[736].registryPath}`,
+  registryPath: models[736].registryPath,
+  registrySource: models[736].registrySource,
+  blobCoreKey: models[736].blobCoreKey,
+  blobBlockOffset: models[736].blobBlockOffset,
+  blobBlockLength: models[736].blobBlockLength,
+  blobByteOffset: models[736].blobByteOffset,
+  modelId: models[736].modelId,
+  expectedSize: models[736].expectedSize,
+  sha256Checksum: models[736].sha256Checksum,
+  addon: models[736].addon,
+  engine: models[736].engine,
+  quantization: models[736].quantization,
+  params: models[736].params
+} as const
+
+export const PARAKEET_CTC_0_6B_F16 = {
+  name: 'PARAKEET_CTC_0_6B_F16',
+  src: `registry://${models[737].registrySource}/${models[737].registryPath}`,
+  registryPath: models[737].registryPath,
+  registrySource: models[737].registrySource,
+  blobCoreKey: models[737].blobCoreKey,
+  blobBlockOffset: models[737].blobBlockOffset,
+  blobBlockLength: models[737].blobBlockLength,
+  blobByteOffset: models[737].blobByteOffset,
+  modelId: models[737].modelId,
+  expectedSize: models[737].expectedSize,
+  sha256Checksum: models[737].sha256Checksum,
+  addon: models[737].addon,
+  engine: models[737].engine,
+  quantization: models[737].quantization,
+  params: models[737].params
+} as const
+
+export const PARAKEET_CTC_0_6B_Q4_0 = {
+  name: 'PARAKEET_CTC_0_6B_Q4_0',
+  src: `registry://${models[738].registrySource}/${models[738].registryPath}`,
+  registryPath: models[738].registryPath,
+  registrySource: models[738].registrySource,
+  blobCoreKey: models[738].blobCoreKey,
+  blobBlockOffset: models[738].blobBlockOffset,
+  blobBlockLength: models[738].blobBlockLength,
+  blobByteOffset: models[738].blobByteOffset,
+  modelId: models[738].modelId,
+  expectedSize: models[738].expectedSize,
+  sha256Checksum: models[738].sha256Checksum,
+  addon: models[738].addon,
+  engine: models[738].engine,
+  quantization: models[738].quantization,
+  params: models[738].params
+} as const
+
+export const PARAKEET_SORTFORMER_4SPK_V1_F16 = {
+  name: 'PARAKEET_SORTFORMER_4SPK_V1_F16',
   src: `registry://${models[739].registrySource}/${models[739].registryPath}`,
   registryPath: models[739].registryPath,
   registrySource: models[739].registrySource,
@@ -28057,458 +29839,8 @@ export const PARAKEET_MOSAIC_Q4_0_Q8_0 = {
   params: models[739].params
 } as const
 
-export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0 = {
-  name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0',
-  src: `registry://${models[740].registrySource}/${models[740].registryPath}`,
-  registryPath: models[740].registryPath,
-  registrySource: models[740].registrySource,
-  blobCoreKey: models[740].blobCoreKey,
-  blobBlockOffset: models[740].blobBlockOffset,
-  blobBlockLength: models[740].blobBlockLength,
-  blobByteOffset: models[740].blobByteOffset,
-  modelId: models[740].modelId,
-  expectedSize: models[740].expectedSize,
-  sha256Checksum: models[740].sha256Checksum,
-  addon: models[740].addon,
-  engine: models[740].engine,
-  quantization: models[740].quantization,
-  params: models[740].params
-} as const
-
-export const PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0 = {
-  name: 'PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0',
-  src: `registry://${models[751].registrySource}/${models[751].registryPath}`,
-  registryPath: models[751].registryPath,
-  registrySource: models[751].registrySource,
-  blobCoreKey: models[751].blobCoreKey,
-  blobBlockOffset: models[751].blobBlockOffset,
-  blobBlockLength: models[751].blobBlockLength,
-  blobByteOffset: models[751].blobByteOffset,
-  modelId: models[751].modelId,
-  expectedSize: models[751].expectedSize,
-  sha256Checksum: models[751].sha256Checksum,
-  addon: models[751].addon,
-  engine: models[751].engine,
-  quantization: models[751].quantization,
-  params: models[751].params
-} as const
-
-export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0 = {
-  name: 'PARAKEET_TRANSCRIBEPSY_250M_Q8_0',
-  src: `registry://${models[752].registrySource}/${models[752].registryPath}`,
-  registryPath: models[752].registryPath,
-  registrySource: models[752].registrySource,
-  blobCoreKey: models[752].blobCoreKey,
-  blobBlockOffset: models[752].blobBlockOffset,
-  blobBlockLength: models[752].blobBlockLength,
-  blobByteOffset: models[752].blobByteOffset,
-  modelId: models[752].modelId,
-  expectedSize: models[752].expectedSize,
-  sha256Checksum: models[752].sha256Checksum,
-  addon: models[752].addon,
-  engine: models[752].engine,
-  quantization: models[752].quantization,
-  params: models[752].params
-} as const
-
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX = {
-  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX',
-  src: `registry://${models[753].registrySource}/${models[753].registryPath}`,
-  registryPath: models[753].registryPath,
-  registrySource: models[753].registrySource,
-  blobCoreKey: models[753].blobCoreKey,
-  blobBlockOffset: models[753].blobBlockOffset,
-  blobBlockLength: models[753].blobBlockLength,
-  blobByteOffset: models[753].blobByteOffset,
-  modelId: models[753].modelId,
-  expectedSize: models[753].expectedSize,
-  sha256Checksum: models[753].sha256Checksum,
-  addon: models[753].addon,
-  engine: models[753].engine,
-  quantization: models[753].quantization,
-  params: models[753].params
-} as const
-
-export const TTS_S3GEN_EN_CHATTERBOX = {
-  name: 'TTS_S3GEN_EN_CHATTERBOX',
-  src: `registry://${models[754].registrySource}/${models[754].registryPath}`,
-  registryPath: models[754].registryPath,
-  registrySource: models[754].registrySource,
-  blobCoreKey: models[754].blobCoreKey,
-  blobBlockOffset: models[754].blobBlockOffset,
-  blobBlockLength: models[754].blobBlockLength,
-  blobByteOffset: models[754].blobByteOffset,
-  modelId: models[754].modelId,
-  expectedSize: models[754].expectedSize,
-  sha256Checksum: models[754].sha256Checksum,
-  addon: models[754].addon,
-  engine: models[754].engine,
-  quantization: models[754].quantization,
-  params: models[754].params
-} as const
-
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16 = {
-  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_FP16',
-  src: `registry://${models[755].registrySource}/${models[755].registryPath}`,
-  registryPath: models[755].registryPath,
-  registrySource: models[755].registrySource,
-  blobCoreKey: models[755].blobCoreKey,
-  blobBlockOffset: models[755].blobBlockOffset,
-  blobBlockLength: models[755].blobBlockLength,
-  blobByteOffset: models[755].blobByteOffset,
-  modelId: models[755].modelId,
-  expectedSize: models[755].expectedSize,
-  sha256Checksum: models[755].sha256Checksum,
-  addon: models[755].addon,
-  engine: models[755].engine,
-  quantization: models[755].quantization,
-  params: models[755].params
-} as const
-
-export const TTS_T3_TURBO_EN_CHATTERBOX_FP16 = {
-  name: 'TTS_T3_TURBO_EN_CHATTERBOX_FP16',
-  src: `registry://${models[756].registrySource}/${models[756].registryPath}`,
-  registryPath: models[756].registryPath,
-  registrySource: models[756].registrySource,
-  blobCoreKey: models[756].blobCoreKey,
-  blobBlockOffset: models[756].blobBlockOffset,
-  blobBlockLength: models[756].blobBlockLength,
-  blobByteOffset: models[756].blobByteOffset,
-  modelId: models[756].modelId,
-  expectedSize: models[756].expectedSize,
-  sha256Checksum: models[756].sha256Checksum,
-  addon: models[756].addon,
-  engine: models[756].engine,
-  quantization: models[756].quantization,
-  params: models[756].params
-} as const
-
-export const TTS_MECAB_IPADIC_CHATTERBOX = {
-  name: 'TTS_MECAB_IPADIC_CHATTERBOX',
-  src: `registry://${models[757].registrySource}/${models[757].registryPath}`,
-  registryPath: models[757].registryPath,
-  registrySource: models[757].registrySource,
-  blobCoreKey: models[757].blobCoreKey,
-  blobBlockOffset: models[757].blobBlockOffset,
-  blobBlockLength: models[757].blobBlockLength,
-  blobByteOffset: models[757].blobByteOffset,
-  modelId: models[757].modelId,
-  expectedSize: models[757].expectedSize,
-  sha256Checksum: models[757].sha256Checksum,
-  addon: models[757].addon,
-  engine: models[757].engine,
-  quantization: models[757].quantization,
-  params: models[757].params
-} as const
-
-export const TTS_CODEC_DECODER_AUDIO8_FP16 = {
-  name: 'TTS_CODEC_DECODER_AUDIO8_FP16',
-  src: `registry://${models[763].registrySource}/${models[763].registryPath}`,
-  registryPath: models[763].registryPath,
-  registrySource: models[763].registrySource,
-  blobCoreKey: models[763].blobCoreKey,
-  blobBlockOffset: models[763].blobBlockOffset,
-  blobBlockLength: models[763].blobBlockLength,
-  blobByteOffset: models[763].blobByteOffset,
-  modelId: models[763].modelId,
-  expectedSize: models[763].expectedSize,
-  sha256Checksum: models[763].sha256Checksum,
-  addon: models[763].addon,
-  engine: models[763].engine,
-  quantization: models[763].quantization,
-  params: models[763].params
-} as const
-
-export const TTS_CODEC_DECODER_AUDIO8_Q8_0 = {
-  name: 'TTS_CODEC_DECODER_AUDIO8_Q8_0',
-  src: `registry://${models[764].registrySource}/${models[764].registryPath}`,
-  registryPath: models[764].registryPath,
-  registrySource: models[764].registrySource,
-  blobCoreKey: models[764].blobCoreKey,
-  blobBlockOffset: models[764].blobBlockOffset,
-  blobBlockLength: models[764].blobBlockLength,
-  blobByteOffset: models[764].blobByteOffset,
-  modelId: models[764].modelId,
-  expectedSize: models[764].expectedSize,
-  sha256Checksum: models[764].sha256Checksum,
-  addon: models[764].addon,
-  engine: models[764].engine,
-  quantization: models[764].quantization,
-  params: models[764].params
-} as const
-
-export const TTS_CODEC_ENCODER_AUDIO8_FP16 = {
-  name: 'TTS_CODEC_ENCODER_AUDIO8_FP16',
-  src: `registry://${models[765].registrySource}/${models[765].registryPath}`,
-  registryPath: models[765].registryPath,
-  registrySource: models[765].registrySource,
-  blobCoreKey: models[765].blobCoreKey,
-  blobBlockOffset: models[765].blobBlockOffset,
-  blobBlockLength: models[765].blobBlockLength,
-  blobByteOffset: models[765].blobByteOffset,
-  modelId: models[765].modelId,
-  expectedSize: models[765].expectedSize,
-  sha256Checksum: models[765].sha256Checksum,
-  addon: models[765].addon,
-  engine: models[765].engine,
-  quantization: models[765].quantization,
-  params: models[765].params
-} as const
-
-export const TTS_CODEC_ENCODER_AUDIO8_Q8_0 = {
-  name: 'TTS_CODEC_ENCODER_AUDIO8_Q8_0',
-  src: `registry://${models[766].registrySource}/${models[766].registryPath}`,
-  registryPath: models[766].registryPath,
-  registrySource: models[766].registrySource,
-  blobCoreKey: models[766].blobCoreKey,
-  blobBlockOffset: models[766].blobBlockOffset,
-  blobBlockLength: models[766].blobBlockLength,
-  blobByteOffset: models[766].blobByteOffset,
-  modelId: models[766].modelId,
-  expectedSize: models[766].expectedSize,
-  sha256Checksum: models[766].sha256Checksum,
-  addon: models[766].addon,
-  engine: models[766].engine,
-  quantization: models[766].quantization,
-  params: models[766].params
-} as const
-
-export const TTS_LM_MULTILINGUAL_AUDIO8_FP16 = {
-  name: 'TTS_LM_MULTILINGUAL_AUDIO8_FP16',
-  src: `registry://${models[767].registrySource}/${models[767].registryPath}`,
-  registryPath: models[767].registryPath,
-  registrySource: models[767].registrySource,
-  blobCoreKey: models[767].blobCoreKey,
-  blobBlockOffset: models[767].blobBlockOffset,
-  blobBlockLength: models[767].blobBlockLength,
-  blobByteOffset: models[767].blobByteOffset,
-  modelId: models[767].modelId,
-  expectedSize: models[767].expectedSize,
-  sha256Checksum: models[767].sha256Checksum,
-  addon: models[767].addon,
-  engine: models[767].engine,
-  quantization: models[767].quantization,
-  params: models[767].params
-} as const
-
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0 = {
-  name: 'TTS_LM_MULTILINGUAL_AUDIO8_Q8_0',
-  src: `registry://${models[768].registrySource}/${models[768].registryPath}`,
-  registryPath: models[768].registryPath,
-  registrySource: models[768].registrySource,
-  blobCoreKey: models[768].blobCoreKey,
-  blobBlockOffset: models[768].blobBlockOffset,
-  blobBlockLength: models[768].blobBlockLength,
-  blobByteOffset: models[768].blobByteOffset,
-  modelId: models[768].modelId,
-  expectedSize: models[768].expectedSize,
-  sha256Checksum: models[768].sha256Checksum,
-  addon: models[768].addon,
-  engine: models[768].engine,
-  quantization: models[768].quantization,
-  params: models[768].params
-} as const
-
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0 = {
-  name: 'TTS_LM_MULTILINGUAL_AUDIO8_Q4_0',
-  src: `registry://${models[774].registrySource}/${models[774].registryPath}`,
-  registryPath: models[774].registryPath,
-  registrySource: models[774].registrySource,
-  blobCoreKey: models[774].blobCoreKey,
-  blobBlockOffset: models[774].blobBlockOffset,
-  blobBlockLength: models[774].blobBlockLength,
-  blobByteOffset: models[774].blobByteOffset,
-  modelId: models[774].modelId,
-  expectedSize: models[774].expectedSize,
-  sha256Checksum: models[774].sha256Checksum,
-  addon: models[774].addon,
-  engine: models[774].engine,
-  quantization: models[774].quantization,
-  params: models[774].params
-} as const
-
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0 = {
-  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0',
-  src: `registry://${models[775].registrySource}/${models[775].registryPath}`,
-  registryPath: models[775].registryPath,
-  registrySource: models[775].registrySource,
-  blobCoreKey: models[775].blobCoreKey,
-  blobBlockOffset: models[775].blobBlockOffset,
-  blobBlockLength: models[775].blobBlockLength,
-  blobByteOffset: models[775].blobByteOffset,
-  modelId: models[775].modelId,
-  expectedSize: models[775].expectedSize,
-  sha256Checksum: models[775].sha256Checksum,
-  addon: models[775].addon,
-  engine: models[775].engine,
-  quantization: models[775].quantization,
-  params: models[775].params
-} as const
-
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0 = {
-  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0',
-  src: `registry://${models[776].registrySource}/${models[776].registryPath}`,
-  registryPath: models[776].registryPath,
-  registrySource: models[776].registrySource,
-  blobCoreKey: models[776].blobCoreKey,
-  blobBlockOffset: models[776].blobBlockOffset,
-  blobBlockLength: models[776].blobBlockLength,
-  blobByteOffset: models[776].blobByteOffset,
-  modelId: models[776].modelId,
-  expectedSize: models[776].expectedSize,
-  sha256Checksum: models[776].sha256Checksum,
-  addon: models[776].addon,
-  engine: models[776].engine,
-  quantization: models[776].quantization,
-  params: models[776].params
-} as const
-
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0 = {
-  name: 'TTS_T3_TURBO_EN_CHATTERBOX_Q4_0',
-  src: `registry://${models[777].registrySource}/${models[777].registryPath}`,
-  registryPath: models[777].registryPath,
-  registrySource: models[777].registrySource,
-  blobCoreKey: models[777].blobCoreKey,
-  blobBlockOffset: models[777].blobBlockOffset,
-  blobBlockLength: models[777].blobBlockLength,
-  blobByteOffset: models[777].blobByteOffset,
-  modelId: models[777].modelId,
-  expectedSize: models[777].expectedSize,
-  sha256Checksum: models[777].sha256Checksum,
-  addon: models[777].addon,
-  engine: models[777].engine,
-  quantization: models[777].quantization,
-  params: models[777].params
-} as const
-
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0 = {
-  name: 'TTS_T3_TURBO_EN_CHATTERBOX_Q8_0',
-  src: `registry://${models[778].registrySource}/${models[778].registryPath}`,
-  registryPath: models[778].registryPath,
-  registrySource: models[778].registrySource,
-  blobCoreKey: models[778].blobCoreKey,
-  blobBlockOffset: models[778].blobBlockOffset,
-  blobBlockLength: models[778].blobBlockLength,
-  blobByteOffset: models[778].blobByteOffset,
-  modelId: models[778].modelId,
-  expectedSize: models[778].expectedSize,
-  sha256Checksum: models[778].sha256Checksum,
-  addon: models[778].addon,
-  engine: models[778].engine,
-  quantization: models[778].quantization,
-  params: models[778].params
-} as const
-
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0 = {
-  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0',
-  src: `registry://${models[779].registrySource}/${models[779].registryPath}`,
-  registryPath: models[779].registryPath,
-  registrySource: models[779].registrySource,
-  blobCoreKey: models[779].blobCoreKey,
-  blobBlockOffset: models[779].blobBlockOffset,
-  blobBlockLength: models[779].blobBlockLength,
-  blobByteOffset: models[779].blobByteOffset,
-  modelId: models[779].modelId,
-  expectedSize: models[779].expectedSize,
-  sha256Checksum: models[779].sha256Checksum,
-  addon: models[779].addon,
-  engine: models[779].engine,
-  quantization: models[779].quantization,
-  params: models[779].params
-} as const
-
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0 = {
-  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0',
-  src: `registry://${models[780].registrySource}/${models[780].registryPath}`,
-  registryPath: models[780].registryPath,
-  registrySource: models[780].registrySource,
-  blobCoreKey: models[780].blobCoreKey,
-  blobBlockOffset: models[780].blobBlockOffset,
-  blobBlockLength: models[780].blobBlockLength,
-  blobByteOffset: models[780].blobByteOffset,
-  modelId: models[780].modelId,
-  expectedSize: models[780].expectedSize,
-  sha256Checksum: models[780].sha256Checksum,
-  addon: models[780].addon,
-  engine: models[780].engine,
-  quantization: models[780].quantization,
-  params: models[780].params
-} as const
-
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0 = {
-  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0',
-  src: `registry://${models[781].registrySource}/${models[781].registryPath}`,
-  registryPath: models[781].registryPath,
-  registrySource: models[781].registrySource,
-  blobCoreKey: models[781].blobCoreKey,
-  blobBlockOffset: models[781].blobBlockOffset,
-  blobBlockLength: models[781].blobBlockLength,
-  blobByteOffset: models[781].blobByteOffset,
-  modelId: models[781].modelId,
-  expectedSize: models[781].expectedSize,
-  sha256Checksum: models[781].sha256Checksum,
-  addon: models[781].addon,
-  engine: models[781].engine,
-  quantization: models[781].quantization,
-  params: models[781].params
-} as const
-
-export const TTS_S3GEN_EN_CHATTERBOX_Q4_0 = {
-  name: 'TTS_S3GEN_EN_CHATTERBOX_Q4_0',
-  src: `registry://${models[782].registrySource}/${models[782].registryPath}`,
-  registryPath: models[782].registryPath,
-  registrySource: models[782].registrySource,
-  blobCoreKey: models[782].blobCoreKey,
-  blobBlockOffset: models[782].blobBlockOffset,
-  blobBlockLength: models[782].blobBlockLength,
-  blobByteOffset: models[782].blobByteOffset,
-  modelId: models[782].modelId,
-  expectedSize: models[782].expectedSize,
-  sha256Checksum: models[782].sha256Checksum,
-  addon: models[782].addon,
-  engine: models[782].engine,
-  quantization: models[782].quantization,
-  params: models[782].params
-} as const
-
-export const TTS_S3GEN_EN_CHATTERBOX_Q5_0 = {
-  name: 'TTS_S3GEN_EN_CHATTERBOX_Q5_0',
-  src: `registry://${models[783].registrySource}/${models[783].registryPath}`,
-  registryPath: models[783].registryPath,
-  registrySource: models[783].registrySource,
-  blobCoreKey: models[783].blobCoreKey,
-  blobBlockOffset: models[783].blobBlockOffset,
-  blobBlockLength: models[783].blobBlockLength,
-  blobByteOffset: models[783].blobByteOffset,
-  modelId: models[783].modelId,
-  expectedSize: models[783].expectedSize,
-  sha256Checksum: models[783].sha256Checksum,
-  addon: models[783].addon,
-  engine: models[783].engine,
-  quantization: models[783].quantization,
-  params: models[783].params
-} as const
-
-export const TTS_S3GEN_EN_CHATTERBOX_Q8_0 = {
-  name: 'TTS_S3GEN_EN_CHATTERBOX_Q8_0',
-  src: `registry://${models[784].registrySource}/${models[784].registryPath}`,
-  registryPath: models[784].registryPath,
-  registrySource: models[784].registrySource,
-  blobCoreKey: models[784].blobCoreKey,
-  blobBlockOffset: models[784].blobBlockOffset,
-  blobBlockLength: models[784].blobBlockLength,
-  blobByteOffset: models[784].blobByteOffset,
-  modelId: models[784].modelId,
-  expectedSize: models[784].expectedSize,
-  sha256Checksum: models[784].sha256Checksum,
-  addon: models[784].addon,
-  engine: models[784].engine,
-  quantization: models[784].quantization,
-  params: models[784].params
-} as const
-
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0 = {
-  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0',
+export const PARAKEET_SORTFORMER_4SPK_V2_1_F16 = {
+  name: 'PARAKEET_SORTFORMER_4SPK_V2_1_F16',
   src: `registry://${models[785].registrySource}/${models[785].registryPath}`,
   registryPath: models[785].registryPath,
   registrySource: models[785].registrySource,
@@ -28525,8 +29857,8 @@ export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0 = {
   params: models[785].params
 } as const
 
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0 = {
-  name: 'TTS_T3_TURBO_EN_CHATTERBOX_Q5_0',
+export const PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0 = {
+  name: 'PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0',
   src: `registry://${models[786].registrySource}/${models[786].registryPath}`,
   registryPath: models[786].registryPath,
   registrySource: models[786].registrySource,
@@ -28543,8 +29875,8 @@ export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0 = {
   params: models[786].params
 } as const
 
-export const TTS_CANGJIE_ZH_CHATTERBOX = {
-  name: 'TTS_CANGJIE_ZH_CHATTERBOX',
+export const PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0 = {
+  name: 'PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0',
   src: `registry://${models[787].registrySource}/${models[787].registryPath}`,
   registryPath: models[787].registryPath,
   registrySource: models[787].registrySource,
@@ -28561,8 +29893,8 @@ export const TTS_CANGJIE_ZH_CHATTERBOX = {
   params: models[787].params
 } as const
 
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32 = {
-  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_FP32',
+export const PARAKEET_INDIC_CONFORMER_600M_F16 = {
+  name: 'PARAKEET_INDIC_CONFORMER_600M_F16',
   src: `registry://${models[788].registrySource}/${models[788].registryPath}`,
   registryPath: models[788].registryPath,
   registrySource: models[788].registrySource,
@@ -28579,8 +29911,8 @@ export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32 = {
   params: models[788].params
 } as const
 
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32 = {
-  name: 'TTS_COSYVOICE3_HIFT_COSYVOICE_FP32',
+export const PARAKEET_INDIC_CONFORMER_600M_Q4_0 = {
+  name: 'PARAKEET_INDIC_CONFORMER_600M_Q4_0',
   src: `registry://${models[789].registrySource}/${models[789].registryPath}`,
   registryPath: models[789].registryPath,
   registrySource: models[789].registrySource,
@@ -28597,8 +29929,8 @@ export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32 = {
   params: models[789].params
 } as const
 
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0 = {
-  name: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0',
+export const PARAKEET_INDIC_CONFORMER_600M_Q8_0 = {
+  name: 'PARAKEET_INDIC_CONFORMER_600M_Q8_0',
   src: `registry://${models[790].registrySource}/${models[790].registryPath}`,
   registryPath: models[790].registryPath,
   registrySource: models[790].registrySource,
@@ -28615,8 +29947,8 @@ export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0 = {
   params: models[790].params
 } as const
 
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE = {
-  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE',
+export const PARAKEET_NEMOTRON_0_6B_F16 = {
+  name: 'PARAKEET_NEMOTRON_0_6B_F16',
   src: `registry://${models[791].registrySource}/${models[791].registryPath}`,
   registryPath: models[791].registryPath,
   registrySource: models[791].registrySource,
@@ -28633,8 +29965,8 @@ export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE = {
   params: models[791].params
 } as const
 
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1 = {
-  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1',
+export const PARAKEET_NEMOTRON_0_6B_Q4_0 = {
+  name: 'PARAKEET_NEMOTRON_0_6B_Q4_0',
   src: `registry://${models[792].registrySource}/${models[792].registryPath}`,
   registryPath: models[792].registryPath,
   registrySource: models[792].registrySource,
@@ -28651,8 +29983,8 @@ export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1 = {
   params: models[792].params
 } as const
 
-export const TTS_COSYVOICE3_VOICE_COSYVOICE = {
-  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE',
+export const PARAKEET_NEMOTRON_0_6B_Q8_0 = {
+  name: 'PARAKEET_NEMOTRON_0_6B_Q8_0',
   src: `registry://${models[793].registrySource}/${models[793].registryPath}`,
   registryPath: models[793].registryPath,
   registrySource: models[793].registrySource,
@@ -28669,8 +30001,8 @@ export const TTS_COSYVOICE3_VOICE_COSYVOICE = {
   params: models[793].params
 } as const
 
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_1 = {
-  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1',
+export const PARAKEET_EOU_120M_V1_F16 = {
+  name: 'PARAKEET_EOU_120M_V1_F16',
   src: `registry://${models[794].registrySource}/${models[794].registryPath}`,
   registryPath: models[794].registryPath,
   registrySource: models[794].registrySource,
@@ -28687,8 +30019,8 @@ export const TTS_COSYVOICE3_VOICE_COSYVOICE_1 = {
   params: models[794].params
 } as const
 
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_2 = {
-  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2',
+export const PARAKEET_EOU_120M_V1_Q4_0 = {
+  name: 'PARAKEET_EOU_120M_V1_Q4_0',
   src: `registry://${models[795].registrySource}/${models[795].registryPath}`,
   registryPath: models[795].registryPath,
   registrySource: models[795].registrySource,
@@ -28705,8 +30037,8 @@ export const TTS_COSYVOICE3_VOICE_COSYVOICE_2 = {
   params: models[795].params
 } as const
 
-export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32 = {
-  name: 'TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32',
+export const PARAKEET_EOU_120M_V1_Q8_0 = {
+  name: 'PARAKEET_EOU_120M_V1_Q8_0',
   src: `registry://${models[796].registrySource}/${models[796].registryPath}`,
   registryPath: models[796].registryPath,
   registrySource: models[796].registrySource,
@@ -28723,8 +30055,8 @@ export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32 = {
   params: models[796].params
 } as const
 
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16 = {
-  name: 'TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16',
+export const PARAKEET_TDT_0_6B_V3_F16 = {
+  name: 'PARAKEET_TDT_0_6B_V3_F16',
   src: `registry://${models[797].registrySource}/${models[797].registryPath}`,
   registryPath: models[797].registryPath,
   registrySource: models[797].registrySource,
@@ -28741,8 +30073,8 @@ export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16 = {
   params: models[797].params
 } as const
 
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32 = {
-  name: 'TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32',
+export const PARAKEET_TDT_0_6B_V3_Q4_0 = {
+  name: 'PARAKEET_TDT_0_6B_V3_Q4_0',
   src: `registry://${models[798].registrySource}/${models[798].registryPath}`,
   registryPath: models[798].registryPath,
   registrySource: models[798].registrySource,
@@ -28759,8 +30091,8 @@ export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32 = {
   params: models[798].params
 } as const
 
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0 = {
-  name: 'TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0',
+export const PARAKEET_TDT_0_6B_V3_Q8_0 = {
+  name: 'PARAKEET_TDT_0_6B_V3_Q8_0',
   src: `registry://${models[799].registrySource}/${models[799].registryPath}`,
   registryPath: models[799].registryPath,
   registrySource: models[799].registrySource,
@@ -28777,8 +30109,8 @@ export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0 = {
   params: models[799].params
 } as const
 
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16 = {
-  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_BF16',
+export const PARAKEET_TDT_1_1B_F16 = {
+  name: 'PARAKEET_TDT_1_1B_F16',
   src: `registry://${models[800].registrySource}/${models[800].registryPath}`,
   registryPath: models[800].registryPath,
   registrySource: models[800].registrySource,
@@ -28795,8 +30127,8 @@ export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16 = {
   params: models[800].params
 } as const
 
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16 = {
-  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_FP16',
+export const PARAKEET_TDT_1_1B_Q8_0 = {
+  name: 'PARAKEET_TDT_1_1B_Q8_0',
   src: `registry://${models[801].registrySource}/${models[801].registryPath}`,
   registryPath: models[801].registryPath,
   registrySource: models[801].registrySource,
@@ -28813,8 +30145,8 @@ export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16 = {
   params: models[801].params
 } as const
 
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0 = {
-  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0',
+export const PARAKEET_UNIFIED_0_6B_F16 = {
+  name: 'PARAKEET_UNIFIED_0_6B_F16',
   src: `registry://${models[802].registrySource}/${models[802].registryPath}`,
   registryPath: models[802].registryPath,
   registrySource: models[802].registrySource,
@@ -28831,8 +30163,8 @@ export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0 = {
   params: models[802].params
 } as const
 
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0 = {
-  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0',
+export const PARAKEET_UNIFIED_0_6B_Q4_0 = {
+  name: 'PARAKEET_UNIFIED_0_6B_Q4_0',
   src: `registry://${models[803].registrySource}/${models[803].registryPath}`,
   registryPath: models[803].registryPath,
   registrySource: models[803].registrySource,
@@ -28849,8 +30181,8 @@ export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0 = {
   params: models[803].params
 } as const
 
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16 = {
-  name: 'TTS_COSYVOICE3_HIFT_COSYVOICE_FP16',
+export const PARAKEET_UNIFIED_0_6B_Q8_0 = {
+  name: 'PARAKEET_UNIFIED_0_6B_Q8_0',
   src: `registry://${models[804].registrySource}/${models[804].registryPath}`,
   registryPath: models[804].registryPath,
   registrySource: models[804].registrySource,
@@ -28867,8 +30199,8 @@ export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16 = {
   params: models[804].params
 } as const
 
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0 = {
-  name: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0',
+export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K = {
+  name: 'PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K',
   src: `registry://${models[805].registrySource}/${models[805].registryPath}`,
   registryPath: models[805].registryPath,
   registrySource: models[805].registrySource,
@@ -28885,80 +30217,8 @@ export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0 = {
   params: models[805].params
 } as const
 
-export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0 = {
-  name: 'TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0',
-  src: `registry://${models[806].registrySource}/${models[806].registryPath}`,
-  registryPath: models[806].registryPath,
-  registrySource: models[806].registrySource,
-  blobCoreKey: models[806].blobCoreKey,
-  blobBlockOffset: models[806].blobBlockOffset,
-  blobBlockLength: models[806].blobBlockLength,
-  blobByteOffset: models[806].blobByteOffset,
-  modelId: models[806].modelId,
-  expectedSize: models[806].expectedSize,
-  sha256Checksum: models[806].sha256Checksum,
-  addon: models[806].addon,
-  engine: models[806].engine,
-  quantization: models[806].quantization,
-  params: models[806].params
-} as const
-
-export const TTS_ENHANCER_LAVASR_FP16 = {
-  name: 'TTS_ENHANCER_LAVASR_FP16',
-  src: `registry://${models[807].registrySource}/${models[807].registryPath}`,
-  registryPath: models[807].registryPath,
-  registrySource: models[807].registrySource,
-  blobCoreKey: models[807].blobCoreKey,
-  blobBlockOffset: models[807].blobBlockOffset,
-  blobBlockLength: models[807].blobBlockLength,
-  blobByteOffset: models[807].blobByteOffset,
-  modelId: models[807].modelId,
-  expectedSize: models[807].expectedSize,
-  sha256Checksum: models[807].sha256Checksum,
-  addon: models[807].addon,
-  engine: models[807].engine,
-  quantization: models[807].quantization,
-  params: models[807].params
-} as const
-
-export const TTS_ENHANCER_LAVASR_FP32 = {
-  name: 'TTS_ENHANCER_LAVASR_FP32',
-  src: `registry://${models[808].registrySource}/${models[808].registryPath}`,
-  registryPath: models[808].registryPath,
-  registrySource: models[808].registrySource,
-  blobCoreKey: models[808].blobCoreKey,
-  blobBlockOffset: models[808].blobBlockOffset,
-  blobBlockLength: models[808].blobBlockLength,
-  blobByteOffset: models[808].blobByteOffset,
-  modelId: models[808].modelId,
-  expectedSize: models[808].expectedSize,
-  sha256Checksum: models[808].sha256Checksum,
-  addon: models[808].addon,
-  engine: models[808].engine,
-  quantization: models[808].quantization,
-  params: models[808].params
-} as const
-
-export const TTS_DENOISER_LAVASR_FP16 = {
-  name: 'TTS_DENOISER_LAVASR_FP16',
-  src: `registry://${models[809].registrySource}/${models[809].registryPath}`,
-  registryPath: models[809].registryPath,
-  registrySource: models[809].registrySource,
-  blobCoreKey: models[809].blobCoreKey,
-  blobBlockOffset: models[809].blobBlockOffset,
-  blobBlockLength: models[809].blobBlockLength,
-  blobByteOffset: models[809].blobByteOffset,
-  modelId: models[809].modelId,
-  expectedSize: models[809].expectedSize,
-  sha256Checksum: models[809].sha256Checksum,
-  addon: models[809].addon,
-  engine: models[809].engine,
-  quantization: models[809].quantization,
-  params: models[809].params
-} as const
-
-export const TTS_DENOISER_LAVASR_FP32 = {
-  name: 'TTS_DENOISER_LAVASR_FP32',
+export const PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S = {
+  name: 'PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S',
   src: `registry://${models[810].registrySource}/${models[810].registryPath}`,
   registryPath: models[810].registryPath,
   registrySource: models[810].registrySource,
@@ -28975,80 +30235,8 @@ export const TTS_DENOISER_LAVASR_FP32 = {
   params: models[810].params
 } as const
 
-export const TTS_CODEC_DECODER_MOSS_TTS_F16 = {
-  name: 'TTS_CODEC_DECODER_MOSS_TTS_F16',
-  src: `registry://${models[811].registrySource}/${models[811].registryPath}`,
-  registryPath: models[811].registryPath,
-  registrySource: models[811].registrySource,
-  blobCoreKey: models[811].blobCoreKey,
-  blobBlockOffset: models[811].blobBlockOffset,
-  blobBlockLength: models[811].blobBlockLength,
-  blobByteOffset: models[811].blobByteOffset,
-  modelId: models[811].modelId,
-  expectedSize: models[811].expectedSize,
-  sha256Checksum: models[811].sha256Checksum,
-  addon: models[811].addon,
-  engine: models[811].engine,
-  quantization: models[811].quantization,
-  params: models[811].params
-} as const
-
-export const TTS_CODEC_ENCODER_MOSS_TTS_F16 = {
-  name: 'TTS_CODEC_ENCODER_MOSS_TTS_F16',
-  src: `registry://${models[812].registrySource}/${models[812].registryPath}`,
-  registryPath: models[812].registryPath,
-  registrySource: models[812].registrySource,
-  blobCoreKey: models[812].blobCoreKey,
-  blobBlockOffset: models[812].blobBlockOffset,
-  blobBlockLength: models[812].blobBlockLength,
-  blobByteOffset: models[812].blobByteOffset,
-  modelId: models[812].modelId,
-  expectedSize: models[812].expectedSize,
-  sha256Checksum: models[812].sha256Checksum,
-  addon: models[812].addon,
-  engine: models[812].engine,
-  quantization: models[812].quantization,
-  params: models[812].params
-} as const
-
-export const TTS_DELAY_LLM_MOSS_TTS_F16 = {
-  name: 'TTS_DELAY_LLM_MOSS_TTS_F16',
-  src: `registry://${models[813].registrySource}/${models[813].registryPath}`,
-  registryPath: models[813].registryPath,
-  registrySource: models[813].registrySource,
-  blobCoreKey: models[813].blobCoreKey,
-  blobBlockOffset: models[813].blobBlockOffset,
-  blobBlockLength: models[813].blobBlockLength,
-  blobByteOffset: models[813].blobByteOffset,
-  modelId: models[813].modelId,
-  expectedSize: models[813].expectedSize,
-  sha256Checksum: models[813].sha256Checksum,
-  addon: models[813].addon,
-  engine: models[813].engine,
-  quantization: models[813].quantization,
-  params: models[813].params
-} as const
-
-export const TTS_MOSS_SPEECH_BF16 = {
-  name: 'TTS_MOSS_SPEECH_BF16',
-  src: `registry://${models[814].registrySource}/${models[814].registryPath}`,
-  registryPath: models[814].registryPath,
-  registrySource: models[814].registrySource,
-  blobCoreKey: models[814].blobCoreKey,
-  blobBlockOffset: models[814].blobBlockOffset,
-  blobBlockLength: models[814].blobBlockLength,
-  blobByteOffset: models[814].blobByteOffset,
-  modelId: models[814].modelId,
-  expectedSize: models[814].expectedSize,
-  sha256Checksum: models[814].sha256Checksum,
-  addon: models[814].addon,
-  engine: models[814].engine,
-  quantization: models[814].quantization,
-  params: models[814].params
-} as const
-
-export const TTS_CODEC_MOSS_SPEECH_F16 = {
-  name: 'TTS_CODEC_MOSS_SPEECH_F16',
+export const PARAKEET_MOSAIC_Q4_0_Q8_0 = {
+  name: 'PARAKEET_MOSAIC_Q4_0_Q8_0',
   src: `registry://${models[815].registrySource}/${models[815].registryPath}`,
   registryPath: models[815].registryPath,
   registrySource: models[815].registrySource,
@@ -29065,152 +30253,8 @@ export const TTS_CODEC_MOSS_SPEECH_F16 = {
   params: models[815].params
 } as const
 
-export const TTS_MOSS_SPEECH_Q8_0 = {
-  name: 'TTS_MOSS_SPEECH_Q8_0',
-  src: `registry://${models[816].registrySource}/${models[816].registryPath}`,
-  registryPath: models[816].registryPath,
-  registrySource: models[816].registrySource,
-  blobCoreKey: models[816].blobCoreKey,
-  blobBlockOffset: models[816].blobBlockOffset,
-  blobBlockLength: models[816].blobBlockLength,
-  blobByteOffset: models[816].blobByteOffset,
-  modelId: models[816].modelId,
-  expectedSize: models[816].expectedSize,
-  sha256Checksum: models[816].sha256Checksum,
-  addon: models[816].addon,
-  engine: models[816].engine,
-  quantization: models[816].quantization,
-  params: models[816].params
-} as const
-
-export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16 = {
-  name: 'TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16',
-  src: `registry://${models[817].registrySource}/${models[817].registryPath}`,
-  registryPath: models[817].registryPath,
-  registrySource: models[817].registrySource,
-  blobCoreKey: models[817].blobCoreKey,
-  blobBlockOffset: models[817].blobBlockOffset,
-  blobBlockLength: models[817].blobBlockLength,
-  blobByteOffset: models[817].blobByteOffset,
-  modelId: models[817].modelId,
-  expectedSize: models[817].expectedSize,
-  sha256Checksum: models[817].sha256Checksum,
-  addon: models[817].addon,
-  engine: models[817].engine,
-  quantization: models[817].quantization,
-  params: models[817].params
-} as const
-
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16 = {
-  name: 'TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16',
-  src: `registry://${models[818].registrySource}/${models[818].registryPath}`,
-  registryPath: models[818].registryPath,
-  registrySource: models[818].registrySource,
-  blobCoreKey: models[818].blobCoreKey,
-  blobBlockOffset: models[818].blobBlockOffset,
-  blobBlockLength: models[818].blobBlockLength,
-  blobByteOffset: models[818].blobByteOffset,
-  modelId: models[818].modelId,
-  expectedSize: models[818].expectedSize,
-  sha256Checksum: models[818].sha256Checksum,
-  addon: models[818].addon,
-  engine: models[818].engine,
-  quantization: models[818].quantization,
-  params: models[818].params
-} as const
-
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32 = {
-  name: 'TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32',
-  src: `registry://${models[819].registrySource}/${models[819].registryPath}`,
-  registryPath: models[819].registryPath,
-  registrySource: models[819].registrySource,
-  blobCoreKey: models[819].blobCoreKey,
-  blobBlockOffset: models[819].blobBlockOffset,
-  blobBlockLength: models[819].blobBlockLength,
-  blobByteOffset: models[819].blobByteOffset,
-  modelId: models[819].modelId,
-  expectedSize: models[819].expectedSize,
-  sha256Checksum: models[819].sha256Checksum,
-  addon: models[819].addon,
-  engine: models[819].engine,
-  quantization: models[819].quantization,
-  params: models[819].params
-} as const
-
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0 = {
-  name: 'TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0',
-  src: `registry://${models[820].registrySource}/${models[820].registryPath}`,
-  registryPath: models[820].registryPath,
-  registrySource: models[820].registrySource,
-  blobCoreKey: models[820].blobCoreKey,
-  blobBlockOffset: models[820].blobBlockOffset,
-  blobBlockLength: models[820].blobBlockLength,
-  blobByteOffset: models[820].blobByteOffset,
-  modelId: models[820].modelId,
-  expectedSize: models[820].expectedSize,
-  sha256Checksum: models[820].sha256Checksum,
-  addon: models[820].addon,
-  engine: models[820].engine,
-  quantization: models[820].quantization,
-  params: models[820].params
-} as const
-
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP16 = {
-  name: 'TTS_LARGE_V1_EN_PARLER_TTS_FP16',
-  src: `registry://${models[821].registrySource}/${models[821].registryPath}`,
-  registryPath: models[821].registryPath,
-  registrySource: models[821].registrySource,
-  blobCoreKey: models[821].blobCoreKey,
-  blobBlockOffset: models[821].blobBlockOffset,
-  blobBlockLength: models[821].blobBlockLength,
-  blobByteOffset: models[821].blobByteOffset,
-  modelId: models[821].modelId,
-  expectedSize: models[821].expectedSize,
-  sha256Checksum: models[821].sha256Checksum,
-  addon: models[821].addon,
-  engine: models[821].engine,
-  quantization: models[821].quantization,
-  params: models[821].params
-} as const
-
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP32 = {
-  name: 'TTS_LARGE_V1_EN_PARLER_TTS_FP32',
-  src: `registry://${models[822].registrySource}/${models[822].registryPath}`,
-  registryPath: models[822].registryPath,
-  registrySource: models[822].registrySource,
-  blobCoreKey: models[822].blobCoreKey,
-  blobBlockOffset: models[822].blobBlockOffset,
-  blobBlockLength: models[822].blobBlockLength,
-  blobByteOffset: models[822].blobByteOffset,
-  modelId: models[822].modelId,
-  expectedSize: models[822].expectedSize,
-  sha256Checksum: models[822].sha256Checksum,
-  addon: models[822].addon,
-  engine: models[822].engine,
-  quantization: models[822].quantization,
-  params: models[822].params
-} as const
-
-export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0 = {
-  name: 'TTS_LARGE_V1_EN_PARLER_TTS_Q8_0',
-  src: `registry://${models[823].registrySource}/${models[823].registryPath}`,
-  registryPath: models[823].registryPath,
-  registrySource: models[823].registrySource,
-  blobCoreKey: models[823].blobCoreKey,
-  blobBlockOffset: models[823].blobBlockOffset,
-  blobBlockLength: models[823].blobBlockLength,
-  blobByteOffset: models[823].blobByteOffset,
-  modelId: models[823].modelId,
-  expectedSize: models[823].expectedSize,
-  sha256Checksum: models[823].sha256Checksum,
-  addon: models[823].addon,
-  engine: models[823].engine,
-  quantization: models[823].quantization,
-  params: models[823].params
-} as const
-
-export const TTS_MINI_V1_EN_PARLER_TTS_FP16 = {
-  name: 'TTS_MINI_V1_EN_PARLER_TTS_FP16',
+export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0 = {
+  name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0',
   src: `registry://${models[824].registrySource}/${models[824].registryPath}`,
   registryPath: models[824].registryPath,
   registrySource: models[824].registrySource,
@@ -29227,188 +30271,8 @@ export const TTS_MINI_V1_EN_PARLER_TTS_FP16 = {
   params: models[824].params
 } as const
 
-export const TTS_MINI_V1_EN_PARLER_TTS_FP32 = {
-  name: 'TTS_MINI_V1_EN_PARLER_TTS_FP32',
-  src: `registry://${models[825].registrySource}/${models[825].registryPath}`,
-  registryPath: models[825].registryPath,
-  registrySource: models[825].registrySource,
-  blobCoreKey: models[825].blobCoreKey,
-  blobBlockOffset: models[825].blobBlockOffset,
-  blobBlockLength: models[825].blobBlockLength,
-  blobByteOffset: models[825].blobByteOffset,
-  modelId: models[825].modelId,
-  expectedSize: models[825].expectedSize,
-  sha256Checksum: models[825].sha256Checksum,
-  addon: models[825].addon,
-  engine: models[825].engine,
-  quantization: models[825].quantization,
-  params: models[825].params
-} as const
-
-export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0 = {
-  name: 'TTS_MINI_V1_EN_PARLER_TTS_Q8_0',
-  src: `registry://${models[826].registrySource}/${models[826].registryPath}`,
-  registryPath: models[826].registryPath,
-  registrySource: models[826].registrySource,
-  blobCoreKey: models[826].blobCoreKey,
-  blobBlockOffset: models[826].blobBlockOffset,
-  blobBlockLength: models[826].blobBlockLength,
-  blobByteOffset: models[826].blobByteOffset,
-  modelId: models[826].modelId,
-  expectedSize: models[826].expectedSize,
-  sha256Checksum: models[826].sha256Checksum,
-  addon: models[826].addon,
-  engine: models[826].engine,
-  quantization: models[826].quantization,
-  params: models[826].params
-} as const
-
-export const TTS_EN_SUPERTONIC_Q4_0 = {
-  name: 'TTS_EN_SUPERTONIC_Q4_0',
-  src: `registry://${models[827].registrySource}/${models[827].registryPath}`,
-  registryPath: models[827].registryPath,
-  registrySource: models[827].registrySource,
-  blobCoreKey: models[827].blobCoreKey,
-  blobBlockOffset: models[827].blobBlockOffset,
-  blobBlockLength: models[827].blobBlockLength,
-  blobByteOffset: models[827].blobByteOffset,
-  modelId: models[827].modelId,
-  expectedSize: models[827].expectedSize,
-  sha256Checksum: models[827].sha256Checksum,
-  addon: models[827].addon,
-  engine: models[827].engine,
-  quantization: models[827].quantization,
-  params: models[827].params
-} as const
-
-export const TTS_EN_SUPERTONIC_Q8_0 = {
-  name: 'TTS_EN_SUPERTONIC_Q8_0',
-  src: `registry://${models[828].registrySource}/${models[828].registryPath}`,
-  registryPath: models[828].registryPath,
-  registrySource: models[828].registrySource,
-  blobCoreKey: models[828].blobCoreKey,
-  blobBlockOffset: models[828].blobBlockOffset,
-  blobBlockLength: models[828].blobBlockLength,
-  blobByteOffset: models[828].blobByteOffset,
-  modelId: models[828].modelId,
-  expectedSize: models[828].expectedSize,
-  sha256Checksum: models[828].sha256Checksum,
-  addon: models[828].addon,
-  engine: models[828].engine,
-  quantization: models[828].quantization,
-  params: models[828].params
-} as const
-
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0 = {
-  name: 'TTS_MULTILINGUAL_SUPERTONIC2_Q4_0',
-  src: `registry://${models[829].registrySource}/${models[829].registryPath}`,
-  registryPath: models[829].registryPath,
-  registrySource: models[829].registrySource,
-  blobCoreKey: models[829].blobCoreKey,
-  blobBlockOffset: models[829].blobBlockOffset,
-  blobBlockLength: models[829].blobBlockLength,
-  blobByteOffset: models[829].blobByteOffset,
-  modelId: models[829].modelId,
-  expectedSize: models[829].expectedSize,
-  sha256Checksum: models[829].sha256Checksum,
-  addon: models[829].addon,
-  engine: models[829].engine,
-  quantization: models[829].quantization,
-  params: models[829].params
-} as const
-
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0 = {
-  name: 'TTS_MULTILINGUAL_SUPERTONIC2_Q8_0',
-  src: `registry://${models[830].registrySource}/${models[830].registryPath}`,
-  registryPath: models[830].registryPath,
-  registrySource: models[830].registrySource,
-  blobCoreKey: models[830].blobCoreKey,
-  blobBlockOffset: models[830].blobBlockOffset,
-  blobBlockLength: models[830].blobBlockLength,
-  blobByteOffset: models[830].blobByteOffset,
-  modelId: models[830].modelId,
-  expectedSize: models[830].expectedSize,
-  sha256Checksum: models[830].sha256Checksum,
-  addon: models[830].addon,
-  engine: models[830].engine,
-  quantization: models[830].quantization,
-  params: models[830].params
-} as const
-
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP16 = {
-  name: 'TTS_MULTILINGUAL_SUPERTONIC3_FP16',
-  src: `registry://${models[831].registrySource}/${models[831].registryPath}`,
-  registryPath: models[831].registryPath,
-  registrySource: models[831].registrySource,
-  blobCoreKey: models[831].blobCoreKey,
-  blobBlockOffset: models[831].blobBlockOffset,
-  blobBlockLength: models[831].blobBlockLength,
-  blobByteOffset: models[831].blobByteOffset,
-  modelId: models[831].modelId,
-  expectedSize: models[831].expectedSize,
-  sha256Checksum: models[831].sha256Checksum,
-  addon: models[831].addon,
-  engine: models[831].engine,
-  quantization: models[831].quantization,
-  params: models[831].params
-} as const
-
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP32 = {
-  name: 'TTS_MULTILINGUAL_SUPERTONIC3_FP32',
-  src: `registry://${models[832].registrySource}/${models[832].registryPath}`,
-  registryPath: models[832].registryPath,
-  registrySource: models[832].registrySource,
-  blobCoreKey: models[832].blobCoreKey,
-  blobBlockOffset: models[832].blobBlockOffset,
-  blobBlockLength: models[832].blobBlockLength,
-  blobByteOffset: models[832].blobByteOffset,
-  modelId: models[832].modelId,
-  expectedSize: models[832].expectedSize,
-  sha256Checksum: models[832].sha256Checksum,
-  addon: models[832].addon,
-  engine: models[832].engine,
-  quantization: models[832].quantization,
-  params: models[832].params
-} as const
-
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0 = {
-  name: 'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0',
-  src: `registry://${models[833].registrySource}/${models[833].registryPath}`,
-  registryPath: models[833].registryPath,
-  registrySource: models[833].registrySource,
-  blobCoreKey: models[833].blobCoreKey,
-  blobBlockOffset: models[833].blobBlockOffset,
-  blobBlockLength: models[833].blobBlockLength,
-  blobByteOffset: models[833].blobByteOffset,
-  modelId: models[833].modelId,
-  expectedSize: models[833].expectedSize,
-  sha256Checksum: models[833].sha256Checksum,
-  addon: models[833].addon,
-  engine: models[833].engine,
-  quantization: models[833].quantization,
-  params: models[833].params
-} as const
-
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0 = {
-  name: 'TTS_MULTILINGUAL_SUPERTONIC3_Q4_0',
-  src: `registry://${models[834].registrySource}/${models[834].registryPath}`,
-  registryPath: models[834].registryPath,
-  registrySource: models[834].registrySource,
-  blobCoreKey: models[834].blobCoreKey,
-  blobBlockOffset: models[834].blobBlockOffset,
-  blobBlockLength: models[834].blobBlockLength,
-  blobByteOffset: models[834].blobByteOffset,
-  modelId: models[834].modelId,
-  expectedSize: models[834].expectedSize,
-  sha256Checksum: models[834].sha256Checksum,
-  addon: models[834].addon,
-  engine: models[834].engine,
-  quantization: models[834].quantization,
-  params: models[834].params
-} as const
-
-export const GROOT_Q5_VF16 = {
-  name: 'GROOT_Q5_VF16',
+export const PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0 = {
+  name: 'PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0',
   src: `registry://${models[835].registrySource}/${models[835].registryPath}`,
   registryPath: models[835].registryPath,
   registrySource: models[835].registrySource,
@@ -29425,8 +30289,8 @@ export const GROOT_Q5_VF16 = {
   params: models[835].params
 } as const
 
-export const GROOT_Q8_VF16 = {
-  name: 'GROOT_Q8_VF16',
+export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0 = {
+  name: 'PARAKEET_TRANSCRIBEPSY_250M_Q8_0',
   src: `registry://${models[836].registrySource}/${models[836].registryPath}`,
   registryPath: models[836].registryPath,
   registrySource: models[836].registrySource,
@@ -29443,8 +30307,8 @@ export const GROOT_Q8_VF16 = {
   params: models[836].params
 } as const
 
-export const GROOT_MULTI_Q5_VF16 = {
-  name: 'GROOT_MULTI_Q5_VF16',
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX = {
+  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX',
   src: `registry://${models[837].registrySource}/${models[837].registryPath}`,
   registryPath: models[837].registryPath,
   registrySource: models[837].registrySource,
@@ -29461,8 +30325,8 @@ export const GROOT_MULTI_Q5_VF16 = {
   params: models[837].params
 } as const
 
-export const GROOT_MULTI_Q8_VF16 = {
-  name: 'GROOT_MULTI_Q8_VF16',
+export const TTS_S3GEN_EN_CHATTERBOX = {
+  name: 'TTS_S3GEN_EN_CHATTERBOX',
   src: `registry://${models[838].registrySource}/${models[838].registryPath}`,
   registryPath: models[838].registryPath,
   registrySource: models[838].registrySource,
@@ -29479,8 +30343,8 @@ export const GROOT_MULTI_Q8_VF16 = {
   params: models[838].params
 } as const
 
-export const PI05_BASE_Q_AGGRESSIVE = {
-  name: 'PI05_BASE_Q_AGGRESSIVE',
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16 = {
+  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_FP16',
   src: `registry://${models[839].registrySource}/${models[839].registryPath}`,
   registryPath: models[839].registryPath,
   registrySource: models[839].registrySource,
@@ -29497,8 +30361,8 @@ export const PI05_BASE_Q_AGGRESSIVE = {
   params: models[839].params
 } as const
 
-export const SMOLVLA_LIBERO_VISION_Q8 = {
-  name: 'SMOLVLA_LIBERO_VISION_Q8',
+export const TTS_T3_TURBO_EN_CHATTERBOX_FP16 = {
+  name: 'TTS_T3_TURBO_EN_CHATTERBOX_FP16',
   src: `registry://${models[840].registrySource}/${models[840].registryPath}`,
   registryPath: models[840].registryPath,
   registrySource: models[840].registrySource,
@@ -29515,8 +30379,8 @@ export const SMOLVLA_LIBERO_VISION_Q8 = {
   params: models[840].params
 } as const
 
-export const WHISPER_BASE_Q8_0 = {
-  name: 'WHISPER_BASE_Q8_0',
+export const TTS_MECAB_IPADIC_CHATTERBOX = {
+  name: 'TTS_MECAB_IPADIC_CHATTERBOX',
   src: `registry://${models[841].registrySource}/${models[841].registryPath}`,
   registryPath: models[841].registryPath,
   registrySource: models[841].registrySource,
@@ -29533,98 +30397,8 @@ export const WHISPER_BASE_Q8_0 = {
   params: models[841].params
 } as const
 
-export const WHISPER_BASE_Q0F16 = {
-  name: 'WHISPER_BASE_Q0F16',
-  src: `registry://${models[842].registrySource}/${models[842].registryPath}`,
-  registryPath: models[842].registryPath,
-  registrySource: models[842].registrySource,
-  blobCoreKey: models[842].blobCoreKey,
-  blobBlockOffset: models[842].blobBlockOffset,
-  blobBlockLength: models[842].blobBlockLength,
-  blobByteOffset: models[842].blobByteOffset,
-  modelId: models[842].modelId,
-  expectedSize: models[842].expectedSize,
-  sha256Checksum: models[842].sha256Checksum,
-  addon: models[842].addon,
-  engine: models[842].engine,
-  quantization: models[842].quantization,
-  params: models[842].params
-} as const
-
-export const WHISPER_EN_BASE_Q8_0 = {
-  name: 'WHISPER_EN_BASE_Q8_0',
-  src: `registry://${models[843].registrySource}/${models[843].registryPath}`,
-  registryPath: models[843].registryPath,
-  registrySource: models[843].registrySource,
-  blobCoreKey: models[843].blobCoreKey,
-  blobBlockOffset: models[843].blobBlockOffset,
-  blobBlockLength: models[843].blobBlockLength,
-  blobByteOffset: models[843].blobByteOffset,
-  modelId: models[843].modelId,
-  expectedSize: models[843].expectedSize,
-  sha256Checksum: models[843].sha256Checksum,
-  addon: models[843].addon,
-  engine: models[843].engine,
-  quantization: models[843].quantization,
-  params: models[843].params
-} as const
-
-export const WHISPER_EN_BASE_Q0F16 = {
-  name: 'WHISPER_EN_BASE_Q0F16',
-  src: `registry://${models[844].registrySource}/${models[844].registryPath}`,
-  registryPath: models[844].registryPath,
-  registrySource: models[844].registrySource,
-  blobCoreKey: models[844].blobCoreKey,
-  blobBlockOffset: models[844].blobBlockOffset,
-  blobBlockLength: models[844].blobBlockLength,
-  blobByteOffset: models[844].blobByteOffset,
-  modelId: models[844].modelId,
-  expectedSize: models[844].expectedSize,
-  sha256Checksum: models[844].sha256Checksum,
-  addon: models[844].addon,
-  engine: models[844].engine,
-  quantization: models[844].quantization,
-  params: models[844].params
-} as const
-
-export const WHISPER_LARGE_V3_TURBO = {
-  name: 'WHISPER_LARGE_V3_TURBO',
-  src: `registry://${models[845].registrySource}/${models[845].registryPath}`,
-  registryPath: models[845].registryPath,
-  registrySource: models[845].registrySource,
-  blobCoreKey: models[845].blobCoreKey,
-  blobBlockOffset: models[845].blobBlockOffset,
-  blobBlockLength: models[845].blobBlockLength,
-  blobByteOffset: models[845].blobByteOffset,
-  modelId: models[845].modelId,
-  expectedSize: models[845].expectedSize,
-  sha256Checksum: models[845].sha256Checksum,
-  addon: models[845].addon,
-  engine: models[845].engine,
-  quantization: models[845].quantization,
-  params: models[845].params
-} as const
-
-export const WHISPER_SMALL_Q8_0 = {
-  name: 'WHISPER_SMALL_Q8_0',
-  src: `registry://${models[846].registrySource}/${models[846].registryPath}`,
-  registryPath: models[846].registryPath,
-  registrySource: models[846].registrySource,
-  blobCoreKey: models[846].blobCoreKey,
-  blobBlockOffset: models[846].blobBlockOffset,
-  blobBlockLength: models[846].blobBlockLength,
-  blobByteOffset: models[846].blobByteOffset,
-  modelId: models[846].modelId,
-  expectedSize: models[846].expectedSize,
-  sha256Checksum: models[846].sha256Checksum,
-  addon: models[846].addon,
-  engine: models[846].engine,
-  quantization: models[846].quantization,
-  params: models[846].params
-} as const
-
-export const WHISPER_SMALL_Q0F16 = {
-  name: 'WHISPER_SMALL_Q0F16',
+export const TTS_CODEC_DECODER_AUDIO8_FP16 = {
+  name: 'TTS_CODEC_DECODER_AUDIO8_FP16',
   src: `registry://${models[847].registrySource}/${models[847].registryPath}`,
   registryPath: models[847].registryPath,
   registrySource: models[847].registrySource,
@@ -29641,8 +30415,8 @@ export const WHISPER_SMALL_Q0F16 = {
   params: models[847].params
 } as const
 
-export const WHISPER_EN_SMALL_Q8_0 = {
-  name: 'WHISPER_EN_SMALL_Q8_0',
+export const TTS_CODEC_DECODER_AUDIO8_Q8_0 = {
+  name: 'TTS_CODEC_DECODER_AUDIO8_Q8_0',
   src: `registry://${models[848].registrySource}/${models[848].registryPath}`,
   registryPath: models[848].registryPath,
   registrySource: models[848].registrySource,
@@ -29659,8 +30433,8 @@ export const WHISPER_EN_SMALL_Q8_0 = {
   params: models[848].params
 } as const
 
-export const WHISPER_EN_SMALL_Q0F16 = {
-  name: 'WHISPER_EN_SMALL_Q0F16',
+export const TTS_CODEC_ENCODER_AUDIO8_FP16 = {
+  name: 'TTS_CODEC_ENCODER_AUDIO8_FP16',
   src: `registry://${models[849].registrySource}/${models[849].registryPath}`,
   registryPath: models[849].registryPath,
   registrySource: models[849].registrySource,
@@ -29677,8 +30451,8 @@ export const WHISPER_EN_SMALL_Q0F16 = {
   params: models[849].params
 } as const
 
-export const WHISPER_TINY_Q8_0 = {
-  name: 'WHISPER_TINY_Q8_0',
+export const TTS_CODEC_ENCODER_AUDIO8_Q8_0 = {
+  name: 'TTS_CODEC_ENCODER_AUDIO8_Q8_0',
   src: `registry://${models[850].registrySource}/${models[850].registryPath}`,
   registryPath: models[850].registryPath,
   registrySource: models[850].registrySource,
@@ -29695,8 +30469,8 @@ export const WHISPER_TINY_Q8_0 = {
   params: models[850].params
 } as const
 
-export const WHISPER_TINY = {
-  name: 'WHISPER_TINY',
+export const TTS_LM_MULTILINGUAL_AUDIO8_FP16 = {
+  name: 'TTS_LM_MULTILINGUAL_AUDIO8_FP16',
   src: `registry://${models[851].registrySource}/${models[851].registryPath}`,
   registryPath: models[851].registryPath,
   registrySource: models[851].registrySource,
@@ -29713,8 +30487,8 @@ export const WHISPER_TINY = {
   params: models[851].params
 } as const
 
-export const WHISPER_EN_TINY_Q8_0 = {
-  name: 'WHISPER_EN_TINY_Q8_0',
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0 = {
+  name: 'TTS_LM_MULTILINGUAL_AUDIO8_Q8_0',
   src: `registry://${models[852].registrySource}/${models[852].registryPath}`,
   registryPath: models[852].registryPath,
   registrySource: models[852].registrySource,
@@ -29731,98 +30505,8 @@ export const WHISPER_EN_TINY_Q8_0 = {
   params: models[852].params
 } as const
 
-export const WHISPER_EN_TINY_Q0F16 = {
-  name: 'WHISPER_EN_TINY_Q0F16',
-  src: `registry://${models[853].registrySource}/${models[853].registryPath}`,
-  registryPath: models[853].registryPath,
-  registrySource: models[853].registrySource,
-  blobCoreKey: models[853].blobCoreKey,
-  blobBlockOffset: models[853].blobBlockOffset,
-  blobBlockLength: models[853].blobBlockLength,
-  blobByteOffset: models[853].blobByteOffset,
-  modelId: models[853].modelId,
-  expectedSize: models[853].expectedSize,
-  sha256Checksum: models[853].sha256Checksum,
-  addon: models[853].addon,
-  engine: models[853].engine,
-  quantization: models[853].quantization,
-  params: models[853].params
-} as const
-
-export const VAD_SILERO_5_1_2 = {
-  name: 'VAD_SILERO_5_1_2',
-  src: `registry://${models[854].registrySource}/${models[854].registryPath}`,
-  registryPath: models[854].registryPath,
-  registrySource: models[854].registrySource,
-  blobCoreKey: models[854].blobCoreKey,
-  blobBlockOffset: models[854].blobBlockOffset,
-  blobBlockLength: models[854].blobBlockLength,
-  blobByteOffset: models[854].blobByteOffset,
-  modelId: models[854].modelId,
-  expectedSize: models[854].expectedSize,
-  sha256Checksum: models[854].sha256Checksum,
-  addon: models[854].addon,
-  engine: models[854].engine,
-  quantization: models[854].quantization,
-  params: models[854].params
-} as const
-
-export const WHISPER_FRENCH_BASE_F16 = {
-  name: 'WHISPER_FRENCH_BASE_F16',
-  src: `registry://${models[855].registrySource}/${models[855].registryPath}`,
-  registryPath: models[855].registryPath,
-  registrySource: models[855].registrySource,
-  blobCoreKey: models[855].blobCoreKey,
-  blobBlockOffset: models[855].blobBlockOffset,
-  blobBlockLength: models[855].blobBlockLength,
-  blobByteOffset: models[855].blobByteOffset,
-  modelId: models[855].modelId,
-  expectedSize: models[855].expectedSize,
-  sha256Checksum: models[855].sha256Checksum,
-  addon: models[855].addon,
-  engine: models[855].engine,
-  quantization: models[855].quantization,
-  params: models[855].params
-} as const
-
-export const WHISPER_FRENCH_BASE_Q8_0 = {
-  name: 'WHISPER_FRENCH_BASE_Q8_0',
-  src: `registry://${models[856].registrySource}/${models[856].registryPath}`,
-  registryPath: models[856].registryPath,
-  registrySource: models[856].registrySource,
-  blobCoreKey: models[856].blobCoreKey,
-  blobBlockOffset: models[856].blobBlockOffset,
-  blobBlockLength: models[856].blobBlockLength,
-  blobByteOffset: models[856].blobByteOffset,
-  modelId: models[856].modelId,
-  expectedSize: models[856].expectedSize,
-  sha256Checksum: models[856].sha256Checksum,
-  addon: models[856].addon,
-  engine: models[856].engine,
-  quantization: models[856].quantization,
-  params: models[856].params
-} as const
-
-export const WHISPER_FRENCH_TINY_F16 = {
-  name: 'WHISPER_FRENCH_TINY_F16',
-  src: `registry://${models[857].registrySource}/${models[857].registryPath}`,
-  registryPath: models[857].registryPath,
-  registrySource: models[857].registrySource,
-  blobCoreKey: models[857].blobCoreKey,
-  blobBlockOffset: models[857].blobBlockOffset,
-  blobBlockLength: models[857].blobBlockLength,
-  blobByteOffset: models[857].blobByteOffset,
-  modelId: models[857].modelId,
-  expectedSize: models[857].expectedSize,
-  sha256Checksum: models[857].sha256Checksum,
-  addon: models[857].addon,
-  engine: models[857].engine,
-  quantization: models[857].quantization,
-  params: models[857].params
-} as const
-
-export const WHISPER_FRENCH_TINY_Q8_0 = {
-  name: 'WHISPER_FRENCH_TINY_Q8_0',
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0 = {
+  name: 'TTS_LM_MULTILINGUAL_AUDIO8_Q4_0',
   src: `registry://${models[858].registrySource}/${models[858].registryPath}`,
   registryPath: models[858].registryPath,
   registrySource: models[858].registrySource,
@@ -29839,8 +30523,8 @@ export const WHISPER_FRENCH_TINY_Q8_0 = {
   params: models[858].params
 } as const
 
-export const WHISPER_GERMAN_BASE_F16 = {
-  name: 'WHISPER_GERMAN_BASE_F16',
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0 = {
+  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0',
   src: `registry://${models[859].registrySource}/${models[859].registryPath}`,
   registryPath: models[859].registryPath,
   registrySource: models[859].registrySource,
@@ -29857,8 +30541,8 @@ export const WHISPER_GERMAN_BASE_F16 = {
   params: models[859].params
 } as const
 
-export const WHISPER_GERMAN_BASE_Q8_0 = {
-  name: 'WHISPER_GERMAN_BASE_Q8_0',
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0 = {
+  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0',
   src: `registry://${models[860].registrySource}/${models[860].registryPath}`,
   registryPath: models[860].registryPath,
   registrySource: models[860].registrySource,
@@ -29875,8 +30559,8 @@ export const WHISPER_GERMAN_BASE_Q8_0 = {
   params: models[860].params
 } as const
 
-export const WHISPER_GERMAN_TINY_F16 = {
-  name: 'WHISPER_GERMAN_TINY_F16',
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0 = {
+  name: 'TTS_T3_TURBO_EN_CHATTERBOX_Q4_0',
   src: `registry://${models[861].registrySource}/${models[861].registryPath}`,
   registryPath: models[861].registryPath,
   registrySource: models[861].registrySource,
@@ -29893,8 +30577,8 @@ export const WHISPER_GERMAN_TINY_F16 = {
   params: models[861].params
 } as const
 
-export const WHISPER_GERMAN_TINY_Q8_0 = {
-  name: 'WHISPER_GERMAN_TINY_Q8_0',
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0 = {
+  name: 'TTS_T3_TURBO_EN_CHATTERBOX_Q8_0',
   src: `registry://${models[862].registrySource}/${models[862].registryPath}`,
   registryPath: models[862].registryPath,
   registrySource: models[862].registrySource,
@@ -29911,8 +30595,8 @@ export const WHISPER_GERMAN_TINY_Q8_0 = {
   params: models[862].params
 } as const
 
-export const WHISPER_ITALIAN_BASE_F16 = {
-  name: 'WHISPER_ITALIAN_BASE_F16',
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0 = {
+  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0',
   src: `registry://${models[863].registrySource}/${models[863].registryPath}`,
   registryPath: models[863].registryPath,
   registrySource: models[863].registrySource,
@@ -29929,8 +30613,8 @@ export const WHISPER_ITALIAN_BASE_F16 = {
   params: models[863].params
 } as const
 
-export const WHISPER_ITALIAN_BASE_Q8_0 = {
-  name: 'WHISPER_ITALIAN_BASE_Q8_0',
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0 = {
+  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0',
   src: `registry://${models[864].registrySource}/${models[864].registryPath}`,
   registryPath: models[864].registryPath,
   registrySource: models[864].registrySource,
@@ -29947,8 +30631,8 @@ export const WHISPER_ITALIAN_BASE_Q8_0 = {
   params: models[864].params
 } as const
 
-export const WHISPER_ITALIAN_TINY_F16 = {
-  name: 'WHISPER_ITALIAN_TINY_F16',
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0 = {
+  name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0',
   src: `registry://${models[865].registrySource}/${models[865].registryPath}`,
   registryPath: models[865].registryPath,
   registrySource: models[865].registrySource,
@@ -29965,8 +30649,8 @@ export const WHISPER_ITALIAN_TINY_F16 = {
   params: models[865].params
 } as const
 
-export const WHISPER_ITALIAN_TINY_Q8_0 = {
-  name: 'WHISPER_ITALIAN_TINY_Q8_0',
+export const TTS_S3GEN_EN_CHATTERBOX_Q4_0 = {
+  name: 'TTS_S3GEN_EN_CHATTERBOX_Q4_0',
   src: `registry://${models[866].registrySource}/${models[866].registryPath}`,
   registryPath: models[866].registryPath,
   registrySource: models[866].registrySource,
@@ -29983,8 +30667,8 @@ export const WHISPER_ITALIAN_TINY_Q8_0 = {
   params: models[866].params
 } as const
 
-export const WHISPER_JAPANESE_BASE_F16 = {
-  name: 'WHISPER_JAPANESE_BASE_F16',
+export const TTS_S3GEN_EN_CHATTERBOX_Q5_0 = {
+  name: 'TTS_S3GEN_EN_CHATTERBOX_Q5_0',
   src: `registry://${models[867].registrySource}/${models[867].registryPath}`,
   registryPath: models[867].registryPath,
   registrySource: models[867].registrySource,
@@ -30001,8 +30685,8 @@ export const WHISPER_JAPANESE_BASE_F16 = {
   params: models[867].params
 } as const
 
-export const WHISPER_JAPANESE_BASE_Q8_0 = {
-  name: 'WHISPER_JAPANESE_BASE_Q8_0',
+export const TTS_S3GEN_EN_CHATTERBOX_Q8_0 = {
+  name: 'TTS_S3GEN_EN_CHATTERBOX_Q8_0',
   src: `registry://${models[868].registrySource}/${models[868].registryPath}`,
   registryPath: models[868].registryPath,
   registrySource: models[868].registrySource,
@@ -30019,8 +30703,8 @@ export const WHISPER_JAPANESE_BASE_Q8_0 = {
   params: models[868].params
 } as const
 
-export const WHISPER_JAPANESE_TINY_F16 = {
-  name: 'WHISPER_JAPANESE_TINY_F16',
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0 = {
+  name: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0',
   src: `registry://${models[869].registrySource}/${models[869].registryPath}`,
   registryPath: models[869].registryPath,
   registrySource: models[869].registrySource,
@@ -30037,8 +30721,8 @@ export const WHISPER_JAPANESE_TINY_F16 = {
   params: models[869].params
 } as const
 
-export const WHISPER_JAPANESE_TINY_Q8_0 = {
-  name: 'WHISPER_JAPANESE_TINY_Q8_0',
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0 = {
+  name: 'TTS_T3_TURBO_EN_CHATTERBOX_Q5_0',
   src: `registry://${models[870].registrySource}/${models[870].registryPath}`,
   registryPath: models[870].registryPath,
   registrySource: models[870].registrySource,
@@ -30055,8 +30739,8 @@ export const WHISPER_JAPANESE_TINY_Q8_0 = {
   params: models[870].params
 } as const
 
-export const WHISPER_NORWEGIAN_TINY = {
-  name: 'WHISPER_NORWEGIAN_TINY',
+export const TTS_CANGJIE_ZH_CHATTERBOX = {
+  name: 'TTS_CANGJIE_ZH_CHATTERBOX',
   src: `registry://${models[871].registrySource}/${models[871].registryPath}`,
   registryPath: models[871].registryPath,
   registrySource: models[871].registrySource,
@@ -30073,8 +30757,8 @@ export const WHISPER_NORWEGIAN_TINY = {
   params: models[871].params
 } as const
 
-export const WHISPER_PORTUGUESE_BASE_F16 = {
-  name: 'WHISPER_PORTUGUESE_BASE_F16',
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32 = {
+  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_FP32',
   src: `registry://${models[872].registrySource}/${models[872].registryPath}`,
   registryPath: models[872].registryPath,
   registrySource: models[872].registrySource,
@@ -30091,8 +30775,8 @@ export const WHISPER_PORTUGUESE_BASE_F16 = {
   params: models[872].params
 } as const
 
-export const WHISPER_PORTUGUESE_BASE_Q8_0 = {
-  name: 'WHISPER_PORTUGUESE_BASE_Q8_0',
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32 = {
+  name: 'TTS_COSYVOICE3_HIFT_COSYVOICE_FP32',
   src: `registry://${models[873].registrySource}/${models[873].registryPath}`,
   registryPath: models[873].registryPath,
   registrySource: models[873].registrySource,
@@ -30109,8 +30793,8 @@ export const WHISPER_PORTUGUESE_BASE_Q8_0 = {
   params: models[873].params
 } as const
 
-export const WHISPER_PORTUGUESE_TINY_F16 = {
-  name: 'WHISPER_PORTUGUESE_TINY_F16',
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0 = {
+  name: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0',
   src: `registry://${models[874].registrySource}/${models[874].registryPath}`,
   registryPath: models[874].registryPath,
   registrySource: models[874].registrySource,
@@ -30127,8 +30811,8 @@ export const WHISPER_PORTUGUESE_TINY_F16 = {
   params: models[874].params
 } as const
 
-export const WHISPER_PORTUGUESE_TINY_Q8_0 = {
-  name: 'WHISPER_PORTUGUESE_TINY_Q8_0',
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES = {
+  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES',
   src: `registry://${models[875].registrySource}/${models[875].registryPath}`,
   registryPath: models[875].registryPath,
   registrySource: models[875].registrySource,
@@ -30145,8 +30829,8 @@ export const WHISPER_PORTUGUESE_TINY_Q8_0 = {
   params: models[875].params
 } as const
 
-export const WHISPER_RUSSIAN_BASE_F16 = {
-  name: 'WHISPER_RUSSIAN_BASE_F16',
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB = {
+  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB',
   src: `registry://${models[876].registrySource}/${models[876].registryPath}`,
   registryPath: models[876].registryPath,
   registrySource: models[876].registrySource,
@@ -30163,8 +30847,8 @@ export const WHISPER_RUSSIAN_BASE_F16 = {
   params: models[876].params
 } as const
 
-export const WHISPER_RUSSIAN_BASE_Q8_0 = {
-  name: 'WHISPER_RUSSIAN_BASE_Q8_0',
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN = {
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_EN',
   src: `registry://${models[877].registrySource}/${models[877].registryPath}`,
   registryPath: models[877].registryPath,
   registrySource: models[877].registrySource,
@@ -30181,8 +30865,8 @@ export const WHISPER_RUSSIAN_BASE_Q8_0 = {
   params: models[877].params
 } as const
 
-export const WHISPER_RUSSIAN_TINY_F16 = {
-  name: 'WHISPER_RUSSIAN_TINY_F16',
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH = {
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH',
   src: `registry://${models[878].registrySource}/${models[878].registryPath}`,
   registryPath: models[878].registryPath,
   registrySource: models[878].registrySource,
@@ -30199,8 +30883,8 @@ export const WHISPER_RUSSIAN_TINY_F16 = {
   params: models[878].params
 } as const
 
-export const WHISPER_RUSSIAN_TINY_Q8_0 = {
-  name: 'WHISPER_RUSSIAN_TINY_Q8_0',
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE = {
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE',
   src: `registry://${models[879].registrySource}/${models[879].registryPath}`,
   registryPath: models[879].registryPath,
   registrySource: models[879].registrySource,
@@ -30217,8 +30901,8 @@ export const WHISPER_RUSSIAN_TINY_Q8_0 = {
   params: models[879].params
 } as const
 
-export const WHISPER_SPANISH_TINY_F16 = {
-  name: 'WHISPER_SPANISH_TINY_F16',
+export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32 = {
+  name: 'TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32',
   src: `registry://${models[880].registrySource}/${models[880].registryPath}`,
   registryPath: models[880].registryPath,
   registrySource: models[880].registrySource,
@@ -30235,8 +30919,8 @@ export const WHISPER_SPANISH_TINY_F16 = {
   params: models[880].params
 } as const
 
-export const WHISPER_SPANISH_TINY_Q8_0 = {
-  name: 'WHISPER_SPANISH_TINY_Q8_0',
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16 = {
+  name: 'TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16',
   src: `registry://${models[881].registrySource}/${models[881].registryPath}`,
   registryPath: models[881].registryPath,
   registrySource: models[881].registrySource,
@@ -30253,8 +30937,8 @@ export const WHISPER_SPANISH_TINY_Q8_0 = {
   params: models[881].params
 } as const
 
-export const WHISPER_Q8_0 = {
-  name: 'WHISPER_Q8_0',
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32 = {
+  name: 'TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32',
   src: `registry://${models[882].registrySource}/${models[882].registryPath}`,
   registryPath: models[882].registryPath,
   registrySource: models[882].registrySource,
@@ -30271,8 +30955,8 @@ export const WHISPER_Q8_0 = {
   params: models[882].params
 } as const
 
-export const WHISPER_Q8_0_1 = {
-  name: 'WHISPER_Q8_0_1',
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0 = {
+  name: 'TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0',
   src: `registry://${models[883].registrySource}/${models[883].registryPath}`,
   registryPath: models[883].registryPath,
   registrySource: models[883].registrySource,
@@ -30289,25 +30973,1659 @@ export const WHISPER_Q8_0_1 = {
   params: models[883].params
 } as const
 
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16 = {
+  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_BF16',
+  src: `registry://${models[884].registrySource}/${models[884].registryPath}`,
+  registryPath: models[884].registryPath,
+  registrySource: models[884].registrySource,
+  blobCoreKey: models[884].blobCoreKey,
+  blobBlockOffset: models[884].blobBlockOffset,
+  blobBlockLength: models[884].blobBlockLength,
+  blobByteOffset: models[884].blobByteOffset,
+  modelId: models[884].modelId,
+  expectedSize: models[884].expectedSize,
+  sha256Checksum: models[884].sha256Checksum,
+  addon: models[884].addon,
+  engine: models[884].engine,
+  quantization: models[884].quantization,
+  params: models[884].params
+} as const
+
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16 = {
+  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_FP16',
+  src: `registry://${models[885].registrySource}/${models[885].registryPath}`,
+  registryPath: models[885].registryPath,
+  registrySource: models[885].registrySource,
+  blobCoreKey: models[885].blobCoreKey,
+  blobBlockOffset: models[885].blobBlockOffset,
+  blobBlockLength: models[885].blobBlockLength,
+  blobByteOffset: models[885].blobByteOffset,
+  modelId: models[885].modelId,
+  expectedSize: models[885].expectedSize,
+  sha256Checksum: models[885].sha256Checksum,
+  addon: models[885].addon,
+  engine: models[885].engine,
+  quantization: models[885].quantization,
+  params: models[885].params
+} as const
+
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0 = {
+  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0',
+  src: `registry://${models[886].registrySource}/${models[886].registryPath}`,
+  registryPath: models[886].registryPath,
+  registrySource: models[886].registrySource,
+  blobCoreKey: models[886].blobCoreKey,
+  blobBlockOffset: models[886].blobBlockOffset,
+  blobBlockLength: models[886].blobBlockLength,
+  blobByteOffset: models[886].blobByteOffset,
+  modelId: models[886].modelId,
+  expectedSize: models[886].expectedSize,
+  sha256Checksum: models[886].sha256Checksum,
+  addon: models[886].addon,
+  engine: models[886].engine,
+  quantization: models[886].quantization,
+  params: models[886].params
+} as const
+
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0 = {
+  name: 'TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0',
+  src: `registry://${models[887].registrySource}/${models[887].registryPath}`,
+  registryPath: models[887].registryPath,
+  registrySource: models[887].registrySource,
+  blobCoreKey: models[887].blobCoreKey,
+  blobBlockOffset: models[887].blobBlockOffset,
+  blobBlockLength: models[887].blobBlockLength,
+  blobByteOffset: models[887].blobByteOffset,
+  modelId: models[887].modelId,
+  expectedSize: models[887].expectedSize,
+  sha256Checksum: models[887].sha256Checksum,
+  addon: models[887].addon,
+  engine: models[887].engine,
+  quantization: models[887].quantization,
+  params: models[887].params
+} as const
+
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16 = {
+  name: 'TTS_COSYVOICE3_HIFT_COSYVOICE_FP16',
+  src: `registry://${models[888].registrySource}/${models[888].registryPath}`,
+  registryPath: models[888].registryPath,
+  registrySource: models[888].registrySource,
+  blobCoreKey: models[888].blobCoreKey,
+  blobBlockOffset: models[888].blobBlockOffset,
+  blobBlockLength: models[888].blobBlockLength,
+  blobByteOffset: models[888].blobByteOffset,
+  modelId: models[888].modelId,
+  expectedSize: models[888].expectedSize,
+  sha256Checksum: models[888].sha256Checksum,
+  addon: models[888].addon,
+  engine: models[888].engine,
+  quantization: models[888].quantization,
+  params: models[888].params
+} as const
+
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0 = {
+  name: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0',
+  src: `registry://${models[889].registrySource}/${models[889].registryPath}`,
+  registryPath: models[889].registryPath,
+  registrySource: models[889].registrySource,
+  blobCoreKey: models[889].blobCoreKey,
+  blobBlockOffset: models[889].blobBlockOffset,
+  blobBlockLength: models[889].blobBlockLength,
+  blobByteOffset: models[889].blobByteOffset,
+  modelId: models[889].modelId,
+  expectedSize: models[889].expectedSize,
+  sha256Checksum: models[889].sha256Checksum,
+  addon: models[889].addon,
+  engine: models[889].engine,
+  quantization: models[889].quantization,
+  params: models[889].params
+} as const
+
+export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0 = {
+  name: 'TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0',
+  src: `registry://${models[890].registrySource}/${models[890].registryPath}`,
+  registryPath: models[890].registryPath,
+  registrySource: models[890].registrySource,
+  blobCoreKey: models[890].blobCoreKey,
+  blobBlockOffset: models[890].blobBlockOffset,
+  blobBlockLength: models[890].blobBlockLength,
+  blobByteOffset: models[890].blobByteOffset,
+  modelId: models[890].modelId,
+  expectedSize: models[890].expectedSize,
+  sha256Checksum: models[890].sha256Checksum,
+  addon: models[890].addon,
+  engine: models[890].engine,
+  quantization: models[890].quantization,
+  params: models[890].params
+} as const
+
+export const TTS_ENHANCER_LAVASR_FP16 = {
+  name: 'TTS_ENHANCER_LAVASR_FP16',
+  src: `registry://${models[891].registrySource}/${models[891].registryPath}`,
+  registryPath: models[891].registryPath,
+  registrySource: models[891].registrySource,
+  blobCoreKey: models[891].blobCoreKey,
+  blobBlockOffset: models[891].blobBlockOffset,
+  blobBlockLength: models[891].blobBlockLength,
+  blobByteOffset: models[891].blobByteOffset,
+  modelId: models[891].modelId,
+  expectedSize: models[891].expectedSize,
+  sha256Checksum: models[891].sha256Checksum,
+  addon: models[891].addon,
+  engine: models[891].engine,
+  quantization: models[891].quantization,
+  params: models[891].params
+} as const
+
+export const TTS_ENHANCER_LAVASR_FP32 = {
+  name: 'TTS_ENHANCER_LAVASR_FP32',
+  src: `registry://${models[892].registrySource}/${models[892].registryPath}`,
+  registryPath: models[892].registryPath,
+  registrySource: models[892].registrySource,
+  blobCoreKey: models[892].blobCoreKey,
+  blobBlockOffset: models[892].blobBlockOffset,
+  blobBlockLength: models[892].blobBlockLength,
+  blobByteOffset: models[892].blobByteOffset,
+  modelId: models[892].modelId,
+  expectedSize: models[892].expectedSize,
+  sha256Checksum: models[892].sha256Checksum,
+  addon: models[892].addon,
+  engine: models[892].engine,
+  quantization: models[892].quantization,
+  params: models[892].params
+} as const
+
+export const TTS_DENOISER_LAVASR_FP16 = {
+  name: 'TTS_DENOISER_LAVASR_FP16',
+  src: `registry://${models[893].registrySource}/${models[893].registryPath}`,
+  registryPath: models[893].registryPath,
+  registrySource: models[893].registrySource,
+  blobCoreKey: models[893].blobCoreKey,
+  blobBlockOffset: models[893].blobBlockOffset,
+  blobBlockLength: models[893].blobBlockLength,
+  blobByteOffset: models[893].blobByteOffset,
+  modelId: models[893].modelId,
+  expectedSize: models[893].expectedSize,
+  sha256Checksum: models[893].sha256Checksum,
+  addon: models[893].addon,
+  engine: models[893].engine,
+  quantization: models[893].quantization,
+  params: models[893].params
+} as const
+
+export const TTS_DENOISER_LAVASR_FP32 = {
+  name: 'TTS_DENOISER_LAVASR_FP32',
+  src: `registry://${models[894].registrySource}/${models[894].registryPath}`,
+  registryPath: models[894].registryPath,
+  registrySource: models[894].registrySource,
+  blobCoreKey: models[894].blobCoreKey,
+  blobBlockOffset: models[894].blobBlockOffset,
+  blobBlockLength: models[894].blobBlockLength,
+  blobByteOffset: models[894].blobByteOffset,
+  modelId: models[894].modelId,
+  expectedSize: models[894].expectedSize,
+  sha256Checksum: models[894].sha256Checksum,
+  addon: models[894].addon,
+  engine: models[894].engine,
+  quantization: models[894].quantization,
+  params: models[894].params
+} as const
+
+export const TTS_CODEC_DECODER_MOSS_TTS_F16 = {
+  name: 'TTS_CODEC_DECODER_MOSS_TTS_F16',
+  src: `registry://${models[895].registrySource}/${models[895].registryPath}`,
+  registryPath: models[895].registryPath,
+  registrySource: models[895].registrySource,
+  blobCoreKey: models[895].blobCoreKey,
+  blobBlockOffset: models[895].blobBlockOffset,
+  blobBlockLength: models[895].blobBlockLength,
+  blobByteOffset: models[895].blobByteOffset,
+  modelId: models[895].modelId,
+  expectedSize: models[895].expectedSize,
+  sha256Checksum: models[895].sha256Checksum,
+  addon: models[895].addon,
+  engine: models[895].engine,
+  quantization: models[895].quantization,
+  params: models[895].params
+} as const
+
+export const TTS_CODEC_ENCODER_MOSS_TTS_F16 = {
+  name: 'TTS_CODEC_ENCODER_MOSS_TTS_F16',
+  src: `registry://${models[896].registrySource}/${models[896].registryPath}`,
+  registryPath: models[896].registryPath,
+  registrySource: models[896].registrySource,
+  blobCoreKey: models[896].blobCoreKey,
+  blobBlockOffset: models[896].blobBlockOffset,
+  blobBlockLength: models[896].blobBlockLength,
+  blobByteOffset: models[896].blobByteOffset,
+  modelId: models[896].modelId,
+  expectedSize: models[896].expectedSize,
+  sha256Checksum: models[896].sha256Checksum,
+  addon: models[896].addon,
+  engine: models[896].engine,
+  quantization: models[896].quantization,
+  params: models[896].params
+} as const
+
+export const TTS_DELAY_LLM_MOSS_TTS_F16 = {
+  name: 'TTS_DELAY_LLM_MOSS_TTS_F16',
+  src: `registry://${models[897].registrySource}/${models[897].registryPath}`,
+  registryPath: models[897].registryPath,
+  registrySource: models[897].registrySource,
+  blobCoreKey: models[897].blobCoreKey,
+  blobBlockOffset: models[897].blobBlockOffset,
+  blobBlockLength: models[897].blobBlockLength,
+  blobByteOffset: models[897].blobByteOffset,
+  modelId: models[897].modelId,
+  expectedSize: models[897].expectedSize,
+  sha256Checksum: models[897].sha256Checksum,
+  addon: models[897].addon,
+  engine: models[897].engine,
+  quantization: models[897].quantization,
+  params: models[897].params
+} as const
+
+export const TTS_MOSS_SPEECH_BF16 = {
+  name: 'TTS_MOSS_SPEECH_BF16',
+  src: `registry://${models[898].registrySource}/${models[898].registryPath}`,
+  registryPath: models[898].registryPath,
+  registrySource: models[898].registrySource,
+  blobCoreKey: models[898].blobCoreKey,
+  blobBlockOffset: models[898].blobBlockOffset,
+  blobBlockLength: models[898].blobBlockLength,
+  blobByteOffset: models[898].blobByteOffset,
+  modelId: models[898].modelId,
+  expectedSize: models[898].expectedSize,
+  sha256Checksum: models[898].sha256Checksum,
+  addon: models[898].addon,
+  engine: models[898].engine,
+  quantization: models[898].quantization,
+  params: models[898].params
+} as const
+
+export const TTS_CODEC_MOSS_SPEECH_F16 = {
+  name: 'TTS_CODEC_MOSS_SPEECH_F16',
+  src: `registry://${models[899].registrySource}/${models[899].registryPath}`,
+  registryPath: models[899].registryPath,
+  registrySource: models[899].registrySource,
+  blobCoreKey: models[899].blobCoreKey,
+  blobBlockOffset: models[899].blobBlockOffset,
+  blobBlockLength: models[899].blobBlockLength,
+  blobByteOffset: models[899].blobByteOffset,
+  modelId: models[899].modelId,
+  expectedSize: models[899].expectedSize,
+  sha256Checksum: models[899].sha256Checksum,
+  addon: models[899].addon,
+  engine: models[899].engine,
+  quantization: models[899].quantization,
+  params: models[899].params
+} as const
+
+export const TTS_MOSS_SPEECH_Q8_0 = {
+  name: 'TTS_MOSS_SPEECH_Q8_0',
+  src: `registry://${models[900].registrySource}/${models[900].registryPath}`,
+  registryPath: models[900].registryPath,
+  registrySource: models[900].registrySource,
+  blobCoreKey: models[900].blobCoreKey,
+  blobBlockOffset: models[900].blobBlockOffset,
+  blobBlockLength: models[900].blobBlockLength,
+  blobByteOffset: models[900].blobByteOffset,
+  modelId: models[900].modelId,
+  expectedSize: models[900].expectedSize,
+  sha256Checksum: models[900].sha256Checksum,
+  addon: models[900].addon,
+  engine: models[900].engine,
+  quantization: models[900].quantization,
+  params: models[900].params
+} as const
+
+export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16 = {
+  name: 'TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16',
+  src: `registry://${models[901].registrySource}/${models[901].registryPath}`,
+  registryPath: models[901].registryPath,
+  registrySource: models[901].registrySource,
+  blobCoreKey: models[901].blobCoreKey,
+  blobBlockOffset: models[901].blobBlockOffset,
+  blobBlockLength: models[901].blobBlockLength,
+  blobByteOffset: models[901].blobByteOffset,
+  modelId: models[901].modelId,
+  expectedSize: models[901].expectedSize,
+  sha256Checksum: models[901].sha256Checksum,
+  addon: models[901].addon,
+  engine: models[901].engine,
+  quantization: models[901].quantization,
+  params: models[901].params
+} as const
+
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16 = {
+  name: 'TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16',
+  src: `registry://${models[902].registrySource}/${models[902].registryPath}`,
+  registryPath: models[902].registryPath,
+  registrySource: models[902].registrySource,
+  blobCoreKey: models[902].blobCoreKey,
+  blobBlockOffset: models[902].blobBlockOffset,
+  blobBlockLength: models[902].blobBlockLength,
+  blobByteOffset: models[902].blobByteOffset,
+  modelId: models[902].modelId,
+  expectedSize: models[902].expectedSize,
+  sha256Checksum: models[902].sha256Checksum,
+  addon: models[902].addon,
+  engine: models[902].engine,
+  quantization: models[902].quantization,
+  params: models[902].params
+} as const
+
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32 = {
+  name: 'TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32',
+  src: `registry://${models[903].registrySource}/${models[903].registryPath}`,
+  registryPath: models[903].registryPath,
+  registrySource: models[903].registrySource,
+  blobCoreKey: models[903].blobCoreKey,
+  blobBlockOffset: models[903].blobBlockOffset,
+  blobBlockLength: models[903].blobBlockLength,
+  blobByteOffset: models[903].blobByteOffset,
+  modelId: models[903].modelId,
+  expectedSize: models[903].expectedSize,
+  sha256Checksum: models[903].sha256Checksum,
+  addon: models[903].addon,
+  engine: models[903].engine,
+  quantization: models[903].quantization,
+  params: models[903].params
+} as const
+
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0 = {
+  name: 'TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0',
+  src: `registry://${models[904].registrySource}/${models[904].registryPath}`,
+  registryPath: models[904].registryPath,
+  registrySource: models[904].registrySource,
+  blobCoreKey: models[904].blobCoreKey,
+  blobBlockOffset: models[904].blobBlockOffset,
+  blobBlockLength: models[904].blobBlockLength,
+  blobByteOffset: models[904].blobByteOffset,
+  modelId: models[904].modelId,
+  expectedSize: models[904].expectedSize,
+  sha256Checksum: models[904].sha256Checksum,
+  addon: models[904].addon,
+  engine: models[904].engine,
+  quantization: models[904].quantization,
+  params: models[904].params
+} as const
+
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP16 = {
+  name: 'TTS_LARGE_V1_EN_PARLER_TTS_FP16',
+  src: `registry://${models[905].registrySource}/${models[905].registryPath}`,
+  registryPath: models[905].registryPath,
+  registrySource: models[905].registrySource,
+  blobCoreKey: models[905].blobCoreKey,
+  blobBlockOffset: models[905].blobBlockOffset,
+  blobBlockLength: models[905].blobBlockLength,
+  blobByteOffset: models[905].blobByteOffset,
+  modelId: models[905].modelId,
+  expectedSize: models[905].expectedSize,
+  sha256Checksum: models[905].sha256Checksum,
+  addon: models[905].addon,
+  engine: models[905].engine,
+  quantization: models[905].quantization,
+  params: models[905].params
+} as const
+
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP32 = {
+  name: 'TTS_LARGE_V1_EN_PARLER_TTS_FP32',
+  src: `registry://${models[906].registrySource}/${models[906].registryPath}`,
+  registryPath: models[906].registryPath,
+  registrySource: models[906].registrySource,
+  blobCoreKey: models[906].blobCoreKey,
+  blobBlockOffset: models[906].blobBlockOffset,
+  blobBlockLength: models[906].blobBlockLength,
+  blobByteOffset: models[906].blobByteOffset,
+  modelId: models[906].modelId,
+  expectedSize: models[906].expectedSize,
+  sha256Checksum: models[906].sha256Checksum,
+  addon: models[906].addon,
+  engine: models[906].engine,
+  quantization: models[906].quantization,
+  params: models[906].params
+} as const
+
+export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0 = {
+  name: 'TTS_LARGE_V1_EN_PARLER_TTS_Q8_0',
+  src: `registry://${models[907].registrySource}/${models[907].registryPath}`,
+  registryPath: models[907].registryPath,
+  registrySource: models[907].registrySource,
+  blobCoreKey: models[907].blobCoreKey,
+  blobBlockOffset: models[907].blobBlockOffset,
+  blobBlockLength: models[907].blobBlockLength,
+  blobByteOffset: models[907].blobByteOffset,
+  modelId: models[907].modelId,
+  expectedSize: models[907].expectedSize,
+  sha256Checksum: models[907].sha256Checksum,
+  addon: models[907].addon,
+  engine: models[907].engine,
+  quantization: models[907].quantization,
+  params: models[907].params
+} as const
+
+export const TTS_MINI_V1_EN_PARLER_TTS_FP16 = {
+  name: 'TTS_MINI_V1_EN_PARLER_TTS_FP16',
+  src: `registry://${models[908].registrySource}/${models[908].registryPath}`,
+  registryPath: models[908].registryPath,
+  registrySource: models[908].registrySource,
+  blobCoreKey: models[908].blobCoreKey,
+  blobBlockOffset: models[908].blobBlockOffset,
+  blobBlockLength: models[908].blobBlockLength,
+  blobByteOffset: models[908].blobByteOffset,
+  modelId: models[908].modelId,
+  expectedSize: models[908].expectedSize,
+  sha256Checksum: models[908].sha256Checksum,
+  addon: models[908].addon,
+  engine: models[908].engine,
+  quantization: models[908].quantization,
+  params: models[908].params
+} as const
+
+export const TTS_MINI_V1_EN_PARLER_TTS_FP32 = {
+  name: 'TTS_MINI_V1_EN_PARLER_TTS_FP32',
+  src: `registry://${models[909].registrySource}/${models[909].registryPath}`,
+  registryPath: models[909].registryPath,
+  registrySource: models[909].registrySource,
+  blobCoreKey: models[909].blobCoreKey,
+  blobBlockOffset: models[909].blobBlockOffset,
+  blobBlockLength: models[909].blobBlockLength,
+  blobByteOffset: models[909].blobByteOffset,
+  modelId: models[909].modelId,
+  expectedSize: models[909].expectedSize,
+  sha256Checksum: models[909].sha256Checksum,
+  addon: models[909].addon,
+  engine: models[909].engine,
+  quantization: models[909].quantization,
+  params: models[909].params
+} as const
+
+export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0 = {
+  name: 'TTS_MINI_V1_EN_PARLER_TTS_Q8_0',
+  src: `registry://${models[910].registrySource}/${models[910].registryPath}`,
+  registryPath: models[910].registryPath,
+  registrySource: models[910].registrySource,
+  blobCoreKey: models[910].blobCoreKey,
+  blobBlockOffset: models[910].blobBlockOffset,
+  blobBlockLength: models[910].blobBlockLength,
+  blobByteOffset: models[910].blobByteOffset,
+  modelId: models[910].modelId,
+  expectedSize: models[910].expectedSize,
+  sha256Checksum: models[910].sha256Checksum,
+  addon: models[910].addon,
+  engine: models[910].engine,
+  quantization: models[910].quantization,
+  params: models[910].params
+} as const
+
+export const TTS_EN_SUPERTONIC_Q4_0 = {
+  name: 'TTS_EN_SUPERTONIC_Q4_0',
+  src: `registry://${models[911].registrySource}/${models[911].registryPath}`,
+  registryPath: models[911].registryPath,
+  registrySource: models[911].registrySource,
+  blobCoreKey: models[911].blobCoreKey,
+  blobBlockOffset: models[911].blobBlockOffset,
+  blobBlockLength: models[911].blobBlockLength,
+  blobByteOffset: models[911].blobByteOffset,
+  modelId: models[911].modelId,
+  expectedSize: models[911].expectedSize,
+  sha256Checksum: models[911].sha256Checksum,
+  addon: models[911].addon,
+  engine: models[911].engine,
+  quantization: models[911].quantization,
+  params: models[911].params
+} as const
+
+export const TTS_EN_SUPERTONIC_Q8_0 = {
+  name: 'TTS_EN_SUPERTONIC_Q8_0',
+  src: `registry://${models[912].registrySource}/${models[912].registryPath}`,
+  registryPath: models[912].registryPath,
+  registrySource: models[912].registrySource,
+  blobCoreKey: models[912].blobCoreKey,
+  blobBlockOffset: models[912].blobBlockOffset,
+  blobBlockLength: models[912].blobBlockLength,
+  blobByteOffset: models[912].blobByteOffset,
+  modelId: models[912].modelId,
+  expectedSize: models[912].expectedSize,
+  sha256Checksum: models[912].sha256Checksum,
+  addon: models[912].addon,
+  engine: models[912].engine,
+  quantization: models[912].quantization,
+  params: models[912].params
+} as const
+
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0 = {
+  name: 'TTS_MULTILINGUAL_SUPERTONIC2_Q4_0',
+  src: `registry://${models[913].registrySource}/${models[913].registryPath}`,
+  registryPath: models[913].registryPath,
+  registrySource: models[913].registrySource,
+  blobCoreKey: models[913].blobCoreKey,
+  blobBlockOffset: models[913].blobBlockOffset,
+  blobBlockLength: models[913].blobBlockLength,
+  blobByteOffset: models[913].blobByteOffset,
+  modelId: models[913].modelId,
+  expectedSize: models[913].expectedSize,
+  sha256Checksum: models[913].sha256Checksum,
+  addon: models[913].addon,
+  engine: models[913].engine,
+  quantization: models[913].quantization,
+  params: models[913].params
+} as const
+
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0 = {
+  name: 'TTS_MULTILINGUAL_SUPERTONIC2_Q8_0',
+  src: `registry://${models[914].registrySource}/${models[914].registryPath}`,
+  registryPath: models[914].registryPath,
+  registrySource: models[914].registrySource,
+  blobCoreKey: models[914].blobCoreKey,
+  blobBlockOffset: models[914].blobBlockOffset,
+  blobBlockLength: models[914].blobBlockLength,
+  blobByteOffset: models[914].blobByteOffset,
+  modelId: models[914].modelId,
+  expectedSize: models[914].expectedSize,
+  sha256Checksum: models[914].sha256Checksum,
+  addon: models[914].addon,
+  engine: models[914].engine,
+  quantization: models[914].quantization,
+  params: models[914].params
+} as const
+
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP16 = {
+  name: 'TTS_MULTILINGUAL_SUPERTONIC3_FP16',
+  src: `registry://${models[915].registrySource}/${models[915].registryPath}`,
+  registryPath: models[915].registryPath,
+  registrySource: models[915].registrySource,
+  blobCoreKey: models[915].blobCoreKey,
+  blobBlockOffset: models[915].blobBlockOffset,
+  blobBlockLength: models[915].blobBlockLength,
+  blobByteOffset: models[915].blobByteOffset,
+  modelId: models[915].modelId,
+  expectedSize: models[915].expectedSize,
+  sha256Checksum: models[915].sha256Checksum,
+  addon: models[915].addon,
+  engine: models[915].engine,
+  quantization: models[915].quantization,
+  params: models[915].params
+} as const
+
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP32 = {
+  name: 'TTS_MULTILINGUAL_SUPERTONIC3_FP32',
+  src: `registry://${models[916].registrySource}/${models[916].registryPath}`,
+  registryPath: models[916].registryPath,
+  registrySource: models[916].registrySource,
+  blobCoreKey: models[916].blobCoreKey,
+  blobBlockOffset: models[916].blobBlockOffset,
+  blobBlockLength: models[916].blobBlockLength,
+  blobByteOffset: models[916].blobByteOffset,
+  modelId: models[916].modelId,
+  expectedSize: models[916].expectedSize,
+  sha256Checksum: models[916].sha256Checksum,
+  addon: models[916].addon,
+  engine: models[916].engine,
+  quantization: models[916].quantization,
+  params: models[916].params
+} as const
+
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0 = {
+  name: 'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0',
+  src: `registry://${models[917].registrySource}/${models[917].registryPath}`,
+  registryPath: models[917].registryPath,
+  registrySource: models[917].registrySource,
+  blobCoreKey: models[917].blobCoreKey,
+  blobBlockOffset: models[917].blobBlockOffset,
+  blobBlockLength: models[917].blobBlockLength,
+  blobByteOffset: models[917].blobByteOffset,
+  modelId: models[917].modelId,
+  expectedSize: models[917].expectedSize,
+  sha256Checksum: models[917].sha256Checksum,
+  addon: models[917].addon,
+  engine: models[917].engine,
+  quantization: models[917].quantization,
+  params: models[917].params
+} as const
+
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0 = {
+  name: 'TTS_MULTILINGUAL_SUPERTONIC3_Q4_0',
+  src: `registry://${models[918].registrySource}/${models[918].registryPath}`,
+  registryPath: models[918].registryPath,
+  registrySource: models[918].registrySource,
+  blobCoreKey: models[918].blobCoreKey,
+  blobBlockOffset: models[918].blobBlockOffset,
+  blobBlockLength: models[918].blobBlockLength,
+  blobByteOffset: models[918].blobByteOffset,
+  modelId: models[918].modelId,
+  expectedSize: models[918].expectedSize,
+  sha256Checksum: models[918].sha256Checksum,
+  addon: models[918].addon,
+  engine: models[918].engine,
+  quantization: models[918].quantization,
+  params: models[918].params
+} as const
+
+export const GROOT_Q5_VF16 = {
+  name: 'GROOT_Q5_VF16',
+  src: `registry://${models[919].registrySource}/${models[919].registryPath}`,
+  registryPath: models[919].registryPath,
+  registrySource: models[919].registrySource,
+  blobCoreKey: models[919].blobCoreKey,
+  blobBlockOffset: models[919].blobBlockOffset,
+  blobBlockLength: models[919].blobBlockLength,
+  blobByteOffset: models[919].blobByteOffset,
+  modelId: models[919].modelId,
+  expectedSize: models[919].expectedSize,
+  sha256Checksum: models[919].sha256Checksum,
+  addon: models[919].addon,
+  engine: models[919].engine,
+  quantization: models[919].quantization,
+  params: models[919].params
+} as const
+
+export const GROOT_Q8_VF16 = {
+  name: 'GROOT_Q8_VF16',
+  src: `registry://${models[920].registrySource}/${models[920].registryPath}`,
+  registryPath: models[920].registryPath,
+  registrySource: models[920].registrySource,
+  blobCoreKey: models[920].blobCoreKey,
+  blobBlockOffset: models[920].blobBlockOffset,
+  blobBlockLength: models[920].blobBlockLength,
+  blobByteOffset: models[920].blobByteOffset,
+  modelId: models[920].modelId,
+  expectedSize: models[920].expectedSize,
+  sha256Checksum: models[920].sha256Checksum,
+  addon: models[920].addon,
+  engine: models[920].engine,
+  quantization: models[920].quantization,
+  params: models[920].params
+} as const
+
+export const GROOT_MULTI_Q5_VF16 = {
+  name: 'GROOT_MULTI_Q5_VF16',
+  src: `registry://${models[921].registrySource}/${models[921].registryPath}`,
+  registryPath: models[921].registryPath,
+  registrySource: models[921].registrySource,
+  blobCoreKey: models[921].blobCoreKey,
+  blobBlockOffset: models[921].blobBlockOffset,
+  blobBlockLength: models[921].blobBlockLength,
+  blobByteOffset: models[921].blobByteOffset,
+  modelId: models[921].modelId,
+  expectedSize: models[921].expectedSize,
+  sha256Checksum: models[921].sha256Checksum,
+  addon: models[921].addon,
+  engine: models[921].engine,
+  quantization: models[921].quantization,
+  params: models[921].params
+} as const
+
+export const GROOT_MULTI_Q8_VF16 = {
+  name: 'GROOT_MULTI_Q8_VF16',
+  src: `registry://${models[922].registrySource}/${models[922].registryPath}`,
+  registryPath: models[922].registryPath,
+  registrySource: models[922].registrySource,
+  blobCoreKey: models[922].blobCoreKey,
+  blobBlockOffset: models[922].blobBlockOffset,
+  blobBlockLength: models[922].blobBlockLength,
+  blobByteOffset: models[922].blobByteOffset,
+  modelId: models[922].modelId,
+  expectedSize: models[922].expectedSize,
+  sha256Checksum: models[922].sha256Checksum,
+  addon: models[922].addon,
+  engine: models[922].engine,
+  quantization: models[922].quantization,
+  params: models[922].params
+} as const
+
+export const PI05_BASE_Q_AGGRESSIVE = {
+  name: 'PI05_BASE_Q_AGGRESSIVE',
+  src: `registry://${models[923].registrySource}/${models[923].registryPath}`,
+  registryPath: models[923].registryPath,
+  registrySource: models[923].registrySource,
+  blobCoreKey: models[923].blobCoreKey,
+  blobBlockOffset: models[923].blobBlockOffset,
+  blobBlockLength: models[923].blobBlockLength,
+  blobByteOffset: models[923].blobByteOffset,
+  modelId: models[923].modelId,
+  expectedSize: models[923].expectedSize,
+  sha256Checksum: models[923].sha256Checksum,
+  addon: models[923].addon,
+  engine: models[923].engine,
+  quantization: models[923].quantization,
+  params: models[923].params
+} as const
+
+export const SMOLVLA_LIBERO_VISION_Q8 = {
+  name: 'SMOLVLA_LIBERO_VISION_Q8',
+  src: `registry://${models[924].registrySource}/${models[924].registryPath}`,
+  registryPath: models[924].registryPath,
+  registrySource: models[924].registrySource,
+  blobCoreKey: models[924].blobCoreKey,
+  blobBlockOffset: models[924].blobBlockOffset,
+  blobBlockLength: models[924].blobBlockLength,
+  blobByteOffset: models[924].blobByteOffset,
+  modelId: models[924].modelId,
+  expectedSize: models[924].expectedSize,
+  sha256Checksum: models[924].sha256Checksum,
+  addon: models[924].addon,
+  engine: models[924].engine,
+  quantization: models[924].quantization,
+  params: models[924].params
+} as const
+
+export const WHISPER_BASE_Q8_0 = {
+  name: 'WHISPER_BASE_Q8_0',
+  src: `registry://${models[925].registrySource}/${models[925].registryPath}`,
+  registryPath: models[925].registryPath,
+  registrySource: models[925].registrySource,
+  blobCoreKey: models[925].blobCoreKey,
+  blobBlockOffset: models[925].blobBlockOffset,
+  blobBlockLength: models[925].blobBlockLength,
+  blobByteOffset: models[925].blobByteOffset,
+  modelId: models[925].modelId,
+  expectedSize: models[925].expectedSize,
+  sha256Checksum: models[925].sha256Checksum,
+  addon: models[925].addon,
+  engine: models[925].engine,
+  quantization: models[925].quantization,
+  params: models[925].params
+} as const
+
+export const WHISPER_BASE_Q0F16 = {
+  name: 'WHISPER_BASE_Q0F16',
+  src: `registry://${models[926].registrySource}/${models[926].registryPath}`,
+  registryPath: models[926].registryPath,
+  registrySource: models[926].registrySource,
+  blobCoreKey: models[926].blobCoreKey,
+  blobBlockOffset: models[926].blobBlockOffset,
+  blobBlockLength: models[926].blobBlockLength,
+  blobByteOffset: models[926].blobByteOffset,
+  modelId: models[926].modelId,
+  expectedSize: models[926].expectedSize,
+  sha256Checksum: models[926].sha256Checksum,
+  addon: models[926].addon,
+  engine: models[926].engine,
+  quantization: models[926].quantization,
+  params: models[926].params
+} as const
+
+export const WHISPER_EN_BASE_Q8_0 = {
+  name: 'WHISPER_EN_BASE_Q8_0',
+  src: `registry://${models[927].registrySource}/${models[927].registryPath}`,
+  registryPath: models[927].registryPath,
+  registrySource: models[927].registrySource,
+  blobCoreKey: models[927].blobCoreKey,
+  blobBlockOffset: models[927].blobBlockOffset,
+  blobBlockLength: models[927].blobBlockLength,
+  blobByteOffset: models[927].blobByteOffset,
+  modelId: models[927].modelId,
+  expectedSize: models[927].expectedSize,
+  sha256Checksum: models[927].sha256Checksum,
+  addon: models[927].addon,
+  engine: models[927].engine,
+  quantization: models[927].quantization,
+  params: models[927].params
+} as const
+
+export const WHISPER_EN_BASE_Q0F16 = {
+  name: 'WHISPER_EN_BASE_Q0F16',
+  src: `registry://${models[928].registrySource}/${models[928].registryPath}`,
+  registryPath: models[928].registryPath,
+  registrySource: models[928].registrySource,
+  blobCoreKey: models[928].blobCoreKey,
+  blobBlockOffset: models[928].blobBlockOffset,
+  blobBlockLength: models[928].blobBlockLength,
+  blobByteOffset: models[928].blobByteOffset,
+  modelId: models[928].modelId,
+  expectedSize: models[928].expectedSize,
+  sha256Checksum: models[928].sha256Checksum,
+  addon: models[928].addon,
+  engine: models[928].engine,
+  quantization: models[928].quantization,
+  params: models[928].params
+} as const
+
+export const WHISPER_LARGE_V3_TURBO = {
+  name: 'WHISPER_LARGE_V3_TURBO',
+  src: `registry://${models[929].registrySource}/${models[929].registryPath}`,
+  registryPath: models[929].registryPath,
+  registrySource: models[929].registrySource,
+  blobCoreKey: models[929].blobCoreKey,
+  blobBlockOffset: models[929].blobBlockOffset,
+  blobBlockLength: models[929].blobBlockLength,
+  blobByteOffset: models[929].blobByteOffset,
+  modelId: models[929].modelId,
+  expectedSize: models[929].expectedSize,
+  sha256Checksum: models[929].sha256Checksum,
+  addon: models[929].addon,
+  engine: models[929].engine,
+  quantization: models[929].quantization,
+  params: models[929].params
+} as const
+
+export const WHISPER_SMALL_Q8_0 = {
+  name: 'WHISPER_SMALL_Q8_0',
+  src: `registry://${models[930].registrySource}/${models[930].registryPath}`,
+  registryPath: models[930].registryPath,
+  registrySource: models[930].registrySource,
+  blobCoreKey: models[930].blobCoreKey,
+  blobBlockOffset: models[930].blobBlockOffset,
+  blobBlockLength: models[930].blobBlockLength,
+  blobByteOffset: models[930].blobByteOffset,
+  modelId: models[930].modelId,
+  expectedSize: models[930].expectedSize,
+  sha256Checksum: models[930].sha256Checksum,
+  addon: models[930].addon,
+  engine: models[930].engine,
+  quantization: models[930].quantization,
+  params: models[930].params
+} as const
+
+export const WHISPER_SMALL_Q0F16 = {
+  name: 'WHISPER_SMALL_Q0F16',
+  src: `registry://${models[931].registrySource}/${models[931].registryPath}`,
+  registryPath: models[931].registryPath,
+  registrySource: models[931].registrySource,
+  blobCoreKey: models[931].blobCoreKey,
+  blobBlockOffset: models[931].blobBlockOffset,
+  blobBlockLength: models[931].blobBlockLength,
+  blobByteOffset: models[931].blobByteOffset,
+  modelId: models[931].modelId,
+  expectedSize: models[931].expectedSize,
+  sha256Checksum: models[931].sha256Checksum,
+  addon: models[931].addon,
+  engine: models[931].engine,
+  quantization: models[931].quantization,
+  params: models[931].params
+} as const
+
+export const WHISPER_EN_SMALL_Q8_0 = {
+  name: 'WHISPER_EN_SMALL_Q8_0',
+  src: `registry://${models[932].registrySource}/${models[932].registryPath}`,
+  registryPath: models[932].registryPath,
+  registrySource: models[932].registrySource,
+  blobCoreKey: models[932].blobCoreKey,
+  blobBlockOffset: models[932].blobBlockOffset,
+  blobBlockLength: models[932].blobBlockLength,
+  blobByteOffset: models[932].blobByteOffset,
+  modelId: models[932].modelId,
+  expectedSize: models[932].expectedSize,
+  sha256Checksum: models[932].sha256Checksum,
+  addon: models[932].addon,
+  engine: models[932].engine,
+  quantization: models[932].quantization,
+  params: models[932].params
+} as const
+
+export const WHISPER_EN_SMALL_Q0F16 = {
+  name: 'WHISPER_EN_SMALL_Q0F16',
+  src: `registry://${models[933].registrySource}/${models[933].registryPath}`,
+  registryPath: models[933].registryPath,
+  registrySource: models[933].registrySource,
+  blobCoreKey: models[933].blobCoreKey,
+  blobBlockOffset: models[933].blobBlockOffset,
+  blobBlockLength: models[933].blobBlockLength,
+  blobByteOffset: models[933].blobByteOffset,
+  modelId: models[933].modelId,
+  expectedSize: models[933].expectedSize,
+  sha256Checksum: models[933].sha256Checksum,
+  addon: models[933].addon,
+  engine: models[933].engine,
+  quantization: models[933].quantization,
+  params: models[933].params
+} as const
+
+export const WHISPER_TINY_Q8_0 = {
+  name: 'WHISPER_TINY_Q8_0',
+  src: `registry://${models[934].registrySource}/${models[934].registryPath}`,
+  registryPath: models[934].registryPath,
+  registrySource: models[934].registrySource,
+  blobCoreKey: models[934].blobCoreKey,
+  blobBlockOffset: models[934].blobBlockOffset,
+  blobBlockLength: models[934].blobBlockLength,
+  blobByteOffset: models[934].blobByteOffset,
+  modelId: models[934].modelId,
+  expectedSize: models[934].expectedSize,
+  sha256Checksum: models[934].sha256Checksum,
+  addon: models[934].addon,
+  engine: models[934].engine,
+  quantization: models[934].quantization,
+  params: models[934].params
+} as const
+
+export const WHISPER_TINY = {
+  name: 'WHISPER_TINY',
+  src: `registry://${models[935].registrySource}/${models[935].registryPath}`,
+  registryPath: models[935].registryPath,
+  registrySource: models[935].registrySource,
+  blobCoreKey: models[935].blobCoreKey,
+  blobBlockOffset: models[935].blobBlockOffset,
+  blobBlockLength: models[935].blobBlockLength,
+  blobByteOffset: models[935].blobByteOffset,
+  modelId: models[935].modelId,
+  expectedSize: models[935].expectedSize,
+  sha256Checksum: models[935].sha256Checksum,
+  addon: models[935].addon,
+  engine: models[935].engine,
+  quantization: models[935].quantization,
+  params: models[935].params
+} as const
+
+export const WHISPER_EN_TINY_Q8_0 = {
+  name: 'WHISPER_EN_TINY_Q8_0',
+  src: `registry://${models[936].registrySource}/${models[936].registryPath}`,
+  registryPath: models[936].registryPath,
+  registrySource: models[936].registrySource,
+  blobCoreKey: models[936].blobCoreKey,
+  blobBlockOffset: models[936].blobBlockOffset,
+  blobBlockLength: models[936].blobBlockLength,
+  blobByteOffset: models[936].blobByteOffset,
+  modelId: models[936].modelId,
+  expectedSize: models[936].expectedSize,
+  sha256Checksum: models[936].sha256Checksum,
+  addon: models[936].addon,
+  engine: models[936].engine,
+  quantization: models[936].quantization,
+  params: models[936].params
+} as const
+
+export const WHISPER_EN_TINY_Q0F16 = {
+  name: 'WHISPER_EN_TINY_Q0F16',
+  src: `registry://${models[937].registrySource}/${models[937].registryPath}`,
+  registryPath: models[937].registryPath,
+  registrySource: models[937].registrySource,
+  blobCoreKey: models[937].blobCoreKey,
+  blobBlockOffset: models[937].blobBlockOffset,
+  blobBlockLength: models[937].blobBlockLength,
+  blobByteOffset: models[937].blobByteOffset,
+  modelId: models[937].modelId,
+  expectedSize: models[937].expectedSize,
+  sha256Checksum: models[937].sha256Checksum,
+  addon: models[937].addon,
+  engine: models[937].engine,
+  quantization: models[937].quantization,
+  params: models[937].params
+} as const
+
+export const VAD_SILERO_5_1_2 = {
+  name: 'VAD_SILERO_5_1_2',
+  src: `registry://${models[938].registrySource}/${models[938].registryPath}`,
+  registryPath: models[938].registryPath,
+  registrySource: models[938].registrySource,
+  blobCoreKey: models[938].blobCoreKey,
+  blobBlockOffset: models[938].blobBlockOffset,
+  blobBlockLength: models[938].blobBlockLength,
+  blobByteOffset: models[938].blobByteOffset,
+  modelId: models[938].modelId,
+  expectedSize: models[938].expectedSize,
+  sha256Checksum: models[938].sha256Checksum,
+  addon: models[938].addon,
+  engine: models[938].engine,
+  quantization: models[938].quantization,
+  params: models[938].params
+} as const
+
+export const WHISPER_FRENCH_BASE_F16 = {
+  name: 'WHISPER_FRENCH_BASE_F16',
+  src: `registry://${models[939].registrySource}/${models[939].registryPath}`,
+  registryPath: models[939].registryPath,
+  registrySource: models[939].registrySource,
+  blobCoreKey: models[939].blobCoreKey,
+  blobBlockOffset: models[939].blobBlockOffset,
+  blobBlockLength: models[939].blobBlockLength,
+  blobByteOffset: models[939].blobByteOffset,
+  modelId: models[939].modelId,
+  expectedSize: models[939].expectedSize,
+  sha256Checksum: models[939].sha256Checksum,
+  addon: models[939].addon,
+  engine: models[939].engine,
+  quantization: models[939].quantization,
+  params: models[939].params
+} as const
+
+export const WHISPER_FRENCH_BASE_Q8_0 = {
+  name: 'WHISPER_FRENCH_BASE_Q8_0',
+  src: `registry://${models[940].registrySource}/${models[940].registryPath}`,
+  registryPath: models[940].registryPath,
+  registrySource: models[940].registrySource,
+  blobCoreKey: models[940].blobCoreKey,
+  blobBlockOffset: models[940].blobBlockOffset,
+  blobBlockLength: models[940].blobBlockLength,
+  blobByteOffset: models[940].blobByteOffset,
+  modelId: models[940].modelId,
+  expectedSize: models[940].expectedSize,
+  sha256Checksum: models[940].sha256Checksum,
+  addon: models[940].addon,
+  engine: models[940].engine,
+  quantization: models[940].quantization,
+  params: models[940].params
+} as const
+
+export const WHISPER_FRENCH_TINY_F16 = {
+  name: 'WHISPER_FRENCH_TINY_F16',
+  src: `registry://${models[941].registrySource}/${models[941].registryPath}`,
+  registryPath: models[941].registryPath,
+  registrySource: models[941].registrySource,
+  blobCoreKey: models[941].blobCoreKey,
+  blobBlockOffset: models[941].blobBlockOffset,
+  blobBlockLength: models[941].blobBlockLength,
+  blobByteOffset: models[941].blobByteOffset,
+  modelId: models[941].modelId,
+  expectedSize: models[941].expectedSize,
+  sha256Checksum: models[941].sha256Checksum,
+  addon: models[941].addon,
+  engine: models[941].engine,
+  quantization: models[941].quantization,
+  params: models[941].params
+} as const
+
+export const WHISPER_FRENCH_TINY_Q8_0 = {
+  name: 'WHISPER_FRENCH_TINY_Q8_0',
+  src: `registry://${models[942].registrySource}/${models[942].registryPath}`,
+  registryPath: models[942].registryPath,
+  registrySource: models[942].registrySource,
+  blobCoreKey: models[942].blobCoreKey,
+  blobBlockOffset: models[942].blobBlockOffset,
+  blobBlockLength: models[942].blobBlockLength,
+  blobByteOffset: models[942].blobByteOffset,
+  modelId: models[942].modelId,
+  expectedSize: models[942].expectedSize,
+  sha256Checksum: models[942].sha256Checksum,
+  addon: models[942].addon,
+  engine: models[942].engine,
+  quantization: models[942].quantization,
+  params: models[942].params
+} as const
+
+export const WHISPER_GERMAN_BASE_F16 = {
+  name: 'WHISPER_GERMAN_BASE_F16',
+  src: `registry://${models[943].registrySource}/${models[943].registryPath}`,
+  registryPath: models[943].registryPath,
+  registrySource: models[943].registrySource,
+  blobCoreKey: models[943].blobCoreKey,
+  blobBlockOffset: models[943].blobBlockOffset,
+  blobBlockLength: models[943].blobBlockLength,
+  blobByteOffset: models[943].blobByteOffset,
+  modelId: models[943].modelId,
+  expectedSize: models[943].expectedSize,
+  sha256Checksum: models[943].sha256Checksum,
+  addon: models[943].addon,
+  engine: models[943].engine,
+  quantization: models[943].quantization,
+  params: models[943].params
+} as const
+
+export const WHISPER_GERMAN_BASE_Q8_0 = {
+  name: 'WHISPER_GERMAN_BASE_Q8_0',
+  src: `registry://${models[944].registrySource}/${models[944].registryPath}`,
+  registryPath: models[944].registryPath,
+  registrySource: models[944].registrySource,
+  blobCoreKey: models[944].blobCoreKey,
+  blobBlockOffset: models[944].blobBlockOffset,
+  blobBlockLength: models[944].blobBlockLength,
+  blobByteOffset: models[944].blobByteOffset,
+  modelId: models[944].modelId,
+  expectedSize: models[944].expectedSize,
+  sha256Checksum: models[944].sha256Checksum,
+  addon: models[944].addon,
+  engine: models[944].engine,
+  quantization: models[944].quantization,
+  params: models[944].params
+} as const
+
+export const WHISPER_GERMAN_TINY_F16 = {
+  name: 'WHISPER_GERMAN_TINY_F16',
+  src: `registry://${models[945].registrySource}/${models[945].registryPath}`,
+  registryPath: models[945].registryPath,
+  registrySource: models[945].registrySource,
+  blobCoreKey: models[945].blobCoreKey,
+  blobBlockOffset: models[945].blobBlockOffset,
+  blobBlockLength: models[945].blobBlockLength,
+  blobByteOffset: models[945].blobByteOffset,
+  modelId: models[945].modelId,
+  expectedSize: models[945].expectedSize,
+  sha256Checksum: models[945].sha256Checksum,
+  addon: models[945].addon,
+  engine: models[945].engine,
+  quantization: models[945].quantization,
+  params: models[945].params
+} as const
+
+export const WHISPER_GERMAN_TINY_Q8_0 = {
+  name: 'WHISPER_GERMAN_TINY_Q8_0',
+  src: `registry://${models[946].registrySource}/${models[946].registryPath}`,
+  registryPath: models[946].registryPath,
+  registrySource: models[946].registrySource,
+  blobCoreKey: models[946].blobCoreKey,
+  blobBlockOffset: models[946].blobBlockOffset,
+  blobBlockLength: models[946].blobBlockLength,
+  blobByteOffset: models[946].blobByteOffset,
+  modelId: models[946].modelId,
+  expectedSize: models[946].expectedSize,
+  sha256Checksum: models[946].sha256Checksum,
+  addon: models[946].addon,
+  engine: models[946].engine,
+  quantization: models[946].quantization,
+  params: models[946].params
+} as const
+
+export const WHISPER_ITALIAN_BASE_F16 = {
+  name: 'WHISPER_ITALIAN_BASE_F16',
+  src: `registry://${models[947].registrySource}/${models[947].registryPath}`,
+  registryPath: models[947].registryPath,
+  registrySource: models[947].registrySource,
+  blobCoreKey: models[947].blobCoreKey,
+  blobBlockOffset: models[947].blobBlockOffset,
+  blobBlockLength: models[947].blobBlockLength,
+  blobByteOffset: models[947].blobByteOffset,
+  modelId: models[947].modelId,
+  expectedSize: models[947].expectedSize,
+  sha256Checksum: models[947].sha256Checksum,
+  addon: models[947].addon,
+  engine: models[947].engine,
+  quantization: models[947].quantization,
+  params: models[947].params
+} as const
+
+export const WHISPER_ITALIAN_BASE_Q8_0 = {
+  name: 'WHISPER_ITALIAN_BASE_Q8_0',
+  src: `registry://${models[948].registrySource}/${models[948].registryPath}`,
+  registryPath: models[948].registryPath,
+  registrySource: models[948].registrySource,
+  blobCoreKey: models[948].blobCoreKey,
+  blobBlockOffset: models[948].blobBlockOffset,
+  blobBlockLength: models[948].blobBlockLength,
+  blobByteOffset: models[948].blobByteOffset,
+  modelId: models[948].modelId,
+  expectedSize: models[948].expectedSize,
+  sha256Checksum: models[948].sha256Checksum,
+  addon: models[948].addon,
+  engine: models[948].engine,
+  quantization: models[948].quantization,
+  params: models[948].params
+} as const
+
+export const WHISPER_ITALIAN_TINY_F16 = {
+  name: 'WHISPER_ITALIAN_TINY_F16',
+  src: `registry://${models[949].registrySource}/${models[949].registryPath}`,
+  registryPath: models[949].registryPath,
+  registrySource: models[949].registrySource,
+  blobCoreKey: models[949].blobCoreKey,
+  blobBlockOffset: models[949].blobBlockOffset,
+  blobBlockLength: models[949].blobBlockLength,
+  blobByteOffset: models[949].blobByteOffset,
+  modelId: models[949].modelId,
+  expectedSize: models[949].expectedSize,
+  sha256Checksum: models[949].sha256Checksum,
+  addon: models[949].addon,
+  engine: models[949].engine,
+  quantization: models[949].quantization,
+  params: models[949].params
+} as const
+
+export const WHISPER_ITALIAN_TINY_Q8_0 = {
+  name: 'WHISPER_ITALIAN_TINY_Q8_0',
+  src: `registry://${models[950].registrySource}/${models[950].registryPath}`,
+  registryPath: models[950].registryPath,
+  registrySource: models[950].registrySource,
+  blobCoreKey: models[950].blobCoreKey,
+  blobBlockOffset: models[950].blobBlockOffset,
+  blobBlockLength: models[950].blobBlockLength,
+  blobByteOffset: models[950].blobByteOffset,
+  modelId: models[950].modelId,
+  expectedSize: models[950].expectedSize,
+  sha256Checksum: models[950].sha256Checksum,
+  addon: models[950].addon,
+  engine: models[950].engine,
+  quantization: models[950].quantization,
+  params: models[950].params
+} as const
+
+export const WHISPER_JAPANESE_BASE_F16 = {
+  name: 'WHISPER_JAPANESE_BASE_F16',
+  src: `registry://${models[951].registrySource}/${models[951].registryPath}`,
+  registryPath: models[951].registryPath,
+  registrySource: models[951].registrySource,
+  blobCoreKey: models[951].blobCoreKey,
+  blobBlockOffset: models[951].blobBlockOffset,
+  blobBlockLength: models[951].blobBlockLength,
+  blobByteOffset: models[951].blobByteOffset,
+  modelId: models[951].modelId,
+  expectedSize: models[951].expectedSize,
+  sha256Checksum: models[951].sha256Checksum,
+  addon: models[951].addon,
+  engine: models[951].engine,
+  quantization: models[951].quantization,
+  params: models[951].params
+} as const
+
+export const WHISPER_JAPANESE_BASE_Q8_0 = {
+  name: 'WHISPER_JAPANESE_BASE_Q8_0',
+  src: `registry://${models[952].registrySource}/${models[952].registryPath}`,
+  registryPath: models[952].registryPath,
+  registrySource: models[952].registrySource,
+  blobCoreKey: models[952].blobCoreKey,
+  blobBlockOffset: models[952].blobBlockOffset,
+  blobBlockLength: models[952].blobBlockLength,
+  blobByteOffset: models[952].blobByteOffset,
+  modelId: models[952].modelId,
+  expectedSize: models[952].expectedSize,
+  sha256Checksum: models[952].sha256Checksum,
+  addon: models[952].addon,
+  engine: models[952].engine,
+  quantization: models[952].quantization,
+  params: models[952].params
+} as const
+
+export const WHISPER_JAPANESE_TINY_F16 = {
+  name: 'WHISPER_JAPANESE_TINY_F16',
+  src: `registry://${models[953].registrySource}/${models[953].registryPath}`,
+  registryPath: models[953].registryPath,
+  registrySource: models[953].registrySource,
+  blobCoreKey: models[953].blobCoreKey,
+  blobBlockOffset: models[953].blobBlockOffset,
+  blobBlockLength: models[953].blobBlockLength,
+  blobByteOffset: models[953].blobByteOffset,
+  modelId: models[953].modelId,
+  expectedSize: models[953].expectedSize,
+  sha256Checksum: models[953].sha256Checksum,
+  addon: models[953].addon,
+  engine: models[953].engine,
+  quantization: models[953].quantization,
+  params: models[953].params
+} as const
+
+export const WHISPER_JAPANESE_TINY_Q8_0 = {
+  name: 'WHISPER_JAPANESE_TINY_Q8_0',
+  src: `registry://${models[954].registrySource}/${models[954].registryPath}`,
+  registryPath: models[954].registryPath,
+  registrySource: models[954].registrySource,
+  blobCoreKey: models[954].blobCoreKey,
+  blobBlockOffset: models[954].blobBlockOffset,
+  blobBlockLength: models[954].blobBlockLength,
+  blobByteOffset: models[954].blobByteOffset,
+  modelId: models[954].modelId,
+  expectedSize: models[954].expectedSize,
+  sha256Checksum: models[954].sha256Checksum,
+  addon: models[954].addon,
+  engine: models[954].engine,
+  quantization: models[954].quantization,
+  params: models[954].params
+} as const
+
+export const WHISPER_NORWEGIAN_TINY = {
+  name: 'WHISPER_NORWEGIAN_TINY',
+  src: `registry://${models[955].registrySource}/${models[955].registryPath}`,
+  registryPath: models[955].registryPath,
+  registrySource: models[955].registrySource,
+  blobCoreKey: models[955].blobCoreKey,
+  blobBlockOffset: models[955].blobBlockOffset,
+  blobBlockLength: models[955].blobBlockLength,
+  blobByteOffset: models[955].blobByteOffset,
+  modelId: models[955].modelId,
+  expectedSize: models[955].expectedSize,
+  sha256Checksum: models[955].sha256Checksum,
+  addon: models[955].addon,
+  engine: models[955].engine,
+  quantization: models[955].quantization,
+  params: models[955].params
+} as const
+
+export const WHISPER_PORTUGUESE_BASE_F16 = {
+  name: 'WHISPER_PORTUGUESE_BASE_F16',
+  src: `registry://${models[956].registrySource}/${models[956].registryPath}`,
+  registryPath: models[956].registryPath,
+  registrySource: models[956].registrySource,
+  blobCoreKey: models[956].blobCoreKey,
+  blobBlockOffset: models[956].blobBlockOffset,
+  blobBlockLength: models[956].blobBlockLength,
+  blobByteOffset: models[956].blobByteOffset,
+  modelId: models[956].modelId,
+  expectedSize: models[956].expectedSize,
+  sha256Checksum: models[956].sha256Checksum,
+  addon: models[956].addon,
+  engine: models[956].engine,
+  quantization: models[956].quantization,
+  params: models[956].params
+} as const
+
+export const WHISPER_PORTUGUESE_BASE_Q8_0 = {
+  name: 'WHISPER_PORTUGUESE_BASE_Q8_0',
+  src: `registry://${models[957].registrySource}/${models[957].registryPath}`,
+  registryPath: models[957].registryPath,
+  registrySource: models[957].registrySource,
+  blobCoreKey: models[957].blobCoreKey,
+  blobBlockOffset: models[957].blobBlockOffset,
+  blobBlockLength: models[957].blobBlockLength,
+  blobByteOffset: models[957].blobByteOffset,
+  modelId: models[957].modelId,
+  expectedSize: models[957].expectedSize,
+  sha256Checksum: models[957].sha256Checksum,
+  addon: models[957].addon,
+  engine: models[957].engine,
+  quantization: models[957].quantization,
+  params: models[957].params
+} as const
+
+export const WHISPER_PORTUGUESE_TINY_F16 = {
+  name: 'WHISPER_PORTUGUESE_TINY_F16',
+  src: `registry://${models[958].registrySource}/${models[958].registryPath}`,
+  registryPath: models[958].registryPath,
+  registrySource: models[958].registrySource,
+  blobCoreKey: models[958].blobCoreKey,
+  blobBlockOffset: models[958].blobBlockOffset,
+  blobBlockLength: models[958].blobBlockLength,
+  blobByteOffset: models[958].blobByteOffset,
+  modelId: models[958].modelId,
+  expectedSize: models[958].expectedSize,
+  sha256Checksum: models[958].sha256Checksum,
+  addon: models[958].addon,
+  engine: models[958].engine,
+  quantization: models[958].quantization,
+  params: models[958].params
+} as const
+
+export const WHISPER_PORTUGUESE_TINY_Q8_0 = {
+  name: 'WHISPER_PORTUGUESE_TINY_Q8_0',
+  src: `registry://${models[959].registrySource}/${models[959].registryPath}`,
+  registryPath: models[959].registryPath,
+  registrySource: models[959].registrySource,
+  blobCoreKey: models[959].blobCoreKey,
+  blobBlockOffset: models[959].blobBlockOffset,
+  blobBlockLength: models[959].blobBlockLength,
+  blobByteOffset: models[959].blobByteOffset,
+  modelId: models[959].modelId,
+  expectedSize: models[959].expectedSize,
+  sha256Checksum: models[959].sha256Checksum,
+  addon: models[959].addon,
+  engine: models[959].engine,
+  quantization: models[959].quantization,
+  params: models[959].params
+} as const
+
+export const WHISPER_RUSSIAN_BASE_F16 = {
+  name: 'WHISPER_RUSSIAN_BASE_F16',
+  src: `registry://${models[960].registrySource}/${models[960].registryPath}`,
+  registryPath: models[960].registryPath,
+  registrySource: models[960].registrySource,
+  blobCoreKey: models[960].blobCoreKey,
+  blobBlockOffset: models[960].blobBlockOffset,
+  blobBlockLength: models[960].blobBlockLength,
+  blobByteOffset: models[960].blobByteOffset,
+  modelId: models[960].modelId,
+  expectedSize: models[960].expectedSize,
+  sha256Checksum: models[960].sha256Checksum,
+  addon: models[960].addon,
+  engine: models[960].engine,
+  quantization: models[960].quantization,
+  params: models[960].params
+} as const
+
+export const WHISPER_RUSSIAN_BASE_Q8_0 = {
+  name: 'WHISPER_RUSSIAN_BASE_Q8_0',
+  src: `registry://${models[961].registrySource}/${models[961].registryPath}`,
+  registryPath: models[961].registryPath,
+  registrySource: models[961].registrySource,
+  blobCoreKey: models[961].blobCoreKey,
+  blobBlockOffset: models[961].blobBlockOffset,
+  blobBlockLength: models[961].blobBlockLength,
+  blobByteOffset: models[961].blobByteOffset,
+  modelId: models[961].modelId,
+  expectedSize: models[961].expectedSize,
+  sha256Checksum: models[961].sha256Checksum,
+  addon: models[961].addon,
+  engine: models[961].engine,
+  quantization: models[961].quantization,
+  params: models[961].params
+} as const
+
+export const WHISPER_RUSSIAN_TINY_F16 = {
+  name: 'WHISPER_RUSSIAN_TINY_F16',
+  src: `registry://${models[962].registrySource}/${models[962].registryPath}`,
+  registryPath: models[962].registryPath,
+  registrySource: models[962].registrySource,
+  blobCoreKey: models[962].blobCoreKey,
+  blobBlockOffset: models[962].blobBlockOffset,
+  blobBlockLength: models[962].blobBlockLength,
+  blobByteOffset: models[962].blobByteOffset,
+  modelId: models[962].modelId,
+  expectedSize: models[962].expectedSize,
+  sha256Checksum: models[962].sha256Checksum,
+  addon: models[962].addon,
+  engine: models[962].engine,
+  quantization: models[962].quantization,
+  params: models[962].params
+} as const
+
+export const WHISPER_RUSSIAN_TINY_Q8_0 = {
+  name: 'WHISPER_RUSSIAN_TINY_Q8_0',
+  src: `registry://${models[963].registrySource}/${models[963].registryPath}`,
+  registryPath: models[963].registryPath,
+  registrySource: models[963].registrySource,
+  blobCoreKey: models[963].blobCoreKey,
+  blobBlockOffset: models[963].blobBlockOffset,
+  blobBlockLength: models[963].blobBlockLength,
+  blobByteOffset: models[963].blobByteOffset,
+  modelId: models[963].modelId,
+  expectedSize: models[963].expectedSize,
+  sha256Checksum: models[963].sha256Checksum,
+  addon: models[963].addon,
+  engine: models[963].engine,
+  quantization: models[963].quantization,
+  params: models[963].params
+} as const
+
+export const WHISPER_SPANISH_TINY_F16 = {
+  name: 'WHISPER_SPANISH_TINY_F16',
+  src: `registry://${models[964].registrySource}/${models[964].registryPath}`,
+  registryPath: models[964].registryPath,
+  registrySource: models[964].registrySource,
+  blobCoreKey: models[964].blobCoreKey,
+  blobBlockOffset: models[964].blobBlockOffset,
+  blobBlockLength: models[964].blobBlockLength,
+  blobByteOffset: models[964].blobByteOffset,
+  modelId: models[964].modelId,
+  expectedSize: models[964].expectedSize,
+  sha256Checksum: models[964].sha256Checksum,
+  addon: models[964].addon,
+  engine: models[964].engine,
+  quantization: models[964].quantization,
+  params: models[964].params
+} as const
+
+export const WHISPER_SPANISH_TINY_Q8_0 = {
+  name: 'WHISPER_SPANISH_TINY_Q8_0',
+  src: `registry://${models[965].registrySource}/${models[965].registryPath}`,
+  registryPath: models[965].registryPath,
+  registrySource: models[965].registrySource,
+  blobCoreKey: models[965].blobCoreKey,
+  blobBlockOffset: models[965].blobBlockOffset,
+  blobBlockLength: models[965].blobBlockLength,
+  blobByteOffset: models[965].blobByteOffset,
+  modelId: models[965].modelId,
+  expectedSize: models[965].expectedSize,
+  sha256Checksum: models[965].sha256Checksum,
+  addon: models[965].addon,
+  engine: models[965].engine,
+  quantization: models[965].quantization,
+  params: models[965].params
+} as const
+
+export const WHISPER_TINY_ACFT_Q8_0 = {
+  name: 'WHISPER_TINY_ACFT_Q8_0',
+  src: `registry://${models[966].registrySource}/${models[966].registryPath}`,
+  registryPath: models[966].registryPath,
+  registrySource: models[966].registrySource,
+  blobCoreKey: models[966].blobCoreKey,
+  blobBlockOffset: models[966].blobBlockOffset,
+  blobBlockLength: models[966].blobBlockLength,
+  blobByteOffset: models[966].blobByteOffset,
+  modelId: models[966].modelId,
+  expectedSize: models[966].expectedSize,
+  sha256Checksum: models[966].sha256Checksum,
+  addon: models[966].addon,
+  engine: models[966].engine,
+  quantization: models[966].quantization,
+  params: models[966].params
+} as const
+
+export const WHISPER_TINY_EN_ACFT_Q8_0 = {
+  name: 'WHISPER_TINY_EN_ACFT_Q8_0',
+  src: `registry://${models[967].registrySource}/${models[967].registryPath}`,
+  registryPath: models[967].registryPath,
+  registrySource: models[967].registrySource,
+  blobCoreKey: models[967].blobCoreKey,
+  blobBlockOffset: models[967].blobBlockOffset,
+  blobBlockLength: models[967].blobBlockLength,
+  blobByteOffset: models[967].blobByteOffset,
+  modelId: models[967].modelId,
+  expectedSize: models[967].expectedSize,
+  sha256Checksum: models[967].sha256Checksum,
+  addon: models[967].addon,
+  engine: models[967].engine,
+  quantization: models[967].quantization,
+  params: models[967].params
+} as const
+
+/** @deprecated Use `PARAKEET_NEMOTRON_0_6B_F16`. Loads the same model. */
 export const PARAKEET_0_6B_F16 = {
   ...PARAKEET_NEMOTRON_0_6B_F16,
   name: 'PARAKEET_0_6B_F16'
 } as const
 
+/** @deprecated Use `PARAKEET_NEMOTRON_0_6B_Q4_0`. Loads the same model. */
 export const PARAKEET_0_6B_Q4_0 = {
   ...PARAKEET_NEMOTRON_0_6B_Q4_0,
   name: 'PARAKEET_0_6B_Q4_0'
 } as const
 
+/** @deprecated Use `PARAKEET_NEMOTRON_0_6B_Q8_0`. Loads the same model. */
 export const PARAKEET_0_6B_Q8_0 = {
   ...PARAKEET_NEMOTRON_0_6B_Q8_0,
   name: 'PARAKEET_0_6B_Q8_0'
 } as const
 
+/** @deprecated Use `WAN2_1_I2V_14B_480P_Q4_K_M`. Loads the same model. */
+export const WAN2_1_I2V_14B_Q4_K_M = {
+  ...WAN2_1_I2V_14B_480P_Q4_K_M,
+  name: 'WAN2_1_I2V_14B_Q4_K_M'
+} as const
+
+/** @deprecated Use `WAN2_1_I2V_14B_720P_Q4_K_M`. Loads the same model. */
+export const WAN2_1_I2V_14B_Q4_K_M_1 = {
+  ...WAN2_1_I2V_14B_720P_Q4_K_M,
+  name: 'WAN2_1_I2V_14B_Q4_K_M_1'
+} as const
+
+/** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0 = {
+  ...MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0,
+  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
+} as const
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M = {
+  ...VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M,
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M'
+} as const
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0 = {
+  ...VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0,
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
+} as const
+
+/** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1 = {
+  ...MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0,
+  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
+} as const
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1 = {
+  ...VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M,
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1'
+} as const
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1 = {
+  ...VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0,
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
+} as const
+
+/** @deprecated Use `OCR_DOCTR_RECOGNIZER`. Loads the same model. */
+export const OCR_DOCTR = {
+  ...OCR_DOCTR_RECOGNIZER,
+  name: 'OCR_DOCTR'
+} as const
+
+/** @deprecated Use `OCR_DOCTR_DETECTOR`. Loads the same model. */
+export const OCR_DOCTR_1 = {
+  ...OCR_DOCTR_DETECTOR,
+  name: 'OCR_DOCTR_1'
+} as const
+
+/** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`. Loads the same model. */
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE = {
+  ...TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES,
+  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE'
+} as const
+
+/** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`. Loads the same model. */
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1 = {
+  ...TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB,
+  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1'
+} as const
+
+/** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`. Loads the same model. */
+export const TTS_COSYVOICE3_VOICE_COSYVOICE = {
+  ...TTS_COSYVOICE3_VOICE_COSYVOICE_EN,
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE'
+} as const
+
+/** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`. Loads the same model. */
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_1 = {
+  ...TTS_COSYVOICE3_VOICE_COSYVOICE_ZH,
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1'
+} as const
+
+/** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`. Loads the same model. */
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_2 = {
+  ...TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE,
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2'
+} as const
+
+/** @deprecated Use `WHISPER_TINY_ACFT_Q8_0`. Loads the same model. */
+export const WHISPER_Q8_0 = {
+  ...WHISPER_TINY_ACFT_Q8_0,
+  name: 'WHISPER_Q8_0'
+} as const
+
+/** @deprecated Use `WHISPER_TINY_EN_ACFT_Q8_0`. Loads the same model. */
+export const WHISPER_Q8_0_1 = {
+  ...WHISPER_TINY_EN_ACFT_Q8_0,
+  name: 'WHISPER_Q8_0_1'
+} as const
+
 const modelNameCompatibilityAliases: Readonly<Record<string, RegistryItem>> = {
   PARAKEET_0_6B_F16: PARAKEET_0_6B_F16,
   PARAKEET_0_6B_Q4_0: PARAKEET_0_6B_Q4_0,
-  PARAKEET_0_6B_Q8_0: PARAKEET_0_6B_Q8_0
+  PARAKEET_0_6B_Q8_0: PARAKEET_0_6B_Q8_0,
+  WAN2_1_I2V_14B_Q4_K_M: WAN2_1_I2V_14B_Q4_K_M,
+  WAN2_1_I2V_14B_Q4_K_M_1: WAN2_1_I2V_14B_Q4_K_M_1,
+  MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0,
+  VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M: VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M,
+  VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: VISIONPSY_NANO_460M_MULTIMODAL_Q8_0,
+  MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1,
+  VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1: VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1,
+  VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1,
+  OCR_DOCTR: OCR_DOCTR,
+  OCR_DOCTR_1: OCR_DOCTR_1,
+  TTS_COSYVOICE3_TOKENIZER_COSYVOICE: TTS_COSYVOICE3_TOKENIZER_COSYVOICE,
+  TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1: TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1,
+  TTS_COSYVOICE3_VOICE_COSYVOICE: TTS_COSYVOICE3_VOICE_COSYVOICE,
+  TTS_COSYVOICE3_VOICE_COSYVOICE_1: TTS_COSYVOICE3_VOICE_COSYVOICE_1,
+  TTS_COSYVOICE3_VOICE_COSYVOICE_2: TTS_COSYVOICE3_VOICE_COSYVOICE_2,
+  WHISPER_Q8_0: WHISPER_Q8_0,
+  WHISPER_Q8_0_1: WHISPER_Q8_0_1
 }
 
 /**
