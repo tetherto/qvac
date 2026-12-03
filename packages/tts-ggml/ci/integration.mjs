@@ -51,7 +51,9 @@ export function run(cmd, args, env) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const o = options(process.argv.slice(2))
-  if (process.platform === 'darwin' && o.script === 'test:integration' && o.env.NO_GPU !== 'true')
-    stageWorkspaceAsr()
+  if (process.platform === 'darwin' && o.script === 'test:integration' && o.env.NO_GPU !== 'true') {
+    const asr = stageWorkspaceAsr()
+    if (asr) o.env.QVAC_TTS_ASR_PACKAGE = asr
+  }
   process.exit(run('npm', ['run', o.script], o.env) ?? 1)
 }

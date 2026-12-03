@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { copyFileSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -10,6 +10,8 @@ const PKG = fileURLToPath(new URL('..', import.meta.url))
 const ASR = join(PKG, '../asr-ggml')
 const ASR_DEP = join(PKG, 'node_modules/@qvac/asr-ggml')
 const HOST = `${process.platform}-${process.arch}`
+const ASR_STAGE_DIR = join('build', 'tts-wer-asr', HOST)
+const ASR_STAGE = join(ASR, ASR_STAGE_DIR)
 
 function usesWorkspaceAsr() {
   return realpathSync(ASR_DEP) === realpathSync(ASR)
@@ -35,7 +37,7 @@ function buildNativeAsr() {
     'BUILD_TESTING=OFF'
   ])
   runBareMake('build', build)
-  runBareMake('install', build)
+  runBareMake('install', [...build, '--prefix', join(ASR_STAGE_DIR, 'prebuilds')])
 }
 
 function runBareMake(command, args) {
@@ -44,8 +46,12 @@ function runBareMake(command, args) {
 
 export function stageWorkspaceAsr() {
   if (!usesWorkspaceAsr()) return
-  runAsr('npm', ['run', 'build:ts'])
-  linkLocalPlatformPackages({ workdir: ASR, host: HOST, log: console.log })
+  mkdirSync(ASR_STAGE, { recursive: true })
+  runAsr('npm', ['run', 'build:ts', '--', '--outDir', ASR_STAGE_DIR])
+  for (const file of ['package.json', 'binding.js', 'addon-unavailable.js'])
+    copyFileSync(join(ASR, file), join(ASR_STAGE, file))
+  linkLocalPlatformPackages({ workdir: ASR_STAGE, host: HOST, log: console.log })
+  return ASR_STAGE
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

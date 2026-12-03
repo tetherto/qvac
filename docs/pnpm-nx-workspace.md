@@ -32,7 +32,7 @@ Design choices worth knowing:
 
 - **`linkWorkspacePackages: true` with plain semver in package manifests** — pnpm links a local sibling when its version satisfies the consumer's range and falls back to the registry otherwise. For a `0.x` caret range, `^0.43.0` means `>=0.43.0 <0.44.0`.
 
-  Scoped workspace overrides always link `decoder-audio` for ASR's examples and `asr-ggml` for TTS's desktop quality checks. Standalone npm installs continue to resolve the ranges in the package manifests. The desktop TTS build includes the local ASR native prebuild.
+  Scoped workspace overrides always link `decoder-audio` for ASR's examples and `asr-ggml` for TTS's desktop quality checks. pnpm 11.29.0 and later follow those overrides in filtered installs even when the local versions fall outside the declared ranges. Standalone npm installs resolve the ranges in the package manifests.
 
   **`@qvac/infer-base` is excluded from the workspace.** Its consumers resolve it from the registry.
 

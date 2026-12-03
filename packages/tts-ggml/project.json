@@ -224,7 +224,7 @@
       ],
       "outputs": [
         "{projectRoot}/prebuilds",
-        "{workspaceRoot}/packages/asr-ggml/prebuilds"
+        "{workspaceRoot}/packages/asr-ggml/build/tts-wer-asr"
       ]
     },
     "link:platform": {

@@ -61,6 +61,8 @@ files are absent.  They cover, across the engines:
 For a workspace install, run `pnpm exec nx run @qvac/tts-ggml:test:integration`
 from the repository root to build and stage both native addons before the
 quality checks. The desktop Nx `benchmark` target uses the same local ASR build.
+TTS stages its ASR build under `packages/asr-ggml/build/tts-wer-asr` so a separate
+ASR build keeps its own prebuild and platform package.
 
 On CPU the suite keeps to brief inference: single short syntheses, plus
 Supertonic's sub-second multi-sentence checks and a few capped CPU-backend

@@ -318,10 +318,6 @@ We welcome contributions! Feel free to open a pull request, report bugs, or shar
 
 See [CONTRIBUTING](./CONTRIBUTING.md) for details.
 
-The pnpm workspace links `decoder-audio` into ASR and ASR into TTS from the
-same checkout. TTS desktop builds stage the local ASR addon for speech quality
-tests and benchmarks. See the [workspace guide](docs/pnpm-nx-workspace.md).
-
 ## Banners and badges
 
 Built something with QVAC? Add a badge to your README to show it and help others discover QVAC:
