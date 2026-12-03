@@ -1,6 +1,6 @@
 {
   "name": "@qvac/classification-ggml",
-  "version": "0.43.1",
+  "version": "0.44.0",
   "description": "GGML vision addon for QVAC: image classification, image embeddings, stereo disparity and object pose estimation",
   "addon": true,
   "scripts": {
