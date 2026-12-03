@@ -198,7 +198,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -215,7 +215,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_COREMLDATA_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -232,7 +232,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_METADATA_JSON',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_METADATA_JSON',
     registryPath: 'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/metadata.json',
     registrySource: 's3',
     blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
@@ -248,7 +248,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_MODEL_MIL',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_MODEL_MIL',
     registryPath: 'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/model.mil',
     registrySource: 's3',
     blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
@@ -264,7 +264,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -281,7 +281,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_MODEL_MLMODEL',
+    name: 'AUDIOGEN_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_MODEL_MLMODEL',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel',
     registrySource: 's3',
@@ -298,7 +298,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_WEIGHTS_WEIGHT_BIN',
+    name: 'AUDIOGEN_VAE_DECODER_MLPACKAGE_DATA_COM_APPLE_COREML_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin',
     registrySource: 's3',
@@ -315,7 +315,7 @@ export const models = [
     params: ''
   },
   {
-    name: 'AUDIOGEN_2026_10_28_VAE_DECODER_MLPACKAGE_MANIFEST_JSON',
+    name: 'AUDIOGEN_VAE_DECODER_MLPACKAGE_MANIFEST_JSON',
     registryPath:
       'qvac_models_compiled/ggml/acestep/2026-10-28/vae-decoder.mlpackage/Manifest.json',
     registrySource: 's3',
@@ -961,7 +961,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SD21BASE_UNET_P6_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -978,7 +978,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SD21BASE_UNET_P6_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -995,7 +995,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SD21BASE_UNET_P6_MLMODELC_METADATA_JSON',
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -1012,7 +1012,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1029,7 +1029,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SD21BASE_UNET_P6_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SD21BASE_UNET_P6_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1046,7 +1046,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_TAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1063,7 +1063,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_TAE_DECODER_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1080,7 +1080,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_TAE_DECODER_MLMODELC_METADATA_JSON',
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -1097,7 +1097,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_TAE_DECODER_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1114,7 +1114,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_TAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SDXS_TAE_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_tae_decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1131,7 +1131,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_UNET_FP16_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1148,7 +1148,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_UNET_FP16_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1165,7 +1165,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_UNET_FP16_MLMODELC_METADATA_JSON',
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -1182,7 +1182,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_UNET_FP16_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1199,7 +1199,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_SDXS_UNET_FP16_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SDXS_UNET_FP16_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1216,7 +1216,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_TAESD_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1233,7 +1233,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_TAESD_DECODER_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1250,7 +1250,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_TAESD_DECODER_MLMODELC_METADATA_JSON',
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -1267,7 +1267,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_TAESD_DECODER_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1284,7 +1284,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_19_TAESD_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_TAESD_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/taesd_decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1317,7 +1317,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1334,7 +1334,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1351,7 +1351,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1368,7 +1368,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK1_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK1_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk1.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1385,7 +1385,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1402,7 +1402,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1419,7 +1419,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1436,7 +1436,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_MIXED_SDXL_UNET_MIXED_CHUNK2_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SDXL_UNET_MIXED_CHUNK2_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_mixed/sdxl_unet_mixed_chunk2.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1453,7 +1453,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1470,7 +1470,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1487,7 +1487,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1504,7 +1504,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK1_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK1_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk1.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1521,7 +1521,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1538,7 +1538,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1555,7 +1555,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1572,7 +1572,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_SDXL_UNET_P6_SDXL_UNET_P6_CHUNK2_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_SDXL_UNET_P6_CHUNK2_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/sdxl_unet_p6_chunk2.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -1589,7 +1589,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_TAESDXL_DECODER_768_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -1606,7 +1606,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_TAESDXL_DECODER_768_MLMODELC_COREMLDATA_BIN',
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -1623,7 +1623,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_TAESDXL_DECODER_768_MLMODELC_MODEL_MIL',
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/model.mil',
     registrySource: 's3',
@@ -1640,7 +1640,7 @@ export const models = [
     params: ''
   },
   {
-    name: '2026_11_23_TAESDXL_DECODER_768_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'DIFFUSION_TAESDXL_DECODER_768_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/taesdxl_decoder_768.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19386,7 +19386,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19403,7 +19403,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19420,7 +19420,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19437,7 +19437,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19454,7 +19454,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_BYPASS_PRE_ENCODE_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19471,7 +19471,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19488,7 +19488,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19505,7 +19505,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19522,7 +19522,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19539,7 +19539,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_DIAR_STREAMING_SORTFORMER_4SPK_V2_1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/diar_streaming_sortformer_4spk-v2.1-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19556,7 +19556,7 @@ export const models = [
     params: '123M'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19573,7 +19573,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19590,7 +19590,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19607,7 +19607,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19624,7 +19624,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_INDIC_CONFORMER_600M_MULTILINGUAL_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/indic-conformer-600m-multilingual-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19641,7 +19641,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19658,7 +19658,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19675,7 +19675,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19692,7 +19692,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19709,7 +19709,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_NEMOTRON_3_5_ASR_STREAMING_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/nemotron-3.5-asr-streaming-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19726,7 +19726,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19743,7 +19743,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19760,7 +19760,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19777,7 +19777,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19794,7 +19794,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_REALTIME_EOU_120M_V1_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet_realtime_eou_120m-v1-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19811,7 +19811,7 @@ export const models = [
     params: '120M'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19828,7 +19828,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19845,7 +19845,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19862,7 +19862,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19879,7 +19879,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_CTC_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_CTC_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-ctc-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19896,7 +19896,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19913,7 +19913,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -19930,7 +19930,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -19947,7 +19947,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -19964,7 +19964,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TDT_0_6B_V3_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-0.6b-v3-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -19981,7 +19981,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -19998,7 +19998,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -20015,7 +20015,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -20032,7 +20032,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -20049,7 +20049,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_TDT_1_1B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TDT_1_1B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-tdt-1.1b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -20066,7 +20066,7 @@ export const models = [
     params: '1.1B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -20083,7 +20083,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -20100,7 +20100,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -20117,7 +20117,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -20134,7 +20134,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_09_28_PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_UNIFIED_EN_0_6B_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-09-28/parakeet-unified-en-0.6b-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -20502,7 +20502,7 @@ export const models = [
     params: '99.2M'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -20519,7 +20519,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -20536,7 +20536,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -20553,7 +20553,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_MOSAIC_COMPACT_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-compact-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -20586,7 +20586,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -20603,7 +20603,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -20620,7 +20620,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -20637,7 +20637,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_2026_10_23_PARAKEET_MOSAIC_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_MOSAIC_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/parakeet/2026-10-23/parakeet-mosaic-encoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -20670,7 +20670,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -20687,7 +20687,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -20704,7 +20704,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MODEL_MIL',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -20721,7 +20721,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -20738,7 +20738,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -20755,7 +20755,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -20772,7 +20772,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MODEL_MIL',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/model.mil',
     registrySource: 's3',
@@ -20789,7 +20789,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_ENCODER_SHARED_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-encoder-shared.mlmodelc/weights/weight.bin',
     registrySource: 's3',
@@ -20822,7 +20822,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 'hf',
@@ -20839,7 +20839,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/coremldata.bin',
     registrySource: 'hf',
@@ -20856,7 +20856,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/metadata.json',
     registrySource: 'hf',
@@ -20873,7 +20873,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/model.mil',
     registrySource: 'hf',
@@ -20890,7 +20890,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-decoder.mlmodelc/weights/weight.bin',
     registrySource: 'hf',
@@ -20907,7 +20907,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 'hf',
@@ -20924,7 +20924,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_COREMLDATA_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/coremldata.bin',
     registrySource: 'hf',
@@ -20941,7 +20941,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_METADATA_JSON',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/metadata.json',
     registrySource: 'hf',
@@ -20958,7 +20958,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_MODEL_MIL',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/model.mil',
     registrySource: 'hf',
@@ -20975,7 +20975,7 @@ export const models = [
     params: '250M'
   },
   {
-    name: 'PARAKEET_RESOLVE_929AA4A3DF0EC24232FE206DCE5E933CAF072897_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
+    name: 'PARAKEET_TRANSCRIBEPSY_250M_EU_SUB_COREML_ENCODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac/TranscribePsy-250M-EU-sub-coreml/resolve/929aa4a3df0ec24232fe206dce5e933caf072897/transcribepsy-250m-eu-sub-coreml-encoder.mlmodelc/weights/weight.bin',
     registrySource: 'hf',
@@ -21361,7 +21361,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_ANALYTICS_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/analytics/coremldata.bin',
     registrySource: 's3',
@@ -21378,7 +21378,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_1',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_COREMLDATA_BIN',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/coremldata.bin',
     registrySource: 's3',
@@ -21395,7 +21395,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_2',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_METADATA_JSON',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/metadata.json',
     registrySource: 's3',
@@ -21412,7 +21412,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_3',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_MODEL_MIL',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/model.mil',
     registrySource: 's3',
@@ -21429,7 +21429,7 @@ export const models = [
     params: '0.6B'
   },
   {
-    name: 'TTS_CODEC_DECODER_AUDIO8_4',
+    name: 'TTS_AUDIO8_CODEC_DECODER_MLMODELC_WEIGHTS_WEIGHT_BIN',
     registryPath:
       'qvac_models_compiled/ggml/audio8/2026-09-30/audio8-codec-decoder.mlmodelc/weights/weight.bin',
     registrySource: 's3',
