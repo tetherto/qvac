@@ -76,7 +76,7 @@ Each numbered group below is one commit. For each group:
 - [x] 6.3 On a shell without `DOCS_ALLOW_INDEXING=true`, serve a `robots.txt` that disallows every path and a sitemap index with no children
 - [x] 6.4 Extend `[collection]/llms-full.txt` to the unversioned collections
 - [x] 6.5 Delete the root `llms-full.txt` route and add `/llms-full.txt /llms.txt 301`
-- [x] 6.6 Update the dependents of the root corpus (there is no `_headers` file in the repo, so no `Link` entry to drop):
+- [x] 6.6 Update the dependents of the root corpus:
   - drop the root corpus entry from `src/lib/for-ai-menu.ts` and `tests/for-ai-menu.test.ts`;
   - drop the `Link` entry from `_headers`;
   - point the guidance line in the `llms.txt` route to the per-collection corpora;

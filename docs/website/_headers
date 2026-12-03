@@ -2,10 +2,7 @@
 /*
   Link: </llms.txt>; rel="describedby"; type="text/markdown"; title="LLM documentation index"
 
-# Agent discovery: full LLM-readable documentation
+# Agent discovery: SDK API summary, in the SDK's current line. The `latest`
+# alias redirects there, so the link never names a release that goes stale.
 /*
-  Link: </llms-full.txt>; rel="describedby"; type="text/markdown"; title="Full LLM-readable documentation"
-
-# Agent discovery: SDK API summary
-/*
-  Link: </reference/api/>; rel="service-doc"; type="text/html"; title="SDK API summary"
+  Link: </sdk/latest/reference/api/>; rel="service-doc"; type="text/html"; title="SDK API summary"
