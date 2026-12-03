@@ -7,6 +7,7 @@ import { getAppLinksDir, getAppName } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
   claimModelsForCleanup,
+  holdModelsWhileResolving,
   isUnitInUse,
   linkModelPath,
   removeUnitForApp,
@@ -294,6 +295,27 @@ test('deleteCache: a model another app links stays on disk', async (t) => {
   })
   t.ok(removed.success, removed.error)
   t.absent(fs.existsSync(shared), 'with no links left, the file is removed')
+})
+
+test('deleteCache: while a model is being resolved, only the link goes', async (t) => {
+  stubClient(t, { clearBlob: async () => {} })
+  const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
+  fs.mkdirSync(path.dirname(shared), { recursive: true })
+  fs.writeFileSync(shared, 'qwen')
+  t.teardown(() => fs.rmSync(shared, { force: true }))
+  const linked = await linkModelPath(shared)
+  linked.hold.release()
+
+  const releaseResolve = await holdModelsWhileResolving()
+  let deleted
+  try {
+    deleted = await handleDeleteCache({ type: 'deleteCache', modelSrc: QWEN3_600M_INST_Q4.src })
+  } finally {
+    releaseResolve()
+  }
+  t.ok(deleted.success, deleted.error)
+  t.absent(fs.existsSync(linked.path), "this app's link is gone")
+  t.ok(fs.existsSync(shared), 'the shared file stays for the resolve in progress')
 })
 
 test('deleteCache: a model this app has loaded is refused', async (t) => {

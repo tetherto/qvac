@@ -2,7 +2,12 @@ import type { QVACBlobBinding } from '@qvac/registry-client'
 import { getModelByPath, models, type RegistryItem } from '@/models/registry/index'
 import { registryUrlSchema } from '@/schemas/load-model'
 import { getRegistryClient } from '@/runtime/registry-client'
-import { isUnitInUse, removeUnitForApp, unitsForSharedPaths } from '@/utils/cache/model-links'
+import {
+  claimModelsForCleanup,
+  isUnitInUse,
+  removeUnitForApp,
+  unitsForSharedPaths
+} from '@/utils/cache/model-links'
 import { getRuntimeContext } from '@/runtime/state'
 import { detectShardedModel, generateShortHash } from '@/utils/index'
 import { validateAndJoinPath } from '@/utils/path-security'
@@ -92,10 +97,18 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
       }
 
       // Only this app's links go; files another app links stay until it drops them.
-      for (const unit of units) {
-        if ((await removeUnitForApp(unit, { removePartials: true })) === 'in-use') {
-          throw loadedError(modelSrc)
+      // A resolve in progress may be about to link the files, so then only the links go.
+      const releaseModels = claimModelsForCleanup()
+      try {
+        for (const unit of units) {
+          const result = await removeUnitForApp(unit, {
+            removePartials: true,
+            linkOnly: releaseModels === null
+          })
+          if (result === 'in-use') throw loadedError(modelSrc)
         }
+      } finally {
+        releaseModels?.()
       }
     })
   })
