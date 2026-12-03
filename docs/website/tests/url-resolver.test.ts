@@ -86,3 +86,18 @@ describe('the links of a page', () => {
     ])
   })
 })
+
+describe("a versioned collection's own files", () => {
+  it('belong to the shell, not to a line', () => {
+    expect(lineTargetOf('/sdk/versions.json', software)).toBeNull()
+    expect(lineTargetOf('/sdk/llms.txt', software)).toBeNull()
+    const r = createResolver({
+      served: new Set(['/sdk/v0.25', '/sdk/v0.25/index.html']),
+      holdsShell: false,
+      shellInventory: new Set(['/sdk/versions.json', '/sdk/llms.txt']),
+      inventories: new Map(),
+      software,
+    })
+    expect(r.resolve('/sdk/versions.json')).toBe('resolved')
+  })
+})

@@ -31,7 +31,6 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { fileURLToPath } from 'node:url';
-import { cutLineFolders } from './lib/sample-lines.js';
 import { existsSync } from 'node:fs';
 import { DOCUMENTED_SOFTWARE } from '../src/lib/versions.js';
 
@@ -42,7 +41,7 @@ const OUT = path.join(ROOT, 'out');
 const MAIN_SITE = 'https://qvac.tether.io';
 
 /**
- * One page per collection, plus a past line of each versioned collection. The
+ * One page per collection, plus each line's index. The
  * bar is chrome, so a handful of pages drawn from every layout the site has
  * is enough to show it does not vary. The lines come from the manifest, so a
  * release or a retirement does not have to edit this list.
@@ -53,14 +52,10 @@ const MAIN_SITE = 'https://qvac.tether.io';
 const CANDIDATES = [
   'ecosystem/index.html',
   'resources/index.html',
-  ...['/sdk', '/cli'].flatMap((collection) => {
-    const software = DOCUMENTED_SOFTWARE.find((entry) => entry.path === collection);
-    const current = software?.versions.find((line) => line.current);
-    return [
-      ...(current ? [`${collection.slice(1)}/${current.version}/index.html`] : []),
-      ...cutLineFolders(collection).map((folder) => `${collection.slice(1)}/${folder}/index.html`),
-    ];
-  }),
+  // Every line's index: an object build holds exactly one of them.
+  ...DOCUMENTED_SOFTWARE.flatMap((software) =>
+    software.versions.map((line) => `${software.path.slice(1)}/${line.version}/index.html`),
+  ),
 ];
 const PAGES = CANDIDATES.filter((page) => existsSync(path.join(OUT, page)));
 

@@ -25,6 +25,8 @@ import { objectPrefix } from '../../src/lib/line-redirects.js';
 import { DOCUMENTED_SOFTWARE, PREVIEW, type DocumentedSoftware } from '../../src/lib/versions.js';
 
 const LINE_SEGMENT = /^v\d+\.\d+$/;
+/** The files the shell publishes directly under a versioned collection. */
+export const COLLECTION_FILES = ['llms.txt', 'versions.json'];
 const LATEST = 'latest';
 
 export type Resolution = 'resolved' | 'broken' | 'unverified';
@@ -64,6 +66,10 @@ export function shellInventoryOf(websiteRoot: string, software: readonly Documen
     inventory.add(normalizePath(url));
     inventory.add(`${normalizePath(url)}.md`);
   }
+  // A versioned collection's resolver and line list are the shell's, not a line's.
+  for (const entry of software.filter((item) => item.kind === 'product')) {
+    for (const file of COLLECTION_FILES) inventory.add(`${entry.path}/${file}`);
+  }
   const publicDir = path.join(websiteRoot, 'public');
   for (const entry of readdirSync(publicDir, { withFileTypes: true, recursive: true })) {
     if (!entry.isFile()) continue;
@@ -94,6 +100,7 @@ export function lineTargetOf(url: string, software: readonly DocumentedSoftware[
     return twin && current ? { software: twin, version: current.version, path: `${twin.path}/${current.version}.md` } : null;
   }
   const rest = pathname.slice(owner.path.length);
+  if (COLLECTION_FILES.some((file) => rest === `/${file}`)) return null;
   const segment = rest.split('/')[1] ?? '';
   if (LINE_SEGMENT.test(segment.replace(/\.md$/, '')) || segment === PREVIEW) {
     return { software: owner, version: segment.replace(/\.md$/, ''), path: pathname };
