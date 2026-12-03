@@ -44,6 +44,7 @@ import { MobileTtsExecutor } from './executors/tts-executor.js'
 import { DownloadExecutor } from '../shared/executors/download-executor.js'
 import { MobileDownloadResilienceExecutor } from './executors/download-resilience-executor.js'
 import { LifecycleExecutor } from '../shared/executors/lifecycle-executor.js'
+import { ReadinessExecutor } from '../shared/executors/readiness-executor.js'
 import { SystemResourcesExecutor } from '../shared/executors/system-resources-executor.js'
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { MobileCancellationExecutor } from './executors/cancellation-executor.js'
@@ -241,6 +242,7 @@ export const executor = createExecutor({
     new MobileDownloadResilienceExecutor(resolveBakedMqttHost()),
     new DownloadExecutor(),
     new LifecycleExecutor(resources),
+    new ReadinessExecutor(resources),
     new RpcServerExecutor(),
     new SystemResourcesExecutor(Platform.OS),
     new ConfigExecutor(),

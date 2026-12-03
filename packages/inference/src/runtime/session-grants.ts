@@ -75,6 +75,8 @@ const GRANT_RULES = {
   heartbeat: 'free',
   state: 'free',
   getRuntimeCapabilities: 'free',
+  getReadiness: 'free',
+  watchReadiness: 'free',
   unloadModel: 'free',
   getLoadedModelInfo: 'free',
   getSystemResources: 'free',

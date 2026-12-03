@@ -19,6 +19,7 @@ import {
 } from '@/runtime/model-registry'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
+import { markModelReady } from '@/runtime/readiness'
 import {
   startLogBuffering,
   stopLogBufferingWithTimeout,
@@ -223,6 +224,7 @@ async function loadModelLocked(
       },
       sessionId
     )
+    markModelReady(modelId)
 
     const loadResult: LoadModelResult =
       modelInitializationTimeMs !== undefined ? { timing: { modelInitializationTimeMs } } : {}

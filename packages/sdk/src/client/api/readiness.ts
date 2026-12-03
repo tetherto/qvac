@@ -1,0 +1,140 @@
+import type {
+  AbortableRPCOptions,
+  GetReadinessRequest,
+  Readiness,
+  ReadinessReason,
+  RPCOptions,
+  WatchReadinessRequest
+} from '@qvac/inference/surface'
+import { send, stream } from '@/client/rpc/rpc-client'
+import { InvalidResponseError } from '@/utils/errors-client'
+import { SDK_CLIENT_ERROR_CODES } from '@/schemas/sdk-errors-client'
+
+/**
+ * Report whether the runtime, each capability contract and each model is
+ * ready to run work.
+ *
+ * `getRuntimeCapabilities` lists the contracts plugins declare. Here a
+ * capability is `ready` only while the runtime is `active` and a loaded model
+ * provides it, which means its native addon, model files and device resources
+ * were prepared. A capability that is not ready carries the reason of its most
+ * recent failed or lost model.
+ *
+ * Every entry carries the `runtimeId` of the worker it describes. When the
+ * worker ends, the next call starts a new one with a new `runtimeId`, so a
+ * stored state with the old id no longer applies.
+ *
+ * Allowed while the runtime is suspended and before any plugin registers.
+ *
+ * @param options - Optional RPC options.
+ * @throws {InvalidResponseError} If the worker returns a different response type.
+ * @throws {WorkerStartupError} If the call started a worker that failed to start.
+ *
+ * @example
+ * ```typescript
+ * const readiness = await getReadiness()
+ * const completion = readiness.capabilities.find((c) => c.id === 'completion')
+ * if (completion?.state !== 'ready') console.log('not ready:', completion?.reason)
+ * ```
+ */
+export async function getReadiness(options?: RPCOptions): Promise<Readiness> {
+  const request: GetReadinessRequest = { type: 'getReadiness' }
+  const response = await send(request, options)
+  if (response.type !== 'getReadiness') {
+    throw new InvalidResponseError('getReadiness')
+  }
+  return response.readiness
+}
+
+function errorCodeOf(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'number' && Number.isInteger(code) ? code : undefined
+}
+
+// Matched by code, not class: an app can load the error classes from more
+// than one copy of the SDK.
+function stopReasonOf(error: unknown): ReadinessReason | undefined {
+  const code = errorCodeOf(error)
+  if (code === SDK_CLIENT_ERROR_CODES.WORKER_CRASHED) return 'runtime-crashed'
+  if (code === SDK_CLIENT_ERROR_CODES.WORKER_SHUTDOWN) return 'runtime-shutdown'
+  if (code === SDK_CLIENT_ERROR_CODES.SESSION_INVALIDATED) {
+    const reason = (error as { reason?: unknown }).reason
+    if (reason === 'crashed') return 'runtime-crashed'
+    if (reason === 'shutdown') return 'runtime-shutdown'
+  }
+  return undefined
+}
+
+/**
+ * The last state of a runtime that ended: nothing it held is ready any more,
+ * and each model and capability names the reason.
+ */
+export function stoppedReadiness(
+  last: Readiness,
+  reason: ReadinessReason,
+  errorCode?: number
+): Readiness {
+  const withCode = errorCode === undefined ? {} : { errorCode }
+  const changedAt = Date.now()
+  return {
+    runtime: { runtimeId: last.runtime.runtimeId, state: 'stopped', reason, ...withCode },
+    capabilities: last.capabilities.map(({ id, version }) => ({
+      id,
+      version,
+      state: 'registered',
+      modelIds: [],
+      reason,
+      ...withCode
+    })),
+    models: last.models.map((model) =>
+      model.state === 'ready' || model.state === 'loading'
+        ? { ...model, state: 'unloaded', reason, ...withCode, changedAt }
+        : model
+    )
+  }
+}
+
+/**
+ * Yield the readiness state at once and again after each change: a model
+ * starting to load, becoming ready, failing or unloading, and the runtime
+ * suspending or resuming.
+ *
+ * When the worker ends, the watch yields one last state with
+ * `runtime.state: 'stopped'`, the reason (`runtime-crashed` or
+ * `runtime-shutdown`) and every model and capability not ready, then ends.
+ * The SDK does not restart the worker; the next call does.
+ *
+ * @param options - Call options. Abort `options.signal` to end the watch.
+ * @throws {InvalidResponseError} If the worker returns a different response type.
+ * @throws {WorkerStartupError} If the watch started a worker that failed to start.
+ *
+ * @example
+ * ```typescript
+ * for await (const readiness of watchReadiness()) {
+ *   if (readiness.runtime.state === 'stopped') break
+ *   render(readiness)
+ * }
+ * ```
+ */
+export async function* watchReadiness(options?: AbortableRPCOptions): AsyncGenerator<Readiness> {
+  const request: WatchReadinessRequest = { type: 'watchReadiness' }
+  let last: Readiness | undefined
+  try {
+    for await (const response of stream(request, options)) {
+      if (response.type !== 'watchReadiness') {
+        throw new InvalidResponseError('watchReadiness')
+      }
+      last = response.readiness
+      yield last
+    }
+  } catch (error) {
+    const reason = stopReasonOf(error)
+    if (last === undefined || reason === undefined) throw error
+    yield stoppedReadiness(last, reason, errorCodeOf(error))
+    return
+  }
+  // The worker ends a watch only when its runtime closes.
+  if (last !== undefined && options?.signal?.aborted !== true) {
+    yield stoppedReadiness(last, 'runtime-shutdown')
+  }
+}
