@@ -1,9 +1,10 @@
 {
   "fabric": {
-    "version": "12032.0.1",
-    "commit": "a9f7b09c9ba24cc84d1fa7345d9c2a3b19074575",
-    "url": "https://codeload.github.com/tetherto/qvac-fabric-llm.cpp/tar.gz/refs/tags/v12032.0.1",
-    "sha256": "b3b66344fc351e1fd20a2a6a8ca0dfb05e213cec2da4c55f12fddae50130530b"
+    "version": "12032.2.0",
+    "commit": "d18872e03ef8ce0d87ccc7d60aab3310a78b5831",
+    "url": "https://codeload.github.com/tetherto/qvac-fabric-llm.cpp/tar.gz/refs/tags/v12032.2.0",
+    "sha256": "df7fa92741dfa4c65e14bb13e2fdf20b52df587e3d6a25e0a8221a7e1a75d66b",
+    "qvacFabric": "0.34.0"
   },
   "inferenceAddonCpp": {
     "version": "1.7.0",
