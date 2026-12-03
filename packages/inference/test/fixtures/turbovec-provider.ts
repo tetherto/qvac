@@ -19,14 +19,17 @@ type FakeIndex = IndexWithControls & {
 
 /**
  * With `ivf: true`, `searchIvf` throws on stale lists as the native index
- * does, so tests catch an adapter that probes them. Index methods return
+ * does, so tests catch an adapter that probes them. With `filtered: true` the
+ * index has `searchFiltered`, which returns only the allowed entries it holds,
+ * each once, as the native index does. Index methods return
  * promises as `@qvac/turbovec-ggml` does; `sync: true` returns values
  * directly, as another provider may.
  */
 export function observableIndexProvider({
   ivf = false,
+  filtered = false,
   sync = false
-}: { ivf?: boolean; sync?: boolean } = {}) {
+}: { ivf?: boolean; filtered?: boolean; sync?: boolean } = {}) {
   const calls = {
     create: 0,
     load: 0,
@@ -38,8 +41,12 @@ export function observableIndexProvider({
     write: 0,
     dispose: 0,
     buildIvf: 0,
-    searchIvf: 0
+    searchIvf: 0,
+    searchFiltered: 0
   }
+
+  // The allow-list the last `searchFiltered` call received.
+  const lastFilter: { allowedIds: BigUint64Array | null } = { allowedIds: null }
 
   const lastIvfArgs: { nLists?: number; nIter?: number | undefined; nProbe?: number } = {}
 
@@ -56,7 +63,8 @@ export function observableIndexProvider({
     prepare: false,
     write: false,
     dispose: false,
-    buildIvf: false
+    buildIvf: false,
+    searchFiltered: false
   }
 
   // `remove` is the one batched call, so its switch names a single id rather
@@ -144,9 +152,9 @@ export function observableIndexProvider({
 
     // Pads short rows with UINT64_MAX and a very negative score, as the
     // native index does.
-    function paddedRows(queries: Float32Array, k: number): SearchResult {
+    function paddedRows(queries: Float32Array, k: number, from = indexIds): SearchResult {
       const m = queries.length / dim
-      const ids = indexIds.slice(0, k)
+      const ids = from.slice(0, k)
       const paddedIds = new BigUint64Array(m * k).fill(0xffffffffffffffffn)
       const scores = new Float32Array(m * k).fill(-3.4e38)
       for (let row = 0; row < m; row++) {
@@ -171,12 +179,33 @@ export function observableIndexProvider({
         return paddedRows(queries, k)
       }
     }
+    if (filtered) {
+      index.searchFiltered = (queries, k, allowedIds) => {
+        calls.searchFiltered++
+        if (failures.searchFiltered) fail('searchFiltered')
+        lastFilter.allowedIds = allowedIds
+        const allowed = new Set(allowedIds)
+        return paddedRows(
+          queries,
+          k,
+          indexIds.filter((id) => allowed.has(id))
+        )
+      }
+    }
     if (sync) return index
     const asyncIndex = asAsync(index)
     const search = asyncIndex.search
     asyncIndex.search = async (queries, k, options) => {
       if (gates.search) await gates.search(options)
       return search(queries, k)
+    }
+    // A filtered search waits on the same gate as a plain one.
+    const searchFiltered = asyncIndex.searchFiltered
+    if (searchFiltered) {
+      asyncIndex.searchFiltered = async (queries, k, allowedIds, options) => {
+        if (gates.search) await gates.search(options)
+        return searchFiltered(queries, k, allowedIds)
+      }
     }
     const prepare = asyncIndex.prepare
     asyncIndex.prepare = async (options) => {
@@ -212,7 +241,7 @@ export function observableIndexProvider({
       return createIndex(8, 8)
     }
   }
-  return { provider, calls, failures, failRemoveId, lastIvfArgs, gates }
+  return { provider, calls, failures, failRemoveId, lastIvfArgs, lastFilter, gates }
 }
 
 const INDEX_METHODS = [
@@ -224,7 +253,8 @@ const INDEX_METHODS = [
   'write',
   'dispose',
   'buildIvf',
-  'searchIvf'
+  'searchIvf',
+  'searchFiltered'
 ] as const
 
 // Each call settles after a microtask, so a caller that forgets to await sees
