@@ -4,7 +4,7 @@ QVAC is a single pnpm workspace with Nx layered on top as an affected-graph + co
 
 ## pnpm workspace
 
-One workspace, one lockfile, one install. The root `package.json` pins `packageManager: "pnpm@11.17.0"` — match it locally (`corepack enable` or install that exact pnpm). Workspace config lives in `pnpm-workspace.yaml`:
+One workspace, one lockfile, one install. Use the pnpm version pinned by `packageManager` in the root `package.json`. Workspace config lives in `pnpm-workspace.yaml`:
 
 ```yaml
 packages:
@@ -13,7 +13,7 @@ packages:
   - "packages/registry-server/shared"
   - "plugins/*"          # @qvac/opencode-plugin, @qvac/openclaw-plugin
 
-linkWorkspacePackages: true      # plain semver everywhere, no workspace: protocol; resolves a sibling locally when its version satisfies the range, else from the registry
+linkWorkspacePackages: true      # plain semver links a sibling when its version satisfies the range
 fetchTimeout: 300000             # large binary tarballs (react-native-bare-kit) exceed pnpm's default 60s
 fetchRetries: 5
 fetchRetryMaxtimeout: 120000
@@ -30,11 +30,12 @@ allowBuilds:                     # only these packages may run install/postinsta
 
 Design choices worth knowing:
 
-- **`linkWorkspacePackages: true` with plain semver (no `workspace:*`)** — a package builds, publishes, and is consumed identically in or out of the monorepo; a local sibling is linked only when its version satisfies the consumer's range, otherwise it resolves from the registry. Note the 0.x caret rule: `^0.43.0` means `>=0.43.0 <0.44.0`, so a sibling already bumped to `0.45.0` resolves from the registry, not the local source.
+- **`linkWorkspacePackages: true` with plain semver in package manifests** — pnpm links a local sibling when its version satisfies the consumer's range and falls back to the registry otherwise. For a `0.x` caret range, `^0.43.0` means `>=0.43.0 <0.44.0`.
 
-  Linking is the minority case: 33 of the 119 `@qvac/*` importer entries in `pnpm-lock.yaml` resolve to `link:`. **`@qvac/infer-base` is the exception, and no consumer links it.** Local is `0.7.0`; twelve addons declare `^0.6.2` and `sdk` pins `0.4.2` as a devDependency, so every one resolves from the registry (`0.6.2` ×12, `0.4.2`). Do not read `nx run-many -t build` as having exercised local `0.7.0`.
+  Scoped workspace overrides always link `decoder-audio` for ASR's examples and `asr-ggml` for TTS's desktop quality checks. pnpm 11.29.0 and later follow those overrides in filtered installs even when the local versions fall outside the declared ranges. Standalone npm installs resolve the ranges in the package manifests.
 
-  Those ranges predate the `0.5.0` break that removed `BaseInference`, `WeightsProvider` and the deprecated `pause`/`continue`/`getStatus`, and moving them is owned by the consuming packages, not by workspace plumbing. Forcing it here (an `@qvac/infer-base: workspace:*` override) would link `0.7.0` for everyone at once and is deliberately not done.
+  **`@qvac/infer-base` is excluded from the workspace.** Its consumers resolve it from the registry.
+
 - **`blockExoticSubdeps` + minimal `allowBuilds`** — supply-chain guardrails. Add to `overrides` / `allowBuilds` only with a one-line why (as above). Don't loosen either to make an install pass.
 
 Dev flow: `pnpm install` at the root once, then work in a package dir with its own scripts:
