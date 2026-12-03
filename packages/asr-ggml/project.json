@@ -9,44 +9,28 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/asr-ggml",
-        "parallel": false,
-        "commands": [
-          "npm install --ignore-scripts --no-audit --no-fund",
-          "npm run lint"
-        ]
+        "command": "npm run lint"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/asr-ggml",
-        "parallel": false,
-        "commands": [
-          "npm install --ignore-scripts --no-audit --no-fund",
-          "npm run test:dts"
-        ]
+        "command": "npm run test:dts"
       }
     },
     "test:unit": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/asr-ggml",
-        "parallel": false,
-        "commands": [
-          "npm install --ignore-scripts --no-audit --no-fund",
-          "npm run test:unit"
-        ]
+        "command": "npm run test:unit"
       }
     },
     "verify:generated": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/asr-ggml",
-        "parallel": false,
-        "commands": [
-          "npm install --ignore-scripts --no-audit --no-fund",
-          "npm run check:generated"
-        ]
+        "command": "npm run check:generated"
       }
     },
     "verify:deps": {
@@ -73,19 +57,17 @@
         "parallel": false,
         "forwardAllArgs": false,
         "commands": [
-          "pnpm --dir ../.. install --frozen-lockfile --ignore-scripts --filter @qvac/fabric..."
+          "echo no system packages"
         ]
       },
       "configurations": {
         "linux-arm64": {
           "commands": [
-            "pnpm --dir ../.. install --frozen-lockfile --ignore-scripts --filter @qvac/fabric...",
             "dpkg -s pkg-config libx11-dev libxcb1-dev libxkbcommon-dev libopenblas-dev liblapack-dev libfftw3-dev mesa-vulkan-drivers >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxcb1-dev libxkbcommon-dev libopenblas-dev liblapack-dev libfftw3-dev mesa-vulkan-drivers)"
           ]
         },
         "android-arm64": {
           "commands": [
-            "pnpm --dir ../.. install --frozen-lockfile --ignore-scripts --filter @qvac/fabric...",
             "dpkg -s pkg-config libx11-dev libxcb1-dev libxkbcommon-dev libopenblas-dev liblapack-dev libfftw3-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxcb1-dev libxkbcommon-dev libopenblas-dev liblapack-dev libfftw3-dev)"
           ]
         }
@@ -105,10 +87,6 @@
         "cwd": "packages/asr-ggml",
         "parallel": false,
         "commands": [
-          {
-            "command": "npm install --ignore-scripts --no-audit --no-fund",
-            "forwardAllArgs": false
-          },
           {
             "command": "npm run build:ts",
             "forwardAllArgs": false
@@ -134,10 +112,6 @@
             "runner": "linux_ubuntu2204_x64"
           },
           "commands": [
-            {
-              "command": "npm install --ignore-scripts --no-audit --no-fund",
-              "forwardAllArgs": false
-            },
             {
               "command": "npm run build:ts",
               "forwardAllArgs": false
@@ -166,10 +140,6 @@
             "runner": "ubuntu_2204_arm"
           },
           "commands": [
-            {
-              "command": "npm install --ignore-scripts --no-audit --no-fund",
-              "forwardAllArgs": false
-            },
             {
               "command": "npm run build:ts",
               "forwardAllArgs": false
@@ -260,7 +230,7 @@
         "parallel": false,
         "commands": [
           {
-            "command": "node ../../scripts/ci/cpp-lint-changed.mjs --base {args.diff-base} --generate \"npm install --ignore-scripts --no-audit --no-fund && npx --no-install bare-make generate\"",
+            "command": "node ../../scripts/ci/cpp-lint-changed.mjs --base {args.diff-base} --generate \"npx --no-install bare-make generate\"",
             "forwardAllArgs": false
           }
         ]
@@ -298,7 +268,6 @@
           "VCPKG_MAX_CONCURRENCY": "2"
         },
         "commands": [
-          "npm install --ignore-scripts --no-audit --no-fund",
           "npm run coverage:cpp:build"
         ]
       },
@@ -555,6 +524,7 @@
     }
   },
   "implicitDependencies": [
+    "@qvac/decoder-audio",
     "inference-addon-cpp",
     "lint-cpp"
   ]

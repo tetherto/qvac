@@ -92,6 +92,10 @@
             "forwardAllArgs": false
           },
           {
+            "command": "node ci/build-workspace-asr.mjs",
+            "forwardAllArgs": true
+          },
+          {
             "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
             "forwardAllArgs": true
           },
@@ -115,6 +119,10 @@
             {
               "command": "pnpm run build:ts",
               "forwardAllArgs": false
+            },
+            {
+              "command": "node ci/build-workspace-asr.mjs",
+              "forwardAllArgs": true
             },
             {
               "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
@@ -143,6 +151,10 @@
             {
               "command": "pnpm run build:ts",
               "forwardAllArgs": false
+            },
+            {
+              "command": "node ci/build-workspace-asr.mjs",
+              "forwardAllArgs": true
             },
             {
               "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
@@ -207,10 +219,12 @@
       },
       "inputs": [
         "default",
+        "{workspaceRoot}/packages/asr-ggml/**/*",
         "{workspaceRoot}/cmake/qvac-addon/**/*"
       ],
       "outputs": [
-        "{projectRoot}/prebuilds"
+        "{projectRoot}/prebuilds",
+        "{workspaceRoot}/packages/asr-ggml/prebuilds"
       ]
     },
     "link:platform": {
@@ -323,7 +337,7 @@
     "test:integration": {
       "executor": "nx:run-commands",
       "dependsOn": [
-        "build"
+        "link:platform"
       ],
       "options": {
         "cwd": "packages/tts-ggml",
@@ -423,7 +437,7 @@
     "benchmark": {
       "executor": "nx:run-commands",
       "dependsOn": [
-        "build"
+        "link:platform"
       ],
       "options": {
         "cwd": "packages/tts-ggml",
@@ -508,6 +522,7 @@
     }
   },
   "implicitDependencies": [
+    "@qvac/asr-ggml",
     "inference-addon-cpp",
     "lint-cpp"
   ]
