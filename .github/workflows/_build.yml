@@ -149,6 +149,8 @@ jobs:
           package-json-file: src/package.json
       # main's locked bare toolchain: bare-make, clang, clang-format and llvm tools from the checkout's lock, first on PATH.
       - name: Install the locked bare toolchain
+        env:
+          QVAC_SETUP_MSVC: "true"
         run: node src/.github/bare-toolchain/install.mjs
       - uses: ./.github/actions/setup-apple-clang
       - id: vulkan
@@ -168,7 +170,7 @@ jobs:
         uses: ./.github/actions/setup-cuda
         with:
           cuda-version: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.cuda }}
-          # Only commands that load it compile with MSVC 14.44; the rest keep the runner's default toolset, as on main.
+          # Keep CUDA's wrapper file; the shared installer pins the job's MSVC/CRT too.
           msvc-scope: file
       # Jetson's CUDA 12 beside the host's CUDA 13: only the package command that reads QVAC_CUDA_JETSON_PATH uses it.
       - if: contains(fromJSON(inputs.rows)[matrix.leg.i].setup, 'cuda-jetson')
