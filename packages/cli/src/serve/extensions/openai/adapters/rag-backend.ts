@@ -138,6 +138,8 @@ export type EmbedTexts = (sdkModelId: string, texts: string[]) => Promise<number
 export interface RagBackend {
   /** Ids of the stores that hold files. */
   list: () => Promise<string[]>
+  /** Whether the store holds files. Throws when its record cannot be read. */
+  exists: (id: string) => Promise<boolean>
   /** Embedding alias the store was ingested with, or null when it holds no files. */
   embeddingAlias: (id: string) => Promise<string | null>
   attach: (
@@ -808,6 +810,8 @@ export function createRagBackend(
       return ids.filter((id): id is string => id !== null)
     },
 
+    exists: async (id) => (await readStore(id)) !== null,
+
     embeddingAlias: async (id) => (await readStore(id))?.embeddingAlias ?? null,
 
     attach: (id, model, file, options = {}) =>
@@ -874,7 +878,9 @@ export function createRagBackend(
         // cut short after RAG drops the file does not leave it listed.
         const current = await readStore(id)
         const pending =
-          current !== null && current.dataDir === record.dataDir && fileId in current.files
+          current !== null &&
+          current.dataDir === record.dataDir &&
+          Object.hasOwn(current.files, fileId)
         if (pending) await writeStore(id, withoutChunkCount(current, fileId))
         let deleted: string[]
         try {
@@ -889,7 +895,9 @@ export function createRagBackend(
         // A file whose ingest failed half way is in the record only.
         const latest = await readStore(id)
         const recorded =
-          latest !== null && latest.dataDir === record.dataDir && fileId in latest.files
+          latest !== null &&
+          latest.dataDir === record.dataDir &&
+          Object.hasOwn(latest.files, fileId)
         if (recorded) await writeStore(id, withoutFile(latest, fileId))
         return deleted.length > 0 || recorded
       }),

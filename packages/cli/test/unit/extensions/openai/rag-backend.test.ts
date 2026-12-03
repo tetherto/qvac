@@ -691,6 +691,41 @@ describe('createRagBackend', () => {
     })
   })
 
+  it('has no files named after object prototype keys', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      await backend.attach('vs_proto', model, {
+        fileId: 'file-1',
+        fileName: 'm.txt',
+        text: 'Moon.'
+      })
+      for (const fileId of ['constructor', '__proto__', 'toString']) {
+        assert.equal(await backend.getFile('vs_proto', lazy(model), fileId), null)
+        assert.equal(await backend.deleteFile('vs_proto', model, fileId), false)
+      }
+      assert.deepEqual(
+        (await backend.listFiles('vs_proto', lazy(model))).map((f) => f.fileId),
+        ['file-1']
+      )
+      await backend.close()
+    })
+  })
+
+  it('tells whether a store exists, and throws when its record cannot be read', async () => {
+    await withDir(async (dir) => {
+      const backend = createRagBackend({ dir, embedTexts })
+      assert.equal(await backend.exists('vs_here'), false)
+      await backend.attach('vs_here', model, { fileId: 'file-1', fileName: 'm.txt', text: 'Moon.' })
+      assert.equal(await backend.exists('vs_here'), true)
+      await backend.close()
+
+      await writeFile(path.join(dir, 'stores', 'vs_here', 'store.json'), '{ not json')
+      const reopened = createRagBackend({ dir, embedTexts })
+      await assert.rejects(reopened.exists('vs_here'), SyntaxError)
+      await reopened.close()
+    })
+  })
+
   it('lists and reads files without the model unless the record needs migrating', async () => {
     await withDir(async (dir) => {
       const backend = createRagBackend({ dir, embedTexts })

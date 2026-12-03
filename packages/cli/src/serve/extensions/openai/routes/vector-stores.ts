@@ -523,6 +523,23 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     }
   )
 
+  // Unlike the store listing, a record that cannot be read fails the file
+  // routes rather than reading as a store with no files.
+  async function storeForFiles(id: string): Promise<{ meta: VectorStoreMeta; onDisk: boolean }> {
+    let onDisk: boolean
+    try {
+      onDisk = await openai.ragBackend.exists(id)
+    } catch (err) {
+      throwBackendError(app.qvac, err, id, 'vector_store_files_failed', 'reading')
+    }
+    const meta =
+      openai.vectorStores.get(id) ?? syntheticFromWorkspace(id, onDisk ? [{ name: id }] : [])
+    if (!meta) {
+      throw new HttpError(404, 'vector_store_not_found', `Vector store "${id}" not found.`)
+    }
+    return { meta, onDisk }
+  }
+
   // Listing and reading files only needs the model for a record that has to
   // be migrated, so `model` resolves it on demand. It is null when the store
   // has nothing on disk.
@@ -531,12 +548,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     reply: FastifyReply
   ): Promise<{ meta: VectorStoreMeta; model: ModelSource | null }> {
     const ctx = app.qvac
-    const ragInfo = await safeListStores(ctx)
-    const meta = openai.vectorStores.get(id) ?? syntheticFromWorkspace(id, ragInfo.workspaces)
-    if (!meta) {
-      throw new HttpError(404, 'vector_store_not_found', `Vector store "${id}" not found.`)
-    }
-    if (!workspaceInfoFor(id, ragInfo.workspaces).exists) return { meta, model: null }
+    const { meta, onDisk } = await storeForFiles(id)
+    if (!onDisk) return { meta, model: null }
 
     const recorded = meta.embeddingAlias
     async function model(): Promise<EmbeddingModelRef> {
@@ -634,12 +647,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       const ctx = app.qvac
       const id = decodeId(req.params.id)
       const fileId = req.params.file_id
-      const ragInfo = await safeListStores(ctx)
-      const meta = openai.vectorStores.get(id) ?? syntheticFromWorkspace(id, ragInfo.workspaces)
-      if (!meta) {
-        throw new HttpError(404, 'vector_store_not_found', `Vector store "${id}" not found.`)
-      }
-      if (!workspaceInfoFor(id, ragInfo.workspaces).exists) throw fileNotInStore(id, fileId)
+      const { meta, onDisk } = await storeForFiles(id)
+      if (!onDisk) throw fileNotInStore(id, fileId)
 
       const embedding = await resolveEmbeddingModel(ctx, reply)
       if (!embedding.ok) throw new HttpError(embedding.status, embedding.code, embedding.message)

@@ -1,6 +1,6 @@
 import { after, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRagBackend, vectorStoreDirFor } from '@/serve/extensions/openai/adapters/rag-backend'
@@ -162,5 +162,27 @@ describe('serve: vector store files after the embedding alias changed', () => {
     })
     assert.equal(one.statusCode, 200, one.payload)
     assert.equal((one.json() as { id: string }).id, 'file-1')
+  })
+
+  it('fails the file routes when the store record cannot be read', async () => {
+    const storeDir = join(vectorStoreDirFor(cacheDirectory), 'stores', 'vs_broken')
+    mkdirSync(storeDir, { recursive: true })
+    writeFileSync(join(storeDir, 'store.json'), '{ not json')
+
+    assertStatusAndError(
+      await server().inject({ method: 'GET', url: '/v1/vector_stores/vs_broken/files' }),
+      500,
+      'vector_store_files_failed'
+    )
+    assertStatusAndError(
+      await server().inject({ method: 'GET', url: '/v1/vector_stores/vs_broken/files/file-1' }),
+      500,
+      'vector_store_files_failed'
+    )
+    assertStatusAndError(
+      await server().inject({ method: 'DELETE', url: '/v1/vector_stores/vs_broken/files/file-1' }),
+      500,
+      'vector_store_files_failed'
+    )
   })
 })
