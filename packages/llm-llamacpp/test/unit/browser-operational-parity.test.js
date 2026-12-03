@@ -3525,6 +3525,48 @@ test('a finetune input removed from OPFS is missing for the next run 20x', async
   }
 })
 
+test('a finetune input inside checkpointSaveDir survives checkpoint restore 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(finetuneInputEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const run = `/input-in-checkpoints-${iteration}`
+      const checkpoint = `${run}/checkpoint_step_1`
+      await opfsWrite(opfs.root, `${run}/train.txt`, Uint8Array.of(3, iteration))
+      await opfsWrite(opfs.root, `${checkpoint}/state.bin`, Uint8Array.of(1))
+      await opfsWrite(
+        opfs.root,
+        `${checkpoint}/${CHECKPOINT_COMPLETE_FILE}`,
+        CHECKPOINT_COMPLETE_BYTES
+      )
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(handle)
+      const module = handle.engine.module
+      const before = module.finetuneInputs.length
+      await binding.finetune(handle, {
+        trainDatasetDir: `${run}/train.txt`,
+        outputParametersDir: `${run}-out`,
+        checkpointSaveDir: run
+      })
+      await eventually(() => module.finetuneInputs.length === before + 1)
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.alike(
+        module.finetuneInputs[before].dataset,
+        Uint8Array.of(3, iteration),
+        `dataset present after restore ${iteration + 1}`
+      )
+      t.ok(module.FS.bytes(`${checkpoint}/state.bin`), `checkpoint restored ${iteration + 1}`)
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('browser finetune defaults checkpoints to the native ./checkpoints in OPFS', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(finetuneInputEngine)

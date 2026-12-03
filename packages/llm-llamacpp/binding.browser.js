@@ -910,12 +910,14 @@ function finetune(handle, params) {
           const module = usableEngine(handle).module
           await retryCheckpointCleanups(handle, module)
           await persistPendingFinetuneState(handle, module)
+          // Restoring checkpoints replaces checkpointSaveDir in memory, so it
+          // runs before the inputs, which may sit inside that directory.
+          await hydrateCheckpointTree(module, normalized.checkpointSaveDir)
           // An input no longer in OPFS must not fall back to an earlier run's
           // copy, so the engine sees it missing, as native does.
           for (const path of inputs) {
             if (!(await hydrateFile(module, path))) removeMemoryFile(module, path)
           }
-          await hydrateCheckpointTree(module, normalized.checkpointSaveDir)
           for (const path of outputs) ensureParentDirectory(module, path)
           await call(
             handle,
