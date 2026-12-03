@@ -67,8 +67,9 @@ One job per model at a time: a model with a queued, running or paused job, or
 a cancelled job whose training has not stopped yet, answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
 same alias waits until the job ends or pauses.
 
-Up to 256 jobs are kept. A new job evicts the oldest finished one; when none
-has finished, create answers \`429 too_many_jobs\`. Jobs, checkpoints and
+Up to 256 jobs are kept. A new job evicts the oldest finished job whose run
+has settled; when none can be evicted, create answers \`429 too_many_jobs\`;
+cancel a job first. Jobs, checkpoints and
 adapters live in memory and a temp directory: a restart loses them.
 `.trim(),
   list: 'List fine-tuning jobs, newest first. Cursor pagination via `after` / `limit`.',
@@ -92,7 +93,11 @@ capped at 30 s: past that it answers \`200\` with the job still \`running\`, and
 the job moves to \`paused\` on its own when the trainer stops. Poll
 \`GET /v1/fine_tuning/jobs/{id}\` to see it.
 `.trim(),
-  resume: 'Resume a paused job from its checkpoint. Loads the model again if it was unloaded.',
+  resume: `
+Resume a paused job from its checkpoint. Loads the model again if it was unloaded.
+A job can show \`paused\` before its pause call has finished; resuming it then
+answers \`409 job_pausing\`, so retry shortly.
+`.trim(),
   events: `
 Status changes and per-step training metrics, newest first. \`metrics\` events
 carry \`data.step\`, \`data.epoch\` and \`train_loss\` / \`train_mean_token_accuracy\`
@@ -394,6 +399,13 @@ function assertResumable(job: FineTuningJob): void {
       `Job ${job.id} is ${job.status}; only a paused job can be resumed.`
     )
   }
+  if (job.pausing !== null) {
+    throw new HttpError(
+      409,
+      'job_pausing',
+      `Job ${job.id} is still finishing its pause; retry the resume shortly.`
+    )
+  }
 }
 
 function busyStatus(job: FineTuningJob): string {
@@ -615,9 +627,16 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         operation: 'pause'
       })
       // A failure after the deadline can't reach the client; the run's outcome sets the status.
-      control.catch((err: unknown) => {
-        job.pauseRequested = false
-        ctx.logger.debug(`  fine_tuning pause job=${job.id} failed late: ${errorMessage(err)}`)
+      const pausing = control.then(
+        () => {},
+        (err: unknown) => {
+          job.pauseRequested = false
+          ctx.logger.debug(`  fine_tuning pause job=${job.id} failed late: ${errorMessage(err)}`)
+        }
+      )
+      job.pausing = pausing
+      void pausing.finally(() => {
+        if (job.pausing === pausing) job.pausing = null
       })
       try {
         if (await settled(control, deadline - Date.now())) {
@@ -646,6 +665,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             404: NOT_FOUND,
             409: {
               job_not_resumable: 'The job is not paused',
+              job_pausing: 'The pause call has not finished yet; retry shortly',
               model_busy: 'Another job holds the model'
             },
             503: { ...SUSPENDED, ...MODEL_UNAVAILABLE }

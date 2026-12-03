@@ -729,6 +729,42 @@ describe('fine-tuning jobs', () => {
     }
   })
 
+  it('refuses to resume until a slow pause call settles, keeping the checkpoint', async () => {
+    const state = openaiState(app.qvac)
+    state.fineTuningPauseMsOverride = 50
+    try {
+      const job = await createJob()
+      await waitFor(() => ops.runs.length === 1, 'the SDK run')
+      ops.runs[0]!.progress({})
+      await waitFor(() => stored(job.id).status === 'running', 'running')
+      ops.holdControls = true
+
+      const res = await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/pause` })
+      assert.equal((res.json() as Job).status, 'running', res.payload)
+
+      // The trainer stops before the SDK answers the pause call.
+      ops.runs[0]!.finish('PAUSED')
+      await waitFor(() => stored(job.id).status === 'paused', 'paused')
+      const resumeUrl = `/v1/fine_tuning/jobs/${job.id}/resume`
+      const early = await app.inject({ method: 'POST', url: resumeUrl })
+      assert.equal(early.statusCode, 409, early.payload)
+      assert.equal(code(early), 'job_pausing')
+      assert.equal(ops.runs.length, 1)
+      assert.equal(stored(job.id).status, 'paused')
+      assert.equal(existsSync(stored(job.id).dir), true)
+
+      ops.holdControls = false
+      ops.releaseControls()
+      await waitFor(() => stored(job.id).pausing === null, 'the pause call to settle')
+      const resumed = await app.inject({ method: 'POST', url: resumeUrl })
+      assert.equal(resumed.statusCode, 200, resumed.payload)
+      await waitFor(() => ops.runs.length === 2, 'the resumed run')
+      assert.equal(ops.runs[1]!.params.operation, 'resume')
+    } finally {
+      delete state.fineTuningPauseMsOverride
+    }
+  })
+
   it('cancels a paused job without calling the SDK', async () => {
     const job = await createJob()
     await waitFor(() => ops.runs.length === 1, 'the SDK run')

@@ -82,11 +82,22 @@ export interface FineTuningJob extends FineTuningJobResource {
   cancelRequested: boolean
   /** Set when the client pauses the current run; any other pause means the model was unloaded. */
   pauseRequested: boolean
+  /** The client's pause call while the SDK has not answered it; the SDK refuses a resume until then. */
+  pausing: Promise<void> | null
 }
 
 export function fineTuningJobResource(job: FineTuningJob): FineTuningJobResource {
-  const { sdkModelId, sdkOptions, dir, events, run, cancelRequested, pauseRequested, ...resource } =
-    job
+  const {
+    sdkModelId,
+    sdkOptions,
+    dir,
+    events,
+    run,
+    cancelRequested,
+    pauseRequested,
+    pausing,
+    ...resource
+  } = job
   void sdkModelId
   void sdkOptions
   void dir
@@ -94,6 +105,7 @@ export function fineTuningJobResource(job: FineTuningJob): FineTuningJobResource
   void run
   void cancelRequested
   void pauseRequested
+  void pausing
   return resource
 }
 
@@ -214,7 +226,8 @@ export function createFineTuningJobsStore(
         events: [],
         run: null,
         cancelRequested: false,
-        pauseRequested: false
+        pauseRequested: false,
+        pausing: null
       }
       addEvent(job, {
         level: 'info',

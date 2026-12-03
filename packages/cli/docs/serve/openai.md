@@ -1154,7 +1154,12 @@ level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that
 `resume` continues from; `cancel` deletes it. Jobs, checkpoints and adapters are
-in memory and a temp directory, and a restart loses them. The adapter file stays
+in memory and a temp directory, and a restart loses them. The store keeps 256
+jobs: a new job drops the oldest finished job whose run has settled, and when
+every job is queued, running, paused or still stopping, create answers
+`429 too_many_jobs`; cancel one first. After a pause that ran past its 30 s
+deadline, a job can show `paused` before the pause call finishes; resume then
+answers `409 job_pausing`, so retry shortly. The adapter file stays
 on disk, outside the in-memory files cap and TTL: `DELETE /v1/files/{id}`
 deletes it, and evicting the job deletes the file.
 
@@ -1170,3 +1175,5 @@ LoRA adapter rather than a hosted `fine_tuned_model` (always `null`).
 | 404  | `file_not_found` / `job_not_found`                               | Unknown dataset or job id                                               |
 | 409  | `model_busy`                                                     | The model already has a queued, running or paused job                   |
 | 409  | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action                              |
+| 409  | `job_pausing`                                                    | The pause call has not finished yet; retry the resume shortly           |
+| 429  | `too_many_jobs`                                                  | The store holds 256 jobs and none has finished                          |

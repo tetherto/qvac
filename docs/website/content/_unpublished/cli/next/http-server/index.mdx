@@ -3152,7 +3152,7 @@ Status changes (`type: "message"`) and one `type: "metrics"` event per training 
 #### Pause, resume and cancel
 
 - `POST /v1/fine_tuning/jobs/:id/pause` stops a `running` job at a checkpoint and answers once the trainer has stopped (`status: "paused"`), or after 30 s with the job still `running`.
-- `POST /v1/fine_tuning/jobs/:id/resume` continues a `paused` job from its checkpoint, loading the model again if it was unloaded.
+- `POST /v1/fine_tuning/jobs/:id/resume` continues a `paused` job from its checkpoint, loading the model again if it was unloaded. After a pause that ran past 30 s, the job can show `paused` before the pause call finishes; resume then answers `409 job_pausing`, so retry shortly.
 - `POST /v1/fine_tuning/jobs/:id/cancel` stops a `queued`, `running` or `paused` job and deletes its checkpoints. A cancelled job cannot resume.
 
 #### Download the adapter
@@ -3176,7 +3176,7 @@ Apply it by declaring a model with `config.lora` set to the file:
 }
 ```
 
-Jobs, checkpoints and adapters live in memory and a temp directory, so a restart loses them; download the adapter once the job succeeds. The store keeps 256 jobs and drops the oldest, cancelling it if it still runs and deleting its result file. `DELETE /v1/files/:id` on the result file deletes the adapter.
+Jobs, checkpoints and adapters live in memory and a temp directory, so a restart loses them; download the adapter once the job succeeds. The store keeps 256 jobs. A new job drops the oldest finished job whose run has settled and deletes its result file. If every job is queued, running, paused or still stopping, create returns `429 too_many_jobs`; cancel a job first. `DELETE /v1/files/:id` on the result file deletes the adapter.
 
 Where this differs from OpenAI's API: the QVAC extension fields, `batch_size` fixed at `"auto"`, the admin opt-in, and a job's output being a local LoRA adapter file rather than a hosted `fine_tuned_model`.
 
@@ -3197,6 +3197,8 @@ Where this differs from OpenAI's API: the QVAC extension fields, `batch_size` fi
 | 404 | `job_not_found` | Unknown job id. |
 | 409 | `model_busy` | The model already has a queued, running or paused job. |
 | 409 | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action. |
+| 409 | `job_pausing` | The job's pause call has not finished yet; retry the resume shortly. |
+| 429 | `too_many_jobs` | The store holds 256 jobs and none has finished; cancel one first. |
 | 500 | `pause_failed` | The SDK could not pause the job. |
 | 503 | `runtime_suspended` | The runtime is suspended. |
 | 503 | `model_not_loaded` / `model_load_failed` / `model_load_timeout` | The model could not be loaded. |
