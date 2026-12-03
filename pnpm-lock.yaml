@@ -2138,8 +2138,8 @@ importers:
         specifier: ^1.0.0
         version: 1.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
       bare-stow:
-        specifier: ^0.3.11
-        version: 0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+        specifier: ^0.4.0
+        version: 0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
       bare-stow-host:
         specifier: ^0.2.0
         version: 0.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
@@ -2147,8 +2147,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
       bare-stow-target-react-native:
-        specifier: ^0.3.1
-        version: 0.3.1(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6))
+        specifier: ^0.4.0
+        version: 0.4.0(bare-stow@0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6))
       bare-stream:
         specifier: ^2.13.3
         version: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
@@ -2235,8 +2235,8 @@ importers:
         specifier: ^1.0.2
         version: 1.0.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-stow-target-pear-runtime:
-        specifier: ^0.3.0
-        version: 0.3.0(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6))
+        specifier: ^0.4.0
+        version: 0.4.0(bare-stow@0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6))
       bare-subprocess:
         specifier: ^6.1.0
         version: 6.1.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -6781,6 +6781,12 @@ packages:
       bare-buffer: '*'
       bare-bundle: '*'
 
+  bare-bundle-id@2.0.0:
+    resolution: {integrity: sha512-rodKUpxRoTXpH+WgkCltJSXuugtZstIyYtSCoxRflyi2KFXff7IUPfksSPa077ktK0rZRbJgwRM+PooHvCoYZA==}
+    peerDependencies:
+      bare-buffer: '*'
+      bare-bundle: '*'
+
   bare-bundle-lower@0.1.3:
     resolution: {integrity: sha512-kqm8ePM+Tw6ycTxLvaaMBoNncJ5e3+HVWfk3RAPTc8i9hmZNOoi1rmeiiYkVUUC3sebNWanvkTxOCkcVj7wOzw==}
     engines: {bare: '>=1.0.0', node: ^22.21.0 || >=24.9.0}
@@ -6828,6 +6834,14 @@ packages:
 
   bare-crypto@1.15.3:
     resolution: {integrity: sha512-macV9lbyJTsLPRXJkBtz8ivTGEo3LCyJInLT9IB/PWJ7pRXwvHs/FP4bx/fWw+HZkiepIYCAV2cuU5CR92XWCw==}
+    peerDependencies:
+      bare-buffer: '*'
+    peerDependenciesMeta:
+      bare-buffer:
+        optional: true
+
+  bare-crypto@1.16.1:
+    resolution: {integrity: sha512-yUCTVph18+oZ7h0znegBe3lBDYS7iLLuQ+WNqWS1tU/X6B6bm4Bm7PpxEGHR9tE/Gcp4QbxhBO/vf+IxhoQnig==}
     peerDependencies:
       bare-buffer: '*'
     peerDependenciesMeta:
@@ -6944,8 +6958,8 @@ packages:
   bare-lief@0.2.10:
     resolution: {integrity: sha512-eGQJ06Fkn+qx5KUT67Dxu0ttpymuPpG8f9Uc4QA+GNPr+M1eDewGUU4ENS8nj4JqCXq3qclTc/xTM6ccpdFWTQ==}
 
-  bare-link@4.2.0:
-    resolution: {integrity: sha512-WTthpoAT2Vw0I7msghpZSewEpTF4bsHWLnYbJWfJV7HNWcZvO1fLcB3NqwX51CcJoyR/vBqHdGdiPGpIfHWIzw==}
+  bare-link@4.5.0:
+    resolution: {integrity: sha512-4CkGBGiFhkmWKssS63oRtr2mFf+H075VnKeqJvD3ugsho40594yzVWKpMCi5NsnWnW3pMPBIXrcelmy7S+ysew==}
     hasBin: true
 
   bare-logger@2.0.3:
@@ -7254,18 +7268,18 @@ packages:
   bare-stow-runtime@0.1.2:
     resolution: {integrity: sha512-SqDZW+sbThgaIjYZGF2zi5Ckfdw2tUz2bcVo+GrVZVIaxO4ulc9o1Jy2LXRnLNQwW4OsAAjzJs93ai8reKntdw==}
 
-  bare-stow-target-pear-runtime@0.3.0:
-    resolution: {integrity: sha512-0PUW7iwkj1laZwOaHHqqmJGaayHMfqjX2RSbLITfOU4+lNykB6r94FfVrz90eMSTw7eNObLNlFSYIrRRK97gRg==}
+  bare-stow-target-pear-runtime@0.4.0:
+    resolution: {integrity: sha512-HNBg2iKd6tGB/MGepHQbnGn1PcJqYEvDO+N6ZTgXQAPNT50Xr15LQ4R+KL8rNsZ1I+Tdyff3KK73d0mwtMmhdQ==}
     peerDependencies:
-      bare-stow: ^0.3.0
+      bare-stow: ^0.4.0
 
-  bare-stow-target-react-native@0.3.1:
-    resolution: {integrity: sha512-EeUly88zKVQ1r7BCi3ZawFjOjSmpydOvC84GzWBBNBYgxuVNibClfQF6h+BA0+E0C6sgcXkW6MWclZM0p0NzaQ==}
+  bare-stow-target-react-native@0.4.0:
+    resolution: {integrity: sha512-4009nVGF9HcO7QQ8V1IJKnTNsfHqSf/1o7XUXES/HugPOEy8hZilsx+3AxBvtXxOOGsf+olrpQjaFnctvPcsWw==}
     peerDependencies:
-      bare-stow: ^0.3.11
+      bare-stow: ^0.4.0
 
-  bare-stow@0.3.11:
-    resolution: {integrity: sha512-7UHmpX1KhMqd+VXsOzWXV9AQ/yKO4qjg5UQqWIn+15vNyI6pYtoMc1A2T5MIH/svGvP3kVocLTXZ0T8JvHXGWg==}
+  bare-stow@0.4.0:
+    resolution: {integrity: sha512-vOP8vZUDKBv7jq/DTziQ38MCEijcHwdJYaGZzgFEoV/+pGIkSKf87urL5wGlXLlkWv3yvQqPsVPfk7V2WR70Zg==}
     hasBin: true
     peerDependencies:
       bare-url: ^2.4.0
@@ -17899,13 +17913,6 @@ snapshots:
     optionalDependencies:
       bare-url: 2.5.4
 
-  bare-addon-resolve@1.11.1(bare-url@2.4.6):
-    dependencies:
-      bare-module-resolve: 1.12.4(bare-url@2.4.6)
-      bare-semver: 1.1.0
-    optionalDependencies:
-      bare-url: 2.4.6
-
   bare-addon-resolve@1.11.1(bare-url@2.5.4):
     dependencies:
       bare-module-resolve: 1.12.4(bare-url@2.5.4)
@@ -17920,6 +17927,14 @@ snapshots:
       bare-semver: 1.1.0
     optionalDependencies:
       bare-url: 2.4.6
+
+  bare-addon-resolve@1.12.0(bare-url@2.5.4):
+    dependencies:
+      bare-host-parser: 1.0.0
+      bare-module-resolve: 1.12.6(bare-url@2.5.4)
+      bare-semver: 1.1.0
+    optionalDependencies:
+      bare-url: 2.5.4
 
   bare-ansi-escapes@2.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2)):
     dependencies:
@@ -17971,6 +17986,16 @@ snapshots:
       - bare-abort-controller
       - bare-events
       - bare-url
+      - react-native-b4a
+
+  bare-bundle-id@2.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6))(bare-events@2.9.1(bare-abort-controller@1.1.2)):
+    dependencies:
+      bare-buffer: 3.6.2
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-crypto: 1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-events
       - react-native-b4a
 
   bare-bundle-lower@0.1.3(bare-buffer@3.6.2)(bare-url@2.4.6):
@@ -18041,6 +18066,17 @@ snapshots:
   bare-cpu-info@0.1.1: {}
 
   bare-crypto@1.15.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2)):
+    dependencies:
+      bare-assert: 1.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+    optionalDependencies:
+      bare-buffer: 3.6.2
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-events
+      - react-native-b4a
+
+  bare-crypto@1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2)):
     dependencies:
       bare-assert: 1.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
       bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
@@ -18250,18 +18286,19 @@ snapshots:
       - bare-url
       - react-native-b4a
 
-  bare-link@4.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2)):
+  bare-link@4.5.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2)):
     dependencies:
       bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-host-parser: 1.0.0
       bare-lief: 0.2.10(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)
-      bare-module-resolve: 1.12.4(bare-url@2.5.4)
-      bare-module-traverse: 2.7.4(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-resolve: 1.12.6(bare-url@2.5.4)
+      bare-module-traverse: 2.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-os: 3.9.3
       bare-path: 3.1.1
       bare-semver: 1.1.0
       bare-subprocess: 6.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-url: 2.5.4
-      paparam: 1.10.1
+      paparam: 1.15.0
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -18392,17 +18429,6 @@ snapshots:
       bare-buffer: 3.6.2
       bare-url: 2.5.4
 
-  bare-module-traverse@2.7.4(bare-buffer@3.6.2)(bare-url@2.4.6):
-    dependencies:
-      bare-addon-resolve: 1.11.1(bare-url@2.4.6)
-      bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.4.6)
-      bare-mime: 1.0.0
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.4.6)
-      bare-module-resolve: 1.12.4(bare-url@2.4.6)
-    optionalDependencies:
-      bare-buffer: 3.6.2
-      bare-url: 2.4.6
-
   bare-module-traverse@2.7.4(bare-buffer@3.6.2)(bare-url@2.5.4):
     dependencies:
       bare-addon-resolve: 1.11.1(bare-url@2.5.4)
@@ -18425,6 +18451,18 @@ snapshots:
     optionalDependencies:
       bare-buffer: 3.6.2
       bare-url: 2.4.6
+
+  bare-module-traverse@2.8.0(bare-buffer@3.6.2)(bare-url@2.5.4):
+    dependencies:
+      bare-addon-resolve: 1.12.0(bare-url@2.5.4)
+      bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-host-parser: 1.0.0
+      bare-mime: 1.0.0
+      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-resolve: 1.12.6(bare-url@2.5.4)
+    optionalDependencies:
+      bare-buffer: 3.6.2
+      bare-url: 2.5.4
 
   bare-module@5.0.3(bare-buffer@3.6.2):
     dependencies:
@@ -18907,23 +18945,24 @@ snapshots:
       - bare-events
       - react-native-b4a
 
-  bare-stow-target-pear-runtime@0.3.0(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
+  bare-stow-target-pear-runtime@0.4.0(bare-stow@0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
     dependencies:
-      bare-stow: 0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+      bare-stow: 0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
 
-  bare-stow-target-react-native@0.3.1(bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
+  bare-stow-target-react-native@0.4.0(bare-stow@0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
     dependencies:
-      bare-stow: 0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+      bare-stow: 0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
 
-  bare-stow@0.3.11(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6):
+  bare-stow@0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6):
     dependencies:
+      bare-addon-resolve: 1.12.0(bare-url@2.4.6)
       bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-bundle-compress: 0.1.1(bare-buffer@3.6.2)(bare-url@2.4.6)
-      bare-bundle-id: 1.0.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6))(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+      bare-bundle-id: 2.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6))(bare-events@2.9.1(bare-abort-controller@1.1.2))
       bare-bundle-lower: 0.1.3(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      bare-link: 4.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
-      bare-module-traverse: 2.7.4(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-link: 4.5.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-module-traverse: 2.8.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-pack: 3.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
       bare-path: 3.1.2
       bare-type-stripper: 0.1.7(bare-buffer@3.6.2)(bare-url@2.4.6)
