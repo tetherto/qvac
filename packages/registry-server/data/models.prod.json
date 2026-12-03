@@ -10397,7 +10397,7 @@
     "quantization": "q8_0",
     "params": "460M",
     "licenseId": "Apache-2.0",
-    "tags": ["generation", "multimodal", "visionpsy"],
+    "tags": ["generation", "multimodal", "visionpsy", "base"],
     "notes": "Lossless against the FP32 reference. Pair with the mmproj-visionpsy-nano-460m-q8 entry for image input.",
     "link": "https://huggingface.co/qvac/VisionPsy-Nano-460M-GGUFs"
   },
@@ -10408,7 +10408,7 @@
     "quantization": "q4_k_m",
     "params": "460M",
     "licenseId": "Apache-2.0",
-    "tags": ["generation", "multimodal", "visionpsy"],
+    "tags": ["generation", "multimodal", "visionpsy", "base"],
     "notes": "Imatrix-calibrated build, recommended size/quality trade-off for mobile. Pair with the mmproj-visionpsy-nano-460m-q8 entry for image input.",
     "link": "https://huggingface.co/qvac/VisionPsy-Nano-460M-GGUFs"
   },
@@ -10419,7 +10419,7 @@
     "quantization": "q8_0",
     "params": "460M",
     "licenseId": "Apache-2.0",
-    "tags": ["generation", "multimodal", "visionpsy"],
+    "tags": ["generation", "multimodal", "visionpsy", "base"],
     "notes": "Required by every VisionPsy Nano 460M variant.",
     "link": "https://huggingface.co/qvac/VisionPsy-Nano-460M-GGUFs"
   },

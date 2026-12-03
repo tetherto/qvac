@@ -808,7 +808,7 @@ The [binary input](#binary-inputs) errors apply to `image`, plus:
 | 503 | `model_not_loaded` | Model not loaded and lazy loading is disabled |
 
 Configure an OCR model with its languages. The detector model is derived from
-the recognizer; `OCR_DOCTR` selects the language-agnostic DocTR pipeline.
+the recognizer; `OCR_DOCTR_RECOGNIZER` selects the language-agnostic DocTR pipeline.
 
 ```json title="qvac.config.json"
 {
@@ -2870,7 +2870,7 @@ Register an alias whose endpoint category is `video`: the virtual SDK type **`sd
         }
       },
       "wan-i2v": {
-        "src": "WAN2_1_I2V_14B_Q4_K_M",
+        "src": "WAN2_1_I2V_14B_480P_Q4_K_M",
         "type": "sdcpp-video",
         "preload": true,
         "config": {
