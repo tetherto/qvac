@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { rendersLine } from '@/lib/build-target';
 import { getLLMText } from '@/lib/get-llm-text';
 import { isReleaseNotesPage } from '@/lib/docs-open-graph';
 import {
@@ -22,7 +23,9 @@ export const revalidate = false;
 export function generateStaticParams() {
   return versionedCollections().flatMap((collection) =>
     collection.lines
-      .filter((line) => !line.current)
+      // Every line's corpus, the current one included, sits under its own
+      // version. An object build renders its own line's corpus only.
+      .filter((line) => rendersLine(collection.path, line.version))
       .map((line) => ({
         collection: collection.path.slice(1),
         line: line.version,

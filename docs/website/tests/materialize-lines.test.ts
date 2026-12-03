@@ -365,3 +365,12 @@ describe('a builder where git cannot provide the commit', () => {
     }
   }, 120_000)
 })
+
+describe('a shell build', () => {
+  it('materializes the unreleased lines and no published one', () => {
+    const files = demoFile([{ version: 'v1.1', ref: 'release-demo-1.1.0', sha: newer }])
+    expect(planLines({ ...options(), files, previewOnly: true })).toEqual([])
+    const planned = planLines({ ...options(), files, previewOnly: true, includeDev: true })
+    expect(planned.map((line) => line.folder)).toEqual(['preview'])
+  })
+})

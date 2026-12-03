@@ -17,12 +17,12 @@ Each numbered group below is one commit. For each group:
 
 ## 2. Build targets
 
-- [ ] 2.1 Read `DOCS_BUILD_TARGET` (`shell`, `object`), `DOCS_OBJECT` and `DOCS_INCLUDE_PREVIEW` in one module shared by the config files and routes
-- [ ] 2.2 Scope `defineDocs` `files` in `source.config.ts` by target
-- [ ] 2.3 Set `assetPrefix` to the line's prefix in `next.config.mjs` for object builds
-- [ ] 2.4 Gate `generateStaticParams` of every route by target (shell-only, object-only, both)
-- [ ] 2.5 Add `build:shell` (no preview lines) and `build:object` scripts in `package.json`. Keep today's `build` pipeline until the cut-over
-- [ ] 2.6 Make `serve` run `http-server out --proxy` against `DOCS_PREVIEW_ORIGIN`, defaulting to the staging site
+- [x] 2.1 Read `DOCS_BUILD_TARGET` (`shell`, `object`), `DOCS_OBJECT` and `DOCS_INCLUDE_PREVIEW` in one module shared by the config files and routes
+- [x] 2.2 Scope `defineDocs` `files` in `source.config.ts` by target
+- [x] 2.3 Set `assetPrefix` to the line's prefix in `next.config.mjs` for object builds
+- [x] 2.4 Gate every route by target (shell-only, object-only, both). A dynamic route a target does not render is left out with a second extension (`route.shell.ts`, `route.line.ts`) and `pageExtensions`, because `output: 'export'` refuses a dynamic route that generates no path
+- [x] 2.5 Add `build:shell` (no preview lines) and `build:object` scripts in `package.json`. Keep today's `build` pipeline until the cut-over
+- [x] 2.6 Make `serve` run `http-server out --proxy` against `DOCS_PREVIEW_ORIGIN`, defaulting to the staging site
 
 ## 3. Versioned URLs for every line
 

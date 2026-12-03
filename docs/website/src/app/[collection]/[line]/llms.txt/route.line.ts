@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { rendersLine } from '@/lib/build-target';
 import {
   formatLineIndex,
   lineCorpusUrl,
@@ -17,10 +18,13 @@ export const revalidate = false;
 
 export function generateStaticParams() {
   return versionedCollections().flatMap((collection) =>
-    collection.lines.map((line) => ({
-      collection: collection.path.slice(1),
-      line: line.version,
-    })),
+    collection.lines
+      // An object build renders its own line's index only.
+      .filter((line) => rendersLine(collection.path, line.version))
+      .map((line) => ({
+        collection: collection.path.slice(1),
+        line: line.version,
+      })),
   );
 }
 

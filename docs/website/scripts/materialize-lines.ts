@@ -30,6 +30,9 @@
  * published before the software kept its documentation in its package is
  * pinned to a commit where its pages still lived elsewhere.
  *
+ * `--preview-only` materializes the unreleased lines and no published one, as
+ * a shell build needs: published lines are served from their objects.
+ *
  * `--only <software>@<line>` materializes that one line and nothing else, as
  * the build of a single line's object needs. `<line>` may be `preview` when
  * `--include-dev` is also passed.
@@ -81,6 +84,8 @@ export interface MaterializeOptions {
   overrides?: Readonly<Record<string, string>>
   /** `<software>@<line>`: materialize this line only. */
   only?: string
+  /** Materialize the unreleased lines only, as a shell build needs. */
+  previewOnly?: boolean
   includeDev?: boolean
   websiteRoot?: string
   monorepoRoot?: string
@@ -166,6 +171,7 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
   if (unused.length > 0) {
     throw new Error(`--override names undeclared lines: ${unused.join(', ')}`)
   }
+  if (options.previewOnly) return planned.filter((line) => line.folder === DEV_FOLDER)
   if (options.only === undefined) return planned
   // An in-place line is declared but never materialized: naming it plans
   // nothing, since its pages are already on disk.
@@ -482,9 +488,11 @@ if (import.meta.main) {
   const overrides: Record<string, string> = {}
   let includeDev = false
   let only: string | undefined
+  let previewOnly = false
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]
     if (arg === '--include-dev') includeDev = true
+    else if (arg === '--preview-only') previewOnly = true
     else if (arg === '--only') only = parseOnly(args[++index] ?? '')
     else if (arg.startsWith('--only=')) only = parseOnly(arg.slice('--only='.length))
     else if (arg === '--override') {
@@ -498,7 +506,7 @@ if (import.meta.main) {
       process.exit(2)
     }
   }
-  materializeLines({ overrides, includeDev, only }).catch((error: Error) => {
+  materializeLines({ overrides, includeDev, only, previewOnly }).catch((error: Error) => {
     console.error(error.message)
     process.exit(1)
   })

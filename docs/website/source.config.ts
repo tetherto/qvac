@@ -14,14 +14,21 @@ import codeImport from 'remark-code-import';
 import { SCHEMA_TYPES } from './src/lib/docs-json-ld';
 import remarkLineLinks from './src/lib/remark-line-links';
 import remarkLineRoots from './src/lib/remark-line-roots';
+import { BUILD_TARGET, contentPatterns } from './src/lib/build-target';
 
 const websiteRoot = process.cwd();
 const monorepoRoot = resolve(websiteRoot, '../..');
+
+// The content files this build renders: a shell leaves the published lines
+// out, and an object keeps its own line only. Every file when unset.
+const docFiles = contentPatterns(BUILD_TARGET, 'doc');
+const metaFiles = contentPatterns(BUILD_TARGET, 'meta');
 
 // You can customise Zod schemas for frontmatter and `meta.json` here
 // see https://fumadocs.dev/docs/mdx/collections#define-docs
 export const docs = defineDocs({
   docs: {
+    files: docFiles,
     schema: frontmatterSchema.extend({
       // The sidebar entry's label, when it should read shorter than the page's
       // own title. A page's tree node otherwise takes `title` verbatim, which
@@ -39,6 +46,7 @@ export const docs = defineDocs({
     },
   },
   meta: {
+    files: metaFiles,
     schema: metaSchema,
   },
 });
