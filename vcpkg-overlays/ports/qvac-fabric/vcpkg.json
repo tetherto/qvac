@@ -96,6 +96,18 @@
         }
       ]
     },
+    "server-context": {
+      "description": "Build and install upstream's tools/server server-context library on its own (no HTTP server, web UI, CLI or llama-server executable), with its headers under include/llama/server-context. @qvac/decision-ggml links the archive statically and resolves its llama, common and mtmd references from the @qvac/fabric runtime. Requires the llama feature.",
+      "dependencies": [
+        {
+          "name": "qvac-fabric",
+          "default-features": false,
+          "features": [
+            "llama"
+          ]
+        }
+      ]
+    },
     "vector-index": {
       "description": "Build and install the ggml vector index library."
     },
@@ -119,7 +131,7 @@
       ]
     },
     "xdna-backend": {
-      "description": "Build the AMD XDNA (Ryzen AI NPU) backend as a runtime-loaded module, libqvac-ggml-xdna.so, with its kernel artifacts next to it. The module links XRT's C++ API, so it is built against the system libstdc++ (dynamically) using ggml-base-libstdcxx (also used by CUDA when enabled). Requires the system XRT (through the xrt port) and QVAC_XDNA_IRON_PYTHON, an interpreter with IRON (mlir-aie + llvm-aie). Where XRT is not installed the module fails to load and is skipped.",
+      "description": "Build the AMD XDNA (Ryzen AI NPU) backend as a runtime-loaded module, libqvac-ggml-xdna.so, with its kernel artifacts next to it. The module links XRT's C++ API, so it is built against the system libstdc++ (dynamically) and imports the shared ggml-base through its C API. Requires the system XRT (through the xrt port) and QVAC_XDNA_IRON_PYTHON, an interpreter with IRON (mlir-aie + llvm-aie). Where XRT is not installed the module fails to load and is skipped.",
       "supports": "linux & x64",
       "dependencies": [
         {
