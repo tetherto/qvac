@@ -264,6 +264,22 @@ test("a filesystem without hard links: removing one app's copy keeps the model f
   t.absent(fs.existsSync(shared))
 })
 
+test('a folder of an app with no model file left does not keep the shared model', async (t) => {
+  useTempHome(t)
+  const dir = path.join(getConfiguredCacheDir(), 'sharded', `left-${Date.now()}`)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'm-00001-of-00002.gguf'), 'one')
+  fs.writeFileSync(path.join(dir, 'm-00002-of-00002.gguf'), 'two')
+  const unit = unitOf(sharedRelPath(path.join(dir, 'm-00001-of-00002.gguf'))!)
+  // What a first copy that failed leaves behind.
+  const leftover = path.join(getAppLinksDir('other-app'), ...unit.split('/'))
+  fs.mkdirSync(leftover, { recursive: true })
+  fs.writeFileSync(path.join(leftover, 'm-00001-of-00002.gguf.qvac-copy-lock'), '')
+
+  t.is(await removeUnitForApp(unit), 'removed')
+  t.absent(fs.existsSync(dir))
+})
+
 test('a filesystem without hard links: each app keeps its own copy', async (t) => {
   useTempHome(t)
   const shared = sharedFile('no-links.gguf', 'copied bytes')

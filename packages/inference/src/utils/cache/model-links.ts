@@ -640,7 +640,9 @@ async function keptByAnotherApp(
   }
   for (const folder of folders) {
     if (folder === appFolder || folder.startsWith('.')) continue
-    if (await lstatOrNull(fromUnit(getAppLinksDir(folder, modelsDir), unit))) return true
+    // As the storage listing counts it: a folder with no model file left keeps nothing.
+    const units = await listAppUnits(folder, modelsDir)
+    if (units.some((linked) => linked.unit === unit)) return true
   }
   return false
 }
