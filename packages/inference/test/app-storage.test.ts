@@ -18,7 +18,8 @@ import {
   unlockAndClose
 } from '@/runtime/app-storage'
 import { sleep, startChild, stubRegistryOpen, useTempHome, waitUntil } from './fixtures/app-home'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { getRegistryClient, hasActiveRegistryClient } from '@/runtime/registry-client'
+import { close as closeEngine } from '@/runtime/lifecycle'
 import { getKVCacheDir } from '@/utils/cache/paths'
 import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
 
@@ -149,6 +150,22 @@ test('registry store: a cancelled caller stops waiting for the store to open', a
 
   finishOpen()
   t.ok(await other, 'the open carries on for the other caller')
+})
+
+test('registry store: a call that arrives while the engine closes opens no store', async (t) => {
+  useTempHome(t)
+  stubRegistryOpen(t)
+  await getRegistryClient()
+
+  const closed = closeEngine()
+  const late = getRegistryClient().then(
+    () => 'opened',
+    () => 'rejected'
+  )
+  await closed
+  t.is(await late, 'rejected')
+  t.absent(hasActiveRegistryClient(), 'no store outlives the run folder')
+  t.ok(await getRegistryClient(), 'a later start opens it again')
 })
 
 test('registry store: another app opens its own store beside this one', async (t) => {

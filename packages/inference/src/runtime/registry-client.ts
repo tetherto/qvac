@@ -33,15 +33,23 @@ interface OpenStore {
 let store: OpenStore | null = null
 let opening: Promise<OpenStore> | null = null
 let closing: Promise<void> | null = null
+// Set while the engine shuts down: a store opened then would outlive the run folder's lock.
+let shuttingDown = false
+
+/** Refuse new registry calls from the start of engine shutdown until its run folder is released. */
+export function setRegistryShuttingDown(value: boolean): void {
+  shuttingDown = value
+}
 
 /** This process's registry client, opening its store on first use. */
 export async function getRegistryClient(
   options: GetRegistryClientOptions = {}
 ): Promise<QVACRegistryClient> {
   const cancelled = options.cancelled ?? (() => new DownloadCancelledError())
-  if (options.signal?.aborted) throw cancelled()
+  if (options.signal?.aborted || shuttingDown) throw cancelled()
   if (store) return store.client
   if (closing) await closing
+  if (shuttingDown) throw cancelled()
   opening ??= openStore().finally(() => {
     opening = null
   })

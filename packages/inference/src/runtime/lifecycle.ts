@@ -3,7 +3,7 @@ import { initEnv, type EnvOptions } from '@/runtime/env'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
 import { unloadAllModels } from '@/runtime/model-registry'
-import { closeRegistryClient } from '@/runtime/registry-client'
+import { closeRegistryClient, setRegistryShuttingDown } from '@/runtime/registry-client'
 import {
   clearAllLoggingStreams,
   startLogBuffering,
@@ -75,6 +75,7 @@ async function runCleanup(): Promise<void> {
   if (cleanupPromise) return cleanupPromise
   if (cleanupRan) return
   cleanupPromise = (async () => {
+    setRegistryShuttingDown(true)
     destroyResourceCollector()
     // Root shutdown ends every caller session; their models go with
     // `unloadAllModels` below and their requests with the engine.
@@ -129,6 +130,7 @@ export async function close(): Promise<void> {
   } finally {
     releaseCacheLock()
     releaseRunSlot()
+    setRegistryShuttingDown(false)
     initialized = false
     cleanupRan = false
   }
