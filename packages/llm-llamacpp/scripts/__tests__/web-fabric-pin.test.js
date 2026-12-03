@@ -1,7 +1,7 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { readFileSync } = require('node:fs')
+const { readFileSync, realpathSync } = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 
@@ -25,9 +25,8 @@ function fabricSourceVersion() {
 // package to another @qvac/fabric then fails here until the pin moves too.
 test('the browser build pins the Fabric release of the installed @qvac/fabric', () => {
   const lock = readJson(path.join(packageRoot, 'web/source-lock.json'))
-  const installed = readJson(
-    path.join(packageRoot, 'node_modules/@qvac/fabric/package.json')
-  ).version
+  const installedManifest = require.resolve('@qvac/fabric/package', { paths: [packageRoot] })
+  const installed = readJson(installedManifest).version
   const update = 'Update web/source-lock.json (fabric version, commit, url, sha256, qvacFabric).'
   assert.ok(
     lock.fabric.url.endsWith(`/v${lock.fabric.version}`),
@@ -40,7 +39,7 @@ test('the browser build pins the Fabric release of the installed @qvac/fabric', 
   )
   // The workspace @qvac/fabric names its Fabric source, so check that too
   // when it is the installed one.
-  if (installed === readJson(path.join(fabricRoot, 'package.json')).version) {
+  if (realpathSync(path.dirname(installedManifest)) === realpathSync(fabricRoot)) {
     assert.equal(
       lock.fabric.version,
       fabricSourceVersion(),

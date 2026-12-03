@@ -1207,9 +1207,12 @@ function fitValidationEngine() {
     ccall(name, _returnType, _types, args) {
       if (name === 'qvac_web_validate_fit') {
         return (async () => {
+          // Mirrors binding.cpp: the cpu load returns before the model is
+          // read, the other reasons after the config is validated.
           const file = mounted.get(args[0])
-          const header = new Uint8Array(await file.slice(0, 8).arrayBuffer())
           const config = JSON.parse(args[1])
+          if (config.device === 'cpu') return 1
+          const header = new Uint8Array(await file.slice(0, 8).arrayBuffer())
           if (header.byteLength < 8 || String.fromCharCode(...header.slice(0, 4)) !== 'GGUF') {
             result = JSON.stringify({ error: 'invalid GGUF header', code: 'INVALID_ARGUMENT' })
             return -1
@@ -1218,6 +1221,8 @@ function fitValidationEngine() {
             result = JSON.stringify({ error: 'invalid ctx_size', code: 'INVALID_ARGUMENT' })
             return -1
           }
+          if (config.lora) return 2
+          if (config.fit === 'off') return 4
           return 0
         })()
       }
@@ -1247,6 +1252,18 @@ test('browser assessFit validates through the engine and reports unknown', async
       stats: {},
       reason: 'device-memory-unavailable'
     })
+
+    for (const [config, reason] of [
+      [{ device: 'cpu' }, 'cpu-load'],
+      [{ lora: '/models/model.gguf' }, 'lora-adapter'],
+      [{ fit: 'off' }, 'fit-disabled']
+    ]) {
+      t.alike(
+        await binding.assessFit({ modelPath: '/models/model.gguf', config }),
+        { status: 'unknown', devices: [], stats: {}, reason },
+        reason
+      )
+    }
 
     for (const bytes of [Uint8Array.of(71, 71, 85, 70), Uint8Array.of(66, 65, 68, 33)]) {
       mounted.set('/models/bad.gguf', fileBytes('bad.gguf', bytes))
@@ -3561,7 +3578,7 @@ test('browser assessFit hands the engine the mounted asset paths 20x', async (t)
         status: 'unknown',
         devices: [],
         stats: {},
-        reason: 'device-memory-unavailable'
+        reason: 'lora-adapter'
       })
       const [modelPath, configJson] = calls.pop()
       const config = JSON.parse(configJson)

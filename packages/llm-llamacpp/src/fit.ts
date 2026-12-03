@@ -32,8 +32,8 @@ export type LlamaFitStats = { ctxSize: number; gpuLayers: number } | Record<stri
 
 /**
  * Why a load is `unknown`: it runs on the CPU, carries LoRA adapters or a
- * projector, turns fitting off, or the breakdown or host device could not be
- * measured.
+ * projector, turns fitting off, the breakdown or host device could not be
+ * measured, or, in the browser, device memory cannot be read.
  */
 export type LlamaFitUnknownReason =
   | 'cpu-load'

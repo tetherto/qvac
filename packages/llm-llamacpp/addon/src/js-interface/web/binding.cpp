@@ -390,10 +390,17 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_create(const char *path,
   }
 }
 
+// Returns why the fit is unknown, checked in the native order: 0 device
+// memory unavailable, 1 cpu load, 2 LoRA adapter, 3 projector, 4 fit
+// disabled; or -1 with the error in qvac_web_result().
 EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(const char *path,
                                                const char *config) {
   try {
     auto map = parseConfig(config);
+    if (auto device = map.find("device");
+        device != map.end() && device->second == "cpu") {
+      return 1;
+    }
     static_cast<void>(image_pixel_limit::takeMaxPixels(map));
     const auto speculativeConfig =
         qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
@@ -408,6 +415,15 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(const char *path,
             LlamaModel::llamaLogCallback));
     qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
         speculativeConfig, normalized.params);
+    if (!normalized.params.lora_adapters.empty()) {
+      return 2;
+    }
+    if (!normalized.params.mmproj.path.empty()) {
+      return 3;
+    }
+    if (!normalized.params.fit_params) {
+      return 4;
+    }
     if (const std::string mismatch =
             common_speculative_draft_mismatch(normalized.params, path);
         !mismatch.empty()) {

@@ -915,6 +915,15 @@ function finetune(handle, params) {
   })
 }
 
+// Indexed by qvac_web_validate_fit's return value.
+const FIT_UNKNOWN_REASONS = [
+  'device-memory-unavailable',
+  'cpu-load',
+  'lora-adapter',
+  'projector',
+  'fit-disabled'
+]
+
 async function assessFit(request) {
   validateFitRequest(request)
   const engine = await loadEngine()
@@ -927,13 +936,13 @@ async function assessFit(request) {
         { path: request.modelPath, projectionPath: '', config: request.config ?? {} },
         (filePath) => mount(engine.module, handle, filePath)
       )
-      await call(
+      const reason = await call(
         handle,
         'qvac_web_validate_fit',
         ['string', 'string'],
         [files.modelPath, JSON.stringify(files.config)]
       )
-      return { status: 'unknown', devices: [], stats: {}, reason: 'device-memory-unavailable' }
+      return { status: 'unknown', devices: [], stats: {}, reason: FIT_UNKNOWN_REASONS[reason] }
     } catch (error) {
       primaryError = error
       throw error
