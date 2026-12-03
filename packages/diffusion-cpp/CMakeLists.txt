@@ -127,6 +127,13 @@ if(GGML_BACKEND_DL AND WIN32 AND NOT BACKEND_DL_EXPORTS)
 endif()
 
 add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS ${BACKEND_DL_EXPORTS})
+if(SD_CUDA AND bare_target_value STREQUAL "linux-arm64")
+  install(FILES
+    "${VCPKG_INSTALLED_PATH}/share/ggml/flash-attention.txt"
+    "${VCPKG_INSTALLED_PATH}/share/ggml/cutlass-spark.txt"
+    DESTINATION "prebuilds/${bare_target_value}/${module_name}")
+endif()
+
   set(ADDON_SOURCES
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/handlers/SdCtxHandlers.cpp
