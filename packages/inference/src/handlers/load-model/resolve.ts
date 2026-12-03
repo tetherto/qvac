@@ -444,21 +444,29 @@ async function resolveAndLink(
   fallbackSrc: string | undefined,
   security: DownloadSecurityOptions | undefined
 ): Promise<ResolveResult> {
-  const releaseModels = await holdModelsWhileResolving(signal)
   try {
-    await restoreSharedNames()
-    return await resolveAndLinkHeld(
-      modelSrc,
-      progressCallback,
-      seed,
-      mode,
-      signal,
-      hooks,
-      fallbackSrc,
-      security
-    )
-  } finally {
-    releaseModels()
+    const releaseModels = await holdModelsWhileResolving(signal)
+    try {
+      await restoreSharedNames()
+      return await resolveAndLinkHeld(
+        modelSrc,
+        progressCallback,
+        seed,
+        mode,
+        signal,
+        hooks,
+        fallbackSrc,
+        security
+      )
+    } finally {
+      releaseModels()
+    }
+  } catch (error) {
+    // The handlers pass only this error through as a cancel; any other becomes a failure.
+    if (signal?.aborted && error instanceof DownloadCancelledError) {
+      throw new InferenceCancelledError(hooks?.requestBinding?.requestId ?? 'unknown', {}, error)
+    }
+    throw error
   }
 }
 

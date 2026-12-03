@@ -1,9 +1,12 @@
 import test from 'brittle'
 import fs from 'bare-fs'
+import { AbortController } from 'bare-abort-controller'
+import { InferenceCancelledError } from '@/errors/index'
 import path from 'bare-path'
 import { getAppLinksDir, getAppName } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
+  claimModelsForCleanup,
   isUnitInUse,
   linkModelPath,
   removeUnitForApp,
@@ -226,6 +229,22 @@ test('resolve: a model an older SDK left in the shared folder is linked, not mov
   t.ok(fs.existsSync(shared), 'the shared file stays where it was')
   t.is(nlink(shared), 2)
   t.absent(isUnitInUse(sharedRelPath(shared)!), 'a resolve without a load holds nothing')
+})
+
+test('resolve: cancelled while a cleanup holds the models folder, it rejects as cancelled', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('waiting.gguf')
+  const release = claimModelsForCleanup()
+  t.ok(release)
+  t.teardown(() => release?.())
+  const controller = new AbortController()
+  const pending = resolveModelPath(path.basename(shared), undefined, undefined, controller.signal)
+  setTimeout(() => controller.abort('cancelled'), 100)
+  const error = await pending.then(
+    () => null,
+    (rejected: unknown) => rejected
+  )
+  t.ok(error instanceof InferenceCancelledError, String(error))
 })
 
 test('deleteCache: a model another app links stays on disk', async (t) => {
