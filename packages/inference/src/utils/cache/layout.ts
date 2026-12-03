@@ -225,6 +225,20 @@ const SIDECAR_FAMILIES: readonly SidecarFamily[] = [
   }
 ]
 
+/**
+ * Every bundle a family stages from its pinned registry directory. The catalog
+ * generator checks each pin against the newest build the registry publishes.
+ */
+export function listPinnedCoremlBundles(): { source: string; root: string; sourceName: string }[] {
+  return SIDECAR_FAMILIES.flatMap(({ source, root, bundlesByStem }) =>
+    root === undefined
+      ? []
+      : Object.values(bundlesByStem).flatMap((bundles) =>
+          bundles.map(({ sourceName }) => ({ source, root, sourceName }))
+        )
+  )
+}
+
 function basename(registryPath: string): string {
   return registryPath.split('/').pop() || registryPath
 }
