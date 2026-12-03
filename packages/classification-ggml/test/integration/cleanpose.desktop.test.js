@@ -44,6 +44,14 @@ function maxDifference(actual, expected) {
   return actual.reduce((max, value, i) => Math.max(max, Math.abs(value - expected[i])), 0)
 }
 
+function checkPose(t, actual) {
+  for (const [field, length] of Object.entries(outputLengths)) {
+    t.ok(actual[field] instanceof Float32Array, `${field} type`)
+    t.is(actual[field].length, length, `${field} length`)
+    t.ok(actual[field].every(Number.isFinite), `${field} is finite`)
+  }
+}
+
 if (!isMobile) {
   const rgbd = readFixture('cleanpose-rgbd.bin')
   const input = {
@@ -94,12 +102,29 @@ if (!isMobile) {
           const model = new CleanPose(options)
           try {
             await model.load()
-            const actual = await model.infer(input)
-            for (const [field, length] of Object.entries(outputLengths)) {
-              t.ok(actual[field] instanceof Float32Array, `${field} type`)
-              t.is(actual[field].length, length, `${field} length`)
-              t.ok(actual[field].every(Number.isFinite), `${field} is finite`)
+            if (backend === 'CPU') {
+              const points = input.points.slice()
+              points[0] = NaN
+              await t.exception(
+                model.infer({ ...input, points }),
+                /expected 1024 finite XYZ points/
+              )
+              const rgb = input.rgb.slice()
+              rgb[0] = Infinity
+              await t.exception(model.infer({ ...input, rgb }), /expected 224x224 normalized RGB/)
+              const categoryCount = profile === 'real275' ? 6 : 10
+              await t.exception(model.infer({ ...input, category: categoryCount }), /category/)
+              const bankIndices = input.bankIndices.slice()
+              bankIndices[1] = bankIndices[0]
+              await t.exception(
+                model.infer({ ...input, bankIndices }),
+                /repeated feature-bank index/
+              )
+              bankIndices[1] = profile === 'real275' ? 80 : 100
+              await t.exception(model.infer({ ...input, bankIndices }), /invalid or repeated/)
             }
+            const actual = await model.infer(input)
+            checkPose(t, actual)
             const degrees = rotationError(actual.rotation, expected.rotation)
             t.ok(degrees <= 1, `rotation error ${degrees} degrees`)
             for (const [field, limit] of Object.entries(componentTolerance)) {
@@ -120,6 +145,9 @@ if (!isMobile) {
             for (const field of Object.keys(outputLengths)) {
               t.ok(maxDifference(repeated[field], actual[field]) <= 1e-6, `${field} is repeatable`)
             }
+            const randomInput = { ...input }
+            delete randomInput.bankIndices
+            checkPose(t, await model.infer(randomInput))
           } finally {
             await model.destroy()
           }

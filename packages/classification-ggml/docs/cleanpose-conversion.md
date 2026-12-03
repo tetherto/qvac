@@ -4,6 +4,8 @@ The [CleanPose authors' archive](https://github.com/chrislin0621/CleanPose#resul
 contains two pose models. Each model needs its matching feature bank. The
 converter verifies both source hashes before reading their tensor records and
 packs both into a single GGUF.
+The converter omits the training-only reconstruction head. Older GGUFs that
+contain it still load and use the same inference tensors.
 
 | Profile | Checkpoint inside the archive | Feature bank in the same directory |
 |---|---|---|
@@ -29,7 +31,8 @@ matrices. The geometry and pose weights and the feature bank remain F32.
 | F16 | 99.9 MiB | 101.9 MiB |
 | Q8_0 | 80.9 MiB | 82.9 MiB |
 
-CI uses F16 for both profiles. It saves about 40.5 MiB per checkpoint and
+These sizes describe the original GGUFs with reconstruction tensors. CI uses
+the original F16 files for both profiles. F16 saves about 40.5 MiB per checkpoint and
 preserves full precision in the geometry and pose layers. Across 48 synthetic
 RGB-D inputs, CUDA F16 differed from PyTorch by at most 1.81° of rotation and
 1.32 mm of translation. A Vulkan case differed by 7.26° in both F16 and F32

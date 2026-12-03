@@ -42,7 +42,6 @@ TENSOR_PREFIXES = {
     "FD_Encoder": "frontdoor",
     "nocs_predictor": "nocs",
     "estimator": "pose",
-    "reconstructor": "recon",
 }
 
 
@@ -122,7 +121,8 @@ def verify_digest(source, expected, description):
 
 
 def tensor_name(name):
-    if name == "pointnet2ulip" or name.startswith("projector_pts.") or name.endswith(".num_batches_tracked"):
+    if (name == "pointnet2ulip" or name.startswith(("projector_pts.", "reconstructor."))
+            or name.endswith(".num_batches_tracked")):
         return None
     prefix, suffix = name.split(".", 1)
     if prefix not in TENSOR_PREFIXES:

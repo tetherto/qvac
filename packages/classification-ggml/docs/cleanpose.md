@@ -20,12 +20,14 @@ try {
 ```
 
 - `rgb` is a planar RGB `Float32Array` of shape [3, 224, 224]. Scale the RGB bytes to [0, 1], subtract [0.485, 0.456, 0.406], and divide by [0.229, 0.224, 0.225] per channel.
-- `points` is a `Float32Array` of shape [1024, 3]. Each row is an XYZ point in camera coordinates in meters.
+- `points` is a `Float32Array` of shape [1024, 3]. Each row is a finite XYZ point in camera coordinates in meters.
 - `pixels` is an `Int32Array` of length 1024. Each entry is the row-major pixel index of the corresponding point in the resized RGB crop.
 - `category` is the checkpoint's zero-based object class. REAL275 has six classes and HouseCat6D has ten. Follow the [upstream evaluation pipeline](https://github.com/chrislin0621/CleanPose) for the label mapping and how it prepares the RGB crop and samples depth.
 - Optional `bankIndices` is an `Int32Array` of 12 distinct row indices within that category. Supply it to reproduce an inference. The default samples those rows without replacement.
 
 Rotation is a row-major 3 × 3 object-to-camera matrix. Translation and size are three-element vectors in meters. Keypoints and NOCS each contain 96 XYZ triplets. The graph runs on one CPU, CUDA, Metal, or Vulkan device. Load fails when the selected device cannot place an operation.
+
+Backend rounding can change which points are sampled when distances nearly tie. In the 48-input synthetic sweep, one Vulkan output differed from the PyTorch rotation by 7.26° in both F16 and F32. The cause of that difference is unverified. Use the same backend and fixed bank indices when comparing runs, and validate pose tolerances on inputs representative of your workload.
 
 The [conversion instructions](./cleanpose-conversion.md) document checkpoint sources and licenses.
 

@@ -9,6 +9,7 @@
 #include <random>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <ggml-alloc.h>
@@ -31,6 +32,8 @@ using qvac_errors::general_error::InvalidArgument;
 constexpr int KEYPOINT_COUNT = 96;
 constexpr int BANK_SAMPLE_COUNT = 12;
 constexpr int CATEGORY_ROWS = 3 * 64;
+constexpr int64_t INFERENCE_TENSOR_COUNT = 691;
+constexpr int64_t RECONSTRUCTION_TENSOR_COUNT = 16;
 
 struct WeightFile {
   std::ifstream stream;
@@ -177,8 +180,9 @@ WeightFile CleanPoseModel::Impl::declareWeights(const std::string& path) {
   ggml_context* tensors = nullptr;
   std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf{
       gguf_init_from_file(path.c_str(), {true, &tensors}), gguf_free};
-  model.reset(tensors);
-  check(gguf && model, "could not read GGUF");
+  std::unique_ptr<ggml_context, decltype(&ggml_free)> metadata{
+      tensors, ggml_free};
+  check(gguf && metadata, "could not read GGUF");
   check(
       value(gguf.get(), "general.architecture") == "cleanpose" &&
           integer(gguf.get(), "cleanpose.format_version") == 1,
@@ -209,27 +213,46 @@ WeightFile CleanPoseModel::Impl::declareWeights(const std::string& path) {
   const auto type = precision == "f32"   ? GGML_TYPE_F32
                     : precision == "f16" ? GGML_TYPE_F16
                                          : GGML_TYPE_Q8_0;
-  verifyWeights(model.get(), type, bankVectors, categoryCount);
+  verifyWeights(metadata.get(), type, bankVectors, categoryCount);
 
   const auto bufferEnd = static_cast<uint64_t>(fileSize);
   const auto dataOffset = gguf_get_data_offset(gguf.get());
+  const auto count = gguf_get_n_tensors(gguf.get());
+  const bool legacy =
+      count == INFERENCE_TENSOR_COUNT + RECONSTRUCTION_TENSOR_COUNT;
   check(
-      dataOffset <= bufferEnd && gguf_get_n_tensors(gguf.get()) == 707,
+      dataOffset <= bufferEnd && (count == INFERENCE_TENSOR_COUNT || legacy),
       "invalid GGUF data");
   const int id = backendId(ggml_backend_name(backends.device()));
   check(id >= 0 && id <= 3, "use a CPU, Metal, CUDA, or Vulkan backend");
-  const auto count = gguf_get_n_tensors(gguf.get());
+  if (legacy) {
+    model.reset(ggml_init(
+        {INFERENCE_TENSOR_COUNT * ggml_tensor_overhead(), nullptr, true}));
+    if (!model)
+      throw StatusError(
+          InternalError, "CleanPose weight metadata allocation failed");
+  }
+  int64_t inferenceTensors = 0;
   size_t maxTensorBytes = 0;
   for (int64_t i = 0; i < count; ++i) {
-    const auto* tensor =
-        ggml_get_tensor(model.get(), gguf_get_tensor_name(gguf.get(), i));
+    const auto* name = gguf_get_tensor_name(gguf.get(), i);
+    const auto* tensor = ggml_get_tensor(metadata.get(), name);
     const auto offset = gguf_get_tensor_offset(gguf.get(), i);
     check(
         offset <= bufferEnd - dataOffset &&
             ggml_nbytes(tensor) <= bufferEnd - dataOffset - offset,
         "truncated GGUF tensor data");
+    if (legacy && std::string_view(name).starts_with("recon."))
+      continue;
+    check(inferenceTensors < INFERENCE_TENSOR_COUNT, "unexpected GGUF tensor");
+    ++inferenceTensors;
+    if (legacy)
+      ggml_set_name(ggml_dup_tensor(model.get(), tensor), name);
     maxTensorBytes = std::max(maxTensorBytes, ggml_nbytes(tensor));
   }
+  check(inferenceTensors == INFERENCE_TENSOR_COUNT, "missing GGUF tensors");
+  if (!legacy)
+    model = std::move(metadata);
   return {std::move(input), std::move(gguf), dataOffset, maxTensorBytes};
 }
 
@@ -242,9 +265,10 @@ void CleanPoseModel::Impl::loadWeights(const std::string& path) {
     throw StatusError(
         InternalError, "CleanPose weight buffer allocation failed");
   std::vector<std::byte> bytes(file.maxTensorBytes);
-  for (int64_t i = 0; i < gguf_get_n_tensors(gguf); ++i) {
-    auto* tensor = ggml_get_tensor(model.get(), gguf_get_tensor_name(gguf, i));
-    const auto offset = gguf_get_tensor_offset(gguf, i);
+  for (auto* tensor = ggml_get_first_tensor(model.get()); tensor;
+       tensor = ggml_get_next_tensor(model.get(), tensor)) {
+    const auto offset = gguf_get_tensor_offset(
+        gguf, gguf_find_tensor(gguf, ggml_get_name(tensor)));
     const auto size = ggml_nbytes(tensor);
     file.stream.seekg(static_cast<std::streamoff>(file.dataOffset + offset));
     if (!file.stream.read(

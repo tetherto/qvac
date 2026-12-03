@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import hashlib
 import importlib.util
 import io
@@ -7,8 +8,10 @@ import pickle
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
+import gguf
 import numpy as np
 
 
@@ -78,8 +81,77 @@ class CleanPoseConverterTest(unittest.TestCase):
             "frontdoor.cross_attn_layer.layers.0.mha.in_proj_weight",
         )
         self.assertIsNone(converter.tensor_name("pts_extractor.bn.num_batches_tracked"))
+        self.assertIsNone(converter.tensor_name("reconstructor.mlp.0.weight"))
         with self.assertRaisesRegex(ValueError, "GGML limit"):
             converter.tensor_name("rgb_extractor." + "a" * 64)
+
+    def test_convert_gguf_metadata_and_types(self):
+        matrix = np.arange(64, dtype="<f4").reshape((2, 32))
+        bias = np.array([0.25, 0.5], dtype="<f4")
+        bank = np.zeros((6, 80, 256), dtype="<f4")
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "weights.pt"
+            feature_bank = Path(directory) / "bank.pkl"
+            feature_bank.write_bytes(b"synthetic bank")
+            descriptors = {
+                "rgb_extractor.blocks.0.attn.qkv.weight": (("<f4", "0", 64), 0, (2, 32), (32, 1)),
+                "rgb_extractor.blocks.0.attn.qkv.bias": (("<f4", "1", 2), 0, (2,), (1,)),
+                "reconstructor.mlp.0.weight": (("<f4", "2", 64), 0, (2, 32), (32, 1)),
+            }
+            with zipfile.ZipFile(checkpoint, "w") as archive:
+                archive.writestr("archive/data.pkl", pickle.dumps(descriptors))
+                archive.writestr("archive/data/0", matrix.tobytes())
+                archive.writestr("archive/data/1", bias.tobytes())
+                archive.writestr("archive/data/2", matrix.tobytes())
+            checkpoint_sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+            bank_sha = hashlib.sha256(feature_bank.read_bytes()).hexdigest()
+            profile = (6, 80, checkpoint_sha, bank_sha)
+            for precision, storage_type in (
+                ("f32", gguf.GGMLQuantizationType.F32),
+                ("f16", gguf.GGMLQuantizationType.F16),
+                ("q8_0", gguf.GGMLQuantizationType.Q8_0),
+            ):
+                with self.subTest(precision=precision):
+                    output = Path(directory) / f"{precision}.gguf"
+                    args = argparse.Namespace(
+                        checkpoint=checkpoint, feature_bank=feature_bank, output=output,
+                        profile="real275", precision=precision,
+                    )
+                    with patch.dict(converter.PROFILES, real275=profile), patch.object(
+                        converter, "read_feature_bank", return_value=bank
+                    ):
+                        converter.convert(args)
+                    self.check_gguf(output, precision, storage_type, checkpoint_sha, bank_sha)
+
+    def check_gguf(self, output, precision, storage_type, checkpoint_sha, bank_sha):
+        reader = gguf.GGUFReader(output)
+        metadata = {
+            "general.architecture": "cleanpose",
+            "general.name": "CleanPose real275",
+            "cleanpose.profile": "real275",
+            "cleanpose.precision": precision,
+            "cleanpose.source.archive": converter.SOURCE_ARCHIVE,
+            "cleanpose.source.revision": converter.SOURCE_REVISION,
+            "cleanpose.source.checkpoint_sha256": checkpoint_sha,
+            "cleanpose.source.feature_bank_sha256": bank_sha,
+            "cleanpose.format_version": 1,
+            "cleanpose.categories": 6,
+            "cleanpose.bank_vectors_per_category": 80,
+            "cleanpose.bank_sample_count": 12,
+            "cleanpose.image_size": 224,
+            "cleanpose.point_count": 1024,
+            "cleanpose.keypoint_count": 96,
+        }
+        for key, value in metadata.items():
+            self.assertEqual(reader.get_field(key).contents(), value, key)
+        self.assertEqual(
+            {tensor.name: (tuple(tensor.shape), tensor.tensor_type) for tensor in reader.tensors},
+            {
+                "feature_bank": ((256, 80, 6), gguf.GGMLQuantizationType.F32),
+                "rgb.blocks.0.attn.qkv.weight": ((32, 2), storage_type),
+                "rgb.blocks.0.attn.qkv.bias": ((2,), gguf.GGMLQuantizationType.F32),
+            },
+        )
 
     def test_publish_preserves_an_existing_file(self):
         with tempfile.TemporaryDirectory() as directory:
