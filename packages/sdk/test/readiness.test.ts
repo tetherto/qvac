@@ -113,6 +113,32 @@ test('closing the client ends the watch as a shutdown', async function (t) {
   t.is(last.runtime.reason, 'runtime-shutdown')
 })
 
+test('closing a session ends its watch without reporting the runtime stopped', async function (t) {
+  t.timeout(30_000)
+  delete process.env['QVAC_WORKER_PATH']
+
+  const { getReadiness } = await import('@/client/api/readiness')
+  const { openSession } = await import('@/client/session')
+  const { close } = await import('@/client/rpc/rpc-client')
+  const { resetSessionRegistry } = await import('@/client/session-registry')
+  t.teardown(async () => {
+    resetSessionRegistry()
+    await close()
+  })
+
+  const session = openSession({ name: 'readiness-watch' })
+  const watch = startWatch(session.watchReadiness())
+  await watch.first
+  await session.close()
+  await watch.done
+
+  t.ok(
+    watch.states.every((s) => s.runtime.state === 'active'),
+    'the session watch reports no stopped runtime'
+  )
+  t.is((await getReadiness()).runtime.state, 'active', 'the runtime keeps running')
+})
+
 test('aborting the watch ends it without a stopped state', async function (t) {
   t.timeout(30_000)
   delete process.env['QVAC_WORKER_PATH']

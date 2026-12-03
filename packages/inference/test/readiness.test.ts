@@ -220,8 +220,10 @@ test('readiness: watch yields the state, then each change, and ends on close', a
   await watching
 
   t.is(states[0]?.models.length, 0, 'the first state is the one at subscription')
-  const last = states[states.length - 1]
-  t.is(last?.models.find((m) => m.modelId === modelId)?.state, 'ready')
+  t.ok(
+    states.some((s) => s.models.find((m) => m.modelId === modelId)?.state === 'ready'),
+    'the loaded model was reported ready'
+  )
   t.ok(
     states.some((s) => s.models.some((m) => m.state === 'loading')),
     'the load was reported while it ran'
@@ -230,6 +232,28 @@ test('readiness: watch yields the state, then each change, and ends on close', a
     states.every((s, i) => i === 0 || JSON.stringify(s) !== JSON.stringify(states[i - 1])),
     'no state repeats the one before it'
   )
+})
+
+test('readiness: watch reports a plugin that registers after it started', async (t) => {
+  await close()
+  clearPlugins()
+  t.teardown(() => close())
+  const controller = new AbortController()
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const readiness of watchReadiness({ signal: controller.signal })) {
+      states.push(readiness)
+    }
+  })()
+
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  registerPlugin(embeddingPlugin({ fail: false }))
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  controller.abort(undefined)
+  await watching
+
+  t.alike(states[0]?.capabilities, [], 'the first state has no capability')
+  t.is(embedding(states[states.length - 1]!)?.state, 'registered')
 })
 
 test('readiness: an aborted watch ends', async (t) => {

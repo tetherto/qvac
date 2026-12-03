@@ -68,7 +68,7 @@ export const modelReadinessSchema = z.object({
   state: z
     .enum(['loading', 'ready', 'failed', 'unloaded'])
     .describe(
-      '`loading`: the native load is in progress (downloads report through `loadModel` progress). ' +
+      '`loading`: `loadModel` is resolving or downloading the model files, or loading them natively; download progress reports through `loadModel` progress. ' +
         '`ready`: loaded and usable. `failed`: the load did not finish. `unloaded`: the model left memory.'
     ),
   reason: readinessReasonSchema.optional(),
