@@ -34,6 +34,8 @@ import { getShardedModelCacheDir, getSingleFileCachePath } from '@/utils/cache/p
 import { parsePatternBasedShardUrl } from '@/utils/shard-utils'
 import { getRunDir } from '@/runtime/app-storage'
 import { initEnv } from '@/runtime/env'
+import { getRegisteredResourceCounts } from '@/runtime/runtime-lifecycle'
+import { close as closeEngine } from '@/runtime/lifecycle'
 import { models, QWEN3_600M_INST_Q4, type RegistryItem } from '@/models/registry/index'
 import {
   calculateCachedFileChecksum,
@@ -909,6 +911,34 @@ test('downloadModelFromHyperdrive: waits for another process, never exposes a pa
   t.is(await download, modelPath, 'the download completes once the other process exits')
   t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the published file is complete')
   t.absent(fs.existsSync(partialDownloadPath(modelPath)), 'the partial file was moved into place')
+})
+
+test('downloadModelFromHyperdrive: a seeded store is closed before the engine releases its run folder', async (t) => {
+  const cacheDir = useTestCacheDir()
+  const seedDir = makeTempDir('hyperdrive-seed')
+  useTempSdkHome(t)
+  const store = new Corestore(seedDir)
+  const drive = new Hyperdrive(store)
+  await drive.ready()
+  // The engine's Hyperdrive typings cover reads only.
+  await (drive as unknown as { put(name: string, data: Buffer): Promise<void> }).put(
+    '/model.gguf',
+    CONTENT
+  )
+  const driveKey = drive.key.toString('hex')
+  await drive.close()
+  await store.close()
+  const driveStore = path.join(getRunDir(), 'corestore', driveKey)
+  fs.mkdirSync(path.dirname(driveStore), { recursive: true })
+  fs.renameSync(seedDir, driveStore)
+  const modelPath = path.join(cacheDir, `${generateShortHash(`${driveKey}/model.gguf`)}_model.gguf`)
+  t.teardown(() => fs.rmSync(modelPath, { force: true }))
+
+  const before = getRegisteredResourceCounts().stores
+  await downloadModelFromHyperdrive(driveKey, 'model.gguf', true)
+  t.is(getRegisteredResourceCounts().stores, before + 1, 'the store stays open to seed')
+  await closeEngine()
+  t.is(getRegisteredResourceCounts().stores, before, 'and is closed with the engine')
 })
 
 test('downloadModelFromHttp: a download is not visible at the model path until it completes', async (t) => {

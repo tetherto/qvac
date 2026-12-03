@@ -2,6 +2,7 @@ import { closeRpcResources } from '@/handlers/rpc-server'
 import { initEnv, type EnvOptions } from '@/runtime/env'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
+import { closeSeedingHyperdrives } from '@/handlers/load-model/hyperdrive'
 import { unloadAllModels } from '@/runtime/model-registry'
 import { closeRegistryClient, setRegistryShuttingDown } from '@/runtime/registry-client'
 import {
@@ -87,6 +88,8 @@ async function runCleanup(): Promise<void> {
       unloadAllModels(),
       closeRegistryClient()
     ])
+    // After the downloads: one that finishes while they wind down may still start seeding.
+    await closeSeedingHyperdrives()
     // Models may own buffers on our RPC servers. Release them before closing their sockets.
     await closeRpcResources()
     cleanupRan = true
