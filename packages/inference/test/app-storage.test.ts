@@ -36,6 +36,10 @@ test('appFolderName: maps an app name to a safe folder', (t) => {
   }
   t.is(appFolderName('a'.repeat(300)).length, 100, 'a long name is shortened')
   t.is(appFolderName('MyApp'), appFolderName(' MyApp '), 'surrounding spaces are ignored')
+  for (const name of ['aux.py', 'nul.txt', 'COM1.js', 'con.']) {
+    const folder = appFolderName(name)
+    t.absent(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(folder), `${name} -> ${folder}`)
+  }
 })
 
 test('appFolderName: distinct names never share a folder', (t) => {

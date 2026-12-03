@@ -371,6 +371,8 @@ export function acceptsLegacyFlatCache(addon: RegistryItem['addon']): boolean {
 const MAX_APP_FOLDER_LENGTH = 100
 const APP_NAME_PART = /^[a-z0-9_-](?:[a-z0-9._-]*[a-z0-9_-])?$/
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i
+// Windows reserves these before any extension, so `aux.py-<hash>` is still refused.
+const WINDOWS_RESERVED_STEM = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
 
 /**
  * The folder an app's storage sits in under `<home>/.qvac/apps/`. A lowercase
@@ -390,10 +392,11 @@ export function getAppFolderName(appName: string): string {
     return readable
   }
   const hash = `-${fnv1a(name)}`
-  const prefix = readable
-    .replace(/[^A-Za-z0-9._+-]/g, '_')
-    .replace(/^\./, '_')
-    .slice(0, MAX_APP_FOLDER_LENGTH - hash.length)
+  const safe = readable.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\./, '_')
+  const prefix = (WINDOWS_RESERVED_STEM.test(safe) ? `_${safe}` : safe).slice(
+    0,
+    MAX_APP_FOLDER_LENGTH - hash.length
+  )
   return `${prefix || '_'}${hash}`
 }
 
