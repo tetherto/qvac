@@ -22,6 +22,10 @@ import {
   closeSessionResponseSchema
 } from '@/schemas/session'
 import {
+  mintSessionTokenRequestSchema,
+  mintSessionTokenResponseSchema
+} from '@/schemas/session-endpoint'
+import {
   completionOrchestrateRequestSchema,
   completionOrchestrateResponseSchema,
   completionStreamRequestSchema,
@@ -154,6 +158,7 @@ export const requestSchema = z.union([
   calcTokensRequestSchema,
   openSessionRequestSchema,
   closeSessionRequestSchema,
+  mintSessionTokenRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -210,6 +215,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   calcTokensResponseSchema,
   openSessionResponseSchema,
   closeSessionResponseSchema,
+  mintSessionTokenResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,

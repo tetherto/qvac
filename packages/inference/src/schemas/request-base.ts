@@ -73,6 +73,7 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'getSystemResources',
   'heartbeat',
   'loggingStream',
+  'mintSessionToken',
   'openSession',
   'resume',
   'state',
