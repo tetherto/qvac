@@ -133,8 +133,8 @@ Each numbered group below is one commit. For each group:
 ## 10. Test-site verification
 
 - [x] 10.1 Build and upload the seven in-place lines to the non-prod bucket from a workstation
-- [ ] 10.2 Deploy this branch to test 1 in shell mode, with the seven object ids and `DOCS_OBJECTS_ORIGIN` set to the non-prod bucket
-- [ ] 10.3 Run the test-site checks in the design's Migration Plan, step 3, RSC payloads first, and record the results in the pull request
+- [x] 10.2 Deploy this branch to test 1 in shell mode, with the seven object ids and `DOCS_OBJECTS_ORIGIN` set to the non-prod bucket
+- [x] 10.3 Run the test-site checks in the design's Migration Plan, step 3, RSC payloads first, and record the results in the pull request. Passed on test 1, except the proxy cache reset on redeploy, not yet observed
 
 ## 11. Cut-over
 
