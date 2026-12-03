@@ -74,6 +74,7 @@ class Consumer(
     private var heartbeat: Job? = null
     private var registration: Job? = null
     private var memorySampling: Job? = null
+    private val memoryWarned = AtomicBoolean(false)
 
     val finished = CompletableDeferred<Unit>()
 
@@ -405,15 +406,13 @@ class Consumer(
 
     private fun startMemorySampling(sampler: MemorySampler) {
         memorySampling = scope.launch(Dispatchers.IO) {
-            var failed = false
             while (isActive && !shutdownStarted.get()) {
                 // Offline, Paho buffers QoS 0 too, and a full buffer would block results.
                 if (link.connected) {
                     try {
                         publishMemory(sampler.read())
                     } catch (error: Exception) {
-                        if (!failed) log("⚠️  Memory samples are not published: ${error.message}")
-                        failed = true
+                        memoryFailed(error)
                     }
                 }
                 delay(MEMORY_INTERVAL_MS)
@@ -434,8 +433,15 @@ class Consumer(
                 put("unit", "kb")
                 put("platform", platform)
             }
-            link.publish("qvac/app-memory", toJson(sample).toString().toByteArray(), 0)
+            link.publish("qvac/app-memory", toJson(sample).toString().toByteArray(), 0) { error ->
+                if (error != null && !shutdownStarted.get()) memoryFailed(error)
+            }
         }
+    }
+
+    /** Warns once; the run goes on without memory samples. */
+    private fun memoryFailed(error: Throwable) {
+        if (memoryWarned.compareAndSet(false, true)) log("⚠️  Memory samples are not published: ${error.message}")
     }
 
     private suspend fun finalize() {
