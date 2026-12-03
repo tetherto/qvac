@@ -276,6 +276,7 @@ test('resolve: cancelled while a cleanup holds the models folder, it rejects as 
 })
 
 test('deleteCache: a model another app links stays on disk', async (t) => {
+  useTempHome(t)
   stubClient(t, { clearBlob: async () => {} })
   const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
   fs.mkdirSync(path.dirname(shared), { recursive: true })
@@ -300,6 +301,7 @@ test('deleteCache: a model another app links stays on disk', async (t) => {
 })
 
 test('deleteCache: while a model is being resolved, only the link goes', async (t) => {
+  useTempHome(t)
   stubClient(t, { clearBlob: async () => {} })
   const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
   fs.mkdirSync(path.dirname(shared), { recursive: true })
@@ -321,6 +323,7 @@ test('deleteCache: while a model is being resolved, only the link goes', async (
 })
 
 test('deleteCache: while a model is being resolved, a paused download is still discarded', async (t) => {
+  useTempHome(t)
   stubClient(t, { clearBlob: async () => {} })
   const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
   const partial = `${shared}.part`
@@ -340,6 +343,7 @@ test('deleteCache: while a model is being resolved, a paused download is still d
 })
 
 test('getModelInfo: a model loaded through its link counts as loaded', async (t) => {
+  useTempHome(t)
   const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
   fs.mkdirSync(path.dirname(shared), { recursive: true })
   fs.writeFileSync(shared, 'qwen')
@@ -363,6 +367,7 @@ test('getModelInfo: a model loaded through its link counts as loaded', async (t)
 })
 
 test('deleteCache: a model this app has loaded is refused', async (t) => {
+  useTempHome(t)
   stubClient(t, { clearBlob: async () => {} })
   const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
   fs.mkdirSync(path.dirname(shared), { recursive: true })
