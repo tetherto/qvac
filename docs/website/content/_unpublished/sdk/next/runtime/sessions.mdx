@@ -2,7 +2,7 @@
 title: Caller sessions
 sidebarTitle: Sessions
 icon: Users
-description: Let several callers share one SDK runtime, each with its own requests, cancellation scope and model leases.
+description: Let several callers share one SDK runtime, in the owner's process or in other processes, each with its own requests, cancellation scope, model leases and grant.
 schemaType: HowTo
 ---
 
@@ -21,8 +21,10 @@ Calls made without a session run as the **owner**. Existing single-caller code n
 ## Functions
 
 1. `openSession({ name?, grant? })` — returns a session handle at once. The open round trip runs in the background; calls on the handle wait for it.
-2. `session.close()` — ends the session. It does not stop the runtime.
-3. `close()` — the owner's shutdown. It stops the runtime and ends every session.
+2. `mintSessionToken({ name?, grant })` — the owner's call. Returns a `descriptor` that another process passes to `connectSession()`. See [Sessions in another process](#sessions-in-another-process).
+3. `connectSession(descriptor)` — connects to a runtime another process owns and returns the session handle the token opens.
+4. `session.close()` — ends the session. It does not stop the runtime.
+5. `close()` — the owner's shutdown. It stops the runtime and ends every session opened on it.
 
 For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
@@ -50,7 +52,7 @@ A loaded model records which sessions hold it.
 
 ## Owner-only operations
 
-[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver) and [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) change the runtime for every session, so only the owner may call them. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
+[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) and `mintSessionToken()` change the runtime for every session or open new ones, so only the owner may call them. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
 
 ## Capability grants
 
@@ -74,17 +76,59 @@ const skills = openSession({
 - The open fails with `SessionGrantInvalidError` when a permission is malformed, listed twice, or names an operation no registered plugin declares.
 - The grant is fixed for the life of the session. `session.grant` holds it.
 
-A grant restricts only code that reaches the runtime through the session handle and nothing else. Code that can import `@qvac/sdk` or hold its own connection to the worker calls as the owner, which no grant restricts. Give a grant-limited session to code across a process boundary, such as a skill runner the harness reaches only through a proxy. A grant does not authenticate callers.
+A grant opened with `openSession()` restricts only code that reaches the runtime through the session handle and nothing else. Code in the owner's process that calls the module-level functions runs as the owner, which no grant restricts. To limit code you do not trust, run it in another process and give it a session through [`mintSessionToken()`](#sessions-in-another-process): the runtime then runs every request of that process as its session.
+
+## Sessions in another process
+
+A process that started a runtime, through the SDK's worker or with `@qvac/inference` on Bare, is its **owner**. Another process of the same user can use that runtime as a **caller**, with one session and no runtime of its own:
+
+```ts
+import { mintSessionToken, connectSession, capabilityPermissions, CAPABILITY_CONTRACTS } from '@qvac/sdk'
+
+// Owner: mint a token for one session, limited to a grant.
+const access = await mintSessionToken({
+  name: 'skill-runner',
+  grant: capabilityPermissions(CAPABILITY_CONTRACTS.embedding)
+})
+child.stdin.write(access.descriptor + '\n')
+
+// Caller, in the other process:
+const session = await connectSession(descriptorReadFromStdin)
+const { embedding } = await session.embed({ modelId, text: 'hello' })
+await session.close()
+```
+
+- **The descriptor** names the runtime's socket and holds a token for one session. It works once, within 60 seconds. Pass it on a channel only the caller reads, such as its standard input: a command-line argument or an environment variable is readable by other processes of the same user.
+- **The grant is required.** A token never opens an unrestricted session. `access.sessionId` is the id the session gets once the caller connects.
+- **The connection.** The runtime listens on a Unix domain socket in a directory only the current user can open, `<home>/.qvac/runtimes/` or, where that path is too long for a socket, a directory under the system's temporary directory. On Windows it listens on a named pipe. It starts listening at the first `mintSessionToken()`. The token never crosses the connection: the runtime proves that it holds it, and the caller proves the same only after checking the runtime's proof. Connecting and the handshake must finish within `timeoutMs`, 5 seconds by default.
+- **Ownership.** The caller cannot stop the runtime, change its configuration, open other sessions or call the owner-only operations. It runs with the runtime's configuration: cache directory, deadlines, logging, plugins and device defaults are the owner's. Per-call options such as `timeout` and shorter deadlines still apply.
+- **Ending.** `session.close()` ends the connection, and the runtime closes the session; the runtime keeps running. The runtime also closes the session of a caller whose connection ends any other way, for example when the caller's process exits: it cancels the session's requests and releases its model leases.
+
+### Hosts
+
+| Host | Can be | Caller API |
+|---|---|---|
+| Node.js, Bun, Electron with `@qvac/sdk` | Owner and caller | `connectSession` of `@qvac/sdk` |
+| Bare with `@qvac/inference` | Owner and caller | `connectSession` of `@qvac/inference`, which sends requests of the wire contract |
+| Python | Owner and caller | `connect_session` of `tetherto.qvac_sdk` |
+| Kotlin, desktop JVM | Owner and caller; a Unix domain socket needs JDK 16 or newer | `connectSession` |
+| Kotlin, Android | Owner and caller within one app | `connectSession` |
+| Expo / React Native | Owner only from the app's JavaScript; callers are Bare worklets of the same app | `connectSession` of `@qvac/inference` in the worklet |
+
+On mobile each app keeps its runtime to itself: the socket is in the app's private storage, so only code of the same app can connect, never another app. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare.
 
 ## Runtime loss
 
 When the worker exits or the owner calls `close()`, every session ends:
 
-- Later calls on a session fail locally with `SessionInvalidatedError`.
+- Later calls on a session fail locally with `SessionInvalidatedError`. In a caller's process its `reason` is `disconnected`.
 - Calls that name a model the session had loaded fail with `ModelHandleInvalidatedError` until the model is loaded again.
-- Calls in flight when the worker exits fail with `WorkerCrashedError`.
+- In the owner's process, calls in flight when the worker exits fail with `WorkerCrashedError`.
+- In a caller's process, calls in flight when the connection ends fail with `EndpointConnectionLostError`.
 
-The SDK does not reconnect a session or restart the worker.
+The endpoint errors carry `recoverable`. It is `true` only for an `EndpointConnectFailedError` whose `reason` is `timeout`: the runtime did not finish the handshake in time, and connecting again with the same descriptor may succeed while it is unused. Every other endpoint error is final for that descriptor or session. `recoverable` says nothing about whether an interrupted request is safe to send again.
+
+The SDK does not reconnect a session or restart the worker. A caller whose runtime ended needs a new descriptor from the owner.
 
 ## Example
 
@@ -138,4 +182,10 @@ The following script opens two sessions that share one model by lease, shows tha
 - `ModelReconfiguredError` — a load, from a session that holds no lease, of a configuration whose model was since reloaded with another configuration.
 - `OwnerOnlyError` — a session called an owner-only operation.
 - `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover.
-- `SessionGrantInvalidError` — the grant passed to `openSession()` names a permission the worker does not have.
+- `SessionGrantInvalidError` — the grant passed to `openSession()` or `mintSessionToken()` names a permission the worker does not have.
+- `SessionTokenRejectedError` — `connectSession()` with a token that is unknown, expired or already used.
+- `EndpointConnectFailedError` — `connectSession()` found nothing listening at the address (`reason: 'unreachable'`), did not finish within its time limit (`timeout`), or reached a process that is not the runtime the descriptor names (`wrong-runtime`).
+- `EndpointProtocolIncompatibleError` — the descriptor or the runtime speaks a protocol version this SDK does not.
+- `EndpointConnectionLostError` — a call in flight in a caller's process when its connection to the runtime ended.
+- `SessionConnectUnavailableError` — `connectSession()` of `@qvac/sdk` in React Native JavaScript or on Bare.
+- `SessionEndpointUnavailableError` — `mintSessionToken()` when the runtime cannot open its socket.
