@@ -765,6 +765,43 @@ describe('fine-tuning jobs', () => {
     }
   })
 
+  it('keeps the model busy after cancelling a job whose slow pause has not settled', async () => {
+    const state = openaiState(app.qvac)
+    state.fineTuningPauseMsOverride = 50
+    try {
+      const job = await createJob()
+      await waitFor(() => ops.runs.length === 1, 'the SDK run')
+      ops.runs[0]!.progress({})
+      await waitFor(() => stored(job.id).status === 'running', 'running')
+      ops.holdControls = true
+
+      await app.inject({ method: 'POST', url: `/v1/fine_tuning/jobs/${job.id}/pause` })
+      ops.runs[0]!.finish('PAUSED')
+      await waitFor(() => stored(job.id).status === 'paused', 'paused')
+      const cancel = await app.inject({
+        method: 'POST',
+        url: `/v1/fine_tuning/jobs/${job.id}/cancel`
+      })
+      assert.equal((cancel.json() as Job).status, 'cancelled', cancel.payload)
+      assert.notEqual(stored(job.id).pausing, null)
+
+      const busy = await create({ model: 'chat-a', training_file: upload(app, DATASET) })
+      assert.equal(busy.statusCode, 409, busy.payload)
+      assert.equal(code(busy), 'model_busy')
+      const unload = await app.inject({ method: 'DELETE', url: '/v1/models/chat-a' })
+      assert.equal(code(unload), 'model_busy')
+      assert.equal(ops.runs.length, 1)
+
+      ops.holdControls = false
+      ops.releaseControls()
+      await waitFor(() => stored(job.id).pausing === null, 'the pause call to settle')
+      await createJob()
+      await waitFor(() => ops.runs.length === 2, 'the new run')
+    } finally {
+      delete state.fineTuningPauseMsOverride
+    }
+  })
+
   it('cancels a paused job without calling the SDK', async () => {
     const job = await createJob()
     await waitFor(() => ops.runs.length === 1, 'the SDK run')
@@ -1053,6 +1090,24 @@ describe('fine-tuning job eviction', () => {
     assert.deepEqual(evicted, [done.id])
     assert.equal(store.activeFor('a'), running)
     assert.equal(store.activeFor('b'), stopping)
+  })
+
+  it('keeps a cancelled job whose pause call is pending', () => {
+    const evicted: string[] = []
+    const store = createFineTuningJobsStore({
+      maxEntries: 1,
+      onEvict: (job) => evicted.push(job.id)
+    })
+    const pausing = store.create(storeInput('a'))
+    store.setStatus(pausing, 'cancelled')
+    pausing.pausing = new Promise(() => {})
+    assert.equal(store.activeFor('a'), pausing)
+    assert.equal(store.hasRoom(), false)
+    pausing.pausing = null
+    assert.equal(store.activeFor('a'), undefined)
+    assert.equal(store.hasRoom(), true)
+    store.create(storeInput('b'))
+    assert.deepEqual(evicted, [pausing.id])
   })
 
   it('has no room when every job still holds a model', () => {

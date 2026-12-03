@@ -86,6 +86,16 @@ export interface FineTuningJob extends FineTuningJobResource {
   pausing: Promise<void> | null
 }
 
+/** The SDK holds the model until both the run and any pause call have settled. */
+export function sdkHoldsModel(job: FineTuningJob): boolean {
+  return job.run !== null || job.pausing !== null
+}
+
+/** Active jobs keep their model; finished ones keep it while the SDK is still stopping. */
+function holdsModel(job: FineTuningJob): boolean {
+  return ACTIVE_STATUSES.has(job.status) || sdkHoldsModel(job)
+}
+
 export function fineTuningJobResource(job: FineTuningJob): FineTuningJobResource {
   const {
     sdkModelId,
@@ -179,8 +189,8 @@ export function createFineTuningJobsStore(
   const jobs = createJobsStore<FineTuningJob>({
     ...(options.maxEntries !== undefined ? { maxEntries: options.maxEntries } : {}),
     createdAt: (job) => order.get(job) ?? 0,
-    // A job whose run hasn't settled still holds its model, so it must stay visible to `activeFor`.
-    evictable: (job) => !ACTIVE_STATUSES.has(job.status) && job.run === null,
+    // A job that still holds its model must stay visible to `activeFor`.
+    evictable: (job) => !holdsModel(job),
     ...(options.onEvict !== undefined ? { onEvict: options.onEvict } : {})
   })
 
@@ -248,12 +258,7 @@ export function createFineTuningJobsStore(
     all: jobs.values,
 
     activeFor(sdkModelId): FineTuningJob | undefined {
-      // A cancelled job holds the model until its SDK run has actually stopped.
-      return jobs
-        .values()
-        .find(
-          (j) => j.sdkModelId === sdkModelId && (ACTIVE_STATUSES.has(j.status) || j.run !== null)
-        )
+      return jobs.values().find((j) => j.sdkModelId === sdkModelId && holdsModel(j))
     },
 
     hasRoom: jobs.hasRoom,

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { HttpError } from '@/serve/lib/http-error'
 import { unloadModel } from '@/serve/core/lifecycle'
 import type { ModelState } from '@/serve/core/model-registry'
+import { sdkHoldsModel } from '@/serve/extensions/openai/fine-tuning-jobs-store'
 
 const modelIdParams = z.object({ id: z.string().min(1) })
 
@@ -111,7 +112,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         .all()
         .find(
           (job) =>
-            job.run !== null &&
+            sdkHoldsModel(job) &&
             (job.model === id || (entry.sdkModelId !== null && job.sdkModelId === entry.sdkModelId))
         )
       if (training) {
