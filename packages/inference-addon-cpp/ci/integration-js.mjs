@@ -31,9 +31,14 @@ export function testPackage(dir, { asan, env }) {
       LDFLAGS: '-fsanitize=address'
     }
     const lib = spawnSync('cc', ['-print-file-name=libasan.so'], { encoding: 'utf8' }).stdout.trim()
+    // Bare can load the addon's C++ runtime only at dlopen time. ASan must see
+    // __cxa_throw during startup to install its exception interceptor.
+    const cpp = spawnSync('cc', ['-print-file-name=libstdc++.so.6'], {
+      encoding: 'utf8'
+    }).stdout.trim()
     test = {
       ...env,
-      LD_PRELOAD: lib,
+      LD_PRELOAD: `${lib}:${cpp}`,
       ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=1:alloc_dealloc_mismatch=0'
     }
   }
