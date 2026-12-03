@@ -4,7 +4,12 @@ import test from 'node:test'
 import { generateExportName } from '../models/update-models/naming.ts'
 import * as modelConstants from '../src/models/constants.ts'
 import { groupCompanionSets } from '../models/update-models/companions.ts'
-import { generateModelsFileContent } from '../models/update-models/codegen.ts'
+import {
+  assertAliasesPointAtConstants,
+  generateModelsFileContent,
+  MODEL_EXPORT_COMPATIBILITY_ALIASES
+} from '../models/update-models/codegen.ts'
+import { assertNamesKeepTheirFiles, loadPublishedNames } from '../models/update-models/history.ts'
 import { synthesizeServeConfig } from '../src/managed/config-synthesizer.ts'
 
 const { allModels } = modelConstants
@@ -199,6 +204,190 @@ test('generated Parakeet names match the SDK and work in managed config', () => 
     assert.equal(model.name, sdkName, model.registryPath)
     const config = synthesizeServeConfig([model.name])
     assert.equal(config.serve.models[model.name]?.model, sdkName)
+  }
+})
+
+function processed(
+  registryPath: string,
+  overrides: Partial<Parameters<typeof generateModelsFileContent>[0][number]> = {}
+) {
+  return {
+    registryPath,
+    registrySource: 's3',
+    modelId: registryPath.split('/').pop()!,
+    addon: 'ocr' as const,
+    engine: 'ggml-ocr' as const,
+    modelName: '',
+    tags: [] as string[],
+    quantization: '',
+    params: '',
+    expectedSize: 1,
+    sha256Checksum: '',
+    blobCoreKey: '',
+    blobBlockOffset: 0,
+    blobBlockLength: 1,
+    blobByteOffset: 0,
+    ...overrides
+  }
+}
+
+function exportedNames(source: string): string[] {
+  return [...source.matchAll(/^export const (\w+): ModelConstant<"\w+"> = allModels\[/gm)].map(
+    (match) => match[1]!
+  )
+}
+
+test('naming: a second model with a taken name is an error, not a numbered name', () => {
+  const usedNames = new Set<string>()
+  const name = (path: string) =>
+    generateExportName({
+      path,
+      engine: 'whispercpp-transcription',
+      name: '',
+      quantization: '',
+      params: '',
+      tags: [],
+      usedNames
+    })
+
+  assert.equal(name('repo1/ggml-tiny.bin'), 'WHISPER_TINY')
+  assert.throws(() => name('repo2/ggml-tiny.bin'), /Model export name collision: WHISPER_TINY/)
+})
+
+test('codegen names clashing files by their distinguishing tags, else their filenames', () => {
+  const output = generateModelsFileContent([
+    processed('ocr/doctr/crnn_mobilenet_v3_small.gguf', { tags: ['ocr', 'recognizer', 'doctr'] }),
+    processed('ocr/doctr/db_mobilenet_v3_large.gguf', { tags: ['ocr', 'detector', 'doctr'] }),
+    ...['tiny_acft_q8_0.bin', 'tiny_en_acft_q8_0.bin'].map((file) =>
+      processed(`whisper/ggml-futo/${file}`, {
+        addon: 'whisper',
+        engine: 'whispercpp-transcription',
+        tags: ['transcription', 'ggml', 'whisper-futo']
+      })
+    )
+  ])
+
+  assert.deepEqual(exportedNames(output), [
+    'OCR_DOCTR_RECOGNIZER',
+    'OCR_DOCTR_DETECTOR',
+    'WHISPER_TINY_ACFT_Q8_0',
+    'WHISPER_TINY_EN_ACFT_Q8_0'
+  ])
+  assert.ok(
+    output.includes(
+      '/** @deprecated Use `OCR_DOCTR_RECOGNIZER`. Loads the same model. */\nexport const OCR_DOCTR:'
+    )
+  )
+})
+
+test('codegen fails on a name clash neither tags nor filenames settle', () => {
+  assert.throws(
+    () =>
+      generateModelsFileContent(
+        ['repo1', 'repo2'].map((repo) =>
+          processed(`${repo}/ggml-tiny.bin`, {
+            addon: 'whisper',
+            engine: 'whispercpp-transcription'
+          })
+        )
+      ),
+    /Model export name collision: WHISPER_TINY for repo1\/ggml-tiny\.bin, repo2\/ggml-tiny\.bin/
+  )
+})
+
+test('every renamed provider constant stays a deprecated alias of the file it loaded', () => {
+  const exports = modelConstants as Record<string, unknown>
+  for (const [legacyName, canonicalName] of Object.entries(MODEL_EXPORT_COMPATIBILITY_ALIASES)) {
+    const legacy = exports[legacyName] as { name: string; registryPath: string } | undefined
+    const canonical = allModels.find((model) => model.name === canonicalName)
+    assert.ok(canonical, `${canonicalName} is in the catalog`)
+    assert.equal(legacy?.name, legacyName, `${legacyName} keeps its published name`)
+    assert.equal(legacy?.registryPath, canonical.registryPath, `${legacyName} loads the same file`)
+  }
+})
+
+test('update-models keeps a published name when a sibling leaving the clash would rename it', () => {
+  const voices = 'cosy_voice/2026-07-23'
+  const current = [
+    { name: 'VOICE_ZH', registryPath: `${voices}/voice-zh-2.gguf` },
+    { name: 'VOICE_ZH_FEMALE', registryPath: `${voices}/voice-zh-female.gguf` }
+  ]
+  const published = new Set(['VOICE_ZH', 'VOICE_ZH_FEMALE'])
+  const named = [
+    { ...processed(`${voices}/voice-zh-2.gguf`), name: 'VOICE_ZH_2' },
+    { ...processed(`${voices}/voice-zh-female.gguf`), name: 'VOICE_FEMALE' }
+  ]
+
+  assert.throws(
+    () => assertNamesKeepTheirFiles(named, current, published, {}),
+    /Published names would disappear:\n {2}VOICE_ZH: renamed to VOICE_ZH_2/
+  )
+  assert.doesNotThrow(() =>
+    assertNamesKeepTheirFiles(named, current, published, {
+      VOICE_ZH: 'VOICE_ZH_2',
+      VOICE_ZH_FEMALE: 'VOICE_FEMALE'
+    })
+  )
+  assert.throws(
+    () => assertAliasesPointAtConstants({ OLD: 'NEW', NEW: 'NEWER' }),
+    /OLD points to NEW, which is itself an alias; point it at NEWER/
+  )
+})
+
+test('the published provider catalog lists its constants, not its aliases', () => {
+  const published = loadPublishedNames(
+    new URL('../src/models/constants.ts', import.meta.url).pathname
+  )
+  assert.ok(published.has('OCR_DOCTR_RECOGNIZER'))
+  assert.ok(!published.has('OCR_DOCTR'))
+})
+
+test('TranslatePsy Nano packs take the SDK names, with vocab and lex in each set', () => {
+  const root = 'qvac/TranslatePsy-AfriNano/resolve/abc/en-xx/Base/intgemm/'
+  const grouped = groupCompanionSets(
+    ['model.intgemm.alphas.bin', 'vocab.spm', 'lex.50.50.enxx.s2t.bin'].map((file) =>
+      processed(`${root}${file}`, {
+        addon: 'nmt',
+        engine: 'nmtcpp-translation',
+        modelName: 'TranslatePsy-AfriNano'
+      })
+    )
+  )
+  const output = generateModelsFileContent(grouped)
+
+  assert.deepEqual(exportedNames(output), ['TRANSLATEPSY_AFRINANO_EN_XX_BASE'])
+  assert.ok(output.includes('name: "TRANSLATEPSY_AFRINANO_EN_XX_BASE_VOCAB"'))
+  assert.ok(output.includes('name: "TRANSLATEPSY_AFRINANO_EN_XX_BASE_LEX"'))
+})
+
+test('managed config accepts a deprecated constant name', () => {
+  const config = synthesizeServeConfig(['OCR_DOCTR'])
+  assert.equal(config.serve.models['OCR_DOCTR']?.model, 'OCR_DOCTR')
+})
+
+test('provider constants share the SDK name of every file both catalogs export', () => {
+  // SDK constants under their current names, not the compatibility aliases.
+  const sdkCatalogNames = new Set(
+    (inferenceModels['models'] as readonly { name: string }[]).map((model) => model.name)
+  )
+  const sdkNameByPath = new Map(
+    Object.entries(inferenceModels)
+      .filter(([name, value]) => {
+        const model = value as { src?: unknown; name?: unknown } | null
+        return typeof model?.src === 'string' && model.name === name && sdkCatalogNames.has(name)
+      })
+      .map(([name, value]) => [(value as { registryPath: string }).registryPath, name])
+  )
+  const providerExports = Object.entries(modelConstants as Record<string, unknown>).filter(
+    ([name, value]) =>
+      typeof (value as { src?: unknown } | null)?.src === 'string' &&
+      (value as { name: string }).name === name &&
+      !(name in MODEL_EXPORT_COMPATIBILITY_ALIASES)
+  )
+
+  for (const [name, value] of providerExports) {
+    const sdkName = sdkNameByPath.get((value as { registryPath: string }).registryPath)
+    if (sdkName !== undefined) assert.equal(name, sdkName)
   }
 })
 

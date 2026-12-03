@@ -37,8 +37,8 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 
 namespace {
 
-// A group's prompt-processing speed: its prefill tokens over the decode time
-// spent on them. Zero when no prefill was timed.
+// A group's prompt-processing speed: its prefill tokens over the decode and
+// media-eval time spent on them. Zero when no prefill was timed.
 double groupPrefillTps(
     const uint64_t prefillTokens, const std::chrono::nanoseconds duration) {
   const double seconds = std::chrono::duration<double>(duration).count();
