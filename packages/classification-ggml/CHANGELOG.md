@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- BridgeDepth's relative-position attention reads the query, key and value
+  chunks of the gathered position table through strided views, so each chunk
+  is copied once instead of twice: three fewer copies per attention block. On
+  a Radeon 890M (Vulkan), a 320x240 pair goes from 271.8 to 266.7 ms and a
+  640x480 pair from 1014 to 1008 ms. The output does not change on the CPU or
+  on Vulkan. The change is in the native addon, so it ships with the next
+  prebuild ([#6045](https://github.com/tetherto/qvac/pull/6045)).
+
 ## [0.43.1] - 2026-11-27
 
 ### Changed
