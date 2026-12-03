@@ -1,6 +1,8 @@
 import RPC from 'bare-rpc'
 import type { IPC as WorkerIPC } from 'bare-stow-host'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -14,7 +16,12 @@ import {
   WorkerShutdownError,
   WorkerStartupError
 } from '@/utils/errors-client'
-import type { QvacConfig, RuntimeContext } from '@qvac/inference/surface'
+import {
+  EndpointConnectFailedError,
+  type EndpointCrypto,
+  type QvacConfig,
+  type RuntimeContext
+} from '@qvac/inference/surface'
 import { bundledSdkMismatch, bundledTarget, installedSdkVersion } from './bundle-stamp'
 import { getPearRuntime, type PearRuntime } from './pear-runtime'
 import { start as startUnbundled } from './unbundled-harness'
@@ -510,4 +517,37 @@ export async function close() {
   } finally {
     closePromise = null
   }
+}
+
+/** HMAC-SHA256 and random bytes for the handshake of `connectSession()`. */
+export const endpointCrypto: EndpointCrypto = {
+  hmac: (key, data) => crypto.createHmac('sha256', key).update(data).digest(),
+  randomBytes: (size) => crypto.randomBytes(size)
+}
+
+/**
+ * Opens the socket of a runtime that another process owns: a Unix domain
+ * socket path, or a named pipe path on Windows.
+ *
+ * @throws {EndpointConnectFailedError} With reason `unreachable` when nothing
+ *   accepts connections at the address.
+ */
+export function openEndpointSocket(address: string): Promise<net.Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(address)
+    const onError = (cause: Error) => {
+      reject(
+        new EndpointConnectFailedError(
+          'unreachable',
+          `nothing accepts connections at ${address}`,
+          cause
+        )
+      )
+    }
+    socket.once('error', onError)
+    socket.once('connect', () => {
+      socket.off('error', onError)
+      resolve(socket)
+    })
+  })
 }

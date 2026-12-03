@@ -1223,3 +1223,14 @@ export class ModelRegistryModelNotFoundError extends QvacErrorBase {
 }
 
 export { RpcServerOperationError, ModelRegistryBusyError } from '@qvac/inference/surface'
+
+// The runtime endpoint's errors. The handshake of `connectSession` raises the
+// classes of @qvac/inference, so the SDK uses the same classes.
+export {
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  EndpointConnectionLostError,
+  EndpointConnectFailedError,
+  type EndpointConnectFailure
+} from '@qvac/inference/surface'
