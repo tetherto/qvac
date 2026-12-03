@@ -1,5 +1,6 @@
 // Browser replacement for resources/native.ts. The native CPU and GPU probes
-// have no browser equivalent, so both collectors report `unavailable`.
+// have no browser equivalent, so the collector reports both as failed with
+// the module unavailable, and the process memory probes as `unavailable`.
 import type { ResourceCollectorDependencies } from '@/resources/types'
 import { browser } from './globals'
 
