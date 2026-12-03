@@ -2,7 +2,11 @@
   "dependencies": [
     {
       "name": "bergamot-translator",
-      "version>=": "1.0.2"
+      "version>=": "1.0.2#1"
+    },
+    {
+      "name": "marian-dev",
+      "version>=": "1.0.0#3"
     },
     {
       "name": "qvac-lib-inference-addon-cpp",
@@ -27,11 +31,6 @@
     {
       "name": "flatbuffers",
       "version": "23.5.26"
-    },
-    {
-      "name": "marian-dev",
-      "version": "1.0.0",
-      "port-version": 1
     }
   ]
 }
