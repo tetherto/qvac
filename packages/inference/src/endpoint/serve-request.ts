@@ -1,23 +1,24 @@
 import {
   PROFILING_KEY,
-  nowMs,
   type Request,
   type Response,
   type ProfilingRequestMeta
-} from '@qvac/inference/surface'
-import { send, stream, duplex, dispatchTransport } from '@qvac/inference/engine'
+} from '@/schemas/index'
+import { nowMs } from '@/profiling/clock'
+import { send, stream, duplex } from '@/dispatch'
+import { dispatchTransport } from '@/dispatch-transport'
 import type RPC from 'bare-rpc'
 import type { AbortSignal } from 'bare-abort-controller'
-import { sendErrorResponse, sendStreamErrorResponse } from '@/server/error-handlers'
-import { PluginHandlerTypeMismatchError } from '@/utils/errors-server'
-import { handleInitConfig, isInitConfigMessage } from './handler-utils'
-import { createServerProfiler, type ServerProfiler } from '@/server/rpc/profiling'
+import { sendErrorResponse, sendStreamErrorResponse } from '@/endpoint/error-responses'
+import { PluginHandlerTypeMismatchError } from '@/errors/index'
+import { handleInitConfig, isInitConfigMessage } from '@/endpoint/owner-config'
+import { createServerProfiler, type ServerProfiler } from '@/profiling/profiler'
 import {
   createResponseStreamLoggingErrors,
   isTerminalChunk,
   signalOnCancelOrStreamClose
-} from '@/server/rpc/rpc-utils'
-import { createProgressThrottle } from '@/server/rpc/progress-throttle'
+} from '@/endpoint/rpc-utils'
+import { createProgressThrottle } from '@/endpoint/progress-throttle'
 
 type Transport = 'reply' | 'stream' | 'progress' | 'duplex' | undefined
 

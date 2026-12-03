@@ -1,8 +1,8 @@
 import RPC from 'bare-rpc'
 import { AbortController, type AbortSignal } from 'bare-abort-controller'
-import { getServerLogger } from '@/logging'
+import { getEngineLogger } from '@/logging/index'
 
-const logger = getServerLogger()
+const logger = getEngineLogger()
 
 let commandCounter = 0
 
