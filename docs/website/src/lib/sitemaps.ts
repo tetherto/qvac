@@ -7,7 +7,7 @@ import { NS, XML, escape } from '@/lib/sitemap-index';
  * The sitemaps, split the way the site is built.
  *
  * Each published line is its own build, so each line publishes its own
- * sitemap at `/<collection>/<version>/sitemap.xml`, listing its pages at their
+ * sitemap at `/<collection>/<version>/sitemap-line.xml`, listing its pages at their
  * canonical, versioned URLs. The shell publishes the sitemap of the pages it
  * renders itself, and `/sitemap.xml` as an index naming both. The index is
  * generated from the versions files alone, so the shell never reads the

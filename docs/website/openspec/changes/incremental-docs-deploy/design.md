@@ -92,10 +92,11 @@ The rules are written in this order:
 1. Markdown negotiation `303!` rules. Unchanged, but their depth is extended to 7 segments, because `/sdk/v0.24/a/b/c/d/` has 6.
 2. Move and rename `301`s, and the dropped-page rules. Unchanged.
 3. Retired-line `301`s. Generated, unchanged.
-4. Each published line, the latest included:
-   - `/sdk/v0.25/*  <origin>/<id>/sdk/v0.25/:splat  200`. This rule also matches the dotted root `/sdk/v0.25/`.
-   - `/sdk/v0.25  /sdk/v0.25/  301`. It is placed after the splat. Placed before it, it would also match the slash form and loop.
-   - `/sdk/v0.25.md  <origin>/<id>/sdk/v0.25.md  200`. The root's Markdown twin lives outside the line prefix.
+4. Each published line, the latest included. `<t>` is `<origin>/sdk/v0.25/<id>/sdk/v0.25`:
+   - `/sdk/v0.25/  <t>  200`, then `/sdk/v0.25/:a/  <t>/:a  200` and one rule per depth up to five placeholders. The store's public endpoint answers no key ending in a slash (measured on the non-prod bucket: the key exists and answers 404), and a splat cannot drop the slash, so each slash form goes to the page's bare key. A placeholder matches a dotted segment when the path ends in a slash.
+   - `/sdk/v0.25/*  <t>/:splat  200`, for every request without the slash: a bare page, an asset, a Markdown twin, a route payload.
+   - `/sdk/v0.25  /sdk/v0.25/  301`. It is placed after the root's own rule. Placed before it, it would also match the slash form and loop.
+   - `/sdk/v0.25.md  <t>.md  200`. The root's Markdown twin lives outside the line prefix.
 5. Each collection's aliases, after all its lines:
    - `/sdk/latest/*  /sdk/v0.25/:splat  302`
    - `/sdk/latest.md  /sdk/v0.25.md  302`
@@ -110,18 +111,17 @@ How these rules behave:
 - `/sdk/llms-full.txt` is not a shell file, so it falls into the alias and resolves to the latest line's corpus.
 - A version-less page with `Accept: text/markdown` takes `303` to its `.md` twin, then `302` into the latest line. That is two hops.
 - `<origin>` comes from `DOCS_OBJECTS_ORIGIN`, set per Sevalla site.
-- The rule count is 3 per line plus 5 per collection.
+- The rule count is 9 per line plus 5 per collection.
 
 Alternative rejected: one `/:collection/:version/*` placeholder rule. Placeholders never match a dotted segment on a bare path, and the rule requires stable keys, which D1 rejects.
 
 ### D4. Storage keys
 
-- Each HTML page is uploaded under three keys:
+- Each HTML page is uploaded under two keys:
   - `X/index.html`;
-  - `X/`;
   - `X`.
 
-  The bucket has no index documents. Pretty URLs never adds a slash to a path with a dot, and every versioned path has one. The bare key keeps today's behavior: `200`, with a canonical URL naming the slash form.
+  The bucket has no index documents, and its public endpoint answers no key ending in a slash, so a page's trailing-slash URL is proxied to the bare key (D3). Pretty URLs never adds a slash to a path with a dot, and every versioned path has one. The bare key keeps today's behavior for bare requests: `200`, with a canonical URL naming the slash form.
 - `.md`, `.txt`, RSC payloads and assets keep their exact keys.
 - `Content-Type` is always set explicitly, never inferred from an extension. A bare key can end in a dotted segment.
 - Objects never change, so the bucket's CDN cache can hold them for as long as Sevalla allows.
@@ -363,7 +363,7 @@ This pull request is the cut-over. The seven in-place folders leave `main` in it
 2. Build and upload the seven in-place lines from a workstation (D7b), against the non-prod bucket.
 3. Deploy this branch to test 1 in shell mode, with `DOCS_OBJECTS_ORIGIN` set to the non-prod bucket. Run the test-site checks:
    - RSC payloads first: status, `Content-Type`, compression, and soft navigation within a line;
-   - the three keys;
+   - the two keys of a page, and the slash forms reaching the bare key;
    - `_next` and `.css` assets;
    - Accept on proxied pages, including the dotted root;
    - the `latest` and version-less aliases, including `.md`, the bare collection root, and two-hop negotiation;

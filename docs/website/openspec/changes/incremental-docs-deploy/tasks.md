@@ -105,19 +105,19 @@ Each numbered group below is one commit. For each group:
 
 ## 8. Object packaging and upload
 
-- [ ] 8.1 Write `scripts/build-object.ts`. It:
+- [x] 8.1 Write `scripts/build-object.ts`. It:
   - moves `_next` under the prefix;
   - keeps only the object's paths;
-  - emits `urls.json` and `sitemap.xml`;
+  - emits `urls.json` (the line's `sitemap-line.xml` is rendered by its own route);
   - computes the id from the line sha, the site sha, and the latest flag;
   - writes `dist-objects/<id>/`
-- [ ] 8.2 Write `scripts/upload-object.ts`. It:
-  - uploads three keys for each HTML page;
+- [x] 8.2 Write `scripts/upload-object.ts`. It:
+  - uploads two keys for each HTML page, `X/index.html` and `X` (the store's public endpoint answers no key ending in a slash);
   - sets an explicit `Content-Type` per key;
   - refuses keys outside `<collection>/<version>/<id>/`;
   - skips an id that already exists;
   - reads the bucket keys from the environment
-- [ ] 8.3 Add unit tests for the key layout, the `Content-Type` mapping and the id computation
+- [x] 8.3 Add unit tests for the key layout, the `Content-Type` mapping and the id computation
 
 ## 9. Pin workflow
 

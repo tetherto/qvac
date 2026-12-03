@@ -11,6 +11,12 @@ import { DOCUMENTED_SOFTWARE } from '@/lib/versions';
 
 export const SHELL_SITEMAP = '/sitemap-shell.xml';
 
+/**
+ * A line's sitemap, inside the line. Not `sitemap.xml`: Next reads a folder of
+ * that name as its metadata convention and drops the route's parameters.
+ */
+export const LINE_SITEMAP = 'sitemap-line.xml';
+
 export const XML = '<?xml version="1.0" encoding="UTF-8"?>';
 export const NS = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
 
@@ -21,7 +27,7 @@ export function escape(text: string): string {
 /** Where every child sitemap of the index lives, from the versions files. */
 export function childSitemaps(): string[] {
   const lines = DOCUMENTED_SOFTWARE.flatMap((software) =>
-    software.versions.map((line) => `${software.path}/${line.version}/sitemap.xml`),
+    software.versions.map((line) => `${software.path}/${line.version}/${LINE_SITEMAP}`),
   );
   return [SHELL_SITEMAP, ...lines];
 }

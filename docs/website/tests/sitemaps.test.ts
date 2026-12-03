@@ -8,7 +8,7 @@ describe('the sitemap index', () => {
     const lines = DOCUMENTED_SOFTWARE.flatMap((software) => software.versions)
     expect(childSitemaps()).toHaveLength(lines.length + 1)
     expect(childSitemaps()[0]).toBe(SHELL_SITEMAP)
-    for (const url of childSitemaps().slice(1)) expect(url).toMatch(/^\/[a-z0-9/-]+\/v\d+\.\d+\/sitemap\.xml$/)
+    for (const url of childSitemaps().slice(1)) expect(url).toMatch(/^\/[a-z0-9/-]+\/v\d+\.\d+\/sitemap-line\.xml$/)
   })
 
   it('lists every child under the production origin on an indexed site', () => {

@@ -66,21 +66,39 @@ export function publishedLineRules(path: string, version: string): string[] {
 }
 
 /**
- * The three rules of a line proxied to its object. The splat comes first: it
- * also answers the root with its slash, and a splat is the one matcher that
- * reaches a bare path with a dot inside it. The bare root's `301` follows,
- * because a source without a splat matches with or without the trailing
- * slash, and placed first it would redirect the root to itself. The root's
- * Markdown twin sits outside the line's prefix and needs its own rule, or the
- * collection's alias would send it to the current line.
+ * How many path segments below a line's root a proxied page may sit, for the
+ * rules that answer its trailing-slash form. Matches the depth Markdown
+ * negotiation covers in `public/_redirects`.
+ */
+export const PROXIED_DEPTH = 5
+
+/**
+ * The rules of a line proxied to its object.
+ *
+ * The store serves no key ending in a slash, and a page's URL ends in one, so
+ * a request with the slash is sent to the page's bare key. A splat cannot
+ * drop the slash, so the root and each depth below it get a rule of their
+ * own; a placeholder matches a segment with a dot in it when the path ends in
+ * a slash. They come first, and only match the slash form. The splat follows,
+ * for every request without the slash — a bare page, an asset, a Markdown
+ * twin, a route payload — which a splat alone reaches when a segment above
+ * the last carries a dot. Then the bare root's `301`, which must not precede
+ * the root's own rule: a source without a splat matches with or without the
+ * trailing slash. Last, the root's Markdown twin, which sits outside the
+ * line's prefix.
  */
 export function proxiedLineRules(path: string, version: string, object: string, origin: string): string[] {
   const line = `${path}/${version}`
-  const target = `${origin.replace(/\/+$/, '')}/${objectPrefix(path, version, object)}`
+  const target = `${origin.replace(/\/+$/, '')}/${objectPrefix(path, version, object)}${line}`
+  const depths = Array.from({ length: PROXIED_DEPTH }, (_, index) =>
+    Array.from({ length: index + 1 }, (_, segment) => `:${String.fromCharCode(97 + segment)}`).join('/'),
+  )
   return [
-    rule(`${line}/*`, `${target}${line}/:splat`, '200'),
+    rule(`${line}/`, target, '200'),
+    ...depths.map((placeholders) => rule(`${line}/${placeholders}/`, `${target}/${placeholders}`, '200')),
+    rule(`${line}/*`, `${target}/:splat`, '200'),
     rule(line, `${line}/`, '301'),
-    rule(`${line}.md`, `${target}${line}.md`, '200'),
+    rule(`${line}.md`, `${target}.md`, '200'),
   ]
 }
 

@@ -63,6 +63,8 @@ export function planBuild(args: readonly string[]): { env: Record<string, string
         ['bun', 'run', 'scripts/check-artifacts.ts'],
         ['bun', 'run', 'scripts/check-navbar-links.ts'],
         ['bun', 'run', 'scripts/check-breadcrumb-row.ts'],
+        // Last: it moves the assets and writes the object to dist-objects/.
+        ['bun', 'run', 'scripts/build-object.ts'],
       ],
     }
   }
