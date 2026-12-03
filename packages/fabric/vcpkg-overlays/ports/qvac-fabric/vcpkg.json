@@ -111,6 +111,7 @@
     },
     "speech": {
       "description": "Build and install the speech engines from engines/speech (whisper, qvac-parakeet, tts-cpp, audiogen-cpp) with their headers and CMake packages, compiled against this port's ggml. tts-cpp is always a static archive; the other three follow the triplet's library linkage, so a static triplet installs four static archives and a dynamic triplet installs whisper, qvac-parakeet and audiogen-cpp as shared libraries. The engines leave the process-wide ggml logger to the host, and enable their Core ML sidecars on Apple targets. Independent of the llama feature. tts-cpp is built without BLAS and, wherever the mecab port is supported, with MeCab for Japanese text preprocessing.",
+      "supports": "!uwp & !(windows & arm64)",
       "dependencies": [
         {
           "name": "mecab",
