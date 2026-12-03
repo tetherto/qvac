@@ -102,6 +102,8 @@ export function stoppedReadiness(
  * When the worker ends, the watch yields one last state with
  * `runtime.state: 'stopped'`, the reason (`runtime-crashed` or
  * `runtime-shutdown`) and every model and capability not ready, then ends.
+ * A watch opened on a session handle ends without that state when the
+ * session closes, because the runtime is still running.
  * The SDK does not restart the worker; the next call does.
  *
  * @param options - Call options. Abort `options.signal` to end the watch.
@@ -133,8 +135,9 @@ export async function* watchReadiness(options?: AbortableRPCOptions): AsyncGener
     yield stoppedReadiness(last, reason, errorCodeOf(error))
     return
   }
-  // The worker ends a watch only when its runtime closes.
-  if (last !== undefined && options?.signal?.aborted !== true) {
+  // The worker ends a root watch only when its runtime closes. A session watch
+  // also ends when its session closes, while the runtime keeps running.
+  if (last !== undefined && options?.signal?.aborted !== true && options?.sessionId === undefined) {
     yield stoppedReadiness(last, 'runtime-shutdown')
   }
 }
