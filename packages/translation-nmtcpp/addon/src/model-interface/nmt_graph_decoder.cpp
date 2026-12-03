@@ -51,11 +51,13 @@ void indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
   const int half_dim = dModel / 2;
 
   for (int table_pos = 0; table_pos < maxLen; table_pos++) {
+    float* row =
+        data + static_cast<size_t>(table_pos) * static_cast<size_t>(dModel);
     for (int i = 0; i < half_dim; i++) {
       float freq = powf(10000.0F, -((float)i / (half_dim - 1)));
       float angle = table_pos * freq;
-      data[table_pos * dModel + i] = sinf(angle);
-      data[table_pos * dModel + (i + half_dim)] = cosf(angle);
+      row[i] = sinf(angle);
+      row[i + half_dim] = cosf(angle);
     }
   }
 }
