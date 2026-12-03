@@ -87,7 +87,7 @@ async function turn(name, history, kvCache) {
       modelId,
       history,
       kvCache,
-      generationParams: { temp: 0, predict: 96, reasoningBudget: 0 }
+      generationParams: { temperature: 0, predict: 96, reasoningBudget: 0 }
     })
     const final = await result.final
     addRow(name, final.stats, final.contentText)

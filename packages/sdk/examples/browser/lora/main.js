@@ -91,7 +91,7 @@ async function answer(modelId, output) {
     modelId,
     history: [{ role: 'user', content: $('#prompt').value }],
     stream: true,
-    generationParams: { temp: 0, predict: 64, reasoningBudget: 0 }
+    generationParams: { temperature: 0, predict: 64, reasoningBudget: 0 }
   })
   $(output).textContent = ''
   for await (const token of result.tokenStream) $(output).textContent += token

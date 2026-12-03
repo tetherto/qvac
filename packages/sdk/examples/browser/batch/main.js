@@ -67,7 +67,7 @@ function prompt(id, word) {
   return {
     id,
     history: [{ role: 'user', content: `Reply with only the word ${word}.` }],
-    generationParams: { temp: 0, seed: 42, predict: 16, reasoningBudget: 0 }
+    generationParams: { temperature: 0, seed: 42, predict: 16, reasoningBudget: 0 }
   }
 }
 

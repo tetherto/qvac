@@ -37,7 +37,7 @@ are mounted in the worker with `mountBrowserFiles` and read in place, never copi
 | `sharded/`      | A split GGUF from its first shard's URL, or from every picked shard                        | Qwen3 0.6B IQ1_S, 3 shards               |
 | `multimodal/`   | An image question with `projectionModelSrc`; the picked image is passed by its path        | Qwen3.5 0.8B Q8_0 and its F16 mmproj     |
 | `lora/`         | The same prompt with and without `lora`, an adapter path in OPFS or a picked file          | Qwen3.5 0.8B Q8_0, adapter from finetune |
-| `speculative/`  | `specType: 'draft-mtp'` with an external `draftModelSrc`, and accepted-token stats        | Qwen3.5 0.8B Q8_0 and an MTP build       |
+| `speculative/`  | `specType: 'draft-mtp'` with an external `draftModelSrc`, and accepted-token stats         | Qwen3.5 0.8B Q8_0 and an MTP build       |
 | `batch/`        | `batchCompletion` over three prompts with `parallel: 2`, merged stream and ordered results | Qwen3.5 0.8B Q8_0                        |
 | `kv-cache/`     | `kvCache: true` turn 1, a page reload, then turn 2 reusing the saved cache                 | Qwen3.5 0.8B Q8_0                        |
 | `fit-finetune/` | `assessModelFit`, then `finetune` saving a LoRA adapter to OPFS                            | Qwen3.5 0.8B Q8_0                        |
@@ -52,7 +52,8 @@ WebGPU backend lacks, so it is slow.
 
 ## Files the engine reads
 
-Paths the engine reads are absolute paths in OPFS, or paths returned by `mountBrowserFiles`.
+Model paths are absolute paths in OPFS, or paths returned by `mountBrowserFiles`. Media paths in
+a prompt must be paths returned by `mountBrowserFiles`, or files the SDK wrote under `/.qvac`.
 Mount related files in one call, so that GGUF shards stay siblings:
 
 ```js

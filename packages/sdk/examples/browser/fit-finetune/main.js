@@ -132,10 +132,10 @@ async function runFinetune() {
     $('#cancel').disabled = false
 
     for await (const tick of handle.progressStream) {
-      const phase = tick.is_train ? 'train' : 'val'
+      const phase = tick.isTrain ? 'train' : 'val'
       $('#progress').textContent =
-        `epoch ${tick.current_epoch + 1}, batch ${tick.current_batch}/${tick.total_batches} ${phase}, ` +
-        `loss ${tick.loss?.toFixed(4)}, about ${Math.round(tick.eta_ms / 1000)} s left`
+        `epoch ${tick.currentEpoch + 1}, batch ${tick.currentBatch}/${tick.totalBatches} ${phase}, ` +
+        `loss ${tick.loss?.toFixed(4)}, about ${Math.round(tick.etaMs / 1000)} s left`
     }
     const result = await handle.result
     $('#result').textContent = JSON.stringify(result, null, 2)

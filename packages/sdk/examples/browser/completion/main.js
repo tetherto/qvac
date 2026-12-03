@@ -72,7 +72,7 @@ async function run() {
       history: [{ role: 'user', content: $('#prompt').value }],
       stream: true,
       generationParams: {
-        temp: Number($('#temp').value),
+        temperature: Number($('#temp').value),
         predict: Number($('#predict').value),
         seed: Number($('#seed').value),
         reasoningBudget: 0

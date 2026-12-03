@@ -79,7 +79,7 @@ async function run() {
       modelId,
       history: [{ role: 'user', content: $('#prompt').value }],
       stream: true,
-      generationParams: { temp: 0, predict: 128, reasoningBudget: 0 }
+      generationParams: { temperature: 0, predict: 128, reasoningBudget: 0 }
     })
     for await (const token of result.tokenStream) $('#output').textContent += token
     const stats = await result.stats
