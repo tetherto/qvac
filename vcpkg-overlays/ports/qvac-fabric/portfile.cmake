@@ -1,9 +1,8 @@
 vcpkg_from_github(
   OUT_SOURCE_PATH SOURCE_PATH
   REPO tetherto/qvac-fabric-llm.cpp
-  # Shared-core source: https://github.com/tetherto/qvac-fabric-llm.cpp/pull/610
-  REF 347695bb27e1fda8d2d8ea29fba818fde1b7803f
-  SHA512 26dde25fcfd9168fd457e78157b773c48d2d6e31a360689a7ece4b981c6dc0002669e67a82697fe85d1f955b2bdb8c397a67d72d633d261c65be3a0db376791f
+  REF v${VERSION}
+  SHA512 232e0f50d85f5c1f9020c01f1b68973d404e3ac2fdcd36eae94e57bdb4bc77f1b153778cd1442f1be598996681412a811517a4435925888a15066c1dde98b302
 )
 
 # Upstream CMake options only — passed through to vcpkg_cmake_configure.
@@ -13,7 +12,16 @@ vcpkg_check_features(
     force-profiler FORCE_GGML_VK_PERF_LOGGER
     llama BUILD_LLAMA
     vector-index GGML_VECTOR_INDEX
+    server-context QVAC_FABRIC_SERVER_CONTEXT
 )
+
+# server-context builds upstream's tools/server execution library on its own
+# (no HTTP server, UI, CLI or executable). @qvac/decision-ggml builds this port
+# with it and links the archive statically.
+# It is part of the llama tree, so it needs the llama feature (common + mtmd).
+if("server-context" IN_LIST FEATURES AND NOT "llama" IN_LIST FEATURES)
+  message(FATAL_ERROR "qvac-fabric: the server-context feature requires the llama feature")
+endif()
 
 # Portfile-only feature flags (drive PLATFORM_OPTIONS; not upstream cache vars).
 vcpkg_check_features(
