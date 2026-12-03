@@ -1,6 +1,8 @@
 // Browser replacement for plugins/builtin/llamacpp-completion/ops/media-content.ts.
 // The browser engine takes media as bytes and cannot open a path, so each
-// media path, a mounted file or an OPFS file, is read here.
+// media path, a mounted file or a file the SDK wrote under /.qvac, is read
+// here. Completion checks that the path exists first, and in the browser that
+// check sees only those files.
 import { normalize, readableFile } from './fs-state'
 
 interface MediaCarrier {

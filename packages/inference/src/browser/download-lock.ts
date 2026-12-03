@@ -1,4 +1,5 @@
 import type { AbortSignal } from 'bare-abort-controller'
+import '@/runtime/dispose-symbols'
 import { generateShortHash, renameWithCachedChecksum } from '@/utils/index'
 import { DownloadCancelledError } from '@/errors/index'
 import { browser } from './globals'
