@@ -346,6 +346,7 @@ test('cooperative browser inference cancels and cleans up when an output listene
   let emit
   let submittedJobId
   let emitted = false
+  let steps = 0
 
   await withMockedEngine(
     { parallel: '2' },
@@ -358,8 +359,10 @@ test('cooperative browser inference cancels and cleans up when an output listene
           if (name === 'qvac_web_submit') {
             submittedJobId = args[1]
             emitted = false
+            steps = 0
           }
-          if (name === 'qvac_web_step' && !emitted) {
+          // Emitted once the caller holds the job ID, as native output is.
+          if (name === 'qvac_web_step' && !emitted && ++steps > 1) {
             emitted = true
             stopSignals.push(emit(1, submittedJobId, 'Output', 'token'))
             emit(
@@ -397,6 +400,132 @@ test('cooperative browser inference cancels and cleans up when an output listene
       }
 
       assert.equal(stopSignals.length, 20)
+      await isolated.destroyInstance(handle)
+    }
+  )
+})
+
+test('a listener that throws on output emitted before admission returned cancels the running job', async () => {
+  const cancelled = []
+  let emit
+  let submittedJobId
+  let running = false
+
+  await withMockedEngine(
+    { parallel: '2' },
+    (options) => {
+      emit = options.qvacEmit
+      return {
+        FS: { mkdirTree() {} },
+        ccall(name, _returnType, _types, args = []) {
+          if (name === 'qvac_web_create') return 1
+          if (name === 'qvac_web_submit') {
+            submittedJobId = args[1]
+            running = true
+            // The step right after admission emits before the caller resumes.
+            emit(1, submittedJobId, 'Output', 'early')
+            emit(1, submittedJobId, 'Output', 'second')
+          }
+          if (name === 'qvac_web_cancel_job') {
+            cancelled.push(args[1])
+            if (running) {
+              running = false
+              emit(
+                1,
+                submittedJobId,
+                'Error',
+                JSON.stringify({ error: 'cancelled', code: 'CANCELLED' })
+              )
+            }
+          }
+          if (name === 'qvac_web_active_slots') return running ? 1 : 0
+          return 0
+        }
+      }
+    },
+    async (isolated) => {
+      const events = []
+      const handle = isolated.createInstance(
+        {},
+        { config: { parallel: '2' } },
+        (_owner, event, _result, error) => {
+          events.push({ event, message: error?.message })
+          if (event === 'Output') throw new Error('listener failed')
+        }
+      )
+      await isolated.activate(handle)
+
+      for (let iteration = 0; iteration < 20; iteration++) {
+        const admission = await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
+        assert.equal(admission.accepted, true)
+        assert.deepEqual(events, [], `nothing delivered before admission returned ${iteration + 1}`)
+        await waitUntil(() => isolated.activeJobs(handle) === 0)
+        assert.deepEqual(events.splice(0), [
+          { event: 'Output', message: undefined },
+          { event: 'Error', message: 'listener failed' }
+        ])
+        assert.equal(cancelled.at(-1), admission.id)
+      }
+
+      assert.equal(cancelled.length, 20)
+      await isolated.destroyInstance(handle)
+    }
+  )
+})
+
+test('a listener that threw on held output gets no output from a step that resumes after it', async () => {
+  const jobs = new Map()
+
+  await withMockedEngine(
+    { parallel: '2' },
+    (options) => ({
+      FS: { mkdirTree() {} },
+      ccall(name, _returnType, _types, args = []) {
+        if (name === 'qvac_web_create') return 1
+        if (name === 'qvac_web_submit') jobs.set(args[1], 0)
+        if (name === 'qvac_web_cancel_job' && jobs.delete(args[1])) {
+          options.qvacEmit(1, args[1], 'Error', JSON.stringify({ error: 'cancelled' }))
+        }
+        if (name === 'qvac_web_step') {
+          for (const id of jobs.keys()) options.qvacEmit(1, id, 'Output', 'before')
+          // The step suspends on the GPU; held output is released meanwhile.
+          return new Promise((resolve) =>
+            setTimeout(() => {
+              for (const id of [...jobs.keys()]) {
+                if (options.qvacEmit(1, id, 'Output', 'after')) {
+                  jobs.delete(id)
+                  options.qvacEmit(1, id, 'Error', JSON.stringify({ error: 'cancelled' }))
+                }
+              }
+              resolve(jobs.size)
+            }, 3)
+          )
+        }
+        if (name === 'qvac_web_active_slots') return jobs.size
+        return 0
+      }
+    }),
+    async (isolated) => {
+      const events = []
+      const handle = isolated.createInstance(
+        {},
+        { config: { parallel: '2' } },
+        (_owner, event, data, error) => {
+          events.push({ event, data: event === 'Output' ? data : null, message: error?.message })
+          if (event === 'Output') throw new Error('listener failed')
+        }
+      )
+      await isolated.activate(handle)
+
+      for (let iteration = 0; iteration < 20; iteration++) {
+        await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
+        await waitUntil(() => isolated.activeJobs(handle) === 0)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        assert.deepEqual(events.splice(0), [
+          { event: 'Output', data: 'before', message: undefined },
+          { event: 'Error', data: null, message: 'listener failed' }
+        ])
+      }
       await isolated.destroyInstance(handle)
     }
   )
