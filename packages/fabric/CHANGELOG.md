@@ -22,9 +22,9 @@
   point; consumers must rebuild with matching CRT settings when adopting it.
 - Windows platform packages declare sibling DLLs as Bare bundle assets, keeping
   the shared ggml core and MSVC runtime beside the addon in relocated bundles.
-- Validate shared-core source on top of `qvac-fabric` `12032.2.0` through a
-  temporary port overlay pinned to the restored source PR. Registry baselines
-  remain unchanged.
+- Update `qvac-fabric` from `12032.4.0` to the merged `12032.5.0` registry port
+  and remove the temporary Fabric port overlay. Registry baselines remain
+  unchanged.
 - Backend logging uses the shared core's callback directly, removing per-module
   logger forwarding and keeping callback replacement consistent across modules.
   This also removes the forwarding bridge's synchronous stderr echo of ERROR

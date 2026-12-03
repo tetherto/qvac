@@ -172,15 +172,13 @@ existing platform packages.
   addon (see INTEGRATION.md Step 5). Besides `backendsDir()` and
   `loadBackends()`, all inference happens through the consumer's own C++ code
   against the shipped headers.
-- **One C++ runtime (Linux)** — the module embeds libc++ and exports the Itanium
-  C++ ABI under the ELF version node `QVAC_FABRIC_ABI_1`. Consumer addons link
-  with `-nostdlib++` and record a `DT_VERNEED` on that node, which is what keeps
-  their `__cxa_*` / typeinfo references from binding to the GNU `libstdc++.so.6`
-  that the `bare` executable brings into the process' global lookup scope. The
+- **One C++ runtime (Linux)** — shared ggml-base embeds libc++ and exports the
+  Itanium C++ ABI under `QVAC_GGML_BASE_ABI_1`. Fabric and its libc++ consumers
+  link with `-nostdlib++` and record versioned imports from that provider. The
   node name is part of the ABI: renaming it requires rebuilding every consumer.
-  See `symbols.map` and `arch/qips/linux-fabric-libcxx-ownership.md`.
-- **Backends** — ggml compute backends are self-contained: each links its own
-  ggml statically and imports no `ggml_*` from the module that `dlopen`s it.
+  The export map lives in `ggml/src/shared-core.map` in qvac-fabric-llm.cpp.
+- **Backends** — dynamically loaded ggml modules link the same shared core.
+  CUDA and XDNA use its C API while retaining their GNU runtime isolation.
 
 ## Build
 
@@ -221,6 +219,7 @@ LLM consumers against this platform package. The default published runtime
 does not include WebGPU; consumers do not build or ship a separate backend.
 
 The shared-core migration and its package-boundary tests are described
-in [the regression guide](test/regression/README.md#shared-core-packaging-step-2).
-Dynamic-backend Fabric builds use the shared ggml core by default; consumer addon
-migration remains separate work.
+in [the regression guide](test/regression/README.md#shared-core-packaging).
+Dynamic-backend Fabric builds use the shared ggml core by default. The shared
+addon helpers link consumers to that core; rebuild native consumers against the
+matching Fabric release.
