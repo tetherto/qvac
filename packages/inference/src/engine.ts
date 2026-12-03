@@ -7,6 +7,13 @@
 //
 // Bare consumers use the public API in `index.ts` instead.
 
+import { socketSessionEndpoint } from '@/endpoint/listener'
+import { registerSessionEndpoint } from '@/runtime/session-endpoint'
+
+// The listener serves requests through request dispatch, so dispatch cannot
+// import it; an entry module registers it once every module has loaded.
+registerSessionEndpoint(socketSessionEndpoint)
+
 export {
   send,
   stream,

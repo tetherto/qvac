@@ -1,0 +1,119 @@
+import type RPC from 'bare-rpc'
+import {
+  EndpointConnectFailedError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError
+} from '@/errors/index'
+import { ERROR_CODES } from '@/schemas/errors'
+import type { ErrorResponse } from '@/schemas/error'
+import {
+  ENDPOINT_HELLO,
+  ENDPOINT_PROTOCOL,
+  ENDPOINT_PROTOCOL_VERSION,
+  ENDPOINT_PROTOCOL_VERSIONS,
+  ENDPOINT_PROVE,
+  NONCE_BYTES,
+  computeProof,
+  deriveTokenKeys,
+  equalText,
+  fromHex,
+  helloResponseSchema,
+  proveResponseSchema,
+  toHex,
+  type EndpointCrypto,
+  type HelloRequest,
+  type ProveRequest,
+  type SessionDescriptor
+} from '@/endpoint/protocol'
+
+export interface ConnectedSession {
+  sessionId: string
+  /** The permissions the session may use, as the owner minted them. */
+  grant: string[]
+  /** Identifies the start of the runtime the session is on. */
+  runtimeId: string
+}
+
+// A refusal during the handshake arrives as an error response. Its two
+// expected kinds come back as their classes; anything else as an Error with
+// the response's name, code and message.
+function handshakeError(response: ErrorResponse): Error {
+  if (response.code === ERROR_CODES.SESSION_TOKEN_REJECTED) return new SessionTokenRejectedError()
+  if (response.code === ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE) {
+    const offered = response.typedFields?.['offered']
+    return new EndpointProtocolIncompatibleError(
+      typeof offered === 'string' ? offered : 'unknown',
+      ENDPOINT_PROTOCOL_VERSIONS
+    )
+  }
+  return Object.assign(new Error(response.message), {
+    name: response.name ?? 'Error',
+    code: response.code
+  })
+}
+
+async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknown> {
+  const req = rpc.request(0)
+  req.send(JSON.stringify(body), 'utf-8')
+  const reply = await req.reply('utf-8')
+  const data = JSON.parse(String(reply)) as { type?: unknown }
+  if (data.type === 'error') throw handshakeError(data as ErrorResponse)
+  return data
+}
+
+/**
+ * The caller's side of the handshake on a connection the host has opened. It
+ * checks the runtime's proof before it sends its own, so a process that is not
+ * the descriptor's runtime learns nothing it could use. Used by every
+ * JavaScript host; the host supplies the socket and the HMAC.
+ *
+ * @throws {SessionTokenRejectedError} When the token is unknown, expired or
+ *   already used.
+ * @throws {EndpointProtocolIncompatibleError} When the runtime does not speak
+ *   this protocol version.
+ * @throws {EndpointConnectFailedError} With reason `wrong-runtime` when the
+ *   runtime's proof does not match the token.
+ */
+export async function handshakeAsCaller(
+  rpc: RPC,
+  descriptor: SessionDescriptor,
+  crypto: EndpointCrypto,
+  client?: string
+): Promise<ConnectedSession> {
+  const { tokenId, key } = deriveTokenKeys(fromHex(descriptor.token)!, crypto.hmac)
+  const callerNonce = toHex(crypto.randomBytes(NONCE_BYTES))
+  const hello = helloResponseSchema.parse(
+    await call(rpc, {
+      type: ENDPOINT_HELLO,
+      protocol: ENDPOINT_PROTOCOL,
+      version: ENDPOINT_PROTOCOL_VERSION,
+      ...(client && { client }),
+      tokenId: toHex(tokenId),
+      nonce: callerNonce
+    })
+  )
+  const runtimeProof = computeProof(
+    crypto.hmac,
+    key,
+    'runtime',
+    descriptor.address,
+    callerNonce,
+    hello.nonce
+  )
+  if (!equalText(hello.proof, runtimeProof)) {
+    throw new EndpointConnectFailedError(
+      'wrong-runtime',
+      'the process at the address did not prove that it holds the token'
+    )
+  }
+  const proof = computeProof(
+    crypto.hmac,
+    key,
+    'caller',
+    descriptor.address,
+    callerNonce,
+    hello.nonce
+  )
+  const prove = proveResponseSchema.parse(await call(rpc, { type: ENDPOINT_PROVE, proof }))
+  return { sessionId: prove.sessionId, grant: prove.grant, runtimeId: hello.runtimeId }
+}
