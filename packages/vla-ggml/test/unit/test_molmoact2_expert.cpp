@@ -12,6 +12,8 @@
 //   MOLMOACT2_TEST_FIXTURE      dump/fixture.safetensors (optional: starts the
 //                               chain from the unmasked `fixture.noise_raw`)
 //   MOLMOACT2_TEST_FORCE_CPU=1  run on CPU even when a GPU is present
+//   MOLMOACT2_TEST_BACKEND      GPU family list, e.g. vulkan (default order
+//                               otherwise)
 //   MOLMOACT2_TEST_BENCH=1      also time infer() (warmup + runs)
 //
 // Gates: f32 weights, every stage and the final action cos >= 0.9999. f16
@@ -163,7 +165,8 @@ protected:
     s.acts = std::make_unique<qvac_vla_safetensors_lite::Reader>();
     s.acts->open(act);
     const bool forceCpu = envOrNull("MOLMOACT2_TEST_FORCE_CPU") != nullptr;
-    s.model = std::make_unique<MolmoAct2Model>(gguf, forceCpu, "");
+    s.model = std::make_unique<MolmoAct2Model>(
+        gguf, forceCpu, "", molmoact2_test::backendOverride());
 
     const auto& h = s.model->molmoHparams();
     MolmoAct2PrefillOutput& p = s.ref_prefill;

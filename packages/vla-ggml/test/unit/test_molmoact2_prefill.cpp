@@ -10,6 +10,8 @@
 //   MOLMOACT2_TEST_GGUF         molmoact2-f32.gguf or molmoact2-f16.gguf
 //   MOLMOACT2_TEST_ACTIVATIONS  dump/activations.safetensors
 //   MOLMOACT2_TEST_FORCE_CPU=1  run on CPU even when a GPU is present
+//   MOLMOACT2_TEST_BACKEND      GPU family list, e.g. vulkan (default order
+//                               otherwise)
 //   MOLMOACT2_TEST_BENCH=1      also time the prefill (warmup + runs)
 //
 // Gates: f32 weights, every stage cos >= 0.9999. f16 weights, the last text
@@ -151,7 +153,8 @@ protected:
     suite().acts = std::make_unique<qvac_vla_safetensors_lite::Reader>();
     suite().acts->open(act);
     const bool forceCpu = envOrNull("MOLMOACT2_TEST_FORCE_CPU") != nullptr;
-    suite().model = std::make_unique<MolmoAct2Model>(gguf, forceCpu, "");
+    suite().model = std::make_unique<MolmoAct2Model>(
+        gguf, forceCpu, "", molmoact2_test::backendOverride());
     for (int64_t id : suite().acts->readInt("tokens.input_ids")) {
       suite().tokens.push_back(static_cast<int32_t>(id));
     }

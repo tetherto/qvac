@@ -6,13 +6,27 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <string>
 #include <vector>
+
+#include "utils/BackendSelection.hpp"
 
 namespace molmoact2_test {
 
 inline const char* envOrNull(const char* n) {
   const char* v = std::getenv(n);
   return (v != nullptr && v[0] != '\0') ? v : nullptr;
+}
+
+// MOLMOACT2_TEST_BACKEND optionally names the GPU family, in the `backend`
+// config syntax ("vulkan" forces Vulkan on an NVIDIA host, where the default
+// order picks CUDA). Unset keeps the default order.
+inline std::vector<std::string> backendOverride() {
+  const char* env = envOrNull("MOLMOACT2_TEST_BACKEND");
+  if (env == nullptr) {
+    return {};
+  }
+  return vla_backend_selection::parseBackendRequest(env);
 }
 
 struct Cmp {

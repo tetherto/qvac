@@ -1044,6 +1044,26 @@ linear(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w, ggml_tensor* b) {
   return b != nullptr ? ggml_add(ctx, y, toF32(ctx, b)) : y;
 }
 
+// The vision tower and connector GEMMs ask for F32 accumulation. With F16
+// weights, CUDA's cuBLAS path otherwise rounds the activations to F16 and
+// Vulkan picks its F16-accumulator kernels; the vision error then grows
+// through the 36 text layers until the layer-35 V cache misses the f16 gate
+// (DGX Spark: cos 0.9970 on CUDA and 0.9990 on Vulkan, 0.9997 and 0.9995 with
+// this). Text and expert GEMMs are left alone: making them F32 did not move
+// that number and nearly doubled the CUDA text prefill. CPU and Metal ignore
+// the flag.
+ggml_tensor* mulMatF32(ggml_context* ctx, ggml_tensor* w, ggml_tensor* x) {
+  ggml_tensor* y = ggml_mul_mat(ctx, w, x);
+  ggml_mul_mat_set_prec(y, GGML_PREC_F32);
+  return y;
+}
+
+ggml_tensor*
+linearF32(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w, ggml_tensor* b) {
+  ggml_tensor* y = mulMatF32(ctx, w, x);
+  return b != nullptr ? ggml_add(ctx, y, toF32(ctx, b)) : y;
+}
+
 ggml_tensor* layerNorm(
     ggml_context* ctx, ggml_tensor* x, ggml_tensor* w, ggml_tensor* b,
     float eps) {
@@ -1068,11 +1088,11 @@ ggml_tensor* visionBlock(
   ggml_tensor* cur =
       layerNorm(ctx, x, w.ln1_w, w.ln1_b, h.vision_layer_norm_eps);
   ggml_tensor* q =
-      ggml_reshape_4d(ctx, linear(ctx, cur, w.q_w, w.q_b), hd, nh, np, nc);
+      ggml_reshape_4d(ctx, linearF32(ctx, cur, w.q_w, w.q_b), hd, nh, np, nc);
   ggml_tensor* k =
-      ggml_reshape_4d(ctx, linear(ctx, cur, w.k_w, w.k_b), hd, nh, np, nc);
+      ggml_reshape_4d(ctx, linearF32(ctx, cur, w.k_w, w.k_b), hd, nh, np, nc);
   ggml_tensor* v =
-      ggml_reshape_4d(ctx, linear(ctx, cur, w.v_w, w.v_b), hd, nh, np, nc);
+      ggml_reshape_4d(ctx, linearF32(ctx, cur, w.v_w, w.v_b), hd, nh, np, nc);
   q = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3)); // [hd, np, nh, nc]
   k = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
   v = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3)); // [np, hd, nh, nc]
@@ -1082,10 +1102,10 @@ ggml_tensor* visionBlock(
   ggml_tensor* o = ggml_mul_mat(ctx, v, kq); // [hd, np_q, nh, nc]
   o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));
   o = ggml_reshape_3d(ctx, o, hd * nh, np, nc);
-  x = ggml_add(ctx, x, linear(ctx, o, w.out_w, w.out_b));
+  x = ggml_add(ctx, x, linearF32(ctx, o, w.out_w, w.out_b));
   cur = layerNorm(ctx, x, w.ln2_w, w.ln2_b, h.vision_layer_norm_eps);
-  cur = ggml_gelu(ctx, linear(ctx, cur, w.up_w, w.up_b));
-  return ggml_add(ctx, x, linear(ctx, cur, w.down_w, w.down_b));
+  cur = ggml_gelu(ctx, linearF32(ctx, cur, w.up_w, w.up_b));
+  return ggml_add(ctx, x, linearF32(ctx, cur, w.down_w, w.down_b));
 }
 
 // Graph context sized for struct space only (no_alloc); the allocator places
@@ -1230,7 +1250,7 @@ std::vector<float> runVision(
       ggml_new_tensor_4d(ctx, GGML_TYPE_F32, window, 1, 1, nTok);
   setInput(poolMask, "pool_mask");
 
-  ggml_tensor* x = linear(ctx, px, m.patch_w, m.patch_b); // [vd, np, nc]
+  ggml_tensor* x = linearF32(ctx, px, m.patch_w, m.patch_b); // [vd, np, nc]
   wantCam("vit.patch_embed_out", x);
   x = ggml_add(ctx, x, toF32(ctx, m.pos_embd));
   wantCam("vit.pos_embed_out", x);
@@ -1260,19 +1280,19 @@ std::vector<float> runVision(
   query = ggml_mul(ctx, ggml_reshape_2d(ctx, query, pin, nTok), poolInvCount);
   const int phd = h.pool_head_dim;
   const int pnh = h.pool_num_heads;
-  ggml_tensor* q = linear(ctx, query, m.pool_q_w, m.pool_q_b);
+  ggml_tensor* q = linearF32(ctx, query, m.pool_q_w, m.pool_q_b);
   q = ggml_cont(
       ctx,
       ggml_permute(
           ctx, ggml_reshape_4d(ctx, q, phd, pnh, 1, nTok), 0, 2, 1, 3));
   ggml_tensor* masked2d =
       ggml_reshape_2d(ctx, masked, pin, static_cast<int64_t>(window) * nTok);
-  ggml_tensor* k = linear(ctx, masked2d, m.pool_k_w, m.pool_k_b);
+  ggml_tensor* k = linearF32(ctx, masked2d, m.pool_k_w, m.pool_k_b);
   k = ggml_cont(
       ctx,
       ggml_permute(
           ctx, ggml_reshape_4d(ctx, k, phd, pnh, window, nTok), 0, 2, 1, 3));
-  ggml_tensor* v = linear(ctx, masked2d, m.pool_v_w, m.pool_v_b);
+  ggml_tensor* v = linearF32(ctx, masked2d, m.pool_v_w, m.pool_v_b);
   v = ggml_cont(
       ctx,
       ggml_permute(
@@ -1282,14 +1302,14 @@ std::vector<float> runVision(
   scores = ggml_soft_max(ctx, ggml_add(ctx, scores, poolMask));
   ggml_tensor* pooled = ggml_mul_mat(ctx, v, scores); // [phd, 1, pnh, nTok]
   pooled = ggml_reshape_2d(ctx, pooled, phd * pnh, nTok);
-  pooled = linear(ctx, pooled, m.pool_out_w, m.pool_out_b);
+  pooled = linearF32(ctx, pooled, m.pool_out_w, m.pool_out_b);
   want("connector.pool_out", pooled);
 
   ggml_tensor* act = ggml_mul(
       ctx,
-      ggml_silu(ctx, ggml_mul_mat(ctx, m.proj_gate_w, pooled)),
-      ggml_mul_mat(ctx, m.proj_up_w, pooled));
-  ggml_tensor* proj = ggml_mul_mat(ctx, m.proj_down_w, act);
+      ggml_silu(ctx, mulMatF32(ctx, m.proj_gate_w, pooled)),
+      mulMatF32(ctx, m.proj_up_w, pooled));
+  ggml_tensor* proj = mulMatF32(ctx, m.proj_down_w, act);
   want("connector.proj_out", proj);
   want("vision.features", proj);
   markOut(gf, rb, "__features", proj);
