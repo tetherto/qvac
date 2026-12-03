@@ -6,6 +6,25 @@ The tests themselves do not select or change production linkage. Run them
 explicitly; a known failure remains a failing test, without an inverted pass
 condition or expected-failure allowlist.
 
+## Isolated temp-12429 validation
+
+This branch (`test/shared-core-12429`) starts from QVAC #5882 at `ca3acf544`.
+Its temporary `qvac-fabric` overlay uses validation-only version `12429.0.0`
+and pins source PR [#660](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/660)
+at `94064c389d834411bbcfc9a7080ae39e7605387c`. It does not change #5882 or
+publish a registry version. Registry baselines remain unchanged.
+
+With the normal host toolchain and Vulkan SDK provisioned, set `VCPKG_ROOT`
+and run from this worktree's root:
+
+```sh
+node packages/fabric/ci/boundary-regressions.mjs build
+node packages/fabric/ci/boundary-regressions.mjs test
+```
+
+The runner selects this overlay explicitly, builds Debug and Release dependencies,
+and tests the installed shared core rather than the released 12032 source.
+
 ## Native module boundary
 
 The standalone CMake project in `../native` supports either an installed ggml
