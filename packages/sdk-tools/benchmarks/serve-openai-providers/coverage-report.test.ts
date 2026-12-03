@@ -18,7 +18,7 @@ function makeCoverageReport(): CoverageReport {
     specSource: 'https://example.test/openai.yaml',
     specSourceMode: 'live',
     specSha256: 'b'.repeat(64),
-    routerSource: '/repo/packages/cli/src/serve/routes',
+    routerSource: '/repo/packages/sdk-tools/src/serve/routes',
     implementedCount: 3,
     extensions: ['GET /v1/audio/models'],
     rows: [
@@ -161,7 +161,7 @@ describe('OpenAI API capability coverage report', () => {
           spec_source: 'https://example.test/openai.yaml',
           spec_sha256: 'a'.repeat(64),
           spec_endpoint_count: 100,
-          router_source: '/repo/packages/cli/src/serve/routes',
+          router_source: '/repo/packages/sdk-tools/src/serve/routes',
           router_implemented_count: 12,
           consumer_primary: {
             implemented: 10,

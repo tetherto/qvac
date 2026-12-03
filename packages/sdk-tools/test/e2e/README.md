@@ -1,6 +1,6 @@
 # CLI end-to-end tests (`node:test`)
 
-End-to-end tests for `@qvac/cli`, run with the Node built-in test runner via `tsx`.
+End-to-end tests for `@qvac/sdk-tools`, run with the Node built-in test runner via `tsx`.
 They cover the CLI commands and the served HTTP API — both in-process (Fastify
 `app.inject`) and as a black-box spawned binary.
 
@@ -19,7 +19,7 @@ build step handles this; the test scripts don't re-build.
 ### 1. In-process, via Fastify `app.inject()` — **default for `/v1/*` routes**
 
 Helpers: `helpers/server.ts` (`createServer`, `useServer`, `useModelServer`).
-Builds the _same_ server code `qvac serve --openai` runs (`buildServer`) and injects
+Builds the _same_ server code `qvac-sdk serve --openai` runs (`buildServer`) and injects
 requests without opening a socket. Fast, deterministic, no port.
 
 Use for HTTP API behavior: routing, request/response shape, validation + error
@@ -35,7 +35,7 @@ hijacked `reply.raw` SSE writes, including `[DONE]`).
 
 ### 2. Spawned real binary, via `helpers/cli.ts` — for commands, lifecycle, transport fidelity
 
-Spawns `node dist/index.js` (= `npx qvac`). Use when `app.inject` can't reach it:
+Spawns `node dist/index.js` (= `npx qvac-sdk`). Use when `app.inject` can't reach it:
 
 - **CLI commands** (`runCli`): `version`/`help`, `verify deps`, `verify bundle`,
   `bundle sdk`, `doctor`, `openai spec` — assert stdout/stderr/exit code.

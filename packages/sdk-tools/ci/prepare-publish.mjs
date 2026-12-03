@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// cli's publish target: on GitHub Packages the CLI runs as @tetherto/cli-mono against @tetherto/sdk-mono, with the
+// sdk-tools' publish target: on GitHub Packages the tools run as @tetherto/sdk-tools-mono against @tetherto/sdk-mono, with the
 // tetherto bin and program name, rewritten here before publishing.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ const cli = fileURLToPath(new URL('..', import.meta.url))
 // The committed manifest: sdk-source:workspace, which built this dist, pointed @qvac/sdk at the checkout.
 execFileSync('git', ['checkout', 'HEAD', '--', 'package.json'], { cwd: cli, stdio: 'inherit' })
 const SDK = '@tetherto/sdk-mono'
-const CLI = '@tetherto/cli-mono'
+const TOOLS = '@tetherto/sdk-tools-mono'
 const rewrites = {
   'src/bundle-sdk/constants.js': [['@qvac/sdk', SDK]],
   'src/bundle-sdk/index.js': [
@@ -20,10 +20,10 @@ const rewrites = {
     ["'sdk'", "'sdk-mono'"],
     ['@qvac/sdk', SDK]
   ],
-  'package.json': [['"qvac": "./src/index.js"', '"tetherto": "./src/index.js"']],
-  'src/index.js': [[".name('qvac')", ".name('tetherto')"]],
-  'src/errors.js': [['@qvac/cli', CLI]],
-  'src/bundle-sdk/entry-gen.js': [['npx qvac', 'npx tetherto']]
+  'package.json': [['"qvac-sdk": "./src/index.js"', '"tetherto-sdk": "./src/index.js"']],
+  'src/index.js': [[".name('qvac-sdk')", ".name('tetherto-sdk')"]],
+  'src/errors.js': [['@qvac/sdk-tools', TOOLS]],
+  'src/bundle-sdk/entry-gen.js': [['npx qvac-sdk', 'npx tetherto-sdk']]
 }
 for (const [file, pairs] of Object.entries(rewrites)) {
   const path = join(cli, file)

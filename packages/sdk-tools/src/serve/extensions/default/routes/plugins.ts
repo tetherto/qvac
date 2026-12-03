@@ -27,7 +27,7 @@ Call a handler of a custom plugin, backed by the SDK's \`invokePlugin()\`, or
 
 \`:name\` is the plugin's model type. \`model\` names a \`serve.models\` alias
 whose \`type\` is \`:name\`; the plugin must be registered in the worker that
-serve runs, such as a \`qvac/worker.entry.mjs\` from \`qvac bundle sdk\`.
+serve runs, such as a \`qvac/worker.entry.mjs\` from \`qvac-sdk bundle sdk\`.
 Built-in plugins are refused: use their own endpoints.
 
 \`params\` goes to the handler as-is and the plugin validates it. A reply

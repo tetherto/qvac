@@ -9,7 +9,7 @@ const NX_JSON = {
     groups: {
       lower: { projects: ['@qvac/inference', '@qvac/sdk'], projectsRelationship: 'fixed' },
       upper: {
-        projects: ['@qvac/cli', '@qvac/ai-sdk-provider', '@qvac/opencode-plugin', '@qvac/openclaw-plugin'],
+        projects: ['@qvac/sdk-tools', '@qvac/ai-sdk-provider', '@qvac/opencode-plugin', '@qvac/openclaw-plugin'],
         projectsRelationship: 'independent'
       }
     }
@@ -17,7 +17,7 @@ const NX_JSON = {
 }
 const CATALOG = {
   whole: { groups: ['lower', 'upper'], anchorGroup: 'lower' },
-  top: { groups: ['upper'], anchorProject: '@qvac/cli' }
+  top: { groups: ['upper'], anchorProject: '@qvac/sdk-tools' }
 }
 const trainsOf = trainsByPackage(CATALOG, NX_JSON)
 
@@ -51,16 +51,16 @@ function changed (slug) {
 
 test('lists the trains of each package, smallest first', () => {
   assert.deepEqual(trainsOf.get('@qvac/sdk'), ['whole'])
-  assert.deepEqual(trainsOf.get('@qvac/cli'), ['top', 'whole'])
+  assert.deepEqual(trainsOf.get('@qvac/sdk-tools'), ['top', 'whole'])
 })
 
 test('a change only the smaller train holds releases that train alone', () => {
   const bySlug = changed('ai-sdk-provider')
 
-  const cli = bySlug.get('cli')
-  assert.equal(cli.needsRelease, true)
-  assert.equal(cli.recommendation.suggested, '0.15.1')
-  assert.equal(cli.recommendation.rationale, 'Released with the top train')
+  const tools = bySlug.get('sdk-tools')
+  assert.equal(tools.needsRelease, true)
+  assert.equal(tools.recommendation.suggested, '0.15.1')
+  assert.equal(tools.recommendation.rationale, 'Released with the top train')
   assert.equal(
     bySlug.get('ai-sdk-provider').recommendation.rationale,
     'Outstanding non-breaking commits → patch'
@@ -71,11 +71,11 @@ test('a change only the smaller train holds releases that train alone', () => {
 
 test('a change outside the smaller train releases the larger one whole', () => {
   const bySlug = changed('sdk')
-  for (const slug of ['inference', 'cli', 'openclaw-plugin']) {
+  for (const slug of ['inference', 'sdk-tools', 'openclaw-plugin']) {
     assert.equal(bySlug.get(slug).needsRelease, true, slug)
     assert.equal(bySlug.get(slug).train, 'whole', slug)
   }
-  assert.equal(bySlug.get('cli').recommendation.rationale, 'Released with the whole train')
+  assert.equal(bySlug.get('sdk-tools').recommendation.rationale, 'Released with the whole train')
 })
 
 test('no train release when no member needs one', () => {
@@ -86,7 +86,7 @@ test('no train release when no member needs one', () => {
 test('a blocked member stays blocked inside an active train', () => {
   const blocker = { code: 'ai_sdk_major_mismatch', message: 'hold' }
   const bySlug = plan(STACK.map((spec) => {
-    if (spec.slug === 'cli') return inspected(spec, ['code_changes'])
+    if (spec.slug === 'sdk-tools') return inspected(spec, ['code_changes'])
     if (spec.slug === 'openclaw-plugin') return inspected(spec, [], [blocker])
     return inspected(spec)
   }))

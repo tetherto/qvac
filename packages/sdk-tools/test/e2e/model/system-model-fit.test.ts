@@ -135,7 +135,7 @@ describe('qvac system and models/fit: real host', () => {
     }
   })
 
-  it('gives the same answer as qvac fit for the same input', async (t) => {
+  it('gives the same answer as qvac-sdk fit for the same input', async (t) => {
     const res = await fit({
       models: [
         { model: ALIAS, modelConfig: { ctx_size: 4096 } },

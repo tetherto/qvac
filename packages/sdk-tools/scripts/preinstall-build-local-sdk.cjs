@@ -70,11 +70,11 @@ function alreadyBuilt() {
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, { cwd: SDK_DIR, stdio: 'inherit', ...opts })
   if (result.error) {
-    console.error(`[@qvac/cli preinstall] failed to spawn '${cmd}': ${result.error.message}`)
+    console.error(`[@qvac/sdk-tools preinstall] failed to spawn '${cmd}': ${result.error.message}`)
     process.exit(1)
   }
   if (result.status !== 0) {
-    console.error(`[@qvac/cli preinstall] ${cmd} ${args.join(' ')} failed in ${SDK_DIR}`)
+    console.error(`[@qvac/sdk-tools preinstall] ${cmd} ${args.join(' ')} failed in ${SDK_DIR}`)
     process.exit(result.status ?? 1)
   }
 }
@@ -87,11 +87,11 @@ const skipCompile = alreadyBuilt()
 run(process.execPath, ['./scripts/link-workspace-inference.mjs'])
 
 if (skipCompile) {
-  console.log('[@qvac/cli preinstall] @qvac/sdk dist is up to date, skipping rebuild')
+  console.log('[@qvac/sdk-tools preinstall] @qvac/sdk dist is up to date, skipping rebuild')
   process.exit(0)
 }
 
-console.log('[@qvac/cli preinstall] Building local @qvac/sdk at', SDK_DIR)
+console.log('[@qvac/sdk-tools preinstall] Building local @qvac/sdk at', SDK_DIR)
 
 try {
   fs.rmSync(path.join(SDK_DIR, 'dist'), { recursive: true, force: true })

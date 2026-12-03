@@ -128,7 +128,7 @@ export function writeReport(raw: RawDocument, path: string): void {
   lines.push('## Executive summary')
   lines.push('')
   lines.push(
-    'Client-side comparison of OpenAI-compatible `/v1/chat/completions` across qvac serve, Ollama, and LM Studio using one shared GGUF and one shared SDK path.'
+    'Client-side comparison of OpenAI-compatible `/v1/chat/completions` across qvac-sdk serve, Ollama, and LM Studio using one shared GGUF and one shared SDK path.'
   )
   if (raw.openai_api_coverage?.status === 'available') {
     lines.push(
@@ -272,7 +272,7 @@ export function writeReport(raw: RawDocument, path: string): void {
   lines.push('## Reproduction commands')
   lines.push('')
   lines.push('```bash')
-  lines.push('cd packages/cli')
+  lines.push('cd packages/sdk-tools')
   lines.push('npm install')
   lines.push('export BENCHMARK_CONFIG_PATH=/absolute/path/to/benchmark.yaml')
   lines.push(

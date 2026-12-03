@@ -76,7 +76,7 @@ importers:
         version: 5.0.62(zod@4.6.5)
       '@qvac/cli':
         specifier: ^0.22.0
-        version: link:../cli
+        version: 0.22.0(868d2559ac080514a6ce5f43c394c93f)
     devDependencies:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0
@@ -605,94 +605,6 @@ importers:
       '@qvac/fabric-win32-x64':
         specifier: ^0.36.0
         version: 0.36.0
-
-  packages/cli:
-    dependencies:
-      '@fastify/cors':
-        specifier: ^11.0.0
-        version: 11.3.0
-      '@fastify/multipart':
-        specifier: ^9.0.0
-        version: 9.4.0
-      '@fastify/swagger':
-        specifier: ^9.0.0
-        version: 9.8.1(supports-color@8.1.1)
-      '@fastify/swagger-ui':
-        specifier: ^6.1.1
-        version: 6.1.1
-      '@fastify/websocket':
-        specifier: ^11.3.7
-        version: 11.3.8
-      '@inquirer/prompts':
-        specifier: ^8.5.2
-        version: 8.5.2(@types/node@25.9.5)
-      '@qvac/rag':
-        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0
-        version: link:../rag
-      '@qvac/sdk':
-        specifier: ^0.26.0
-        version: link:../sdk
-      close-with-grace:
-        specifier: ^2.1.0
-        version: 2.5.0
-      commander:
-        specifier: ^14.0.3
-        version: 14.0.3
-      corestore:
-        specifier: ^7.11.0
-        version: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
-      fastify:
-        specifier: ^5.0.0
-        version: 5.10.0
-      fastify-plugin:
-        specifier: ^6.0.0
-        version: 6.0.0
-      fastify-type-provider-zod:
-        specifier: ^5.0.0
-        version: 5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.4.3)
-      js-yaml:
-        specifier: ^4.1.0
-        version: 4.3.0
-      semver:
-        specifier: ^7.8.0
-        version: 7.8.5
-      tsx:
-        specifier: ^4.21.0
-        version: 4.23.1
-      zod:
-        specifier: ^4.0.0
-        version: 4.4.3
-    devDependencies:
-      '@types/js-yaml':
-        specifier: ^4.0.9
-        version: 4.0.9
-      '@types/node':
-        specifier: ^25.3.3
-        version: 25.9.5
-      '@types/semver':
-        specifier: ^7.7.1
-        version: 7.7.1
-      lunte:
-        specifier: ^1.8.2
-        version: 1.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      openai:
-        specifier: ^6.48.0
-        version: 6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.6.10)(ws@8.21.3)(zod@4.4.3)
-      prettier:
-        specifier: ^3.9.4
-        version: 3.9.6
-      prettier-config-holepunch:
-        specifier: ^2.0.0
-        version: 2.0.0(prettier@3.9.6)
-      react-native-bare-kit:
-        specifier: ^0.17.1
-        version: 0.17.1(bare-abort-controller@1.1.2)(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)
-      tsc-alias:
-        specifier: ^1.8.17
-        version: 1.9.1
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
 
   packages/decision-ggml:
     dependencies:
@@ -2411,6 +2323,94 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/sdk-tools:
+    dependencies:
+      '@fastify/cors':
+        specifier: ^11.0.0
+        version: 11.3.0
+      '@fastify/multipart':
+        specifier: ^9.0.0
+        version: 9.4.0
+      '@fastify/swagger':
+        specifier: ^9.0.0
+        version: 9.8.1(supports-color@8.1.1)
+      '@fastify/swagger-ui':
+        specifier: ^6.1.1
+        version: 6.1.1
+      '@fastify/websocket':
+        specifier: ^11.3.7
+        version: 11.3.8
+      '@inquirer/prompts':
+        specifier: ^8.5.2
+        version: 8.5.2(@types/node@25.9.5)
+      '@qvac/rag':
+        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0
+        version: link:../rag
+      '@qvac/sdk':
+        specifier: ^0.26.0
+        version: link:../sdk
+      close-with-grace:
+        specifier: ^2.1.0
+        version: 2.5.0
+      commander:
+        specifier: ^14.0.3
+        version: 14.0.3
+      corestore:
+        specifier: ^7.11.0
+        version: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      fastify:
+        specifier: ^5.0.0
+        version: 5.10.0
+      fastify-plugin:
+        specifier: ^6.0.0
+        version: 6.0.0
+      fastify-type-provider-zod:
+        specifier: ^5.0.0
+        version: 5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.6.5)
+      js-yaml:
+        specifier: ^4.1.0
+        version: 4.3.0
+      semver:
+        specifier: ^7.8.0
+        version: 7.8.5
+      tsx:
+        specifier: ^4.21.0
+        version: 4.23.1
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.5
+    devDependencies:
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
+      '@types/node':
+        specifier: ^25.3.3
+        version: 25.9.5
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.7.1
+      lunte:
+        specifier: ^1.8.2
+        version: 1.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      openai:
+        specifier: ^6.48.0
+        version: 6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.7.5)(ws@8.22.0)(zod@4.6.5)
+      prettier:
+        specifier: ^3.9.4
+        version: 3.9.6
+      prettier-config-holepunch:
+        specifier: ^2.0.0
+        version: 2.0.0(prettier@3.9.6)
+      react-native-bare-kit:
+        specifier: ^0.17.1
+        version: 0.17.1(bare-abort-controller@1.1.2)(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)
+      tsc-alias:
+        specifier: ^1.8.17
+        version: 1.9.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/test-suite:
     dependencies:
       aedes:
@@ -2964,7 +2964,7 @@ importers:
         version: link:../../packages/ai-sdk-provider
       '@qvac/cli':
         specifier: ^0.22.0
-        version: link:../../packages/cli
+        version: 0.22.0(868d2559ac080514a6ce5f43c394c93f)
     devDependencies:
       '@types/node':
         specifier: ^24.2.1
@@ -2998,7 +2998,7 @@ importers:
         version: link:../../packages/ai-sdk-provider
       '@qvac/cli':
         specifier: ^0.22.0
-        version: link:../../packages/cli
+        version: 0.22.0(868d2559ac080514a6ce5f43c394c93f)
       ai:
         specifier: ^7.0.0
         version: 7.0.143(zod@4.4.3)
@@ -5747,8 +5747,101 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
+  '@qvac/asr-ggml@0.16.0':
+    resolution: {integrity: sha512-7Ku//wqzMjIpbq27FHaw+M08vpln3eR2gzX7xVxZjFT0sdW4CX84ZUTTzsUIXkXKw+jrLsvddcBJj8NMazmS1A==}
+    engines: {bare: '>=1.20.0'}
+    peerDependencies:
+      '@qvac/asr-ggml-android-arm64': 0.16.0
+      '@qvac/asr-ggml-ios': 0.16.0
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/asr-ggml-android-arm64':
+        optional: true
+      '@qvac/asr-ggml-ios':
+        optional: true
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/audiogen-ggml@0.14.0':
+    resolution: {integrity: sha512-P+Qa6SmdZtvhXBhnYXY8f+TNpaQI4D0Kv/NniRbIfzRnwP+gIklS6/sw5hnZPjair65MDdIrpRy+GCE/dpnspw==}
+    engines: {bare: '>=1.19.0'}
+    hasBin: true
+    peerDependencies:
+      '@qvac/audiogen-ggml-android-arm64': 0.14.0
+      '@qvac/audiogen-ggml-ios': 0.14.0
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/audiogen-ggml-android-arm64':
+        optional: true
+      '@qvac/audiogen-ggml-ios':
+        optional: true
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/bci-whispercpp@0.19.0':
+    resolution: {integrity: sha512-istLcE3JqHL3uzioP1qXgVUVbG7Z5QjSCkNaKTGCE6all0dGm4b4oenXt+XkvphosBlwHMDpfxus1/zaDPpprQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/classification-ggml@0.45.0':
+    resolution: {integrity: sha512-4KF4ycJWOLrmJ5rVvykn2EexZUsPhMPz++zemcfxxq62RAVyA+22M3+vdZR0m8xejg8FaBrSf8kH/95UW+Fthw==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/cli@0.22.0':
+    resolution: {integrity: sha512-u4Nr4B4DqK0jIWYuXEDCM/olp7nPtOe8WW1UBnUmGv5utqJMLODcNETZa38ogW/kmblmIazyvritSHvj3m9gBw==}
+    engines: {node: ^22.21.0 || >=24.9.0}
+    hasBin: true
+
+  '@qvac/decoder-audio@0.9.0':
+    resolution: {integrity: sha512-xJik9P9vp/NrPXnLl7z413CYhPnuLnBfra9HLRyZBv5Qjbf7O1fiMLeU8XOa1uaNoioMx/1VZe7szUzmKOHMeQ==}
+
   '@qvac/diagnostics@0.1.2':
     resolution: {integrity: sha512-rpNekTUH3uIHPFqRRWcWXEHzW2CZbJJodLfCecVSkzvVXCOm5SLnlP2sxGVTWL7Q/umD68jnTiHMr4h6tP+jUw==}
+
+  '@qvac/diffusion-cpp@0.38.3':
+    resolution: {integrity: sha512-aDN6xBmuiR0E3+Q6hjYxMFtbz3lzuXr2Du4Rxap0veoookn1dZgUz9LAOmqe6hsh0/t686O4unwDKsIxn9CEnQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/diffusion-cpp-android-arm64': 0.38.3
+      '@qvac/diffusion-cpp-ios': 0.38.3
+    peerDependenciesMeta:
+      '@qvac/diffusion-cpp-android-arm64':
+        optional: true
+      '@qvac/diffusion-cpp-ios':
+        optional: true
+
+  '@qvac/embed-llamacpp@0.62.0':
+    resolution: {integrity: sha512-2wc23PefepRorSZeZadutwgz+YSce51BZIPRKVHKQ4XH9L9iIFkfamPxZLLWdbcTnenhKv6Y0HSX4haYjxhhdA==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@qvac/error@0.1.1':
     resolution: {integrity: sha512-Xv7p1wnC/JmsKimGrkvXlcq+AHsG1r33f+uayANuEYe5ThFi+FR3txnN2UPjulwBdDorEnger9/+9ftShAFOAw==}
@@ -5898,11 +5991,74 @@ packages:
       '@qvac/fabric-ios':
         optional: true
 
+  '@qvac/ggml-rpc-server@0.14.0':
+    resolution: {integrity: sha512-b5Ep8SNREbquIb97wPkGje5AaUSEOJRc47+qHHKvsN3mJHVbYFyJ1OAEGgu8hC5wAPaILadzkrZaoaQEdmvJgQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
   '@qvac/infer-base@0.4.2':
     resolution: {integrity: sha512-Vm5V/3a0oMBdxjfUpZxXrV+xRMLHeXrnKjKwOJSh+y85nRi7Ux+8Iakj4QAsfbrsERWkSTxUQM34KlE9Rb4PdA==}
 
   '@qvac/infer-base@0.8.0':
     resolution: {integrity: sha512-Z0dZXXQ56UsfgjXUFKCH6hU8Gs2BYCIXWB6q0cJkZ7MGXl3KX+Q/nIJ0OwfDf4m4z/ZgWItjVRnLYbpG0ssDNQ==}
+
+  '@qvac/inference@0.26.0':
+    resolution: {integrity: sha512-nbEOeJtv1ogamohy4xKYMCJZ19hpDCShs9cr5L9OqVJ9bCZTVk7AvTYEIQLts3ZePhomtvQP8MvJMaNFfItOqw==}
+    engines: {bare: '>=1.32.0'}
+    peerDependencies:
+      '@qvac/asr-ggml': ^0.16.0
+      '@qvac/audiogen-ggml': ^0.14.0
+      '@qvac/bci-whispercpp': ^0.19.0
+      '@qvac/classification-ggml': ^0.45.0
+      '@qvac/decoder-audio': ^0.9.0
+      '@qvac/diffusion-cpp': ^0.38.0
+      '@qvac/embed-llamacpp': ^0.62.0
+      '@qvac/ggml-rpc-server': ^0.14.0
+      '@qvac/langdetect-text': ^0.1.2
+      '@qvac/llm-llamacpp': ^0.77.0
+      '@qvac/ocr-ggml': ^0.38.0
+      '@qvac/translation-nmtcpp': ^0.30.0
+      '@qvac/tts-ggml': ^0.19.0
+      '@qvac/turbovec-ggml': ^0.11.0
+      '@qvac/vla-ggml': ^0.41.0
+    peerDependenciesMeta:
+      '@qvac/asr-ggml':
+        optional: true
+      '@qvac/audiogen-ggml':
+        optional: true
+      '@qvac/bci-whispercpp':
+        optional: true
+      '@qvac/classification-ggml':
+        optional: true
+      '@qvac/decoder-audio':
+        optional: true
+      '@qvac/diffusion-cpp':
+        optional: true
+      '@qvac/embed-llamacpp':
+        optional: true
+      '@qvac/ggml-rpc-server':
+        optional: true
+      '@qvac/langdetect-text':
+        optional: true
+      '@qvac/llm-llamacpp':
+        optional: true
+      '@qvac/ocr-ggml':
+        optional: true
+      '@qvac/translation-nmtcpp':
+        optional: true
+      '@qvac/tts-ggml':
+        optional: true
+      '@qvac/turbovec-ggml':
+        optional: true
+      '@qvac/vla-ggml':
+        optional: true
 
   '@qvac/langdetect-text@0.1.3':
     resolution: {integrity: sha512-VDvheNdJSmzdeHy/2GyYhPs76y26/n2v7/99sTJgQXJvmUuBIlfy0T4EK52w2eWeQAnmmBW7aQ9nGV/UF8m1Uw==}
@@ -5922,6 +6078,26 @@ packages:
   '@qvac/logging@0.1.1':
     resolution: {integrity: sha512-un8/b8JZBXRW/ljezFj3VGPxALhMvONeD62F/NHaU3TGs4SmdXWDcG65Aot+Bi4rIjaKQS5iY1P4WYGKU6Chew==}
 
+  '@qvac/ocr-ggml@0.38.0':
+    resolution: {integrity: sha512-1T+CuTVBx1rvUnPGfXIGui3n0AgddO0aLqmBw35DE8qi6n/3nDSfn8/HVwMC01b1DlRm5rIR0doZ1dyGMMcxvA==}
+    engines: {bare: '>=1.19.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/rag@0.12.0':
+    resolution: {integrity: sha512-ZLPPVrb1OF8eJ9SUUDQtygUpE+pQQuGVrJetKSud9BOdhHVus8LHRTS+oRBQ2hNMt+FWC2VmVxOvpBG0g+YbHg==}
+    peerDependencies:
+      '@qvac/turbovec-ggml': ^0.8.0
+    peerDependenciesMeta:
+      '@qvac/turbovec-ggml':
+        optional: true
+
   '@qvac/registry-client@0.4.1':
     resolution: {integrity: sha512-BZz/7HASD1Wth/r8f7NpWF1bAihND04xKaRjJ2s31ujnQPHO0m04daM/PEiffzPPKYDHQTSGkecOh13451imlw==}
     hasBin: true
@@ -5939,6 +6115,10 @@ packages:
     resolution: {integrity: sha512-7bpiHGCYCZEomWXFy9Q8xjVT0Rzh3x32ioD8gRexlVkpw2kpBtOeRnzOahbfRJa/cig1qrzrJYzsKd7Rb70KEg==}
     hasBin: true
 
+  '@qvac/registry-client@0.8.0':
+    resolution: {integrity: sha512-51hcPCs2SS4MFm9oWkqbxGLx1zfqtNOBRCh5n8igy+Ceay4UP7KrHsLZ7njK3l3JuNeWEjFYWnRq8iki1oWiDA==}
+    hasBin: true
+
   '@qvac/registry-schema@0.1.2':
     resolution: {integrity: sha512-Dc+unexganrAr86y3vWLejpr0a+DyByBclSS53S4TEIpQjn70pZQ8kKGRtXhlAg1oqGqsgcxR2BYKc/w9isT8A==}
 
@@ -5949,6 +6129,95 @@ packages:
 
   '@qvac/registry-schema@0.3.0':
     resolution: {integrity: sha512-U5+oNXh34ngCnyTRCf1cjSjZcoacM3xixsPTwXv7jTQQUdvtEownb3mb+nClb7nEc/SlJDffPEy5kFj5D2Zxjg==}
+
+  '@qvac/registry-schema@0.4.0':
+    resolution: {integrity: sha512-COFGzCQe0FklBYYTZs3fmonjOsUYps6efumTLp+9sFlibJ9olmAxoarelSBJHcIQN4Oi8l+TBfhsHIrFAs1PGA==}
+
+  '@qvac/sdk@0.26.0':
+    resolution: {integrity: sha512-P7MJ5vlyJxSGZfCv/qxeGgbhkoAPlHNRa3GbFS2FbLic0JSx1bULuodepIleCSeT3EbBQZDEesLGmeBG6RMZoA==}
+    peerDependencies:
+      '@electron-forge/plugin-base': ^7.11.1 || ^8.0.0
+      bare-stow-target-pear-runtime: ^0.4.0
+      expo-build-properties: '>=58.0.0'
+      expo-device: '>=58.0.0'
+      expo-file-system: '>=58.0.0'
+      expo-modules-core: '>=58.0.0'
+      react-native-bare-kit: ^0.17.1
+      tsx: '*'
+    peerDependenciesMeta:
+      '@electron-forge/plugin-base':
+        optional: true
+      bare-stow-target-pear-runtime:
+        optional: true
+      expo-build-properties:
+        optional: true
+      expo-device:
+        optional: true
+      expo-file-system:
+        optional: true
+      expo-modules-core:
+        optional: true
+      react-native-bare-kit:
+        optional: true
+      tsx:
+        optional: true
+
+  '@qvac/translation-nmtcpp@0.30.0':
+    resolution: {integrity: sha512-ErShr0ZAZPcp5R/CdsJhgR0e1AIvWXIgwEJ/YkxqYG3g5Nho1aGVuSKOjsaFf6aw6Qc3LzQWK89559Kkdg+e2w==}
+    engines: {bare: '>=1.19.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+      bare-fetch: ^3.0.1
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+      bare-fetch:
+        optional: true
+
+  '@qvac/tts-ggml@0.19.0':
+    resolution: {integrity: sha512-orlSl9A/Xs2Q9fONkdJbMmlFhopJbwmvd1auFZK99pLj42b4FIdE9RHHEuxkUy/wPNAjzsX2kcOo75EyvcrV1g==}
+    engines: {bare: '>=1.19.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+      '@qvac/tts-ggml-android-arm64': 0.19.0
+      '@qvac/tts-ggml-ios': 0.19.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+      '@qvac/tts-ggml-android-arm64':
+        optional: true
+      '@qvac/tts-ggml-ios':
+        optional: true
+
+  '@qvac/turbovec-ggml@0.11.0':
+    resolution: {integrity: sha512-z4hSfs06wFhvBhT+ib/oy9rzYh3hserrAG1kcoFQdwraD42j02Y97Eyb8sdchcZFGxG0P65XPN+TRYfHcMIbZQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/vla-ggml@0.41.0':
+    resolution: {integrity: sha512-+p+eeTO+pmxEDIvrnjEJuC3LFtGlDsUUw/QzG9RyEh6MFhMBMY9NsIT4uTjpcvVyEJWfw7ZEnAxJgoE7dKh0QQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.36.0
+      '@qvac/fabric-ios': ^0.36.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@react-native/asset-utils@0.88.1':
     resolution: {integrity: sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==}
@@ -8972,6 +9241,7 @@ packages:
     engines: {node: ^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0}
     hasBin: true
     peerDependencies:
+      '@expo/dom-webview': '*'
       '@expo/metro-runtime': '*'
       react: '*'
       react-dom: '*'
@@ -8979,6 +9249,8 @@ packages:
       react-native-web: '*'
       react-native-webview: '*'
     peerDependenciesMeta:
+      '@expo/dom-webview':
+        optional: true
       '@expo/metro-runtime':
         optional: true
       react-dom:
@@ -15736,6 +16008,15 @@ snapshots:
 
   '@inquirer/ansi@2.0.7': {}
 
+  '@inquirer/checkbox@5.2.3(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/ansi': 2.0.7
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/figures': 2.0.8
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/checkbox@5.2.3(@types/node@25.9.5)':
     dependencies:
       '@inquirer/ansi': 2.0.7
@@ -15745,12 +16026,31 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.9.5
 
+  '@inquirer/confirm@6.3.0(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/confirm@6.3.0(@types/node@25.9.5)':
     dependencies:
       '@inquirer/core': 12.0.1(@types/node@25.9.5)
       '@inquirer/type': 4.1.0(@types/node@25.9.5)
     optionalDependencies:
       '@types/node': 25.9.5
+
+  '@inquirer/core@12.0.1(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/ansi': 2.0.7
+      '@inquirer/figures': 2.0.8
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+      cli-width: 4.1.0
+      fast-wrap-ansi: 0.2.2
+      mute-stream: 3.0.0
+      signal-exit: 4.1.0
+    optionalDependencies:
+      '@types/node': 24.13.3
 
   '@inquirer/core@12.0.1(@types/node@25.9.5)':
     dependencies:
@@ -15764,6 +16064,14 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.9.5
 
+  '@inquirer/editor@5.3.1(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/external-editor': 3.0.4(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/editor@5.3.1(@types/node@25.9.5)':
     dependencies:
       '@inquirer/core': 12.0.1(@types/node@25.9.5)
@@ -15772,12 +16080,26 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.9.5
 
+  '@inquirer/expand@5.1.3(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/expand@5.1.3(@types/node@25.9.5)':
     dependencies:
       '@inquirer/core': 12.0.1(@types/node@25.9.5)
       '@inquirer/type': 4.1.0(@types/node@25.9.5)
     optionalDependencies:
       '@types/node': 25.9.5
+
+  '@inquirer/external-editor@3.0.4(@types/node@24.13.3)':
+    dependencies:
+      chardet: 2.2.0
+      iconv-lite: 0.7.3
+    optionalDependencies:
+      '@types/node': 24.13.3
 
   '@inquirer/external-editor@3.0.4(@types/node@25.9.5)':
     dependencies:
@@ -15788,12 +16110,26 @@ snapshots:
 
   '@inquirer/figures@2.0.8': {}
 
+  '@inquirer/input@5.1.4(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/input@5.1.4(@types/node@25.9.5)':
     dependencies:
       '@inquirer/core': 12.0.1(@types/node@25.9.5)
       '@inquirer/type': 4.1.0(@types/node@25.9.5)
     optionalDependencies:
       '@types/node': 25.9.5
+
+  '@inquirer/number@4.2.1(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
 
   '@inquirer/number@4.2.1(@types/node@25.9.5)':
     dependencies:
@@ -15802,6 +16138,14 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.9.5
 
+  '@inquirer/password@5.2.0(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/ansi': 2.0.7
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/password@5.2.0(@types/node@25.9.5)':
     dependencies:
       '@inquirer/ansi': 2.0.7
@@ -15809,6 +16153,21 @@ snapshots:
       '@inquirer/type': 4.1.0(@types/node@25.9.5)
     optionalDependencies:
       '@types/node': 25.9.5
+
+  '@inquirer/prompts@8.5.2(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/checkbox': 5.2.3(@types/node@24.13.3)
+      '@inquirer/confirm': 6.3.0(@types/node@24.13.3)
+      '@inquirer/editor': 5.3.1(@types/node@24.13.3)
+      '@inquirer/expand': 5.1.3(@types/node@24.13.3)
+      '@inquirer/input': 5.1.4(@types/node@24.13.3)
+      '@inquirer/number': 4.2.1(@types/node@24.13.3)
+      '@inquirer/password': 5.2.0(@types/node@24.13.3)
+      '@inquirer/rawlist': 5.3.3(@types/node@24.13.3)
+      '@inquirer/search': 4.3.1(@types/node@24.13.3)
+      '@inquirer/select': 5.2.3(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
 
   '@inquirer/prompts@8.5.2(@types/node@25.9.5)':
     dependencies:
@@ -15825,12 +16184,27 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.9.5
 
+  '@inquirer/rawlist@5.3.3(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/rawlist@5.3.3(@types/node@25.9.5)':
     dependencies:
       '@inquirer/core': 12.0.1(@types/node@25.9.5)
       '@inquirer/type': 4.1.0(@types/node@25.9.5)
     optionalDependencies:
       '@types/node': 25.9.5
+
+  '@inquirer/search@4.3.1(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/figures': 2.0.8
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
 
   '@inquirer/search@4.3.1(@types/node@25.9.5)':
     dependencies:
@@ -15840,6 +16214,15 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.9.5
 
+  '@inquirer/select@5.2.3(@types/node@24.13.3)':
+    dependencies:
+      '@inquirer/ansi': 2.0.7
+      '@inquirer/core': 12.0.1(@types/node@24.13.3)
+      '@inquirer/figures': 2.0.8
+      '@inquirer/type': 4.1.0(@types/node@24.13.3)
+    optionalDependencies:
+      '@types/node': 24.13.3
+
   '@inquirer/select@5.2.3(@types/node@25.9.5)':
     dependencies:
       '@inquirer/ansi': 2.0.7
@@ -15848,6 +16231,10 @@ snapshots:
       '@inquirer/type': 4.1.0(@types/node@25.9.5)
     optionalDependencies:
       '@types/node': 25.9.5
+
+  '@inquirer/type@4.1.0(@types/node@24.13.3)':
+    optionalDependencies:
+      '@types/node': 24.13.3
 
   '@inquirer/type@4.1.0(@types/node@25.9.5)':
     optionalDependencies:
@@ -16720,11 +17107,177 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
+  '@qvac/asr-ggml@0.16.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/audiogen-ggml@0.14.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-ffmpeg: 1.5.0
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/bci-whispercpp@0.19.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.2
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/classification-ggml@0.45.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+    dependencies:
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-env: 3.0.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+      brittle: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
+
+  '@qvac/cli@0.22.0(868d2559ac080514a6ce5f43c394c93f)':
+    dependencies:
+      '@fastify/cors': 11.3.0
+      '@fastify/multipart': 9.4.0
+      '@fastify/swagger': 9.8.1(supports-color@8.1.1)
+      '@fastify/swagger-ui': 6.1.1
+      '@fastify/websocket': 11.3.8
+      '@inquirer/prompts': 8.5.2(@types/node@24.13.3)
+      '@qvac/rag': 0.12.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)
+      '@qvac/sdk': 0.26.0(4e883df8c5d6ac238ff2f615456c691e)
+      close-with-grace: 2.5.0
+      commander: 14.0.3
+      corestore: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      fastify: 5.10.0
+      fastify-plugin: 6.0.0
+      fastify-type-provider-zod: 5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.6.5)
+      js-yaml: 4.3.0
+      semver: 7.8.5
+      tsx: 4.23.1
+      zod: 4.6.5
+    transitivePeerDependencies:
+      - '@electron-forge/plugin-base'
+      - '@napi-rs/canvas'
+      - '@qvac/asr-ggml-android-arm64'
+      - '@qvac/asr-ggml-ios'
+      - '@qvac/audiogen-ggml-android-arm64'
+      - '@qvac/audiogen-ggml-ios'
+      - '@qvac/diffusion-cpp-android-arm64'
+      - '@qvac/diffusion-cpp-ios'
+      - '@qvac/fabric-android-arm64'
+      - '@qvac/fabric-ios'
+      - '@qvac/tts-ggml-android-arm64'
+      - '@qvac/tts-ggml-ios'
+      - '@qvac/turbovec-ggml'
+      - '@types/node'
+      - bare-abort-controller
+      - bare-buffer
+      - bare-directory
+      - bare-events
+      - bare-fetch
+      - bare-pipe
+      - bare-stow-target-pear-runtime
+      - bare-tcp
+      - bare-url
+      - bufferutil
+      - expo-build-properties
+      - expo-device
+      - expo-file-system
+      - expo-modules-core
+      - openapi-types
+      - react-native-b4a
+      - react-native-bare-kit
+      - sodium-javascript
+      - supports-color
+      - utf-8-validate
+
+  '@qvac/decoder-audio@0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-ffmpeg: 1.5.0
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.2
+      bare-url: 2.5.4
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
   '@qvac/diagnostics@0.1.2':
     dependencies:
       bare-os: 3.9.3
       which-runtime: 1.4.0
     optional: true
+
+  '@qvac/diffusion-cpp@0.38.3':
+    dependencies:
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+
+  '@qvac/embed-llamacpp@0.62.0':
+    dependencies:
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-path: 3.1.2
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
 
   '@qvac/error@0.1.1': {}
 
@@ -16812,6 +17365,22 @@ snapshots:
       '@qvac/fabric-linux-x64': 0.36.1
       '@qvac/fabric-win32-x64': 0.36.1
 
+  '@qvac/ggml-rpc-server@0.14.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      bare-net: 2.3.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.2
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
   '@qvac/infer-base@0.4.2(bare-abort-controller@1.1.2)':
     dependencies:
       '@qvac/error': 0.1.1
@@ -16829,6 +17398,59 @@ snapshots:
       bare-abort-controller: 1.1.2
       bare-events: 2.9.1(bare-abort-controller@1.1.2)
       bare-os: 3.9.3
+
+  '@qvac/inference@0.26.0(3dc0d21f9ff66804081e6ccde5adae11)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/logging': 0.1.1
+      '@qvac/registry-client': 0.8.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-abort-controller: 1.1.2
+      bare-buffer: 3.6.2
+      bare-cpu-info: 0.1.1
+      bare-crypto: 1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-env: 3.0.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-gpu-info: 0.1.3
+      bare-http1: 4.6.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-https: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-net: 2.3.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-url: 2.5.4
+      bare-zlib: 1.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      compact-encoding: 3.3.0
+      corestore: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      fast-safe-stringify: 2.1.1
+      fs-native-extensions: 1.5.0(bare-url@2.5.4)
+      hyperdrive: 13.3.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperswarm: 4.17.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      jsonrepair: 3.15.0
+      semver: 7.8.5
+      tar-stream: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      which-runtime: 1.4.0
+      zod: 4.6.5
+    optionalDependencies:
+      '@qvac/asr-ggml': 0.16.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/audiogen-ggml': 0.14.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/bci-whispercpp': 0.19.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/classification-ggml': 0.45.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      '@qvac/decoder-audio': 0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/diffusion-cpp': 0.38.3
+      '@qvac/embed-llamacpp': 0.62.0
+      '@qvac/ggml-rpc-server': 0.14.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/langdetect-text': 0.1.3
+      '@qvac/llm-llamacpp': 0.77.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/ocr-ggml': 0.38.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      '@qvac/translation-nmtcpp': 0.30.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+      '@qvac/tts-ggml': 0.19.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      '@qvac/turbovec-ggml': 0.11.0
+      '@qvac/vla-ggml': 0.41.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+    transitivePeerDependencies:
+      - bare-events
+      - bare-pipe
+      - react-native-b4a
+      - sodium-javascript
 
   '@qvac/langdetect-text@0.1.3':
     dependencies:
@@ -16855,6 +17477,51 @@ snapshots:
   '@qvac/logging@0.1.1':
     dependencies:
       bare-env: 3.0.1
+
+  '@qvac/ocr-ggml@0.38.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fetch: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+      brittle: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
+
+  '@qvac/rag@0.12.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      bare-crypto: 1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      hyperdb: 6.7.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperschema: 1.21.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      rag-extract: 0.2.2
+      zod: 4.6.5
+    transitivePeerDependencies:
+      - '@napi-rs/canvas'
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-url
+      - react-native-b4a
+      - sodium-javascript
 
   '@qvac/registry-client@0.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)':
     dependencies:
@@ -16958,6 +17625,31 @@ snapshots:
       - react-native-b4a
       - sodium-javascript
 
+  '@qvac/registry-client@0.8.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/registry-schema': 0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      b4a: 1.8.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      corestore: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperblobs: 2.12.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hypercore-id-encoding: 1.3.0
+      hypercore-stats: 2.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperswarm: 4.17.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperswarm-stats: 1.3.1
+      paparam: 1.15.0
+      ready-resource: 1.2.0(bare-abort-controller@1.1.2)
+      tiny-byte-size: 1.1.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-url
+      - react-native-b4a
+      - sodium-javascript
+
   '@qvac/registry-schema@0.1.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)':
     dependencies:
       hyperdb: 4.22.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -17006,6 +17698,167 @@ snapshots:
       - bare-url
       - react-native-b4a
       - sodium-javascript
+
+  '@qvac/registry-schema@0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)':
+    dependencies:
+      hyperdb: 6.7.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperdispatch: 1.6.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      hyperschema: 1.21.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      ready-resource: 1.2.0(bare-abort-controller@1.1.2)
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-url
+      - react-native-b4a
+      - sodium-javascript
+
+  '@qvac/sdk@0.26.0(4e883df8c5d6ac238ff2f615456c691e)':
+    dependencies:
+      '@qvac/asr-ggml': 0.16.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/audiogen-ggml': 0.14.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/bci-whispercpp': 0.19.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/classification-ggml': 0.45.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      '@qvac/decoder-audio': 0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/diffusion-cpp': 0.38.3
+      '@qvac/embed-llamacpp': 0.62.0
+      '@qvac/error': 0.1.1
+      '@qvac/ggml-rpc-server': 0.14.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/inference': 0.26.0(3dc0d21f9ff66804081e6ccde5adae11)
+      '@qvac/langdetect-text': 0.1.3
+      '@qvac/llm-llamacpp': 0.77.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      '@qvac/logging': 0.1.1
+      '@qvac/ocr-ggml': 0.38.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      '@qvac/translation-nmtcpp': 0.30.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+      '@qvac/tts-ggml': 0.19.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      '@qvac/turbovec-ggml': 0.11.0
+      '@qvac/vla-ggml': 0.41.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-abort-controller: 1.1.2
+      bare-buffer: 3.6.2
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-cpu-info: 0.1.1
+      bare-crypto: 1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-events: 2.9.1(bare-abort-controller@1.1.2)
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-gpu-info: 0.1.3
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-rpc: 2.1.0(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-sidecar: 1.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-stow: 0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)
+      bare-stow-host: 0.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-stow-runtime: 0.1.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-stow-target-react-native: 0.4.0(bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4))
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-type: 1.4.0
+      bare-url: 2.5.4
+      bare-zlib: 1.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      corestore: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      fast-safe-stringify: 2.1.1
+      hyperdrive: 13.3.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperswarm: 4.17.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      semver: 7.8.5
+      tar-stream: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      which-runtime: 1.4.0
+      zod: 4.6.5
+    optionalDependencies:
+      '@electron-forge/plugin-base': 8.0.1(supports-color@8.1.1)
+      bare-stow-target-pear-runtime: 0.4.0(bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4))
+      expo-build-properties: 58.0.12(expo@58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3))
+      expo-device: 58.0.5(expo@58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3))
+      expo-file-system: 58.0.13(expo@58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))
+      expo-modules-core: 58.0.30(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)
+      react-native-bare-kit: 0.17.1(bare-abort-controller@1.1.2)(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)
+      tsx: 4.23.1
+    transitivePeerDependencies:
+      - '@qvac/asr-ggml-android-arm64'
+      - '@qvac/asr-ggml-ios'
+      - '@qvac/audiogen-ggml-android-arm64'
+      - '@qvac/audiogen-ggml-ios'
+      - '@qvac/diffusion-cpp-android-arm64'
+      - '@qvac/diffusion-cpp-ios'
+      - '@qvac/fabric-android-arm64'
+      - '@qvac/fabric-ios'
+      - '@qvac/tts-ggml-android-arm64'
+      - '@qvac/tts-ggml-ios'
+      - bare-directory
+      - bare-fetch
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
+      - sodium-javascript
+
+  '@qvac/translation-nmtcpp@0.30.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+      bare-fetch: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/tts-ggml@0.19.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/langdetect-text': 0.1.3
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-https: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-os: 3.9.3
+      bare-path: 3.1.2
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-url: 2.5.4
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - react-native-b4a
+
+  '@qvac/turbovec-ggml@0.11.0':
+    dependencies:
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+
+  '@qvac/vla-ggml@0.41.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.36.1(@qvac/fabric-android-arm64@0.36.0)(@qvac/fabric-ios@0.36.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.2
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.36.1
+      '@qvac/fabric-darwin-x64': 0.36.1
+      '@qvac/fabric-linux-arm64': 0.36.1
+      '@qvac/fabric-linux-x64': 0.36.1
+      '@qvac/fabric-win32-x64': 0.36.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
 
   '@react-native/asset-utils@0.88.1': {}
 
@@ -18375,6 +19228,15 @@ snapshots:
     transitivePeerDependencies:
       - bare-url
 
+  bare-bundle-compress@0.1.1(bare-buffer@3.6.2)(bare-url@2.5.4):
+    dependencies:
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      require-addon: 1.2.0(bare-url@2.5.4)
+    optionalDependencies:
+      bare-buffer: 3.6.2
+    transitivePeerDependencies:
+      - bare-url
+
   bare-bundle-id@1.0.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4))(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4):
     dependencies:
       bare-buffer: 3.6.2
@@ -18396,10 +19258,29 @@ snapshots:
       - bare-events
       - react-native-b4a
 
+  bare-bundle-id@2.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4))(bare-events@2.9.1(bare-abort-controller@1.1.2)):
+    dependencies:
+      bare-buffer: 3.6.2
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-crypto: 1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-events
+      - react-native-b4a
+
   bare-bundle-lower@0.1.3(bare-buffer@3.6.2)(bare-url@2.4.6):
     dependencies:
       bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       require-addon: 1.2.0(bare-url@2.4.6)
+    optionalDependencies:
+      bare-buffer: 3.6.2
+    transitivePeerDependencies:
+      - bare-url
+
+  bare-bundle-lower@0.1.3(bare-buffer@3.6.2)(bare-url@2.5.4):
+    dependencies:
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      require-addon: 1.2.0(bare-url@2.5.4)
     optionalDependencies:
       bare-buffer: 3.6.2
     transitivePeerDependencies:
@@ -18419,6 +19300,11 @@ snapshots:
     optionalDependencies:
       bare-buffer: 3.6.2
       bare-url: 2.4.6
+
+  bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4):
+    optionalDependencies:
+      bare-buffer: 3.6.2
+      bare-url: 2.5.4
 
   bare-channel@5.2.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2):
     dependencies:
@@ -18958,6 +19844,22 @@ snapshots:
       - bare-events
       - react-native-b4a
 
+  bare-pack@3.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4):
+    dependencies:
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-bundle-id: 2.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4))(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-module-traverse: 2.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-path: 3.1.1
+      paparam: 1.15.0
+    optionalDependencies:
+      bare-buffer: 3.6.2
+      bare-url: 2.5.4
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-events
+      - react-native-b4a
+
   bare-path@3.1.1: {}
 
   bare-path@3.1.2: {}
@@ -19346,9 +20248,18 @@ snapshots:
     dependencies:
       bare-stow: 0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
 
+  bare-stow-target-pear-runtime@0.4.0(bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)):
+    dependencies:
+      bare-stow: 0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)
+    optional: true
+
   bare-stow-target-react-native@0.4.0(bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)):
     dependencies:
       bare-stow: 0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6)
+
+  bare-stow-target-react-native@0.4.0(bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)):
+    dependencies:
+      bare-stow: 0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)
 
   bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.4.6):
     dependencies:
@@ -19369,6 +20280,31 @@ snapshots:
       paparam: 1.15.0
     optionalDependencies:
       bare-url: 2.4.6
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - react-native-b4a
+
+  bare-stow@0.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4):
+    dependencies:
+      bare-addon-resolve: 1.12.0(bare-url@2.5.4)
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-bundle-compress: 0.1.1(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-bundle-id: 2.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-bundle@1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4))(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-bundle-lower: 0.1.3(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-link: 5.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-module-traverse: 2.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-pack: 3.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-url@2.5.4)
+      bare-path: 3.1.2
+      bare-rpc: 2.1.0(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-stow-runtime: 0.1.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-type-stripper: 0.1.7(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-unpack: 1.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      paparam: 1.15.0
+    optionalDependencies:
+      bare-url: 2.5.4
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -19563,6 +20499,14 @@ snapshots:
     transitivePeerDependencies:
       - bare-url
 
+  bare-type-stripper@0.1.7(bare-buffer@3.6.2)(bare-url@2.5.4):
+    dependencies:
+      require-addon: 1.2.0(bare-url@2.5.4)
+    optionalDependencies:
+      bare-buffer: 3.6.2
+    transitivePeerDependencies:
+      - bare-url
+
   bare-type@1.1.0: {}
 
   bare-type@1.4.0: {}
@@ -19570,6 +20514,19 @@ snapshots:
   bare-unpack@1.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6):
     dependencies:
       bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+      paparam: 1.15.0
+      promaphore: 1.0.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-url
+      - react-native-b4a
+
+  bare-unpack@1.2.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4):
+    dependencies:
+      bare-bundle: 1.12.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-path: 3.1.1
       paparam: 1.15.0
@@ -21725,13 +22682,13 @@ snapshots:
 
   fastify-plugin@6.0.0: {}
 
-  fastify-type-provider-zod@5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.4.3):
+  fastify-type-provider-zod@5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.6.5):
     dependencies:
       '@fastify/error': 4.2.0
       '@fastify/swagger': 9.8.1(supports-color@8.1.1)
       fastify: 5.10.0
       openapi-types: 12.1.3
-      zod: 4.4.3
+      zod: 4.6.5
 
   fastify@5.10.0:
     dependencies:
@@ -25456,12 +26413,12 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.6.10)(ws@8.21.3)(zod@4.4.3):
+  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.7.5)(ws@8.22.0)(zod@4.6.5):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.72
-      '@smithy/signature-v4': 5.6.10
-      ws: 8.21.3
-      zod: 4.4.3
+      '@smithy/signature-v4': 5.7.5
+      ws: 8.22.0
+      zod: 4.6.5
 
   openai@7.28.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.7.5)(undici@8.12.2)(ws@8.22.0)(zod@4.6.5):
     optionalDependencies:

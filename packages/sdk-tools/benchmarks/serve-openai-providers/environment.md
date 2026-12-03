@@ -15,11 +15,11 @@ Fill this in on the benchmark host before the formal sweep. Do not put secrets h
 
 ## Client
 
-| Field                             | Value              |
-| --------------------------------- | ------------------ |
-| Node.js                           |                    |
-| `openai` (npm, CLI devDependency) |                    |
-| `js-yaml`                         | (from `@qvac/cli`) |
+| Field                             | Value                    |
+| --------------------------------- | ------------------------ |
+| Node.js                           |                          |
+| `openai` (npm, CLI devDependency) |                          |
+| `js-yaml`                         | (from `@qvac/sdk-tools`) |
 
 ## Model parity
 
@@ -40,14 +40,14 @@ npx tsx benchmark.ts digest
 The configured `model_parity.sha256` must match this digest. `preflight`,
 `smoke`, and `full` enforce the digest before issuing any provider request.
 
-## qvac serve
+## qvac-sdk serve
 
 | Field                                                            | Value                                      |
 | ---------------------------------------------------------------- | ------------------------------------------ |
 | Repo / branch                                                    |                                            |
 | Commit SHA (must include PR #3259 merge `7ee761b70271` or later) |                                            |
 | PR                                                               | https://github.com/tetherto/qvac/pull/3259 |
-| `@qvac/cli` version                                              |                                            |
+| `@qvac/sdk-tools` version                                        |                                            |
 | `@qvac/sdk` version                                              |                                            |
 | Listen URL                                                       | `http://127.0.0.1:11435/v1`                |
 | Serve alias / model id                                           |                                            |
@@ -59,7 +59,7 @@ Example shape (adjust paths/aliases):
 
 ```bash
 # From a checkout at the recorded commit — do not use port 11434.
-qvac serve openai --config /path/to/qvac.serve.benchmark.json
+qvac-sdk serve openai --config /path/to/qvac.serve.benchmark.json
 ```
 
 Suggested serve config sketch:
@@ -141,7 +141,7 @@ Verify the `think` / reasoning parameter name for the installed Ollama version a
 ## Runbook
 
 ```bash
-cd packages/cli
+cd packages/sdk-tools
 npm install
 npm run test:bench-serve-openai-providers
 

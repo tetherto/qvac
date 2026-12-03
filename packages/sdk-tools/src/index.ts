@@ -23,7 +23,7 @@ function setupCli(): void {
   const program = new Command()
 
   program
-    .name('qvac')
+    .name('qvac-sdk')
     .description('Command-line interface for the QVAC ecosystem')
     .version(pkg.version)
 

@@ -254,7 +254,7 @@ On Linux x64, the Fabric platform package brings in a separate, version-matched 
 | [`packages/sdk-python`](../../packages/sdk-python) | Python client and worker distribution |
 | [`packages/sdk-kotlin`](../../packages/sdk-kotlin) | Kotlin client and BareKit hosts |
 | [`packages/sdk-e2e`](../../packages/sdk-e2e) | Client-neutral end-to-end catalog and JavaScript, Python, and Kotlin runners |
-| [`packages/cli`](../../packages/cli) | CLI, HTTP server, and worker build tooling |
+| [`packages/sdk-tools`](../../packages/sdk-tools) | CLI, HTTP server, and worker build tooling |
 | [`packages/registry-server`](../../packages/registry-server) | Model catalog, distribution service, and client |
 | [`packages/rag`](../../packages/rag) | Standalone document ingestion and retrieval |
 | [`packages/turbovec-ggml`](../../packages/turbovec-ggml) | Native vector index |

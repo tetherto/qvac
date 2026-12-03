@@ -1,6 +1,6 @@
 ---
 name: qv-agent-stack-sync
-description: Plan and prepare the QVAC agent-stack release cascade across @qvac/inference, @qvac/sdk, @qvac/cli, @qvac/ai-sdk-provider, @qvac/opencode-plugin, and @qvac/openclaw-plugin. Use for /qv-agent-stack-sync --plan, --prepare-cascade, or --promote; syncing CLI to a newer SDK; or checking OpenCode/OpenClaw/provider compatibility.
+description: Plan and prepare the QVAC agent-stack release cascade across @qvac/inference, @qvac/sdk, @qvac/sdk-tools, @qvac/ai-sdk-provider, @qvac/opencode-plugin, and @qvac/openclaw-plugin. Use for /qv-agent-stack-sync --plan, --prepare-cascade, or --promote; syncing SDK tools to a newer SDK; or checking OpenCode/OpenClaw/provider compatibility.
 ---
 
 # QVAC Agent Stack Sync
@@ -10,7 +10,7 @@ Orchestrate the published dependency cascade:
 ```text
 @qvac/inference
   -> @qvac/sdk
-    -> @qvac/cli
+    -> @qvac/sdk-tools
       -> @qvac/ai-sdk-provider
         -> @qvac/opencode-plugin
         -> @qvac/openclaw-plugin
@@ -46,7 +46,7 @@ layer to reach npm.
 - `.agents/skills/qv-sdk-backmerge/SKILL.md`
 - `.agents/skills/qv-sdk-inference-version/SKILL.md` (sdk releases only)
 - `docs/architecture/AGENT-INTEGRATIONS.md`
-- `packages/cli/test/AGENT_STACK_E2E.md`
+- `packages/sdk-tools/test/AGENT_STACK_E2E.md`
 - Planner: `.agents/skills/_lib/sdk/agent-stack-plan.mjs`
 - Path map: `scripts/sdk/package-paths.cjs`
 - Cascade details: [references/prepare-cascade.md](references/prepare-cascade.md)
@@ -139,22 +139,22 @@ Backmerge keeps `main` in sync with the cut.
 - changelog via `qv-sdk-changelog --package=sdk` (engine commits are scanned in), then docs Step 8
 - `packages/sdk-kotlin` repinned to the SDK's version; `tetherto-qvac-sdk` publishes at the SDK's version
 
-### CLI
+### SDK tools
 
-- `packages/cli/package.json` — version + `dependencies["@qvac/sdk"]`
-- changelog via `qv-sdk-changelog --package=cli`
-- NOTICE via `qv-notice-generate cli`
+- `packages/sdk-tools/package.json` — version + `dependencies["@qvac/sdk"]`
+- changelog via `qv-sdk-changelog --package=sdk-tools`
+- NOTICE via `qv-notice-generate sdk-tools`
 - README committed SDK range if documented
 
 ### AI SDK Provider
 
-- `packages/ai-sdk-provider/package.json` — version + extend `peerDependencies["@qvac/cli"]`
+- `packages/ai-sdk-provider/package.json` — version + extend `peerDependencies["@qvac/sdk-tools"]`
 - changelog + NOTICE via SDK pod tools
 
 ### OpenCode / OpenClaw plugins
 
 - `plugins/opencode/package.json` or `plugins/openclaw/package.json` (+ `openclaw.plugin.json` version when present)
-- bump `@qvac/cli` and `@qvac/ai-sdk-provider` deps to the planned minors
+- bump `@qvac/sdk-tools` and `@qvac/ai-sdk-provider` deps to the planned minors
 - OpenCode may also need `ai` / `@ai-sdk/openai-compatible` majors to match the provider — if not aligned, plan marks **blocked**
 - changelog: `qv-sdk-changelog --package=opencode-plugin` or `--package=openclaw-plugin` (path map resolves `plugins/*`)
 - NOTICE + README compatibility lines
@@ -163,7 +163,7 @@ Backmerge keeps `main` in sync with the cut.
 
 ### Per package (from package dir)
 
-- CLI: `lint`, `build`, `test:unit`, `test:e2e`, `node scripts/check-publish-ready.cjs`
+- SDK tools: `lint`, `build`, `test:unit`, `test:e2e`, `node scripts/check-publish-ready.cjs`
 - Provider: `lint`, `build`, `test:unit` (optional `QVAC_INTEGRATION_TEST=1 npm run test:integration`)
 - OpenCode / OpenClaw: `lint`, `build`, `test:unit` (optional integration where available)
 
@@ -174,7 +174,7 @@ tmp=$(mktemp -d)
 cd "$tmp"
 npm init -y
 npm install --no-fund --no-audit @qvac/opencode-plugin@latest
-npm ls @qvac/opencode-plugin @qvac/ai-sdk-provider @qvac/cli @qvac/sdk
+npm ls @qvac/opencode-plugin @qvac/ai-sdk-provider @qvac/sdk-tools @qvac/sdk
 ```
 
 Repeat with `@qvac/openclaw-plugin@latest` when promoting OpenClaw.
