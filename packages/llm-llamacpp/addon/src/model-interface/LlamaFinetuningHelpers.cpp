@@ -216,6 +216,16 @@ float schedulerLrForStep(const LoraLrSchedulerState& state, int64_t step) {
   return static_cast<float>(std::max(lrMin + (lrInit - lrMin) * weight, 0.0));
 }
 
+int64_t schedulerTotalOptimizerSteps(
+    int64_t epochs, int64_t trainSamples, int64_t nCtx, int64_t nBatch) {
+  // llama clamps n_batch to the context the same way.
+  const int64_t batchTokens =
+      std::clamp<int64_t>(nBatch, int64_t{1}, std::max<int64_t>(nCtx, 1));
+  const int64_t stepsPerSample =
+      std::max<int64_t>(int64_t{1}, nCtx / batchTokens);
+  return std::max<int64_t>(int64_t{1}, epochs * trainSamples * stepsPerSample);
+}
+
 ggml_opt_optimizer_params schedulerOptimizerParams(void* userdata) {
   auto* state = static_cast<LoraLrSchedulerState*>(userdata);
   auto params = ggml_opt_get_default_optimizer_params(nullptr);

@@ -9,6 +9,12 @@
   exactly at `lrMin`, and ggml rejects a learning rate of 0; the decay now
   stops one step short of `lrMin`, so `lrMin: 1e-8` is no longer needed as a
   workaround ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+- The finetuning learning-rate schedule spans every optimizer step when
+  `batchSize` is below `contextLength`. It budgeted one step per sample, but
+  training takes `contextLength / batchSize` steps per sample, so the steps
+  past that budget all ran at the last decay step's near-zero rate and the
+  adapter came out mostly untrained
+  ([#6114](https://github.com/tetherto/qvac/pull/6114)).
 
 ## [0.76.0] - 2026-12-02
 

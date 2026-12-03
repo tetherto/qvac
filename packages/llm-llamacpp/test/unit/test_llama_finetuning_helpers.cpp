@@ -576,6 +576,21 @@ TEST(
       0.0f);
 }
 
+// One optimizer step per n_batch chunk of a sample; micro-batches within a
+// chunk accumulate and do not add steps.
+TEST(LlamaFinetuningHelpers, SchedulerTotalOptimizerSteps_CountsBatchChunks) {
+  using llama_finetuning_helpers::schedulerTotalOptimizerSteps;
+  // batchSize == contextLength: one step per sample.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(2, 20, 128, 128), 40);
+  // batchSize < contextLength: contextLength / batchSize steps per sample.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(1, 20, 128, 32), 80);
+  EXPECT_EQ(schedulerTotalOptimizerSteps(3, 10, 1024, 128), 240);
+  // batchSize > contextLength is clamped to the context: one step per sample.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(1, 20, 128, 512), 20);
+  // Never below one step.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(0, 0, 128, 128), 1);
+}
+
 TEST(LlamaFinetuningHelpers, TryHandlePauseRequest_NullStateReturnsFalse) {
   EXPECT_FALSE(
       llama_finetuning_helpers::tryHandlePauseRequest(
