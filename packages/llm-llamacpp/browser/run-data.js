@@ -43,6 +43,7 @@ function prepareMessages(messages) {
   const jsonMessages = []
   const hydratePaths = new Set()
   const cachePaths = new Set()
+  const ephemeralPaths = new Set()
 
   for (const message of messages) {
     if (message.type !== 'media') {
@@ -51,7 +52,8 @@ function prepareMessages(messages) {
       if (typeof message.cacheKey === 'string' && message.cacheKey.length > 0) {
         normalized.cacheKey = `/${pathParts(message.cacheKey).join('/')}`
         hydratePaths.add(normalized.cacheKey)
-        if (message.ephemeral !== true) cachePaths.add(normalized.cacheKey)
+        if (message.ephemeral === true) ephemeralPaths.add(normalized.cacheKey)
+        else cachePaths.add(normalized.cacheKey)
       }
       if (typeof message.baseCacheKey === 'string' && message.baseCacheKey.length > 0) {
         normalized.baseCacheKey = `/${pathParts(message.baseCacheKey).join('/')}`
@@ -68,7 +70,7 @@ function prepareMessages(messages) {
     media.push(new Uint8Array(message.content))
   }
 
-  return { messages: jsonMessages, media, hydratePaths, cachePaths }
+  return { messages: jsonMessages, media, hydratePaths, cachePaths, ephemeralPaths }
 }
 
 function prepareRunData(data) {
@@ -77,6 +79,7 @@ function prepareRunData(data) {
     const ids = []
     const hydratePaths = new Set()
     const cachePaths = new Set()
+    const ephemeralPaths = new Set()
     const seen = new Set()
     for (const item of data) {
       const id = item.id
@@ -105,6 +108,7 @@ function prepareRunData(data) {
       media.push(prepared.media)
       for (const path of prepared.hydratePaths) hydratePaths.add(path)
       for (const path of prepared.cachePaths) cachePaths.add(path)
+      for (const path of prepared.ephemeralPaths) ephemeralPaths.add(path)
       return { ...item, id, messages: prepared.messages }
     })
     return {
@@ -112,7 +116,8 @@ function prepareRunData(data) {
       media,
       ids,
       hydratePaths: [...hydratePaths],
-      cachePaths: [...cachePaths]
+      cachePaths: [...cachePaths],
+      ephemeralPaths: [...ephemeralPaths]
     }
   }
 
@@ -122,7 +127,8 @@ function prepareRunData(data) {
     media: [prepared.media],
     ids: null,
     hydratePaths: [...prepared.hydratePaths],
-    cachePaths: [...prepared.cachePaths]
+    cachePaths: [...prepared.cachePaths],
+    ephemeralPaths: [...prepared.ephemeralPaths]
   }
 }
 

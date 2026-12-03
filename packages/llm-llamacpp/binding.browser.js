@@ -91,6 +91,7 @@ function forgetCachePath(handle, path) {
   for (const current of handle.cachePaths) {
     if (pathParts(current).join('/') === key) handle.cachePaths.delete(current)
   }
+  handle.ephemeralCacheKeys.delete(key)
   handle.hydratedPaths.delete(`/${key}`)
 }
 
@@ -345,6 +346,8 @@ function createInstance(owner, configurationParams, outputCb) {
     active: 0,
     activeSlots: 0,
     cachePaths: new Set(),
+    // Keys whose latest request was ephemeral; native unload leaves them unsaved.
+    ephemeralCacheKeys: new Set(),
     pendingFinetunePaths: new Set(),
     checkpointPaths: new Set(),
     pendingCheckpointCleanups: new Map(),
@@ -453,6 +456,7 @@ function createJob(
     terminals: [],
     callbackError: null,
     cachePaths,
+    ephemeralPaths: [],
     finetunePaths,
     checkpointPaths: new Set(),
     finetune: finetunePaths.length > 0,
@@ -491,8 +495,10 @@ async function persistJobFiles(handle, job) {
   if (!failed) {
     for (const path of job.cachePaths) {
       rememberCachePath(handle, path)
+      handle.ephemeralCacheKeys.delete(pathParts(path).join('/'))
       handle.hydratedPaths.add(canonicalPersistentPath(path))
     }
+    for (const path of job.ephemeralPaths) handle.ephemeralCacheKeys.add(pathParts(path).join('/'))
   }
   for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
   for (const path of [...job.checkpointPaths]) {
@@ -661,6 +667,7 @@ async function executeLegacyJob(handle, id, job, prepared) {
     if (!job.cancelled) {
       await hydrateJobFiles(handle, prepared)
       job.cachePaths = prepared.cachePaths
+      job.ephemeralPaths = prepared.ephemeralPaths
       await call(
         handle,
         'qvac_web_run',
@@ -755,6 +762,7 @@ function runJob(handle, data, rejectWhenBusy = false) {
       try {
         await hydrateJobFiles(handle, prepared)
         job.cachePaths = prepared.cachePaths
+        job.ephemeralPaths = prepared.ephemeralPaths
         await call(
           handle,
           'qvac_web_submit',
@@ -1092,6 +1100,9 @@ function destroyInstance(handle) {
             await retryCheckpointCleanups(handle, engine.module)
             await persistPendingFinetuneState(handle, engine.module)
             for (const path of handle.cachePaths) {
+              // As native unload, which skips a conversation whose latest
+              // request was ephemeral.
+              if (handle.ephemeralCacheKeys.has(pathParts(path).join('/'))) continue
               try {
                 await call(
                   handle,

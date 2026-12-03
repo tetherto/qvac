@@ -3760,3 +3760,64 @@ test('single-slot runs and cache saves keep their call order 20x', async (t) => 
     opfs.restore()
   }
 })
+
+function unloadFlushEngine(options) {
+  let current = null
+  return {
+    FS: memoryFs(),
+    ccall(name, _result, _types, args) {
+      if (name === 'qvac_web_create') return 1
+      if (name === 'qvac_web_run') {
+        const message = JSON.parse(args[2])[0]
+        // The first turn of a conversation reaches its file; later turns stay
+        // in memory until a save or an unload flush.
+        if (!this.FS.exists(message.cacheKey)) this.FS.set(message.cacheKey, Uint8Array.of(1))
+        current = { cacheKey: message.cacheKey, ephemeral: message.ephemeral === true, dirty: true }
+        options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
+        return Promise.resolve(0)
+      }
+      if (name === 'qvac_web_save_cache') {
+        // An explicit save writes the latest turn, ephemeral or not.
+        this.FS.set(args[1], Uint8Array.of(2))
+        if (current?.cacheKey === args[1]) current.dirty = false
+        return 0
+      }
+      if (name === 'qvac_web_destroy') {
+        // Native unload writes conversations with unsaved turns, never
+        // ephemeral ones.
+        if (current?.dirty && !current.ephemeral) this.FS.set(current.cacheKey, Uint8Array.of(3))
+        return 0
+      }
+      if (name === 'qvac_web_result') return '{}'
+      return 0
+    }
+  }
+}
+
+test('unload saves the latest turn but never an ephemeral one 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(unloadFlushEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      for (const ephemeral of [true, false]) {
+        const directory = `unload-flush-${ephemeral ? 'ephemeral' : 'kept'}-${iteration}`
+        const key = `/${directory}/a.bin`
+        const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+        await binding.activate(handle)
+        await binding.runJob(handle, [{ role: 'user', content: 'one', cacheKey: key }])
+        await eventually(() => binding.activeJobs(handle) === 0)
+        await binding.runJob(handle, [{ role: 'user', content: 'two', cacheKey: key, ephemeral }])
+        await eventually(() => binding.activeJobs(handle) === 0)
+        await binding.destroyInstance(handle)
+        const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
+        t.alike(
+          saved.bytes,
+          Uint8Array.of(ephemeral ? 1 : 2),
+          `${ephemeral ? 'ephemeral turn kept out' : 'latest turn saved'} ${iteration + 1}`
+        )
+      }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
