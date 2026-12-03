@@ -12,6 +12,7 @@ import { promises as fsPromises } from 'bare-fs'
 import { getShardPath, getModelsCacheDir, getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { validateAndJoinPath } from '@/utils/path-security'
+import { sharedPathForLink } from '@/utils/cache/model-links'
 import { ModelNotFoundError } from '@/errors/index'
 import {
   findCoremlCompanionSet,
@@ -69,7 +70,9 @@ export async function handleGetModelInfo(
     const matchesByName =
       entry.local.name && (entry.local.name === name || entry.local.name === catalogEntry.name)
 
-    const matchesByPath = !!matchPath && entry.local.path === matchPath
+    // A model loads through this app's link to the shared file.
+    const loadedPath = sharedPathForLink(entry.local.path) ?? entry.local.path
+    const matchesByPath = !!matchPath && loadedPath === matchPath
 
     if (matchesByName || matchesByPath) {
       const instance: LoadedInstance = {

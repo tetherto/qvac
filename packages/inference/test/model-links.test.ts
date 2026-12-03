@@ -19,6 +19,8 @@ import {
 import type { ModelFilesHold } from '@/utils/cache/model-links'
 import { resolveModelPath } from '@/handlers/load-model/resolve'
 import { handleDeleteCache } from '@/handlers/delete-cache'
+import { handleGetModelInfo } from '@/handlers/get-model-info'
+import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
 import { getSingleFileCachePath } from '@/utils/cache/paths'
 import { QWEN3_600M_INST_Q4 } from '@/models/registry/index'
 import { stubClient } from './fixtures/registry-client-stub'
@@ -335,6 +337,29 @@ test('deleteCache: while a model is being resolved, a paused download is still d
   }
   t.ok(deleted.success, deleted.error)
   t.absent(fs.existsSync(partial))
+})
+
+test('getModelInfo: a model loaded through its link counts as loaded', async (t) => {
+  const shared = getSingleFileCachePath(QWEN3_600M_INST_Q4.registryPath)
+  fs.mkdirSync(path.dirname(shared), { recursive: true })
+  fs.writeFileSync(shared, 'qwen')
+  t.teardown(() => fs.rmSync(shared, { force: true }))
+  const linked = await linkModelPath(shared)
+  t.teardown(() => linked.hold.release())
+  registerModel('linked-model', {
+    model: { load: async () => {}, unload: async () => {} } as unknown as AnyModel,
+    path: linked.path,
+    config: {},
+    modelType: 'llamacpp-completion' as never
+  })
+  t.teardown(() => unregisterModel('linked-model'))
+
+  const info = await handleGetModelInfo({ type: 'getModelInfo', name: QWEN3_600M_INST_Q4.name })
+  t.ok(info.modelInfo.isLoaded)
+  t.alike(
+    info.modelInfo.loadedInstances?.map((instance) => instance.registryId),
+    ['linked-model']
+  )
 })
 
 test('deleteCache: a model this app has loaded is refused', async (t) => {
