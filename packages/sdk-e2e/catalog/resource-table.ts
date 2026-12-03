@@ -213,7 +213,7 @@ export const RESOURCE_TABLE: ResourceTable = {
 
   doctr: {
     on: ['desktop', 'electron', 'snap'],
-    constant: { $const: 'OCR_DOCTR' },
+    constant: { $const: 'OCR_DOCTR_RECOGNIZER' },
     type: 'ggml-ocr'
   },
 
@@ -589,33 +589,33 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   vision: {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 4096,
       imageNoUpscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-batch': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 2048,
       parallel: 2,
       imageNoUpscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-upscale': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 4096,
       imageNoUpscale: 'off',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
