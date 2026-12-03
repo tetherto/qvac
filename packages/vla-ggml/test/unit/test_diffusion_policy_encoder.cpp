@@ -60,7 +60,11 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
     GTEST_SKIP() << skip;
   }
 
-  DiffusionPolicyModel model(paths.gguf.string(), /*forceCpu=*/!tc.gpu, "");
+  DiffusionPolicyModel model(
+      paths.gguf.string(),
+      /*forceCpu=*/!tc.gpu,
+      "",
+      dp_test::backendOverride());
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
 

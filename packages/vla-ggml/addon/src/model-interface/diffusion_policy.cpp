@@ -239,11 +239,13 @@ ggml_tensor* conv1d(
 }
 
 // torch ConvTranspose1d(k, stride, padding). ggml only has padding 0, whose
-// output is the torch one with `pad` extra steps at each end.
+// output is the torch one with `pad` extra steps at each end. CUDA and Vulkan
+// only run CONV_TRANSPOSE_1D with an F32 kernel, so an F16 GGUF's kernel is
+// widened first (exact) instead of sending the op to the CPU.
 ggml_tensor* convTranspose1d(
     ggml_context* ctx, ggml_tensor* x, const DpAffine& c, int stride, int pad) {
-  ggml_tensor* y =
-      ggml_conv_transpose_1d(ctx, c.w, x, stride, /*p0=*/0, /*d0=*/1);
+  ggml_tensor* y = ggml_conv_transpose_1d(
+      ctx, toF32(ctx, c.w), x, stride, /*p0=*/0, /*d0=*/1);
   y = ggml_cont(
       ctx,
       ggml_view_2d(

@@ -8,6 +8,10 @@
 //   <variant>/fixture.safetensors
 //   <variant>/activations.safetensors
 // with <variant> vitl or vitb.
+//
+// DP_TEST_BACKEND optionally names the GPU family for the GPU cases, in the
+// `backend` config syntax ("vulkan" forces Vulkan on an NVIDIA host, where the
+// default order picks CUDA). Unset keeps the default order.
 
 #include <algorithm>
 #include <cmath>
@@ -68,6 +72,14 @@ maxAbsDiff(const std::vector<float>& a, const std::vector<float>& b) {
   return m;
 }
 
+inline std::vector<std::string> backendOverride() {
+  const char* env = std::getenv("DP_TEST_BACKEND");
+  if (env == nullptr || env[0] == '\0') {
+    return {};
+  }
+  return vla_backend_selection::parseBackendRequest(env);
+}
+
 struct Paths {
   std::filesystem::path gguf;
   std::filesystem::path fixture;
@@ -92,7 +104,8 @@ inline std::string resolve(const Case& tc, Paths& out) {
   }
   if (tc.gpu) {
     vla_backend_selection::loadBackendsOnce("");
-    if (vla_backend_selection::pickBestGpuDevice() == nullptr) {
+    if (vla_backend_selection::pickBestGpuDevice(backendOverride()) ==
+        nullptr) {
       return "no GPU backend on this host";
     }
   }
