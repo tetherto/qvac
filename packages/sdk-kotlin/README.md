@@ -71,7 +71,7 @@ are loaded one at a time and retained in the SDK cache after unload.
 | --- | --- | ---: | ---: |
 | LLM | `QWEN3_600M_INST_Q4` | 383 MB | 35.5 s |
 | Vision | `SMOLVLM2_500M_MULTIMODAL_Q8_0` + projection | 437 + 109 MB | 27.0 s |
-| OCR | `OCR_DOCTR` + derived detector | 5 + 9 MB | 6.2 s |
+| OCR | `OCR_DOCTR_RECOGNIZER` + derived detector | 5 + 9 MB | 6.2 s |
 | Transcription | `WHISPER_TINY_Q8_0` | 44 MB | 5.1 s |
 | TTS | `TTS_MULTILINGUAL_SUPERTONIC3_Q4_0` | 85 MB | 24.9 s |
 | Embeddings | `EMBEDDINGGEMMA_300M_Q4_0` | 278 MB | 15.5 s |
