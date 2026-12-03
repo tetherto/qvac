@@ -452,6 +452,10 @@ async function completionGeneration(directory) {
   }
 }
 
+const PAUSE_CHECKPOINT_PREFIX = 'pause_checkpoint_step_'
+
+// Restores the pause checkpoints, the only ones native finetuning reads back.
+// Everything else under root, periodic checkpoints included, stays as it is.
 async function hydrateCheckpointTree(module, root) {
   root = canonicalMemfsPath(root)
   if (!hasOpfs()) return false
@@ -465,12 +469,12 @@ async function hydrateCheckpointTree(module, root) {
   }
   const completed = []
   for await (const [name, entry] of directory.entries()) {
-    if (entry.kind !== 'directory') continue
+    if (entry.kind !== 'directory' || !name.startsWith(PAUSE_CHECKPOINT_PREFIX)) continue
     const generation = await completionGeneration(entry)
     if (generation !== null) completed.push({ name, entry, generation })
   }
   if (completed.length === 0) return true
-  removeMemfsTree(module, root)
+  removeMemfsMatchingDirectories(module, root, PAUSE_CHECKPOINT_PREFIX)
   module.FS.mkdirTree(root)
   for (const { name, entry, generation } of completed) {
     const source = generation === '' ? entry : await entry.getDirectoryHandle(generation)

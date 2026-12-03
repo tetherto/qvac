@@ -944,7 +944,7 @@ test('browser checkpoint replacement preserves the prior generation on failure 2
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/atomic-checkpoints-${iteration}`
-      const checkpoint = `${checkpointRoot}/checkpoint_step_1`
+      const checkpoint = `${checkpointRoot}/pause_checkpoint_step_1`
       const modelPath = `${checkpoint}/model.gguf`
       const markerPath = `${checkpoint}/${CHECKPOINT_COMPLETE_FILE}`
       const oldBytes = Uint8Array.of(1, iteration)
@@ -1016,7 +1016,7 @@ test('browser checkpoint markers cannot survive incomplete commits 20x', async (
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/marker-checkpoints-${iteration}`
-      const checkpoint = `${checkpointRoot}/checkpoint_step_1`
+      const checkpoint = `${checkpointRoot}/pause_checkpoint_step_1`
       const modelPath = `${checkpoint}/model.gguf`
       const module = { FS: memoryFs() }
       module.FS.set(modelPath, Uint8Array.of(7, iteration))
@@ -1126,7 +1126,7 @@ test('missing MEMFS checkpoint sources preserve existing durable checkpoints 20x
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/durable-checkpoints-${iteration}`
-      const checkpoint = `${checkpointRoot}/checkpoint_step_1`
+      const checkpoint = `${checkpointRoot}/pause_checkpoint_step_1`
       const modelPath = `${checkpoint}/model.gguf`
       const markerPath = `${checkpoint}/${CHECKPOINT_COMPLETE_FILE}`
       const bytes = Uint8Array.of(8, iteration)
@@ -3476,7 +3476,8 @@ function finetuneInputEngine(options) {
       const params = JSON.parse(args[2])
       module.finetuneInputs.push({
         checkpointSaveDir: params.checkpointSaveDir,
-        dataset: module.FS.bytes(params.trainDatasetDir) ?? null
+        dataset: module.FS.bytes(params.trainDatasetDir) ?? null,
+        probes: (module.probePaths ?? []).map((path) => module.FS.bytes(path) ?? null)
       })
     }
     return ccall.call(this, name, returnType, types, args)
@@ -3525,18 +3526,26 @@ test('a finetune input removed from OPFS is missing for the next run 20x', async
   }
 })
 
-test('a finetune input inside checkpointSaveDir survives checkpoint restore 20x', async (t) => {
+test('checkpoint restore loads only pause checkpoints and keeps other files under checkpointSaveDir 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(finetuneInputEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const run = `/input-in-checkpoints-${iteration}`
-      const checkpoint = `${run}/checkpoint_step_1`
+      const checkpoint = `${run}/pause_checkpoint_step_1`
+      const periodic = `${run}/checkpoint_step_1`
+      const cache = `${run}/session.bin`
       await opfsWrite(opfs.root, `${run}/train.txt`, Uint8Array.of(3, iteration))
       await opfsWrite(opfs.root, `${checkpoint}/state.bin`, Uint8Array.of(1))
       await opfsWrite(
         opfs.root,
         `${checkpoint}/${CHECKPOINT_COMPLETE_FILE}`,
+        CHECKPOINT_COMPLETE_BYTES
+      )
+      await opfsWrite(opfs.root, `${periodic}/state.bin`, Uint8Array.of(2))
+      await opfsWrite(
+        opfs.root,
+        `${periodic}/${CHECKPOINT_COMPLETE_FILE}`,
         CHECKPOINT_COMPLETE_BYTES
       )
       const handle = binding.createInstance(
@@ -3546,6 +3555,8 @@ test('a finetune input inside checkpointSaveDir survives checkpoint restore 20x'
       )
       await binding.activate(handle)
       const module = handle.engine.module
+      module.FS.set(cache, Uint8Array.of(5, iteration))
+      module.probePaths = [`${checkpoint}/state.bin`, `${periodic}/state.bin`, cache]
       const before = module.finetuneInputs.length
       await binding.finetune(handle, {
         trainDatasetDir: `${run}/train.txt`,
@@ -3559,7 +3570,11 @@ test('a finetune input inside checkpointSaveDir survives checkpoint restore 20x'
         Uint8Array.of(3, iteration),
         `dataset present after restore ${iteration + 1}`
       )
-      t.ok(module.FS.bytes(`${checkpoint}/state.bin`), `checkpoint restored ${iteration + 1}`)
+      t.alike(
+        module.finetuneInputs[before].probes,
+        [Uint8Array.of(1), null, Uint8Array.of(5, iteration)],
+        `engine sees the pause checkpoint and the cache, not the periodic checkpoint ${iteration + 1}`
+      )
       await binding.destroyInstance(handle)
     }
   } finally {
