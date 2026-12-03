@@ -29,6 +29,10 @@ test('the browser build pins the Fabric release of the installed @qvac/fabric', 
     path.join(packageRoot, 'node_modules/@qvac/fabric/package.json')
   ).version
   const update = 'Update web/source-lock.json (fabric version, commit, url, sha256, qvacFabric).'
+  assert.ok(
+    lock.fabric.url.endsWith(`/v${lock.fabric.version}`),
+    `web/source-lock.json downloads ${lock.fabric.url} but names Fabric ${lock.fabric.version}. ${update}`
+  )
   assert.equal(
     lock.fabric.qvacFabric,
     installed,
