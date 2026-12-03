@@ -596,7 +596,11 @@ export async function removeUnitForApp(
     await fsPromises.rm(link, { recursive: true, force: true })
     await fsPromises.rm(`${link}${COPY_SOURCE_SUFFIX}`, { force: true })
     await removeStaleTempLinks(link)
-    if (options.linkOnly === true) return 'kept'
+    if (options.linkOnly === true) {
+      // The caller holds the download locks, so no download writes these.
+      if (options.removePartials === true) await removePartialsUnder(fromUnit(modelsDir, unit))
+      return 'kept'
+    }
     // A process that loads the model from the shared path holds this mark.
     // Created if missing and held through the removal, so a reader arriving meanwhile waits.
     const sharedMark = sharedMarkPath(modelsDir, unit)
@@ -672,6 +676,19 @@ async function removeStaleTempLinks(link: string): Promise<void> {
   for (const name of names) {
     if (!name.startsWith(prefix) || !name.endsWith(TEMP_LINK_SUFFIX)) continue
     await fsPromises.rm(path.join(dir, name), { force: true })
+  }
+}
+
+async function removePartialsUnder(target: string): Promise<void> {
+  const stats = await lstatOrNull(target)
+  if (!stats?.isDirectory()) {
+    await fsPromises.rm(`${target}${PARTIAL_SUFFIX}`, { force: true })
+    return
+  }
+  for (const name of (await fsPromises.readdir(target)) as string[]) {
+    const entry = path.join(target, name)
+    if (name.endsWith(PARTIAL_SUFFIX)) await fsPromises.rm(entry, { force: true })
+    else await removePartialsUnder(entry)
   }
 }
 
