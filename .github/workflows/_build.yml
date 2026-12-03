@@ -266,6 +266,7 @@ jobs:
           path: |
             src/package.json
             src/packages/*/prebuilds
+            src/packages/asr-ggml/build/tts-wer-asr/*/prebuilds
       # The same files under the leg's key, for a later run on this branch to reuse.
       - uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
@@ -274,6 +275,7 @@ jobs:
           path: |
             src/package.json
             src/packages/*/prebuilds
+            src/packages/asr-ggml/build/tts-wer-asr/*/prebuilds
 
   # A leg an earlier run built from the same native code and inputs, under this run's name for the jobs downstream.
   reuse:
