@@ -46,10 +46,10 @@ export async function getRegistryClient(
   options: GetRegistryClientOptions = {}
 ): Promise<QVACRegistryClient> {
   const cancelled = options.cancelled ?? (() => new DownloadCancelledError())
-  if (options.signal?.aborted || shuttingDown) throw cancelled()
-  if (store) return store.client
+  if (options.signal?.aborted) throw cancelled()
   if (closing) await closing
   if (shuttingDown) throw cancelled()
+  if (store) return store.client
   opening ??= openStore().finally(() => {
     opening = null
   })
