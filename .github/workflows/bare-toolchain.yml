@@ -20,6 +20,8 @@ on:
       - ".github/scripts/check-bare-toolchain.mjs"
       - ".github/scripts/lib/bare-toolchain.mjs"
       - ".github/scripts/test/bare-toolchain.test.mjs"
+      - ".github/scripts/test/windows-toolchain.test.mjs"
+      - ".github/actions/vcpkg-toolchain-hash/**"
       - ".github/workflows/bare-toolchain.yml"
   schedule:
     - cron: "17 6 * * *"
