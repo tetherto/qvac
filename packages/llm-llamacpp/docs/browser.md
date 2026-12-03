@@ -134,7 +134,8 @@ Supported:
   backend does not implement run on the CPU, single-threaded, so browser
   training is much slower than native GPU training.
 - `assessFit()` validates the request, complete GGUF metadata, and normalized
-  load configuration, then returns `unknown`.
+  load configuration, then returns `unknown` with the reason
+  `device-memory-unavailable`.
   WebGPU does not expose current free or total device memory, so the browser
   cannot produce an honest native-style fit verdict.
 - Single-file and sharded GGUF models

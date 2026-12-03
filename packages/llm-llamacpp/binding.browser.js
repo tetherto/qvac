@@ -933,7 +933,7 @@ async function assessFit(request) {
         ['string', 'string'],
         [files.modelPath, JSON.stringify(files.config)]
       )
-      return { status: 'unknown', devices: [], stats: {} }
+      return { status: 'unknown', devices: [], stats: {}, reason: 'device-memory-unavailable' }
     } catch (error) {
       primaryError = error
       throw error

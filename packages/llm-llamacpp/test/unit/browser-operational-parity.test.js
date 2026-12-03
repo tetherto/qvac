@@ -1241,7 +1241,12 @@ test('browser assessFit validates through the engine and reports unknown', async
       modelPath: '/models/model.gguf',
       config: { ctx_size: '256' }
     })
-    t.alike(result, { status: 'unknown', devices: [], stats: {} })
+    t.alike(result, {
+      status: 'unknown',
+      devices: [],
+      stats: {},
+      reason: 'device-memory-unavailable'
+    })
 
     for (const bytes of [Uint8Array.of(71, 71, 85, 70), Uint8Array.of(66, 65, 68, 33)]) {
       mounted.set('/models/bad.gguf', fileBytes('bad.gguf', bytes))
@@ -1328,7 +1333,7 @@ test('browser assessFit retires an engine whose temporary mount cannot be cleane
       )
       t.alike(
         await binding.assessFit({ modelPath: '/models/model.gguf' }),
-        { status: 'unknown', devices: [], stats: {} },
+        { status: 'unknown', devices: [], stats: {}, reason: 'device-memory-unavailable' },
         `fresh engine succeeds ${iteration + 1}`
       )
       t.is(factoryCalls, 2, `failed engine retired ${iteration + 1}`)
@@ -3552,7 +3557,12 @@ test('browser assessFit hands the engine the mounted asset paths 20x', async (t)
         modelPath: '/fit/model.gguf',
         config: { lora: '/fit/a,b.gguf', spec_draft_model: '/fit/draft.gguf', ctx_size: '256' }
       })
-      t.alike(result, { status: 'unknown', devices: [], stats: {} })
+      t.alike(result, {
+        status: 'unknown',
+        devices: [],
+        stats: {},
+        reason: 'device-memory-unavailable'
+      })
       const [modelPath, configJson] = calls.pop()
       const config = JSON.parse(configJson)
       t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)

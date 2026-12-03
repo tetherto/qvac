@@ -42,6 +42,7 @@ export type LlamaFitUnknownReason =
   | 'fit-disabled'
   | 'measurement-failed'
   | 'host-device-unavailable'
+  | 'device-memory-unavailable'
 
 export interface LlamaFitResult {
   status: LlamaFitStatus

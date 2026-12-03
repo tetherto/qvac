@@ -34,7 +34,7 @@ export type LlamaFitStats = {
  * projector, turns fitting off, or the breakdown or host device could not be
  * measured.
  */
-export type LlamaFitUnknownReason = 'cpu-load' | 'lora-adapter' | 'projector' | 'fit-disabled' | 'measurement-failed' | 'host-device-unavailable';
+export type LlamaFitUnknownReason = 'cpu-load' | 'lora-adapter' | 'projector' | 'fit-disabled' | 'measurement-failed' | 'host-device-unavailable' | 'device-memory-unavailable';
 export interface LlamaFitResult {
     status: LlamaFitStatus;
     /** One row per device the model is assigned to, then the host CPU. Empty when `unknown`. */
