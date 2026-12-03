@@ -132,14 +132,30 @@ test('the report names the file, the NEEDED entries and the first symbols', () =
 
 test('XDNA requires the XRT system ABI, which remains forbidden for other modules', () => {
   const module = {
-    needed: ['libstdc++.so.6', 'libxrt_coreutil.so.2', 'libc.so.6'],
-    undefinedSymbols: ['_ZSt9terminatev', '_Znwm', '__cxa_throw']
+    needed: ['libstdc++.so.6', 'libxrt_coreutil.so.2', 'libqvac-ggml-base-1.so', 'libc.so.6'],
+    undefinedSymbols: [
+      '_ZSt9terminatev',
+      '_Znwm',
+      '__cxa_throw',
+      'ggml_init@QVAC_GGML_BASE_ABI_1',
+      'gguf_init_empty'
+    ]
   }
   assert.deepEqual(xdnaRuntimeViolations(module), { needed: [], symbols: [] })
   assert.deepEqual(cxxRuntimeViolations(module).needed, ['libstdc++.so.6'])
 })
 
-test('XDNA rejects a missing system ABI and leaked ggml or libc++ references', () => {
+test('XDNA rejects C++ ABI imports from the QVAC provider', () => {
+  assert.deepEqual(
+    xdnaRuntimeViolations({
+      needed: ['libstdc++.so.6', 'libxrt_coreutil.so.2', 'libqvac-ggml-base-1.so'],
+      undefinedSymbols: ['ggml_init@QVAC_GGML_BASE_ABI_1', '__cxa_throw@QVAC_GGML_BASE_ABI_1']
+    }).symbols,
+    ['__cxa_throw@QVAC_GGML_BASE_ABI_1']
+  )
+})
+
+test('XDNA rejects missing core/system libraries and leaked libc++ references', () => {
   assert.deepEqual(
     xdnaRuntimeViolations({
       needed: ['libc++.so.1', 'libc++abi.so.1'],
@@ -153,10 +169,11 @@ test('XDNA rejects a missing system ABI and leaked ggml or libc++ references', (
       needed: [
         'missing libstdc++.so.6',
         'missing libxrt_coreutil.so.2',
+        'missing libqvac-ggml-base-1.so',
         'libc++.so.1',
         'libc++abi.so.1'
       ],
-      symbols: ['ggml_backend_init', 'gguf_init_empty', '_ZNSt3__16chrono12steady_clock3nowEv']
+      symbols: ['_ZNSt3__16chrono12steady_clock3nowEv']
     }
   )
 })
@@ -178,7 +195,7 @@ test('the CLI permits only the explicitly requested XDNA module to use the XRT A
       tool === readelf
         ? `#!/usr/bin/env node
 const file = process.argv.at(-1).split('/').at(-1)
-if (/xdna|cuda/.test(file)) { console.log('(NEEDED) Shared library: [libstdc++.so.6]'); console.log('(NEEDED) Shared library: [libxrt_coreutil.so.2]') }
+if (/xdna|cuda/.test(file)) { console.log('(NEEDED) Shared library: [libstdc++.so.6]'); console.log('(NEEDED) Shared library: [libxrt_coreutil.so.2]'); console.log('(NEEDED) Shared library: [libqvac-ggml-base-1.so]') }
 `
         : `#!/usr/bin/env node
 if (/xdna|cuda/.test(process.argv.at(-1).split('/').at(-1))) console.log('_ZSt9terminatev U')

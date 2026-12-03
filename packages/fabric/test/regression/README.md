@@ -1,10 +1,10 @@
 # Shared core regression coverage
 
-These tests establish the baseline for extracting ggml-base and moving Linux
-libc++ ownership into it. They do not change shipped linkage. Run them explicitly:
-the duplicated layout is expected to fail callback tests, and Windows Debug
-builds can fail the allocation test. A known failure remains a failing test;
-there is no inverted pass condition or expected-failure allowlist.
+These checks validate the installed shared-core layout, module ownership and
+runtime bindings. The historical duplicated-core baseline is recorded below.
+The tests themselves do not select or change production linkage. Run them
+explicitly; a known failure remains a failing test, without an inverted pass
+condition or expected-failure allowlist.
 
 ## Native module boundary
 
@@ -66,7 +66,9 @@ cmake --build build/ggml-boundary-static --config Debug
 ctest --test-dir build/ggml-boundary-static -C Debug --output-on-failure
 ```
 
-Both the caller and real CPU DLL are built with `/MTd`. The caller captures CRT
+For this historical source experiment, the caller uses `/MTd`; the CPU DLL
+uses the fork checkout's configured CRT. A shared control must use a matching
+shared CRT on both sides. The installed-port CI tests below use `/MDd`. The caller captures CRT
 assertions as failures rather than accepting a Release run as ownership proof.
 Release-only imported Windows packages are rejected. Repeat with shared mode
 in a different directory for the control. Windows requires an actual Windows
@@ -102,9 +104,12 @@ QVAC provider, or if a requested client was not observed. Private definitions
 bound within the link are not visible in the loader trace and are not claimed
 as verified by this check.
 
-After extraction, pass `--qvac-provider /absolute/path/to/libqvac-ggml-base.so`
-instead of the default fabric provider. The option is repeatable if more than
-one provider is intentionally part of an experiment. Add
+By default, the audit requires C++ runtime bindings to resolve to
+`libqvac-ggml-base-1.so` in Fabric's companion directory. Its diffusion isolation
+check treats that library, `libqvac-ggml-1.so`, `libqvac-ggml-vector-index-1.so`
+and the Fabric module as shared providers, so importing their core/runtime
+symbols is reported as leakage. Use repeatable `--qvac-provider /absolute/path/to/library.so`
+arguments for a different layout or a historical Fabric-owned runtime. Add
 `--qvac-client /absolute/path/to/consumer.bare` for other clients actually loaded
 by the worker; each must have observed runtime bindings. This worker currently
 loads fabric and diffusion, so exercising more addons requires extending it.
@@ -144,7 +149,8 @@ and CPU prebuild give these results:
 With the exact CPU prebuild staged for fabric, both Bare coexistence workers
 complete and select diffusion CPU. The strict binding audit fails in both orders:
 fabric's allocation/deallocation operators resolve to Bare, even though the
-trace records the QVAC_FABRIC_ABI_1 version requirement. This is evidence that
+trace records the then-current `QVAC_FABRIC_ABI_1` version requirement.
+The current shared-core build instead uses `QVAC_GGML_BASE_ABI_1`. This is evidence that
 version suffixes alone do not establish the actual provider. It is retained as
 a baseline finding, not exempted or fixed by these tests.
 

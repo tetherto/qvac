@@ -5,7 +5,7 @@ const os = require('bare-os')
 const fs = require('bare-fs')
 const proc = require('bare-process')
 const test = require('brittle')
-const { windowsRuntimeViolations } = require('../../scripts/windows-runtime-policy.cjs')
+const { windowsRuntimeViolations } = require('./windows-runtime-policy.cjs')
 
 const PREBUILDS_DIR = path.resolve(__dirname, '../../prebuilds')
 

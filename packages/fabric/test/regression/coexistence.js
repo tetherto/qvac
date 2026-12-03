@@ -70,7 +70,10 @@ function sameFile(left, right) {
   return canonical(left) === canonical(right)
 }
 
-function checkBindings(bindings, { qvacClients, qvacProviders, privateClients, gnuClients = [] }) {
+function checkBindings(
+  bindings,
+  { qvacClients, qvacProviders, coreProviders = qvacProviders, privateClients, gnuClients = [] }
+) {
   const failures = []
   for (const [kind, clients] of [
     ['qvac', qvacClients],
@@ -94,7 +97,7 @@ function checkBindings(bindings, { qvacClients, qvacProviders, privateClients, g
         if (kind === 'qvac' && runtime) bad = !fromQvac
         if (kind === 'gnu' && runtime) bad = path.basename(binding.provider) !== 'libstdc++.so.6'
         if (kind === 'private' && (runtime || /^(?:ggml|gguf)_/.test(binding.symbol))) {
-          bad = fromQvac
+          bad = coreProviders.some((provider) => sameFile(binding.provider, provider))
         }
         if (bad) {
           failures.push(
@@ -127,7 +130,18 @@ async function main(args) {
     options[key] = path.resolve(options[key])
   }
   if (process.platform !== 'linux') throw new Error('Binding audit requires the Linux glibc loader')
-  const providers = options.providers.length ? options.providers : [options.fabric]
+  const companion = path.join(path.dirname(options.fabric), path.basename(options.fabric, '.bare'))
+  const coreLibraries = ['ggml-base', 'ggml', 'ggml-vector-index'].map((library) =>
+    path.join(companion, `libqvac-${library}-1.so`)
+  )
+  const providers = options.providers.length ? options.providers : [coreLibraries[0]]
+  const coreProviders = [
+    ...new Set([
+      options.fabric,
+      ...providers,
+      ...coreLibraries.filter((file) => fs.existsSync(file))
+    ])
+  ]
   for (const file of [
     options.fabric,
     options.diffusion,
@@ -210,6 +224,7 @@ async function main(args) {
     const failures = checkBindings(bindings, {
       qvacClients: [options.fabric, ...options.qvacClients],
       qvacProviders: providers,
+      coreProviders,
       privateClients: [options.diffusion],
       gnuClients: options.gnuClients
     })

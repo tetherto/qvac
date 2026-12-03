@@ -27,7 +27,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import windowsRuntimePolicy from './windows-runtime-policy.cjs'
+import windowsRuntimePolicy from '../test/integration/windows-runtime-policy.cjs'
 const { windowsRuntimeViolations } = windowsRuntimePolicy
 
 const TARGETS = ['linux-x64', 'linux-arm64']

@@ -67,14 +67,16 @@ export function cxxRuntimeViolations({ needed, undefinedSymbols }) {
 export function xdnaRuntimeViolations({ needed, undefinedSymbols }) {
   return {
     needed: [
-      ...['libstdc++.so.6', 'libxrt_coreutil.so.2']
+      ...['libstdc++.so.6', 'libxrt_coreutil.so.2', 'libqvac-ggml-base-1.so']
         .filter((lib) => !needed.includes(lib))
         .map((lib) => `missing ${lib}`),
       ...needed.filter((lib) => /^libc\+\+(abi)?\.so/.test(lib))
     ],
-    // XDNA embeds ggml-base and must not bind to Fabric's libc++ objects.
+    // XDNA uses the shared core's C API while retaining XRT's GNU C++ ABI.
     symbols: undefinedSymbols.filter(
-      (symbol) => /^(ggml|gguf)_/.test(symbol) || /_ZNK?St3__1/.test(symbol)
+      (symbol) =>
+        /_ZNK?St3__1/.test(symbol) ||
+        (isForbiddenSymbol(symbol.split('@')[0]) && /@QVAC_GGML_BASE_ABI_/.test(symbol))
     )
   }
 }

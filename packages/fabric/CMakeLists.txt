@@ -27,17 +27,10 @@ project(qvac-fabric VERSION ${_pkg_version} LANGUAGES C CXX)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/qvac-addon/windows-runtime.cmake")
 qvac_use_windows_shared_crt()
 
-# Test-only AddressSanitizer build, enabled with QVAC_FABRIC_ASAN=1 (set by
-# link-local-qvac-fabric with asan:true, which also exports VCPKG_* sanitizer
-# flags for the qvac-fabric vcpkg port). Here we instrument the module itself and
-# link the *shared* libc++ rather than embedding it, so that fabric's operator
-# new/delete are left to the test executable's ASan runtime to provide and
-# allocations that cross the module boundary match. The release build reaches the
-# same place by a different route -- it embeds libc++ but exports its operators,
-# so they are interposable (see the Linux block below).
-set(QVAC_FABRIC_ASAN OFF)
+# The shared-core package is not an ASan-instrumented runtime. Consumer-only
+# ASan runs remain limited; fully instrumented core builds are separate work.
 if(DEFINED ENV{QVAC_FABRIC_ASAN} AND NOT "$ENV{QVAC_FABRIC_ASAN}" STREQUAL "0")
-  set(QVAC_FABRIC_ASAN ON)
+  message(FATAL_ERROR "ASan-instrumented Fabric is not supported by shared-core packaging; use standalone fuzz targets or limited consumer-only ASan coverage")
 endif()
 
 find_package(OpenSSL)
@@ -51,50 +44,12 @@ endif()
 if(GGML_BACKEND_DL AND NOT QVAC_FABRIC_SHARED_CORE)
   message(FATAL_ERROR "Dynamic backends require the shared-core qvac-fabric port")
 endif()
-if(QVAC_FABRIC_ASAN AND QVAC_FABRIC_SHARED_CORE)
-  message(FATAL_ERROR "Shared-core packaging does not yet support QVAC_FABRIC_ASAN")
-endif()
-
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_compile_options(-stdlib=libc++)
-  if(QVAC_FABRIC_ASAN)
-    add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
-    add_link_options(-stdlib=libc++ -fsanitize=address)
-  elseif(QVAC_FABRIC_SHARED_CORE)
-    add_link_options(-stdlib=libc++ -nostdlib++)
-  else()
-    # libc++ is still linked statically, so the prebuild stays self-contained
-    # (no DT_NEEDED on libc++.so.1), but it is whole-archived rather than pulled
-    # in by -static-libstdc++, and exported via symbols.map, so that this module
-    # is the one C++ runtime for every consumer addon that DT_NEEDEDs it. See
-    # arch/qips/linux-fabric-libcxx-ownership.md.
-    #
-    # Whole-archive is what makes that possible: -static-libstdc++ pulls in only
-    # the archive members llama/ggml/common themselves reference, and a version
-    # script filters symbols that are present rather than pulling members in
-    # (the same reason ggml is whole-archived below). An addon linked with
-    # -nostdlib++ would then fail to resolve every part of libc++ that fabric
-    # happens not to use -- measured on a probe: 111 undefined references for a
-    # single translation unit using ostringstream, regex and a local static.
-    execute_process(
-      COMMAND ${CMAKE_CXX_COMPILER} -stdlib=libc++ -print-file-name=libc++.a
-      OUTPUT_VARIABLE QVAC_FABRIC_LIBCXX_ARCHIVE
-      OUTPUT_STRIP_TRAILING_WHITESPACE
-      ERROR_QUIET)
-    # -print-file-name echoes the input unchanged when it cannot find the file,
-    # so an unusable answer must fail here rather than silently fall back to a
-    # runtime with an incomplete C++ ABI.
-    if(NOT IS_ABSOLUTE "${QVAC_FABRIC_LIBCXX_ARCHIVE}"
-       OR NOT EXISTS "${QVAC_FABRIC_LIBCXX_ARCHIVE}")
-      message(FATAL_ERROR
-        "qvac-fabric: could not locate libc++.a via "
-        "'${CMAKE_CXX_COMPILER} -print-file-name' (got "
-        "'${QVAC_FABRIC_LIBCXX_ARCHIVE}'). The Linux runtime must embed and "
-        "export libc++; install the libc++ static library for this toolchain.")
-    endif()
-    message(STATUS "qvac-fabric: embedding ${QVAC_FABRIC_LIBCXX_ARCHIVE}")
-    add_link_options(-stdlib=libc++ -nostdlib++)
+  if(NOT QVAC_FABRIC_SHARED_CORE)
+    message(FATAL_ERROR "Linux Fabric requires the shared-core qvac-fabric port")
   endif()
+  add_compile_options(-stdlib=libc++)
+  add_link_options(-stdlib=libc++ -nostdlib++)
 endif()
 
 find_path(VCPKG_INSTALLED_PATH share/lint-cpp/.clang-format REQUIRED)
@@ -312,13 +267,6 @@ elseif(WIN32)
   target_link_libraries(${qvac-fabric} PRIVATE ggml::ggml-vector-index)
 endif()
 
-# Embed the whole C++ standard library so symbols.map has the complete runtime
-# to export (see the -nostdlib++ block above for why a plain link is not enough).
-if(QVAC_FABRIC_LIBCXX_ARCHIVE)
-  target_link_libraries(${qvac-fabric}
-    PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${QVAC_FABRIC_LIBCXX_ARCHIVE}>")
-endif()
-
 # Override install_name so that consumers using @loader_path rpath can resolve
 # this library as a companion dependency (cmake-bare sets INSTALL_NAME_DIR ""
 # which produces a bare filename install_name that dyld cannot resolve via rpath).
@@ -328,67 +276,9 @@ if(APPLE)
     BUILD_WITH_INSTALL_NAME_DIR ON)
 endif()
 
-# Symbol visibility: export the llama / ggml / common runtime surface plus the
-# bare/napi entry points; hide everything else.
-#
-# The C++ ABI from symbols-linux-cxx-runtime.map is spliced in exactly when this
-# module embeds libc++ and is therefore the process' one C++ runtime, i.e. the
-# Linux release link above. Every other ELF configuration shares a runtime
-# through a libc++ shared library and defines none of those symbols itself:
-# Android links libc++_shared.so, and the Linux ASan build links libc++.so.1.
-# Applying the block there is a hard error rather than a no-op, because lld
-# defaults to --no-undefined-version and rejects a version script that assigns a
-# version to a symbol the output does not define.
-#
-# The version node's name follows the same split, for the same reason: it exists
-# to keep the host's libstdc++ from answering for that C++ ABI, so the links
-# without the block keep the anonymous node symbols.map ships.
+# Export Fabric's API; Linux libc++ exports and versioning belong to ggml-base.
 if(UNIX AND NOT APPLE)
-  # symbols.map ships anonymous, which is what the links above need. The link
-  # that owns the C++ runtime gets the ABI block spliced in and the node named,
-  # the two halves of the same guarantee: the name is what makes consumers
-  # record a DT_VERNEED, and the DT_VERNEED is what keeps the host's libstdc++
-  # from answering for the block. symbols.map carries the full rationale.
   set(_fabric_version_script "${CMAKE_CURRENT_SOURCE_DIR}/symbols.map")
-  if(QVAC_FABRIC_LIBCXX_ARCHIVE)
-    # Named here so the script below can be asserted against it and the two
-    # cannot drift. Build-internal: consumers read the node they have to pin to
-    # off this module's exports, not off anything published here, because the
-    # package config is shared by every platform's prebuild leg.
-    set(QVAC_FABRIC_ABI_VERSION "QVAC_FABRIC_ABI_1")
-    set(_fabric_cxx_runtime_map
-      "${CMAKE_CURRENT_SOURCE_DIR}/symbols-linux-cxx-runtime.map")
-    file(READ "${_fabric_version_script}" _fabric_symbols)
-    file(READ "${_fabric_cxx_runtime_map}" _fabric_cxx_runtime_symbols)
-    # Splice at explicit markers rather than syntactic anchors, and fail on a
-    # miss: dropping either silently would leave a module that links and runs
-    # but has no exported C++ ABI, or exports one nothing pins, reintroducing
-    # the cross-module `catch` failures the pair exists to fix.
-    if(NOT _fabric_symbols MATCHES "# QVAC_FABRIC_LINUX_CXX_RUNTIME")
-      message(FATAL_ERROR
-        "qvac-fabric: symbols.map has no '# QVAC_FABRIC_LINUX_CXX_RUNTIME' "
-        "marker to splice symbols-linux-cxx-runtime.map into. The Linux "
-        "runtime must export the C++ ABI; restore the marker.")
-    endif()
-    if(NOT _fabric_symbols MATCHES "# QVAC_FABRIC_ABI_NODE\n\\{")
-      message(FATAL_ERROR
-        "qvac-fabric: symbols.map has no '# QVAC_FABRIC_ABI_NODE' marker "
-        "directly above its version node, so '${QVAC_FABRIC_ABI_VERSION}' "
-        "cannot be stamped on it. Consumers pin their C++ runtime to fabric "
-        "through that node; an anonymous node leaves them resolving it from "
-        "the host's libstdc++ instead.")
-    endif()
-    string(REPLACE
-      "# QVAC_FABRIC_LINUX_CXX_RUNTIME" "${_fabric_cxx_runtime_symbols}"
-      _fabric_symbols "${_fabric_symbols}")
-    string(REPLACE
-      "# QVAC_FABRIC_ABI_NODE\n{" "${QVAC_FABRIC_ABI_VERSION} {"
-      _fabric_symbols "${_fabric_symbols}")
-    set(_fabric_version_script "${CMAKE_CURRENT_BINARY_DIR}/symbols-linux.map")
-    file(WRITE "${_fabric_version_script}" "${_fabric_symbols}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-      "${CMAKE_CURRENT_SOURCE_DIR}/symbols.map" "${_fabric_cxx_runtime_map}")
-  endif()
   target_link_options(${qvac-fabric}_module PRIVATE
     -Wl,--version-script=${_fabric_version_script})
   set_property(TARGET ${qvac-fabric}_module APPEND PROPERTY
@@ -490,7 +380,7 @@ endif()
 
 # Strip the .bare module (keep dynamic symbols required for export). Skip when
 # building the ASan test runtime so fabric frames keep their symbols in reports.
-if(CMAKE_STRIP AND NOT WIN32 AND NOT QVAC_FABRIC_ASAN)
+if(CMAKE_STRIP AND NOT WIN32)
   if(APPLE)
     set(_strip_flags -x)
   else()

@@ -109,7 +109,13 @@ for (const file of files) {
           definedSymbols: parseVersionedSymbols(run(nm, ['-D', '--defined-only', '-P', file])),
           fabric
         })
-      : check({ needed, undefinedSymbols: parseUndefined(undefinedOutput) })
+      : check({
+          needed,
+          undefinedSymbols:
+            check === xdnaRuntimeViolations
+              ? parseVersionedSymbols(undefinedOutput)
+              : parseUndefined(undefinedOutput)
+        })
   if (violations.needed.length > 0 || violations.symbols.length > 0) {
     failures.push(formatViolations(file, violations))
   } else {

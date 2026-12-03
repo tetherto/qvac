@@ -100,9 +100,11 @@ test('two platform packages cannot silently select different core providers', ()
   assert.match(result.stderr, /Cannot mix shared-core packages/)
 })
 
-test('shared addon helpers link the core and validate its Linux runtime directly', () => {
-  for (const host of ['linux-x64', 'android-arm64', 'win32-x64']) {
-    const result = configure(host, ({ statements }) => {
+test(
+  'Linux addon helpers link the core and validate its runtime directly',
+  { skip: process.platform !== 'linux' },
+  () => {
+    const result = configure('linux-x64', ({ statements }) => {
       statements[1] = 'project(packaged_core LANGUAGES CXX)'
       const helper = path.resolve(packageRoot, '../../cmake/qvac-addon/qvac-addon.cmake')
       statements.push(
@@ -128,4 +130,4 @@ test('shared addon helpers link the core and validate its Linux runtime directly
     assert.match(result.imported, /GGML_SHARED/)
     assert.match(result.imported, /provider=qvac-fabric::ggml-base\|/)
   }
-})
+)
