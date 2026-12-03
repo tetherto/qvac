@@ -2,7 +2,7 @@
 
 [Yuri Samarin](https://github.com/yuranich) · QVAC Team
 
-Last updated November 27, 2026
+Last updated December 3, 2026
 
 - [C4 Model Reference](https://c4model.com/)
 - [Agent Integrations](./AGENT-INTEGRATIONS.md)
@@ -14,6 +14,8 @@ QVAC SDK runs models and works with vector indexes on the device. The same infer
 
 - **Worker-backed.** `@qvac/sdk` hosts the worker for TypeScript applications. `tetherto-qvac-sdk` and the Kotlin SDK provide typed clients for the same worker contract. A bare-stow harness starts the Bare worker and gives the client an IPC stream. The worker owns the engine and its native addons.
 - **Direct Bare.** A Bare application imports `@qvac/inference`, registers its plugins, and calls the engine in its own process.
+
+The process that starts a runtime, by either path, is its owner. Other processes of the same user can share that runtime: the owner mints a session token, and a caller process connects with it over a local socket and gets one session, limited to the grant the owner chose. A caller runs no engine of its own.
 
 The engine owns request dispatch, caller sessions, loaded models, artifact resolution, and vector indexes. It loads model files from a local path or a cache populated through HTTP, the QVAC Model Registry, or Hyperdrive. An application can also opt in to GGML RPC devices for supported model loads.
 
@@ -45,7 +47,7 @@ The host client owns the application-facing API and its connection to the worker
 
 *The host connects to the worker over IPC. Calls from the worker bridge into the inference engine stay in process.*
 
-The worker bridge adapts the language-neutral RPC contract to the engine's `send`, `stream`, and `duplex` entry points. Dispatch validates the caller and routes each operation to the engine subsystem that owns it.
+The worker bridge adapts the language-neutral RPC contract to the engine's `send`, `stream`, and `duplex` entry points. Its request-serving code lives in `@qvac/inference` (`src/endpoint`), so the SDK worker and a direct Bare host serve a bare-rpc stream the same way: the owner's IPC stream as the owner, and each connection of a caller process as that caller's session. Dispatch validates the caller and routes each operation to the engine subsystem that owns it.
 
 ## Worker Generation & Bundle System
 
@@ -93,6 +95,18 @@ The Pear client selects a `pear-runtime` bundle from the applicable directory lo
 
 TypeScript, Python, and Kotlin use their language's bare-rpc implementation for the worker connection. See the [Android service transport](../../packages/sdk-kotlin/README.md#android) and [desktop JVM host](../../packages/sdk-kotlin/README.md#desktop-jvm).
 
+A runtime listens for callers once its owner mints the first session token. The socket is a Unix domain socket under `<home>/.qvac/runtimes/`, or a named pipe on Windows, that only the current user can open. A caller is a process with no runtime of its own:
+
+| Caller | Connects with |
+|---|---|
+| Bare program | `connectSession` of `@qvac/inference`, on `bare-pipe` |
+| Node.js, Bun, Electron | `connectSession` of `@qvac/sdk`, on `node:net` |
+| Python | `connect_session` of `tetherto-qvac-sdk`, on asyncio |
+| Kotlin desktop JVM (JDK 16 or newer) and Android | `connectSession`, on a Unix domain socket channel or an Android local socket |
+| Bare worklet of an Expo or Kotlin Android app | `connectSession` of `@qvac/inference`, to the worklet of the same app that owns the runtime |
+
+React Native JavaScript has no local socket, so `connectSession` of `@qvac/sdk` there rejects with `SessionConnectUnavailableError`. On mobile the app's JavaScript owns the runtime and uses `openSession()`; process isolation between apps keeps callers within the one app.
+
 ## RPC Communication Flow
 
 ![Bare Worker Lifecycle and RPC](puml/images/05-rpc-communication-flow.png)
@@ -102,6 +116,8 @@ TypeScript, Python, and Kotlin use their language's bare-rpc implementation for 
 *The harness owns launch and channel lifetime. Control frames carry worker state. Data frames carry bare-rpc calls and replies.*
 
 The worker registers its plugins and binds the RPC endpoint before the harness reports `ready`. The host then sends `__init_config` with its runtime context and home directory, along with any custom configuration. Application calls start after the worker acknowledges initialization. Bare-stow frames both the RPC byte stream and the lifecycle signals, including `ready`, `error`, `exit`, and `terminate`. The SDK contract supports request/reply, server streaming, and duplex calls.
+
+A caller's connection carries the same bare-rpc frames with JSON bodies on the runtime's socket. Its first request, `__endpointHello`, names the protocol `qvac-runtime-endpoint` and its version, the id of the caller's token and a random value; the runtime refuses another protocol or version with `EndpointProtocolIncompatibleError` before any engine call. The runtime answers with its own random value and an HMAC-SHA256 proof that it holds the token. The caller checks that proof, then sends its own in `__endpointProve` and gets its session id and grant. Both proofs cover the socket's address and both random values, and the token itself never crosses the connection. Every later request is served as the owner's are, with the connection's session id put on it; `openSession`, `closeSession`, `__init_config` and the owner-only operations are refused. The protocol is in [`packages/inference/src/endpoint/protocol.ts`](../../packages/inference/src/endpoint/protocol.ts).
 
 A client timeout, cancellation, or early stream close can abort the corresponding request in the engine. `deadlines.capabilities` configures opt-in queue, idle, and run deadlines by capability ID. The separate `deadlines.load.loadMs` limit starts after the download. A call can supply an unset limit or shorten a configured one.
 
@@ -119,7 +135,9 @@ Calls without an explicit session run as the runtime owner. A caller session sco
 
 Sessions loading the same configuration share one native model instance through leases. Releasing the last lease unloads the model. A reload requires sole ownership of the model's leases.
 
-Closing a session cancels and drains its requests, disposes its vector indexes, and releases its model leases. The owner controls runtime-wide operations such as shutdown, suspend, cache deletion, and starting or stopping native RPC servers. The owner's model-wide cancel can reach work from all caller sessions. Session handles coordinate callers inside a trusted runtime.
+Closing a session cancels and drains its requests, disposes its vector indexes, and releases its model leases. The owner controls runtime-wide operations such as shutdown, suspend, cache deletion, starting or stopping native RPC servers, and minting session tokens. The owner's model-wide cancel can reach work from all caller sessions. Session handles opened with `openSession()` coordinate callers inside a trusted process.
+
+`mintSessionToken({ grant })` gives another process a descriptor: the runtime's address and a token that opens one session, once, within 60 seconds. `connectSession(descriptor)` in that process returns a session handle. The runtime closes a caller's session when its connection ends.
 
 ## Plugin Architecture
 
@@ -205,6 +223,9 @@ The contract JSON and generated client sources are build outputs. The Python and
 | Model integrity | SHA-256 verification when the source supplies a checksum |
 | Model cache | Paths are constrained to the cache layout. OS permissions govern on-disk access |
 | Local worker IPC | The process pipe or worklet channel stays local to the trusted host |
+| Runtime socket | A Unix domain socket in a directory only the user can open (mode 0700), or a named pipe restricted to the user. Another user's process cannot connect |
+| Session tokens | 32 random bytes, one session, once, 60 seconds. The runtime keeps the token's id and proof key, not the token. Each side proves it holds the token with HMAC-SHA256 over its role, the socket address and both sides' random values, and the caller sends its proof only after checking the runtime's. A process that relays the socket under another address gets proofs that do not match. A wrong proof does not spend the token |
+| Caller grants | A token always carries a grant. The runtime runs every request of the connection as its session and refuses operations outside the grant and the owner-only operations |
 | Android service | A non-exported Binder service restricts binding to components under the owning application's UID |
 | Native GGML RPC | Trusted private network. Native inference traffic is unauthenticated and unencrypted, and a discovery topic supplies no peer identity |
 
@@ -217,6 +238,9 @@ The contract JSON and generated client sources are build outputs. The Python and
 | Fit policy refuses the load | The engine rejects the load before the plugin allocates the model |
 | Worker deadline expires | The caller receives `DeadlineExceededError`. The engine aborts the request and holds any occupied slot until teardown finishes |
 | Worker crashes or is killed | The client rejects in-flight calls and invalidates runtime handles. A native fault in an embedded worker can terminate the app process |
+| Runtime ends under a connected caller | Calls in flight reject with `EndpointConnectionLostError`; later calls fail in the caller with `SessionInvalidatedError` (`disconnected`) |
+| Token unknown, expired or used | `connectSession` rejects with `SessionTokenRejectedError` |
+| Runtime unreachable when connecting | `connectSession` rejects with `EndpointConnectFailedError` within its time limit, 5 seconds by default; only a timed-out connect is `recoverable` |
 | Plugin absent from the worker | Dispatch reports a missing plugin or handler |
 | Reload attempted while another caller holds a lease | The engine rejects the reload and preserves the existing model |
 
@@ -248,7 +272,7 @@ On Linux x64, the Fabric platform package brings in a separate, version-matched 
 | Directory | Role |
 |---|---|
 | [`packages/sdk`](../../packages/sdk) | TypeScript client, worker, bundling, contract generation, and default distribution |
-| [`packages/inference`](../../packages/inference) | In-process inference engine and plugin contract |
+| [`packages/inference`](../../packages/inference) | In-process inference engine, plugin contract, and the request serving and session endpoint every host uses |
 | [`packages/sdk-python`](../../packages/sdk-python) | Python client and worker distribution |
 | [`packages/sdk-kotlin`](../../packages/sdk-kotlin) | Kotlin client and BareKit hosts |
 | [`packages/sdk-e2e`](../../packages/sdk-e2e) | Client-neutral end-to-end catalog and JavaScript, Python, and Kotlin runners |

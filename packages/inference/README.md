@@ -166,6 +166,28 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 `close()` also clears the plugin registry, so if you keep using the API afterward you must `registerPlugin` / `plugins([...])` again first — otherwise the next call throws `PluginsNotRegisteredError`.
 
+## Sessions in another process
+
+A process that runs the engine owns its runtime. `mintSessionToken({ grant })` returns a `descriptor` that lets one other process of the same user connect to that runtime as one session, limited to the grant:
+
+```js
+// Owner
+import { mintSessionToken } from '@qvac/inference'
+import { capabilityPermissions, CAPABILITY_CONTRACTS } from '@qvac/inference/surface'
+const { descriptor } = await mintSessionToken({
+  grant: capabilityPermissions(CAPABILITY_CONTRACTS.embedding)
+})
+// Write `descriptor` to the other process's standard input.
+
+// Caller, in another Bare process
+import { connectSession } from '@qvac/inference'
+const session = await connectSession(descriptor)
+const reply = await session.request({ type: 'embed', modelId, text: 'hello' })
+await session.close()
+```
+
+`connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. On mobile only worklets of the same app can connect. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
+
 ## Custom plugins
 
 Author an engine with `definePlugin` / `defineHandler` and register it like any built-in:

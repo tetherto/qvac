@@ -105,6 +105,9 @@ See the [transcription documentation](https://docs.qvac.tether.io/sdk/ai-capabil
 for the full TranscribePsy-250M-EU model (`PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0`)
 and its `language` routes.
 
+To share one runtime with other processes, each limited to its own session and
+grant, see [sessions](https://docs.qvac.tether.io/sdk/runtime/sessions).
+
 ## Examples
 
 The [`examples`](./examples) directory has scripts covering every SDK capability.
