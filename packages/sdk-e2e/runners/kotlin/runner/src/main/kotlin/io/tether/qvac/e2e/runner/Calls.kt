@@ -48,6 +48,28 @@ class Calls(
     private fun Map<String, Any?>.withRequestId(): Map<String, Any?> =
         this + ("requestId" to (this["requestId"] ?: Wire.requestId()))
 
+    /** The readiness fields a test asserts on, flattened the way the JS bindings do. */
+    @Suppress("UNCHECKED_CAST")
+    private fun readinessView(readiness: Any?, params: Map<String, Any?>): Map<String, Any?> {
+        val state = readiness as Map<String, Any?>
+        val runtime = state["runtime"] as Map<String, Any?>
+        val capabilities = state["capabilities"] as List<Map<String, Any?>>
+        val models = state["models"] as List<Map<String, Any?>>
+        val capability = capabilities.firstOrNull { it["id"] == params["capability"] }
+        val model = models.firstOrNull { it["modelId"] == params["modelId"] }
+        val latestFailure = models
+            .filter { it["state"] == "failed" }
+            .maxByOrNull { (it["changedAt"] as Number).toDouble() }
+        return mapOf(
+            "runtimeId" to runtime["runtimeId"],
+            "runtimeState" to runtime["state"],
+            "capabilityState" to (capability?.get("state") ?: "absent"),
+            "capabilityModelCount" to ((capability?.get("modelIds") as List<*>?)?.size ?: 0),
+            "modelState" to (model?.get("state") ?: "absent"),
+            "latestFailureReason" to (latestFailure?.get("reason") ?: "none"),
+        )
+    }
+
     /** A stream up to and including the frame that says it is done. */
     private suspend fun frames(payload: Map<String, Any?>, type: String): List<Map<String, Any?>> =
         wire.stream(payload)
@@ -799,6 +821,7 @@ class Calls(
         "suspend" to { _ -> wire.send(mapOf("type" to "suspend")); mapOf("suspended" to true) },
         "resume" to { _ -> wire.send(mapOf("type" to "resume")); mapOf("resumed" to true) },
         "state" to { _ -> mapOf("state" to wire.send(mapOf("type" to "state"))["state"]) },
+        "getReadiness" to { p -> readinessView(wire.send(mapOf("type" to "getReadiness"))["readiness"], p) },
         "createVectorIndex" to { p ->
             describeIndex(vectorIndex("create", mapOf("dim" to p["dim"], "storage" to (p["storage"] ?: "turbovec-q4"))))
         },

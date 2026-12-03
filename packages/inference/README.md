@@ -153,6 +153,24 @@ if (resources.sample?.cpu.status === 'supported') {
 
 Every metric reports `supported`, `unavailable`, `unverified`, or `failed`. Supported values include their source and scope. These values are diagnostics; they do not reserve memory or guarantee that a model can be loaded.
 
+## Readiness
+
+`getRuntimeCapabilities` lists the capability contracts registered plugins declare. `getReadiness` reports which of them a loaded model is ready to run, and the state of each model; `watchReadiness` yields that state at once and after each change:
+
+```js
+import { getReadiness, watchReadiness } from '@qvac/inference'
+
+const readiness = await getReadiness()
+const embedding = readiness.capabilities.find((c) => c.id === 'embedding')
+console.log(embedding?.state) // 'registered' until a model that provides it loads, then 'ready'
+
+for await (const state of watchReadiness({ signal })) {
+  for (const model of state.models) console.log(model.modelId, model.state, model.reason)
+}
+```
+
+A capability is `ready` only while the runtime is `active` and a loaded model provides it. A model is `loading`, `ready`, `failed` (with `reason` `load-failed` or `load-cancelled` and the error's `errorCode`) or `unloaded`. Each state carries `runtimeId`; `close()` ends every watch, and the next call starts a runtime with a new `runtimeId` and no models. Both calls work while the runtime is suspended and before any plugin registers.
+
 ## Connection lifecycle
 
 `unloadModel` releases a model but leaves the shared infrastructure — swarm, registry client, corestore — running so a long-lived process survives load/unload cycles. Tear it down explicitly when you are done:

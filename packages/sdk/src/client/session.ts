@@ -116,6 +116,8 @@ export interface QvacSession {
   getLoadedModelInfo: Api['getLoadedModelInfo']
   getSystemResources: Api['getSystemResources']
   getRuntimeCapabilities: Api['getRuntimeCapabilities']
+  getReadiness: Api['getReadiness']
+  watchReadiness: Api['watchReadiness']
   assessModelFit: Api['assessModelFit']
   heartbeat: Api['heartbeat']
   loggingStream: Api['loggingStream']
@@ -305,6 +307,8 @@ function createSessionHandle(
     getLoadedModelInfo: (params, options) => api.getLoadedModelInfo(params, withSession(options)),
     getSystemResources: (input, options) => api.getSystemResources(input, withSession(options)),
     getRuntimeCapabilities: (options) => api.getRuntimeCapabilities(withSession(options)),
+    getReadiness: (options) => api.getReadiness(withSession(options)),
+    watchReadiness: (options) => api.watchReadiness(withSession(options)),
     assessModelFit: (input, options) => api.assessModelFit(input, withSession(options)),
     heartbeat: (options) => api.heartbeat(withSession(options)),
     loggingStream: (params, options) => api.loggingStream(params, withSession(options)),

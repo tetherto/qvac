@@ -71,7 +71,7 @@ The list comes from plugin registration only. It loads no model, and it does not
 - that model files exist, or that the device has the memory to load them;
 - which operations a particular model supports. A diffusion model, for example, still refuses `videoStream` although its plugin provides `video-generation`.
 
-A call can therefore still fail with an error such as `ModelOperationNotSupportedError`.
+A call can therefore still fail with an error such as `ModelOperationNotSupportedError`. To see which contracts have a loaded model ready to run them, use [runtime readiness](/sdk/runtime/readiness).
 
 A plugin that declares no contracts is not listed, and its operations can still be called as before.
 

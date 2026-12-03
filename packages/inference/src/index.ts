@@ -36,6 +36,8 @@ export {
   discoverRpcServers,
   getSystemResources,
   getRuntimeCapabilities,
+  getReadiness,
+  watchReadiness,
   assessModelFit,
   loggingStream,
   subscribeServerLogs,

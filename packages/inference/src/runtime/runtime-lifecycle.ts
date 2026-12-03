@@ -1,6 +1,7 @@
 import type { LifecycleState, Request } from '@/schemas/index'
 import { getEngineLogger } from '@/logging/index'
 import { LifecycleOperationBlockedError } from '@/errors/index'
+import { notifyReadinessChanged } from '@/runtime/readiness-events'
 
 const logger = getEngineLogger()
 
@@ -8,13 +9,16 @@ const logger = getEngineLogger()
 // leases), so a session can end while the runtime is suspended. Refusing it
 // would leave the session's resources held, since the client has already
 // ended the handle. `getRuntimeCapabilities` only reads the plugin registry,
-// and a host reports capabilities while it is paused.
+// and a host reports capabilities while it is paused. The readiness requests
+// only read state, and a suspended runtime is a state they must report.
 const LIFECYCLE_ALLOWED_TYPES: ReadonlySet<string> = new Set([
   'suspend',
   'resume',
   'state',
   'closeSession',
-  'getRuntimeCapabilities'
+  'getRuntimeCapabilities',
+  'getReadiness',
+  'watchReadiness'
 ])
 
 export interface SuspendableSwarm {
@@ -109,6 +113,7 @@ export function resetLifecycleState() {
   stores.clear()
   resumeListeners.clear()
   state = 'active'
+  notifyReadinessChanged()
   transitionPromise = null
 }
 
@@ -148,6 +153,7 @@ export async function suspendRuntime(): Promise<void> {
   }
 
   state = 'suspending'
+  notifyReadinessChanged()
 
   logger.info(`⏸️ Suspending runtime (${stores.size} stores, ${swarms.size} swarms)`)
 
@@ -175,12 +181,14 @@ export async function suspendRuntime(): Promise<void> {
   })()
     .then(() => {
       state = 'suspended'
+      notifyReadinessChanged()
       logger.info('⏸️ Runtime suspended')
     })
     .catch((error: unknown) => {
       // Partial failure: commit to target so recovery resume() can repair
       // instead of leaving state as "suspending" which blocks all future calls.
       state = 'suspended'
+      notifyReadinessChanged()
       logger.error('⏸️ Runtime suspend partially failed, state committed for recovery')
       throw error
     })
@@ -202,6 +210,7 @@ export async function resumeRuntime(): Promise<void> {
   }
 
   state = 'resuming'
+  notifyReadinessChanged()
 
   logger.info(`▶️ Resuming runtime (${swarms.size} swarms, ${stores.size} stores)`)
 
@@ -229,11 +238,13 @@ export async function resumeRuntime(): Promise<void> {
   })()
     .then(() => {
       state = 'active'
+      notifyReadinessChanged()
       logger.info('▶️ Runtime resumed')
       notifyResume()
     })
     .catch((error: unknown) => {
       state = 'suspended'
+      notifyReadinessChanged()
       logger.error('▶️ Runtime resume partially failed, staying suspended for retry')
       throw error
     })

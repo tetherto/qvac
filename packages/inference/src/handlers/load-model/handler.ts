@@ -44,6 +44,7 @@ import { getPlugin } from '@/plugins/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
+import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
 
 const logger = getEngineLogger()
 
@@ -82,15 +83,23 @@ export async function handleLoadModel(
   const log = withRequestContext(getEngineLogger(), ctx)
   log.debug(`loadModel start modelSrc=${String(modelSrc ?? '')}`)
 
+  // Set while this load counts toward the model's `loading` readiness.
+  let loadingModelId: string | undefined
   // Releases the file marks of a load that fails.
   let resolveSession: ResolveSession | undefined
   try {
+    const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
+    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
+    const configStr = canonicalConfigString(identityConfig)
+    const modelId = generateShortHash(`${request.modelType}:${modelSrc}:${configStr}`)
+    markModelLoading(modelId, canonicalModelType)
+    loadingModelId = modelId
+
     const plugin = getPlugin(canonicalModelType)
     if (!plugin) {
       throw new PluginNotFoundError(canonicalModelType)
     }
 
-    const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
     let resolvedModelConfig = requestModelConfig ?? {}
 
     const parseResult = plugin.loadConfigSchema.safeParse(resolvedModelConfig)
@@ -154,10 +163,6 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
-    const configStr = canonicalConfigString(identityConfig)
-    const modelHashInput = `${request.modelType}:${modelSrc}:${configStr}`
-    const modelId = generateShortHash(modelHashInput)
     const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
     await recordKvCacheDirId(
       modelId,
@@ -249,8 +254,11 @@ export async function handleLoadModel(
       ] = operationEvent
     }
 
+    loadingModelId = undefined
+    markModelLoadSettled(modelId)
     return response
   } catch (error) {
+    if (loadingModelId !== undefined) markModelLoadSettled(loadingModelId, error)
     // `InferenceCancelledError` rides the rejection path verbatim: the
     // client side wants a typed cancel error on the promise it `await`s,
     // not a `{ success: false, error }` envelope that surfaces as a

@@ -16,6 +16,12 @@ import {
   getRuntimeCapabilitiesResponseSchema
 } from '@/schemas/capabilities'
 import {
+  getReadinessRequestSchema,
+  getReadinessResponseSchema,
+  watchReadinessRequestSchema,
+  watchReadinessResponseSchema
+} from '@/schemas/readiness'
+import {
   openSessionRequestSchema,
   openSessionResponseSchema,
   closeSessionRequestSchema,
@@ -180,6 +186,8 @@ export const requestSchema = z.union([
   getLoadedModelInfoRequestSchema,
   getSystemResourcesRequestSchema,
   getRuntimeCapabilitiesRequestSchema,
+  getReadinessRequestSchema,
+  watchReadinessRequestSchema,
   assessModelFitRequestSchema,
   ocrStreamRequestSchema,
   diffusionStreamRequestSchema,
@@ -239,6 +247,8 @@ export const responseSchema = z.discriminatedUnion('type', [
   getLoadedModelInfoResponseSchema,
   getSystemResourcesResponseSchema,
   getRuntimeCapabilitiesResponseSchema,
+  getReadinessResponseSchema,
+  watchReadinessResponseSchema,
   assessModelFitResponseSchema,
   ocrStreamResponseSchema,
   diffusionStreamResponseSchema,

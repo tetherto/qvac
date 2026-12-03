@@ -15,6 +15,7 @@ import {
   getShardedClearStorageTargets
 } from '@/utils/cache/paths'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
+import { markModelUnloaded } from '@/runtime/readiness'
 import { releaseModelFileHolds } from '@/runtime/model-file-holds'
 import {
   claimModelsForCleanup,
@@ -69,6 +70,7 @@ async function unloadModelLocked(params: UnloadModelParams): Promise<UnloadModel
   if (!entry) {
     throw new ModelNotLoadedError(modelId)
   }
+  markModelUnloaded(modelId, entry.local.modelType)
 
   // Cancel and drain the model's requests, then tear down under the admission
   // barrier so nothing goes active against a model being freed. The barrier is

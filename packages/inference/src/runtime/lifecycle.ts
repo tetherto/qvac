@@ -13,6 +13,7 @@ import {
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
 import { clearSessions } from '@/runtime/session-registry'
+import { startReadiness, stopReadiness } from '@/runtime/readiness'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { releaseRunSlot } from '@/runtime/app-storage'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
@@ -53,6 +54,7 @@ export function initialize(options: InitializeOptions = {}): void {
   stopLogBufferingWithTimeout(ALL_LOG_ID)
 
   initialized = true
+  startReadiness()
   logger.debug('Engine initialized')
 }
 
@@ -137,6 +139,7 @@ export async function close(): Promise<void> {
     releaseRunSlot()
     setRegistryShuttingDown(false)
     initialized = false
+    stopReadiness()
     cleanupRan = false
   }
 }

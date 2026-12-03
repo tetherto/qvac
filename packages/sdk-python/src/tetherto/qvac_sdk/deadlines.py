@@ -29,6 +29,7 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "deleteCache",
         "getLoadedModelInfo",
         "getModelInfo",
+        "getReadiness",
         "getRuntimeCapabilities",
         "getSystemResources",
         "heartbeat",
@@ -39,6 +40,7 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "stopRpcServer",
         "suspend",
         "unloadModel",
+        "watchReadiness",
     }
 )
 

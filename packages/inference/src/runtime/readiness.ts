@@ -1,0 +1,196 @@
+import { randomUUID } from 'bare-crypto'
+import type {
+  CapabilityReadiness,
+  ModelReadiness,
+  Readiness,
+  ReadinessReason
+} from '@/schemas/readiness'
+import { InferenceCancelledError } from '@/errors/index'
+import { getPlugin, getProvidedCapabilities } from '@/plugins/registry'
+import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
+import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
+import { getLifecycleState } from '@/runtime/runtime-lifecycle'
+import { notifyReadinessChanged, notifyReadinessClosed } from '@/runtime/readiness-events'
+
+/** Failed and unloaded entries kept so a caller that polls after the change still sees why. */
+const MAX_ENDED_MODELS = 32
+
+interface ModelRecord {
+  modelType?: string | undefined
+  state: 'loading' | 'failed' | 'unloaded'
+  reason?: ReadinessReason | undefined
+  errorCode?: number | undefined
+  changedAt: number
+}
+
+let runtimeId: string | null = null
+const loading = new Map<string, ModelRecord & { count: number }>()
+const ended = new Map<string, ModelRecord>()
+const readySince = new Map<string, number>()
+
+/** Starts a new runtime identity. Called when the engine initializes. */
+export function startReadiness(): void {
+  runtimeId = randomUUID()
+  loading.clear()
+  ended.clear()
+  readySince.clear()
+  notifyReadinessChanged()
+}
+
+/** Ends every readiness watch and forgets this runtime's model history. Called on engine close. */
+export function stopReadiness(): void {
+  runtimeId = null
+  loading.clear()
+  ended.clear()
+  readySince.clear()
+  notifyReadinessClosed()
+}
+
+export function getRuntimeId(): string {
+  runtimeId ??= randomUUID()
+  return runtimeId
+}
+
+function errorCodeOf(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'number' && Number.isInteger(code) ? code : undefined
+}
+
+function recordEnded(modelId: string, record: ModelRecord): void {
+  ended.delete(modelId)
+  ended.set(modelId, record)
+  while (ended.size > MAX_ENDED_MODELS) {
+    const oldest = ended.keys().next().value
+    if (oldest === undefined) break
+    ended.delete(oldest)
+  }
+}
+
+/**
+ * Marks the start of a native load of `modelId`. A load of a model that is
+ * already loaded only adds a lease and changes nothing here.
+ */
+export function markModelLoading(modelId: string, modelType: string): void {
+  if (getModelEntry(modelId)) return
+  const current = loading.get(modelId)
+  if (current) {
+    current.count++
+    return
+  }
+  loading.set(modelId, { modelType, state: 'loading', count: 1, changedAt: Date.now() })
+  notifyReadinessChanged()
+}
+
+/**
+ * Ends one load of `modelId` started with `markModelLoading`. Pass the error
+ * when the load failed; a model that another load registered stays ready.
+ */
+export function markModelLoadSettled(modelId: string, error?: unknown): void {
+  const current = loading.get(modelId)
+  if (!current) return
+  current.count--
+  if (current.count > 0) return
+  loading.delete(modelId)
+  if (error !== undefined && !getModelEntry(modelId)) {
+    recordEnded(modelId, {
+      modelType: current.modelType,
+      state: 'failed',
+      reason: error instanceof InferenceCancelledError ? 'load-cancelled' : 'load-failed',
+      errorCode: errorCodeOf(error),
+      changedAt: Date.now()
+    })
+  }
+  notifyReadinessChanged()
+}
+
+/** Called by the model registry when a model is registered. */
+export function markModelReady(modelId: string): void {
+  ended.delete(modelId)
+  readySince.set(modelId, Date.now())
+  notifyReadinessChanged()
+}
+
+/** Called by the model registry when a model leaves memory. */
+export function markModelUnloaded(modelId: string, modelType: string): void {
+  readySince.delete(modelId)
+  recordEnded(modelId, { modelType, state: 'unloaded', reason: 'unloaded', changedAt: Date.now() })
+  notifyReadinessChanged()
+}
+
+function contractKey(id: string, version: number): string {
+  return `${id}@${version}`
+}
+
+/** Contract keys each loaded model's plugin provides. */
+function contractsOfModelType(modelType: string): string[] {
+  const plugin = getPlugin(modelType)
+  const keys: string[] = []
+  for (const declaration of plugin?.provides ?? []) {
+    const contract = resolveCapabilityDeclaration(declaration)
+    if (typeof contract === 'string') continue
+    keys.push(contractKey(contract.id, contract.version))
+  }
+  return keys
+}
+
+export function getReadinessSnapshot(): Readiness {
+  const currentRuntimeId = getRuntimeId()
+  const state = getLifecycleState()
+  const models: ModelReadiness[] = []
+  const readyByContract = new Map<string, string[]>()
+  const endedByContract = new Map<string, ModelRecord>()
+
+  for (const modelId of getAllModelIds()) {
+    const entry = getModelEntry(modelId)
+    if (!entry) continue
+    models.push({
+      modelId,
+      runtimeId: currentRuntimeId,
+      modelType: entry.local.modelType,
+      state: 'ready',
+      changedAt: readySince.get(modelId) ?? entry.local.loadedAt.getTime()
+    })
+    for (const key of contractsOfModelType(entry.local.modelType)) {
+      const ids = readyByContract.get(key) ?? []
+      ids.push(modelId)
+      readyByContract.set(key, ids)
+    }
+  }
+
+  for (const [modelId, record] of [...loading, ...ended]) {
+    if (getModelEntry(modelId)) continue
+    if (record.state !== 'loading' && loading.has(modelId)) continue
+    const model: ModelReadiness = {
+      modelId,
+      runtimeId: currentRuntimeId,
+      state: record.state,
+      changedAt: record.changedAt
+    }
+    if (record.modelType !== undefined) model.modelType = record.modelType
+    if (record.reason !== undefined) model.reason = record.reason
+    if (record.errorCode !== undefined) model.errorCode = record.errorCode
+    models.push(model)
+    if (record.state !== 'loading' && record.modelType !== undefined) {
+      for (const key of contractsOfModelType(record.modelType)) {
+        const previous = endedByContract.get(key)
+        if (!previous || previous.changedAt <= record.changedAt) endedByContract.set(key, record)
+      }
+    }
+  }
+  models.sort((a, b) => (a.modelId < b.modelId ? -1 : a.modelId > b.modelId ? 1 : 0))
+
+  const capabilities: CapabilityReadiness[] = getProvidedCapabilities().map(({ id, version }) => {
+    const key = contractKey(id, version)
+    const modelIds = readyByContract.get(key) ?? []
+    if (state === 'active' && modelIds.length > 0) {
+      return { id, version, state: 'ready', modelIds: [...modelIds].sort() }
+    }
+    const capability: CapabilityReadiness = { id, version, state: 'registered', modelIds: [] }
+    const lost = endedByContract.get(key)
+    if (lost?.reason !== undefined) capability.reason = lost.reason
+    if (lost?.errorCode !== undefined) capability.errorCode = lost.errorCode
+    return capability
+  })
+
+  return { runtime: { runtimeId: currentRuntimeId, state }, capabilities, models }
+}

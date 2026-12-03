@@ -17,6 +17,7 @@ import { handleGetModelInfo } from '@/handlers/get-model-info'
 import { handleGetLoadedModelInfo } from '@/handlers/get-loaded-model-info'
 import { handleGetSystemResources } from '@/handlers/get-system-resources'
 import { handleGetRuntimeCapabilities } from '@/handlers/get-runtime-capabilities'
+import { handleGetReadiness, handleWatchReadiness } from '@/handlers/readiness'
 import { handleAssessModelFit } from '@/handlers/assess-model-fit'
 import { handleHeartbeat } from '@/handlers/heartbeat'
 import { handleFinetune } from '@/handlers/finetune'
@@ -94,6 +95,7 @@ export const registry: Record<string, HandlerEntry> = {
   getLoadedModelInfo: { type: 'reply', handler: handleGetLoadedModelInfo },
   getSystemResources: { type: 'reply', handler: handleGetSystemResources },
   getRuntimeCapabilities: { type: 'reply', handler: handleGetRuntimeCapabilities },
+  getReadiness: { type: 'reply', handler: handleGetReadiness },
   assessModelFit: { type: 'reply', handler: handleAssessModelFit },
   pluginInvoke: { type: 'reply', handler: handlePluginInvoke },
   modelRegistryList: { type: 'reply', handler: handleModelRegistryList },
@@ -140,6 +142,7 @@ export const registry: Record<string, HandlerEntry> = {
   worldSceneStream: { type: 'stream', pluginOp: true, handler: pluginStream('worldSceneStream') },
   classify: { type: 'stream', pluginOp: true, handler: pluginStream('classify') },
   loggingStream: { type: 'stream', handler: handleLoggingStream, endsOnAbort: true },
+  watchReadiness: { type: 'stream', handler: handleWatchReadiness, endsOnAbort: true },
   pluginInvokeStream: { type: 'stream', handler: handlePluginInvokeStream },
 
   // Duplex
