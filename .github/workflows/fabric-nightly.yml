@@ -45,7 +45,7 @@ jobs:
       sha: ${{ steps.gate.outputs.sha }}
       tag: ${{ steps.gate.outputs.tag }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
         with:
           sparse-checkout: .github/fabric-nightly.json
           sparse-checkout-cone-mode: false
@@ -179,7 +179,7 @@ jobs:
       SHA: ${{ needs.gate.outputs.sha }}
       BRANCH: ${{ needs.gate.outputs.branch }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
         with:
           persist-credentials: false
       - name: Generate the qvac-fabric overlay port
@@ -266,7 +266,7 @@ jobs:
     outputs:
       pending: ${{ steps.wait.outputs.pending }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
         with:
           sparse-checkout: .github/scripts/fabric-nightly.sh
           sparse-checkout-cone-mode: false
@@ -295,7 +295,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
         with:
           sparse-checkout: .github/scripts/fabric-nightly.sh
           sparse-checkout-cone-mode: false
@@ -315,7 +315,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
         with:
           sparse-checkout: .github/scripts/fabric-nightly.sh
           sparse-checkout-cone-mode: false
