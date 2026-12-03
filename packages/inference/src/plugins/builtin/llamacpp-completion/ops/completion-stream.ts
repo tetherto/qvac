@@ -33,7 +33,10 @@ import type { DisposableScope } from '@/runtime/disposable-scope'
 import { detectToolDialect, prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool } from '@/utils/tools/defer'
 import { parseToolCalls } from '@/utils/tools/index'
-import { getResponseFormatJsonSchema } from '@/utils/response-format'
+import {
+  toNativeGenerationParams,
+  type NativeGenerationParams
+} from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { buildAutoCacheSaveHistory, normalizeCacheMessage, type CacheMessage } from '@/utils/index'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
@@ -96,28 +99,8 @@ interface ChatHistory {
   tool_call_id?: string
 }
 
-// Internal generation-params shape forwarded to the addon. Extends the
-// public `GenerationParams` with `json_schema` (a JSON-Schema string the
-// addon will convert to GBNF) so structured-output requests can constrain
-// sampling per request without mutating the shared `modelConfig`. The
-// addon types in `@qvac/llm-llamacpp@0.17.1`+ already include this field;
-// the explicit `&` here keeps typing correct against `^0.16.0` until the
-// dep bump propagates and is harmless once it has.
-export type CompletionGenerationParams = GenerationParams & {
-  json_schema?: string
-}
-
-export function withParallelToolCalls(
-  generationParams: CompletionGenerationParams | undefined
-): CompletionGenerationParams {
-  return {
-    ...generationParams,
-    parallel_tool_calls: generationParams?.parallel_tool_calls ?? true
-  }
-}
-
 type CompletionRunOptions = Pick<RunOptions, 'cacheKey' | 'prefill' | 'baseCacheKey'> & {
-  generationParams?: CompletionGenerationParams
+  generationParams?: NativeGenerationParams
 }
 
 function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
@@ -137,8 +120,7 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   const msg = message as HistoryMsg
 
   // Ordered parts reach the addon as ONE message, so text and each image share
-  // a turn. Attachments cannot express that: they are all sent before the
-  // text, which leaves the model unable to tell which image is which option.
+  // a turn.
   if (Array.isArray(msg.content)) {
     const parts = msg.content.map((part) => {
       if (part.type === 'text') return { type: 'text' as const, text: part.text }
@@ -149,20 +131,6 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
     })
     transformed.push({ role: msg.role, content: parts })
     return transformed
-  }
-
-  if (msg.attachments && msg.attachments.length > 0) {
-    for (const attachment of msg.attachments) {
-      if (!fs.existsSync(attachment.path)) {
-        throw new AttachmentNotFoundError(attachment.path)
-      }
-
-      transformed.push({
-        role: msg.role,
-        content: attachment.path,
-        type: 'media'
-      })
-    }
   }
 
   transformed.push({
@@ -186,18 +154,7 @@ async function runModel(model: AnyModel, prompt: ChatHistory[], opts?: Completio
   return model.run(await resolveMediaContent(prompt), opts)
 }
 
-let warnedAttachments = false
-
 export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHistory[] {
-  if (
-    !warnedAttachments &&
-    messages.some((message) => 'attachments' in message && message.attachments?.length)
-  ) {
-    warnedAttachments = true
-    logger.warn(
-      "History `attachments` is deprecated and will be removed in a future release. Pass media as ordered `content` parts: [{ type: 'text', text }, { type: 'media', path }]."
-    )
-  }
   const transformed: ChatHistory[] = []
   for (const message of messages) {
     transformed.push(...transformMessage(message))
@@ -213,7 +170,6 @@ function toCacheMessage(msg: HistoryMsg): CacheMessage {
   return {
     role: msg.role,
     content: msg.content,
-    attachments: msg.attachments ?? undefined,
     ...(msg.toolCalls && { toolCalls: msg.toolCalls }),
     ...(msg.toolCallId !== undefined && { toolCallId: msg.toolCallId }),
     ...(msg.toolName !== undefined && { toolName: msg.toolName })
@@ -222,14 +178,14 @@ function toCacheMessage(msg: HistoryMsg): CacheMessage {
 
 /**
  * Put the model's configured system prompt in front of a history that carries
- * none. `transform.ts` strips `system_prompt` from the config handed to the
+ * none. `transform.ts` strips `systemPrompt` from the config handed to the
  * addon, so the conversation is the only way it reaches the model.
  */
 export function seedConfiguredSystemPrompt<T extends { role: string; content: HistoryContent }>(
   history: T[],
   modelConfig: unknown
 ): T[] {
-  const configured = (modelConfig as { system_prompt?: string }).system_prompt
+  const configured = (modelConfig as { systemPrompt?: string }).systemPrompt
   if (!configured || extractSystemPrompt(history) !== null) return history
   // Every caller's message type makes everything past role and content optional.
   return [{ role: 'system', content: configured } as T, ...history]
@@ -308,13 +264,13 @@ async function* processModelResponse(
   model: AnyModel,
   messagesToSend: ChatHistory[],
   tools?: Tool[],
-  generationParams?: CompletionGenerationParams,
+  generationParams?: NativeGenerationParams,
   cacheOptions?: CacheRunOptions,
   dialect?: ToolDialect,
   onResponse?: (response: { cancel(): Promise<void> }) => void
 ): AsyncGenerator<{ token: string }, ProcessModelResponseResult, unknown> {
   const runOptions: CacheRunOptions & {
-    generationParams?: CompletionGenerationParams
+    generationParams?: NativeGenerationParams
   } = {
     ...(generationParams && { generationParams }),
     ...(cacheOptions?.cacheKey !== undefined && {
@@ -414,7 +370,7 @@ export async function* completion(
   // The addon cannot render a prompt without messages; tools alone are not enough.
   if (prefill && history.length === 0) {
     throw new RequestValidationFailedError(
-      'prefill needs at least one message: add a system message to history or set modelConfig.system_prompt'
+      'prefill needs at least one message: add a system message to history or set modelConfig.systemPrompt'
     )
   }
   const toolsEnabled = (modelConfig as { tools?: boolean }).tools === true
@@ -434,17 +390,10 @@ export async function* completion(
   // completions on the same model. `tools` still constrain output through
   // their parameter schema and the dialect-specific parser chain (mutually
   // exclusive with a non-text `responseFormat` at the schema layer).
-  let mergedGenerationParams: CompletionGenerationParams | undefined = generationParams
-  if (responseFormat && !(tools && tools.length > 0)) {
-    const jsonSchema = getResponseFormatJsonSchema(responseFormat)
-    if (jsonSchema !== undefined) {
-      mergedGenerationParams = {
-        ...(generationParams ?? {}),
-        json_schema: jsonSchema
-      }
-    }
-  }
-  mergedGenerationParams = withParallelToolCalls(mergedGenerationParams)
+  const mergedGenerationParams = toNativeGenerationParams(
+    generationParams,
+    tools && tools.length > 0 ? undefined : responseFormat
+  )
 
   const model = getModel(modelId)
 
@@ -546,7 +495,7 @@ export async function* completion(
   // skips a missing source silently, so both are checked here first.
   let baseCacheKey: string | undefined
   if (seedFrom !== undefined && turn.createdCache) {
-    if ((modelConfig as { cache_share_across_keys?: boolean }).cache_share_across_keys !== true) {
+    if ((modelConfig as { cacheShareAcrossKeys?: boolean }).cacheShareAcrossKeys !== true) {
       throw new KvCacheSeedSharingDisabledError(modelId)
     }
     const sourcePath = resolveCacheFilePath(modelId, configHash, seedFrom)

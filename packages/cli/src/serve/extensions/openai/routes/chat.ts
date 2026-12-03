@@ -48,6 +48,8 @@ import {
 
 interface PreparedRequest extends SdkChatArgs {
   sdkModelId: string
+  /** The SDK `kvCache` value: the named session, the automatic key, or none. */
+  sdkKvCache: string | true | undefined
   modelAlias: string
 }
 
@@ -82,9 +84,14 @@ function prepare(req: FastifyRequest, body: Parameters<typeof toSdkChatArgs>[0])
     )
   }
 
+  // The automatic key drops the addon's state whenever a turn ends in a tool
+  // call. On a model that shares state across keys, a keyless agent turn
+  // instead starts from whatever the previous turn left in memory.
+  const keyless = req.qvacModel!.entry.kvCacheShared && toolsRequested(sdk.tools)
   return {
     ...sdk,
     sdkModelId,
+    sdkKvCache: sdk.kvCache ?? (keyless ? undefined : true),
     modelAlias: req.qvacModel!.alias
   }
 }
@@ -185,8 +192,13 @@ or validate is dropped, so the response carries \`finish_reason: "stop"\` and no
 
 **KV cache**: every request caches its conversation prefix automatically, so a
 plain follow-up turn only prefills the new tail. That lookup misses after a tool
-call, so an agent loop re-reads the whole prompt on each step. To keep the cache
-across tool calls, name a session: send \`X-QVAC-KV-Cache-Key: <session-key>\`
+call, so without cache sharing an agent loop re-reads the whole prompt on each
+step. A loopback server with no API key loads LLMs with
+\`cacheShareAcrossKeys: true\` (unless their
+config sets it); there a request with \`tools\` and no key skips the automatic
+key and starts from the prefix the previous turn left in memory. That state
+does not survive a restart, and alternating conversations can evict it. To keep the cache
+across tool calls in those cases, name a session: send \`X-QVAC-KV-Cache-Key: <session-key>\`
 (once), or \`metadata.qvac_kv_cache_key\`, or OpenAI's \`prompt_cache_key\`, in
 that order of precedence. Keys must be nonempty strings of at most 512 UTF-8
 bytes (otherwise \`400 invalid_kv_cache_key\`) and are SHA-256 hashed before
@@ -240,7 +252,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           `${prepared.tools ? ` tools=${prepared.tools.length}` : ''}` +
           `${prepared.generationParams ? ` genParams=${JSON.stringify(prepared.generationParams)}` : ''}` +
           `${prepared.responseFormat ? ` responseFormat=${prepared.responseFormat.type}` : ''}` +
-          `${prepared.kvCache !== undefined ? ' kvCache=named' : ''}`
+          `${prepared.kvCache !== undefined ? ' kvCache=named' : prepared.sdkKvCache === undefined ? ' kvCache=none' : ''}`
       )
 
       await withNamedKvCache(prepared.kvCache, reply.raw, app.qvac.logger, async () => {
@@ -281,7 +293,7 @@ async function runBlocking(
         // out think blocks before hashing, so a client that round-trips plain
         // assistant text still hits the cache. That lookup misses once the
         // history ends in tool results, which a named session does not.
-        kvCache: p.kvCache ?? true,
+        ...(p.sdkKvCache !== undefined ? { kvCache: p.sdkKvCache } : {}),
         ...(p.tools !== undefined ? { tools: p.tools } : {}),
         ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {}),
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
@@ -370,8 +382,8 @@ async function runStreaming(
         history: turnHistory,
         stream: true,
         captureThinking: true,
-        // See runBlocking: a named session, or auto-cache on the conversation prefix.
-        kvCache: p.kvCache ?? true,
+        // See runBlocking: a named session, auto-cache on the conversation prefix, or none.
+        ...(p.sdkKvCache !== undefined ? { kvCache: p.sdkKvCache } : {}),
         ...(p.tools !== undefined ? { tools: p.tools } : {}),
         ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {}),
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
