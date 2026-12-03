@@ -69,6 +69,8 @@ jobs:
           package-json-file: src/package.json
       # main's locked bare toolchain: bare-make, clang, clang-format and llvm tools from the checkout's lock, first on PATH.
       - name: Install the locked bare toolchain
+        env:
+          QVAC_SETUP_MSVC: "true"
         run: node src/.github/bare-toolchain/install.mjs
       - uses: ./.github/actions/setup-vulkan
         with:
