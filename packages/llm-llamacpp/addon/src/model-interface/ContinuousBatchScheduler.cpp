@@ -37,6 +37,14 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 
 namespace {
 
+// A group's prompt-processing speed: its prefill tokens over the decode time
+// spent on them. Zero when no prefill was timed.
+double groupPrefillTps(
+    const uint64_t prefillTokens, const std::chrono::nanoseconds duration) {
+  const double seconds = std::chrono::duration<double>(duration).count();
+  return seconds > 0.0 ? static_cast<double>(prefillTokens) / seconds : 0.0;
+}
+
 // Emit a best-effort teardown-failure log that can never throw. Composing the
 // message and invoking the logger both allocate (so they may throw, e.g.
 // std::bad_alloc); doing that inside this swallowing try is what lets the
@@ -263,16 +271,12 @@ BatchResult ContinuousBatchScheduler::processBatch(
   if (group->error) {
     std::rethrow_exception(group->error);
   }
-  const double prefillSeconds =
-      std::chrono::duration<double>(group->prefillDuration).count();
   return {
       .outputs = std::move(group->outputs),
       .stats = group->stats,
       .requestStats = std::move(group->requestStats),
       .prefillTps =
-          prefillSeconds > 0.0
-              ? static_cast<double>(group->prefillTokens) / prefillSeconds
-              : 0.0};
+          groupPrefillTps(group->prefillTokens, group->prefillDuration)};
 }
 
 void ContinuousBatchScheduler::submitCooperative(
@@ -367,7 +371,9 @@ ContinuousBatchScheduler::takeCooperativeResult(const uint64_t groupTag) {
   BatchResult result{
       .outputs = std::move(group->outputs),
       .stats = group->stats,
-      .requestStats = std::move(group->requestStats)};
+      .requestStats = std::move(group->requestStats),
+      .prefillTps =
+          groupPrefillTps(group->prefillTokens, group->prefillDuration)};
   taggedGroups_.erase(groupTag);
   cooperativeGroups_.erase(found);
   lock.unlock();

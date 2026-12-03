@@ -1697,7 +1697,7 @@ LlamaModel::takeCooperative(const qvac_lib_inference_addon_cpp::JobId id) {
   }
   if (!result->requestStats.empty()) {
     qvac_lib_inference_addon_cpp::RuntimeStats terminal = jobTerminalStats(
-        result->stats, batching::aggregateObservedStats(result->requestStats));
+        *result, batching::aggregateObservedStats(result->requestStats));
     std::scoped_lock statsLock(jobStatsMtx_);
     jobStats_[id] = std::move(terminal);
   }
