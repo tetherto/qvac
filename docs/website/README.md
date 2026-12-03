@@ -29,18 +29,26 @@ Open http://localhost:3001/ecosystem, not the site root. Every page lives under 
 
 Create a `.env.*` following `env.example`.
 
-Generate static website:
+The site is built in parts (see `docs-workflow.md`, "Incremental deploy"):
+the shell, which Sevalla deploys, and one object per published line, which
+the shell proxies to in the object store.
 
 ```
-npm run build
+npm run build                         # the shell, with each unreleased line as /<collection>/preview/
+npm run build:shell                   # the shell alone, as Sevalla builds it
+npm run build:object -- sdk@v0.24     # one published line's object, packaged into dist-objects/
 ```
 
-It generates static content into the `out` directory and can be served using any static content hosting service.
+Each writes `out/` and runs its checks. No build renders every published line.
 
-Check in your local machine the static website:
+Check it on your machine:
 ```
 npm run serve
 ```
+
+With `DOCS_PREVIEW_ORIGIN` set to a deployed non-production site, `serve`
+fetches every path missing from `out/` from it, so the published lines and
+the `latest` and version-less aliases show beside the local shell.
 
 ## Environments
 
@@ -57,7 +65,7 @@ npm run serve
 ## Documentation lines and versions files
 
 Every software documented at more than one version is declared by one file
-under `versions/` — today `sdk.json` and `cli.json`. Its shape is enforced by
+under `versions/` — today `sdk.json`, `cli.json` and `rag.json`. Its shape is enforced by
 `src/lib/versions-file.ts`; `src/lib/versions.ts` derives from these files the
 manifest every version-shaped surface reads, and no other module reads them.
 
@@ -70,28 +78,33 @@ manifest every version-shaped surface reads, and no other module reads them.
             "packages/sdk/examples"],    // then whatever it imports
   "retired": ["v0.20"],                  // lines whose addresses redirect
   "lines": [
-    { "version": "v0.24", "ref": "release-sdk-0.24.1", "sha": "<commit>" },
-    { "version": "v0.23", "inPlace": true }
+    { "version": "v0.24", "ref": "release-sdk-0.24.1", "sha": "<commit>", "object": "<id>" },
+    { "version": "v0.23", "ref": "docs/sdk-v0.23-<sha12>", "sha": "<commit>",
+      "root": "docs/website/content/docs/sdk/v0.23", "object": "<id>" }
   ]
 }
 ```
 
-- **Line order is currency.** The first line is current and is served at the
-  version-less paths; no other field marks it.
+- **Line order is currency.** The first line is current; no other field marks
+  it. Every line, the current one included, is served under its version
+  segment, `/<collection>/vX.Y/`. The version-less and `latest` paths redirect
+  to the current line.
+- **`object`** names the line's object in the store: the build of that line,
+  which the shell proxies to. A new id is a new object; none is overwritten.
+- **`root`** overrides the documentation root for one line: the lines
+  published before their software kept documentation in its package are
+  pinned to the commit that last held them under `content/docs/`.
 - **A pinned line** (`ref` + `sha`) is rendered from that commit.
   `npm run docs:materialize` extracts its `paths` into a gitignored snapshot
   under `.lines/<software>/<version>/`, transpiles its examples there, and
-  copies its documentation root to `content/docs/<path>/<folder>/`, written as
-  the folder group when the line is current. Its pages import their examples
+  copies its documentation root to `content/docs/<path>/<version>/`. Its pages
+  import their examples
   from the snapshot, so a line shows the examples of the commit it documents.
   A materialized folder carries a `.materialized` marker and ignores itself in
   git; it is removed when its line stops being declared. The commit is read
   with git when it is local or git can fetch it; a builder without git, a
   `.git`, or git access to GitHub downloads the commit's source tarball from
   `codeload.github.com` instead, which needs only HTTPS.
-- **An in-place line** (`inPlace: true`) is still held under `content/docs/`
-  from before its software kept documentation in its package. It is
-  transitional: the package migration replaces it with pinned lines.
 - **No line yet** (`"lines": []`) declares software not released yet. It is
   documented in its package and checked on pull requests, and appears on the
   site once a release pins its first line (`docs-pin-update.yml`).
@@ -104,22 +117,25 @@ manifest every version-shaped surface reads, and no other module reads them.
   to `retired`. The materializer then removes its folder, and its addresses
   redirect to the current line.
 - **The redirect rules of every line are generated.** `public/_redirects`
-  holds two `# @generated …` markers; after `next build`,
+  holds three `# @generated …` markers; after `next build`,
   `scripts/write-line-redirects.ts` expands them in `out/_redirects` into the
-  rules of every published line that is not current and of every retired
-  line, read from the versions files. Never write a line's rules by hand.
+  proxy rules of every published line (with `DOCS_OBJECTS_ORIGIN` set), the
+  rules of every retired line, and each collection's aliases, read from the
+  versions files. Never write a line's rules by hand.
 
-`npm run build` and `npm run dev` materialize before anything else. To preview
+A line's object build materializes that line before anything else. To build
 another state of one line, override it with a commit or a checkout:
 
 ```bash
-bun run scripts/materialize-lines.ts --override sdk@v0.24=<sha-or-directory>
+DOCS_MATERIALIZE_FLAGS='--override sdk@v0.24=<sha-or-directory>' npm run build:object -- sdk@v0.24
 ```
 
-`npm run dev` also passes `--include-dev`, which adds each collection's
-unreleased line, read from the working tree, at `/<collection>/preview/` —
-once that software keeps its documentation in its package. Production builds
-never pass it.
+`npm run build` and `npm run dev` add each collection's unreleased line, read
+from the working tree, at `/<collection>/preview/` (`--include-dev`). The
+shell Sevalla builds never renders it.
+
+The tests materialize every published line before they run
+(`tests/setup/materialize.ts`), since no line's pages are committed.
 
 ## Publishing a documentation line
 
@@ -128,21 +144,22 @@ The SDK and the CLI keep their documentation in their packages:
 `main` is the line being written; `npm run dev` previews it at
 `/<collection>/preview/`. No line is cut and no folder is copied.
 
-A release publishes its line by pinning it: the software's versions file
-gains the line, first, with the release branch as `ref` and the release
-commit as `sha`. A patch release moves the pin of its minor's line. A
-correction to a released line is a documentation-only pull request into that
-line's release branch, followed by moving the pin to the merged commit. The
-build materializes every pinned line from its commit and generates its
-redirect rules; finish with `npm run build` and `bun run vitest run`.
+A release publishes its line by pinning it: `docs-pin-update.yml` runs when
+the release PR merges, builds the line's object (and, for a new minor, rebuilds
+the line it pushes down from current), uploads both buckets, and opens a pull
+request on `main` that gains the line, first, with the release branch as
+`ref`, the release commit as `sha` and the object's id. A patch release moves
+the pin of its minor's line. A correction to a released line is a
+documentation-only pull request into that line's release branch; its merge
+runs the same workflow, which republishes the line. Merging the pin PR
+deploys staging; production follows through `promote-docs-production.yml`.
 
-The lines published before the migration are still declared `inPlace` and
-served from `content/docs/<collection>/`. When the first pinned line becomes
-current, the pin run renames the in-place current folder from `(vX.Y)` to
-`vX.Y` and drops the `(latest)` marker from its titles, in the pin PR; retire
-the in-place lines as they age out. A pinned line that is no longer current
-loses the marker when it is materialized, since its commit keeps the one it
-had then.
+A pinned line that is no longer current loses its `(latest)` marker when it
+is materialized, since its commit keeps the one it had then.
+
+Images of a versioned page live beside the page in its package's
+`docs/users/` and are referenced relatively (`./diagram.png`); they ship
+inside the line's object. Site-wide images stay in `public/`.
 
 ## CDN configuration (Sevalla)
 

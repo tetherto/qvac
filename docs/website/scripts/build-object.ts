@@ -24,7 +24,6 @@ import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { readBuildTarget } from '../src/lib/build-target';
 import { declaredSoftware } from '../src/lib/versions';
-import { isPinnedLine } from '../src/lib/versions-file';
 import { belongsToLine, MANIFEST_FILE, objectId, type ObjectManifest } from './lib/objects';
 
 const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..');
@@ -47,16 +46,12 @@ function siteSource(): string {
   return dirty ? `${head}+${git('diff', 'HEAD', '--', 'docs/website').length}:${dirty}` : head;
 }
 
-/** What a line's source is: its pinned commit, or the tree of its folder for a line held in place. */
+/** What a line's source is: its pinned commit and documentation root. */
 function lineSource(slug: string, version: string): string {
   const declaration = declaredSoftware().find((entry) => entry.declaration.path === `/${slug}`)?.declaration;
   const line = declaration?.lines.find((entry) => entry.version === version);
   if (!line) throw new Error(`${slug}@${version} is not declared in any versions file`);
-  if (isPinnedLine(line)) return `${line.sha}:${line.root ?? declaration!.paths[0]}`;
-  const folder = `docs/website/content/docs/${slug}/${version}`;
-  const tree = git('rev-parse', `HEAD:${folder}`);
-  const dirty = git('status', '--porcelain', '--', folder);
-  return dirty ? `${tree}+${dirty}` : tree;
+  return `${line.sha}:${line.root ?? declaration!.paths[0]}`;
 }
 
 async function filesUnder(dir: string): Promise<string[]> {

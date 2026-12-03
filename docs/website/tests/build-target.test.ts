@@ -18,8 +18,8 @@ const sdk = toDocumentedSoftware(
     path: '/sdk',
     paths: ['packages/sdk/docs/users'],
     lines: [
-      { version: 'v0.25', inPlace: true },
-      { version: 'v0.24', inPlace: true },
+      { version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234' },
+      { version: 'v0.24', ref: 'release-x-v0.24', sha: 'abc1234' },
     ],
   }),
 )

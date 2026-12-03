@@ -138,11 +138,11 @@ Each numbered group below is one commit. For each group:
 
 ## 11. Cut-over
 
-- [ ] 11.1 Tag each in-place line's last commit on `main`, and rewrite its entry as `{version, ref: <tag>, sha, root: <folder>, object: <id>}`
-- [ ] 11.2 Remove the seven in-place folders from `content/docs/`
-- [ ] 11.3 Remove `inPlace` from the schema in `src/lib/versions-file.ts`, from `scripts/update-pins.ts`, from the materializer, and from their tests
-- [ ] 11.4 Make `build` and `dev` build the shell with the preview lines, remove the path that renders every published line, and point `docs-website-pr-checks.yml` at that build
-- [ ] 11.5 Rewrite in place the affected sections of `docs/gitflow.md`, `docs-workflow.md`, `README.md` and `.env.example`. In `docs-workflow.md`, state the image convention: relative images beside the page for versioned content, `public/` for site-wide images
+- [x] 11.1 Tag each in-place line's last commit on `main`, and rewrite its entry as `{version, ref: <tag>, sha, root: <folder>, object: <id>}`. The tags are created locally on the commit that last holds the folders; they must be pushed before the merge
+- [x] 11.2 Remove the seven in-place folders from `content/docs/`
+- [x] 11.3 Remove `inPlace` from the schema in `src/lib/versions-file.ts`, from `scripts/update-pins.ts`, from the materializer, and from their tests
+- [x] 11.4 Make `build` and `dev` build the shell with the preview lines, remove the path that renders every published line, and point `docs-website-pr-checks.yml` at that build
+- [x] 11.5 Rewrite in place the affected sections of `docs/gitflow.md`, `docs-workflow.md`, `README.md` and `.env.example`. In `docs-workflow.md`, state the image convention: relative images beside the page for versioned content, `public/` for site-wide images
 - [ ] 11.6 Upload the seven objects to the prod bucket from a workstation. Before the merge, set on every Sevalla site:
   - `DOCS_OBJECTS_ORIGIN`;
   - the build command `build:shell`

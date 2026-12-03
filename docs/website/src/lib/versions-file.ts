@@ -53,20 +53,7 @@ const pinnedLine = z
   })
   .strict()
 
-/**
- * A line still held in place under `content/docs/`, from before the software
- * moved its documentation into its package. Transitional: the package
- * migration replaces every such line with pinned ones.
- */
-const inPlaceLine = z
-  .object({
-    version: lineVersion,
-    inPlace: z.literal(true),
-    object: objectId.optional(),
-  })
-  .strict()
-
-export const versionsLineSchema = z.union([pinnedLine, inPlaceLine])
+export const versionsLineSchema = pinnedLine
 
 export const versionsFileSchema = z
   .object({
@@ -129,10 +116,6 @@ export const versionsFileSchema = z
 
 export type VersionsFile = z.infer<typeof versionsFileSchema>
 export type VersionsLine = z.infer<typeof versionsLineSchema>
-
-export function isPinnedLine(line: VersionsLine): line is z.infer<typeof pinnedLine> {
-  return 'sha' in line
-}
 
 /** Orders `vA.B` against `vC.D` numerically: negative when `a` is older. */
 export function compareLineVersions(a: string, b: string): number {

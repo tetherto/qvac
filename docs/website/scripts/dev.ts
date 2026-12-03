@@ -2,9 +2,11 @@
 /**
  * The local preview server: `npm run dev`.
  *
- * Materializes every line with each product's unreleased line as `preview`
- * (`--include-dev`), transpiles the examples as `prebuild:examples` does, and
- * starts `next dev`. The preview is a copy of each product's documentation
+ * Materializes each product's unreleased line as `preview` (`--include-dev`,
+ * `--preview-only`), transpiles the examples as `prebuild:examples` does, and
+ * starts `next dev` on the shell with those lines, as `npm run build` builds
+ * it. Published lines are objects in the store; `npm run serve` shows them
+ * beside a local build. The preview is a copy of each product's documentation
  * root and examples, so this keeps watching them and materializes again on
  * every change: an edit under `packages/<package>/docs/users/` reaches
  * `/<collection>/preview/` without a restart.
@@ -34,7 +36,7 @@ export function previewSources(
 }
 
 async function main(): Promise<void> {
-  await materializeLines({ includeDev: true })
+  await materializeLines({ includeDev: true, previewOnly: true })
   const examples = spawnSync('npm', ['run', 'prebuild:examples'], { stdio: 'inherit' })
   if (examples.status !== 0) process.exit(examples.status ?? 1)
 
@@ -49,7 +51,7 @@ async function main(): Promise<void> {
     }
     running = true
     try {
-      await materializeLines({ includeDev: true, log: () => {} })
+      await materializeLines({ includeDev: true, previewOnly: true, log: () => {} })
       console.log('[docs] preview refreshed')
     } catch (error) {
       console.error(`[docs] preview not refreshed: ${(error as Error).message}`)
@@ -68,7 +70,12 @@ async function main(): Promise<void> {
     }),
   )
 
-  const next = spawn('npx', ['next', 'dev', '--turbo', '-p', '3001'], { stdio: 'inherit' })
+  // The shell with the unreleased lines, as `npm run build` renders it.
+  // Published lines are objects; `npm run serve` shows them beside a build.
+  const next = spawn('npx', ['next', 'dev', '--turbo', '-p', '3001'], {
+    stdio: 'inherit',
+    env: { ...process.env, DOCS_BUILD_TARGET: 'shell', DOCS_INCLUDE_PREVIEW: 'true' },
+  })
   const stop = () => next.kill('SIGINT')
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)

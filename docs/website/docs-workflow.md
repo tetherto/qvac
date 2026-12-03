@@ -167,9 +167,8 @@ version that has already shipped is refused, before the first write:
 
 ```
 Refusing to write v0.20 pages into the development line of /sdk.
-  v0.25 is the line last cut, so v0.20 has shipped. A cut line is what the
-  site serves and is never regenerated. Edit
-  content/docs/sdk/(v0.25)/ directly to correct it.
+  v0.25 is the line last cut, so v0.20 has shipped. A published line is served from its object and is never regenerated here.
+  Correct it with a docs-only pull request into its release branch, which republishes it.
 ```
 
 ### Full Generation (Orchestrated)
@@ -200,12 +199,13 @@ minor release. The unversioned collections, Ecosystem and Resources, publish one
 copy of everything.
 
 Each product declares its lines in `versions/<software>.json` (see the README,
-"Documentation lines and versions files"). The first line is current and
-answers the version-less paths; every other line carries its version in the
-URL. A **pinned** line is materialized from the release commit it names into
-`content/docs/<collection>/<folder>/` before the build; an **in-place** line is
-one published before the migration, still served from that folder until it is
-retired.
+"Documentation lines and versions files"). The first line is current. Every
+line, the current one included, carries its version in the URL; the
+version-less and `latest` paths redirect to the current line. Each line is
+pinned to the commit it documents and built on its own as an object (see
+[Incremental deploy](#incremental-deploy)); its pages are materialized into
+`content/docs/<collection>/<version>/` only for that build, and never
+committed.
 
 - **Line name**: `vX.Y`. A line represents every patch in its range, so a line
   is never named for a patch.
@@ -307,11 +307,11 @@ Three build-time environment variables cap both phases and bring the whole build
 - `CIRCLE_NODE_TOTAL=2` — static generation workers, as `value - 1`.
 - `NODE_OPTIONS=--max-old-space-size=2048` — V8 heap ceiling per Node process, for the generation phase only.
 
-Measured on this tree, with the full `npm run build` chain and a cold cache: the default parallelism dies at 8 GB, `4` fits in 8 GB, `2` in 6 GB, `1` in 5 GB, and nothing fits in 4 GB. The cost of `1` is compile time, roughly three minutes instead of forty seconds.
+Measured on the tree that still built every line in one build, with a cold cache: the default parallelism dies at 8 GB, `4` fits in 8 GB, `2` in 6 GB, `1` in 5 GB, and nothing fits in 4 GB. The cost of `1` is compile time, roughly three minutes instead of forty seconds. A shell or a single line's object builds far less, so the caps keep it well inside any builder.
 
 Raising `NODE_OPTIONS` does not help and tends to hurt: it is a ceiling, not a reservation, so a larger value only lets each process grow further before collecting, and the kernel kills it.
 
-`TURBO_TASKS_AVAILABLE_PARALLELISM=1` is the last notch of that dial. The requirement grows with the content — every retained documentation line is a full copy of a content tree — so once growth outgrows 5 GB the answer has to come from fewer retained lines or a larger builder. Re-measure after each cut.
+No build grows with the number of lines any more: each line is its own object build, and the shell holds no line. A build's requirement grows only with the largest single line, or with the unversioned collections.
 
 ### Staging (automatic)
 
@@ -404,21 +404,16 @@ the site for hosting; the hosting provider does that on branch pushes.
 `docs/website/**`, a package's `docs/users/**`, or a package's `examples/**`;
 or manual dispatch.
 
-**Build.** A pull request into `main` builds its own tree with
-`DOCS_MATERIALIZE_FLAGS=--include-dev`, so every product's unreleased line
-renders as `preview` and the package documentation the pull request changes
-is built, not only read. A pull request into a release branch corrects a
-released line: the job checks out `main`'s site, puts the pull request beside
-it under `pr/`, and builds with `--override <software>@<line>=pr` for each
-line the branch releases that `main` pins (`scripts/release-preview-flags.ts`).
-A line `main` does not pin yet, or still holds in place, is reported and not
-previewed. The Vitest suite runs after the build, then the TSDoc completeness
+**Build.** A pull request into `main` builds its own tree with `npm run build`:
+the shell with every product's unreleased line as `preview`, so the package
+documentation the pull request changes is built, not only read. A pull request
+into a release branch corrects a released line: the job checks out `main`'s
+site, puts the pull request beside it under `pr/`, and builds that line's
+object with `--override <software>@<line>=pr` for each line the branch
+releases that `main` pins (`scripts/release-preview-flags.ts`), as the pin
+workflow will once the pin moves. A line `main` does not pin yet is reported
+and not previewed. The Vitest suite runs after the build, then the TSDoc completeness
 audit, in warning mode, once the SDK's dependencies install.
-
-**Lines held in place.** Warns, never fails, on edits to a line still held in
-place under `content/docs/<collection>/`: each is a released version, and a
-feature's documentation belongs in its package. The job goes once no versions
-file holds a line in place.
 
 None of these jobs is a required check.
 
@@ -444,8 +439,7 @@ also covers a version prepared on `main` before the cut; a train branch names
 only its anchor's version, so there the version must differ from the one at
 the branch's fork point from `main`. A new minor's line is declared, pinned to
 the branch head; an existing line's pin moves to a later patch branch, or to
-a documentation change on the same branch; a line still held in place is
-reported and left alone. When anything moved, it opens or updates one pull
+a documentation change on the same branch. When anything moved, it opens or updates one pull
 request on `main`, from `docs/pin-<branch>`, whose body lists every move.
 
 Every published line is an object (see [Incremental deploy](#incremental-deploy)),
@@ -453,8 +447,7 @@ so a pin publishes objects. The `pin` job builds the object of each line the
 move calls for (`bun run scripts/build.ts object <software>@<version>`, with
 the builder caps): every line declared or moved, and, when the new line is
 the newest, the line it pushes down from current, rebuilt so its pages stop
-stating that they are the latest. A line still held in place also loses the
-`(latest)` marker from its titles in the same pull request. A line that does
+stating that they are the latest. A line that does
 not materialize, render or pass its checks opens no pull request. The run
 records each object's id in the versions files (`update-pins.ts --object`).
 
@@ -639,7 +632,7 @@ Version vX.Y.Z was not found
 
 **Cause:** a version is recorded but its MDX file doesn't exist on disk. Only reachable through the retired release tooling; the equivalent failure today is `tests/line-structure.test.ts` reporting a declared version whose folder is missing.
 
-**Fix:** For an in-place version declared in `versions/<software>.json`, create the folder the entry names, or drop the entry. The two must agree.
+**Fix:** materialize the lines first (`npm run docs:materialize`; the test suite does it in its global setup), so every pinned line has its folder. A line that still fails has a pin whose commit lacks its documentation root: fix the pin, or its `root`.
 
 ### Build stops with no error and no log
 
@@ -676,10 +669,9 @@ bun run scripts/generate-api-docs.ts <next x.y.z> --force-extract
 
 For a pinned line, merge the correction into the release branch of the
 highest patch in its minor as a documentation-only pull request. The pin
-update opens the pull request on `main` that moves the line to the merged
-commit. For an in-place line, correct its folder under
-`content/docs/<collection>/` on `main`. Either way, the change reaches
-production with the next promotion of `docs-production`.
+update builds and uploads the line's new object and opens the pull request on
+`main` that moves the line to the merged commit and its new id. The change
+reaches production with the next promotion of `docs-production`.
 
 ### Generated MDX contains "undefined" or "[object Object]"
 

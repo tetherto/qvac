@@ -22,9 +22,6 @@
  *      `.materialized` marker and a `.gitignore` that ignores itself, so it is
  *      never committed and is cleaned when its line stops being declared.
  *
- * In-place lines — still held under `content/docs/` from before a package
- * migration — are left untouched.
- *
  * A pinned line may declare its own `root`, which replaces the software's
  * documentation root (its first declared path) for that line only: a line
  * published before the software kept its documentation in its package is
@@ -51,7 +48,7 @@ import * as fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import { declaredSoftware } from '../src/lib/versions'
-import { isPinnedLine, type VersionsFile } from '../src/lib/versions-file'
+import { type VersionsFile } from '../src/lib/versions-file'
 import { dropCurrencyMarkers } from './lib/line-titles'
 import { packageManifestPath } from '../src/lib/remark-line-links'
 
@@ -129,7 +126,7 @@ export function parseOnly(raw: string): string {
  * point. A line with its own `root` predates that layout and extracts none.
  */
 export function softwareForLine(declaration: VersionsFile, line?: VersionsFile['lines'][number]): VersionsFile {
-  const root = line && isPinnedLine(line) ? line.root : undefined
+  const root = line?.root
   if (root) return { ...declaration, paths: [root, ...declaration.paths.slice(1)] }
   const manifest = packageManifestPath(declaration.paths[0])
   return manifest && !declaration.paths.includes(manifest)
@@ -149,13 +146,12 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       const key = `${slug}@${line.version}`
       const override = overrides[key]
       delete overrides[key]
-      if (!override && !isPinnedLine(line)) return
 
       const current = index === 0
       const folder = line.version
       const source: LineSource = override
         ? resolveOverride(override, monorepoRoot, declaration.repo)
-        : { kind: 'commit', sha: (line as { sha: string }).sha, repo: declaration.repo }
+        : { kind: 'commit', sha: line.sha, repo: declaration.repo }
       planned.push({ software: softwareForLine(declaration, line), current, slug, version: line.version, folder, source })
     })
 
@@ -184,8 +180,6 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
   }
   if (options.previewOnly) return planned.filter((line) => line.folder === DEV_FOLDER)
   if (options.only === undefined) return planned
-  // An in-place line is declared but never materialized: naming it plans
-  // nothing, since its pages are already on disk.
   const declared = new Set([
     ...declaredSoftware(options.files).flatMap(({ declaration }) =>
       declaration.lines.map((line) => `${declaration.path.slice(1)}@${line.version}`),

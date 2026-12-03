@@ -14,8 +14,8 @@
  *
  * The target reaches every step through `DOCS_BUILD_TARGET`, `DOCS_OBJECT`
  * and `DOCS_INCLUDE_PREVIEW` (see `src/lib/build-target.ts`), set here so the
- * same command works on every platform. `npm run build` still renders every
- * published line in one build until the cut-over.
+ * same command works on every platform. `npm run build` is the shell with the
+ * preview lines; no build renders every published line.
  */
 import { spawnSync } from 'node:child_process'
 import * as path from 'node:path'

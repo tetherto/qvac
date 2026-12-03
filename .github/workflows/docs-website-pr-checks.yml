@@ -4,12 +4,13 @@ name: Docs Website PR Checks
 # the site itself, a package's documentation root, and the examples pages
 # import.
 #
-# A pull request into main builds main's site with every unreleased line
-# materialized as `preview` (`--include-dev`), so the package documentation it
-# changes renders. A pull request into a release branch corrects a released
-# line: main's site builds with that line overridden by the pull request's
-# checkout (`--override`, scripts/release-preview-flags.ts), so the
-# correction renders where it will be published once its pin moves.
+# A pull request into main builds the shell with every unreleased line as
+# `preview` (`npm run build`), so the package documentation it changes
+# renders; no published line is built, since each is an object. A pull
+# request into a release branch corrects a released line: main's site builds
+# that line's object with the line overridden by the pull request's checkout
+# (`--override`, scripts/release-preview-flags.ts), as the pin workflow will
+# once the pin moves, with the same checks.
 
 on:
   pull_request:
@@ -104,9 +105,21 @@ jobs:
           echo "flags=$flags" >> "$GITHUB_OUTPUT"
 
       - name: Build and validate
+        shell: bash
         env:
           DOCS_MATERIALIZE_FLAGS: ${{ steps.flags.outputs.flags }}
-        run: bun run build
+          RELEASE: ${{ steps.target.outputs.release }}
+        run: |
+          set -euo pipefail
+          lines=$(grep -oE '[a-z0-9/-]+@v[0-9]+\.[0-9]+' <<< "$DOCS_MATERIALIZE_FLAGS" || true)
+          if [ "$RELEASE" != "true" ] || [ -z "$lines" ]; then
+            bun run build
+            exit 0
+          fi
+          # The corrected lines' objects, each from the pull request's checkout.
+          for line in $lines; do
+            bun run scripts/build.ts object "$line"
+          done
 
       - name: Run docs tests
         run: bun run vitest run --exclude '**/tsdoc-completeness*'
@@ -123,51 +136,3 @@ jobs:
         env:
           SDK_PATH: ${{ github.workspace }}/packages/sdk
         run: bun run vitest run tests/tsdoc-completeness.test.ts
-
-  in-place-lines:
-    # Lines published before their software moved its documentation into its
-    # package are still held in place under content/docs/<collection>/. Each
-    # is a released version: correcting it is legitimate, documenting a new
-    # feature there is not. Only a human can tell the two apart, so this
-    # warns and never fails. The job goes once no versions file holds a line
-    # in place.
-    name: Lines held in place
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
-        with:
-          # The diff needs both ends; the default depth of 1 has neither.
-          fetch-depth: 0
-
-      - name: Report edits to lines held in place
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        working-directory: .
-        run: |
-          set -euo pipefail
-
-          if [ -z "${HEAD_SHA:-}" ]; then
-            echo "Not a pull request; nothing to report."
-            exit 0
-          fi
-
-          # The folders of every line still held in place, from the versions files.
-          mapfile -t paths < <(jq -r '
-            . as $file | .lines[] | select(.inPlace == true)
-            | "docs/website/content/docs\($file.path)/"' docs/website/versions/*.json | sort -u)
-          if [ "${#paths[@]}" -eq 0 ]; then
-            echo "No line is held in place."
-            exit 0
-          fi
-
-          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          changed=$(git diff --name-only "$base" "$HEAD_SHA" -- "${paths[@]}" || true)
-
-          if [ -z "$changed" ]; then
-            echo "This PR edits no line held in place."
-            exit 0
-          fi
-
-          echo "::warning::This PR edits documentation lines held in place, which are released versions. Correcting a release's pages is legitimate; documenting a new feature is not — that belongs in packages/<package>/docs/users/. If the correction also applies to the coming version, apply it there too."
-          printf '%s\n' "$changed"

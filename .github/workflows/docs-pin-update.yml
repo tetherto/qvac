@@ -216,9 +216,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/objects"
           cp -R dist-objects/. "$RUNNER_TEMP/objects/"
 
-      # The pins, their object ids, and the `(latest)` marker an in-place line
-      # they push down loses (update-pins.ts stages it), as one commit.
-      # Materialized folders ignore themselves.
+      # The pins and their object ids, as one commit. Materialized folders
+      # ignore themselves.
       - name: Commit the pin
         if: steps.pins.outputs.moved != '0'
         shell: bash
@@ -228,7 +227,7 @@ jobs:
           set -euo pipefail
           title="docs: pin the documentation lines of ${BRANCH}"
           git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
-            add docs/website/versions docs/website/content/docs
+            add docs/website/versions
           { echo "$title"; echo; cat "$RUNNER_TEMP/pins.md"; } > "$RUNNER_TEMP/message.txt"
           git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
             commit --quiet -F "$RUNNER_TEMP/message.txt"
@@ -378,8 +377,7 @@ jobs:
       #     with a message this job writes, that does no more than
       #     update-pins.ts does: versions files whose only change is the lines
       #     the pin job tagged, pinned to this branch and commit, with the
-      #     object ids `upload` stored, and the in-place line they push down
-      #     with only its pages' (latest) marker dropped, all regular files;
+      #     object ids `upload` stored, all regular files;
       #   - open or update one pull request whose title and body this job
       #     writes; it merges only through review and the required checks.
       #
@@ -420,17 +418,16 @@ jobs:
           # Apply the patch here and check the commit `git am` made, not the
           # patch text: `git am` decodes what `git apply --numstat` would not
           # see (a base64 mail body, a rename's old path). The commit may touch
-          # only the versions files and the pages beside them; `--no-renames`
-          # lists both sides of a move. A path is plain characters only (the
-          # parentheses of an in-place line's folder group included), so the
-          # pull request body can list it verbatim.
+          # only the versions files; `--no-renames` lists both sides of a move.
+          # A path is plain characters only, so the pull request body can list
+          # it verbatim.
           check_path() {
             case "$1" in
               *..*) fail "The pin commit touches a path outside the docs pins: $1" ;;
-              docs/website/versions/*|docs/website/content/docs/*) ;;
+              docs/website/versions/*) ;;
               *) fail "The pin commit touches a path outside the docs pins: $1" ;;
             esac
-            [[ "$1" =~ ^[A-Za-z0-9._/()-]+$ ]] || fail "The pin commit touches a path with unexpected characters: $1"
+            [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "The pin commit touches a path with unexpected characters: $1"
           }
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -465,7 +462,6 @@ jobs:
           git diff --name-status -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/status"
           : > "$RUNNER_TEMP/pin/moved-tags"
           : > "$RUNNER_TEMP/pin/written-ids"
-          : > "$RUNNER_TEMP/pin/displaced"
           while IFS= read -r -d '' status && IFS= read -r -d '' path; do
             case "$path" in docs/website/versions/*) ;; *) continue ;; esac
             [ "$status" = M ] || fail "The pin commit adds or deletes a versions file: ${path}"
@@ -499,13 +495,6 @@ jobs:
               | .lines[] | select(. as $l | any($o.lines[]; . == $l) | not)
               | "\($path | ltrimstr("/"))@\(.version)=\(.object)"
             ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/written-ids"
-            # The one folder whose pages may change: the in-place current line
-            # a newer line now comes ahead of, which loses its marker.
-            jq -r --slurpfile old "$RUNNER_TEMP/pin/old.json" '
-              ($old[0]) as $o
-              | select(($o.lines[0].inPlace // false) and .lines[0].version != $o.lines[0].version)
-              | "docs/website/content/docs\(.path)/\($o.lines[0].version)/"
-            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/displaced"
           done < "$RUNNER_TEMP/pin/status"
           sort "$RUNNER_TEMP/pin/moved-tags" > "$RUNNER_TEMP/pin/moved-tags.sorted"
           tr ' ' '\n' <<< "$TAGS" | sed '/^$/d' | sort > "$RUNNER_TEMP/pin/tags.sorted"
@@ -516,27 +505,6 @@ jobs:
           tr ' ' '\n' <<< "$IDS" | sed '/^$/d' | sort > "$RUNNER_TEMP/pin/ids.sorted"
           cmp -s "$RUNNER_TEMP/pin/written-ids.sorted" "$RUNNER_TEMP/pin/ids.sorted" \
             || fail "The object ids the pin commit writes ($(tr '\n' ' ' < "$RUNNER_TEMP/pin/written-ids.sorted")) are not the ones uploaded (${IDS})."
-          displaced_line() {
-            local prefix
-            while IFS= read -r prefix; do
-              [[ "$1" == "$prefix"* ]] && return 0
-            done < "$RUNNER_TEMP/pin/displaced"
-            return 1
-          }
-          # Pages: only a page of the in-place line a new line pushes down,
-          # modified in place and unchanged but for the ` (latest)` marker
-          # dropped from its title. No page is added, deleted or moved.
-          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-            case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
-            [ "$status" = M ] || fail "The pin commit adds or deletes a page: ${path}"
-            displaced_line "$path" || fail "The pin commit changes ${path}, which is not in the in-place line a changed versions file pushes down."
-            git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.page"
-            git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
-            awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
-              "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
-            cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
-              || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
-          done < "$RUNNER_TEMP/pin/status"
           # The message and the pull request body are written here, from the
           # checked values, never taken from the pin job.
           {

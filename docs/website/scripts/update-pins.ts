@@ -18,7 +18,6 @@
  * - its line is pinned elsewhere: the pin moves to `<ref>@<commit>` when the
  *   ref is a later patch branch, or when any declared path changed between the
  *   two commits;
- * - its line is held in place: nothing is pinned, and the run says why;
  * - its version is not the one the branch releases while its line is pinned to
  *   another branch: nothing moves. Reading a branch before its bump as a
  *   release of the previous version would move that line onto the new branch.
@@ -38,12 +37,10 @@
  * the body of the pull request that carries them.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { dropCurrencyMarkers } from './lib/line-titles'
 import {
   compareLineVersions,
-  isPinnedLine,
   parseVersionsFile,
   type VersionsFile,
   type VersionsLine,
@@ -70,7 +67,6 @@ export type PinMove =
   | { kind: 'declare'; version: string }
   | { kind: 'move'; version: string; from: { ref: string; sha: string } }
   | { kind: 'unchanged'; version: string; reason: string }
-  | { kind: 'held-in-place'; version: string }
 
 /**
  * The tag that keeps a pinned commit reachable once branch retention deletes
@@ -187,7 +183,6 @@ export function planPin(declaration: VersionsFile, request: PinRequest): { move:
     nextLines.splice(index === -1 ? lines.length : index, 0, pinned)
     return { move: { kind: 'declare', version }, next: { ...declaration, lines: nextLines } }
   }
-  if (!isPinnedLine(existing)) return { move: { kind: 'held-in-place', version }, next: declaration }
   if (!request.releasesVersion && existing.ref !== request.ref) {
     return { move: { kind: 'unchanged', version, reason: 'not the version this branch releases yet' }, next: declaration }
   }
@@ -237,8 +232,6 @@ function describe(declaration: VersionsFile, move: PinMove, ref: string, sha: st
       return `- ${declaration.package} ${move.version}: pin moved from \`${move.from.ref}\` @ \`${move.from.sha.slice(0, 12)}\` to ${where}.`
     case 'unchanged':
       return `- ${declaration.package} ${move.version}: unchanged (${move.reason}).`
-    case 'held-in-place':
-      return `- ${declaration.package} ${move.version}: still held in place under \`content/docs/\`; pinning it also removes that folder, by hand.`
   }
 }
 
@@ -342,16 +335,10 @@ if (import.meta.main && process.argv.includes('--object')) {
       const slug = declaration.path.slice(1)
       objects.push(`${slug}@${move.version}`)
       // The line pushed down from current is rebuilt, so its object stops
-      // stating that it is the latest. Held in place, its titles also lose
-      // their `(latest)` marker in the same change as the pin.
+      // stating that it is the latest.
       const displaced = displacedLine(declaration, next)
       if (displaced) {
         objects.push(`${slug}@${displaced.version}`)
-        const folder = path.join(WEBSITE, 'content/docs', slug, displaced.version)
-        if (!isPinnedLine(displaced) && existsSync(folder)) {
-          const relabelled = await dropCurrencyMarkers(folder)
-          if (relabelled.length > 0) git('add', '--', ...relabelled)
-        }
         report.push(`- ${declaration.package} ${displaced.version}: no longer current; its object is rebuilt.`)
       }
     }

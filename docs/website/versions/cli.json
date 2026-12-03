@@ -17,17 +17,23 @@
   "lines": [
     {
       "version": "v0.21",
-      "inPlace": true,
+      "ref": "docs/cli-v0.21-b3b896963cf5",
+      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "root": "docs/website/content/docs/cli/v0.21",
       "object": "7669fe80da0c2279"
     },
     {
       "version": "v0.20",
-      "inPlace": true,
+      "ref": "docs/cli-v0.20-b3b896963cf5",
+      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "root": "docs/website/content/docs/cli/v0.20",
       "object": "e4784f6bd4e81241"
     },
     {
       "version": "v0.19",
-      "inPlace": true,
+      "ref": "docs/cli-v0.19-b3b896963cf5",
+      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "root": "docs/website/content/docs/cli/v0.19",
       "object": "b842a5c3704fa83a"
     }
   ]

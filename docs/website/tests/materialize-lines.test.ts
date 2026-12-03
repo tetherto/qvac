@@ -240,7 +240,7 @@ describe('overrides and the unreleased line', () => {
   it('substitutes an in-place line, so a migration can be previewed', () => {
     const [line] = planLines({
       ...options(),
-      files: demoFile([{ version: 'v1.1', inPlace: true }]),
+      files: demoFile([{ version: 'v1.1', ref: 'release-x-v1.1', sha: 'abc1234' }]),
       overrides: { 'demo@v1.1': repo },
     })
     expect(line.folder).toBe('v1.1')
@@ -257,14 +257,14 @@ describe('overrides and the unreleased line', () => {
   })
 
   it('adds no preview for a software whose documentation is not in its package yet', () => {
-    const files = { 'other.json': { ...demoFile([{ version: 'v1.1', inPlace: true }])['demo.json'], path: '/other', paths: ['packages/other/docs/users'] } }
-    expect(planLines({ ...options(), files, includeDev: true })).toEqual([])
+    const files = { 'other.json': { ...demoFile([{ version: 'v1.1', ref: 'release-x-v1.1', sha: 'abc1234' }])['demo.json'], path: '/other', paths: ['packages/other/docs/users'] } }
+    expect(planLines({ ...options(), files, includeDev: true }).map((line) => line.folder)).toEqual(['v1.1'])
   })
 
   it('adds the unreleased line as preview only when asked', () => {
-    const files = demoFile([{ version: 'v1.1', inPlace: true }])
-    expect(planLines({ ...options(), files })).toEqual([])
-    const [dev] = planLines({ ...options(), files, includeDev: true })
+    const files = demoFile([{ version: 'v1.1', ref: 'release-x-v1.1', sha: 'abc1234' }])
+    expect(planLines({ ...options(), files }).map((line) => line.folder)).toEqual(['v1.1'])
+    const dev = planLines({ ...options(), files, includeDev: true }).find((line) => line.folder === 'preview')
     expect(dev).toMatchObject({ folder: 'preview', source: { kind: 'tree', root: repo } })
   })
 })
@@ -286,11 +286,6 @@ describe('a single line', () => {
   it('plans only the line it names', () => {
     const planned = planLines({ ...options(), files: files(), only: 'demo@v1.0' })
     expect(planned.map((line) => line.version)).toEqual(['v1.0'])
-  })
-
-  it('plans nothing for an in-place line, whose pages are already on disk', () => {
-    const inPlace = demoFile([{ version: 'v1.1', inPlace: true }])
-    expect(planLines({ ...options(), files: inPlace, only: 'demo@v1.1' })).toEqual([])
   })
 
   it('refuses a line that is not declared', () => {

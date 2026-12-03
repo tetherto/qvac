@@ -13,7 +13,7 @@ const valid = {
   paths: ['packages/sdk/docs/users'],
   lines: [
     { version: 'v0.24', ref: 'release-sdk-0.24.1', sha: 'abc1234' },
-    { version: 'v0.23', inPlace: true },
+    { version: 'v0.23', ref: 'release-x-v0.23', sha: 'abc1234' },
   ],
 }
 
@@ -26,20 +26,20 @@ describe('a versions file', () => {
   })
 
   it('rejects a patch-shaped line and names the file', () => {
-    expect(malformed({ lines: [{ version: 'v0.24.1', inPlace: true }] })).toThrow(
+    expect(malformed({ lines: [{ version: 'v0.24.1', ref: 'release-x-v0.24.1', sha: 'abc1234' }] })).toThrow(
       /versions\/sdk\.json is malformed[\s\S]*never a patch/,
     )
   })
 
   it('rejects lines out of order', () => {
     expect(
-      malformed({ lines: [{ version: 'v0.23', inPlace: true }, { version: 'v0.24', inPlace: true }] }),
+      malformed({ lines: [{ version: 'v0.23', ref: 'release-x-v0.23', sha: 'abc1234' }, { version: 'v0.24', ref: 'release-x-v0.24', sha: 'abc1234' }] }),
     ).toThrow(/newest first/)
   })
 
   it('rejects a duplicate line', () => {
     expect(
-      malformed({ lines: [{ version: 'v0.24', inPlace: true }, { version: 'v0.24', inPlace: true }] }),
+      malformed({ lines: [{ version: 'v0.24', ref: 'release-x-v0.24', sha: 'abc1234' }, { version: 'v0.24', ref: 'release-x-v0.24', sha: 'abc1234' }] }),
     ).toThrow(/declared twice/)
   })
 
@@ -60,7 +60,7 @@ describe('a versions file', () => {
       ...valid,
       lines: [
         { version: 'v0.24', ref: 'release-sdk-0.24.1', sha: 'abc1234', object: '0123456789abcdef' },
-        { version: 'v0.23', inPlace: true, object: 'fedcba9876543210' },
+        { version: 'v0.23', ref: 'release-x-v0.23', sha: 'abc1234', object: 'fedcba9876543210' },
       ],
     })
     expect(file.lines.map((line) => line.object)).toEqual(['0123456789abcdef', 'fedcba9876543210'])

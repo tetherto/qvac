@@ -19,17 +19,23 @@
   "lines": [
     {
       "version": "v0.25",
-      "inPlace": true,
+      "ref": "docs/sdk-v0.25-b3b896963cf5",
+      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "root": "docs/website/content/docs/sdk/v0.25",
       "object": "b2d7ac2f44374859"
     },
     {
       "version": "v0.24",
-      "inPlace": true,
+      "ref": "docs/sdk-v0.24-b3b896963cf5",
+      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "root": "docs/website/content/docs/sdk/v0.24",
       "object": "96c16bb228268b6d"
     },
     {
       "version": "v0.23",
-      "inPlace": true,
+      "ref": "docs/sdk-v0.23-b3b896963cf5",
+      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "root": "docs/website/content/docs/sdk/v0.23",
       "object": "5ee1665f627d80cf"
     }
   ]
