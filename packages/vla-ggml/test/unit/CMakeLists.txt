@@ -35,6 +35,7 @@ add_executable(
   test_pi05_m3_13_end_to_end.cpp
   test_pi05_integration.cpp
   test_diffusion_policy_encoder.cpp
+  test_diffusion_policy_denoise.cpp
   backend_env.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla_adapter.cpp

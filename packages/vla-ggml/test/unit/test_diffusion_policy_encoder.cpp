@@ -2,21 +2,13 @@
 // step-1 fixture vs the PyTorch stage dump, every stage from patch embed to
 // encoder.global_cond.
 //
-// DP_TEST_DIR points at the step-1 output (see
-// scripts/README-diffusion-policy-converter.md), laid out as:
-//   gguf/dp-<variant>-<f32|f16>.gguf
-//   <variant>/fixture.safetensors
-//   <variant>/activations.safetensors
-// with <variant> vitl or vitb. A case skips when its files are absent, and
-// the GPU cases skip when no GPU backend is picked.
+// DP_TEST_DIR layout: dp_test_support.hpp. A case skips when its files are
+// absent, and the GPU cases skip when no GPU backend is picked.
 //
 // Gates: F32 weights, every stage cos >= 0.9999 on CPU and >= 0.999 on GPU.
 // F16 weights: encoder.global_cond cos >= 0.999, earlier stages are printed
 // only.
 
-#include <cmath>
-#include <cstdlib>
-#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -24,12 +16,15 @@
 
 #include <gtest/gtest.h>
 
+#include "dp_test_support.hpp"
 #include "model-interface/diffusion_policy.hpp"
-#include "utils/BackendSelection.hpp"
 #include "utils/safetensors_lite.hpp"
 
 namespace {
 
+using dp_test::Case;
+using dp_test::cosineSim;
+using dp_test::maxAbsDiff;
 using qvac_lib_infer_vla_ggml::DiffusionPolicyModel;
 using qvac_lib_infer_vla_ggml::DpEncoderTrace;
 
@@ -37,38 +32,6 @@ constexpr float COS_GATE_F32_CPU = 0.9999f;
 constexpr float COS_GATE_F32_GPU = 0.999f;
 constexpr float COS_GATE_F16_COND = 0.999f;
 constexpr const char* FINAL_STAGE = "encoder.global_cond";
-
-struct Case {
-  const char* variant;
-  const char* precision;
-  bool gpu;
-};
-
-std::string caseName(const testing::TestParamInfo<Case>& info) {
-  return std::string(info.param.variant) + "_" + info.param.precision + "_" +
-         (info.param.gpu ? "gpu" : "cpu");
-}
-
-double cosineSim(const std::vector<float>& a, const std::vector<float>& b) {
-  double dot = 0.0;
-  double na = 0.0;
-  double nb = 0.0;
-  for (size_t i = 0; i < a.size(); ++i) {
-    dot += double(a[i]) * double(b[i]);
-    na += double(a[i]) * double(a[i]);
-    nb += double(b[i]) * double(b[i]);
-  }
-  const double denom = std::sqrt(na) * std::sqrt(nb);
-  return denom > 0.0 ? dot / denom : 0.0;
-}
-
-double maxAbsDiff(const std::vector<float>& a, const std::vector<float>& b) {
-  double m = 0.0;
-  for (size_t i = 0; i < a.size(); ++i) {
-    m = std::max(m, std::fabs(double(a[i]) - double(b[i])));
-  }
-  return m;
-}
 
 // Stages in pipeline order, so the printout reads top to bottom.
 std::vector<std::string>
@@ -91,56 +54,25 @@ class DiffusionPolicyEncoderParity : public testing::TestWithParam<Case> {};
 
 TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
   const Case& tc = GetParam();
-  const char* dirEnv = std::getenv("DP_TEST_DIR");
-  if (dirEnv == nullptr || dirEnv[0] == '\0') {
-    GTEST_SKIP() << "Set DP_TEST_DIR to run the Diffusion Policy encoder "
-                    "parity test.";
-  }
-  const std::filesystem::path dir(dirEnv);
-  const std::filesystem::path gguf =
-      dir / "gguf" /
-      (std::string("dp-") + tc.variant + "-" + tc.precision + ".gguf");
-  const std::filesystem::path fixturePath =
-      dir / tc.variant / "fixture.safetensors";
-  const std::filesystem::path actPath =
-      dir / tc.variant / "activations.safetensors";
-  for (const auto& p : {gguf, fixturePath, actPath}) {
-    if (!std::filesystem::exists(p)) {
-      GTEST_SKIP() << "missing " << p;
-    }
-  }
-  if (tc.gpu) {
-    vla_backend_selection::loadBackendsOnce("");
-    if (vla_backend_selection::pickBestGpuDevice() == nullptr) {
-      GTEST_SKIP() << "no GPU backend on this host";
-    }
+  dp_test::Paths paths;
+  const std::string skip = dp_test::resolve(tc, paths);
+  if (!skip.empty()) {
+    GTEST_SKIP() << skip;
   }
 
-  DiffusionPolicyModel model(gguf.string(), /*forceCpu=*/!tc.gpu, "");
+  DiffusionPolicyModel model(paths.gguf.string(), /*forceCpu=*/!tc.gpu, "");
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
 
   qvac_vla_safetensors_lite::Reader fixture;
   qvac_vla_safetensors_lite::Reader act;
-  ASSERT_NO_THROW(fixture.open(fixturePath.string()));
-  ASSERT_NO_THROW(act.open(actPath.string()));
+  ASSERT_NO_THROW(fixture.open(paths.fixture.string()));
+  ASSERT_NO_THROW(act.open(paths.activations.string()));
 
-  // The dumps hold one camera; its frames are contiguous CHW planes.
-  ASSERT_EQ(hp.obs.rgb_keys.size(), 1u);
-  const std::vector<float> rgb =
-      fixture.readF32("fixture.obs." + hp.obs.rgb_keys[0]);
-  const size_t frameElems = static_cast<size_t>(hp.obs.image_channels) *
-                            hp.vit.image_size * hp.vit.image_size;
-  ASSERT_EQ(rgb.size(), frameElems * hp.obs.total_frames);
-  std::vector<const float*> frames;
-  for (int t = 0; t < hp.obs.total_frames; ++t) {
-    frames.push_back(rgb.data() + frameElems * t);
-  }
-  std::vector<float> lowDim;
-  for (const auto& k : hp.obs.low_dim_keys) {
-    const std::vector<float> v = fixture.readF32("fixture.obs." + k);
-    lowDim.insert(lowDim.end(), v.begin(), v.end());
-  }
+  dp_test::Obs obs;
+  ASSERT_NO_FATAL_FAILURE(dp_test::loadObs(fixture, hp, obs));
+  const std::vector<const float*>& frames = obs.frames;
+  const std::vector<float>& lowDim = obs.lowDim;
 
   DpEncoderTrace trace;
   const std::vector<float> cond = model.encodeObs(
@@ -155,8 +87,7 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
 
   const bool f32 = std::string(tc.precision) == "f32";
   const float stageGate = tc.gpu ? COS_GATE_F32_GPU : COS_GATE_F32_CPU;
-  const std::string tag =
-      "[dp-encoder " + caseName(testing::TestParamInfo<Case>(tc, 0)) + "] ";
+  const std::string tag = "[dp-encoder " + dp_test::caseLabel(tc) + "] ";
   std::cout << tag << "backend " << model.backendName() << "\n";
   for (const auto& op : model.lastFallbackOps()) {
     std::cout << tag << "op off GPU: " << op << "\n";
@@ -181,12 +112,7 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    AllVariants, DiffusionPolicyEncoderParity,
-    testing::Values(
-        Case{"vitl", "f32", false}, Case{"vitl", "f32", true},
-        Case{"vitl", "f16", false}, Case{"vitl", "f16", true},
-        Case{"vitb", "f32", false}, Case{"vitb", "f32", true},
-        Case{"vitb", "f16", false}, Case{"vitb", "f16", true}),
-    caseName);
+    AllVariants, DiffusionPolicyEncoderParity, dp_test::ALL_CASES,
+    dp_test::caseName);
 
 } // namespace

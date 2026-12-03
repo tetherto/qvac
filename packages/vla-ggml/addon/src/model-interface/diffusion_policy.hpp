@@ -4,9 +4,7 @@
 // encoder per camera, a ConditionalUnet1D noise predictor and a DDIM loop.
 // GGUF layout and KV keys: scripts/README-diffusion-policy-converter.md.
 //
-// Implemented: GGUF load, the ViT encoder graph and the global cond vector.
-// Not yet (QVAC-29151 step 3b): the U-Net weights, its graph and the DDIM
-// loop, see DiffusionPolicyModel::denoise.
+// The DDIM update runs on the host; the encoder and the U-Net are ggml graphs.
 
 #include <map>
 #include <memory>
@@ -91,6 +89,14 @@ struct DiffusionPolicyHparams {
 // `cam<c>.`; the dumps hold one camera.
 using DpEncoderTrace = std::map<std::string, std::vector<float>>;
 
+// Denoise stage outputs keyed by the step-1 dump names. Per DDIM step k:
+// `ddim.step_<k>.x_in`, `.unet_out`, `.x_next`, each (horizon, dim)
+// row-major. U-Net internals of the first step only: `unet.t_sinusoidal`,
+// `unet.t_embed`, `unet.down_<l>.res0|res1|downsample`, `unet.mid_<j>`,
+// `unet.up_<i>.res0|res1|upsample`, `unet.final_conv_out`, each (channels, T)
+// row-major. Then `action.denoised_normalized` and `action.unnormalized`.
+using DpDenoiseTrace = std::map<std::string, std::vector<float>>;
+
 struct DiffusionPolicyInternal;
 
 class DiffusionPolicyModel final : public IVlaModel {
@@ -124,9 +130,33 @@ public:
   // Op names the scheduler placed off the primary GPU backend in the last
   // encodeObs call. Empty on CPU and when every op ran on the GPU.
   const std::vector<std::string>& lastFallbackOps() const;
+  // Same for the U-Net graph of the last denoise or predictNoise call.
+  const std::vector<std::string>& lastDenoiseFallbackOps() const;
+
+  // Runs the DDIM loop over dpHparams().scheduler from `noise` and returns
+  // the unnormalised action. `globalCond` is encodeObs' result; `noise` and
+  // the result are action.horizon x action.dim row-major. Throws
+  // std::invalid_argument on a size mismatch or null noise.
+  std::vector<float> denoise(
+      const std::vector<float>& globalCond, const float* noise,
+      DpDenoiseTrace* trace = nullptr);
+
+  // One U-Net evaluation at DDIM timestep `timestep`: the predicted noise
+  // for `sample`, both action.horizon x action.dim row-major. `trace`
+  // receives the `unet.*` stages.
+  std::vector<float> predictNoise(
+      const std::vector<float>& globalCond, const float* sample, int timestep,
+      DpDenoiseTrace* trace = nullptr);
+
+  // One DDIM update from `timestep` to the previous inference timestep, given
+  // the U-Net output for `sample`. Throws std::invalid_argument when
+  // `timestep` is outside the training schedule.
+  std::vector<float>
+  ddimStep(int timestep, const float* sample, const float* modelOut) const;
 
   // images/nImages are encodeObs' frames; state/stateDim its lowDim. Language
-  // inputs are ignored. Throws until step 3b implements denoise().
+  // inputs are ignored. `noise` is denoise's. Fills vision_ms (encoder),
+  // ode_ms (DDIM loop) and total_ms.
   bool infer(
       const float** images, int nImages, int imgWidth, int imgHeight,
       const float* state, int stateDim, const int32_t* langTokens,
@@ -134,14 +164,6 @@ public:
       int* nActionsOut, VlaTimingGeneric* timingOut) override;
 
 private:
-  // TODO(QVAC-29151 step 3b): load the `unet.*` tensors, build the
-  // ConditionalUnet1D graph (cond = [step embedding, globalCond]) and run the
-  // DDIM loop over dpHparams().scheduler from `noise` (action.horizon x
-  // action.dim, row-major), then unnormalise with normalizer.action. Returns
-  // action.horizon * action.dim floats.
-  std::vector<float>
-  denoise(const std::vector<float>& globalCond, const float* noise);
-
   VlaHparamsGeneric hparams_{};
   std::unique_ptr<DiffusionPolicyInternal> impl_;
 };

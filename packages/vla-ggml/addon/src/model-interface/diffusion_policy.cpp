@@ -5,6 +5,7 @@
 #include "model-interface/diffusion_policy.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -49,6 +50,27 @@ constexpr int RGB_CHANNELS = 3;
 // later op change from overflowing the graph silently.
 constexpr int GRAPH_NODES_PER_VIT_BLOCK = 64;
 constexpr int GRAPH_NODES_FIXED = 256;
+// One U-Net residual block builds about 60 nodes, a resample about 8.
+constexpr int GRAPH_NODES_PER_UNET_BLOCK = 128;
+
+// UMI conv1d_components.py hardcodes these: Downsample1d is
+// Conv1d(dim, dim, 3, 2, 1), Upsample1d is ConvTranspose1d(dim, dim, 4, 2, 1).
+constexpr int DOWNSAMPLE_KERNEL = 3;
+constexpr int DOWNSAMPLE_PAD = 1;
+constexpr int UPSAMPLE_KERNEL = 4;
+constexpr int UPSAMPLE_PAD = 1;
+constexpr int RESAMPLE_STRIDE = 2;
+// ConditionalUnet1D: two residual blocks per level and two in the middle.
+constexpr int RES_BLOCKS_PER_LEVEL = 2;
+constexpr int MID_BLOCKS = 2;
+// diffusion_step_encoder widens the sinusoidal embedding by 4 before Mish.
+constexpr int STEP_ENC_HIDDEN_MULT = 4;
+// UMI builds final_conv's Conv1dBlock without n_groups, so it keeps the
+// Conv1dBlock default instead of unet.n_groups.
+constexpr int FINAL_CONV_GROUPS = 8;
+constexpr int MAX_UNET_LEVELS = 16;
+constexpr int MAX_UNET_DIM = 16384;
+constexpr int MAX_HORIZON = 4096;
 
 struct DpVitBlockWeights {
   ggml_tensor* ln1_w = nullptr;
@@ -74,6 +96,39 @@ struct DpVitWeights {
   std::vector<DpVitBlockWeights> blocks;
   ggml_tensor* norm_w = nullptr;
   ggml_tensor* norm_b = nullptr;
+};
+
+// Conv1d weight ne [K, IC, OC], ConvTranspose1d ne [K, OC, IC], Linear ne
+// [in, out]; bias ne [OC].
+struct DpAffine {
+  ggml_tensor* w = nullptr;
+  ggml_tensor* b = nullptr;
+};
+
+struct DpResBlockWeights {
+  DpAffine conv0;
+  DpAffine gn0;
+  DpAffine conv1;
+  DpAffine gn1;
+  DpAffine film;     // rows [0, out) scale, [out, 2*out) bias
+  DpAffine res_conv; // 1x1, w null when in == out
+  int out_channels = 0;
+};
+
+struct DpUnetLevelWeights {
+  DpResBlockWeights res[RES_BLOCKS_PER_LEVEL];
+  DpAffine resample; // downsample or upsample, w null when absent
+};
+
+struct DpUnetWeights {
+  DpAffine step_fc1;
+  DpAffine step_fc2;
+  std::vector<DpUnetLevelWeights> down;
+  DpResBlockWeights mid[MID_BLOCKS];
+  std::vector<DpUnetLevelWeights> up;
+  DpAffine final_conv;
+  DpAffine final_gn;
+  DpAffine final_out;
 };
 
 // Linear normalizer `x * scale + offset`, read to host at load.
@@ -151,6 +206,103 @@ ggml_tensor* vitBlock(
   return ggml_add(ctx, x, linear(ctx, h, w.fc2_w, w.fc2_b));
 }
 
+// U-Net activations are [T, C]: the layout ggml_im2col and
+// ggml_conv_transpose_1d read, and row-major equal to torch's (C, T).
+
+// A per-channel vector shaped to broadcast over T.
+ggml_tensor* channelRow(ggml_context* ctx, ggml_tensor* v) {
+  return ggml_reshape_2d(ctx, toF32(ctx, v), 1, v->ne[0]);
+}
+
+// torch Conv1d. ggml_conv_1d always unfolds to F16, which rounds the
+// activations even with F32 weights; unfolding in the weight type keeps an F32
+// GGUF exact and is the pairing the CPU im2col kernels accept.
+ggml_tensor* conv1d(
+    ggml_context* ctx, ggml_tensor* x, const DpAffine& c, int stride, int pad) {
+  ggml_tensor* cols = ggml_im2col(
+      ctx,
+      c.w,
+      x,
+      stride,
+      0,
+      pad,
+      0,
+      /*d0=*/1,
+      0,
+      /*is_2D=*/false,
+      c.w->type); // [IC*K, OL, 1]
+  ggml_tensor* y = ggml_mul_mat(
+      ctx,
+      ggml_reshape_2d(ctx, cols, cols->ne[0], cols->ne[1]),
+      ggml_reshape_2d(ctx, c.w, c.w->ne[0] * c.w->ne[1], c.w->ne[2]));
+  return ggml_add(ctx, y, channelRow(ctx, c.b)); // [OL, OC]
+}
+
+// torch ConvTranspose1d(k, stride, padding). ggml only has padding 0, whose
+// output is the torch one with `pad` extra steps at each end.
+ggml_tensor* convTranspose1d(
+    ggml_context* ctx, ggml_tensor* x, const DpAffine& c, int stride, int pad) {
+  ggml_tensor* y =
+      ggml_conv_transpose_1d(ctx, c.w, x, stride, /*p0=*/0, /*d0=*/1);
+  y = ggml_cont(
+      ctx,
+      ggml_view_2d(
+          ctx,
+          y,
+          y->ne[0] - 2 * pad,
+          y->ne[1],
+          y->nb[1],
+          static_cast<size_t>(pad) * y->nb[0]));
+  return ggml_add(ctx, y, channelRow(ctx, c.b));
+}
+
+// torch GroupNorm over (C/groups, T). ggml_group_norm takes channels on
+// ne[2], so T goes on ne[0] with a unit ne[1].
+ggml_tensor* groupNorm(
+    ggml_context* ctx, ggml_tensor* x, const DpAffine& gn, int groups,
+    float eps) {
+  const int64_t t = x->ne[0];
+  const int64_t c = x->ne[1];
+  x = ggml_reshape_4d(ctx, x, t, 1, c, 1);
+  x = ggml_group_norm(ctx, x, groups, eps);
+  x = ggml_reshape_2d(ctx, x, t, c);
+  x = ggml_mul(ctx, x, channelRow(ctx, gn.w));
+  return ggml_add(ctx, x, channelRow(ctx, gn.b));
+}
+
+// x * tanh(softplus(x)). ggml_softplus switches to identity above 20 like
+// torch.nn.Mish does.
+ggml_tensor* mish(ggml_context* ctx, ggml_tensor* x) {
+  return ggml_mul(ctx, x, ggml_tanh(ctx, ggml_softplus(ctx, x)));
+}
+
+// UMI Conv1dBlock: Conv1d(padding k/2) -> GroupNorm -> Mish.
+ggml_tensor* convBlock(
+    ggml_context* ctx, ggml_tensor* x, const DpAffine& conv, const DpAffine& gn,
+    const DpUnetHparams& hp, int groups) {
+  x = conv1d(ctx, x, conv, 1, hp.kernel_size / 2);
+  return mish(ctx, groupNorm(ctx, x, gn, groups, hp.group_norm_eps));
+}
+
+// UMI ConditionalResidualBlock1D with FiLM scale and bias. `condAct` is
+// Mish(cond), shared by every block.
+ggml_tensor* resBlock(
+    ggml_context* ctx, ggml_tensor* x, ggml_tensor* condAct,
+    const DpResBlockWeights& w, const DpUnetHparams& hp) {
+  ggml_tensor* out = convBlock(ctx, x, w.conv0, w.gn0, hp, hp.n_groups);
+  ggml_tensor* film = linear(ctx, condAct, w.film.w, w.film.b); // [2*out]
+  const size_t es = ggml_element_size(film);
+  const int64_t oc = w.out_channels;
+  ggml_tensor* scale = ggml_view_2d(ctx, film, 1, oc, es, 0);
+  ggml_tensor* bias =
+      ggml_view_2d(ctx, film, 1, oc, es, static_cast<size_t>(oc) * es);
+  out = ggml_add(ctx, ggml_mul(ctx, out, scale), bias);
+  out = convBlock(ctx, out, w.conv1, w.gn1, hp, hp.n_groups);
+  ggml_tensor* skip =
+      w.res_conv.w != nullptr ? conv1d(ctx, x, w.res_conv, 1, 0) : x;
+  return ggml_add(ctx, out, skip);
+}
+
 } // namespace
 
 struct DiffusionPolicyInternal {
@@ -159,6 +311,7 @@ struct DiffusionPolicyInternal {
   std::vector<DpNormalizer> rgbNorm;
   std::vector<DpNormalizer> lowDimNorm;
   DpNormalizer actionNorm;
+  DpUnetWeights unet;
 
   gguf_context* gguf = nullptr;
   ggml_context* ctxW = nullptr;
@@ -169,6 +322,7 @@ struct DiffusionPolicyInternal {
   ggml_backend_buffer_t bufW = nullptr;
 
   std::vector<std::string> lastFallbackOps;
+  std::vector<std::string> lastDenoiseFallbackOps;
 
   ~DiffusionPolicyInternal() {
     if (bufW != nullptr) {
@@ -313,6 +467,25 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
       u.cond_dim != u.step_embed_dim + o.global_cond_dim) {
     fail("unet hparams out of range or cond_dim mismatch");
   }
+  if (!u.cond_predict_scale) {
+    fail("unet.cond_predict_scale=false is not implemented");
+  }
+  // An even kernel would not keep the length with padding k/2, and the
+  // sinusoidal frequencies divide by step_embed_dim / 2 - 1.
+  if (u.kernel_size % 2 == 0 || u.step_embed_dim % 2 != 0 ||
+      u.step_embed_dim < 4 || !(u.group_norm_eps > 0.0f) ||
+      !(u.sinusoidal_max_period > 1.0f) ||
+      static_cast<int>(u.down_dims.size()) > MAX_UNET_LEVELS) {
+    fail("unet kernel/step-embed/eps/levels out of range");
+  }
+  if (u.down_dims[0] % FINAL_CONV_GROUPS != 0) {
+    fail("unet.down_dims[0] must be a multiple of the final conv groups");
+  }
+  for (int dim : u.down_dims) {
+    if (dim <= 0 || dim > MAX_UNET_DIM || dim % u.n_groups != 0) {
+      fail("unet.down_dims entry out of range or not a multiple of n_groups");
+    }
+  }
 
   DpActionHparams& a = hp.action;
   a.horizon = u32("action.horizon");
@@ -321,9 +494,15 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   if (a.horizon <= 0 || a.dim <= 0 || a.dim != u.input_dim) {
     fail("action.horizon/dim out of range or != unet.input_dim");
   }
+  // Every level but the last halves the horizon and the up path doubles it
+  // back; the skip concat needs both to land on the same lengths.
+  const int downsamples = static_cast<int>(u.down_dims.size()) - 1;
+  if (a.horizon > MAX_HORIZON || a.horizon % (1 << downsamples) != 0) {
+    fail("action.horizon must be a multiple of 2^(unet levels - 1)");
+  }
 
-  // The DDIM step 3b implements; other schedulers or prediction types must
-  // be added there before they can load.
+  // What ddimStep implements; other schedulers or prediction types must be
+  // added there before they can load.
   DpSchedulerHparams& s = hp.scheduler;
   if (str("scheduler.type") != "ddim") {
     fail("scheduler.type must be 'ddim'");
@@ -352,6 +531,13 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
     if (t < 0 || t >= s.num_train_timesteps) {
       fail("scheduler.timesteps entry out of range");
     }
+  }
+  // The DDIM update divides by sqrt(alpha_cumprod).
+  const auto alphaOk = [](float al) { return al > 0.0f && al <= 1.0f; };
+  if (!std::all_of(s.alphas_cumprod.begin(), s.alphas_cumprod.end(), alphaOk) ||
+      !alphaOk(s.final_alpha_cumprod) ||
+      (s.clip_sample && !(s.clip_sample_range > 0.0f))) {
+    fail("scheduler alphas or clip_sample_range out of range");
   }
   return hp;
 }
@@ -522,6 +708,90 @@ DpNormalizer readNormalizer(
   return n;
 }
 
+void expectWeightType(const ggml_tensor* t, const std::string& name) {
+  if (t->type != GGML_TYPE_F32 && t->type != GGML_TYPE_F16) {
+    throw std::runtime_error(
+        std::string(WHO) + ": tensor " + name + " must be F32 or F16");
+  }
+}
+
+// Weight `<name>.weight` with ne `ne`, bias `<name>.bias` with ne[0] `nBias`.
+DpAffine bindAffine(
+    DiffusionPolicyInternal& m, const std::string& name,
+    std::initializer_list<int64_t> ne, int64_t nBias) {
+  DpAffine a;
+  a.w = mustGet(m, name + ".weight");
+  expectShape(a.w, (name + ".weight").c_str(), ne);
+  expectWeightType(a.w, name + ".weight");
+  a.b = mustGet(m, name + ".bias");
+  expectShape(a.b, (name + ".bias").c_str(), {nBias});
+  return a;
+}
+
+DpResBlockWeights bindResBlock(
+    DiffusionPolicyInternal& m, const std::string& p, int64_t in, int64_t out) {
+  const DpUnetHparams& u = m.hp.unet;
+  const int64_t k = u.kernel_size;
+  DpResBlockWeights w;
+  w.out_channels = static_cast<int>(out);
+  w.conv0 = bindAffine(m, p + "conv0", {k, in, out}, out);
+  w.gn0 = bindAffine(m, p + "gn0", {out}, out);
+  w.conv1 = bindAffine(m, p + "conv1", {k, out, out}, out);
+  w.gn1 = bindAffine(m, p + "gn1", {out}, out);
+  w.film = bindAffine(m, p + "film", {u.cond_dim, 2 * out}, 2 * out);
+  if (in != out) {
+    w.res_conv = bindAffine(m, p + "res_conv", {1, in, out}, out);
+  }
+  return w;
+}
+
+void bindUnet(DiffusionPolicyInternal& m) {
+  const DpUnetHparams& u = m.hp.unet;
+  DpUnetWeights& w = m.unet;
+  const int64_t se = u.step_embed_dim;
+  const int64_t seHidden = se * STEP_ENC_HIDDEN_MULT;
+  w.step_fc1 = bindAffine(m, "unet.step_enc.fc1", {se, seHidden}, seHidden);
+  w.step_fc2 = bindAffine(m, "unet.step_enc.fc2", {seHidden, se}, se);
+
+  const size_t levels = u.down_dims.size();
+  int64_t in = u.input_dim;
+  for (size_t l = 0; l < levels; ++l) {
+    const int64_t out = u.down_dims[l];
+    const std::string p = "unet.down." + std::to_string(l) + ".";
+    DpUnetLevelWeights lw;
+    lw.res[0] = bindResBlock(m, p + "res0.", in, out);
+    lw.res[1] = bindResBlock(m, p + "res1.", out, out);
+    if (l + 1 < levels) {
+      lw.resample =
+          bindAffine(m, p + "downsample", {DOWNSAMPLE_KERNEL, out, out}, out);
+    }
+    w.down.push_back(lw);
+    in = out;
+  }
+  for (int j = 0; j < MID_BLOCKS; ++j) {
+    w.mid[j] = bindResBlock(m, "unet.mid." + std::to_string(j) + ".", in, in);
+  }
+  // Up level i takes [x, skip], both down_dims[levels-1-i] wide, down to
+  // down_dims[levels-2-i]. UMI's `is_last` never fires in this loop, so every
+  // up level upsamples.
+  for (size_t i = 0; i + 1 < levels; ++i) {
+    const int64_t wide = u.down_dims[levels - 1 - i];
+    const int64_t out = u.down_dims[levels - 2 - i];
+    const std::string p = "unet.up." + std::to_string(i) + ".";
+    DpUnetLevelWeights lw;
+    lw.res[0] = bindResBlock(m, p + "res0.", 2 * wide, out);
+    lw.res[1] = bindResBlock(m, p + "res1.", out, out);
+    lw.resample =
+        bindAffine(m, p + "upsample", {UPSAMPLE_KERNEL, out, out}, out);
+    w.up.push_back(lw);
+  }
+  const int64_t d0 = u.down_dims[0];
+  w.final_conv = bindAffine(m, "unet.final.conv0", {u.kernel_size, d0, d0}, d0);
+  w.final_gn = bindAffine(m, "unet.final.gn0", {d0}, d0);
+  w.final_out =
+      bindAffine(m, "unet.final.out", {1, d0, u.input_dim}, u.input_dim);
+}
+
 void bindWeights(DiffusionPolicyInternal& m) {
   const DpVitHparams& v = m.hp.vit;
   const DpObsHparams& o = m.hp.obs;
@@ -573,6 +843,14 @@ void bindWeights(DiffusionPolicyInternal& m) {
         readNormalizer(m, o.low_dim_keys[i], o.low_dim_dims[i], false));
   }
   m.actionNorm = readNormalizer(m, "action", m.hp.action.dim, false);
+  // Unnormalise divides by the scale.
+  for (float sc : m.actionNorm.scale) {
+    if (sc == 0.0f || !std::isfinite(sc)) {
+      throw std::runtime_error(
+          std::string(WHO) + ": normalizer.action.scale has a zero entry");
+    }
+  }
+  bindUnet(m);
 }
 
 // Host patchify: [K = C*p*p, num_patches] per frame, K ordered (c, kh, kw)
@@ -626,6 +904,240 @@ struct DpCameraGraph {
   ggml_tensor* cls = nullptr; // [D, frames]
   std::vector<std::pair<std::string, ggml_tensor*>> stages;
 };
+
+// Allocates `gf` on the GPU scheduler or the CPU allocator and returns the op
+// names the scheduler placed off the GPU.
+std::vector<std::string> allocGraph(
+    DiffusionPolicyInternal& m, DpGraphRun& run, ggml_cgraph* gf, int maxNodes,
+    const char* what) {
+  std::set<std::string> ops;
+  bool allocated = false;
+  if (m.hasGpu) {
+    // The scheduler runs ops the GPU lacks on CPU instead of failing.
+    ggml_backend_t backends[] = {m.backend, m.backendCpu};
+    run.sched = ggml_backend_sched_new(
+        backends,
+        nullptr,
+        2,
+        maxNodes,
+        /*parallel=*/false,
+        /*op_offload=*/true);
+    allocated =
+        run.sched != nullptr && ggml_backend_sched_alloc_graph(run.sched, gf);
+    if (allocated) {
+      for (int i = 0; i < ggml_graph_n_nodes(gf); ++i) {
+        ggml_tensor* node = ggml_graph_node(gf, i);
+        if (ggml_backend_sched_get_tensor_backend(run.sched, node) !=
+            m.backend) {
+          ops.insert(ggml_op_desc(node));
+        }
+      }
+      if (!ops.empty()) {
+        std::string list;
+        for (const auto& op : ops) {
+          list += (list.empty() ? "" : ", ") + op;
+        }
+        QLOG_IF(
+            Priority::WARNING,
+            std::string("DiffusionPolicyModel: ") + what + " ops off " +
+                m.backendName + ": " + list);
+      }
+    }
+  } else {
+    run.allocr =
+        ggml_gallocr_new(ggml_backend_get_default_buffer_type(m.backend));
+    allocated =
+        run.allocr != nullptr && ggml_gallocr_alloc_graph(run.allocr, gf);
+  }
+  if (!allocated) {
+    throw std::runtime_error(
+        std::string(WHO) + ": " + what + " graph alloc failed");
+  }
+  return {ops.begin(), ops.end()};
+}
+
+void computeGraph(
+    DiffusionPolicyInternal& m, DpGraphRun& run, ggml_cgraph* gf,
+    const char* what) {
+  const ggml_status st = run.sched != nullptr
+                             ? ggml_backend_sched_graph_compute(run.sched, gf)
+                             : ggml_backend_graph_compute(m.backend, gf);
+  if (st != GGML_STATUS_SUCCESS) {
+    throw std::runtime_error(
+        std::string(WHO) + ": " + what + " compute failed");
+  }
+}
+
+std::vector<float> fetchTensor(ggml_tensor* t) {
+  std::vector<float> out(static_cast<size_t>(ggml_nelements(t)));
+  ggml_backend_tensor_get(t, out.data(), 0, ggml_nbytes(t));
+  return out;
+}
+
+void setTensor(ggml_tensor* t, const std::vector<float>& v) {
+  ggml_backend_tensor_set(t, v.data(), 0, v.size() * sizeof(float));
+}
+
+// ConditionalUnet1D graph, built and allocated once and computed once per
+// DDIM step.
+struct DpUnetGraph {
+  DpGraphRun run;
+  ggml_cgraph* gf = nullptr;
+  ggml_tensor* sample = nullptr; // [T, action dim]
+  ggml_tensor* t_sin = nullptr;  // [step_embed_dim]
+  ggml_tensor* cond = nullptr;   // [global_cond_dim]
+  ggml_tensor* out = nullptr;    // [T, action dim]
+  std::vector<std::pair<std::string, ggml_tensor*>> stages;
+};
+
+void buildUnetGraph(DiffusionPolicyInternal& m, DpUnetGraph& g, bool capture) {
+  const DpUnetHparams& u = m.hp.unet;
+  const DpUnetWeights& w = m.unet;
+  const int levels = static_cast<int>(u.down_dims.size());
+  // Down and up residual blocks, the middle ones, and one block's worth each
+  // for the step encoder and the final conv.
+  const int blocks = RES_BLOCKS_PER_LEVEL * (2 * levels - 1) + MID_BLOCKS + 2;
+  const int maxNodes = GRAPH_NODES_FIXED + blocks * GRAPH_NODES_PER_UNET_BLOCK;
+  ggml_init_params ip{
+      ggml_tensor_overhead() * maxNodes +
+          ggml_graph_overhead_custom(maxNodes, false),
+      nullptr,
+      /*no_alloc=*/true};
+  g.run.ctx = ggml_init(ip);
+  if (g.run.ctx == nullptr) {
+    throw std::runtime_error(std::string(WHO) + ": ggml_init failed");
+  }
+  ggml_context* ctx = g.run.ctx;
+  g.gf = ggml_new_graph_custom(ctx, maxNodes, false);
+  auto stage = [&](const std::string& name, ggml_tensor* t) {
+    if (capture) {
+      ggml_set_output(t);
+      g.stages.emplace_back(name, t);
+    }
+  };
+
+  g.sample =
+      ggml_new_tensor_2d(ctx, GGML_TYPE_F32, m.hp.action.horizon, u.input_dim);
+  g.t_sin = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, u.step_embed_dim);
+  g.cond = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, m.hp.obs.global_cond_dim);
+  ggml_set_input(g.sample);
+  ggml_set_input(g.t_sin);
+  ggml_set_input(g.cond);
+
+  ggml_tensor* te = linear(ctx, g.t_sin, w.step_fc1.w, w.step_fc1.b);
+  te = linear(ctx, mish(ctx, te), w.step_fc2.w, w.step_fc2.b);
+  stage("unet.t_embed", te);
+  ggml_tensor* condAct = mish(ctx, ggml_concat(ctx, te, g.cond, 0));
+
+  ggml_tensor* x = g.sample;
+  std::vector<ggml_tensor*> skips;
+  for (int l = 0; l < levels; ++l) {
+    const DpUnetLevelWeights& lw = w.down[l];
+    const std::string p = "unet.down_" + std::to_string(l) + ".";
+    for (int r = 0; r < RES_BLOCKS_PER_LEVEL; ++r) {
+      x = resBlock(ctx, x, condAct, lw.res[r], u);
+      stage(p + "res" + std::to_string(r), x);
+    }
+    skips.push_back(x);
+    if (lw.resample.w != nullptr) {
+      x = conv1d(ctx, x, lw.resample, RESAMPLE_STRIDE, DOWNSAMPLE_PAD);
+      stage(p + "downsample", x);
+    }
+  }
+  for (int j = 0; j < MID_BLOCKS; ++j) {
+    x = resBlock(ctx, x, condAct, w.mid[j], u);
+    stage("unet.mid_" + std::to_string(j), x);
+  }
+  // The first level's skip is never consumed, as in UMI.
+  for (size_t i = 0; i < w.up.size(); ++i) {
+    const DpUnetLevelWeights& lw = w.up[i];
+    const std::string p = "unet.up_" + std::to_string(i) + ".";
+    x = ggml_concat(ctx, x, skips.back(), 1);
+    skips.pop_back();
+    for (int r = 0; r < RES_BLOCKS_PER_LEVEL; ++r) {
+      x = resBlock(ctx, x, condAct, lw.res[r], u);
+      stage(p + "res" + std::to_string(r), x);
+    }
+    x = convTranspose1d(ctx, x, lw.resample, RESAMPLE_STRIDE, UPSAMPLE_PAD);
+    stage(p + "upsample", x);
+  }
+  x = convBlock(ctx, x, w.final_conv, w.final_gn, u, FINAL_CONV_GROUPS);
+  x = conv1d(ctx, x, w.final_out, 1, 0);
+  ggml_set_output(x);
+  g.out = x;
+  if (capture) {
+    g.stages.emplace_back("unet.final_conv_out", x);
+  }
+  for (auto& s : g.stages) {
+    ggml_build_forward_expand(g.gf, s.second);
+  }
+  ggml_build_forward_expand(g.gf, g.out);
+
+  m.lastDenoiseFallbackOps = allocGraph(m, g.run, g.gf, maxNodes, "U-Net");
+}
+
+// (rows, cols) row-major to (cols, rows) row-major.
+std::vector<float> transpose(const float* src, int rows, int cols) {
+  std::vector<float> out(static_cast<size_t>(rows) * cols);
+  for (int r = 0; r < rows; ++r) {
+    for (int c = 0; c < cols; ++c) {
+      out[static_cast<size_t>(c) * rows + r] =
+          src[static_cast<size_t>(r) * cols + c];
+    }
+  }
+  return out;
+}
+
+// UMI SinusoidalPosEmb: [sin(t * f_i), cos(t * f_i)], f_i =
+// max_period^(-i / (half - 1)).
+std::vector<float> sinusoidalEmbedding(const DpUnetHparams& u, int timestep) {
+  const int half = u.step_embed_dim / 2;
+  const float rate = std::log(u.sinusoidal_max_period) / float(half - 1);
+  std::vector<float> emb(static_cast<size_t>(u.step_embed_dim));
+  for (int i = 0; i < half; ++i) {
+    const float arg = float(timestep) * std::exp(-rate * float(i));
+    emb[i] = std::sin(arg);
+    emb[half + i] = std::cos(arg);
+  }
+  return emb;
+}
+
+// One U-Net evaluation. `sample` and the result are (horizon, dim)
+// row-major. Every input is rewritten: the allocator may reuse input memory
+// for later nodes.
+std::vector<float> runUnet(
+    DiffusionPolicyInternal& m, DpUnetGraph& g,
+    const std::vector<float>& globalCond, const float* sample, int timestep,
+    DpDenoiseTrace* trace) {
+  const int horizon = m.hp.action.horizon;
+  const int dim = m.hp.action.dim;
+  const std::vector<float> tSin = sinusoidalEmbedding(m.hp.unet, timestep);
+  setTensor(g.sample, transpose(sample, horizon, dim));
+  setTensor(g.t_sin, tSin);
+  setTensor(g.cond, globalCond);
+  computeGraph(m, g.run, g.gf, "U-Net");
+  if (trace != nullptr) {
+    (*trace)["unet.t_sinusoidal"] = tSin;
+    for (auto& s : g.stages) {
+      (*trace)[s.first] = fetchTensor(s.second);
+    }
+  }
+  return transpose(fetchTensor(g.out).data(), dim, horizon);
+}
+
+void expectCond(const DiffusionPolicyInternal& m, size_t condLen) {
+  if (condLen != static_cast<size_t>(m.hp.obs.global_cond_dim)) {
+    throw std::invalid_argument(
+        std::string(WHO) + ": global cond has " + std::to_string(condLen) +
+        " floats, expected " + std::to_string(m.hp.obs.global_cond_dim));
+  }
+}
+
+double elapsedMs(std::chrono::steady_clock::time_point since) {
+  return std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now() - since)
+      .count();
+}
 
 } // namespace
 
@@ -795,50 +1307,7 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
     ggml_build_forward_expand(gf, cg.cls);
   }
 
-  m.lastFallbackOps.clear();
-  bool allocated = false;
-  if (m.hasGpu) {
-    // The scheduler runs ops the GPU lacks on CPU instead of failing.
-    ggml_backend_t backends[] = {m.backend, m.backendCpu};
-    run.sched = ggml_backend_sched_new(
-        backends,
-        nullptr,
-        2,
-        maxNodes,
-        /*parallel=*/false,
-        /*op_offload=*/true);
-    allocated =
-        run.sched != nullptr && ggml_backend_sched_alloc_graph(run.sched, gf);
-    if (allocated) {
-      std::set<std::string> ops;
-      for (int i = 0; i < ggml_graph_n_nodes(gf); ++i) {
-        ggml_tensor* node = ggml_graph_node(gf, i);
-        if (ggml_backend_sched_get_tensor_backend(run.sched, node) !=
-            m.backend) {
-          ops.insert(ggml_op_desc(node));
-        }
-      }
-      m.lastFallbackOps.assign(ops.begin(), ops.end());
-      if (!ops.empty()) {
-        std::string list;
-        for (const auto& op : ops) {
-          list += (list.empty() ? "" : ", ") + op;
-        }
-        QLOG_IF(
-            Priority::WARNING,
-            "DiffusionPolicyModel: encoder ops off " + m.backendName + ": " +
-                list);
-      }
-    }
-  } else {
-    run.allocr =
-        ggml_gallocr_new(ggml_backend_get_default_buffer_type(m.backend));
-    allocated =
-        run.allocr != nullptr && ggml_gallocr_alloc_graph(run.allocr, gf);
-  }
-  if (!allocated) {
-    throw std::runtime_error(std::string(WHO) + ": encoder graph alloc failed");
-  }
+  m.lastFallbackOps = allocGraph(m, run, gf, maxNodes, "encoder");
 
   std::vector<float> patches;
   int frame = 0;
@@ -857,27 +1326,16 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
         cams[c].patches, patches.data(), 0, patches.size() * sizeof(float));
   }
 
-  const ggml_status st = run.sched != nullptr
-                             ? ggml_backend_sched_graph_compute(run.sched, gf)
-                             : ggml_backend_graph_compute(m.backend, gf);
-  if (st != GGML_STATUS_SUCCESS) {
-    throw std::runtime_error(std::string(WHO) + ": encoder compute failed");
-  }
-
-  auto fetch = [](ggml_tensor* t) {
-    std::vector<float> out(static_cast<size_t>(ggml_nelements(t)));
-    ggml_backend_tensor_get(t, out.data(), 0, ggml_nbytes(t));
-    return out;
-  };
+  computeGraph(m, run, gf, "encoder");
 
   std::vector<float> cond;
   cond.reserve(o.global_cond_dim);
   for (auto& cg : cams) {
-    const std::vector<float> cls = fetch(cg.cls);
+    const std::vector<float> cls = fetchTensor(cg.cls);
     cond.insert(cond.end(), cls.begin(), cls.end());
     if (capture) {
       for (auto& s : cg.stages) {
-        (*trace)[s.first] = fetch(s.second);
+        (*trace)[s.first] = fetchTensor(s.second);
       }
     }
   }
@@ -906,11 +1364,101 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
   return cond;
 }
 
+const std::vector<std::string>&
+DiffusionPolicyModel::lastDenoiseFallbackOps() const {
+  return impl_->lastDenoiseFallbackOps;
+}
+
+std::vector<float> DiffusionPolicyModel::predictNoise(
+    const std::vector<float>& globalCond, const float* sample, int timestep,
+    DpDenoiseTrace* trace) {
+  DiffusionPolicyInternal& m = *impl_;
+  expectCond(m, globalCond.size());
+  if (sample == nullptr || timestep < 0) {
+    throw std::invalid_argument(
+        std::string(WHO) + ": null sample or negative timestep");
+  }
+  DpUnetGraph g;
+  buildUnetGraph(m, g, trace != nullptr);
+  return runUnet(m, g, globalCond, sample, timestep, trace);
+}
+
+std::vector<float> DiffusionPolicyModel::ddimStep(
+    int timestep, const float* sample, const float* modelOut) const {
+  const DpSchedulerHparams& s = impl_->hp.scheduler;
+  if (sample == nullptr || modelOut == nullptr || timestep < 0 ||
+      timestep >= s.num_train_timesteps) {
+    throw std::invalid_argument(
+        std::string(WHO) + ": ddimStep got a null input or a timestep outside "
+                           "the training schedule");
+  }
+  // diffusers DDIMScheduler.step, epsilon prediction, eta 0 and
+  // use_clipped_model_output false: the clamp changes x0 only, the direction
+  // term keeps the raw model output.
+  const int prev = timestep - s.num_train_timesteps / s.num_inference_steps;
+  const double alpha = s.alphas_cumprod[timestep];
+  const double alphaPrev =
+      prev >= 0 ? s.alphas_cumprod[prev] : s.final_alpha_cumprod;
+  const double sqrtAlpha = std::sqrt(alpha);
+  const double sqrtBeta = std::sqrt(1.0 - alpha);
+  const double sqrtAlphaPrev = std::sqrt(alphaPrev);
+  const double sqrtBetaPrev = std::sqrt(1.0 - alphaPrev);
+  const double range = s.clip_sample_range;
+  const size_t n =
+      static_cast<size_t>(impl_->hp.action.horizon) * impl_->hp.action.dim;
+  std::vector<float> next(n);
+  for (size_t i = 0; i < n; ++i) {
+    const double eps = modelOut[i];
+    double x0 = (double(sample[i]) - sqrtBeta * eps) / sqrtAlpha;
+    if (s.clip_sample) {
+      x0 = std::clamp(x0, -range, range);
+    }
+    next[i] = static_cast<float>(sqrtAlphaPrev * x0 + sqrtBetaPrev * eps);
+  }
+  return next;
+}
+
 std::vector<float> DiffusionPolicyModel::denoise(
-    const std::vector<float>& /*globalCond*/, const float* /*noise*/) {
-  throw std::runtime_error(
-      std::string(WHO) +
-      ": U-Net and DDIM loop not implemented yet (QVAC-29151 step 3b)");
+    const std::vector<float>& globalCond, const float* noise,
+    DpDenoiseTrace* trace) {
+  DiffusionPolicyInternal& m = *impl_;
+  expectCond(m, globalCond.size());
+  if (noise == nullptr) {
+    throw std::invalid_argument(std::string(WHO) + ": null noise");
+  }
+  const DpSchedulerHparams& s = m.hp.scheduler;
+  const int dim = m.hp.action.dim;
+  const size_t n = static_cast<size_t>(m.hp.action.horizon) * dim;
+  const bool capture = trace != nullptr;
+
+  DpUnetGraph g;
+  buildUnetGraph(m, g, capture);
+  std::vector<float> x(noise, noise + n);
+  for (size_t k = 0; k < s.timesteps.size(); ++k) {
+    const int t = s.timesteps[k];
+    // U-Net internals are traced on the first step only, like the dumps.
+    const std::vector<float> eps =
+        runUnet(m, g, globalCond, x.data(), t, k == 0 ? trace : nullptr);
+    std::vector<float> next = ddimStep(t, x.data(), eps.data());
+    if (capture) {
+      const std::string p = "ddim.step_" + std::to_string(k) + ".";
+      (*trace)[p + "x_in"] = x;
+      (*trace)[p + "unet_out"] = eps;
+      (*trace)[p + "x_next"] = next;
+    }
+    x = std::move(next);
+  }
+
+  std::vector<float> action(n);
+  for (size_t i = 0; i < n; ++i) {
+    action[i] =
+        (x[i] - m.actionNorm.offset[i % dim]) / m.actionNorm.scale[i % dim];
+  }
+  if (capture) {
+    (*trace)["action.denoised_normalized"] = x;
+    (*trace)["action.unnormalized"] = action;
+  }
+  return action;
 }
 
 bool DiffusionPolicyModel::infer(
@@ -921,13 +1469,18 @@ bool DiffusionPolicyModel::infer(
   if (actionsOut == nullptr || nActionsOut == nullptr || noise == nullptr) {
     return false;
   }
+  const auto start = std::chrono::steady_clock::now();
   const std::vector<float> cond =
       encodeObs(images, nImages, imgWidth, imgHeight, state, stateDim);
+  const double visionMs = elapsedMs(start);
   const std::vector<float> actions = denoise(cond, noise);
   std::copy(actions.begin(), actions.end(), actionsOut);
   *nActionsOut = impl_->hp.action.horizon;
   if (timingOut != nullptr) {
     *timingOut = {};
+    timingOut->vision_ms = visionMs;
+    timingOut->total_ms = elapsedMs(start);
+    timingOut->ode_ms = timingOut->total_ms - visionMs;
   }
   return true;
 }
