@@ -10,6 +10,7 @@ shares its consumer, so it is one too.
 | Path                                              | Holds                                                                               |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `runner/src/main/kotlin/.../e2e/runner/`          | The interpreter: steps, method tables, named assertions, resource table             |
+| `runner/src/main/kotlin/.../runner/Imperative.kt` | The hand-written bodies of definitions without `steps`, by test id                  |
 | `runner/src/main/kotlin/.../e2e/consumer/`        | The consumer protocol (port of `consumer-base.ts`), MQTT 3.1.1 and 5                |
 | `app/src/main/kotlin/.../e2e/E2eSession.kt`       | Android: starts the consumer, then the worker once the producer has acknowledged it |
 | `desktop/src/main/kotlin/.../e2e/desktop/Main.kt` | Desktop: the same, with the worker in-process through `jvm-barekit`                 |
@@ -98,9 +99,15 @@ and `platforms: linux,mac,windows`.
 The interpreter mirrors the Python client's step for step, so a test that passes on one and fails on the
 other points at an SDK. Calls go through `QvacClient`'s public request surface with the payloads the JS
 client sends, and return the shapes the JS step bindings return. A method, `collect` mode, named
-assertion or resource key the client lacks makes the test `incomplete`, never a pass; so does a
-definition with no `steps`. Add the missing piece in `Calls.kt` or `Assertions.kt`, following its JS
-binding in `runners/js/shared/step-bindings.ts`.
+assertion or resource key the client lacks makes the test `incomplete`, never a pass. Add the missing
+piece in `Calls.kt` or `Assertions.kt`, following its JS binding in `runners/js/shared/step-bindings.ts`.
+
+A definition with no `steps` runs the body `IMPERATIVE` in `Imperative.kt` lists for its test id, and
+is `incomplete` when there is none. A body makes the claims of the JS executor for the same test. Each
+host tells the bodies through `BodyContext.callerProcesses` whether it can start another JVM. A body
+that needs other callers of the runtime starts each as a JVM process on the desktop leg, on the
+program's classpath with its session descriptor on stdin. On Android the runtime's socket is in the
+app's private directory, so each caller is a `connectSession` connection inside the app.
 
 ## Gotchas
 

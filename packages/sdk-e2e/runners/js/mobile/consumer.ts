@@ -48,6 +48,7 @@ import { SystemResourcesExecutor } from '../shared/executors/system-resources-ex
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { MobileCancellationExecutor } from './executors/cancellation-executor.js'
 import { SessionExecutor } from '../shared/executors/session-executor.js'
+import { MobileSharedRuntimeExecutor } from './executors/shared-runtime-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
@@ -246,6 +247,7 @@ export const executor = createExecutor({
     new ConfigExecutor(),
     new MobileCancellationExecutor(resources),
     new SessionExecutor(resources),
+    new MobileSharedRuntimeExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {

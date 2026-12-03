@@ -1,6 +1,8 @@
 package io.tether.qvac.e2e.consumer
 
+import io.tether.qvac.e2e.runner.BodyContext
 import io.tether.qvac.e2e.runner.Calls
+import io.tether.qvac.e2e.runner.IMPERATIVE
 import io.tether.qvac.e2e.runner.Interpreter
 import io.tether.qvac.e2e.runner.Resources
 import io.tether.qvac.e2e.runner.StepResult
@@ -26,6 +28,8 @@ class Runtime(
     val resources: Resources,
     val calls: Calls,
     val interpreter: Interpreter,
+    /** Whether this host can start another JVM for a caller of its runtime; see [BodyContext]. */
+    val callerProcesses: Boolean,
 )
 
 /**
@@ -90,8 +94,26 @@ class E2eRunner(
     override suspend fun execute(definition: Map<String, Any?>): StepResult {
         val steps = asList(definition["steps"]).map(::asMap)
         if (steps.isEmpty()) {
-            // A test without a declarative body is written per client; this one has none of those.
-            return StepResult.incomplete("${definition["testId"]} carries no steps and this client has no body for it")
+            // A test without a declarative body is written per client.
+            val testId = definition["testId"].toString()
+            val body = IMPERATIVE[testId]
+                ?: return StepResult.incomplete("$testId carries no steps and this client has no body for it")
+            val runtime = runtime()
+            return try {
+                // As Interpreter.run: undeclared models go first, so a result does not depend on test order.
+                runtime.resources.evictAllExcept(declaredDeps(definition).toSet())
+                body(
+                    BodyContext(runtime.client, runtime.resources, runtime.callerProcesses),
+                    asMap(definition["params"]),
+                    asMap(definition["expectation"]),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                StepResult.fail("${error::class.java.simpleName}: ${error.message}")
+            } finally {
+                runtime.resources.evictSingleUse()
+            }
         }
         val runtime = runtime()
         try {
