@@ -97,6 +97,19 @@ async def test_prefill_forwarding_and_empty_completion(prefill):
         assert "prefill" not in transport.sent
 
 
+async def test_completion_renames_legacy_generation_params_with_a_warning():
+    transport = FakeTransport([_chunk([_done(0)], done=True)])
+    with pytest.warns(FutureWarning, match='"temp".*Use "temperature" instead'):
+        run = completion(
+            transport,
+            model_id="m",
+            history=[{"role": "user", "content": "Hi"}],
+            generation_params={"temp": 0, "top_k": 1},
+        )
+    await run.final
+    assert transport.sent["generationParams"] == {"temperature": 0, "topK": 1}
+
+
 async def test_completion_aggregates_content_thinking_and_stats():
     transport = FakeTransport(
         stream_items=[
@@ -567,3 +580,34 @@ async def test_orchestrate_forwards_tool_search_limits():
     )
     await run.final
     assert transport.sent["toolSearch"] == {"defaultLimit": 1, "maxLimit": 2}
+
+
+def test_cacheable_content_is_the_inkling_answer():
+    think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+
+    def answer(text: str) -> str:
+        return f"<|message_model|><|content_text|>{text}<|end_message|>"
+
+    cases = [
+        (think + answer("Paris"), "Paris"),
+        (think + answer("A") + "\n" + answer("B"), "A\nB"),
+        (
+            "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>"
+            + answer("Paris"),
+            "Paris",
+        ),
+        (think + "<|message_model|><|content_text|>Partial\n", "Partial"),
+        (
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!"),
+            "Hello!",
+        ),
+        ("<|message_model|><|content_text|>A" + answer("B"), "AB"),
+        (
+            '<|message_model|>web_search<|content_invoke_tool_json|>{"name":"web_search"}'
+            + answer("Done"),
+            "",
+        ),
+        ("The header is <|message_model|>.", "The header is <|message_model|>."),
+    ]
+    for raw, expected in cases:
+        assert normalize_assistant_cache_content(raw) == expected

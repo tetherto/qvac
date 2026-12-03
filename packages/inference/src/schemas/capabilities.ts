@@ -53,11 +53,12 @@ export interface CapabilityDeclaration {
 function contract(
   id: string,
   operations: readonly string[],
-  optionalOperations: readonly string[] = []
+  optionalOperations: readonly string[] = [],
+  version = 1
 ): CapabilityContract {
   return Object.freeze({
     id,
-    version: 1,
+    version,
     operations: Object.freeze([...operations]),
     optionalOperations: Object.freeze([...optionalOperations])
   })
@@ -73,8 +74,13 @@ function contract(
  * referencing these entries.
  */
 export const CAPABILITY_CONTRACTS = Object.freeze({
-  completion: contract('completion', ['completionStream'], ['batchCompletionStream', 'calcTokens']),
-  fineTuning: contract('fine-tuning', ['finetune']),
+  completion: contract(
+    'completion',
+    ['completionStream'],
+    ['batchCompletionStream', 'calcTokens'],
+    2
+  ),
+  fineTuning: contract('fine-tuning', ['finetune'], [], 2),
   translation: contract('translation', ['translate']),
   embedding: contract('embedding', ['embed', 'embedBatch']),
   reranking: contract('reranking', ['rerank']),

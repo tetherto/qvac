@@ -12,7 +12,8 @@ import {
   type LlamaFitRequest,
   type LlamaFitResult,
   type LlamaFitStats,
-  type LlamaFitStatus
+  type LlamaFitStatus,
+  type LlamaFitUnknownReason
 } from "./fit";
 import type * as AddonModule from "./addon";
 
@@ -230,7 +231,10 @@ const GENERATION_PARAM_KEYS: ReadonlySet<string> = new Set([
   "tool_choice",
   "parallel_tool_calls",
   "reasoning_budget",
+  "reasoning_effort",
 ]);
+
+const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
@@ -289,6 +293,15 @@ function normalizeGenerationParams(
     typeof sanitized.parallel_tool_calls !== "boolean"
   ) {
     throw new TypeError("generationParams.parallel_tool_calls must be a boolean when provided");
+  }
+
+  if (
+    sanitized.reasoning_effort !== undefined &&
+    !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)
+  ) {
+    throw new TypeError(
+      `generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`,
+    );
   }
 
   const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
@@ -1715,6 +1728,11 @@ namespace LlmLlamacpp {
      * value is restored afterwards.
      */
     reasoning_budget?: number;
+    /**
+     * Named effort for this request. The loaded chat template determines
+     * which levels are supported. Omit to use its default.
+     */
+    reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
   }
 
   export interface RunOptions {
@@ -2000,6 +2018,7 @@ namespace LlmLlamacpp {
   export type FitStatus = LlamaFitStatus;
   export type FitDevice = LlamaFitDevice;
   export type FitStats = LlamaFitStats;
+  export type FitUnknownReason = LlamaFitUnknownReason;
 }
 
 export = LlmLlamacpp;

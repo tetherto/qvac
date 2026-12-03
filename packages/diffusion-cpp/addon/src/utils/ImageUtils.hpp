@@ -1,8 +1,15 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
+#include <utility>
+
 #include <stable-diffusion.h>
 
 namespace image_utils {
+
+std::pair<int, int> alignedImg2ImgOutputSize(
+    int width, int height, int alignment, std::optional<uint64_t> pixelLimit);
 
 /// Resize an sd_image_t to (dstW x dstH) using linear filtering
 /// (stb_image_resize2).

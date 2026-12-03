@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.38.3] - 2026-12-02
+
+### Features
+
+- Run the FLUX.2-klein denoiser and optional text encoder through Core ML
+  on macOS and iOS. The addon accepts `files.coremlDiffusion` and
+  `files.coremlTextEncoder` ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+- Support initial-image editing and single-reference editing with the
+  FLUX.2 Core ML denoiser ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+
+### Changed
+
+- Update the engine pin to include on-demand Core ML loading on iOS and
+  the FLUX.2 reference denoiser
+  ([engine #87](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/87),
+  [engine #88](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/88)).
+
+## [0.38.2] - 2026-11-30
+
+### Fixes
+
+- Fix the Windows JVM exiting when loading diffusion. Require `cmake-bare`
+  1.9.0 or newer so addons resolve Bare symbols from the runtime library
+  when hosted inside Java ([#6049](https://github.com/tetherto/qvac/pull/6049)).
+- Complete Linux CUDA backend runtime isolation by including
+  `__cxa_pure_virtual` in its private static C++ runtime. Require `ggml`
+  `2026-11-01#2`, which rejects installed Linux backend modules with
+  unresolved C++ runtime symbols or shared C++ runtime dependencies
+  ([registry #516](https://github.com/tetherto/qvac-registry-vcpkg/pull/516)).
+
 ## [0.38.1] - 2026-11-24
 
 ### Features
