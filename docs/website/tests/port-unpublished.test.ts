@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { movedAway, rewrittenDiff } from '../scripts/port-unpublished'
+
+describe('porting the former unpublished content', () => {
+  it('moves each diff path to the documentation root that replaced its folder', () => {
+    const diff = [
+      'diff --git a/docs/website/content/_unpublished/sdk/next/index.mdx b/docs/website/content/_unpublished/sdk/next/index.mdx',
+      '--- a/docs/website/content/_unpublished/sdk/next/index.mdx',
+      '+++ b/docs/website/content/_unpublished/sdk/next/index.mdx',
+      '+++ b/docs/website/content/_unpublished/cli/next/index.mdx',
+      '+++ b/docs/website/content/_unpublished/rag/next/index.mdx',
+    ].join('\n')
+    expect(rewrittenDiff(diff)).toBe(
+      [
+        'diff --git a/packages/sdk/docs/users/index.mdx b/packages/sdk/docs/users/index.mdx',
+        '--- a/packages/sdk/docs/users/index.mdx',
+        '+++ b/packages/sdk/docs/users/index.mdx',
+        '+++ b/packages/cli/docs/users/index.mdx',
+        '+++ b/packages/rag/docs/users/index.mdx',
+      ].join('\n'),
+    )
+  })
+
+  it('refuses a range that includes the move, whose diff would delete the migrated pages', () => {
+    const beforeMove = new Set(['old', 'incoming'])
+    const present = (commit: string) => beforeMove.has(commit)
+    expect(movedAway(present, 'old', 'migrated')).toEqual([
+      'docs/website/content/_unpublished/sdk/next/',
+      'docs/website/content/_unpublished/cli/next/',
+      'docs/website/content/_unpublished/rag/next/',
+    ])
+    expect(movedAway(present, 'old', 'incoming')).toEqual([])
+  })
+})

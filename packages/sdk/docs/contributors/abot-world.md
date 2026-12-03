@@ -78,7 +78,7 @@ These are nested under `world` on purpose. The flat `paramsBackend`,
 not reach a walk session, so passing one in world mode fails at `loadModel`
 naming its `world.*` equivalent rather than being silently dropped.
 
-The [addon documentation](../../diffusion-cpp/docs/abot-world.md#layer-streaming-and-disk-residency)
+The [addon documentation](../../../diffusion-cpp/docs/abot-world.md#layer-streaming-and-disk-residency)
 carries the native log evidence and the measured effect of each setting.
 
 ## Hardware, and why there is no delegation

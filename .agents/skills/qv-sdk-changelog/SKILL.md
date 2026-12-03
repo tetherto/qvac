@@ -359,24 +359,41 @@ published. Include the `packages/sdk-kotlin/package.json` repin in the release
 commit. The Python and Kotlin clients do not get their own changelogs — history
 lives in `packages/sdk/CHANGELOG.md`.
 
-### Step 8: Cut the documentation line of the version being released
+### Step 8: Pin the documentation line of the version being released
 
-Only for a package with a versioned documentation collection —
-`@qvac/sdk` → `/sdk`, `@qvac/cli` → `/cli`, per
-`docs/website/src/lib/versions.ts`. Any other `--package` value documents
-nothing versioned and skips this step.
+Only for a package with a versions file under `docs/website/versions/`. Any
+other `--package` value documents nothing versioned and skips this step.
 
-A release publishes the documentation line written for it. Invoke
-`qv-docs-cutoff` with the version being released, that one collection, and the
-release branch — `release-<package>-<x.y.z>`, which is what tells it the release
-base, since the cutoff publishes the tree the release was cut from and not
-`main`'s tip. It opens **one** PR into `main`, separate from the release PR, and
-reports its URL. Do not approve or merge it: the documentation engineer reviews it, and
-that review is the only gate on the documentation side of the release.
+For a new minor of `@qvac/sdk`, first regenerate its API summary into the
+release PR, from the source the release ships (step 5 of
+`docs/ci/RELEASE-TRAIN.md`), and confirm the page body changed, not only its
+title:
+
+```bash
+cd docs/website && bun run scripts/generate-api-docs.ts <x.y.z> --force-extract
+```
+
+A patch keeps the summary of its minor; the generator refuses a line already
+released.
+
+A release publishes the documentation line written for it by pinning it in
+the package's versions file. Do not open that PR yourself. Merging the release
+PR, which carries the version bump, starts `docs-pin-update.yml`. It opens
+**one** PR into `main`, separate from the release PR:
+
+- a minor release declares its line first in `lines`:
+  `{ "version": "v<x.y>", "ref": "release-<package>-<x.y.z>", "sha": "<merge commit>" }`;
+- a patch release moves its minor's existing line to the new release branch and
+  its head, and declares no line.
+
+Report the PR's URL. If it did not open, report the workflow run instead, and
+dispatch it with the release branch. Do not approve or merge it: the
+documentation engineer reviews, approves, and merges it, and that review is the
+only gate on the documentation side of the release.
 
 This is the same step a release train runs at `docs/ci/RELEASE-TRAIN.md` step
-6; the only difference is that a train cuts every collection it moves and this
-cuts one.
+6; the only difference is that a train pins every package it moves and this
+pins one.
 
 The documentation does not reach production on merge. After the version is on
 npm, the merged commit goes to `promote-docs-production.yml` — step 3 of the
@@ -474,7 +491,7 @@ Before completing:
 - [ ] Versions sorted in descending semver order
 - [ ] No duplicated versions
 - [ ] Root file is deterministic (fully regenerated)
-- [ ] For a package with a versioned docs collection: `qv-docs-cutoff` invoked, its PR URL reported, neither approved nor merged
+- [ ] For a package with a versions file: the documentation pin PR opened by `docs-pin-update.yml` once the release PR merged, its URL reported, neither approved nor merged
 - [ ] Org remote (`upstream` when that is tetherto/qvac) is the push target, not the fork
 
 ## References
@@ -485,4 +502,4 @@ Before completing:
 - NOTICE generation: `.agents/skills/qv-notice-generate/SKILL.md`
 - sdk @qvac/inference version: `.agents/skills/qv-sdk-inference-version/SKILL.md`
 - Release PR branch naming (org `release-*` push / Merge Guard): `.agents/skills/qv-sdk-pr-create/SKILL.md`
-- Documentation cutoff: `.agents/skills/qv-docs-cutoff/SKILL.md`
+- Documentation versions files: `docs/website/versions/`

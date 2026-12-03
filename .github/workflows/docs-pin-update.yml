@@ -1,0 +1,483 @@
+name: Docs Pin Update
+
+run-name: Pin documentation lines from ${{ inputs.branch || github.ref_name }}
+
+# Publishes documentation lines from a release branch, by opening (or
+# updating) one pull request on main that edits docs/website/versions/*.json:
+#
+#   - the merge of the release PR into a branch cut for a new minor declares
+#     that line, pinned to the merge commit;
+#   - the merge of the release PR into a later patch branch, or a documentation
+#     or example change merged into a release branch, moves the line's pin to
+#     the branch head.
+#
+# The release PR's merge is the trigger, not the branch's creation or the PR's
+# opening: it carries the version bump, so the run reads the release's own
+# versions from the branch, and the pin lands on the commit the packages
+# publish from, with the API summary the release PR regenerated. A pin PR
+# therefore never exists for a release that is not merged. The run reads the
+# branch only as data: the scripts are main's.
+#
+# The edit itself is docs/website/scripts/update-pins.ts. Which packages a
+# branch releases comes from its name: release-<package>-x.y.z releases that
+# package, and release-train-<train>-x.y.z every package of the train
+# (.github/release-trains.json). No documentation folder is copied or renamed.
+#
+# Two jobs, so the token that can write never meets the release branch's
+# content. `pin` holds a read-only token and persists no credentials: it edits
+# the versions files and builds main's site with the new pins, which renders
+# the release branch's pages and transpiles its examples, so a pin whose commit
+# does not materialize or render never reaches a pull request. It hands the pin
+# commit to `publish` as a patch. `publish` runs no project code: it tags each
+# pinned commit (update-pins.ts `pinTag`) so the commit stays fetchable after
+# branch retention deletes its release branch, applies the patch, and opens
+# the pull request.
+#
+# Two tokens, each with the least it needs. The job's GITHUB_TOKEN (contents
+# write) pushes the tags and the pin branch. The docs pin GitHub App
+# (QVAC_DOCS_PIN_APP_CLIENT_ID, QVAC_DOCS_PIN_APP_PRIVATE_KEY; pull requests
+# write and metadata read only, no contents) opens the pull request, because
+# events GITHUB_TOKEN creates start no workflow and the pull request must run
+# its checks. A push to a pin PR that is already open is GITHUB_TOKEN's, so
+# its checks would not start: the App closes and reopens the pull request,
+# and `reopened` starts them. The pull request merges by hand once approved.
+# Without the App's secrets the run falls back to GITHUB_TOKEN, and the pull
+# request starts no checks: close and reopen it to start them. It reaches
+# production only through promote-docs-production.yml.
+
+on:
+  # A merge reaches a release branch: the release PR (a version bump), a
+  # documentation fix, or a change to an example a line's pages import.
+  push:
+    branches:
+      - release-*
+    paths:
+      - "packages/*/package.json"
+      - "packages/*/docs/users/**"
+      # The examples pages import: a line is extracted from its commit with
+      # every path its versions file declares, and update-pins.ts moves the
+      # pin when any of them changed. A package that is not documented, or
+      # that the branch does not release, changes no pin.
+      - "packages/*/examples/**"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Release branch to pin (release-<package>-x.y.z or release-train-<train>-x.y.z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-pin-update-${{ inputs.branch || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    name: Pin documentation lines
+    runs-on: ubuntu-latest
+    # The site build with the new pins is most of the run.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      moved: ${{ steps.pins.outputs.moved }}
+      tags: ${{ steps.pins.outputs.tags }}
+      sha: ${{ steps.head.outputs.sha }}
+      main: ${{ steps.head.outputs.main }}
+      branch: ${{ steps.branch.outputs.name }}
+    steps:
+      - name: Resolve the release branch
+        id: branch
+        shell: bash
+        env:
+          BRANCH: ${{ inputs.branch || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$BRANCH" =~ ^release-train-([a-z0-9][a-z0-9-]*)-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "train=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          elif [[ "$BRANCH" =~ ^release-([a-z0-9][a-z0-9-]*)-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "package=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::'$BRANCH' is not release-<package>-x.y.z or release-train-<train>-x.y.z"
+            exit 1
+          fi
+          echo "name=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      # The scripts and the versions files are main's: the pin is an edit to
+      # main, and nothing from the release branch runs as a script. No
+      # credentials are persisted: the build below renders the release
+      # branch's content.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the release branch
+        id: head
+        shell: bash
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+          echo "sha=$(git rev-parse "refs/remotes/origin/${BRANCH}")" >> "$GITHUB_OUTPUT"
+          echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: List the packages the branch releases
+        id: packages
+        shell: bash
+        env:
+          TRAIN: ${{ steps.branch.outputs.train }}
+          PACKAGE: ${{ steps.branch.outputs.package }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TRAIN" ]; then
+            slugs=$(node .github/scripts/release-train.mjs slugs "$TRAIN")
+          else
+            slugs=$(jq -cn --arg p "$PACKAGE" '[$p]')
+          fi
+          echo "args=$(echo "$slugs" | jq -r 'map("--package " + .) | join(" ")')" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          # Keep in sync with the `bun` devDep in docs/website/package.json.
+          bun-version: 1.3.11
+
+      - name: Install the website's dependencies
+        working-directory: docs/website
+        run: bun install
+
+      - name: Update the pins
+        id: pins
+        working-directory: docs/website
+        shell: bash
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+          SHA: ${{ steps.head.outputs.sha }}
+          PACKAGE_ARGS: ${{ steps.packages.outputs.args }}
+        run: |
+          set -euo pipefail
+          # PACKAGE_ARGS is built from validated slugs; word splitting is intended.
+          # shellcheck disable=SC2086
+          bun run scripts/update-pins.ts --ref "$BRANCH" --sha "$SHA" $PACKAGE_ARGS --summary "$RUNNER_TEMP/pins.md"
+          cat "$RUNNER_TEMP/pins.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # The pins as main's site will build them: every pinned line is
+      # materialized from its commit and rendered, and the post-build checks
+      # run. A pin that fails here opens no pull request.
+      - name: Build the site with the new pins
+        if: steps.pins.outputs.moved != '0'
+        working-directory: docs/website
+        env:
+          # The builder caps from docs/website/docs-workflow.md, "Builder configuration".
+          TURBO_TASKS_AVAILABLE_PARALLELISM: 1
+          CIRCLE_NODE_TOTAL: 2
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: bun run build
+
+      # The pins, and the rename of an in-place line they push down
+      # (update-pins.ts stages it), as one commit. Materialized folders ignore
+      # themselves.
+      - name: Commit the pin
+        if: steps.pins.outputs.moved != '0'
+        shell: bash
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          set -euo pipefail
+          title="docs: pin the documentation lines of ${BRANCH}"
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
+            add docs/website/versions docs/website/content/docs
+          { echo "$title"; echo; cat "$RUNNER_TEMP/pins.md"; } > "$RUNNER_TEMP/message.txt"
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -F "$RUNNER_TEMP/message.txt"
+          mkdir -p "$RUNNER_TEMP/pin"
+          git format-patch --binary -1 --stdout > "$RUNNER_TEMP/pin/pin.patch"
+
+      - name: Hand the pin to the publish job
+        if: steps.pins.outputs.moved != '0'
+        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          name: docs-pin
+          path: ${{ runner.temp }}/pin
+          retention-days: 1
+
+  publish:
+    name: Tag the pinned commits and open the pin PR
+    needs: pin
+    if: needs.pin.outputs.moved != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      HAS_PIN_APP: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID != '' }}
+    steps:
+      # A pull request opened, or reopened, as the App starts its own checks;
+      # one opened with GITHUB_TOKEN starts none. Nothing in this job runs
+      # project code.
+      - name: Generate the docs pin App token
+        id: app-token
+        if: env.HAS_PIN_APP == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.QVAC_DOCS_PIN_APP_PRIVATE_KEY }}
+
+      # The same main the pin job edited, so the patch applies as built. No
+      # credentials are persisted: the untrusted patch is applied with no token
+      # on disk, and only the push steps below are handed one.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ needs.pin.outputs.main }}
+          persist-credentials: false
+
+      - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          name: docs-pin
+          path: ${{ runner.temp }}/pin
+
+      # The pin job ran the release branch's code, so this job trusts none of
+      # what it hands over. Whatever that job produced, this job can only:
+      #
+      #   - push tags named docs/<package>-v<X.Y>-<sha12>, on the checked SHA,
+      #     which the remote confirms is on the release branch;
+      #   - push one commit on top of the checked main, to docs/pin-<branch>,
+      #     with a message this job writes, that does no more than
+      #     update-pins.ts does: versions files whose only change is the lines
+      #     the pin job tagged, pinned to this branch and commit, and the move
+      #     of the in-place line they push down from (vX.Y)/ to vX.Y/ with its
+      #     pages' (latest) marker dropped, all regular files;
+      #   - open or update one pull request whose title and body this job
+      #     writes; it merges only through review and the required checks.
+      #
+      # Every value and the commit are checked here, before anything is pushed.
+      - name: Check what the pin job hands over
+        shell: bash
+        env:
+          # Read-only use: confirms SHA and MAIN against the remote.
+          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ needs.pin.outputs.main }}
+          SHA: ${{ needs.pin.outputs.sha }}
+          TAGS: ${{ needs.pin.outputs.tags }}
+          BRANCH: ${{ needs.pin.outputs.branch }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$MAIN" =~ ^[0-9a-f]{40}$ ]] || fail "The main commit is not a 40-character hex SHA: ${MAIN}"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "The pinned commit is not a 40-character hex SHA: ${SHA}"
+          [[ "$BRANCH" =~ ^release-train-[a-z0-9][a-z0-9-]*-[0-9]+\.[0-9]+\.[0-9]+$ \
+            || "$BRANCH" =~ ^release-[a-z0-9][a-z0-9-]*-[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || fail "The branch is not a release branch: ${BRANCH}"
+          [ -n "$TAGS" ] || fail "The pin job named no tag."
+          for tag in $TAGS; do
+            [[ "$tag" =~ ^docs/[a-z0-9][a-z0-9-]*-v[0-9]+\.[0-9]+-([0-9a-f]{12})$ ]] \
+              || fail "The tag does not match docs/<package>-v<X.Y>-<sha12>: ${tag}"
+            [ "${BASH_REMATCH[1]}" = "${SHA:0:12}" ] || fail "The tag does not name the pinned commit ${SHA}: ${tag}"
+          done
+          # SHA must be on the release branch, and MAIN on main, as the remote
+          # holds them now: the comparison is identical, or the branch is ahead.
+          on_branch() {
+            local status
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/$1...$2" --jq .status) || return 1
+            [ "$status" = identical ] || [ "$status" = ahead ]
+          }
+          on_branch "$SHA" "$BRANCH" || fail "The pinned commit ${SHA} is not on ${BRANCH}."
+          on_branch "$MAIN" main || fail "The main commit ${MAIN} is not on main."
+          # Apply the patch here and check the commit `git am` made, not the
+          # patch text: `git am` decodes what `git apply --numstat` would not
+          # see (a base64 mail body, a rename's old path). The commit may touch
+          # only the versions files and the pages beside them; `--no-renames`
+          # lists both sides of a move. A path is plain characters only (the
+          # parentheses of an in-place line's folder group included), so the
+          # pull request body can list it verbatim.
+          check_path() {
+            case "$1" in
+              *..*) fail "The pin commit touches a path outside the docs pins: $1" ;;
+              docs/website/versions/*|docs/website/content/docs/*) ;;
+              *) fail "The pin commit touches a path outside the docs pins: $1" ;;
+            esac
+            [[ "$1" =~ ^[A-Za-z0-9._/()-]+$ ]] || fail "The pin commit touches a path with unexpected characters: $1"
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B "docs/pin-${BRANCH}"
+          git am --quiet "$RUNNER_TEMP/pin/pin.patch"
+          [ "$(git rev-list --count "$MAIN..HEAD")" = 1 ] || fail "The pin patch made more than one commit."
+          git diff --name-only -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/paths"
+          [ -s "$RUNNER_TEMP/pin/paths" ] || fail "The pin commit touches no file."
+          while IFS= read -r -d '' path; do
+            check_path "$path"
+          done < "$RUNNER_TEMP/pin/paths"
+          # Regular files only: a symlink (120000) would make the site build
+          # read a file outside the repository, and a gitlink (160000) has no
+          # place in the docs. A deleted file shows mode 000000.
+          git diff --raw -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/raw"
+          while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+            read -r _ mode _ <<< "${meta#:}"
+            case "$mode" in
+              100644|000000) ;;
+              *) fail "The pin commit gives ${path} mode ${mode}; only regular files are allowed." ;;
+            esac
+          done < "$RUNNER_TEMP/pin/raw"
+          # What changes, not only where: exactly what update-pins.ts writes.
+          #
+          # A versions file changes only its `lines`, and every line it adds
+          # or changes is pinned to this branch and commit; every line it had
+          # stays, as it was or pinned the same way. Each changed line is one
+          # the pin job tagged (the tags come from update-pins.ts before the
+          # build runs, and were checked above), so the package and the minor
+          # it moves are the release's, and each tag is one changed line.
+          git diff --name-status -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/status"
+          : > "$RUNNER_TEMP/pin/moved-tags"
+          : > "$RUNNER_TEMP/pin/renames"
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            case "$path" in docs/website/versions/*) ;; *) continue ;; esac
+            [ "$status" = M ] || fail "The pin commit adds or deletes a versions file: ${path}"
+            git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.json"
+            git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.json"
+            jq -e --arg ref "$BRANCH" --arg sha "$SHA" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o | .lines as $n
+              | (del(.lines) == ($o | del(.lines)))
+                and ([$n[].version] | unique | length) == ($n | length)
+                and all($n[]; . as $l
+                  | any($o.lines[]; . == $l)
+                    or $l == {version: $l.version, ref: $ref, sha: $sha})
+                and all($o.lines[]; .version as $v | any($n[]; .version == $v))
+            ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
+              || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA}."
+            # The tag each changed line needs, named as update-pins.ts pinTag
+            # names it: the package is the directory of the first declared path.
+            jq -r --arg short "${SHA:0:12}" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o
+              | (.paths[0] | split("/") | .[:-2] | last) as $package
+              | .lines[] | select(. as $l | any($o.lines[]; . == $l) | not)
+              | "docs/\($package)-\(.version)-\($short)"
+            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/moved-tags"
+            # The one folder this file may rename: its in-place current line,
+            # when a newer line now comes first.
+            jq -r --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o
+              | select(($o.lines[0].inPlace // false) and .lines[0].version != $o.lines[0].version)
+              | "docs/website/content/docs\(.path)/(\($o.lines[0].version))/"
+            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/renames"
+          done < "$RUNNER_TEMP/pin/status"
+          sort "$RUNNER_TEMP/pin/moved-tags" > "$RUNNER_TEMP/pin/moved-tags.sorted"
+          tr ' ' '\n' <<< "$TAGS" | sed '/^$/d' | sort > "$RUNNER_TEMP/pin/tags.sorted"
+          cmp -s "$RUNNER_TEMP/pin/moved-tags.sorted" "$RUNNER_TEMP/pin/tags.sorted" \
+            || fail "The lines the pin commit changes ($(tr '\n' ' ' < "$RUNNER_TEMP/pin/moved-tags.sorted")) are not the lines the pin job tagged (${TAGS})."
+          renamed_line() {
+            local prefix
+            while IFS= read -r prefix; do
+              [[ "$1" == "$prefix"* ]] && return 0
+            done < "$RUNNER_TEMP/pin/renames"
+            return 1
+          }
+          # Pages: only the rename of that in-place line, each page moved from
+          # `(vX.Y)/` to `vX.Y/`, unchanged but for the ` (latest)` marker
+          # dropped from its title.
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
+            case "$status" in
+              D) ;;
+              A)
+                from=$(sed -E 's#/(v[0-9]+\.[0-9]+)/#/(\1)/#' <<< "$path")
+                [ "$from" != "$path" ] || fail "The pin commit adds a page outside a renamed line: ${path}"
+                renamed_line "$from" || fail "The pin commit moves ${from}, which is not the in-place line a changed versions file pushes down."
+                grep -qzxF "$from" "$RUNNER_TEMP/pin/paths" || fail "The pin commit adds ${path} with no page moved from ${from}."
+                git show "${MAIN}:${from}" > "$RUNNER_TEMP/pin/old.page"
+                git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
+                if ! cmp -s "$RUNNER_TEMP/pin/old.page" "$RUNNER_TEMP/pin/new.page"; then
+                  awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
+                    "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
+                  cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
+                    || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
+                fi
+                ;;
+              *) fail "The pin commit modifies a page in place: ${path}" ;;
+            esac
+          done < "$RUNNER_TEMP/pin/status"
+          # Every page deleted must be one moved, so a deletion alone fails.
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            [ "$status" = D ] || continue
+            case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
+            to=$(sed -E 's#/\((v[0-9]+\.[0-9]+)\)/#/\1/#' <<< "$path")
+            [ "$to" != "$path" ] && git cat-file -e "HEAD:${to}" 2>/dev/null \
+              || fail "The pin commit deletes ${path} without moving it."
+          done < "$RUNNER_TEMP/pin/status"
+          # The message and the pull request body are written here, from the
+          # checked values, never taken from the pin job.
+          {
+            echo "Pins the documentation lines released by \`${BRANCH}\` to \`${SHA}\`."
+            echo
+            echo "Tags:"
+            for tag in $TAGS; do echo "- \`${tag}\`"; done
+            echo
+            echo "Files:"
+            while IFS= read -r -d '' path; do echo "- \`${path}\`"; done < "$RUNNER_TEMP/pin/paths"
+            echo
+            echo "Opened by [docs-pin-update](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          } > "$RUNNER_TEMP/pin/body.md"
+          { echo "docs: pin the documentation lines of ${BRANCH}"; echo; cat "$RUNNER_TEMP/pin/body.md"; } > "$RUNNER_TEMP/pin/message.txt"
+          git commit --quiet --amend --reset-author -F "$RUNNER_TEMP/pin/message.txt"
+
+      - name: Tag the pinned commits
+        shell: bash
+        env:
+          # Contents write is GITHUB_TOKEN's alone; the App has none.
+          TOKEN: ${{ github.token }}
+          SHA: ${{ needs.pin.outputs.sha }}
+          TAGS: ${{ needs.pin.outputs.tags }}
+        run: |
+          set -euo pipefail
+          # The token reaches git for these commands only, never the config.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth#AUTHORIZATION: basic }"
+          git() { command git -c "http.https://github.com/.extraheader=${auth}" "$@"; }
+          # Pushing a ref needs its commit here; the release branch head is
+          # already on the remote, so only the ref is sent.
+          git fetch --no-tags --depth=1 origin "$SHA"
+          # One tag per line pinned, all on the release branch head. A tag that
+          # already names this commit is left as it is.
+          for tag in $TAGS; do
+            git push origin "${SHA}:refs/tags/${tag}"
+          done
+
+      # Re-running on the same branch head rewrites the same commit onto the
+      # same pull-request branch, so a re-run after success changes nothing.
+      - name: Open or update the pull request
+        shell: bash
+        env:
+          # The pull request is the App's; the push is GITHUB_TOKEN's.
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          AS_APP: ${{ steps.app-token.outputs.token != '' }}
+          PUSH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.pin.outputs.branch }}
+        run: |
+          set -euo pipefail
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth#AUTHORIZATION: basic }"
+          git() { command git -c "http.https://github.com/.extraheader=${auth}" "$@"; }
+          head="docs/pin-${BRANCH}"
+          title="docs: pin the documentation lines of ${BRANCH}"
+          # The check step already applied and checked the pin commit on "$head".
+          git push --force origin "$head"
+          open=$(gh pr list --head "$head" --base main --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
+            # The push above was GITHUB_TOKEN's, so it started no checks on the
+            # open pull request; reopening it as the App does.
+            if [ "$AS_APP" = "true" ]; then
+              gh pr close "$open"
+              gh pr reopen "$open"
+            fi
+          else
+            gh pr create --base main --head "$head" --title "$title" --body-file "$RUNNER_TEMP/pin/body.md"
+          fi
+          if [ "$AS_APP" != "true" ]; then
+            echo "::notice::Opened with GITHUB_TOKEN, so the pin PR starts no checks: close and reopen it to start them, then merge it once approved."
+          fi

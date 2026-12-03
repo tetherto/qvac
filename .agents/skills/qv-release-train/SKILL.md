@@ -34,18 +34,20 @@ the per-package flow in `docs/gitflow.md`.
 - Make the workspace exclusion of the packages outside the train its own
   commit in the release PR ("Making a release" in `docs/ci/RELEASE-TRAIN.md`),
   and leave it out of the backmerge.
+- When the train moves `@qvac/sdk` to a new minor, regenerate its API summary
+  into the release PR and the backmerge (step 5 of `docs/ci/RELEASE-TRAIN.md`),
+  and confirm the page body changed, not only its title.
 - Open both PRs with `qv-sdk-pr-create`: one release PR, one backmerge, for the
   whole train.
-- Invoke `qv-docs-cutoff` right after cutting the train branch, passing the new
-  version of each documented collection's package (`@qvac/sdk`, `@qvac/cli`),
-  not the train's anchor version, plus the train branch itself. The branch is
-  what gives it the release base, since the cutoff publishes the tree the train
-  was cut from rather than `main`'s tip. A train that moves neither collection
-  cuts nothing. It opens one documentation PR into `main` and reports its URL.
-  Nothing in steps 7 and 8 waits on it.
+- Do not open the documentation pin PR yourself. Merging the release PR
+  (step 7) starts `docs-pin-update.yml`, which opens it into `main` for each
+  package the train moves that has a versions file under
+  `docs/website/versions/`. Report its URL. If it did not open, report the
+  workflow run, and dispatch it with the train branch. Nothing in steps 7 and
+  8 waits on it.
 - Do not approve or merge the documentation PR. The documentation engineer
-  reviews it — that review is the only gate on the documentation side of the
-  release.
+  reviews, approves, and merges it — that review is the only gate on the
+  documentation side of the release.
 - Tell the user, at step 9, that the merged documentation commit is what goes
   to `promote-docs-production.yml`, and only once the versions are on npm.
   Promoting earlier publishes documentation for packages nobody can install.

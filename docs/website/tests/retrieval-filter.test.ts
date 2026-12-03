@@ -4,7 +4,7 @@ import {
   lineLabelOf,
   retrievalFilter,
 } from '../src/lib/retrieval-filter';
-import { inkeepMetaTags, pageAttributes } from '../src/lib/page-attributes';
+import { collectionOf, inkeepMetaTags, pageAttributes } from '../src/lib/page-attributes';
 import {
   documentedSoftwareOfKind,
   getCurrentLine,
@@ -19,10 +19,10 @@ import {
  * every line, no other line of that page's own collection is reachable.
  */
 
-const SDK = documentedSoftwareOfKind('collection').find(
+const SDK = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/sdk',
 )!;
-const CLI = documentedSoftwareOfKind('collection').find(
+const CLI = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/cli',
 )!;
 
@@ -31,7 +31,7 @@ const SDK_OLDER = SDK.versions.find(
   (version) => version.version !== SDK_CURRENT,
 )!.version;
 const CLI_CURRENT = versionOfFolder(getCurrentLine(CLI)!.folder);
-const RAG = documentedSoftwareOfKind('collection').find(
+const RAG = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/rag',
 )!;
 const RAG_CURRENT = versionOfFolder(getCurrentLine(RAG)!.folder);
@@ -51,6 +51,15 @@ describe('pageAttributes', () => {
       collection: 'SDK',
       package: '@qvac/sdk',
       line: SDK_OLDER,
+      currentLine: false,
+    });
+  });
+
+  it('states the unreleased line of a preview page, not the current one', () => {
+    expect(pageAttributes('/sdk/preview/quickstart')).toEqual({
+      collection: 'SDK',
+      package: '@qvac/sdk',
+      line: 'preview',
       currentLine: false,
     });
   });
@@ -75,6 +84,14 @@ describe('pageAttributes', () => {
 });
 
 describe('allowedLines', () => {
+  it('answers a reader on the preview line from the current line', () => {
+    expect(allowedLines('/sdk/preview/quickstart')).toContainEqual({
+      collection: 'SDK',
+      line: SDK_CURRENT,
+      current: true,
+    });
+  });
+
   it('takes the reader’s own line where the reader is', () => {
     const allowed = allowedLines(`/sdk/${SDK_OLDER}/quickstart`);
     expect(allowed).toContainEqual({
@@ -99,11 +116,13 @@ describe('allowedLines', () => {
   });
 
   it('takes every current line when the reader is outside them all', () => {
-    expect(allowedLines('/ecosystem/addons')).toEqual([
-      { collection: 'SDK', line: SDK_CURRENT, current: true },
-      { collection: 'CLI', line: CLI_CURRENT, current: true },
-      { collection: 'RAG', line: RAG_CURRENT, current: true },
-    ]);
+    expect(allowedLines('/ecosystem/addons')).toEqual(
+      documentedSoftwareOfKind('product').map((software) => ({
+        collection: collectionOf(software.path),
+        line: versionOfFolder(getCurrentLine(software)!.folder),
+        current: true,
+      })),
+    );
   });
 
   it('allows exactly one line per collection, wherever the reader is', () => {
