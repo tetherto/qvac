@@ -25,6 +25,7 @@ For general contribution guidelines (PR labels, changelog format), see the [root
 - [CI Workflows](#ci-workflows)
   - [PR Checks](#1-docs-website-pr-checks)
   - [Docs Pin Update](#2-docs-pin-update)
+  - [Incremental deploy](#incremental-deploy)
   - [The release guard and the publish workflows](#3-the-release-guard-and-the-publish-workflows)
   - [Promote docs to production (manual)](#4-promote-docs-to-production-manual)
 - [Script Reference](#script-reference)
@@ -447,18 +448,33 @@ a documentation change on the same branch; a line still held in place is
 reported and left alone. When anything moved, it opens or updates one pull
 request on `main`, from `docs/pin-<branch>`, whose body lists every move.
 
-When the new line is the newest and the line before it is still held in
-place, the run renames that line's folder from `(vX.Y)` to `vX.Y` and drops
-the `(latest)` marker from its titles, in the same pull request: the manifest
-no longer calls it current, so the build expects the plain folder.
+Every published line is an object (see [Incremental deploy](#incremental-deploy)),
+so a pin publishes objects. The `pin` job builds the object of each line the
+move calls for (`bun run scripts/build.ts object <software>@<version>`, with
+the builder caps): every line declared or moved, and, when the new line is
+the newest, the line it pushes down from current, rebuilt so its pages stop
+stating that they are the latest. A line still held in place also loses the
+`(latest)` marker from its titles in the same pull request. A line that does
+not materialize, render or pass its checks opens no pull request. The run
+records each object's id in the versions files (`update-pins.ts --object`).
 
-Before it opens the pull request, the run builds `main`'s site with the new
-pins (`bun run build`, with the builder caps), so a pin whose commit does not
-materialize or render opens no pull request. It then pushes one tag per pinned
-line, `docs/<package>-<line>-<sha12>` (`pinTag` in `update-pins.ts`): the
+The `upload` job, the only one holding the object store's keys (the
+production ones through the protected `docs-objects` environment), checks
+that the objects are exactly the lines the pin names and uploads each to both
+buckets with `scripts/upload-object.ts`. Nothing serves an object until a
+shell references its id, so uploading before review is harmless, and
+promotion copies nothing.
+
+The `publish` job checks that the pin commit records exactly the ids
+`upload` stored, then pushes one tag per pinned line,
+`docs/<package>-<line>-<sha12>` (`pinTag` in `update-pins.ts`): the
 materializer fetches a line by its SHA, and GitHub serves only commits a ref
 still reaches, so the tag keeps the commit fetchable after branch retention
 deletes its release branch.
+
+A docs-only correction merged into a line's release branch is a push like any
+other: it moves the line's pin and republishes its object, and no package is
+released.
 
 The run's `GITHUB_TOKEN` pushes the tags and the pin branch. The pull request
 is opened as the docs pin GitHub App, whose credentials are the
@@ -471,6 +487,30 @@ engineer and the other required reviewers approve. Without those secrets the
 run falls back to `GITHUB_TOKEN`: the pull request then starts no
 pull-request workflow, so close and reopen it to start its checks.
 Production waits for the promotion.
+
+### Incremental deploy
+
+The site is built in parts, so no build grows with the number of packages
+and lines:
+
+- **Objects.** Each published line is built on its own
+  (`npm run build:object -- <software>@<version>`), packaged by
+  `scripts/build-object.ts` into `dist-objects/<id>/`, and uploaded to the
+  object store under `<collection>/<version>/<id>/`. An object keeps full URL
+  paths, carries its own `_next` assets, and is never overwritten: a rebuild
+  is a new id.
+- **Shell.** Sevalla builds the rest (`npm run build:shell`): the unversioned
+  collections, the root and collection-level agent files, the sitemap index,
+  `public/`, and `_redirects`.
+- **Pointer.** Each line entry in `versions/<software>.json` names its
+  `object`. With `DOCS_OBJECTS_ORIGIN` set to a site's bucket, the shell's
+  generated `_redirects` proxies every path of a line to its object, and a
+  versioned collection's version-less and `latest` paths answer `302` to its
+  current line. Publishing, republishing or rolling back a line is a change
+  to that id, deployed with the shell.
+- **Buckets.** One for production, one shared by staging and the test sites.
+  Their coordinates are only ever read from `DOCS_BUCKET_<PROD|NONPROD>_*`
+  environment variables; see `scripts/upload-object.ts`.
 
 ### 3. The release guard and the publish workflows
 

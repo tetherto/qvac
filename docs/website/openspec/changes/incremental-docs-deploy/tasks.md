@@ -121,14 +121,14 @@ Each numbered group below is one commit. For each group:
 
 ## 9. Pin workflow
 
-- [ ] 9.1 Make `scripts/update-pins.ts` write each moved line's `object` id, and the displaced line's new id on a new minor, with tests
-- [ ] 9.2 In `docs-pin-update.yml`, make the `pin` job build the moved lines' objects, plus the displaced line on a new minor, instead of the whole site. Hand them to the next job as an artifact
-- [ ] 9.3 Add an `upload` job between `pin` and `publish`:
+- [x] 9.1 Make `scripts/update-pins.ts` write each moved line's `object` id, and the displaced line's new id on a new minor, with tests
+- [x] 9.2 In `docs-pin-update.yml`, make the `pin` job build the moved lines' objects, plus the displaced line on a new minor, instead of the whole site. Hand them to the next job as an artifact
+- [x] 9.3 Add an `upload` job between `pin` and `publish`:
   - it runs `main`'s upload script on the artifact;
   - it validates every key against the lines the pin commit names;
   - it uploads to both buckets, with the production keys from a protected environment
-- [ ] 9.4 Extend the `publish` job's versions-file validation to accept `object` on moved lines, and an `object`-only change on the displaced line
-- [ ] 9.5 Rewrite the workflow's header comment and `docs-workflow.md` for the new flow
+- [x] 9.4 Extend the `publish` job's versions-file validation to accept `object` on moved lines, and an `object`-only change on the displaced line
+- [x] 9.5 Rewrite the workflow's header comment and `docs-workflow.md` for the new flow
 
 ## 10. Test-site verification
 

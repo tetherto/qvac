@@ -22,16 +22,38 @@ run-name: Pin documentation lines from ${{ inputs.branch || github.ref_name }}
 # branch releases comes from its name: release-<package>-x.y.z releases that
 # package, and release-train-<train>-x.y.z every package of the train
 # (.github/release-trains.json). No documentation folder is copied or renamed.
+# A docs-only correction merged into a release branch is a push like any
+# other: it moves the line's pin and republishes its object, with no package
+# released.
 #
-# Two jobs, so the token that can write never meets the release branch's
-# content. `pin` holds a read-only token and persists no credentials: it edits
-# the versions files and builds main's site with the new pins, which renders
-# the release branch's pages and transpiles its examples, so a pin whose commit
-# does not materialize or render never reaches a pull request. It hands the pin
-# commit to `publish` as a patch. `publish` runs no project code: it tags each
-# pinned commit (update-pins.ts `pinTag`) so the commit stays fetchable after
-# branch retention deletes its release branch, applies the patch, and opens
-# the pull request.
+# Every published line is an object: one line built on its own and stored in
+# the object store, which the site's shell proxies to (docs/website,
+# docs-workflow.md, "Incremental deploy"). A pin therefore publishes objects,
+# and the pull request records their ids.
+#
+# Three jobs, so no credential ever meets the release branch's content.
+#
+#   - `pin` holds a read-only token and persists no credentials. It edits the
+#     versions files, then builds the object of every line the move calls
+#     for: each line it declares or moves, and on a new minor the line pushed
+#     down from current, which is rebuilt so it stops stating it is the
+#     latest. Building renders the release branch's pages and transpiles its
+#     examples, so a pin whose commit does not materialize or render never
+#     reaches a pull request. It records the objects' ids in the versions
+#     files and hands the pin commit (a patch) and the objects (packaged
+#     files) on.
+#   - `upload` holds the object store's keys, the production ones through the
+#     protected `docs-objects` environment, and runs only main's upload
+#     script. It checks every object the pin job hands over against the lines
+#     the pin names, and uploads each to both buckets. Nothing serves an
+#     object until a shell references its id, and production references one
+#     only once `main` is promoted, so uploading before review is harmless and
+#     promotion copies nothing.
+#   - `publish` runs no project code: it tags each pinned commit
+#     (update-pins.ts `pinTag`) so the commit stays fetchable after branch
+#     retention deletes its release branch, checks that the pin commit records
+#     exactly the ids `upload` stored, applies the patch, and opens the pull
+#     request.
 #
 # Two tokens, each with the least it needs. The job's GITHUB_TOKEN (contents
 # write) pushes the tags and the pin branch. The docs pin GitHub App
@@ -77,13 +99,14 @@ jobs:
   pin:
     name: Pin documentation lines
     runs-on: ubuntu-latest
-    # The site build with the new pins is most of the run.
-    timeout-minutes: 40
+    # Building the objects is most of the run: at most two lines per package.
+    timeout-minutes: 60
     permissions:
       contents: read
     outputs:
       moved: ${{ steps.pins.outputs.moved }}
       tags: ${{ steps.pins.outputs.tags }}
+      objects: ${{ steps.pins.outputs.objects }}
       sha: ${{ steps.head.outputs.sha }}
       main: ${{ steps.head.outputs.main }}
       branch: ${{ steps.branch.outputs.name }}
@@ -165,22 +188,37 @@ jobs:
           bun run scripts/update-pins.ts --ref "$BRANCH" --sha "$SHA" $PACKAGE_ARGS --summary "$RUNNER_TEMP/pins.md"
           cat "$RUNNER_TEMP/pins.md" >> "$GITHUB_STEP_SUMMARY"
 
-      # The pins as main's site will build them: every pinned line is
-      # materialized from its commit and rendered, and the post-build checks
-      # run. A pin that fails here opens no pull request.
-      - name: Build the site with the new pins
+      # The object of every line the move calls for, as main's site builds it:
+      # the line is materialized from its commit and rendered, its checks run,
+      # and it is packaged under its id (scripts/build-object.ts). A line that
+      # fails here opens no pull request. The ids go into the versions files.
+      - name: Build the line objects
         if: steps.pins.outputs.moved != '0'
         working-directory: docs/website
+        shell: bash
         env:
           # The builder caps from docs/website/docs-workflow.md, "Builder configuration".
           TURBO_TASKS_AVAILABLE_PARALLELISM: 1
           CIRCLE_NODE_TOTAL: 2
           NODE_OPTIONS: --max-old-space-size=2048
-        run: bun run build
+          OBJECTS: ${{ steps.pins.outputs.objects }}
+        run: |
+          set -euo pipefail
+          ids=()
+          for line in $OBJECTS; do
+            [[ "$line" =~ ^[a-z0-9/-]+@v[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a line: ${line}"; exit 1; }
+            bun run scripts/build.ts object "$line" | tee "$RUNNER_TEMP/object.log"
+            id=$(tail -n 1 "$RUNNER_TEMP/object.log")
+            [[ "$id" =~ ^[0-9a-f]{16}$ ]] || { echo "::error::No object id for ${line}"; exit 1; }
+            ids+=(--object "${line}=${id}")
+          done
+          bun run scripts/update-pins.ts "${ids[@]}"
+          mkdir -p "$RUNNER_TEMP/objects"
+          cp -R dist-objects/. "$RUNNER_TEMP/objects/"
 
-      # The pins, and the rename of an in-place line they push down
-      # (update-pins.ts stages it), as one commit. Materialized folders ignore
-      # themselves.
+      # The pins, their object ids, and the `(latest)` marker an in-place line
+      # they push down loses (update-pins.ts stages it), as one commit.
+      # Materialized folders ignore themselves.
       - name: Commit the pin
         if: steps.pins.outputs.moved != '0'
         shell: bash
@@ -205,9 +243,99 @@ jobs:
           path: ${{ runner.temp }}/pin
           retention-days: 1
 
+      - name: Hand the objects to the upload job
+        if: steps.pins.outputs.moved != '0'
+        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          name: docs-objects
+          path: ${{ runner.temp }}/objects
+          retention-days: 1
+
+  upload:
+    name: Upload the line objects
+    needs: pin
+    if: needs.pin.outputs.moved != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Protected: the production bucket's keys live here and nowhere else.
+    environment: docs-objects
+    permissions:
+      contents: read
+    outputs:
+      ids: ${{ steps.upload.outputs.ids }}
+    steps:
+      # Main's scripts, never the release branch's: the objects are data.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ needs.pin.outputs.main }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          # Keep in sync with the `bun` devDep in docs/website/package.json.
+          bun-version: 1.3.11
+
+      - name: Install the website's dependencies
+        working-directory: docs/website
+        run: bun install
+
+      - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        with:
+          name: docs-objects
+          path: ${{ runner.temp }}/objects
+
+      # The pin job ran the release branch's code, so nothing it hands over is
+      # trusted: exactly one object per line the pin names, each a directory
+      # named by its 16-hex id holding regular files only. upload-object.ts
+      # then refuses any file outside its line before writing a key.
+      - name: Check what the pin job hands over
+        shell: bash
+        env:
+          OBJECTS: ${{ needs.pin.outputs.objects }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          dir="$RUNNER_TEMP/objects"
+          [ -z "$(find "$dir" ! -type f ! -type d)" ] || fail "The objects hold something other than regular files."
+          expected=$(tr ' ' '\n' <<< "$OBJECTS" | sed '/^$/d' | sort)
+          found=""
+          for object in "$dir"/*/; do
+            id=$(basename "$object")
+            [[ "$id" =~ ^[0-9a-f]{16}$ ]] || fail "Not an object id: ${id}"
+            jq -e --arg id "$id" '.id == $id and (.path | test("^(/[a-z0-9-]+)+$")) and (.version | test("^v[0-9]+\\.[0-9]+$"))' \
+              "$object/object.json" > /dev/null || fail "object.json does not describe ${id}"
+            found+="$(jq -r '"\(.path | ltrimstr("/"))@\(.version)"' "$object/object.json")"$'\n'
+          done
+          found=$(sed '/^$/d' <<< "$found" | sort)
+          [ "$expected" = "$found" ] || fail "The objects are not exactly the lines the pin names (${OBJECTS})."
+
+      - name: Upload to both buckets
+        id: upload
+        working-directory: docs/website
+        shell: bash
+        env:
+          DOCS_BUCKET_NONPROD_ACCESS_KEY_ID: ${{ secrets.DOCS_BUCKET_NONPROD_ACCESS_KEY_ID }}
+          DOCS_BUCKET_NONPROD_SECRET_ACCESS_KEY: ${{ secrets.DOCS_BUCKET_NONPROD_SECRET_ACCESS_KEY }}
+          DOCS_BUCKET_NONPROD_ENDPOINT: ${{ secrets.DOCS_BUCKET_NONPROD_ENDPOINT }}
+          DOCS_BUCKET_NONPROD_NAME: ${{ secrets.DOCS_BUCKET_NONPROD_NAME }}
+          DOCS_BUCKET_PROD_ACCESS_KEY_ID: ${{ secrets.DOCS_BUCKET_PROD_ACCESS_KEY_ID }}
+          DOCS_BUCKET_PROD_SECRET_ACCESS_KEY: ${{ secrets.DOCS_BUCKET_PROD_SECRET_ACCESS_KEY }}
+          DOCS_BUCKET_PROD_ENDPOINT: ${{ secrets.DOCS_BUCKET_PROD_ENDPOINT }}
+          DOCS_BUCKET_PROD_NAME: ${{ secrets.DOCS_BUCKET_PROD_NAME }}
+        run: |
+          set -euo pipefail
+          ids=()
+          for object in "$RUNNER_TEMP"/objects/*/; do
+            for bucket in nonprod prod; do
+              bun run scripts/upload-object.ts "$object" --bucket "$bucket"
+            done
+            ids+=("$(jq -r '"\(.path | ltrimstr("/"))@\(.version)=\(.id)"' "$object/object.json")")
+          done
+          echo "ids=${ids[*]}" >> "$GITHUB_OUTPUT"
+
   publish:
     name: Tag the pinned commits and open the pin PR
-    needs: pin
+    needs: [pin, upload]
     if: needs.pin.outputs.moved != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -249,9 +377,9 @@ jobs:
       #   - push one commit on top of the checked main, to docs/pin-<branch>,
       #     with a message this job writes, that does no more than
       #     update-pins.ts does: versions files whose only change is the lines
-      #     the pin job tagged, pinned to this branch and commit, and the move
-      #     of the in-place line they push down from (vX.Y)/ to vX.Y/ with its
-      #     pages' (latest) marker dropped, all regular files;
+      #     the pin job tagged, pinned to this branch and commit, with the
+      #     object ids `upload` stored, and the in-place line they push down
+      #     with only its pages' (latest) marker dropped, all regular files;
       #   - open or update one pull request whose title and body this job
       #     writes; it merges only through review and the required checks.
       #
@@ -265,6 +393,7 @@ jobs:
           SHA: ${{ needs.pin.outputs.sha }}
           TAGS: ${{ needs.pin.outputs.tags }}
           BRANCH: ${{ needs.pin.outputs.branch }}
+          IDS: ${{ needs.upload.outputs.ids }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -326,15 +455,17 @@ jobs:
           done < "$RUNNER_TEMP/pin/raw"
           # What changes, not only where: exactly what update-pins.ts writes.
           #
-          # A versions file changes only its `lines`, and every line it adds
-          # or changes is pinned to this branch and commit; every line it had
-          # stays, as it was or pinned the same way. Each changed line is one
+          # A versions file changes only its `lines`. Every line it adds or
+          # moves is pinned to this branch and commit with an object id; every
+          # line it had stays, as it was or with only its object id changed
+          # (the line a new minor pushes down, rebuilt). Each moved line is one
           # the pin job tagged (the tags come from update-pins.ts before the
-          # build runs, and were checked above), so the package and the minor
-          # it moves are the release's, and each tag is one changed line.
+          # build runs, and were checked above), and every object id written
+          # is one `upload` stored for that line.
           git diff --name-status -z --no-renames "$MAIN" HEAD > "$RUNNER_TEMP/pin/status"
           : > "$RUNNER_TEMP/pin/moved-tags"
-          : > "$RUNNER_TEMP/pin/renames"
+          : > "$RUNNER_TEMP/pin/written-ids"
+          : > "$RUNNER_TEMP/pin/displaced"
           while IFS= read -r -d '' status && IFS= read -r -d '' path; do
             case "$path" in docs/website/versions/*) ;; *) continue ;; esac
             [ "$status" = M ] || fail "The pin commit adds or deletes a versions file: ${path}"
@@ -346,68 +477,65 @@ jobs:
                 and ([$n[].version] | unique | length) == ($n | length)
                 and all($n[]; . as $l
                   | any($o.lines[]; . == $l)
-                    or $l == {version: $l.version, ref: $ref, sha: $sha})
+                    or ((($l.object // "") | test("^[0-9a-f]{16}$"))
+                      and (($l | del(.object)) == {version: $l.version, ref: $ref, sha: $sha}
+                        or any($o.lines[]; del(.object) == ($l | del(.object))))))
                 and all($o.lines[]; .version as $v | any($n[]; .version == $v))
             ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
-              || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA}."
-            # The tag each changed line needs, named as update-pins.ts pinTag
-            # names it: the package is the directory of the first declared path.
+              || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA} with their objects."
+            # The tag each moved line needs, named as update-pins.ts pinTag
+            # names it: the package is the directory of the first declared
+            # path. A line whose only change is its object is not moved.
             jq -r --arg short "${SHA:0:12}" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
               ($old[0]) as $o
               | (.paths[0] | split("/") | .[:-2] | last) as $package
-              | .lines[] | select(. as $l | any($o.lines[]; . == $l) | not)
+              | .lines[] | select(. as $l | any($o.lines[]; del(.object) == ($l | del(.object))) | not)
               | "docs/\($package)-\(.version)-\($short)"
             ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/moved-tags"
-            # The one folder this file may rename: its in-place current line,
-            # when a newer line now comes first.
+            # Every object id the file writes, as `<software>@<version>=<id>`.
+            jq -r --slurpfile old "$RUNNER_TEMP/pin/old.json" '
+              ($old[0]) as $o
+              | .path as $path
+              | .lines[] | select(. as $l | any($o.lines[]; . == $l) | not)
+              | "\($path | ltrimstr("/"))@\(.version)=\(.object)"
+            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/written-ids"
+            # The one folder whose pages may change: the in-place current line
+            # a newer line now comes ahead of, which loses its marker.
             jq -r --slurpfile old "$RUNNER_TEMP/pin/old.json" '
               ($old[0]) as $o
               | select(($o.lines[0].inPlace // false) and .lines[0].version != $o.lines[0].version)
-              | "docs/website/content/docs\(.path)/(\($o.lines[0].version))/"
-            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/renames"
+              | "docs/website/content/docs\(.path)/\($o.lines[0].version)/"
+            ' "$RUNNER_TEMP/pin/new.json" >> "$RUNNER_TEMP/pin/displaced"
           done < "$RUNNER_TEMP/pin/status"
           sort "$RUNNER_TEMP/pin/moved-tags" > "$RUNNER_TEMP/pin/moved-tags.sorted"
           tr ' ' '\n' <<< "$TAGS" | sed '/^$/d' | sort > "$RUNNER_TEMP/pin/tags.sorted"
           cmp -s "$RUNNER_TEMP/pin/moved-tags.sorted" "$RUNNER_TEMP/pin/tags.sorted" \
             || fail "The lines the pin commit changes ($(tr '\n' ' ' < "$RUNNER_TEMP/pin/moved-tags.sorted")) are not the lines the pin job tagged (${TAGS})."
-          renamed_line() {
+          # The object ids written are exactly the ones `upload` stored.
+          sort "$RUNNER_TEMP/pin/written-ids" > "$RUNNER_TEMP/pin/written-ids.sorted"
+          tr ' ' '\n' <<< "$IDS" | sed '/^$/d' | sort > "$RUNNER_TEMP/pin/ids.sorted"
+          cmp -s "$RUNNER_TEMP/pin/written-ids.sorted" "$RUNNER_TEMP/pin/ids.sorted" \
+            || fail "The object ids the pin commit writes ($(tr '\n' ' ' < "$RUNNER_TEMP/pin/written-ids.sorted")) are not the ones uploaded (${IDS})."
+          displaced_line() {
             local prefix
             while IFS= read -r prefix; do
               [[ "$1" == "$prefix"* ]] && return 0
-            done < "$RUNNER_TEMP/pin/renames"
+            done < "$RUNNER_TEMP/pin/displaced"
             return 1
           }
-          # Pages: only the rename of that in-place line, each page moved from
-          # `(vX.Y)/` to `vX.Y/`, unchanged but for the ` (latest)` marker
-          # dropped from its title.
+          # Pages: only a page of the in-place line a new line pushes down,
+          # modified in place and unchanged but for the ` (latest)` marker
+          # dropped from its title. No page is added, deleted or moved.
           while IFS= read -r -d '' status && IFS= read -r -d '' path; do
             case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
-            case "$status" in
-              D) ;;
-              A)
-                from=$(sed -E 's#/(v[0-9]+\.[0-9]+)/#/(\1)/#' <<< "$path")
-                [ "$from" != "$path" ] || fail "The pin commit adds a page outside a renamed line: ${path}"
-                renamed_line "$from" || fail "The pin commit moves ${from}, which is not the in-place line a changed versions file pushes down."
-                grep -qzxF "$from" "$RUNNER_TEMP/pin/paths" || fail "The pin commit adds ${path} with no page moved from ${from}."
-                git show "${MAIN}:${from}" > "$RUNNER_TEMP/pin/old.page"
-                git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
-                if ! cmp -s "$RUNNER_TEMP/pin/old.page" "$RUNNER_TEMP/pin/new.page"; then
-                  awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
-                    "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
-                  cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
-                    || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
-                fi
-                ;;
-              *) fail "The pin commit modifies a page in place: ${path}" ;;
-            esac
-          done < "$RUNNER_TEMP/pin/status"
-          # Every page deleted must be one moved, so a deletion alone fails.
-          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-            [ "$status" = D ] || continue
-            case "$path" in docs/website/content/docs/*) ;; *) continue ;; esac
-            to=$(sed -E 's#/\((v[0-9]+\.[0-9]+)\)/#/\1/#' <<< "$path")
-            [ "$to" != "$path" ] && git cat-file -e "HEAD:${to}" 2>/dev/null \
-              || fail "The pin commit deletes ${path} without moving it."
+            [ "$status" = M ] || fail "The pin commit adds or deletes a page: ${path}"
+            displaced_line "$path" || fail "The pin commit changes ${path}, which is not in the in-place line a changed versions file pushes down."
+            git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.page"
+            git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.page"
+            awk '!done && /^title:/ { sub(/ \(latest\)/, ""); done = 1 } { print }' \
+              "$RUNNER_TEMP/pin/old.page" > "$RUNNER_TEMP/pin/expected.page"
+            cmp -s "$RUNNER_TEMP/pin/expected.page" "$RUNNER_TEMP/pin/new.page" \
+              || fail "The pin commit changes ${path} beyond dropping its (latest) marker."
           done < "$RUNNER_TEMP/pin/status"
           # The message and the pull request body are written here, from the
           # checked values, never taken from the pin job.
