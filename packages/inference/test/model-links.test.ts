@@ -15,6 +15,7 @@ import {
   sharedRelPath,
   unitOf
 } from '@/utils/cache/model-links'
+import type { ModelFilesHold } from '@/utils/cache/model-links'
 import { resolveModelPath } from '@/handlers/load-model/resolve'
 import { handleDeleteCache } from '@/handlers/delete-cache'
 import { getSingleFileCachePath } from '@/utils/cache/paths'
@@ -229,6 +230,25 @@ test('resolve: a model an older SDK left in the shared folder is linked, not mov
   t.ok(fs.existsSync(shared), 'the shared file stays where it was')
   t.is(nlink(shared), 2)
   t.absent(isUnitInUse(sharedRelPath(shared)!), 'a resolve without a load holds nothing')
+})
+
+test('resolve: a local path in the models folder loads in place, beside its companion files', async (t) => {
+  useTempHome(t)
+  const model = sharedFile('voice-llm.gguf')
+  const companion = path.join(path.dirname(model), `${path.basename(model, '.gguf')}-flow.gguf`)
+  fs.writeFileSync(companion, 'flow')
+  t.teardown(() => fs.rmSync(companion, { force: true }))
+  let held: ModelFilesHold | undefined
+  const resolved = await resolveModelPath(model, undefined, undefined, undefined, {
+    onModelFilesHeld: (hold) => {
+      held = hold
+    }
+  })
+  t.teardown(() => held?.release())
+
+  t.is(resolved, model)
+  t.absent(fs.existsSync(path.join(getAppLinksDir(), path.basename(model))), 'nothing is linked')
+  t.ok(isUnitInUse(sharedRelPath(model)!), 'it is held while loaded')
 })
 
 test('resolve: cancelled while a cleanup holds the models folder, it rejects as cancelled', async (t) => {

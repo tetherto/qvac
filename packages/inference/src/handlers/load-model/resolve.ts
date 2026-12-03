@@ -379,7 +379,7 @@ async function resolveModelPathInner(
       const extractDir = getShardedModelCacheDir(archiveHash)
       resolvedPath = await extractAndValidateShardedArchive(actualModelSrc, extractDir)
     } else {
-      resolvedPath = actualModelSrc
+      return { path: actualModelSrc, sourceType: 'filesystem', inPlace: true }
     }
   } else {
     resolvedPath = await resolveLocalOrCachedFile(actualModelSrc)
@@ -499,10 +499,11 @@ async function resolveAndLinkHeld(
       security
     )
     try {
-      const linked = await linkModelPath(result.path, colocated, signal)
+      const { inPlace, ...resolved } = result
+      const linked = await linkModelPath(result.path, colocated, signal, inPlace)
       if (hooks?.onModelFilesHeld) hooks.onModelFilesHeld(linked.hold)
       else linked.hold.release()
-      return { ...result, path: linked.path }
+      return { ...resolved, path: linked.path }
     } catch (error) {
       if (!(error instanceof SharedFileGoneError) || attempt > 0) throw error
       logger.info(`${error.sharedPath} was removed while resolving; resolving it again`)

@@ -144,12 +144,14 @@ function fromUnit(base: string, unit: string): string {
  * Link a resolved model into this app and take its in-use mark. `colocated`
  * names other shared files the model is loaded beside, such as a legacy flat
  * companion set. Paths the engine does not keep in the shared folder are
- * returned unchanged. `signal` cancels the waits for other processes.
+ * returned unchanged. `signal` cancels the waits for other processes. With
+ * `inPlace`, the model is held where it is instead of linked.
  */
 export async function linkModelPath(
   sharedPath: string,
   colocated: readonly string[] = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  inPlace = false
 ): Promise<LinkedModel> {
   const modelsDir = getConfiguredCacheDir()
   const rel = managedRelPath(sharedPath, modelsDir)
@@ -165,6 +167,9 @@ export async function linkModelPath(
   ]
   const hold = await holdUnits(units, signal)
   try {
+    if (inPlace) {
+      return { path: sharedPath, hold: await holdSharedPaths(hold, units, modelsDir, signal) }
+    }
     const linksDir = getAppLinksDir(undefined, modelsDir)
     for (const unit of units) {
       if (!(await linkUnit(fromUnit(modelsDir, unit), fromUnit(linksDir, unit), signal))) {

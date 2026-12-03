@@ -26,6 +26,8 @@ export interface ResolveResult {
   path: string
   sourceType: SourceType
   downloadStats?: DownloadStats
+  /** A path the caller gave: loaded where it is, as its companion files sit beside it. */
+  inPlace?: boolean
 }
 
 export interface DownloadResult {
