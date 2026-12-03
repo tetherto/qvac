@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Use registry ports `bergamot-translator >= 1.0.2#1` and `marian-dev >= 1.0.0#3`
+  so both honor the shared Windows CRT selection. Remove the temporary port
+  overlays and the older Marian override while keeping registry baselines unchanged
+  ([#5882](https://github.com/tetherto/qvac/pull/5882)).
+
+## [0.29.0] - 2026-12-02
+
 ### Added
 
 - Bergamot `target_prefix` config (camelCase alias `targetPrefix`, also
@@ -33,10 +42,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Loading a Bergamot model no longer replaces the process's `std::terminate`
   and Linux `SIGSEGV`/`SIGFPE` handlers with Marian's (QVAC-28896). In
   sdk-kotlin on Linux desktop, the JVM raises `SIGSEGV` itself, and Marian's
-  handler turned it into an abort that killed the process. The `marian-dev`
-  override moves to `1.0.0#2`
+  handler turned it into an abort that killed the process. Since
+  `marian-dev` `1.0.0#2`
   ([tetherto/qvac-ext-marian-dev#17](https://github.com/tetherto/qvac-ext-marian-dev/pull/17)),
-  where those handlers are opt-in, and `bergamotInit` opts out explicitly.
+  those handlers are opt-in; this package requires `>= 1.0.0#3`, and
+  `bergamotInit` opts out explicitly.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
 
 ## [0.28.1] - 2026-11-27
 

@@ -187,6 +187,14 @@ class ImgStableDiffusion {
         if (params.init_image != null) {
             params.init_image = coerceToUint8('init_image', params.init_image);
         }
+        if (params.init_image_mode !== undefined) {
+            if (params.init_image_mode !== 'initial' && params.init_image_mode !== 'reference') {
+                throw new TypeError("init_image_mode must be 'initial' or 'reference'");
+            }
+            if (params.init_image == null || params.init_image.length === 0) {
+                throw new TypeError('init_image_mode requires init_image');
+            }
+        }
         if (params.init_images != null &&
             Array.isArray(params.init_images) &&
             params.init_images.length === 0) {
@@ -466,7 +474,7 @@ exports.EsrganUpscaler = EsrganUpscaler;
 function applyFluxImg2ImgDimDefaults(params, prediction, hasInitImages) {
     void hasInitImages;
     const isFlux = prediction === 'flux2_flow';
-    if (!isFlux) {
+    if (!isFlux || params.init_image_mode !== undefined) {
         return params;
     }
     if (params.width !== undefined && params.height !== undefined) {

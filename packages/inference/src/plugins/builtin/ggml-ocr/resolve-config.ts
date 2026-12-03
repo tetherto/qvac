@@ -6,7 +6,7 @@ import {
 } from '@/schemas/index'
 import { ModelLoadFailedError } from '@/errors/index'
 import { hyperdriveUrlSchema } from '@/schemas/load-model'
-import { OCR_CRAFT, OCR_DOCTR_1 } from '@/models/registry/index'
+import { OCR_CRAFT, OCR_DOCTR_DETECTOR } from '@/models/registry/index'
 
 type OcrPipelineType = NonNullable<OCRConfig['pipelineType']>
 
@@ -20,7 +20,7 @@ export const DETECTOR_FILENAMES: Record<OcrPipelineType, string> = {
 
 const DETECTOR_REGISTRY_SOURCES: Record<OcrPipelineType, string> = {
   easyocr: OCR_CRAFT.src,
-  doctr: OCR_DOCTR_1.src
+  doctr: OCR_DOCTR_DETECTOR.src
 }
 
 // The addon defaults to the EasyOCR pipeline, so a DocTR recognizer
@@ -55,7 +55,7 @@ function assertGgufSource(src: string, role: 'recognizer' | 'detector'): void {
     `ggml-ocr only loads GGUF models, but the ${role} source points to an ONNX file: ${src}. ` +
       'The .onnx OCR registry entries are legacy artifacts of the removed "onnx-ocr" engine. ' +
       'Supported registry configurations: EasyOCR (default) — modelSrc: OCR_LATIN.src (detector OCR_CRAFT auto-derived); ' +
-      'DocTR — modelSrc: OCR_DOCTR.src (pipelineType and detector OCR_DOCTR_1 auto-derived).'
+      'DocTR — modelSrc: OCR_DOCTR_RECOGNIZER.src (pipelineType and detector OCR_DOCTR_DETECTOR auto-derived).'
   )
 }
 
