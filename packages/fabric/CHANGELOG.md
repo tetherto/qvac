@@ -23,6 +23,13 @@
   `vcpkg.json` pins on every pull request; the build warns if it installed
   another port.
 
+### Changed
+
+- `qvac-fabric` dependency `12032.4.0` -> `12032.4.0#1`: same source, plus a
+  `server-context` port feature that `@qvac/decision-ggml` builds. The runtime
+  does not use the feature, so its build is unchanged. It moves only so its
+  port matches the addon's exactly, which the check above requires.
+
 ## [0.35.0] - 2026-12-02
 
 ### Breaking
