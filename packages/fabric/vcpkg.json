@@ -22,7 +22,7 @@
           "platform": "linux & x64"
         }
       ],
-      "version>=": "12032.4.0"
+      "version>=": "12032.5.0"
     },
     {
       "name": "qvac-lint-cpp",
@@ -57,14 +57,14 @@
       "description": "Build the shared WebGPU backend for speech and LLM consumers",
       "dependencies": [
         {
+          "name": "dawn",
+          "default-features": false
+        },
+        {
           "name": "qvac-fabric",
           "features": [
             "webgpu"
           ]
-        },
-        {
-          "name": "dawn",
-          "default-features": false
         }
       ]
     }
