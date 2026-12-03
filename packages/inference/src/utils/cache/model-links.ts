@@ -640,11 +640,22 @@ async function keptByAnotherApp(
   }
   for (const folder of folders) {
     if (folder === appFolder || folder.startsWith('.')) continue
-    // As the storage listing counts it: a folder with no model file left keeps nothing.
-    const units = await listAppUnits(folder, modelsDir)
-    if (units.some((linked) => linked.unit === unit)) return true
+    if (await holdsModelFile(fromUnit(getAppLinksDir(folder, modelsDir), unit))) return true
   }
   return false
+}
+
+// As the storage listing counts it: a folder with no model file left keeps nothing.
+// A read that fails for another reason counts as kept, so it never costs a model.
+async function holdsModelFile(target: string): Promise<boolean> {
+  try {
+    const stats = await fsPromises.lstat(target)
+    if (!stats.isDirectory()) return isModelFile(path.basename(target))
+    return (await listUnitFiles(target)).length > 0
+  } catch (error) {
+    // Missing only when the unit itself is gone, not something inside it.
+    return errorCode(error) !== 'ENOENT' || (await lstatOrNull(target)) !== null
+  }
 }
 
 // A process that died while linking leaves its temporary name behind, which
