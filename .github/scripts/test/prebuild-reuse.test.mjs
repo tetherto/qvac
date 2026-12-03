@@ -79,3 +79,13 @@ test("another addon's web CMake file remains a native prebuild input", () => {
   assert.doesNotMatch(input, WEB)
   assert.notEqual(legKey(otherRow, changedTree), legKey(otherRow, tree))
 })
+
+test('ASR native changes invalidate TTS desktop prebuilds', () => {
+  const desktop = { ...row, slug: 'tts-ggml', dir: 'packages/tts-ggml' }
+  const mobile = { ...desktop, config: 'ios-arm64' }
+  const asr = 'packages/asr-ggml'
+  const tree = (id) => (paths) => paths.includes(asr) ? `${id}\t${asr}/CMakeLists.txt` : ''
+
+  assert.notEqual(legKey(desktop, tree('old')), legKey(desktop, tree('new')))
+  assert.equal(legKey(mobile, tree('old')), legKey(mobile, tree('new')))
+})
