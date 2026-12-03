@@ -23,7 +23,10 @@ registry` (`ModelType`, `Verbosity`, `PluginId`,
 - `models.json` — every named model registry constant (`QWEN3_600M_INST_Q4`,
   ...) from `@/models/registry`, the same constants JS consumers import
   directly and pass as `modelSrc`. Not part of the RPC wire contract, but a
-  static data catalog downstream client generators need the same way.
+  static data catalog downstream client generators need the same way. A
+  compatibility alias, a renamed model's constant kept under its old name,
+  also carries `"deprecated": true` and `replacedBy`, the export name of the
+  canonical constant for the same file, so generated clients can deprecate it.
 - `model-type-maps.json` — canonical engine/category mappings, recognized legacy
   engine identifiers, and `legacyRegistryEngineRules` for shared legacy packages
   that need discriminator tags. The same canonical definitions generate

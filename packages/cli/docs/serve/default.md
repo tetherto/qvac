@@ -592,7 +592,7 @@ The [binary input](#binary-inputs) errors apply to `image`, plus:
 ```
 
 The detector model is derived from the recognizer; set `config.detectorModelSrc` to override
-it. `OCR_DOCTR` selects the language-agnostic DocTR pipeline.
+it. `OCR_DOCTR_RECOGNIZER` selects the language-agnostic DocTR pipeline.
 
 ## `POST /qvac/v1/classifications`
 
