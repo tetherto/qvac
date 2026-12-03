@@ -685,8 +685,7 @@ bool nmtDecodeInternal(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
         sizeof(float) * pos_embeds.size());
   }
 
-  // Use optimal thread count based on available CPU cores
-  if (!ggml_graph_compute_helper(sched, gf, get_optimal_thread_count())) {
+  if (!ggml_graph_compute_helper(sched, gf)) {
     return false;
   }
 
