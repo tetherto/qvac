@@ -295,7 +295,8 @@ async function runBlocking(
       const result = completionFn({
         modelId: p.sdkModelId,
         history: turnHistory,
-        stream: false,
+        // Non-streaming runs deliver their events only at the end, too late to stop on a match.
+        stream: p.stopSequences !== undefined,
         captureThinking: true,
         // Auto-cache keys on the conversation prefix so a follow-up turn only
         // prefills the new tail instead of the whole history. The SDK normalizes

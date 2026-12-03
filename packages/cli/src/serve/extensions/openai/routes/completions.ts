@@ -96,7 +96,8 @@ async function runOne(
   const result = completionFn({
     modelId: p.sdkModelId,
     history: legacyPromptToHistory(prompt),
-    stream: false,
+    // Non-streaming runs deliver their events only at the end, too late to stop on a match.
+    stream: p.stopSequences !== undefined,
     ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {})
   })
   req.bindCancel(result.requestId)
