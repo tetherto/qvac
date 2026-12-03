@@ -325,7 +325,7 @@
       "snap"
     ],
     "constant": {
-      "$const": "OCR_DOCTR"
+      "$const": "OCR_DOCTR_RECOGNIZER"
     },
     "type": "ggml-ocr"
   },
@@ -811,20 +811,20 @@
   },
   "vision": {
     "constant": {
-      "$const": "VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M"
+      "$const": "VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M"
     },
     "type": "llamacpp-completion",
     "config": {
       "ctxSize": 4096,
       "imageNoUpscale": "on",
       "projectionModelSrc": {
-        "$const": "MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0"
+        "$const": "MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0"
       }
     }
   },
   "vision-batch": {
     "constant": {
-      "$const": "VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M"
+      "$const": "VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M"
     },
     "type": "llamacpp-completion",
     "config": {
@@ -832,20 +832,20 @@
       "parallel": 2,
       "imageNoUpscale": "on",
       "projectionModelSrc": {
-        "$const": "MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0"
+        "$const": "MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0"
       }
     }
   },
   "vision-upscale": {
     "constant": {
-      "$const": "VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M"
+      "$const": "VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M"
     },
     "type": "llamacpp-completion",
     "config": {
       "ctxSize": 4096,
       "imageNoUpscale": "off",
       "projectionModelSrc": {
-        "$const": "MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0"
+        "$const": "MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0"
       }
     }
   },

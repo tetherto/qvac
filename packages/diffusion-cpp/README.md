@@ -156,9 +156,9 @@ dependency, pinned to the exact `@qvac/diffusion-cpp` version:
 
 ## Building From Source
 
-The package-local vcpkg overlay pins the stable-diffusion.cpp source revision
-and the SHA-512 of its archive in
-[`vcpkg-overlays/stable-diffusion-cpp/portfile.cmake`](vcpkg-overlays/stable-diffusion-cpp/portfile.cmake).
+The addon selects a `stable-diffusion-cpp` port version in [vcpkg.json](./vcpkg.json).
+The [registry port](https://github.com/tetherto/qvac-registry-vcpkg/blob/main/ports/stable-diffusion-cpp/portfile.cmake)
+pins the engine source revision and archive checksum.
 
 See [build.md](./build.md) for prerequisites, platform setup, cross-compilation,
 and troubleshooting.
