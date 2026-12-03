@@ -509,11 +509,15 @@ if(DL_BACKENDS AND VCPKG_LIBRARY_LINKAGE STREQUAL "static")
   set(VCPKG_POLICY_DLLS_IN_STATIC_LIBRARY enabled)
 endif()
 
+# Runtime-loaded backend MODULEs install in lib; shared core DLLs stay in bin.
+if(VCPKG_TARGET_IS_WINDOWS AND DL_BACKENDS)
+  set(VCPKG_POLICY_ALLOW_DLLS_IN_LIB enabled)
+endif()
+
 if (VCPKG_LIBRARY_LINKAGE MATCHES "static" AND NOT DL_BACKENDS)
   file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/bin")
   file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/bin")
 endif()
-
 
 # Tool relocation can leave empty bin directories; keep directories with DLLs.
 foreach(_qvac_bin_dir IN ITEMS "${CURRENT_PACKAGES_DIR}/bin" "${CURRENT_PACKAGES_DIR}/debug/bin")
