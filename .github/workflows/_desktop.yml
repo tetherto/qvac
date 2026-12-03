@@ -84,7 +84,8 @@ jobs:
           package-json-file: src/package.json
       # main's locked bare toolchain: bare-make, clang, clang-format and llvm tools from the checkout's lock, first on PATH.
       # A caller whose tests compile nothing turns it off, as main's SDK e2e never installed it.
-      - if: inputs.toolchain
+      # CleanPose's Windows integration tests load the previously built package.
+      - if: inputs.toolchain && !(runner.os == 'Windows' && matrix.row.slug == 'classification-ggml' && matrix.row.target == 'test:integration')
         name: Install the locked bare toolchain
         run: node src/.github/bare-toolchain/install.mjs
       - uses: tetherto/qvac-actions/configure-aws-credentials@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
