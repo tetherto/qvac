@@ -449,8 +449,9 @@ export {
 // `TextToSpeechStreamFailedError` is what `textToSpeech()` throws for an
 // invalid stream/sentenceStream combination, and what the duplex TTS session
 // throws on a write after end — its own JSDoc named it long before it was
-// exported.
+// exported. `CleanupStorageFailedError` is what `cleanupStorage()` throws.
 export {
+  CleanupStorageFailedError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError,
