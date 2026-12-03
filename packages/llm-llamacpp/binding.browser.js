@@ -168,18 +168,15 @@ function emit(engine, handle, jobId, event, payload) {
   const job = instance.jobs.get(jobId)
   if (!job) return 1
   if (event === 'Output' || event === 'BatchOutput') {
-    try {
-      if (event === 'Output') {
-        instance.outputCb(instance.owner, 'Output', payload, null, jobId)
-      } else {
-        // Match the native binding: streaming batch chunks route by their
-        // per-prompt string id, while only terminal group events carry jobId.
-        instance.outputCb(instance.owner, 'BatchOutput', JSON.parse(payload), null, undefined)
-      }
-    } catch (error) {
-      job.callbackError = error
-      job.cancelled = true
+    // A listener that threw has stopped the job; it gets no more output.
+    if (job.callbackError) return 1
+    if (job.held) {
+      job.held.push(() => {
+        if (!job.callbackError) deliverOutput(instance, jobId, job, event, payload, true)
+      })
+      return 0
     }
+    deliverOutput(instance, jobId, job, event, payload)
   } else if (event === 'BatchResult') {
     job.terminals.push({ event, data: JSON.parse(payload), error: null })
   } else if (event === 'FinetuneProgress') {
@@ -199,6 +196,37 @@ function emit(engine, handle, jobId, event, payload) {
     job.terminals.push({ event, data: null, error: engineError(payload) })
   }
   return job.cancelled ? 1 : 0
+}
+
+function deliverOutput(handle, jobId, job, event, payload, replayed = false) {
+  try {
+    if (event === 'Output') {
+      handle.outputCb(handle.owner, 'Output', payload, null, jobId)
+    } else {
+      // Match the native binding: streaming batch chunks route by their
+      // per-prompt string id, while only terminal group events carry jobId.
+      handle.outputCb(handle.owner, 'BatchOutput', JSON.parse(payload), null, undefined)
+    }
+  } catch (error) {
+    job.callbackError = error
+    if (replayed && handle.jobs.get(jobId) === job && !job.cancelled) {
+      // Replayed output can no longer stop the engine through emit's return
+      // value, so stop the job explicitly.
+      void cancelJob(handle, jobId).catch(() => {})
+    }
+    job.cancelled = true
+  }
+}
+
+// Native output reaches JavaScript as a macrotask, after run() has registered
+// the job's response. A cooperative step can emit sooner, so a job's events
+// wait until a macrotask after its admission has been handed back.
+function releaseHeld(job) {
+  setTimeout(() => {
+    const held = job.held
+    job.held = null
+    for (const deliver of held) deliver()
+  }, 0)
 }
 
 function isCancelled(engine, handle, jobId) {
@@ -464,6 +492,8 @@ function createJob(
     cancelMode: 0,
     discardPauseCheckpoint: false,
     legacy,
+    // Set on a cooperative run until run() has its job ID; see releaseHeld().
+    held: null,
     settled,
     resolveSettled
   }
@@ -581,7 +611,9 @@ function finalizeFinishedJob(handle, id, job, deliver = true) {
   handle.active--
   if (job.legacy) legacyActiveJobs--
   job.resolveSettled()
-  if (deliver) deliverTerminals(handle, id, job)
+  if (!deliver) return
+  if (job.held) job.held.push(() => deliverTerminals(handle, id, job))
+  else deliverTerminals(handle, id, job)
 }
 
 async function finishJob(handle, id, fallbackError = null, deliver = true) {
@@ -756,6 +788,7 @@ function runJob(handle, data, rejectWhenBusy = false) {
 
   const id = allocateJobId(handle)
   const job = createJob(handle, id, false, false)
+  job.held = []
 
   return serializeHandle(handle, () =>
     enqueue(async () => {
@@ -783,6 +816,7 @@ function runJob(handle, data, rejectWhenBusy = false) {
         throw error
       }
       schedulePump()
+      releaseHeld(job)
       return isBatch ? { accepted: true, id, ids: prepared.ids } : { accepted: true, id }
     })
   )

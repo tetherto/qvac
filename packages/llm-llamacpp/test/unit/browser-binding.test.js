@@ -1387,3 +1387,61 @@ test('a run or cache discard made right after activate() waits for the model 20x
     }
   }
 })
+
+test('a prompt submitted while another decodes keeps its first token 20x', async (t) => {
+  let nextHandle = 1
+  const jobs = new Map()
+  const isolated = isolatedBinding((options) => ({
+    FS: { mkdirTree() {} },
+    ccall(name, _returnType, _types, args) {
+      if (name === 'qvac_web_create') return nextHandle++
+      if (name === 'qvac_web_submit') {
+        const tokens = JSON.parse(args[3])[0].input.includes('second')
+          ? ['B1', 'B2', 'B3']
+          : ['A1', 'A2', 'A3', 'A4', 'A5', 'A6']
+        jobs.set(args[1], tokens)
+        // The engine suspends during admission, so the pump's next step is
+        // queued behind it and runs as soon as the submission settles.
+        return new Promise((resolve) => setTimeout(() => resolve(0), 5))
+      }
+      if (name === 'qvac_web_step') {
+        for (const [id, tokens] of [...jobs]) {
+          options.qvacEmit(args[0], id, 'Output', tokens.shift())
+          if (tokens.length === 0) {
+            options.qvacEmit(args[0], id, 'JobEnded', '{}')
+            jobs.delete(id)
+          }
+        }
+        return jobs.size
+      }
+      if (name === 'qvac_web_active_slots') return jobs.size
+      if (name === 'qvac_web_result') return '{}'
+      return 0
+    }
+  }))
+
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const model = new LlmLlamacpp({
+      files: { model: ['/tmp/test.gguf'] },
+      config: { device: 'gpu', ctx_size: '256', parallel: 2 },
+      logger: { info() {}, warn() {}, error() {}, debug() {} }
+    })
+    model.addon = new LlamaInterface(
+      isolated,
+      { path: '', projectionPath: '', config: { parallel: 2 } },
+      model._addonOutputCallback.bind(model)
+    )
+    await model.addon.activate()
+    const first = await model.run([{ role: 'user', content: 'first' }])
+    const second = await model.run([{ role: 'user', content: 'second' }])
+    await first.await()
+    await second.await()
+    t.alike(first.output, ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'], `first prompt ${iteration + 1}`)
+    t.alike(
+      second.output,
+      ['B1', 'B2', 'B3'],
+      `second prompt keeps its first token ${iteration + 1}`
+    )
+    await model.unload()
+  }
+})
