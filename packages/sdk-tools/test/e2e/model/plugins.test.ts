@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// An addon-free custom plugin, registered the way a `qvac bundle sdk` worker
+// An addon-free custom plugin, registered the way a `qvac-sdk bundle sdk` worker
 // entry does. The entry sits inside the package so the worker resolves
 // `@qvac/sdk` and `zod` from its node_modules.
 const WORKER_ENTRY = `

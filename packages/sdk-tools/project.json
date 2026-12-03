@@ -1,12 +1,12 @@
 {
-  "name": "@qvac/cli",
-  "root": "packages/cli",
+  "name": "@qvac/sdk-tools",
+  "root": "packages/sdk-tools",
   "tags": ["ci:sdk"],
   "targets": {
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "parallel": false,
         "commands": ["pnpm run format", "pnpm run lint"]
       }
@@ -14,7 +14,7 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "command": "pnpm run typecheck"
       },
       "dependsOn": [
@@ -27,7 +27,7 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "command": "pnpm run build"
       },
       "dependsOn": [
@@ -40,7 +40,7 @@
     "test:unit": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "parallel": false,
         "commands": ["pnpm run test:unit", "pnpm run test:e2e"]
       },
@@ -52,7 +52,7 @@
     "benchmark": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "command": "node ci/benchmark.mjs live"
       },
       "configurations": {
@@ -72,7 +72,7 @@
     "publish:pre": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "parallel": false,
         "commands": ["npm run format", "npm run lint", "npm run typecheck"]
       }
@@ -80,12 +80,12 @@
     "publish": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "packages/cli",
+        "cwd": "packages/sdk-tools",
         "command": "node ci/prepare-publish.mjs"
       },
       "metadata": {
         "publish": {
-          "tagPrefix": "cli",
+          "tagPrefix": "sdk-tools",
           "releaseGuard": true
         }
       }

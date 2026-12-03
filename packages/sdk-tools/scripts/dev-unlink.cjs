@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Restores packages/cli/package.json to its committed state and re-runs
+// Restores packages/sdk-tools/package.json to its committed state and re-runs
 // `npm install`. Use after `npm run dev:link` (or any other ad-hoc local
 // dep swap) when you want to get back to the committed `@qvac/sdk` dependency
 // before committing.
@@ -46,7 +46,7 @@ function prompt(question) {
 
 async function main() {
   console.log(
-    'dev:unlink will restore packages/cli/package.json to its committed state\n' +
+    'dev:unlink will restore packages/sdk-tools/package.json to its committed state\n' +
       'and re-run `npm install` (regenerating package-lock.json).\n'
   )
 

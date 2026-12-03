@@ -1,14 +1,14 @@
 {
-  "name": "@qvac/cli",
+  "name": "@qvac/sdk-tools",
   "version": "0.21.0",
-  "description": "Command-line interface for the QVAC ecosystem",
+  "description": "QVAC SDK command-line tools: OpenAI-compatible HTTP server, worker bundler, doctor, configure and verify",
   "author": "Tether",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "exports": "./dist/index.js",
   "bin": {
-    "qvac": "./dist/index.js"
+    "qvac-sdk": "./dist/index.js"
   },
   "files": [
     "dist/**/*",
@@ -24,6 +24,7 @@
     "tether",
     "cli",
     "qvac",
+    "sdk",
     "bare",
     "bundler"
   ],
@@ -31,7 +32,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tetherto/qvac.git",
-    "directory": "packages/cli"
+    "directory": "packages/sdk-tools"
   },
   "homepage": "https://qvac.tether.io",
   "scripts": {

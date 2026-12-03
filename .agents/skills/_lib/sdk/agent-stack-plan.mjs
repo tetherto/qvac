@@ -35,7 +35,7 @@ export const STACK = Object.freeze([
     sharesMajorMinorWith: 'inference'
   },
   {
-    slug: 'cli',
+    slug: 'sdk-tools',
     role: 'openai-http',
     dependsOn: 'sdk',
     depField: 'dependencies',
@@ -44,9 +44,9 @@ export const STACK = Object.freeze([
   {
     slug: 'ai-sdk-provider',
     role: 'provider',
-    dependsOn: 'cli',
+    dependsOn: 'sdk-tools',
     depField: 'peerDependencies',
-    depKey: '@qvac/cli'
+    depKey: '@qvac/sdk-tools'
   },
   {
     slug: 'opencode-plugin',
@@ -55,7 +55,7 @@ export const STACK = Object.freeze([
     depField: 'dependencies',
     depKey: '@qvac/ai-sdk-provider',
     alsoDepends: [
-      { dependsOn: 'cli', depField: 'dependencies', depKey: '@qvac/cli' }
+      { dependsOn: 'sdk-tools', depField: 'dependencies', depKey: '@qvac/sdk-tools' }
     ]
   },
   {
@@ -65,7 +65,7 @@ export const STACK = Object.freeze([
     depField: 'dependencies',
     depKey: '@qvac/ai-sdk-provider',
     alsoDepends: [
-      { dependsOn: 'cli', depField: 'dependencies', depKey: '@qvac/cli' }
+      { dependsOn: 'sdk-tools', depField: 'dependencies', depKey: '@qvac/sdk-tools' }
     ]
   }
 ])

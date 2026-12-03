@@ -13,7 +13,7 @@ import {
 } from '@/serve/core/config/models'
 import { isModelSrcKey, resolveNestedModelSrcConstants } from '@/serve/core/config/nested-model-src'
 
-/** A model named the way `qvac fit` and `POST /qvac/v1/models/fit` take it. */
+/** A model named the way `qvac-sdk fit` and `POST /qvac/v1/models/fit` take it. */
 export interface FitCandidate {
   /** A `serve.models` alias or an SDK model constant name. */
   model: string

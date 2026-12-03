@@ -42,15 +42,15 @@ if (errors.length === 0) {
 
 const message = [
   '',
-  'Cannot publish @qvac/cli — the local-SDK fallback is still wired up.',
+  'Cannot publish @qvac/sdk-tools — the local-SDK fallback is still wired up.',
   '',
   ...errors.map((e) => `  • ${e}`),
   '',
   'Before publishing:',
   '  1. Confirm @qvac/sdk@0.12.0 (or later, with the ./commands subpath) is published to npm:',
   '       npm view @qvac/sdk@0.12.0 exports[\\".\\/commands\\"]',
-  '  2. Set dependencies["@qvac/sdk"] to ^0.12.0 (or wider) in packages/cli/package.json.',
-  '  3. Remove scripts.preinstall from packages/cli/package.json',
+  '  2. Set dependencies["@qvac/sdk"] to ^0.12.0 (or wider) in packages/sdk-tools/package.json.',
+  '  3. Remove scripts.preinstall from packages/sdk-tools/package.json',
   '     (scripts/preinstall-build-local-sdk.cjs can stay on disk).',
   '  4. Re-run npm publish.',
   ''

@@ -27,7 +27,7 @@ export class FitUsageError extends Error {
 }
 
 /**
- * Runs `qvac fit`: judges the named models loaded together, or with
+ * Runs `qvac-sdk fit`: judges the named models loaded together, or with
  * `catalog`, every SDK model constant on its own. Prints the answer and
  * returns the exit code. The SDK worker is closed before it returns.
  *
@@ -91,7 +91,7 @@ async function printCatalog(settings: FitSettings, json: boolean): Promise<numbe
   return FIT_EXIT_CODES.fits
 }
 
-// Aliases come from `serve.models`, found the way `qvac serve` finds it. No
+// Aliases come from `serve.models`, found the way `qvac-sdk serve` finds it. No
 // config file is needed to assess SDK model constants, and catalog mode reads none.
 async function loadServeConfig(options: FitOptions): Promise<ServeConfig> {
   const configPath = findConfigFile(options.projectRoot, options.config)

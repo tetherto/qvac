@@ -4,7 +4,7 @@
 # the right output markers, and stays inside its curl bounds when the server is
 # non-responsive.
 #
-# Usage: bash packages/cli/scripts/check-e2e-diag.sh
+# Usage: bash packages/sdk-tools/scripts/check-e2e-diag.sh
 
 set -uo pipefail
 
@@ -142,18 +142,18 @@ kill "${SRV_PID}" 2>/dev/null
 wait "${SRV_PID}" 2>/dev/null
 rm -rf "${TMP}"
 
-# ── Scenario 4: real `qvac serve --openai` + diag block ────────────────
+# ── Scenario 4: real `qvac-sdk serve --openai` + diag block ────────────────
 # Mirrors the real-model e2e config and spawned serve command. We deliberately
 # fire the diag while the server is still warming so the block runs against a
 # realistic partial state.
-SCENARIO="4: live qvac serve + diag block"
+SCENARIO="4: live qvac-sdk serve + diag block"
 echo "── ${SCENARIO} ─────────────────────────────────────" >&2
 
 CLI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 QVAC_BIN="${CLI_DIR}/dist/index.js"
 
 if [[ ! -f "${QVAC_BIN}" ]]; then
-  echo "  SKIP: ${QVAC_BIN} not built (run 'npm run build' in packages/cli)" >&2
+  echo "  SKIP: ${QVAC_BIN} not built (run 'npm run build' in packages/sdk-tools)" >&2
 else
   TMP=$(mktemp -d)
   REAL_PORT=19931

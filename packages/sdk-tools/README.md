@@ -1,8 +1,8 @@
-# QVAC CLI
+# QVAC SDK Tools
 
-A command-line interface for the QVAC ecosystem. QVAC CLI provides tooling for building, bundling, and managing QVAC-powered applications.
+Command-line tools for building with the QVAC SDK: the OpenAI-compatible HTTP server, the worker bundler, and the `doctor`, `configure` and `verify` checks.
 
-This package is published to npm as **`@qvac/cli`** and lives in the QVAC monorepo at **`packages/cli`**. Older instructions may refer to the deprecated **`qvac-cli`** package name—use **`@qvac/cli`** instead.
+This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. It installs the **`qvac-sdk`** command. Earlier releases shipped these commands as **`@qvac/cli`** with the `qvac` command; older instructions may also refer to the deprecated **`qvac-cli`** package name.
 
 ## Table of Contents
 
@@ -26,31 +26,31 @@ This package is published to npm as **`@qvac/cli`** and lives in the QVAC monore
 Install globally:
 
 ```bash
-npm i -g @qvac/cli
+npm i -g @qvac/sdk-tools
 ```
 
-Once installed, use the `qvac` command:
+Once installed, use the `qvac-sdk` command:
 
 ```bash
-qvac <command>
+qvac-sdk <command>
 ```
 
 Or run directly via npx:
 
 ```bash
-npx @qvac/cli <command>
+npx @qvac/sdk-tools <command>
 ```
 
 ## Command Reference
 
 ### `doctor`
 
-Validate that the current host can run `@qvac/sdk` + `@qvac/cli` before you
+Validate that the current host can run `@qvac/sdk` + `@qvac/sdk-tools` before you
 hit runtime errors. The command prints a human-readable report by default and
 exits `1` when any required check fails.
 
 ```bash
-qvac doctor [options]
+qvac-sdk doctor [options]
 ```
 
 **Options:**
@@ -100,16 +100,16 @@ thresholds and rationale.
 
 ```bash
 # Human-readable report
-qvac doctor
+qvac-sdk doctor
 
 # Exercise SDK worker startup without loading a model
-qvac doctor --deep
+qvac-sdk doctor --deep
 
 # JSON for CI / scripts
-qvac doctor --json
+qvac-sdk doctor --json
 
 # Fail-fast in a script (exit 1 on any required check)
-qvac doctor --quiet || exit 1
+qvac-sdk doctor --quiet || exit 1
 ```
 
 ### `fit`
@@ -121,7 +121,7 @@ model's own files when it is already downloaded. The answer is the one
 `POST /qvac/v1/models/fit` gives for the same input.
 
 ```bash
-qvac fit [options] [models...]
+qvac-sdk fit [options] [models...]
 ```
 
 Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a
@@ -170,16 +170,16 @@ mode exits `0` once every model is judged.
 
 ```bash
 # One model at 8K context
-qvac fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
+qvac-sdk fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
 
 # Two models loaded together, the larger at the longest context that fits
-qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
+qvac-sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
 
 # A translation model with its language pair
-qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
+qvac-sdk fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 
 # Every SDK model, language models at the longest context that fits, as JSON
-qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
+qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```
 
 ### `storage`
@@ -212,7 +212,7 @@ is left, delete those four folders by hand.
 ### `configure`
 
 Interactively build a `qvac.config.json` with a starter `serve.models`, so you can go
-straight to `qvac serve --openai`. It searches the models the SDK provides — by name or by
+straight to `qvac-sdk serve --openai`. It searches the models the SDK provides — by name or by
 capability (role, addon, quantization) — and on a wide terminal previews, for the
 highlighted result, the exact `serve.models` entry it would produce. Pick a model, rename
 its alias, set config parameters (guided by the SDK's config schema — each field shows its
@@ -222,10 +222,10 @@ result before adding it. Press `Esc` (or choose `Back`) to step back one menu; `
 aborts without writing. Existing entries are preserved; re-running is idempotent per model.
 
 ```bash
-qvac configure                 # interactive
-qvac configure --yes           # non-interactive: write a chat + transcription starter
-qvac configure --modality chat --modality image
-qvac configure --modality decision
+qvac-sdk configure                 # interactive
+qvac-sdk configure --yes           # non-interactive: write a chat + transcription starter
+qvac-sdk configure --modality chat --modality image
+qvac-sdk configure --modality decision
 ```
 
 | Flag                  | Description                                                                                                              |
@@ -246,7 +246,7 @@ non-TTY use `--yes` / `--modality`.
 Generate a tree-shaken Bare worker bundle containing the plugins you select (defaults to all built-in plugins).
 
 ```bash
-qvac bundle sdk [options]
+qvac-sdk bundle sdk [options]
 ```
 
 **What it does:**
@@ -278,24 +278,24 @@ qvac bundle sdk [options]
 
 ```bash
 # Bundle for this machine
-qvac bundle sdk
+qvac-sdk bundle sdk
 
 # Bundle for React Native and write Bare Kit and the addons into android/ and ios/
-qvac bundle sdk --target react-native
+qvac-sdk bundle sdk --target react-native
 
 # Run the iOS worker on V8 instead of JavaScriptCore. The app must carry the
 # com.apple.developer.kernel.extended-virtual-addressing entitlement, which free
 # Apple developer accounts cannot sign with.
-qvac bundle sdk --target react-native --ios-engine v8
+qvac-sdk bundle sdk --target react-native --ios-engine v8
 
 # Bundle for a Python app, which starts it with Client(worker_path="qvac/worker")
-qvac bundle sdk --language python
+qvac-sdk bundle sdk --language python
 
 # Use a custom config file
-qvac bundle sdk --config ./my-config.json
+qvac-sdk bundle sdk --config ./my-config.json
 
 # Verbose output for debugging
-qvac bundle sdk --verbose
+qvac-sdk bundle sdk --verbose
 ```
 
 **Output:**
@@ -317,7 +317,7 @@ Detect native Bare addon package changes between two git refs by comparing
 npm `package-lock.json` contents.
 
 ```bash
-qvac verify deps --base <ref> --head <ref> [options]
+qvac-sdk verify deps --base <ref> --head <ref> [options]
 ```
 
 Both `--base` and `--head` are required.
@@ -335,13 +335,13 @@ Both `--base` and `--head` are required.
 
 ```bash
 # Local fork checkout
-qvac verify deps --base upstream/main --head HEAD
+qvac-sdk verify deps --base upstream/main --head HEAD
 
 # Direct clone where origin points at the canonical repo
-qvac verify deps --base origin/main --head HEAD
+qvac-sdk verify deps --base origin/main --head HEAD
 
 # Package with a nested npm lockfile
-qvac verify deps --base upstream/main --head HEAD --lockfile packages/sdk/package-lock.json
+qvac-sdk verify deps --base upstream/main --head HEAD --lockfile packages/sdk/package-lock.json
 ```
 
 **Exit codes:**
@@ -369,17 +369,17 @@ an installed `node_modules` tree has prebuilds for the requested host(s). For
 Android and iOS hosts, it also checks every declared `engines.bare` range
 against the Bare that Bare Kit runs on that platform, as pinned by the SDK's
 bare-stow. Desktop hosts are checked against the Bare of the project's
-`bare-sidecar`. For a bundle that `qvac bundle sdk` wrote for the
+`bare-sidecar`. For a bundle that `qvac-sdk bundle sdk` wrote for the
 `pear-runtime` target, they are checked against the `bare-sidecar` that
 `pear-runtime` resolves, and for the `bare-kit` target, against
 `bare-kit-kotlin` as bare-stow pins it. The target is read from the
 `package.json` next to the bundle.
 
 ```bash
-qvac verify bundle --addons-source <path> --host <target> [--host <target>...] [options]
+qvac-sdk verify bundle --addons-source <path> --host <target> [--host <target>...] [options]
 ```
 
-`--addons-source` may be either the bundle `qvac bundle sdk` writes to
+`--addons-source` may be either the bundle `qvac-sdk bundle sdk` writes to
 `qvac/worker/` (`index.bundle`, or `index.bundle.mjs` for `react-native`) or a
 `node_modules` directory. The source kind is detected automatically: files are
 parsed as bare-pack bundles, directories are walked as `node_modules` trees.
@@ -398,24 +398,24 @@ parsed as bare-pack bundles, directories are walked as `node_modules` trees.
 **Examples:**
 
 ```bash
-# Mobile bundle, after `qvac bundle sdk --target react-native`
-qvac verify bundle --addons-source qvac/worker/index.bundle.mjs \
+# Mobile bundle, after `qvac-sdk bundle sdk --target react-native`
+qvac-sdk verify bundle --addons-source qvac/worker/index.bundle.mjs \
   --host android-arm64 \
   --host ios-arm64 \
   --host ios-arm64-simulator \
   --host ios-x64-simulator
 
 # Desktop / Electron dev tree
-qvac verify bundle --addons-source ./node_modules \
+qvac-sdk verify bundle --addons-source ./node_modules \
   --host darwin-arm64 --host linux-x64 --host win32-x64
 
 # Packaged Electron app's bundle (checks the addons it loads against the project's installed packages)
-qvac verify bundle \
+qvac-sdk verify bundle \
   --addons-source out/MyApp-darwin-arm64/MyApp.app/Contents/Resources/app/qvac/worker/index.bundle \
   --host darwin-arm64
 
 # Structured output for CI consumers
-qvac verify bundle --addons-source qvac/worker/index.bundle \
+qvac-sdk verify bundle --addons-source qvac/worker/index.bundle \
   --host darwin-arm64 --json | jq '.issues[] | select(.level == "error")'
 ```
 
@@ -485,13 +485,13 @@ accepting dependents when another dependent still requires the current version.
 Run an HTTP server backed by locally configured QVAC models (`serve.models` in `qvac.config.*`), with an optional **OpenAI-compatible** extension.
 
 ```bash
-qvac serve --openai [options]
+qvac-sdk serve --openai [options]
 ```
 
 The OpenAI extension includes `POST /v1/decisions` for local typed decisions.
 See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request examples.
 
-`--no-default` leaves the QVAC surface out. `qvac serve openai` is a deprecated alias for `qvac serve --openai --no-default`.
+`--no-default` leaves the QVAC surface out. `qvac-sdk serve openai` is a deprecated alias for `qvac-sdk serve --openai --no-default`.
 
 | Flag                             | Description                                                                                                                                                           |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -520,7 +520,7 @@ With lazy loading on (the default), the server starts even when some preload mod
 `serve.cors.origins` in `qvac.config.*` and repeatable `--cors-origin` flags are combined. Origins must be exact HTTP(S) origins without credentials, paths, queries, or fragments. `--cors` is only a compatibility validation switch and does not enable CORS itself. It fails without an explicit CLI/config origin, including with `--docs`. Existing `--cors` scripts must add every trusted origin explicitly:
 
 ```bash
-qvac serve --openai --cors --cors-origin https://app.example.com
+qvac-sdk serve --openai --cors --cors-origin https://app.example.com
 ```
 
 Independently, `--docs` enables CORS for same-port `localhost`, `127.0.0.1`, and `[::1]`, plus the bound host when that host is itself loopback. `/openapi.json`, `/docs`, and `/docs/*` are exempt from bearer authentication. Do not expose docs on a non-loopback bind unless public introspection is acceptable.
@@ -543,7 +543,7 @@ If no config file is found, the CLI bundles all built-in plugins.
 
 > **Note:** `qvac.config.ts` is supported via `tsx` internally (no user setup required).
 
-This file is primarily the SDK runtime config, but `qvac bundle sdk` also reads this **bundler-only** key (ignored by the SDK at runtime):
+This file is primarily the SDK runtime config, but `qvac-sdk bundle sdk` also reads this **bundler-only** key (ignored by the SDK at runtime):
 
 | Key       | Type       | Required | Description                                                                      |
 | --------- | ---------- | -------- | -------------------------------------------------------------------------------- |
@@ -591,7 +591,7 @@ required and recommended host dependencies. You can validate your environment
 at any time with:
 
 ```bash
-qvac doctor
+qvac-sdk doctor
 ```
 
 ## Development
@@ -603,7 +603,7 @@ qvac doctor
 
 ### Agent-stack test ownership
 
-For tests that touch `qvac serve --openai`, `@qvac/ai-sdk-provider`, or agent-tool plugins, see
+For tests that touch `qvac-sdk serve --openai`, `@qvac/ai-sdk-provider`, or agent-tool plugins, see
 [`test/AGENT_STACK_E2E.md`](./test/AGENT_STACK_E2E.md). It defines which layer owns SDK e2e,
 CLI contract tests, CLI in-process HTTP e2e, CLI spawned-binary e2e, provider integration, and plugin integration.
 
@@ -621,7 +621,7 @@ separate worktree):
 cd /path/to/qvac/packages/sdk && npm run build
 
 # Point the CLI at the sibling SDK (../sdk) instead of the registry copy
-cd packages/cli
+cd packages/sdk-tools
 npm run dev:link
 
 # Sanity check: path should be inside .../qvac/packages/sdk/dist/commands/
@@ -666,13 +666,13 @@ committed.
 **Run locally:**
 
 ```bash
-# From packages/cli after a build
+# From packages/sdk-tools after a build
 npm run build
 node ./dist/index.js bundle sdk
 
 # Or link globally for testing
 npm link
-qvac bundle sdk
+qvac-sdk bundle sdk
 ```
 
 ## License

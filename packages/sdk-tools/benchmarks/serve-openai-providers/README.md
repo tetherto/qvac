@@ -1,4 +1,4 @@
-# OpenAI serve provider compare (`qvac serve` vs LM Studio vs Ollama)
+# OpenAI serve provider compare (`qvac-sdk serve` vs LM Studio vs Ollama)
 
 Client-side benchmark that hits each server's `POST /v1/chat/completions` with one
 shared OpenAI TypeScript SDK client, the same local GGUF, and a fixed prompt set.
@@ -52,11 +52,11 @@ The `report` configuration does not use models, provider servers, protected
 configuration, environments, or self-hosted runners. It fetches the OpenAI
 specification, compares it with the checked-out QVAC router, and uploads the
 preview as `cli-benchmark-report`. npm dependencies resolve from the version
-ranges in `packages/cli/package.json`, because this monorepo intentionally does
+ranges in `packages/sdk-tools/package.json`, because this monorepo intentionally does
 not commit package-level npm lockfiles.
 
 The full three-provider sweep is **not** part of the CLI's PR checks. It needs local
-LM Studio / Ollama / `qvac serve` and the shared GGUF on a `qvac-macos*-gpu`
+LM Studio / Ollama / `qvac-sdk serve` and the shared GGUF on a `qvac-macos*-gpu`
 runner, with the runtime config and environment manifest supplied by `release`
 environment variables (never from the checked-out tree).
 The job checks the immutable target before it installs anything and rejects
@@ -69,7 +69,7 @@ The committed `benchmark.yaml` is a non-runnable template. Supply a populated
 external file with `--config`; do not run benchmarks against the committed copy.
 
 ```bash
-cd packages/cli
+cd packages/sdk-tools
 npm install
 npm run test:bench-serve-openai-providers
 npx tsx benchmarks/serve-openai-providers/coverage-preview.ts
