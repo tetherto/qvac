@@ -12,7 +12,11 @@ interface Retention {
   released: number
 }
 
-function server(t: Parameters<typeof createServer>[0], retention?: Retention) {
+function server(
+  t: Parameters<typeof createServer>[0],
+  retention?: Retention,
+  modelConfig: Record<string, unknown> = {}
+) {
   // The real retention works in the user's cache folder: it would leave lease
   // files there and could delete their expired caches.
   t.mock.method(namedKvCacheRetention, 'acquire', (key: string) => {
@@ -29,7 +33,7 @@ function server(t: Parameters<typeof createServer>[0], retention?: Retention) {
           'test-llm': {
             model: 'QWEN3_600M_INST_Q4',
             preload: false,
-            config: { ctx_size: 2048, tools: true }
+            config: { ctxSize: 2048, tools: true, ...modelConfig }
           }
         }
       }
@@ -113,6 +117,7 @@ describe('serve: chat completions KV cache', () => {
         assert.deepEqual(retention, { acquired: [expected], released: 1 })
         assert.deepEqual(usageOf(res.payload, stream), {
           prompt_tokens: 144,
+          prompt_tokens_details: { cached_tokens: 0 },
           qvac_cache_tokens: 128,
           completion_tokens: 2,
           total_tokens: 146
@@ -147,6 +152,7 @@ describe('serve: chat completions KV cache', () => {
       // Occupancy is reported only for a named session.
       assert.deepEqual(usageOf(res.payload, stream), {
         prompt_tokens: 144,
+        prompt_tokens_details: { cached_tokens: 0 },
         completion_tokens: 2,
         total_tokens: 146
       })
@@ -268,6 +274,33 @@ describe('serve: chat completions KV cache', () => {
     assert.deepEqual(retention, { acquired: [cacheKey('session-a', true)], released: 1 })
   })
 
+  for (const [label, modelConfig, expected] of [
+    ['sends no key with tools on a loopback model that shares', {}, undefined],
+    [
+      'keeps the automatic key with tools when sharing is off',
+      { cacheShareAcrossKeys: false },
+      true
+    ]
+  ] as const) {
+    it(label, { timeout: 15000 }, async (t) => {
+      const app = await server(t, undefined, modelConfig)
+      await app.ready()
+      const seen: SeenRequest[] = []
+      openaiState(app.qvac).completionOverride = (params) => {
+        seen.push(params)
+        return stubRun()
+      }
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: JSON_HEADERS,
+        payload: { model: 'test-llm', messages: MESSAGES, tools: TOOLS }
+      })
+      assert.equal(res.statusCode, 200, res.payload)
+      assert.equal(seen[0]?.kvCache, expected)
+    })
+  }
+
   it('ignores a null prompt_cache_key', { timeout: 15000 }, async (t) => {
     const app = await server(t)
     await app.ready()
@@ -331,6 +364,52 @@ describe('serve: chat completions KV cache', () => {
       assert.equal(called, false)
     }
   )
+
+  for (const stream of [false, true]) {
+    it(`reports the last tool_search round's prompt (stream=${stream})`, async (t) => {
+      const app = await server(t)
+      await app.ready()
+      const rounds = [
+        stubRun(
+          {
+            promptTokens: 100,
+            cacheTokens: 900,
+            generatedTokens: 5,
+            emittedTokens: 5,
+            avgConcurrentSeq: 2
+          },
+          [{ id: 'c1', name: 'tool_search', arguments: { query: 'weather' } }]
+        ),
+        stubRun({
+          promptTokens: 20,
+          cacheTokens: 218,
+          generatedTokens: 10,
+          emittedTokens: 10,
+          avgConcurrentSeq: 1
+        })
+      ]
+      let round = 0
+      openaiState(app.qvac).completionOverride = () => rounds[round++]!
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: JSON_HEADERS,
+        payload: {
+          model: 'test-llm',
+          messages: MESSAGES,
+          stream,
+          ...(stream ? { stream_options: { include_usage: true } } : {}),
+          tools: [{ ...TOOLS[0], defer_loading: true }]
+        }
+      })
+      assert.equal(res.statusCode, 200, res.payload)
+      assert.equal(round, 2)
+      // 218 - 10: the last round's full prompt, not the sum over rounds.
+      const usage = usageOf(res.payload, stream)
+      assert.equal(usage['prompt_tokens'], 208)
+      assert.deepEqual(usage['prompt_tokens_details'], { cached_tokens: 188 })
+    })
+  }
 
   const invalid: Array<[string, Record<string, string>, Record<string, unknown>]> = [
     ['empty prompt_cache_key', {}, { prompt_cache_key: '' }],

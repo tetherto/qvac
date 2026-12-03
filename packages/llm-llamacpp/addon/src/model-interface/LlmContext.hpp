@@ -51,6 +51,7 @@ struct GenerationParams {
   // applied to `params_.reasoning_budget` for the duration of the request and
   // restored on completion.
   std::optional<int> reasoning_budget;
+  std::optional<std::string> reasoning_effort;
   // OpenAI-style tool choice for a request that carries tools: "auto"
   // (default), "none", "required", or the name of one declared function
   // (restricts the call to that function). Consumed at prompt render time,
@@ -74,7 +75,9 @@ struct GenerationParams {
 /// The render-time subset of a request's `GenerationParams`.
 inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
   return RenderOverrides{
-      .toolChoice = p.tool_choice, .parallelToolCalls = p.parallel_tool_calls};
+      .toolChoice = p.tool_choice,
+      .parallelToolCalls = p.parallel_tool_calls,
+      .reasoningEffort = p.reasoning_effort};
 }
 
 struct CommonSamplerDeleter {
@@ -156,6 +159,8 @@ struct LlmModelContext {
 /// (de)serializer must persist and restore. Any driver implementing
 class LlmContext { // NOLINT(cppcoreguidelines-special-member-functions)
 public:
+  using CancelRequested = std::function<bool()>;
+
   LlmContext() = default;
   LlmContext(const LlmContext&) = delete;
   LlmContext& operator=(const LlmContext&) = delete;
@@ -186,7 +191,7 @@ public:
    */
   virtual EvalMessageResult evalMessage(
       const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-      bool prefill) = 0;
+      bool prefill, const CancelRequested& cancelRequested = {}) = 0;
 
   /**
    * The eval message with tools method. It evaluates the message with tools and
@@ -201,7 +206,7 @@ public:
   virtual EvalMessageResult evalMessageWithTools(
       const std::vector<common_chat_msg>& chatMsgs,
       const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-      bool prefill) = 0;
+      bool prefill, const CancelRequested& cancelRequested = {}) = 0;
 
   struct GenerateResponseResult {
     bool ok = true;

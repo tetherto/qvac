@@ -167,6 +167,10 @@ void TextLlmContext::initializeCommonState() {
 
   // An empty `chat_template` uses the template embedded in the GGUF.
   tmpls_ = common_chat_templates_init(modelCtx_.model, params_.chat_template);
+  if (params_.use_jinja) {
+    reasoningEffortLevels_ =
+        loadReasoningEffortLevels(tmpls_.get(), modelCtx_.model);
+  }
   historyReasoningTags_ =
       qvac_lib_inference_addon_llama::utils::historyReasoningTags(
           tmpls_.get(), modelCtx_.model, params_.use_jinja);
@@ -358,6 +362,9 @@ void TextLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
   // struct by const value turned it into a copy of the whole formatted chat
@@ -379,6 +386,9 @@ void TextLlmContext::tokenizeChat(
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // From every render, as llama-server's chat session does, so the format's
+  // markers reach the caller with or without tools.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -529,14 +539,15 @@ size_t TextLlmContext::countChatTokens(
 
 LlmContext::EvalMessageResult TextLlmContext::evalMessage(
     const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-    bool prefill) {
-  return evalMessageWithTools(chatMsgs, {}, isCacheLoaded, prefill);
+    bool prefill, const CancelRequested& cancelRequested) {
+  return evalMessageWithTools(
+      chatMsgs, {}, isCacheLoaded, prefill, cancelRequested);
 }
 
 LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
     const std::vector<common_chat_msg>& chatMsgs,
     const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-    bool prefill) {
+    bool prefill, const CancelRequested& cancelRequested) {
   // Clear per-inference rollback state before capturing this request's generic
   // prefill-entry checkpoint.
   requestRollback_.clear();
@@ -584,7 +595,10 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
   const auto prefillStart = std::chrono::steady_clock::now();
   llama_pos count = nPast_;
   llama_pos tokenIndex = 0;
-  while (tokenIndex < nTokens) {
+  while (tokenIndex < nTokens || stopGeneration_.load()) {
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
+    }
     if (stopGeneration_.load()) {
       if (cacheRequestActive_) {
         // Cached request cancelled before it produced anything: restore the
@@ -672,6 +686,9 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
 
     nPast_ += textBatch->n_tokens;
     lastPromptTokenCount_ += textBatch->n_tokens;
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
+    }
     // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,bugprone-narrowing-conversions,readability-implicit-bool-conversion,readability-identifier-naming)
     if (checkpointAt.has_value() && tokenIndex == *checkpointAt) {
       captureHistoryCheckpoint(nPast_);
@@ -803,7 +820,7 @@ void TextLlmContext::syncPosition(llama_pos currentPos) {
 }
 
 void TextLlmContext::onPrefillComplete(
-    llama_pos currentPos, size_t prefillTokenCount) {
+    llama_pos currentPos, size_t prefillKvCells) {
   nPast_ = currentPos;
   prefillComplete_ = true;
   // The prompt is decoded: a new generation starts (llama-server's
@@ -1247,8 +1264,11 @@ SequenceStepResult TextLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty()) {
     emitOutputPiece(outputCallback, completeChars);
@@ -2210,6 +2230,7 @@ void TextLlmContext::resetStateKeepingMemory(bool resetStats) {
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
   thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   requestRollback_.clear();
   llama_synchronize(modelCtx_.lctx);
   if (resetStats) {

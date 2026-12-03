@@ -22,6 +22,7 @@ import {
   type CreateModelParams,
   type PluginModelResult
 } from '@/schemas/index'
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import { createStreamLogger, registerAddonLogger } from '@/logging/index'
 import { resolveAudioGenConfig } from '@/plugins/builtin/audiogen-ggml/config'
 import { audiogenFitRequest } from '@/plugins/builtin/audiogen-ggml/fit'
@@ -61,6 +62,7 @@ export const audioGenPlugin = definePlugin({
     return { model }
   },
 
+  provides: [CAPABILITY_CONTRACTS.audioGeneration, CAPABILITY_CONTRACTS.audioUnderstanding],
   handlers: {
     audioGenStream: defineHandler({
       requestSchema: audioGenStreamRequestSchema,
@@ -114,7 +116,7 @@ function getAudioGenFiles(
 
 function getAudioGenAddonConfig(config: AudioGenRuntimeConfig) {
   const commonConfig = {
-    ...(config.useGPU !== undefined && { useGPU: config.useGPU }),
+    ...(config.useGpu !== undefined && { useGPU: config.useGpu }),
     ...(config.threads !== undefined && { threads: config.threads }),
     ...(config.backendsDir !== undefined && { backendsDir: config.backendsDir })
   }

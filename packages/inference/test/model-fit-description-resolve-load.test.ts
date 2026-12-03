@@ -23,7 +23,7 @@ import { useTestCacheDir } from './fixtures/test-cache'
 function scratchFile(name: string): string {
   const dir = path.join(os.tmpdir(), `fit-load-${Math.random().toString(36).slice(2)}`)
   fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, name)
+  const file = path.join(fs.realpathSync(dir), name)
   fs.writeFileSync(file, 'weights')
   return file
 }
@@ -131,7 +131,7 @@ test('resolve load: reads a source already on disk rather than fetching a stub',
   const resolved = await resolveLoadFromStubs({
     modelSrc: model,
     modelType: ModelType.llamacppCompletion,
-    modelConfig: { ctx_size: 4096 }
+    modelConfig: { ctxSize: 4096 }
   })
 
   t.is(resolved.status, 'resolved')
@@ -170,13 +170,13 @@ test('resolve load: takes the config and artifact keys from the plugin', async (
   const resolved = await resolveLoadFromStubs({
     modelSrc: model,
     modelType: ModelType.llamacppCompletion,
-    modelConfig: { ctx_size: 4096, companionSrc: companion }
+    modelConfig: { ctxSize: 4096, companionSrc: companion }
   })
 
   t.is(resolved.status, 'resolved')
   if (resolved.status !== 'resolved') return
   t.alike(resolved.artifacts, { companionPath: companion }, 'keyed as the engine reads it')
-  t.alike(resolved.modelConfig, { ctx_size: 4096 }, 'the source field is stripped')
+  t.alike(resolved.modelConfig, { ctxSize: 4096 }, 'the source field is stripped')
   await resolved.release()
 })
 
@@ -230,6 +230,41 @@ test('resolve load: a source with no registry coordinates resolves no stub', asy
   t.is(resolved.reason, 'unresolvable-ref')
 })
 
+// No fitter reads a compiled Core ML bundle, and the registry has no stub of a
+// directory: the plugin's fit request answers for the load instead.
+test('resolve load: a Core ML bundle source is passed through without a stub', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.llamacppCompletion))
+  const model = scratchFile('model.gguf')
+  const looked: string[] = []
+
+  for (const bundle of [
+    'registry://s3/qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc',
+    '/missing/models/taesd_decoder.mlmodelc/'
+  ]) {
+    const resolved = await resolveLoadFromStubs(
+      {
+        modelSrc: model,
+        modelType: ModelType.llamacppCompletion,
+        modelConfig: { companionSrc: bundle }
+      },
+      {
+        getEntry: async (registryPath) => {
+          looked.push(registryPath)
+          return null
+        }
+      }
+    )
+
+    t.is(resolved.status, 'resolved', bundle)
+    if (resolved.status !== 'resolved') continue
+    t.alike(resolved.artifacts, { companionPath: bundle })
+    await resolved.release()
+  }
+  t.alike(looked, [], 'the registry is never asked for a bundle stub')
+})
+
 test('resolve load: a registry address names its catalog entry to the registry', async (t) => {
   clearPlugins()
   t.teardown(clearPlugins)
@@ -275,7 +310,7 @@ test('resolve load: a minimax pair on disk resolves to the artifacts its plugin 
   await resolved.release()
 })
 
-test('resolve load: a minimax load naming both useGPU and device throws as the load does', async (t) => {
+test('resolve load: a minimax load naming both useGpu and device throws as the load does', async (t) => {
   clearPlugins()
   t.teardown(clearPlugins)
   registerPlugin(audioGenPlugin)
@@ -287,7 +322,7 @@ test('resolve load: a minimax load naming both useGPU and device throws as the l
         engine: 'minimax',
         lmModelSrc: scratchFile('mm3-lm-q8.gguf'),
         synthModelSrc: scratchFile('mm3-synth-q8.gguf'),
-        useGPU: true,
+        useGpu: true,
         device: 'gpu'
       }
     }),
@@ -394,7 +429,11 @@ test('resolve load: a partly downloaded model in the cache is not read', async (
   t.is(resolved.reason, 'files-only-engine')
 })
 
-for (const modelType of [ModelType.ggmlClassification, ModelType.ggmlImageEmbedding]) {
+for (const modelType of [
+  ModelType.ggmlClassification,
+  ModelType.ggmlImageEmbedding,
+  ModelType.ggmlStereoDepth
+]) {
   test(`resolve load: a ${modelType} source not on disk fetches no stub`, async (t) => {
     clearPlugins()
     t.teardown(clearPlugins)

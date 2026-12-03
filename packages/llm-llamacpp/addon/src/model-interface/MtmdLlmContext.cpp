@@ -128,6 +128,10 @@ void MtmdLlmContext::initializeCommonState() {
 
   // An empty `chat_template` uses the template embedded in the GGUF.
   tmpls_ = common_chat_templates_init(modelCtx_.model, params_.chat_template);
+  if (params_.use_jinja) {
+    reasoningEffortLevels_ =
+        loadReasoningEffortLevels(tmpls_.get(), modelCtx_.model);
+  }
   historyReasoningTags_ =
       qvac_lib_inference_addon_llama::utils::historyReasoningTags(
           tmpls_.get(), modelCtx_.model, params_.use_jinja);
@@ -427,6 +431,9 @@ void MtmdLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
   };
@@ -444,6 +451,8 @@ void MtmdLlmContext::tokenizeChat(
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // See TextLlmContext::tokenizeChat.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -572,14 +581,15 @@ size_t MtmdLlmContext::countChatTokens(
 
 LlmContext::EvalMessageResult MtmdLlmContext::evalMessage(
     const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-    bool prefill) {
-  return evalMessageWithTools(chatMsgs, {}, isCacheLoaded, prefill);
+    bool prefill, const CancelRequested& cancelRequested) {
+  return evalMessageWithTools(
+      chatMsgs, {}, isCacheLoaded, prefill, cancelRequested);
 }
 
 LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
     const std::vector<common_chat_msg>& chatMsgs,
     const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-    bool prefill) {
+    bool prefill, const CancelRequested& cancelRequested) {
   // Clear per-inference rollback state before capturing this request's generic
   // prefill-entry checkpoint.
   requestRollback_.clear();
@@ -719,7 +729,10 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
   const auto prefillStart = std::chrono::steady_clock::now();
 
   size_t ledgerEntryIndex = 0;
-  for (size_t i = 0; i < nChunks; i++) {
+  for (size_t i = 0; i < nChunks || stopGeneration_.load(); i++) {
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
+    }
     // Checked before every chunk, reused or not, so a cancel lands before
     // anything in it is decoded, the reconciled suffix decoded by hand below
     // included.
@@ -838,9 +851,16 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
                 "[MtmdLlm] failed to decode reconciled text suffix");
           }
           processSpeculativeBatch(*textBatch);
+          if (cancelRequested && cancelRequested()) {
+            stopGeneration_.store(true);
+            break;
+          }
           if (checkpointOffset.has_value() && offset == *checkpointOffset) {
             captureHistoryCheckpoint(nPastLocal);
           }
+        }
+        if (stopGeneration_.load()) {
+          continue;
         }
         continue;
       }
@@ -914,6 +934,9 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
           "[MtmdLlm] failed to eval chunk " + std::to_string(i);
       throw qvac_errors::StatusError(
           ADDON_ID, toString(EncoderFailed), errorMsg);
+    }
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
     }
   }
   current_.pos = nPastLocal;
@@ -1122,8 +1145,11 @@ LlmContext::GenerateResponseResult MtmdLlmContext::generateResponse(
     common_sampler_accept(smpl_.get(), tokenId, true);
     --nRemain;
 
-    std::string tokenStr =
-        common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+    std::string tokenStr = common_token_to_piece(
+        modelCtx_.lctx,
+        tokenId,
+        rendersTokenAsText(
+            params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
     if (outputCallback) {
       std::string completeChars = utf8Buffer_.addToken(tokenStr);
       if (!completeChars.empty()) {
@@ -1430,6 +1456,7 @@ void MtmdLlmContext::resetStateKeepingMemory(bool resetStats) {
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
   thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   llama_synchronize(modelCtx_.lctx);
   if (resetStats) {
     llama_perf_context_reset(modelCtx_.lctx);
@@ -2180,7 +2207,7 @@ llama_pos MtmdLlmContext::evalMediaSegment(size_t mediaIndex, llama_pos pos) {
 }
 
 void MtmdLlmContext::onPrefillComplete(
-    llama_pos currentPos, size_t prefillTokenCount) {
+    llama_pos currentPos, size_t prefillKvCells) {
   // Trailing text advances positions and KV cells 1:1; media cells were
   // already accounted by evalMediaSegment.
   advanceTextSpan(currentPos);
@@ -2518,8 +2545,11 @@ SequenceStepResult MtmdLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty() && outputCallback) {
     outputCallback(completeChars);

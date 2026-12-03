@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.38.3] - 2026-12-02
+
+### Features
+
+- Run the FLUX.2-klein denoiser and optional text encoder through Core ML
+  on macOS and iOS. The addon accepts `files.coremlDiffusion` and
+  `files.coremlTextEncoder` ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+- Support initial-image editing and single-reference editing with the
+  FLUX.2 Core ML denoiser ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+
+### Changed
+
+- Update the engine pin to include on-demand Core ML loading on iOS and
+  the FLUX.2 reference denoiser
+  ([engine #87](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/87),
+  [engine #88](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/88)).
+
+## [0.38.2] - 2026-11-30
+
+### Fixes
+
+- Fix the Windows JVM exiting when loading diffusion. Require `cmake-bare`
+  1.9.0 or newer so addons resolve Bare symbols from the runtime library
+  when hosted inside Java ([#6049](https://github.com/tetherto/qvac/pull/6049)).
+- Complete Linux CUDA backend runtime isolation by including
+  `__cxa_pure_virtual` in its private static C++ runtime. Require `ggml`
+  `2026-11-01#2`, which rejects installed Linux backend modules with
+  unresolved C++ runtime symbols or shared C++ runtime dependencies
+  ([registry #516](https://github.com/tetherto/qvac-registry-vcpkg/pull/516)).
+
+## [0.38.1] - 2026-11-24
+
+### Features
+
+- Support SDXL with the Core ML UNet sidecar. `files.coremlUnet` also accepts a
+  folder of UNet chunks (`*chunk1.mlmodelc`, `*chunk2.mlmodelc`), which SDXL
+  uses to fit the Neural Engine on iOS. On an iPhone 16, SDXL at 768×768 with
+  20 steps takes about 33 s per image with the mixed 4.5-bit UNet and the
+  TAESDXL Core ML decoder
+  ([engine #73](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/73)).
+
+### Fixes
+
+- Fix flat or blank images from SD 1.x/2.x, SDXS and SDXL on Metal whenever
+  the CFG scale is above 1. Batched CFG runs the UNet on two images at once,
+  and ggml's Metal GroupNorm normalized only the first
+  ([engine #73](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/73)).
+
+### Changed
+
+- Require `stable-diffusion-cpp` `2026-11-01#4` for the SDXL Core ML UNet and
+  the Metal GroupNorm fix
+  ([registry #508](https://github.com/tetherto/qvac-registry-vcpkg/pull/508)).
+
 ## [0.38.0] - 2026-11-22
 
 ### Features
