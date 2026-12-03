@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Use registry ports `bergamot-translator >= 1.0.2#1` and `marian-dev >= 1.0.0#3`
+  so both honor the shared Windows CRT selection. Remove the temporary port
+  overlays and the older Marian override while keeping registry baselines unchanged
+  ([#5882](https://github.com/tetherto/qvac/pull/5882)).
+
 ## [0.29.0] - 2026-12-02
 
 ### Added
