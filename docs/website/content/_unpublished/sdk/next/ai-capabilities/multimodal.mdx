@@ -72,28 +72,6 @@ const history = [
 
 Each media part becomes a media marker at its own position in the rendered turn, so the model sees the text and each image in one turn, in order. A part is `{ type: 'text', text }` or `{ type: 'media', path }`; the file must exist on disk. Content parts are only valid on `user` messages.
 
-### Migrating from `attachments`
-
-`attachments` is deprecated and will be removed in a future release. It sends every image before the message text, so the model cannot tell which image the text refers to. Move each attachment into `content` as a media part, at the position the text refers to it:
-
-```js
-// Deprecated
-{ role: 'user', content: 'Compare these.', attachments: [{ path: a }, { path: b }] }
-
-// Ordered parts
-{
-  role: 'user',
-  content: [
-    { type: 'text', text: 'Compare ' },
-    { type: 'media', path: a },
-    { type: 'text', text: ' with ' },
-    { type: 'media', path: b }
-  ]
-}
-```
-
-To keep the old order exactly, put the media parts first and the text last. A message cannot use both `attachments` and content parts.
-
 ## Example
 
 The following script shows an example of multimodal completion with one image (and optionally two):

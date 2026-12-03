@@ -98,6 +98,10 @@ class QvacCompletionApiTest {
             "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>" +
                 answer("Paris") to "Paris",
             think + "<|message_model|><|content_text|>Partial\n" to "Partial",
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!") to "Hello!",
+            "<|message_model|><|content_text|>A" + answer("B") to "AB",
+            "<|message_model|>web_search<|content_invoke_tool_json|>{\"name\":\"web_search\"}" +
+                answer("Done") to "",
             "The header is <|message_model|>." to "The header is <|message_model|>.",
         )
         for ((raw, expected) in cases) {
@@ -580,31 +584,13 @@ class QvacCompletionApiTest {
             },
             history[0]["content"],
         )
-        assertFalse("attachments" in history[0])
     }
 
     @Test
-    @Suppress("DEPRECATION")
-    fun deprecatedAttachmentsStillReachTheWire() = runTest {
-        val history = sentPayload(listOf(QvacMessage.user("what is this?", listOf(QvacAttachment("/a.jpg")))))
-            .getValue("history").jsonArray.single().jsonObject
-
-        assertEquals(JsonPrimitive("what is this?"), history["content"])
-        assertEquals(
-            buildJsonArray { add(buildJsonObject { put("path", "/a.jpg") }) },
-            history["attachments"],
-        )
-    }
-
-    @Test
-    @Suppress("DEPRECATION")
     fun invalidPartsAreRejected() {
         val parts = listOf(QvacContentPart.Text("hi"))
         assertFailsWith<IllegalArgumentException> { QvacMessage("assistant", "", parts = parts) }
         assertFailsWith<IllegalArgumentException> { QvacMessage("user", "hi", parts = parts) }
-        assertFailsWith<IllegalArgumentException> {
-            QvacMessage("user", "", attachments = listOf(QvacAttachment("/a.jpg")), parts = parts)
-        }
     }
 
     private suspend fun sentPayload(history: List<QvacMessage>, tools: List<QvacTool> = emptyList()): JsonObject {

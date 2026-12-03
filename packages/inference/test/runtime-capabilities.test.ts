@@ -135,7 +135,7 @@ test('the default plugin set reports every QVAC contract at major 1', function (
       { id: 'classification', version: 1, operations: ['classify'], partialOperations: [] },
       {
         id: 'completion',
-        version: 1,
+        version: 2,
         operations: ['batchCompletionStream', 'calcTokens', 'completionStream'],
         partialOperations: []
       },

@@ -144,8 +144,18 @@ test('a cpu load is unknown', { timeout: 600_000 }, async (t) => {
   const fit = await assess(await modelPath(), { device: 'cpu' })
 
   t.is(fit.status, 'unknown')
+  t.is(fit.reason, 'cpu-load')
   t.alike(fit.devices, [])
   t.alike(fit.stats, {})
+})
+
+// The fitter answers these without reading the second file, so any path names it.
+test('an unknown load names why', { timeout: 600_000 }, async (t) => {
+  const file = await modelPath()
+
+  t.is((await assess(file, { lora: file })).reason, 'lora-adapter')
+  t.is((await assess(file, { fit: 'off' })).reason, 'fit-disabled')
+  t.absent((await assess(file)).reason, 'a verdict carries no reason')
 })
 
 // ggml-org's quant keeps the MTP layers; unsloth's strips them, so the

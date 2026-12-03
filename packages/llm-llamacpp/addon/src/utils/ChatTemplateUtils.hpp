@@ -178,6 +178,18 @@ struct PromptRenderResult {
   bool toolDefinitionsDropped = false;
 };
 
+struct ReasoningEffortLevels {
+  std::vector<std::string> defaultLevels;
+  std::optional<std::vector<std::string>> toolUseLevels;
+};
+
+ReasoningEffortLevels loadReasoningEffortLevels(
+    const common_chat_templates* tmpls, const llama_model* model);
+
+void applyReasoningEffort(
+    const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
+    const std::optional<std::string>& effort);
+
 /**
  * @brief Applies chat templates to generate a prompt, with fallback handling
  * for models that don't support tools.
