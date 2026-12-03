@@ -514,6 +514,17 @@ if (VCPKG_LIBRARY_LINKAGE MATCHES "static" AND NOT DL_BACKENDS)
   file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/bin")
 endif()
 
+
+# Tool relocation can leave empty bin directories; keep directories with DLLs.
+foreach(_qvac_bin_dir IN ITEMS "${CURRENT_PACKAGES_DIR}/bin" "${CURRENT_PACKAGES_DIR}/debug/bin")
+  if(IS_DIRECTORY "${_qvac_bin_dir}")
+    file(GLOB _qvac_bin_contents "${_qvac_bin_dir}/*")
+    if(NOT _qvac_bin_contents)
+      file(REMOVE_RECURSE "${_qvac_bin_dir}")
+    endif()
+  endif()
+endforeach()
+
 set(QVAC_LICENSE_FILES "${SOURCE_PATH}/LICENSE")
 if(QVAC_CUTLASS_SOURCE_PATH)
   list(APPEND QVAC_LICENSE_FILES "${QVAC_CUTLASS_SOURCE_PATH}/LICENSE.txt")
