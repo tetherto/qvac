@@ -132,7 +132,7 @@ Each numbered group below is one commit. For each group:
 
 ## 10. Test-site verification
 
-- [ ] 10.1 Build and upload the seven in-place lines to the non-prod bucket from a workstation
+- [x] 10.1 Build and upload the seven in-place lines to the non-prod bucket from a workstation
 - [ ] 10.2 Deploy this branch to test 1 in shell mode, with the seven object ids and `DOCS_OBJECTS_ORIGIN` set to the non-prod bucket
 - [ ] 10.3 Run the test-site checks in the design's Migration Plan, step 3, RSC payloads first, and record the results in the pull request
 

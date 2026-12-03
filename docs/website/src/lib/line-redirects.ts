@@ -79,13 +79,15 @@ export const PROXIED_DEPTH = 5
  * a request with the slash is sent to the page's bare key. A splat cannot
  * drop the slash, so the root and each depth below it get a rule of their
  * own; a placeholder matches a segment with a dot in it when the path ends in
- * a slash. They come first, and only match the slash form. The splat follows,
- * for every request without the slash — a bare page, an asset, a Markdown
- * twin, a route payload — which a splat alone reaches when a segment above
- * the last carries a dot. Then the bare root's `301`, which must not precede
- * the root's own rule: a source without a splat matches with or without the
- * trailing slash. Last, the root's Markdown twin, which sits outside the
- * line's prefix.
+ * a slash. They come first, and only match the slash form. The bare root's
+ * `301` follows: a source without a splat matches with or without the
+ * trailing slash, so it must come after the root's own rule, and before the
+ * splat, which may otherwise read the bare root as the root with an empty
+ * rest and send it to a key ending in a slash. The splat then answers every
+ * request without the slash — a bare page, an asset, a Markdown twin, a route
+ * payload — which a splat alone reaches when a segment above the last carries
+ * a dot. Last, the root's Markdown twin, which sits outside the line's
+ * prefix.
  */
 export function proxiedLineRules(path: string, version: string, object: string, origin: string): string[] {
   const line = `${path}/${version}`
@@ -96,8 +98,8 @@ export function proxiedLineRules(path: string, version: string, object: string, 
   return [
     rule(`${line}/`, target, '200'),
     ...depths.map((placeholders) => rule(`${line}/${placeholders}/`, `${target}/${placeholders}`, '200')),
-    rule(`${line}/*`, `${target}/:splat`, '200'),
     rule(line, `${line}/`, '301'),
+    rule(`${line}/*`, `${target}/:splat`, '200'),
     rule(`${line}.md`, `${target}.md`, '200'),
   ]
 }

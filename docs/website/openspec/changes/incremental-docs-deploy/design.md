@@ -94,8 +94,8 @@ The rules are written in this order:
 3. Retired-line `301`s. Generated, unchanged.
 4. Each published line, the latest included. `<t>` is `<origin>/sdk/v0.25/<id>/sdk/v0.25`:
    - `/sdk/v0.25/  <t>  200`, then `/sdk/v0.25/:a/  <t>/:a  200` and one rule per depth up to five placeholders. The store's public endpoint answers no key ending in a slash (measured on the non-prod bucket: the key exists and answers 404), and a splat cannot drop the slash, so each slash form goes to the page's bare key. A placeholder matches a dotted segment when the path ends in a slash.
+   - `/sdk/v0.25  /sdk/v0.25/  301`. It is placed after the root's own rule, since placed before it, it would also match the slash form and loop. It is placed before the splat, which may otherwise read the bare root as the root with an empty rest and send it to a slash key.
    - `/sdk/v0.25/*  <t>/:splat  200`, for every request without the slash: a bare page, an asset, a Markdown twin, a route payload.
-   - `/sdk/v0.25  /sdk/v0.25/  301`. It is placed after the root's own rule. Placed before it, it would also match the slash form and loop.
    - `/sdk/v0.25.md  <t>.md  200`. The root's Markdown twin lives outside the line prefix.
 5. Each collection's aliases, after all its lines:
    - `/sdk/latest/*  /sdk/v0.25/:splat  302`

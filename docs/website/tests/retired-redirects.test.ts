@@ -67,7 +67,7 @@ describe('the generated rules', () => {
     ])
   })
 
-  it('proxy a line with an object: slash forms to bare keys, then the splat, the bare root and the root twin', () => {
+  it('proxy a line with an object: slash forms to bare keys, then the bare root, the splat and the root twin', () => {
     const withObjects: DocumentedSoftware = {
       ...demo,
       versions: [{ version: 'v1.2', folder: 'v1.2', current: true, object: 'abc123abc123' }, demo.versions[1]],
@@ -81,8 +81,8 @@ describe('the generated rules', () => {
       ['/demo/v1.2/:a/:b/:c/', `${target}/:a/:b/:c`, '200'],
       ['/demo/v1.2/:a/:b/:c/:d/', `${target}/:a/:b/:c/:d`, '200'],
       ['/demo/v1.2/:a/:b/:c/:d/:e/', `${target}/:a/:b/:c/:d/:e`, '200'],
-      ['/demo/v1.2/*', `${target}/:splat`, '200'],
       ['/demo/v1.2', '/demo/v1.2/', '301'],
+      ['/demo/v1.2/*', `${target}/:splat`, '200'],
       ['/demo/v1.2.md', `${target}.md`, '200'],
       // A line without an object is served from files in this build.
       ['/demo/v1.1/', '/demo/v1.1/index.html', '200'],
