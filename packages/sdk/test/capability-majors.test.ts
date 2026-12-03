@@ -413,6 +413,41 @@ test('a compatible request change keeps the major', function (t) {
   )
 })
 
+test('a request key the SDK still renames is not reported as removed', function (t) {
+  const published = snapshot({ request: object({ modelId: text, model_name: text }, ['modelId']) })
+  const current = snapshot({ request: object({ modelId: text, modelName: text }, ['modelId']) })
+  t.alike(findMajorProblems(published, current), [
+    'transcription@1: transcribe request: field "model_name" was removed'
+  ])
+  t.alike(
+    findMajorProblems(published, current, { transcribe: { renames: { model_name: 'modelName' } } }),
+    []
+  )
+})
+
+test('a renamed request key nested in a renamed block is still accepted', function (t) {
+  const published = snapshot({
+    request: object({ modelId: text, gen_params: object({ top_k: text }) }, ['modelId'])
+  })
+  const current = snapshot({
+    request: object({ modelId: text, genParams: object({ topK: text }) }, ['modelId'])
+  })
+  const renames = {
+    transcribe: {
+      renames: { gen_params: 'genParams' },
+      nested: { genParams: { renames: { top_k: 'topK' } } }
+    }
+  }
+  t.alike(findMajorProblems(published, current, renames), [])
+})
+
+test('x-replaced-by is a label, not a constraint', function (t) {
+  const before = object({ a: text })
+  const after = object({ a: { ...text, deprecated: true, 'x-replaced-by': 'b' } })
+  t.is(compare('request', before, after), undefined)
+  t.is(compare('response', before, after), undefined)
+})
+
 test('operation changes under the same major are reported', function (t) {
   t.alike(findMajorProblems(snapshot({}), snapshot({ optionalOperations: [] })), [
     'transcription@1: optional operation transcribeStream was removed'
@@ -497,20 +532,20 @@ test('the capability baseline compares completionOrchestrate under completion', 
     'turnLimit'
   ]
   t.alike(findMajorProblems(baseline(), changed), [
-    'completion@1: completionOrchestrate request: field "turnLimit" became required'
+    'completion@2: completionOrchestrate request: field "turnLimit" became required'
   ])
 
   const input = baseline()
   const toolResult = defOf(input, 'completionOrchestrate.input')
   toolResult['required'] = [...(toolResult['required'] as string[]), 'error']
   t.alike(findMajorProblems(baseline(), input), [
-    'completion@1: completionOrchestrate input: field "error" became required'
+    'completion@2: completionOrchestrate input: field "error" became required'
   ])
 
   const removed = baseline()
   for (const contract of removed.capabilities.contracts) contract.runtimeOperations = []
   t.alike(findMajorProblems(baseline(), removed), [
-    'completion@1: runtime operation completionOrchestrate was removed'
+    'completion@2: runtime operation completionOrchestrate was removed'
   ])
 })
 
@@ -532,7 +567,7 @@ test('real schema changes are judged by the field rules', function (t) {
   t.alike(
     findMajorProblems(baseline(), strict),
     [
-      'completion@1: completionStream response: new field "language" is in a strict object, which clients reject unknown fields in'
+      'completion@2: completionStream response: new field "language" is in a strict object, which clients reject unknown fields in'
     ],
     'a new completionStream response field'
   )

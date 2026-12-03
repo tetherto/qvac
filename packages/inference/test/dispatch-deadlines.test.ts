@@ -557,7 +557,7 @@ test('a completion with stream: false counts each buffered token as progress', a
     for await (const frame of handler({
       modelId,
       requestId: 'buffered',
-      history: [{ role: 'user', content: 'hello', attachments: [] }],
+      history: [{ role: 'user', content: 'hello' }],
       stream: false
     })) {
       frames.push(frame)

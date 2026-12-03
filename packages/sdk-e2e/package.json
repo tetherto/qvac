@@ -52,8 +52,8 @@
     "react-native-bare-kit": "^0.17.1"
   },
   "devDependencies": {
-    "@electron-forge/cli": "^7.11.2",
-    "@electron-forge/plugin-base": "^7.11.2",
+    "@electron-forge/cli": "^8.0.1",
+    "@electron-forge/plugin-base": "^8.0.1",
     "electron": "^42.4.1",
     "expo": "^58.0.23",
     "expo-asset": "~58.0.20",
