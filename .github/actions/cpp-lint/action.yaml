@@ -90,6 +90,8 @@ runs:
       id: install_bare_make
       continue-on-error: true
       shell: bash
+      env:
+        QVAC_SETUP_MSVC: "true"
       run: |
         node "${{ github.action_path }}/../../bare-toolchain/install.mjs"
 
