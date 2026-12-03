@@ -1875,6 +1875,27 @@ test('parseInklingFormat: header name is used when the payload has none', (t) =>
   t.alike(result.toolCalls[0]?.arguments, { city: 'Rome' })
 })
 
+test('parseInklingFormat: a call quoted with its header inside a block is made', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>I could emit ' + inklingCall('get_weather', { city: 'X' })
+  t.alike(
+    parseInklingFormat(text, pythonicTools).toolCalls.map((c) => c.arguments),
+    [{ city: 'X' }]
+  )
+})
+
+test('parseInklingFormat: a call after a block left open is made', (t) => {
+  for (const block of ['<|content_text|>Let me look.', '<|content_thinking|>Need the weather.']) {
+    const text = '<|message_model|>' + block + inklingCall('get_weather', { city: 'Lima' })
+    const result = parseInklingFormat(text, pythonicTools)
+    t.alike(
+      result.toolCalls.map((c) => c.arguments),
+      [{ city: 'Lima' }],
+      block
+    )
+  }
+})
+
 test('parseInklingFormat: malformed payload → PARSE_ERROR', (t) => {
   const text =
     '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":'

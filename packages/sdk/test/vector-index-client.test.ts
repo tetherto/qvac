@@ -439,3 +439,25 @@ test('vector index client: search sends nProbe only when given', async (t) => {
   t.is(rows.length, 2, 'batch search returns one list per query')
   t.absent('nProbe' in (sent[2]?.request ?? {}), 'an omitted nProbe is left off the wire')
 })
+
+test('vector index client: search sends allowedIds as wire ids only when given', async (t) => {
+  const { send, sent } = fakeTransport()
+  const { createVectorIndex } = createVectorIndexClient(send)
+  const index = await createVectorIndex({ dim: 2 })
+
+  const searching = index.search({ query: [1, 0], k: 3, allowedIds: [1, '2', 2n ** 63n] })
+  await searching
+  t.alike(sent[1]?.request, {
+    type: 'vectorIndex',
+    operation: 'search',
+    indexId: 'idx-1',
+    queries: [[1, 0]],
+    k: 3,
+    allowedIds: [1, '2', '9223372036854775808'],
+    requestId: searching.requestId
+  })
+  await index.search({ query: [1, 0], k: 3, allowedIds: [] })
+  t.alike(sent[2]?.request['allowedIds'], [], 'an empty allow-list is sent, not dropped')
+  await index.search({ query: [1, 0], k: 3 })
+  t.absent('allowedIds' in (sent[3]?.request ?? {}), 'an omitted allowedIds is left off the wire')
+})

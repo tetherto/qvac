@@ -65,7 +65,7 @@ for (const [label, file] of required) {
   if (!fs.existsSync(file)) {
     console.error(`Missing ${label}: ${file}`)
     console.error('Assemble the model dir with tts-cpp/scripts/assemble-cosyvoice3-model.py,')
-    console.error('and convert the LavaSR GGUFs with the scripts referenced in README.md')
+    console.error('and convert the LavaSR GGUFs with the scripts referenced in docs/lavasr.md')
     console.error('(or set COSYVOICE_MODEL_DIR / LAVASR_ENHANCER_GGUF / LAVASR_DENOISER_GGUF).')
     if (global.Bare) global.Bare.exit(1)
     else process.exit(1)
