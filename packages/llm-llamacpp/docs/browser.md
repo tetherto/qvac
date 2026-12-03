@@ -100,7 +100,8 @@ there after another page removed it.
 As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
 it finds in `checkpointSaveDir`. On WebGPU that resume aborts the engine (see
 below), so after `pause()` start the next run with a new `checkpointSaveDir`,
-or remove the pause checkpoint from OPFS first.
+or clear the pause checkpoint with `cancel()` before unloading. Removing it from OPFS
+directly does not reach a worker that already holds it.
 
 Non-ephemeral `cacheKey` runs and `saveCache()` also require OPFS because their
 contract promises durable files. Inference without a cache key, an ephemeral

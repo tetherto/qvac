@@ -904,21 +904,21 @@ test('invalid and orphan checkpoint generations preserve pending MEMFS state 20x
       const checkpointRoot = `/invalid-generations-${iteration}`
       await opfsWrite(
         root,
-        `${checkpointRoot}/malformed/${CHECKPOINT_COMPLETE_FILE}`,
+        `${checkpointRoot}/pause_checkpoint_step_malformed/${CHECKPOINT_COMPLETE_FILE}`,
         generationMarkerBytes('../escape')
       )
       await opfsWrite(
         root,
-        `${checkpointRoot}/missing/${CHECKPOINT_COMPLETE_FILE}`,
+        `${checkpointRoot}/pause_checkpoint_step_missing/${CHECKPOINT_COMPLETE_FILE}`,
         generationMarkerBytes('.qvac-data-missing')
       )
       await opfsWrite(
         root,
-        `${checkpointRoot}/orphan/.qvac-data-orphan/state.bin`,
+        `${checkpointRoot}/pause_checkpoint_step_orphan/.qvac-data-orphan/state.bin`,
         Uint8Array.of(7, iteration)
       )
       const module = { FS: memoryFs() }
-      const sentinel = `${checkpointRoot}/pending/state.bin`
+      const sentinel = `${checkpointRoot}/pause_checkpoint_step_pending/state.bin`
       module.FS.set(sentinel, Uint8Array.of(9, iteration))
 
       t.ok(await hydrateCheckpointTree(module, checkpointRoot), `root scanned ${iteration + 1}`)
