@@ -105,6 +105,17 @@ The jobs that run a target fetch its models first, from the package's one manife
 
 `nx.json`'s build `toolchain` pins the toolkit versions (`cuda` 13.0.3 and `cudaJetson` 12.6.3 among them; `setup-cuda`'s default is the same CUDA 13 pin), and its `hostSetup` names the toolkits each host installs for build and C++ lint jobs, whose native dependencies' exported CMake configs may look for them.
 
+The locked Bare toolchain installer also activates the Microsoft toolset and
+Release CRT pinned in [windows.json](../../.github/bare-toolchain/windows.json)
+for every Windows native job, including consumers that do not compile CUDA.
+Runners must have those versions installed; selection never falls back to a
+newer Visual Studio installation. The pin names the CRT's actual DLL file
+version, which can differ from its installation directory name. CMake uses
+`QVAC_MSVC_REDIST_DIR` for both packaging and consumer checks, and the vcpkg
+fingerprint includes the selected compiler and CRT versions. Update the pins
+together after provisioning the runners and validating CUDA compatibility;
+servicing updates require rebuilding the runtime owner and its consumers.
+
 ### Native dependencies
 
 A package that links another package's native build depends on that package's `link:platform` by name, not on `^build`:

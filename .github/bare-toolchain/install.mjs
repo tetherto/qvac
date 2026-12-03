@@ -48,3 +48,20 @@ for (const tool of ['bare-make', 'bare-link', 'clang', 'llvm-profdata']) {
   // bare-link requires its entry argument even when only printing the version.
   run(tool, tool === 'bare-link' ? ['--version', '.'] : ['--version'], { env })
 }
+
+// Providers and consumers need the same Microsoft headers, libraries and CRT,
+// including jobs that do not compile CUDA. clang-cl itself remains npm-locked.
+if (process.platform === 'win32' && process.env.GITHUB_ENV) {
+  run(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      join(dir, 'windows.ps1')
+    ],
+    { env, shell: false }
+  )
+}

@@ -47,7 +47,7 @@ jobs:
           node-version: lts/*
 
       - name: Unit tests
-        run: node --test .github/scripts/test/bare-toolchain.test.mjs
+        run: node --test .github/scripts/test/bare-toolchain.test.mjs .github/scripts/test/windows-toolchain.test.mjs
 
       - name: Install the locked bare toolchain
         run: node .github/bare-toolchain/install.mjs
