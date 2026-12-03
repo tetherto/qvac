@@ -90,9 +90,23 @@ export function packageManifestPath(docsRoot: string): string | null {
  */
 function lineDependencies(filePath: string, softwarePath: string, websiteRoot: string): Record<string, string> {
   const snapshot = snapshotRootOf(path.resolve(filePath), websiteRoot)
+  return snapshot ? snapshotDependencies(snapshot, softwarePath) : {}
+}
+
+/**
+ * The dependency ranges of a line, read from its snapshot under
+ * `.lines/<software>/<version>/`. Empty for a line with no snapshot or no
+ * manifest of its own.
+ */
+export function lineDependenciesOf(softwarePath: string, version: string, websiteRoot: string): Record<string, string> {
+  const snapshot = path.join(websiteRoot, '.lines', softwarePath.slice(1), version)
+  return existsSync(snapshot) ? snapshotDependencies(snapshot, softwarePath) : {}
+}
+
+function snapshotDependencies(snapshot: string, softwarePath: string): Record<string, string> {
   const declaration = declaredSoftware().find((entry) => entry.declaration.path === softwarePath)?.declaration
   const manifest = declaration && packageManifestPath(declaration.paths[0])
-  if (!snapshot || !manifest) return {}
+  if (!manifest) return {}
   const file = path.join(snapshot, manifest)
   if (!existsSync(file)) return {}
   const json = JSON.parse(readFileSync(file, 'utf-8')) as {

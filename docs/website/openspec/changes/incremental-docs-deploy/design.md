@@ -302,16 +302,12 @@ Accepted losses:
 There are two places for an image, each with its own role:
 
 - **An image of a versioned page** sits beside its MDX in `packages/<pkg>/docs/users/` and is referenced relatively (`![Diagram](./diagram.png)`).
-  - Fumadocs' `remarkImage`, on by default, turns it into an import.
-  - Next emits it under `_next/static/media/`, which in an object lives below the line's `assetPrefix`.
-  - The image is versioned and immutable with its line, and it never enters `public/`.
-  - The materializer already copies the whole documentation root, so the image travels with the line. That holds for objects, preview lines and local builds alike.
+  - `src/lib/remark-line-images.ts` rewrites the reference to the image's stable path inside the line, mirroring the source layout: `/sdk/v0.25/guide/diagram.png`. It runs before Fumadocs' `remarkImage`, which would otherwise turn the path into a bundler import.
+  - `scripts/copy-line-images.ts` copies the images of every line the build renders to that path under `public/` before `next build`, as gitignored build output. Next copies them into `out/`, inside the line's object.
+  - The image is versioned and immutable with its line, and it never enters the committed `public/`. The materializer already copies the whole documentation root, so the image travels with the line.
 - **A site-wide image** stays in `public/` and is referenced absolutely (`/screenshots/x.png`). Examples are logos, OG images, and images on unversioned pages. The shell serves it, and `public/` stays append-only (D11).
 
-The Markdown twin and the corpora are generated from the page source, so a relative image path in them would resolve against the `.md` URL and miss. Two steps close that:
-
-1. The build copies each relatively referenced image of a line to a stable path inside the line. It keeps the source layout, as in `/sdk/v0.25/guide/diagram.png`.
-2. The Markdown generator rewrites the relative path to that absolute URL.
+The Markdown twin and the corpora are generated from the same rewritten source, so they name the same absolute URL, which resolves.
 
 `check-links.ts` resolves `img[src]`, so a missing image fails the build.
 

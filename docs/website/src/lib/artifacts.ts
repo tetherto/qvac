@@ -100,14 +100,22 @@ export function lineIndexUrl(path: string, line: Line): string {
 }
 
 /**
- * Where a line's full corpus is published: the version-less path for the
- * current line, since that is where its content is served, and the versioned
- * path for every other.
+ * Where a line's full corpus is published: under the line's own version, the
+ * current line's included. The collection's version-less corpus path is an
+ * alias the shell redirects to the current line's.
  */
 export function lineCorpusUrl(path: string, line: Line): string {
-  return line.current
-    ? `${path}/llms-full.txt`
-    : `${path}/${line.version}/llms-full.txt`;
+  return `${path}/${line.version}/llms-full.txt`;
+}
+
+/** Where an unversioned collection's full corpus is published. */
+export function collectionCorpusUrl(path: string): string {
+  return `${path}/llms-full.txt`;
+}
+
+/** The pages of one unversioned collection, in URL order. */
+export function pagesOfCollection(path: string): Page[] {
+  return unversionedPages().filter((page) => page.url === path || page.url.startsWith(`${path}/`));
 }
 
 /** Where a collection's machine-readable line index is published. */
@@ -144,8 +152,9 @@ export function currentVersionOf(software: DocumentedSoftware): string | null {
 export function corpusHeader(
   scope:
     | {
-        kind: 'site';
-        collections: VersionedCollection[];
+        kind: 'collection';
+        path: string;
+        name: string;
         pages: number;
         withheld: number;
       }
@@ -163,7 +172,7 @@ export function corpusHeader(
     const { collection, line, pages } = scope;
     const { software, path } = collection;
     const standing = line.current
-      ? 'the current line, served at this collection’s version-less paths'
+      ? 'the current line, which this collection’s version-less and latest paths redirect to'
       : 'a past line, kept as it stood for that release';
 
     lines.push(
@@ -184,24 +193,15 @@ export function corpusHeader(
     );
   } else {
     lines.push(
-      '# QVAC Documentation — full text',
+      `# QVAC Documentation — ${scope.name}, full text`,
+      '',
+      `Every page below belongs to ${scope.path}, which applies to every release and publishes no versions.`,
       '',
       'Contents of this corpus:',
       '',
-      `- ${scope.pages} pages.`,
-      '- Every page of the collections that publish no versions.',
+      `- ${scope.pages} pages, the whole of ${scope.path}.`,
+      '- The versioned collections publish one corpus per line, under each line\'s version. Resolve them from /llms.txt.',
     );
-
-    for (const { software, path, lines: published } of scope.collections) {
-      const current = published.find((line) => line.current);
-      if (!current) continue;
-      const others = published.filter((line) => !line.current);
-      lines.push(
-        `- ${software.package} ${current.version}, the current line of ${path}. Other lines are not included here: ${others
-          .map((line) => `${line.version} → ${lineCorpusUrl(path, line)}`)
-          .join(', ')}`,
-      );
-    }
   }
 
   if (scope.withheld > 0) {

@@ -445,6 +445,23 @@
 /resources/rag-migration.md  /rag/migration.md  301
 
 # ======================================================================
+# RETIRED PER-PAGE SOCIAL IMAGES
+# ----------------------------------------------------------------------
+# Pages declare their collection's static image now. Link previews cache
+# the old per-page image URLs, so they land on the site's default image.
+# ======================================================================
+/og/docs/*   /og-welcome.png   301
+
+# ======================================================================
+# RETIRED SITE-WIDE CORPUS
+# ----------------------------------------------------------------------
+# Corpora are published per collection only, so no corpus mixes collections
+# or lines. Callers of the old site-wide corpus land on the resolver index,
+# which names every collection's and line's corpus.
+# ======================================================================
+/llms-full.txt   /llms.txt   301
+
+# ======================================================================
 # VERSION-LESS AND LATEST ALIASES
 # ----------------------------------------------------------------------
 # No page answers a versioned collection's version-less paths: every line

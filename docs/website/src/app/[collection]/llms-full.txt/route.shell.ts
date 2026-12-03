@@ -1,53 +1,41 @@
 import { notFound } from 'next/navigation';
 import { getLLMText } from '@/lib/get-llm-text';
-import { isReleaseNotesPage } from '@/lib/docs-open-graph';
-import {
-  corpusHeader,
-  pagesOfLine,
-  versionedCollection,
-  versionedCollections,
-} from '@/lib/artifacts';
+import { corpusHeader, pagesOfCollection } from '@/lib/artifacts';
+import { collectionTabs } from '@/lib/custom-tree';
+import { getDocumentedSoftware } from '@/lib/versions';
 
 // Resolves at build time so the corpus is written to
 // `out/<collection>/llms-full.txt` as a static file under `output: 'export'`.
 export const dynamic = 'force-static';
 export const revalidate = false;
 
+/** The collections that publish no versions: their corpus belongs to the shell. */
+function unversionedCollections() {
+  return collectionTabs.filter((tab) => getDocumentedSoftware(tab.url) === null);
+}
+
 export function generateStaticParams() {
-  return versionedCollections().map((collection) => ({
-    collection: collection.path.slice(1),
-  }));
+  return unversionedCollections().map((tab) => ({ collection: tab.url.slice(1) }));
 }
 
 /**
- * The current line's corpus, at the collection's version-less path — where
- * its content is served. Another line's corpus sits under that line's version
- * segment, in the sibling route.
- *
- * Release notes are left out, as they are from the site-wide corpus: they are
- * historical changelogs whose bulk text inflates the token count without
- * adding context an agent needs to use the release (QVAC-21379). They stay
- * listed in the line's index and fetchable one page at a time.
+ * The corpus of a collection that publishes no versions — Ecosystem,
+ * Resources — at its own path. It applies to every release, so it is built by
+ * the shell. A versioned collection publishes one corpus per line instead,
+ * under each line's version; its version-less corpus path is an alias the
+ * shell redirects to the current line's.
  */
 export async function GET(
   _request: Request,
   context: { params: Promise<{ collection: string }> },
 ) {
   const { collection: segment } = await context.params;
-  const collection = versionedCollection(`/${segment}`);
-  const line = collection?.lines.find((entry) => entry.current);
-  if (!collection || !line) notFound();
+  const tab = unversionedCollections().find((entry) => entry.url === `/${segment}`);
+  if (!tab) notFound();
 
-  const all = pagesOfLine(line);
-  const pages = all.filter((page) => !isReleaseNotesPage(page));
+  const pages = pagesOfCollection(tab.url);
   const texts = await Promise.all(pages.map(getLLMText));
-  const header = corpusHeader({
-    kind: 'line',
-    collection,
-    line,
-    pages: pages.length,
-    withheld: all.length - pages.length,
-  });
+  const header = corpusHeader({ kind: 'collection', path: tab.url, name: tab.title, pages: pages.length, withheld: 0 });
 
   return new Response([header, ...texts].join('\n\n'));
 }

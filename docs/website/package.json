@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "prebuild:examples": "npx tsc --noCheck --noResolve --skipLibCheck --module ESNext --target ESNext --rootDir ../../packages/sdk/examples --outDir ../../packages/sdk/dist/examples ../../packages/sdk/examples/*.ts ../../packages/sdk/examples/*/*.ts ../../packages/sdk/examples/*/*/*.ts && bun run scripts/copy-example-assets.ts",
-    "build": "npm run docs:materialize && npm run prebuild:examples && next build && bun run scripts/write-line-redirects.ts && bun run scripts/generate-llm-md-files.ts && npx @vahor/next-broken-links --ignore '/**/v[0-9]*' && bun run scripts/check-redirects.ts && bun run scripts/check-artifacts.ts && bun run scripts/check-navbar-links.ts && bun run scripts/check-breadcrumb-row.ts",
+    "build": "npm run docs:materialize && npm run prebuild:examples && bun run scripts/copy-line-images.ts && next build && bun run scripts/write-line-redirects.ts && bun run scripts/generate-llm-md-files.ts && npx @vahor/next-broken-links --ignore '/**/v[0-9]*' && bun run scripts/check-redirects.ts && bun run scripts/check-artifacts.ts && bun run scripts/check-navbar-links.ts && bun run scripts/check-breadcrumb-row.ts",
     "build:shell": "bun run scripts/build.ts shell",
     "build:object": "bun run scripts/build.ts object",
     "docs:materialize": "bun run scripts/materialize-lines.ts",

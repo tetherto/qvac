@@ -18,7 +18,6 @@ import {
 } from '@/lib/docs-open-graph';
 import { buildDocsJsonLd } from '@/lib/docs-json-ld';
 import { inkeepMetaTags } from '@/lib/page-attributes';
-import { QVAC_DOC_OG_HEIGHT, QVAC_DOC_OG_WIDTH } from '@/lib/qvac-doc-og';
 
 function TitleText({
   title,
@@ -147,8 +146,9 @@ export async function generateMetadata(
       images: [
         {
           url: ogImage.url,
-          width: QVAC_DOC_OG_WIDTH,
-          height: QVAC_DOC_OG_HEIGHT,
+          // Every static social image is drawn at the size link previews expect.
+          width: 1200,
+          height: 630,
           alt: 'QVAC documentation',
         },
       ],

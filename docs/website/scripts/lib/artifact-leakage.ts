@@ -71,9 +71,9 @@ const NAVIGATIONAL = ['/llms.txt', '/versions.json'];
 /**
  * Which line a URL belongs to. A path under a versioned collection carrying a
  * published version segment belongs to that line, and one carrying `preview`
- * to the unreleased line a preview build materializes; one carrying none
- * belongs to the current line, because that is what the version-less paths
- * serve.
+ * to the unreleased line a preview build materializes. One carrying `latest`
+ * or no segment at all is an alias the shell redirects to the current line,
+ * so it belongs to the current line.
  */
 export function classifyUrl(url: string, collections: Collection[]): UrlClass {
   const path = normalize(url);
@@ -90,9 +90,7 @@ export function classifyUrl(url: string, collections: Collection[]): UrlClass {
   if (segment === PREVIEW) {
     return { kind: 'line', collection: collection.path, version: PREVIEW };
   }
-  const explicit = collection.lines.find(
-    (line) => line.version === segment && !line.current,
-  );
+  const explicit = collection.lines.find((line) => line.version === segment);
   const line = explicit ?? collection.lines.find((entry) => entry.current);
   if (!line) return { kind: 'unversioned' };
 
@@ -103,9 +101,10 @@ export function classifyUrl(url: string, collections: Collection[]): UrlClass {
  * Why a reference is not allowed from `scope`, or null when it is.
  *
  * Inside its own collection an artifact may name only its own line. Another
- * versioned collection may be named, but only at its current line: the lines
- * of two collections are cut independently, so nothing pins one release of the
- * SDK to one release of the CLI. Everything unversioned is free.
+ * versioned collection may be named at its current line, which includes its
+ * `latest` alias, or at the line the artifact's own package depends on:
+ * `dependencyLine` answers which line that is, read from the line's
+ * `package.json`. Everything unversioned is free.
  *
  * A `scope` of null is an artifact above the lines — the root router, a
  * collection resolver, the site corpus. Naming every line is what those are
@@ -115,6 +114,7 @@ export function leakReason(
   url: string,
   scope: Scope | null,
   collections: Collection[],
+  dependencyLine: (scope: Scope, target: string) => string | null = () => null,
 ): string | null {
   if (!scope) return null;
 
@@ -131,8 +131,9 @@ export function leakReason(
     .find((entry) => entry.path === target.collection)
     ?.lines.find((line) => line.current);
   if (current && target.version === current.version) return null;
+  if (dependencyLine(scope, target.collection) === target.version) return null;
 
-  return `belongs to line ${target.version} of ${target.collection}, which is not that collection's current line`;
+  return `belongs to line ${target.version} of ${target.collection}, which is neither that collection's current line nor the line this one depends on`;
 }
 
 /** Extensions a URL may legitimately end on, kept when trimming punctuation. */

@@ -41,6 +41,7 @@
 
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   classifyUrl,
@@ -52,9 +53,12 @@ import {
   type Collection,
   type Scope,
 } from './lib/artifact-leakage.js';
+import { DOCUMENTED_SOFTWARE } from '../src/lib/versions.js';
+import { dependencySegment, lineDependenciesOf } from '../src/lib/remark-line-links.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const OUT_DIR = path.resolve(SCRIPT_DIR, '..', 'out');
+const DOCS_WEBSITE_DIR = path.resolve(SCRIPT_DIR, '..');
+const OUT_DIR = path.join(DOCS_WEBSITE_DIR, 'out');
 
 /** Files Next.js writes for its own client navigation, not site content. */
 const INTERNAL_PREFIX = '__next.';
@@ -112,6 +116,27 @@ async function rootPrefixes(): Promise<string[]> {
     .map((entry) => `/${entry.name}`);
 }
 
+/**
+ * The line of `target` a line's links into it resolve to, from the line's own
+ * `package.json` — the same rule the build applies to its links.
+ */
+function dependencyLine(scope: Scope, target: string): string | null {
+  const software = DOCUMENTED_SOFTWARE.find((entry) => entry.path === target);
+  if (!software) return null;
+  return dependencySegment(software, lineDependenciesOf(scope.collection, scope.version, DOCS_WEBSITE_DIR));
+}
+
+/**
+ * The collections that publish no versions: the top-level content folders no
+ * versions file documents.
+ */
+function unversionedCollectionPaths(): string[] {
+  const versioned = new Set(DOCUMENTED_SOFTWARE.map((software) => software.path.split('/')[1]));
+  return readdirSync(path.join(DOCS_WEBSITE_DIR, 'content', 'docs'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !versioned.has(entry.name))
+    .map((entry) => `/${entry.name}`);
+}
+
 /** The artifacts to read, and the line each one speaks for. */
 function artifacts(
   collections: Collection[],
@@ -126,7 +151,12 @@ function artifacts(
   }
 
   add('/llms.txt', 'list', null);
-  add('/llms-full.txt', 'corpus', null);
+
+  // Each collection that publishes no versions carries its own corpus; there
+  // is no site-wide one.
+  for (const collection of unversionedCollectionPaths()) {
+    add(`${collection}/llms-full.txt`, 'corpus', null);
+  }
 
   for (const collection of collections) {
     add(`${collection.path}/llms.txt`, 'list', null);
@@ -135,13 +165,7 @@ function artifacts(
     for (const line of collection.lines) {
       const scope = { collection: collection.path, version: line.version };
       add(`${collection.path}/${line.version}/llms.txt`, 'list', scope);
-      add(
-        line.current
-          ? `${collection.path}/llms-full.txt`
-          : `${collection.path}/${line.version}/llms-full.txt`,
-        'corpus',
-        scope,
-      );
+      add(`${collection.path}/${line.version}/llms-full.txt`, 'corpus', scope);
     }
   }
 
@@ -296,7 +320,7 @@ async function main() {
 
   const collections = collectionsFromManifest();
   const served = servedPaths(files);
-  const prefixes = [...(await rootPrefixes()), '/llms.txt', '/llms-full.txt'];
+  const prefixes = [...(await rootPrefixes()), '/llms.txt'];
   const pages = pageUrls(served);
   const uncut = uncutLines(collections, served);
 
@@ -346,7 +370,7 @@ async function main() {
       } else {
         for (const url of extractUrls(header, prefixes)) {
           checkedUrls += 1;
-          const reason = leakReason(url, artifact.scope, collections);
+          const reason = leakReason(url, artifact.scope, collections, dependencyLine);
           if (reason) {
             problems.push(`${artifact.url} references ${url} in its header, which ${reason}`);
           }
@@ -361,7 +385,7 @@ async function main() {
       const carried = corpusPages(text);
       for (const page of carried) {
         checkedUrls += 1;
-        const reason = leakReason(page, artifact.scope, collections);
+        const reason = leakReason(page, artifact.scope, collections, dependencyLine);
         if (reason) problems.push(`${artifact.url} carries ${page}, which ${reason}`);
         if (!served.has(normalize(page))) {
           problems.push(`${artifact.url} carries ${page}, which the build does not serve`);
@@ -372,7 +396,7 @@ async function main() {
 
     for (const url of extractUrls(text, prefixes)) {
       checkedUrls += 1;
-      const reason = leakReason(url, artifact.scope, collections);
+      const reason = leakReason(url, artifact.scope, collections, dependencyLine);
       if (reason) problems.push(`${artifact.url} references ${url}, which ${reason}`);
       if (!served.has(normalize(url)) && !intoUncutLine(url)) {
         problems.push(`${artifact.url} references ${url}, which the build does not serve`);
@@ -406,7 +430,7 @@ async function main() {
     if (scope.kind !== 'line') continue;
     for (const link of extractUrls(text, prefixes)) {
       checkedUrls += 1;
-      const reason = leakReason(link, scope, collections);
+      const reason = leakReason(link, scope, collections, dependencyLine);
       if (reason) problems.push(`${url}.md references ${link}, which ${reason}`);
       if (!served.has(normalize(link))) {
         problems.push(`${url}.md references ${link}, which the build does not serve`);

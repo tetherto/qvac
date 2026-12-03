@@ -71,20 +71,20 @@ Each numbered group below is one commit. For each group:
 
 ## 6. Agent and SEO artifacts
 
-- [ ] 6.1 Turn `/sitemap.xml` into a sitemap index generated from the versions files, listing canonical versioned URLs only, and remove the duplicate-entry workaround
-- [ ] 6.2 Emit each object's `sitemap.xml`, and build objects as indexable production pages regardless of `DOCS_ALLOW_INDEXING`
-- [ ] 6.3 On a shell without `DOCS_ALLOW_INDEXING=true`, serve a `robots.txt` that disallows every path and a sitemap index with no children
-- [ ] 6.4 Extend `[collection]/llms-full.txt` to the unversioned collections
-- [ ] 6.5 Delete the root `llms-full.txt` route and add `/llms-full.txt /llms.txt 301`
-- [ ] 6.6 Update the dependents of the root corpus:
+- [x] 6.1 Turn `/sitemap.xml` into a sitemap index generated from the versions files, listing canonical versioned URLs only, and remove the duplicate-entry workaround
+- [x] 6.2 Emit each object's `sitemap.xml`, and build objects as indexable production pages regardless of `DOCS_ALLOW_INDEXING`
+- [x] 6.3 On a shell without `DOCS_ALLOW_INDEXING=true`, serve a `robots.txt` that disallows every path and a sitemap index with no children
+- [x] 6.4 Extend `[collection]/llms-full.txt` to the unversioned collections
+- [x] 6.5 Delete the root `llms-full.txt` route and add `/llms-full.txt /llms.txt 301`
+- [x] 6.6 Update the dependents of the root corpus (there is no `_headers` file in the repo, so no `Link` entry to drop):
   - drop the root corpus entry from `src/lib/for-ai-menu.ts` and `tests/for-ai-menu.test.ts`;
   - drop the `Link` entry from `_headers`;
   - point the guidance line in the `llms.txt` route to the per-collection corpora;
   - update `check-artifacts.ts`
-- [ ] 6.7 Check `public/llms.txt` against the `llms.txt` route, then fix or remove it
-- [ ] 6.8 Copy each relatively referenced image of a line to its stable path inside the line, in the source layout
-- [ ] 6.9 Rewrite relative image paths to those absolute URLs in the Markdown twins and the corpora, with tests
-- [ ] 6.10 Make `getPageImage` return the page's `ogImage` or its collection's static image, with `og-welcome.png` as default. Remove:
+- [x] 6.7 Check `public/llms.txt` against the `llms.txt` route, then fix or remove it
+- [x] 6.8 Copy each relatively referenced image of a line to its stable path inside the line, in the source layout
+- [x] 6.9 Rewrite relative image paths to those absolute URLs in the Markdown twins and the corpora, with tests
+- [x] 6.10 Make `getPageImage` return the page's `ogImage` or its collection's static image, with `og-welcome.png` as default. Remove:
   - the `og/docs/[...slug]` route;
   - `src/lib/qvac-doc-og.tsx`;
   - `src/lib/qvac-doc-og-fonts.ts`;

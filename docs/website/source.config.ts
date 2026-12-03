@@ -5,7 +5,7 @@ import {
   metaSchema,
 } from 'fumadocs-mdx/config';
 import lastModified from 'fumadocs-mdx/plugins/last-modified';
-import { remarkMdxMermaid } from 'fumadocs-core/mdx-plugins';
+import { remarkMdxMermaid, remarkStructure } from 'fumadocs-core/mdx-plugins';
 import { z } from "zod";
 import { resolve } from 'path';
 import rehypeKatex from 'rehype-katex';
@@ -14,6 +14,7 @@ import codeImport from 'remark-code-import';
 import { SCHEMA_TYPES } from './src/lib/docs-json-ld';
 import remarkLineLinks from './src/lib/remark-line-links';
 import remarkLineRoots from './src/lib/remark-line-roots';
+import remarkLineImages from './src/lib/remark-line-images';
 import { BUILD_TARGET, contentPatterns } from './src/lib/build-target';
 
 const websiteRoot = process.cwd();
@@ -53,18 +54,30 @@ export const docs = defineDocs({
 
 export default defineConfig({
   // Injects `page.data.lastModified: Date` from `git log -1` per MDX file at build time.
-  // Consumed by `app/sitemap.ts` to emit `<lastmod>` entries.
+  // Consumed by `src/lib/sitemaps.ts` to emit `<lastmod>` entries.
   plugins: [lastModified()],
   mdxOptions: {
-    remarkPlugins: [
-      remarkMath,
-      remarkMdxMermaid,
-      // Before `codeImport`: a materialized line imports its examples from its
-      // own snapshot, extracted from the commit it documents.
-      [remarkLineRoots, { websiteRoot, monorepoRoot }],
-      [codeImport, { rootDir: monorepoRoot }],
-      [remarkLineLinks, { websiteRoot }],
-    ],
+    // A function, to place plugins around Fumadocs' own: `remarkLineImages`
+    // must run before its `remarkImage`, and the rest before its
+    // `remarkStructure`, where an array would have put them.
+    remarkPlugins: (defaults) => {
+      const structure = defaults.findIndex(
+        (plugin) => (Array.isArray(plugin) ? plugin[0] : plugin) === remarkStructure,
+      );
+      const at = structure === -1 ? defaults.length : structure;
+      return [
+        remarkLineImages,
+        ...defaults.slice(0, at),
+        remarkMath,
+        remarkMdxMermaid,
+        // Before `codeImport`: a materialized line imports its examples from its
+        // own snapshot, extracted from the commit it documents.
+        [remarkLineRoots, { websiteRoot, monorepoRoot }],
+        [codeImport, { rootDir: monorepoRoot }],
+        [remarkLineLinks, { websiteRoot }],
+        ...defaults.slice(at),
+      ];
+    },
     rehypePlugins: (v) => [rehypeKatex, ...v],
   },
 });

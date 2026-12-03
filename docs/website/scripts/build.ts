@@ -36,6 +36,7 @@ export function planBuild(args: readonly string[]): { env: Record<string, string
       steps: [
         ['bun', 'run', 'scripts/materialize-lines.ts', '--preview-only', ...(preview ? ['--include-dev'] : [])],
         ['npm', 'run', 'prebuild:examples'],
+        ['bun', 'run', 'scripts/copy-line-images.ts'],
         ['npx', 'next', 'build'],
         ['bun', 'run', 'scripts/write-line-redirects.ts'],
         ['bun', 'run', 'scripts/generate-llm-md-files.ts'],
@@ -51,6 +52,7 @@ export function planBuild(args: readonly string[]): { env: Record<string, string
       steps: [
         ['bun', 'run', 'scripts/materialize-lines.ts', '--only', line],
         ['npm', 'run', 'prebuild:examples'],
+        ['bun', 'run', 'scripts/copy-line-images.ts'],
         ['npx', 'next', 'build'],
         ['bun', 'run', 'scripts/generate-llm-md-files.ts'],
       ],

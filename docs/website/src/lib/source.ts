@@ -33,22 +33,16 @@ export const source = loader({
 });
 
 /**
- * Open Graph image path for a page. Returns a static asset path when the page
- * defines `ogImage` in frontmatter, the collection-level fallback for an older
- * version line, or the dynamic `next/og` route for everything else.
- * @see https://www.fumadocs.dev/docs/integrations/og/next
+ * Open Graph image for a page: the page's own `ogImage` when its front matter
+ * names one, and otherwise its collection's static image. No image is rendered
+ * per page; the page's title and description travel as its own `og:title` and
+ * `og:description`, which link previews show as text beside the image.
  */
 export function getPageImage(page: InferPageType<typeof source>) {
   if (page.data.ogImage) {
     return { url: page.data.ogImage };
   }
-  const versionInfo = getVersionForPath(page.url);
-  if (versionInfo && !versionInfo.version.current) {
-    return { url: collectionOgFallback(versionInfo.software.path) };
-  }
-  return {
-    url: `/og/docs/${[...page.slugs, 'image.png'].join('/')}`,
-  };
+  return { url: collectionOgFallback(page.url) };
 }
 
 const OG_FALLBACKS: Record<string, string> = {
@@ -57,7 +51,9 @@ const OG_FALLBACKS: Record<string, string> = {
   '/rag': '/og-welcome.png',
 };
 
-function collectionOgFallback(path: string): string {
-  return OG_FALLBACKS[path] ?? '/og-welcome.png';
+/** The static image of the collection a page belongs to, or the site's default. */
+function collectionOgFallback(url: string): string {
+  const collection = Object.keys(OG_FALLBACKS).find((path) => url === path || url.startsWith(`${path}/`));
+  return collection ? OG_FALLBACKS[collection] : '/og-welcome.png';
 }
 
