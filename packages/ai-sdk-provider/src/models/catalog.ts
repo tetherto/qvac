@@ -40,8 +40,6 @@ export const qvacCatalog: readonly QvacCatalogEntry[] = [
   },
   { id: 'gpt-oss-20b', constant: 'GPT_OSS_20B_INST_Q4_K_M', name: 'GPT-OSS 20B' },
   { id: 'gpt-oss-120b', constant: 'GPT_OSS_120B_INST_Q4_K_M_SHARD', name: 'GPT-OSS 120B' },
-  { id: 'gemma4-2b', constant: 'GEMMA4_2B_MULTIMODAL_Q4_K_M', name: 'Gemma4 2B' },
-  { id: 'gemma4-4b', constant: 'GEMMA4_4B_MULTIMODAL_Q4_K_M', name: 'Gemma4 4B' },
   { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' },
   {
     id: 'inkling-2-mini',

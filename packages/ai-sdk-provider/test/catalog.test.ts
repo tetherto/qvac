@@ -55,8 +55,6 @@ test('findCatalogEntry includes larger agent-friendly model families', () => {
 
 test('findCatalogEntry includes the newer and larger chat models', () => {
   assert.equal(resolveModelConstant('qwen3.8-27b'), 'QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL')
-  assert.equal(resolveModelConstant('gemma4-2b'), 'GEMMA4_2B_MULTIMODAL_Q4_K_M')
-  assert.equal(resolveModelConstant('gemma4-4b'), 'GEMMA4_4B_MULTIMODAL_Q4_K_M')
   assert.equal(resolveModelConstant('inkling-2-mini'), 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M')
   assert.equal(
     resolveModelConstant('ternary-bonsai-2.5-27b'),

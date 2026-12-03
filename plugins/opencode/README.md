@@ -88,12 +88,11 @@ sensitive to model quality than short chatbots are.
 | `inkling-2-mini`                          | You want a 26B mixture-of-experts model.                                       | 17 GB download.                                                   |
 | `ternary-bonsai-2.5-27b`                  | You want a 27B-class model in a ternary build that fits less memory.           | 8 GB download.                                                    |
 | `gemma4-31b`                              | You want the larger Gemma4 local model and have enough memory.                 |                                                                   |
-| `gemma4-4b`, `gemma4-2b`                  | You want a small Gemma4 model for modest hardware.                             | Less reliable for tool-heavy workflows.                           |
 | `qwen3.5-4b`                              | You need a smaller/faster model for lighter code questions or modest hardware. | Less reliable for tool-heavy workflows than 9B and larger models. |
 | `qwen3.5-2b`                              | You are smoke-testing the plugin/server path or using a low-memory machine.    | Fast, but weak for real coding-agent work.                        |
 | `qwen3.5-0.8b`                            | You need the fastest health check or demo.                                     | Not recommended for reliable tool use or code reasoning.          |
 | `gpt-oss-120b`                            | You have a workstation with well over 64 GB of memory.                         | 63 GB download.                                                   |
-| `deepseek-v4-flash`, `qwen3.8-flash-next` | You run on server-class hardware.                                              | 91 GB and 111 GB downloads.                                       |
+| `deepseek-v4-flash`, `qwen3.8-flash-next` | You run on server-class hardware.                                              | 91 GB and 111 GB downloads. `deepseek-v4-flash` is a 2-bit build. |
 | `glm-5.3-flash`, `deepseek-v4.1-flash`    | You run on server-class hardware.                                              | 201 GB and 405 GB downloads.                                      |
 
 Friendly ids are easier to read and match the model picker. A raw constant
