@@ -168,7 +168,7 @@ jobs:
         uses: ./.github/actions/setup-cuda
         with:
           cuda-version: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.cuda }}
-          # Only commands that load it compile with MSVC 14.44; the rest keep the runner's default toolset, as on main.
+          # Keep CUDA's wrapper file; the shared installer pins the job's MSVC/CRT too.
           msvc-scope: file
       # Jetson's CUDA 12 beside the host's CUDA 13: only the package command that reads QVAC_CUDA_JETSON_PATH uses it.
       - if: contains(fromJSON(inputs.rows)[matrix.leg.i].setup, 'cuda-jetson')
