@@ -865,7 +865,6 @@ function setupParams(modelDir, overrides = {}) {
     trainDatasetDir: trainDatasetPath,
     outputParametersDir,
     learningRate: 1e-5,
-    lrMin: 1e-8,
     loraModules: 'attn_q,attn_k,attn_v,attn_o',
     assistantLossOnly: true,
     checkpointSaveSteps: 5,

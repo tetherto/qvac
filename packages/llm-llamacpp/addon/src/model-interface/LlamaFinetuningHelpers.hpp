@@ -112,6 +112,9 @@ uint32_t parseLoraModules(const std::string& modulesStr);
 
 // Learning rate scheduling functions
 bool parseLrScheduler(const std::string& name, LoraLrScheduleType& outType);
+// Learning rate for the 1-based optimizer step `step` of `state.totalSteps`.
+// Steps outside [1, totalSteps] clamp to the first or last step. Every step
+// gets a rate above zero while lrInit is above zero, even with lrMin = 0.
 float schedulerLrForStep(const LoraLrSchedulerState& state, int64_t step);
 ggml_opt_optimizer_params schedulerOptimizerParams(void* userdata);
 

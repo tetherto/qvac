@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Finetuning no longer aborts the process on its last optimizer step when
+  `lrMin` is left at its default of 0. The cosine and linear schedules ended
+  exactly at `lrMin`, and ggml rejects a learning rate of 0; the decay now
+  stops one step short of `lrMin`, so `lrMin: 1e-8` is no longer needed as a
+  workaround.
+
 ## [0.76.0] - 2026-12-02
 
 ### Added

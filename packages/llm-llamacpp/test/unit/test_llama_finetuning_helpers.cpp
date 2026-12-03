@@ -502,6 +502,80 @@ TEST(
   EXPECT_NEAR(lrPostWarmup, state.lrInit, 1e-6f);
 }
 
+TEST(LlamaFinetuningHelpers, SchedulerLrForStep_LinearDecayStopsShortOfLrMin) {
+  llama_finetuning_helpers::LoraLrSchedulerState state{};
+  state.lrInit = 1e-4f;
+  state.lrMin = 0.0f;
+  state.totalSteps = 4;
+  state.warmupSteps = 0;
+  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Linear;
+
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 1), 1e-4f);
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 2), 0.75e-4f);
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 3), 0.5e-4f);
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 4), 0.25e-4f);
+}
+
+// ggml-opt aborts the process on a learning rate of 0, so every optimizer
+// step must get a positive rate with the default lrMin of 0.
+TEST(
+    LlamaFinetuningHelpers,
+    SchedulerOptimizerParams_EveryStepPositiveWithZeroLrMin) {
+  using llama_finetuning_helpers::LoraLrScheduleType;
+  for (auto schedule :
+       {LoraLrScheduleType::Cosine,
+        LoraLrScheduleType::Linear,
+        LoraLrScheduleType::Constant}) {
+    for (int64_t warmup : {int64_t{0}, int64_t{3}, int64_t{20}}) {
+      SCOPED_TRACE(
+          "schedule=" + std::to_string(static_cast<int>(schedule)) +
+          " warmup=" + std::to_string(warmup));
+      llama_finetuning_helpers::LoraLrSchedulerState state{};
+      state.lrInit = 1e-5f;
+      state.lrMin = 0.0f;
+      state.totalSteps = 20;
+      state.warmupSteps = warmup;
+      state.schedule = schedule;
+
+      float previous = 0.0f;
+      for (int64_t step = 1; step <= state.totalSteps; ++step) {
+        auto params =
+            llama_finetuning_helpers::schedulerOptimizerParams(&state);
+        EXPECT_GT(params.adamw.alpha, 0.0f) << "step " << step;
+        EXPECT_GT(params.sgd.alpha, 0.0f) << "step " << step;
+        EXPECT_LE(params.adamw.alpha, state.lrInit) << "step " << step;
+        if (step == warmup + 1) {
+          EXPECT_FLOAT_EQ(params.adamw.alpha, state.lrInit);
+        }
+        if (step > warmup + 1) {
+          EXPECT_LE(params.adamw.alpha, previous) << "step " << step;
+        }
+        previous = params.adamw.alpha;
+      }
+      EXPECT_EQ(state.currentStep, state.totalSteps);
+    }
+  }
+}
+
+TEST(
+    LlamaFinetuningHelpers,
+    SchedulerLrForStep_CosineFinalStepPositiveOnLongRuns) {
+  llama_finetuning_helpers::LoraLrSchedulerState state{};
+  state.lrInit = 1e-5f;
+  state.lrMin = 0.0f;
+  state.totalSteps = 1000000;
+  state.warmupSteps = 0;
+  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Cosine;
+
+  EXPECT_GT(
+      llama_finetuning_helpers::schedulerLrForStep(state, state.totalSteps),
+      0.0f);
+}
+
 TEST(LlamaFinetuningHelpers, TryHandlePauseRequest_NullStateReturnsFalse) {
   EXPECT_FALSE(
       llama_finetuning_helpers::tryHandlePauseRequest(
