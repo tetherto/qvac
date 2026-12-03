@@ -131,7 +131,7 @@ if(SD_CUDA AND bare_target_value STREQUAL "linux-arm64")
   install(FILES
     "${VCPKG_INSTALLED_PATH}/share/ggml/flash-attention.txt"
     "${VCPKG_INSTALLED_PATH}/share/ggml/cutlass-spark.txt"
-    DESTINATION "prebuilds/${bare_target_value}/${module_name}")
+    DESTINATION "${bare_target_value}/${module_name}")
 endif()
 
   set(ADDON_SOURCES
