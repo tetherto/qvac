@@ -26,7 +26,7 @@ export const allModels = [
     endpointCategory: 'image'
   } as const,
   {
-    name: 'WAN2_1_I2V_14B_Q4_K_M',
+    name: 'WAN2_1_I2V_14B_480P_Q4_K_M',
     src: `registry://hf/city96/Wan2.1-I2V-14B-480P-gguf/resolve/b4b6b3b3f0f64975fb33b1d5d1a46ca24e065f03/wan2.1-i2v-14b-480p-Q4_K_M.gguf`,
     registryPath:
       'city96/Wan2.1-I2V-14B-480P-gguf/resolve/b4b6b3b3f0f64975fb33b1d5d1a46ca24e065f03/wan2.1-i2v-14b-480p-Q4_K_M.gguf',
@@ -45,7 +45,7 @@ export const allModels = [
     endpointCategory: 'image'
   } as const,
   {
-    name: 'WAN2_1_I2V_14B_Q4_K_M_1',
+    name: 'WAN2_1_I2V_14B_720P_Q4_K_M',
     src: `registry://hf/city96/Wan2.1-I2V-14B-720P-gguf/resolve/ea36d5421cc5f5c57e50067a432a8b2c16dd0dae/wan2.1-i2v-14b-720p-Q4_K_M.gguf`,
     registryPath:
       'city96/Wan2.1-I2V-14B-720P-gguf/resolve/ea36d5421cc5f5c57e50067a432a8b2c16dd0dae/wan2.1-i2v-14b-720p-Q4_K_M.gguf',
@@ -3148,7 +3148,7 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
-    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0',
     src: `registry://hf/qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/mmproj-visionpsy-nano-460m-flash-q8.gguf`,
     registryPath:
       'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/mmproj-visionpsy-nano-460m-flash-q8.gguf',
@@ -3167,7 +3167,7 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M',
     src: `registry://hf/qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/visionpsy-nano-460m-flash-q4_k_m-imat.gguf`,
     registryPath:
       'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/visionpsy-nano-460m-flash-q4_k_m-imat.gguf',
@@ -3186,7 +3186,7 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0',
     src: `registry://hf/qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/visionpsy-nano-460m-flash-q8_0.gguf`,
     registryPath:
       'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/a24fb9cdd1119406b15ff60b06a51f8438a931c1/visionpsy-nano-460m-flash-q8_0.gguf',
@@ -3205,7 +3205,7 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
-    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1',
+    name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
     src: `registry://hf/qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/mmproj-visionpsy-nano-460m-q8.gguf`,
     registryPath:
       'qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/mmproj-visionpsy-nano-460m-q8.gguf',
@@ -3224,7 +3224,7 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M',
     src: `registry://hf/qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/visionpsy-nano-460m-q4_k_m-imat.gguf`,
     registryPath:
       'qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/visionpsy-nano-460m-q4_k_m-imat.gguf',
@@ -3243,7 +3243,7 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
-    name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1',
+    name: 'VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
     src: `registry://hf/qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/visionpsy-nano-460m-q8_0.gguf`,
     registryPath:
       'qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/visionpsy-nano-460m-q8_0.gguf',
@@ -4399,7 +4399,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA',
+    name: 'BERGAMOT_AREN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-aren/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-aren/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -4529,7 +4529,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_1',
+    name: 'BERGAMOT_AZEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-azen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-azen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -4659,7 +4659,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_2',
+    name: 'BERGAMOT_BEEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-been/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-been/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -4789,7 +4789,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_3',
+    name: 'BERGAMOT_BGEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-bgen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-bgen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -4919,7 +4919,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_4',
+    name: 'BERGAMOT_BNEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-bnen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-bnen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5049,7 +5049,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_5',
+    name: 'BERGAMOT_BSEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-bsen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-bsen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5179,7 +5179,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_6',
+    name: 'BERGAMOT_CAEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-caen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-caen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5309,7 +5309,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_7',
+    name: 'BERGAMOT_CSEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-csen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-csen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5439,7 +5439,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_8',
+    name: 'BERGAMOT_DAEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-daen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-daen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5569,7 +5569,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_9',
+    name: 'BERGAMOT_DEEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-deen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-deen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5699,7 +5699,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_10',
+    name: 'BERGAMOT_ELEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-elen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-elen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5829,7 +5829,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_11',
+    name: 'BERGAMOT_ENAR_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enar/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enar/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -5959,7 +5959,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_12',
+    name: 'BERGAMOT_ENAZ_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enaz/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enaz/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -6089,7 +6089,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_13',
+    name: 'BERGAMOT_ENBG_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enbg/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enbg/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -6219,7 +6219,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_14',
+    name: 'BERGAMOT_ENBN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enbn/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enbn/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -6349,7 +6349,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_15',
+    name: 'BERGAMOT_ENBS_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enbs/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enbs/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -6479,7 +6479,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_16',
+    name: 'BERGAMOT_ENCA_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enca/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enca/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -6609,7 +6609,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_17',
+    name: 'BERGAMOT_ENCS_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-encs/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-encs/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -6739,7 +6739,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_18',
+    name: 'BERGAMOT_ENDA_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enda/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enda/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -6869,7 +6869,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_19',
+    name: 'BERGAMOT_ENDE_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ende/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ende/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -6999,7 +6999,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_20',
+    name: 'BERGAMOT_ENEL_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enel/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enel/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7129,7 +7129,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_21',
+    name: 'BERGAMOT_ENES_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enes/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enes/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7259,7 +7259,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_22',
+    name: 'BERGAMOT_ENET_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enet/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enet/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7389,7 +7389,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_23',
+    name: 'BERGAMOT_ENFA_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enfa/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enfa/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7519,7 +7519,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_24',
+    name: 'BERGAMOT_ENFI_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enfi/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enfi/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7649,7 +7649,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_25',
+    name: 'BERGAMOT_ENFR_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enfr/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enfr/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7779,7 +7779,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_26',
+    name: 'BERGAMOT_ENGU_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-engu/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-engu/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -7909,7 +7909,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_27',
+    name: 'BERGAMOT_ENHE_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enhe/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhe/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -8039,7 +8039,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_28',
+    name: 'BERGAMOT_ENHI_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enhi/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhi/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -8169,7 +8169,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_29',
+    name: 'BERGAMOT_ENHR_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enhr/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhr/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -8299,7 +8299,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_30',
+    name: 'BERGAMOT_ENHU_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enhu/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enhu/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -8429,7 +8429,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_31',
+    name: 'BERGAMOT_ENID_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enid/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enid/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -8559,7 +8559,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_32',
+    name: 'BERGAMOT_ENIS_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enis/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enis/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -8689,7 +8689,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_33',
+    name: 'BERGAMOT_ENIT_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enit/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enit/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -8819,7 +8819,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_34',
+    name: 'BERGAMOT_ENJA_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enja/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enja/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -8979,7 +8979,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_35',
+    name: 'BERGAMOT_ENKN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enkn/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enkn/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -9109,7 +9109,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_36',
+    name: 'BERGAMOT_ENKO_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enko/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enko/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -9269,7 +9269,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_37',
+    name: 'BERGAMOT_ENLT_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enlt/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enlt/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -9399,7 +9399,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_38',
+    name: 'BERGAMOT_ENLV_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enlv/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enlv/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -9529,7 +9529,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_39',
+    name: 'BERGAMOT_ENML_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enml/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enml/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -9659,7 +9659,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_40',
+    name: 'BERGAMOT_ENMS_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enms/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enms/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -9789,7 +9789,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_41',
+    name: 'BERGAMOT_ENNB_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ennb/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ennb/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -9919,7 +9919,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_42',
+    name: 'BERGAMOT_ENNL_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ennl/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ennl/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -10049,7 +10049,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_43',
+    name: 'BERGAMOT_ENNO_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enno/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enno/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -10179,7 +10179,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_44',
+    name: 'BERGAMOT_ENPL_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enpl/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enpl/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -10309,7 +10309,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_45',
+    name: 'BERGAMOT_ENPT_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enpt/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enpt/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -10439,7 +10439,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_46',
+    name: 'BERGAMOT_ENRO_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enro/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enro/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -10569,7 +10569,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_47',
+    name: 'BERGAMOT_ENRU_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enru/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enru/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -10699,7 +10699,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_48',
+    name: 'BERGAMOT_ENSK_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ensk/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensk/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -10829,7 +10829,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_49',
+    name: 'BERGAMOT_ENSL_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ensl/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensl/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -10959,7 +10959,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_50',
+    name: 'BERGAMOT_ENSQ_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ensq/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensq/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -11089,7 +11089,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_51',
+    name: 'BERGAMOT_ENSR_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ensr/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensr/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -11219,7 +11219,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_52',
+    name: 'BERGAMOT_ENSV_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ensv/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ensv/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -11349,7 +11349,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_53',
+    name: 'BERGAMOT_ENTA_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enta/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enta/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -11479,7 +11479,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_54',
+    name: 'BERGAMOT_ENTE_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ente/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ente/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -11609,7 +11609,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_55',
+    name: 'BERGAMOT_ENTH_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enth/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enth/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -11739,7 +11739,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_56',
+    name: 'BERGAMOT_ENTR_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-entr/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-entr/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -11869,7 +11869,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_57',
+    name: 'BERGAMOT_ENUK_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enuk/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enuk/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -11999,7 +11999,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_58',
+    name: 'BERGAMOT_ENVI_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-envi/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-envi/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -12129,7 +12129,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_59',
+    name: 'BERGAMOT_ENZH_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-enzh/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-enzh/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -12289,7 +12289,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_60',
+    name: 'BERGAMOT_ESEN_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-esen/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-esen/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -12419,7 +12419,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_61',
+    name: 'BERGAMOT_ETEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-eten/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-eten/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -12549,7 +12549,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_62',
+    name: 'BERGAMOT_FAEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-faen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-faen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -12679,7 +12679,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_63',
+    name: 'BERGAMOT_FIEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-fien/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-fien/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -12809,7 +12809,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_64',
+    name: 'BERGAMOT_FREN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-fren/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-fren/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -12939,7 +12939,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_65',
+    name: 'BERGAMOT_GUEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-guen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-guen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13069,7 +13069,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_66',
+    name: 'BERGAMOT_HBSEN_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-hbsen/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-hbsen/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -13199,7 +13199,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_67',
+    name: 'BERGAMOT_HEEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-heen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-heen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13329,7 +13329,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_68',
+    name: 'BERGAMOT_HIEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-hien/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-hien/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13459,7 +13459,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_69',
+    name: 'BERGAMOT_HREN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-hren/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-hren/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13589,7 +13589,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_70',
+    name: 'BERGAMOT_HUEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-huen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-huen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13719,7 +13719,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_71',
+    name: 'BERGAMOT_IDEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-iden/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-iden/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13849,7 +13849,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_72',
+    name: 'BERGAMOT_ISEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-isen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-isen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -13979,7 +13979,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_73',
+    name: 'BERGAMOT_ITEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-iten/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-iten/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14109,7 +14109,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_74',
+    name: 'BERGAMOT_JAEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-jaen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-jaen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14239,7 +14239,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_75',
+    name: 'BERGAMOT_KNEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-knen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-knen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14369,7 +14369,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_76',
+    name: 'BERGAMOT_KOEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-koen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-koen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14499,7 +14499,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_77',
+    name: 'BERGAMOT_LTEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-lten/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-lten/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14629,7 +14629,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_78',
+    name: 'BERGAMOT_LVEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-lven/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-lven/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14759,7 +14759,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_79',
+    name: 'BERGAMOT_MLEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-mlen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-mlen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -14889,7 +14889,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_80',
+    name: 'BERGAMOT_MSEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-msen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-msen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15019,7 +15019,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_81',
+    name: 'BERGAMOT_MTEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-mten/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-mten/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15149,7 +15149,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_82',
+    name: 'BERGAMOT_NBEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-nben/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-nben/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15279,7 +15279,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_83',
+    name: 'BERGAMOT_NLEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-nlen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-nlen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15409,7 +15409,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_84',
+    name: 'BERGAMOT_NNEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-nnen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-nnen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15539,7 +15539,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_85',
+    name: 'BERGAMOT_NOEN_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-noen/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-noen/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -15669,7 +15669,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_86',
+    name: 'BERGAMOT_PLEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-plen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-plen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15799,7 +15799,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_87',
+    name: 'BERGAMOT_PTEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-pten/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-pten/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -15929,7 +15929,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_88',
+    name: 'BERGAMOT_ROEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-roen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-roen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16059,7 +16059,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_89',
+    name: 'BERGAMOT_RUEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-ruen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-ruen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16189,7 +16189,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_90',
+    name: 'BERGAMOT_SKEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-sken/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sken/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16319,7 +16319,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_91',
+    name: 'BERGAMOT_SLEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-slen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-slen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16449,7 +16449,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_92',
+    name: 'BERGAMOT_SQEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-sqen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sqen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16579,7 +16579,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_93',
+    name: 'BERGAMOT_SREN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-sren/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sren/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16709,7 +16709,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_94',
+    name: 'BERGAMOT_SVEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-sven/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-sven/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16839,7 +16839,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_95',
+    name: 'BERGAMOT_TAEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-taen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-taen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -16969,7 +16969,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_96',
+    name: 'BERGAMOT_TEEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-teen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-teen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -17099,7 +17099,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_97',
+    name: 'BERGAMOT_THEN_2026_04_28_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-then/2026-04-28/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-then/2026-04-28/metadata.json',
     registrySource: 's3',
@@ -17229,7 +17229,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_98',
+    name: 'BERGAMOT_TREN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-tren/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-tren/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -17359,7 +17359,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_99',
+    name: 'BERGAMOT_UKEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-uken/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-uken/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -17489,7 +17489,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_100',
+    name: 'BERGAMOT_VIEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-vien/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-vien/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -17619,7 +17619,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'BERGAMOT_METADATA_101',
+    name: 'BERGAMOT_ZHEN_2025_12_18_METADATA',
     src: `registry://s3/qvac_models_compiled/bergamot/bergamot-zhen/2025-12-18/metadata.json`,
     registryPath: 'qvac_models_compiled/bergamot/bergamot-zhen/2025-12-18/metadata.json',
     registrySource: 's3',
@@ -17959,7 +17959,7 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
-    name: 'OCR_DOCTR',
+    name: 'OCR_DOCTR_RECOGNIZER',
     src: `registry://s3/qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/crnn_mobilenet_v3_small.gguf`,
     registryPath: 'qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/crnn_mobilenet_v3_small.gguf',
     registrySource: 's3',
@@ -17977,7 +17977,7 @@ export const allModels = [
     endpointCategory: 'ocr'
   } as const,
   {
-    name: 'OCR_DOCTR_1',
+    name: 'OCR_DOCTR_DETECTOR',
     src: `registry://s3/qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/db_mobilenet_v3_large.gguf`,
     registryPath: 'qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/db_mobilenet_v3_large.gguf',
     registrySource: 's3',
@@ -18729,10 +18729,89 @@ export const allModels = [
     engine: 'tts-ggml',
     quantization: '',
     params: '',
-    endpointCategory: 'speech'
+    endpointCategory: 'speech',
+    companionSet: {
+      setKey: '672e74b49c8592c0',
+      primaryKey: 'mecabDictPath',
+      files: [
+        {
+          key: 'mecabDictPath',
+          registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/char.bin',
+          registrySource: 's3',
+          targetName: 'char.bin',
+          expectedSize: 262496,
+          sha256Checksum: '81bba502ae48fa005a374819f15e44452eb68086a8b323ec20a044d514400832',
+          blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
+          blobBlockOffset: 2093023,
+          blobBlockLength: 5,
+          blobByteOffset: 137162353845,
+          primary: true
+        },
+        {
+          key: 'mecab:dicrc',
+          registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/dicrc',
+          registrySource: 's3',
+          targetName: 'dicrc',
+          expectedSize: 693,
+          sha256Checksum: 'add6bb131a75e69478961ea59712541ace3779f7c5daa4da80d281f097c9d4d1',
+          blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
+          blobBlockOffset: 2093028,
+          blobBlockLength: 1,
+          blobByteOffset: 137162616341
+        },
+        {
+          key: 'mecab:matrix.bin',
+          registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/matrix.bin',
+          registrySource: 's3',
+          targetName: 'matrix.bin',
+          expectedSize: 3463716,
+          sha256Checksum: 'ee44d7350cdcb680ebd699f83e121be1dc63310f8832d55bcb537a068177611a',
+          blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
+          blobBlockOffset: 2093029,
+          blobBlockLength: 53,
+          blobByteOffset: 137162617034
+        },
+        {
+          key: 'mecab:mecabrc',
+          registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/mecabrc',
+          registrySource: 's3',
+          targetName: 'mecabrc',
+          expectedSize: 123,
+          sha256Checksum: '7d7446bf89bbf5f0ae18ba108e265a3ca5ece1447cce34e2f37e318d925e7276',
+          blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
+          blobBlockOffset: 2093082,
+          blobBlockLength: 1,
+          blobByteOffset: 137166080750
+        },
+        {
+          key: 'mecab:sys.dic',
+          registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/sys.dic',
+          registrySource: 's3',
+          targetName: 'sys.dic',
+          expectedSize: 49198251,
+          sha256Checksum: '7b912bfe6d67824dd378187737c9c2c09254cf07a072e65349ff1585ea348432',
+          blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
+          blobBlockOffset: 2093083,
+          blobBlockLength: 751,
+          blobByteOffset: 137166080873
+        },
+        {
+          key: 'mecab:unk.dic',
+          registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/unk.dic',
+          registrySource: 's3',
+          targetName: 'unk.dic',
+          expectedSize: 5690,
+          sha256Checksum: '6903ccc5b0bc4dceeaa53b005da1b5b6c60636b581ce4aa6b9c41997d958e473',
+          blobCoreKey: 'd90c0263033385abdb2290a69936d5cef030d5c63c87baa33c3a4a2d01b84ca8',
+          blobBlockOffset: 2093834,
+          blobBlockLength: 1,
+          blobByteOffset: 137215279124
+        }
+      ]
+    }
   } as const,
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_1',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_DICRC',
     src: `registry://s3/qvac_models_compiled/chatterbox/mecab-ipadic/dicrc`,
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/dicrc',
     registrySource: 's3',
@@ -18750,7 +18829,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_2',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_MATRIX',
     src: `registry://s3/qvac_models_compiled/chatterbox/mecab-ipadic/matrix.bin`,
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/matrix.bin',
     registrySource: 's3',
@@ -18768,7 +18847,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_3',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_MECABRC',
     src: `registry://s3/qvac_models_compiled/chatterbox/mecab-ipadic/mecabrc`,
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/mecabrc',
     registrySource: 's3',
@@ -18786,7 +18865,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_4',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_SYS',
     src: `registry://s3/qvac_models_compiled/chatterbox/mecab-ipadic/sys.dic`,
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/sys.dic',
     registrySource: 's3',
@@ -18804,7 +18883,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_MECAB_IPADIC_CHATTERBOX_5',
+    name: 'TTS_MECAB_IPADIC_CHATTERBOX_UNK',
     src: `registry://s3/qvac_models_compiled/chatterbox/mecab-ipadic/unk.dic`,
     registryPath: 'qvac_models_compiled/chatterbox/mecab-ipadic/unk.dic',
     registrySource: 's3',
@@ -19236,7 +19315,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE',
+    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES',
     src: `registry://s3/qvac_models_compiled/ggml/cosy_voice/2026-07-23/merges.txt`,
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/merges.txt',
     registrySource: 's3',
@@ -19254,7 +19333,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1',
+    name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB',
     src: `registry://s3/qvac_models_compiled/ggml/cosy_voice/2026-07-23/vocab.json`,
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/vocab.json',
     registrySource: 's3',
@@ -19272,7 +19351,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE',
+    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_EN',
     src: `registry://s3/qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-en.gguf`,
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-en.gguf',
     registrySource: 's3',
@@ -19290,7 +19369,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1',
+    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH',
     src: `registry://s3/qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-zh-2.gguf`,
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-zh-2.gguf',
     registrySource: 's3',
@@ -19308,7 +19387,7 @@ export const allModels = [
     endpointCategory: 'speech'
   } as const,
   {
-    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2',
+    name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE',
     src: `registry://s3/qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-zh-female.gguf`,
     registryPath: 'qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-zh-female.gguf',
     registrySource: 's3',
@@ -20793,7 +20872,7 @@ export const allModels = [
     endpointCategory: 'transcription'
   } as const,
   {
-    name: 'WHISPER_Q8_0',
+    name: 'WHISPER_TINY_ACFT_Q8_0',
     src: `registry://s3/qvac_models_compiled/ggml/whisper/ggml-futo/2025-10-20/tiny_acft_q8_0.bin`,
     registryPath: 'qvac_models_compiled/ggml/whisper/ggml-futo/2025-10-20/tiny_acft_q8_0.bin',
     registrySource: 's3',
@@ -20811,7 +20890,7 @@ export const allModels = [
     endpointCategory: 'transcription'
   } as const,
   {
-    name: 'WHISPER_Q8_0_1',
+    name: 'WHISPER_TINY_EN_ACFT_Q8_0',
     src: `registry://s3/qvac_models_compiled/ggml/whisper/ggml-futo/2025-10-20/tiny_en_acft_q8_0.bin`,
     registryPath: 'qvac_models_compiled/ggml/whisper/ggml-futo/2025-10-20/tiny_en_acft_q8_0.bin',
     registrySource: 's3',
@@ -20831,8 +20910,8 @@ export const allModels = [
 ] as const
 
 export const FLUX_2_KLEIN_4B_VAE: ModelConstant<'image'> = allModels[0]
-export const WAN2_1_I2V_14B_Q4_K_M: ModelConstant<'image'> = allModels[1]
-export const WAN2_1_I2V_14B_Q4_K_M_1: ModelConstant<'image'> = allModels[2]
+export const WAN2_1_I2V_14B_480P_Q4_K_M: ModelConstant<'image'> = allModels[1]
+export const WAN2_1_I2V_14B_720P_Q4_K_M: ModelConstant<'image'> = allModels[2]
 export const WAN2_1_T2V_14B_Q8_0: ModelConstant<'image'> = allModels[3]
 export const MOSS_IMAGE_SFT_5B_BF16: ModelConstant<'image'> = allModels[4]
 export const MOSS_IMAGE_VAE: ModelConstant<'image'> = allModels[5]
@@ -20966,12 +21045,13 @@ export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> =
 export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[133]
 export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[134]
 export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[135]
-export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[136]
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[137]
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[138]
-export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = allModels[139]
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1: ModelConstant<'chat'> = allModels[140]
-export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = allModels[141]
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> =
+  allModels[136]
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M: ModelConstant<'chat'> = allModels[137]
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> = allModels[138]
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[139]
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M: ModelConstant<'chat'> = allModels[140]
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[141]
 export const QWEN3_8B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[142]
 export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[143]
 export const QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[144]
@@ -21142,8 +21222,8 @@ export const MARIAN_HI_EN_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModel
 export const MARIAN_HI_EN_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[616]
 export const MARIAN_HI_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[617]
 export const MARIAN_HI_HI_INDIC_320M_Q4_0: ModelConstant<'translation'> = allModels[618]
-export const OCR_DOCTR: ModelConstant<'ocr'> = allModels[619]
-export const OCR_DOCTR_1: ModelConstant<'ocr'> = allModels[620]
+export const OCR_DOCTR_RECOGNIZER: ModelConstant<'ocr'> = allModels[619]
+export const OCR_DOCTR_DETECTOR: ModelConstant<'ocr'> = allModels[620]
 export const OCR_CRAFT: ModelConstant<'ocr'> = allModels[621]
 export const OCR_LATIN: ModelConstant<'ocr'> = allModels[622]
 export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0: ModelConstant<'transcription'> = allModels[623]
@@ -21186,11 +21266,6 @@ export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[657]
 export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[658]
 export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[659]
 export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[660]
-export const TTS_MECAB_IPADIC_CHATTERBOX_1: ModelConstant<'speech'> = allModels[661]
-export const TTS_MECAB_IPADIC_CHATTERBOX_2: ModelConstant<'speech'> = allModels[662]
-export const TTS_MECAB_IPADIC_CHATTERBOX_3: ModelConstant<'speech'> = allModels[663]
-export const TTS_MECAB_IPADIC_CHATTERBOX_4: ModelConstant<'speech'> = allModels[664]
-export const TTS_MECAB_IPADIC_CHATTERBOX_5: ModelConstant<'speech'> = allModels[665]
 export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[666]
 export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[667]
 export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[668]
@@ -21214,11 +21289,11 @@ export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[685]
 export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[686]
 export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[687]
 export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[688]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE: ModelConstant<'speech'> = allModels[689]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1: ModelConstant<'speech'> = allModels[690]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE: ModelConstant<'speech'> = allModels[691]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_1: ModelConstant<'speech'> = allModels[692]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_2: ModelConstant<'speech'> = allModels[693]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[689]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[690]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[691]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[692]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[693]
 export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[694]
 export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[695]
 export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[696]
@@ -21299,5 +21374,131 @@ export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModel
 export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[771]
 export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[772]
 export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[773]
-export const WHISPER_Q8_0: ModelConstant<'transcription'> = allModels[774]
-export const WHISPER_Q8_0_1: ModelConstant<'transcription'> = allModels[775]
+export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[774]
+export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[775]
+
+/** @deprecated Use `WAN2_1_I2V_14B_480P_Q4_K_M`. Loads the same model. */
+export const WAN2_1_I2V_14B_Q4_K_M: ModelConstant<'image'> = {
+  ...allModels[1],
+  name: 'WAN2_1_I2V_14B_Q4_K_M'
+}
+
+/** @deprecated Use `WAN2_1_I2V_14B_720P_Q4_K_M`. Loads the same model. */
+export const WAN2_1_I2V_14B_Q4_K_M_1: ModelConstant<'image'> = {
+  ...allModels[2],
+  name: 'WAN2_1_I2V_14B_Q4_K_M_1'
+}
+
+/** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = {
+  ...allModels[136],
+  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
+}
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = {
+  ...allModels[137],
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M'
+}
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = {
+  ...allModels[138],
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
+}
+
+/** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = {
+  ...allModels[139],
+  name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
+}
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1: ModelConstant<'chat'> = {
+  ...allModels[140],
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1'
+}
+
+/** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
+export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = {
+  ...allModels[141],
+  name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
+}
+
+/** @deprecated Use `OCR_DOCTR_RECOGNIZER`. Loads the same model. */
+export const OCR_DOCTR: ModelConstant<'ocr'> = { ...allModels[619], name: 'OCR_DOCTR' }
+
+/** @deprecated Use `OCR_DOCTR_DETECTOR`. Loads the same model. */
+export const OCR_DOCTR_1: ModelConstant<'ocr'> = { ...allModels[620], name: 'OCR_DOCTR_1' }
+
+/** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`. Loads the same model. */
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE: ModelConstant<'speech'> = {
+  ...allModels[689],
+  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE'
+}
+
+/** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`. Loads the same model. */
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1: ModelConstant<'speech'> = {
+  ...allModels[690],
+  name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1'
+}
+
+/** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`. Loads the same model. */
+export const TTS_COSYVOICE3_VOICE_COSYVOICE: ModelConstant<'speech'> = {
+  ...allModels[691],
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE'
+}
+
+/** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`. Loads the same model. */
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_1: ModelConstant<'speech'> = {
+  ...allModels[692],
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1'
+}
+
+/** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`. Loads the same model. */
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_2: ModelConstant<'speech'> = {
+  ...allModels[693],
+  name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2'
+}
+
+/** @deprecated Use `WHISPER_TINY_ACFT_Q8_0`. Loads the same model. */
+export const WHISPER_Q8_0: ModelConstant<'transcription'> = {
+  ...allModels[774],
+  name: 'WHISPER_Q8_0'
+}
+
+/** @deprecated Use `WHISPER_TINY_EN_ACFT_Q8_0`. Loads the same model. */
+export const WHISPER_Q8_0_1: ModelConstant<'transcription'> = {
+  ...allModels[775],
+  name: 'WHISPER_Q8_0_1'
+}
+
+/** @deprecated This file loads as part of a model set, not on its own. */
+export const TTS_MECAB_IPADIC_CHATTERBOX_1: ModelConstant<'speech'> = {
+  ...allModels[661],
+  name: 'TTS_MECAB_IPADIC_CHATTERBOX_1'
+}
+
+/** @deprecated This file loads as part of a model set, not on its own. */
+export const TTS_MECAB_IPADIC_CHATTERBOX_2: ModelConstant<'speech'> = {
+  ...allModels[662],
+  name: 'TTS_MECAB_IPADIC_CHATTERBOX_2'
+}
+
+/** @deprecated This file loads as part of a model set, not on its own. */
+export const TTS_MECAB_IPADIC_CHATTERBOX_3: ModelConstant<'speech'> = {
+  ...allModels[663],
+  name: 'TTS_MECAB_IPADIC_CHATTERBOX_3'
+}
+
+/** @deprecated This file loads as part of a model set, not on its own. */
+export const TTS_MECAB_IPADIC_CHATTERBOX_4: ModelConstant<'speech'> = {
+  ...allModels[664],
+  name: 'TTS_MECAB_IPADIC_CHATTERBOX_4'
+}
+
+/** @deprecated This file loads as part of a model set, not on its own. */
+export const TTS_MECAB_IPADIC_CHATTERBOX_5: ModelConstant<'speech'> = {
+  ...allModels[665],
+  name: 'TTS_MECAB_IPADIC_CHATTERBOX_5'
+}
