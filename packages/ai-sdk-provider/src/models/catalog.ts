@@ -41,6 +41,7 @@ export const qvacCatalog: readonly QvacCatalogEntry[] = [
   { id: 'gpt-oss-20b', constant: 'GPT_OSS_20B_INST_Q4_K_M', name: 'GPT-OSS 20B' },
   { id: 'gpt-oss-120b', constant: 'GPT_OSS_120B_INST_Q4_K_M_SHARD', name: 'GPT-OSS 120B' },
   { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' },
+  { id: 'kat-coder-v2.5-dev', constant: 'MOE_35B_INST_Q4_K_M', name: 'KAT-Coder V2.5 Dev' },
   {
     id: 'inkling-2-mini',
     constant: 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M',
