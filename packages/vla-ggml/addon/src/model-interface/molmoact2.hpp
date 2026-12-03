@@ -6,10 +6,10 @@
 // KV schema and token protocol are specified in
 // scripts/README-molmoact2-converter.md.
 //
-// This file covers the prefill: vision, connector, image-feature injection and
-// the text model, ending in the per-layer K/V the action expert consumes
-// (MolmoAct2PrefillOutput). The action expert and its flow loop build on that
-// output; until they land, infer() throws.
+// Two phases. prefill() runs vision, connector, image-feature injection and
+// the text model, ending in the per-layer K/V (MolmoAct2PrefillOutput).
+// runExpert() projects those K/V once, integrates the flow with the action
+// expert and unnormalises the result. infer() chains the two.
 
 #include <cstdint>
 #include <memory>
@@ -72,11 +72,39 @@ struct MolmoAct2Hparams {
   int cross_mask_span_start = 0;
   int cross_mask_span_end = 0;
 
-  // Action expert interface (consumed by the expert, checked at load)
+  // Action expert
   int expert_num_layers = 0;
   int expert_context_kv_dim = 0;
+  int expert_hidden_size = 0;
+  int expert_num_heads = 0;
+  int expert_head_dim = 0;
+  int expert_ffn_length = 0;
+  float expert_rms_norm_eps = 0.0f;
+  float expert_qk_norm_eps = 0.0f;
+  float expert_rope_freq_base = 0.0f;
+  int expert_timestep_embed_dim = 0;
+  float expert_timestep_max_period = 0.0f;
   int max_action_dim = 0;
   int max_action_horizon = 0;
+
+  // Flow matching
+  int flow_num_steps = 0;
+  bool flow_mask_action_dim_padding = false;
+  int n_obs_steps = 0;
+};
+
+// One `molmoact2.norm.<tag>.*` entry: the robot-specific action shape and the
+// q01/q99 statistics that map the model's [-1, 1] output to robot units.
+struct MolmoAct2NormTag {
+  std::string tag;
+  int action_horizon = 0;
+  int n_action_steps = 0;
+  int action_dim = 0;
+  int num_cameras = 0;
+  std::vector<float> action_q01;
+  std::vector<float> action_q99;
+  // 0 = the dim is passed through unscaled (grippers).
+  std::vector<uint8_t> action_mask;
 };
 
 // Prefill request. Pixels are pre-patchified per camera, [num_patches,
@@ -106,6 +134,50 @@ struct MolmoAct2PrefillOutput {
   double vision_ms = 0.0;
   double prefill_ms = 0.0;
 };
+
+// Action expert request. The K/V and cross mask come from a prefill; the
+// reference dump's raw `kv.layer_i.{K,V}` can be loaded into a
+// MolmoAct2PrefillOutput to test the expert on its own.
+struct MolmoAct2ExpertInput {
+  const MolmoAct2PrefillOutput* prefill = nullptr;
+  // Trajectory entering `first_step`, row-major [action_horizon,
+  // max_action_dim]: the Gaussian noise for a full run.
+  const float* trajectory = nullptr;
+  // Flow steps to integrate, [first_step, first_step + n_steps). n_steps = 0
+  // runs through the last step. A single step fed a reference trajectory is
+  // how the tests check each step without accumulated error.
+  int first_step = 0;
+  int n_steps = 0;
+  // Stage names to copy back, spelled as in the reference dump:
+  // `expert.ctx_<l>.{K,V}`, `expert.step_<k>.{cond,action_embed_out,
+  // blk_<l>.out,final_out}`, `flow.step_<k>.{v,x_next}`.
+  std::set<std::string> capture;
+};
+
+struct MolmoAct2ExpertOutput {
+  // Normalised trajectory after the last integrated step, row-major
+  // [action_horizon, max_action_dim], padded dims zero.
+  std::vector<float> trajectory;
+  // Unnormalised chunk, row-major [n_actions, action_dim].
+  std::vector<float> actions;
+  int n_actions = 0;
+  int action_dim = 0;
+  std::unordered_map<std::string, std::vector<float>> captures;
+  double expert_ms = 0.0;
+};
+
+// Sinusoidal timestep embedding, [sin | cos] with frequencies
+// exp(-ln(maxPeriod) * i / (dim / 2 - 1)), as SinusoidalTimeEmbedding in the
+// reference.
+std::vector<float> molmoact2TimeEmbedding(float t, int dim, float maxPeriod);
+
+// Slice the trajectory to the robot's chunk and map it to robot units, as
+// predict_action does: rows [firstRow, firstRow + nRows), the first
+// tag.action_dim columns, clipped to [-1, 1] then scaled by q01/q99. Dims
+// with mask 0 keep the clipped value.
+std::vector<float> molmoact2UnnormalizeActions(
+    const float* trajectory, int rowStride, int firstRow, int nRows,
+    const MolmoAct2NormTag& tag);
 
 // Pooling windows for one image, row-major over the patch grid. Each row holds
 // pool_h * pool_w patch indices into that image's own patches, -1 where the
@@ -151,10 +223,27 @@ public:
   // GGUF `molmoact2.outtype` ("f32" or "f16").
   std::string weightType() const;
 
+  // Norm tags in the GGUF, and the one infer() and runExpert() use.
+  std::vector<std::string> normTags() const;
+  MolmoAct2NormTag activeNormTag() const;
+  // Selects the norm tag by name; `num_cameras` overrides the tag's camera
+  // count. MolmoAct2 has no numeric embodiment id, so `cat_id` is rejected.
+  void setEmbodiment(const VlaEmbodimentRequest& request) override;
+
   // Vision tower + connector + text prefill. Throws on invalid input or a
   // compute failure.
   MolmoAct2PrefillOutput prefill(const MolmoAct2PrefillInput& input);
 
+  // Context projection + flow loop + unnormalisation. Throws on invalid input
+  // or a compute failure.
+  MolmoAct2ExpertOutput runExpert(const MolmoAct2ExpertInput& input);
+
+  // `images` are processor patch buffers, one per camera, each
+  // hparams().image_patch_elems floats in [-1, 1]. `langTokens` is the full
+  // prompt (see the converter README), which already carries the discretised
+  // state, so `state` and `langMask` are not read. `noise` is required,
+  // [chunk_size, max_action_dim]. Writes [n_actions, action_dim] unnormalised
+  // actions.
   bool infer(
       const float** images, int nImages, int imgWidth, int imgHeight,
       const float* state, int stateDim, const int32_t* langTokens,

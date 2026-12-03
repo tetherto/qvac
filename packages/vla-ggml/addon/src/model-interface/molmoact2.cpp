@@ -1,11 +1,13 @@
 #include "model-interface/molmoact2.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -44,6 +46,51 @@ constexpr size_t K_VISION_GRAPH_SIZE = 4096;
 constexpr size_t K_TEXT_GRAPH_SIZE = 8192;
 // Tensor-struct slots in each graph's no_alloc context.
 constexpr size_t K_GRAPH_TENSOR_SLOTS = 16384;
+// The expert graph unrolls every flow step. Measured 73 nodes per block per
+// step for the 36-block model; the bounds leave headroom, and the fixed part
+// covers the context projection, time MLP, per-step embed and final layer,
+// captures and leaves.
+constexpr size_t K_EXPERT_NODES_PER_BLOCK_STEP = 96;
+constexpr size_t K_EXPERT_NODES_PER_BLOCK = 16;
+constexpr size_t K_EXPERT_NODES_PER_STEP = 64;
+constexpr size_t K_EXPERT_NODES_FIXED = 1024;
+
+// Chunk order of the fused adaLN outputs. The GGUF layout KVs must list
+// exactly these names, so a re-ordered checkpoint fails the load instead of
+// mixing shift, scale and gate.
+enum BlockMod : int {
+  ModShiftMsa = 0,
+  ModScaleMsa,
+  ModGateMsa,
+  ModShiftMca,
+  ModScaleMca,
+  ModGateMca,
+  ModShiftMlp,
+  ModScaleMlp,
+  ModGateMlp,
+  ModBlockChunks,
+};
+constexpr std::array<const char*, ModBlockChunks> K_BLOCK_MOD_LAYOUT = {
+    "shift_msa",
+    "scale_msa",
+    "gate_msa",
+    "shift_mca",
+    "scale_mca",
+    "gate_mca",
+    "shift_mlp",
+    "scale_mlp",
+    "gate_mlp",
+};
+constexpr std::array<int, 3> K_BLOCK_SCALE_CHUNKS = {
+    ModScaleMsa, ModScaleMca, ModScaleMlp};
+enum FinalMod : int { ModFinalShift = 0, ModFinalScale, ModFinalChunks };
+constexpr std::array<const char*, ModFinalChunks> K_FINAL_MOD_LAYOUT = {
+    "shift", "scale"};
+
+constexpr const char* K_DEFAULT_NORM_TAG = "franka_droid";
+// The normalised action range the q01/q99 statistics map onto.
+constexpr float K_NORM_LO = -1.0f;
+constexpr float K_NORM_HI = 1.0f;
 
 // MolmoAct2VisionBackbone rounds float pixels onto the uint8 grid before the
 // ViT: x in [-1, 1] -> round((x + 1) / 2 * 255) / 255 * 2 - 1.
@@ -55,6 +102,7 @@ constexpr int K_MAX_LAYERS = 512;
 constexpr int K_MAX_DIM = 65536;
 constexpr int K_MAX_VOCAB = 1 << 22;
 constexpr int K_MAX_CAMERAS = 16;
+constexpr int K_MAX_FLOW_STEPS = 1000;
 
 double msSince(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(
@@ -152,6 +200,48 @@ std::vector<uint8_t> molmoact2BuildCrossMask(
   return valid;
 }
 
+std::vector<float> molmoact2TimeEmbedding(float t, int dim, float maxPeriod) {
+  if (dim < 4 || dim % 2 != 0 || maxPeriod <= 0.0f) {
+    throw std::invalid_argument("molmoact2TimeEmbedding: bad geometry");
+  }
+  const int half = dim / 2;
+  const float step = -std::log(maxPeriod) / static_cast<float>(half - 1);
+  std::vector<float> emb(static_cast<size_t>(dim));
+  for (int i = 0; i < half; ++i) {
+    const float arg = t * std::exp(static_cast<float>(i) * step);
+    emb[i] = std::sin(arg);
+    emb[half + i] = std::cos(arg);
+  }
+  return emb;
+}
+
+std::vector<float> molmoact2UnnormalizeActions(
+    const float* trajectory, int rowStride, int firstRow, int nRows,
+    const MolmoAct2NormTag& tag) {
+  const int dim = tag.action_dim;
+  if (trajectory == nullptr || dim <= 0 || dim > rowStride || firstRow < 0 ||
+      nRows <= 0 || static_cast<int>(tag.action_q01.size()) != dim ||
+      static_cast<int>(tag.action_q99.size()) != dim ||
+      static_cast<int>(tag.action_mask.size()) != dim) {
+    throw std::invalid_argument("molmoact2UnnormalizeActions: bad shapes");
+  }
+  std::vector<float> out(static_cast<size_t>(nRows) * dim);
+  for (int r = 0; r < nRows; ++r) {
+    const float* row =
+        trajectory + static_cast<size_t>(firstRow + r) * rowStride;
+    for (int d = 0; d < dim; ++d) {
+      const float x = std::clamp(row[d], K_NORM_LO, K_NORM_HI);
+      out[static_cast<size_t>(r) * dim + d] =
+          tag.action_mask[d] != 0
+              ? (x - K_NORM_LO) * (tag.action_q99[d] - tag.action_q01[d]) /
+                        (K_NORM_HI - K_NORM_LO) +
+                    tag.action_q01[d]
+              : x;
+    }
+  }
+  return out;
+}
+
 // ── Weights and model state ─────────────────────────────────────────────────
 
 namespace {
@@ -189,8 +279,31 @@ struct TextBlockW {
   ggml_tensor* down_w;
 };
 
+struct ExpertBlockW {
+  ggml_tensor* mod_w;
+  ggml_tensor* mod_b;
+  ggml_tensor* q_w;
+  ggml_tensor* q_b;
+  ggml_tensor* k_w;
+  ggml_tensor* k_b;
+  ggml_tensor* v_w;
+  ggml_tensor* v_b;
+  ggml_tensor* out_w;
+  ggml_tensor* out_b;
+  ggml_tensor* cross_q_w;
+  ggml_tensor* cross_q_b;
+  ggml_tensor* cross_out_w;
+  ggml_tensor* cross_out_b;
+  ggml_tensor* gate_w;
+  ggml_tensor* gate_b;
+  ggml_tensor* up_w;
+  ggml_tensor* up_b;
+  ggml_tensor* down_w;
+  ggml_tensor* down_b;
+};
+
 // Allocator for one phase: gallocr on the CPU path, a scheduler over
-// {gpu, cpu} on the GPU path. Cached across prefill() calls.
+// {gpu, cpu} on the GPU path. Cached across calls.
 struct PhaseSched {
   ggml_gallocr_t galloc = nullptr;
   ggml_backend_sched_t sched = nullptr;
@@ -243,8 +356,29 @@ struct MolmoAct2ModelInternal {
   std::vector<TextBlockW> tblocks;
   ggml_tensor* output_norm = nullptr;
 
+  ggml_tensor* time_in_w = nullptr;
+  ggml_tensor* time_in_b = nullptr;
+  ggml_tensor* time_out_w = nullptr;
+  ggml_tensor* time_out_b = nullptr;
+  ggml_tensor* action_in_w = nullptr;
+  ggml_tensor* action_in_b = nullptr;
+  ggml_tensor* ctx_k_w = nullptr;
+  ggml_tensor* ctx_v_w = nullptr;
+  std::vector<ExpertBlockW> eblocks;
+  ggml_tensor* final_mod_w = nullptr;
+  ggml_tensor* final_mod_b = nullptr;
+  ggml_tensor* action_out_w = nullptr;
+  ggml_tensor* action_out_b = nullptr;
+
+  std::vector<MolmoAct2NormTag> norm_tags;
+  // Guards active_tag: setEmbodiment runs on the JS thread while infer runs
+  // on the worker.
+  mutable std::mutex tag_mutex;
+  size_t active_tag = 0;
+
   PhaseSched sched_vision;
   PhaseSched sched_text;
+  PhaseSched sched_expert;
 
   MolmoAct2ModelInternal() = default;
   MolmoAct2ModelInternal(const MolmoAct2ModelInternal&) = delete;
@@ -253,6 +387,7 @@ struct MolmoAct2ModelInternal {
   ~MolmoAct2ModelInternal() {
     phaseFree(sched_vision);
     phaseFree(sched_text);
+    phaseFree(sched_expert);
     for (ggml_backend_buffer_t b : bufs_w) {
       ggml_backend_buffer_free(b);
     }
@@ -296,6 +431,22 @@ void requireStrEquals(
     throw std::runtime_error(
         "MolmoAct2: unsupported " + key(suffix) + "='" + v + "' (expected '" +
         expected + "')");
+  }
+}
+
+template <size_t N>
+void requireLayout(
+    gguf_context* g, const char* suffix,
+    const std::array<const char*, N>& expected) {
+  const std::vector<std::string> got =
+      ggufRequireStrArray(g, key(suffix), LOAD_WHO);
+  bool same = got.size() == N;
+  for (size_t i = 0; same && i < N; ++i) {
+    same = got[i] == expected[i];
+  }
+  if (!same) {
+    throw std::runtime_error(
+        "MolmoAct2: unsupported " + key(suffix) + " chunk order");
   }
 }
 
@@ -388,8 +539,84 @@ void readHparams(MolmoAct2ModelInternal& m) {
 
   h.expert_num_layers = requireInt(g, "expert.num_layers");
   h.expert_context_kv_dim = requireInt(g, "expert.context_kv_dim");
+  h.expert_hidden_size = requireInt(g, "expert.hidden_size");
+  h.expert_num_heads = requireInt(g, "expert.num_heads");
+  h.expert_head_dim = requireInt(g, "expert.head_dim");
+  h.expert_ffn_length = requireInt(g, "expert.ffn_length");
+  h.expert_rms_norm_eps =
+      ggufRequireF32(g, key("expert.rms_norm_eps"), LOAD_WHO);
+  h.expert_qk_norm_eps = ggufRequireF32(g, key("expert.qk_norm_eps"), LOAD_WHO);
+  h.expert_rope_freq_base =
+      ggufRequireF32(g, key("expert.rope_freq_base"), LOAD_WHO);
+  h.expert_timestep_embed_dim = requireInt(g, "expert.timestep_embed_dim");
+  h.expert_timestep_max_period =
+      ggufRequireF32(g, key("expert.timestep_max_period"), LOAD_WHO);
+  requireStrEquals(g, "expert.rope_type", "neox");
+  if (!ggufRequireBool(g, key("expert.context_norm"), LOAD_WHO) ||
+      ggufRequireBool(g, key("expert.causal_attn"), LOAD_WHO)) {
+    throw std::runtime_error(
+        "MolmoAct2: only expert.context_norm=true with "
+        "expert.causal_attn=false is supported");
+  }
+  requireLayout(g, "expert.modulation_layout", K_BLOCK_MOD_LAYOUT);
+  requireLayout(g, "expert.final_modulation_layout", K_FINAL_MOD_LAYOUT);
   h.max_action_dim = requireInt(g, "max_action_dim");
   h.max_action_horizon = requireInt(g, "max_action_horizon");
+
+  h.flow_num_steps = requireInt(g, "flow.num_steps");
+  h.flow_mask_action_dim_padding =
+      ggufRequireBool(g, key("flow.mask_action_dim_padding"), LOAD_WHO);
+  requireStrEquals(g, "flow.schedule", "uniform");
+  requireStrEquals(g, "flow.integrator", "euler");
+  // The loop below starts from noise at t = 0 and integrates towards 1.
+  if (ggufRequireF32(g, key("flow.noise_time"), LOAD_WHO) != 0.0f) {
+    throw std::runtime_error("MolmoAct2: flow.noise_time must be 0");
+  }
+  h.n_obs_steps = requireInt(g, "n_obs_steps");
+}
+
+void readNormTags(MolmoAct2ModelInternal& m) {
+  gguf_context* g = m.gguf;
+  requireStrEquals(g, "norm.mode", "q01_q99");
+  const std::vector<std::string> tags =
+      ggufRequireStrArray(g, key("norm.tags"), LOAD_WHO);
+  if (tags.empty()) {
+    throw std::runtime_error("MolmoAct2: norm.tags is empty");
+  }
+  for (const std::string& name : tags) {
+    const std::string p = "norm." + name + ".";
+    auto sub = [&](const char* suffix) { return p + suffix; };
+    MolmoAct2NormTag t;
+    t.tag = name;
+    t.action_horizon = requireInt(g, sub("action_horizon").c_str());
+    t.n_action_steps = requireInt(g, sub("n_action_steps").c_str());
+    t.action_dim = requireInt(g, sub("action.dim").c_str());
+    t.num_cameras = requireInt(g, sub("num_camera_keys").c_str());
+    t.action_q01 = ggufRequireArray<float>(
+        g, key(sub("action.q01").c_str()), GGUF_TYPE_FLOAT32, LOAD_WHO);
+    t.action_q99 = ggufRequireArray<float>(
+        g, key(sub("action.q99").c_str()), GGUF_TYPE_FLOAT32, LOAD_WHO);
+    t.action_mask = ggufRequireArray<uint8_t>(
+        g, key(sub("action.mask").c_str()), GGUF_TYPE_BOOL, LOAD_WHO);
+    const auto dim = static_cast<size_t>(t.action_dim);
+    // The chunk is rows [n_obs_steps - 1, n_obs_steps - 1 + n_action_steps)
+    // of the generated horizon.
+    const bool ok =
+        t.action_dim > 0 && t.action_dim <= m.hp.max_action_dim &&
+        t.action_horizon > 0 && t.action_horizon <= m.hp.max_action_horizon &&
+        t.n_action_steps > 0 && m.hp.n_obs_steps > 0 &&
+        m.hp.n_obs_steps - 1 + t.n_action_steps <= t.action_horizon &&
+        t.action_q01.size() == dim && t.action_q99.size() == dim &&
+        t.action_mask.size() == dim;
+    if (!ok) {
+      throw std::runtime_error(
+          "MolmoAct2: norm tag '" + name + "' is out of range or inconsistent");
+    }
+    if (name == K_DEFAULT_NORM_TAG) {
+      m.active_tag = m.norm_tags.size();
+    }
+    m.norm_tags.push_back(std::move(t));
+  }
 }
 
 void validateHparams(const MolmoAct2Hparams& h) {
@@ -421,7 +648,18 @@ void validateHparams(const MolmoAct2Hparams& h) {
       h.connector_out_dim == h.text_hidden_size &&
       // The action expert block i cross-attends to LLM layer i's K/V.
       h.expert_num_layers == h.text_num_layers &&
-      h.expert_context_kv_dim == h.text_num_kv_heads * h.text_head_dim;
+      h.expert_context_kv_dim == h.text_num_kv_heads * h.text_head_dim &&
+      inRange(h.expert_hidden_size, K_MAX_DIM) &&
+      inRange(h.expert_num_heads, K_MAX_DIM) &&
+      inRange(h.expert_ffn_length, K_MAX_DIM) &&
+      h.expert_num_heads * h.expert_head_dim == h.expert_hidden_size &&
+      // Half-split RoPE and the [sin | cos] time embedding need even dims.
+      h.expert_head_dim % 2 == 0 && h.expert_timestep_embed_dim % 2 == 0 &&
+      inRange(h.expert_timestep_embed_dim / 2 - 1, K_MAX_DIM) &&
+      h.expert_timestep_max_period > 0.0f &&
+      inRange(h.max_action_dim, K_MAX_DIM) &&
+      inRange(h.max_action_horizon, K_MAX_DIM) &&
+      inRange(h.flow_num_steps, K_MAX_FLOW_STEPS);
   for (int l : h.vision_feature_layers) {
     ok = ok && l >= 0 && l < h.vision_num_layers;
   }
@@ -513,6 +751,50 @@ void bindWeights(MolmoAct2ModelInternal& m) {
     b.gate_w = mustGet(m, p + "ffn_gate.weight", td, h.text_ffn_length);
     b.up_w = mustGet(m, p + "ffn_up.weight", td, h.text_ffn_length);
     b.down_w = mustGet(m, p + "ffn_down.weight", h.text_ffn_length, td);
+  }
+
+  const int ed = h.expert_hidden_size;
+  const int ef = h.expert_ffn_length;
+  const int ad = h.max_action_dim;
+  m.time_in_w =
+      mustGet(m, "expert.time_mlp_in.weight", h.expert_timestep_embed_dim, ed);
+  m.time_in_b = mustGet(m, "expert.time_mlp_in.bias", ed);
+  m.time_out_w = mustGet(m, "expert.time_mlp_out.weight", ed, ed);
+  m.time_out_b = mustGet(m, "expert.time_mlp_out.bias", ed);
+  m.action_in_w = mustGet(m, "expert.action_in.weight", ad, ed);
+  m.action_in_b = mustGet(m, "expert.action_in.bias", ed);
+  m.ctx_k_w = mustGet(m, "expert.ctx_k_proj.weight", kvd, ed);
+  m.ctx_v_w = mustGet(m, "expert.ctx_v_proj.weight", kvd, ed);
+  m.final_mod_w =
+      mustGet(m, "expert.final.modulation.weight", ed, ModFinalChunks * ed);
+  m.final_mod_b =
+      mustGet(m, "expert.final.modulation.bias", ModFinalChunks * ed);
+  m.action_out_w = mustGet(m, "expert.action_out.weight", ed, ad);
+  m.action_out_b = mustGet(m, "expert.action_out.bias", ad);
+  m.eblocks.resize(h.expert_num_layers);
+  for (int i = 0; i < h.expert_num_layers; ++i) {
+    const std::string p = "expert.blk." + std::to_string(i) + ".";
+    ExpertBlockW& b = m.eblocks[i];
+    b.mod_w = mustGet(m, p + "modulation.weight", ed, ModBlockChunks * ed);
+    b.mod_b = mustGet(m, p + "modulation.bias", ModBlockChunks * ed);
+    b.q_w = mustGet(m, p + "attn_q.weight", ed, ed);
+    b.q_b = mustGet(m, p + "attn_q.bias", ed);
+    b.k_w = mustGet(m, p + "attn_k.weight", ed, ed);
+    b.k_b = mustGet(m, p + "attn_k.bias", ed);
+    b.v_w = mustGet(m, p + "attn_v.weight", ed, ed);
+    b.v_b = mustGet(m, p + "attn_v.bias", ed);
+    b.out_w = mustGet(m, p + "attn_out.weight", ed, ed);
+    b.out_b = mustGet(m, p + "attn_out.bias", ed);
+    b.cross_q_w = mustGet(m, p + "cross_q.weight", ed, ed);
+    b.cross_q_b = mustGet(m, p + "cross_q.bias", ed);
+    b.cross_out_w = mustGet(m, p + "cross_out.weight", ed, ed);
+    b.cross_out_b = mustGet(m, p + "cross_out.bias", ed);
+    b.gate_w = mustGet(m, p + "ffn_gate.weight", ed, ef);
+    b.gate_b = mustGet(m, p + "ffn_gate.bias", ef);
+    b.up_w = mustGet(m, p + "ffn_up.weight", ed, ef);
+    b.up_b = mustGet(m, p + "ffn_up.bias", ef);
+    b.down_w = mustGet(m, p + "ffn_down.weight", ef, ed);
+    b.down_b = mustGet(m, p + "ffn_down.bias", ed);
   }
 }
 
@@ -724,6 +1006,7 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
   }
   readHparams(*m);
   validateHparams(m->hp);
+  readNormTags(*m);
   bindWeights(*m);
 
   if (!loadWeights(*m, path)) {
@@ -810,9 +1093,10 @@ ggml_tensor* visionBlock(
 struct GraphCtx {
   std::vector<uint8_t> mem;
   ggml_context* ctx = nullptr;
-  explicit GraphCtx(size_t graphSize) {
+  explicit GraphCtx(
+      size_t graphSize, size_t tensorSlots = K_GRAPH_TENSOR_SLOTS) {
     mem.resize(
-        ggml_tensor_overhead() * K_GRAPH_TENSOR_SLOTS +
+        ggml_tensor_overhead() * tensorSlots +
         ggml_graph_overhead_custom(graphSize, false));
     ggml_init_params p{mem.size(), mem.data(), true};
     ctx = ggml_init(p);
@@ -1226,22 +1510,355 @@ void runText(
   }
 }
 
+// ── Phase 3: action expert + flow loop ──────────────────────────────────────
+
+// adaLN: rms(x) * (1 + scale) + shift. `scale1p` already holds 1 + scale.
+ggml_tensor* modulate(
+    ggml_context* ctx, ggml_tensor* x, ggml_tensor* shift, ggml_tensor* scale1p,
+    float eps) {
+  return ggml_add(
+      ctx, ggml_mul(ctx, ggml_rms_norm(ctx, x, eps), scale1p), shift);
+}
+
+// q [hd, n_q, nh], k [hd, n_k, nh], v [n_k, hd, nh] -> [hd * nh, n_q].
+ggml_tensor* attend(
+    ggml_context* ctx, ggml_tensor* q, ggml_tensor* k, ggml_tensor* v,
+    ggml_tensor* mask) {
+  const int64_t hd = q->ne[0];
+  const int64_t nq = q->ne[1];
+  const int64_t nh = q->ne[2];
+  ggml_tensor* kq = ggml_mul_mat(ctx, k, q); // [n_k, n_q, nh]
+  kq = ggml_soft_max_ext(
+      ctx, kq, mask, 1.0f / std::sqrt(static_cast<float>(hd)), 0.0f);
+  ggml_tensor* o = ggml_mul_mat(ctx, v, kq); // [hd, n_q, nh]
+  return ggml_reshape_2d(
+      ctx, ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3)), hd * nh, nq);
+}
+
+// Everything one expert block needs that does not change across flow steps.
+struct ExpertBlockCtx {
+  // [chunks * hidden, n_steps], scale chunks already 1 + scale.
+  ggml_tensor* mod;
+  ggml_tensor* cross_k; // [hd, S, nh]
+  ggml_tensor* cross_v; // [S, hd, nh]
+};
+
+ggml_tensor* expertBlock(
+    ggml_context* ctx, ggml_tensor* x, const ExpertBlockW& w,
+    const ExpertBlockCtx& c, int step, ggml_tensor* pos, ggml_tensor* crossMask,
+    const MolmoAct2Hparams& h) {
+  const int ed = h.expert_hidden_size;
+  const int hd = h.expert_head_dim;
+  const int nh = h.expert_num_heads;
+  const int64_t n = x->ne[1];
+  const float eps = h.expert_rms_norm_eps;
+  const float qkEps = h.expert_qk_norm_eps;
+  const size_t stepOffs = static_cast<size_t>(step) * c.mod->nb[1];
+  auto chunk = [&](int which) {
+    return ggml_view_1d(
+        ctx,
+        c.mod,
+        ed,
+        stepOffs + static_cast<size_t>(which) * ed * c.mod->nb[0]);
+  };
+  auto rope = [&](ggml_tensor* t) {
+    return ggml_rope_ext(
+        ctx,
+        t,
+        pos,
+        nullptr,
+        hd,
+        GGML_ROPE_TYPE_NEOX,
+        h.max_action_horizon,
+        h.expert_rope_freq_base,
+        1.0f,
+        0.0f,
+        1.0f,
+        0.0f,
+        0.0f);
+  };
+  auto heads = [&](ggml_tensor* t) {
+    return ggml_reshape_3d(ctx, t, hd, nh, n);
+  };
+
+  // Self-attention over the action horizon, bidirectional.
+  ggml_tensor* cur =
+      modulate(ctx, x, chunk(ModShiftMsa), chunk(ModScaleMsa), eps);
+  ggml_tensor* q = heads(linear(ctx, cur, w.q_w, w.q_b));
+  ggml_tensor* k = heads(linear(ctx, cur, w.k_w, w.k_b));
+  ggml_tensor* v = heads(linear(ctx, cur, w.v_w, w.v_b));
+  q = rope(ggml_rms_norm(ctx, q, qkEps));
+  k = rope(ggml_rms_norm(ctx, k, qkEps));
+  q = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3)); // [hd, n, nh]
+  k = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
+  v = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3)); // [n, hd, nh]
+  ggml_tensor* o = linear(ctx, attend(ctx, q, k, v, nullptr), w.out_w, w.out_b);
+  x = ggml_add(ctx, x, ggml_mul(ctx, o, chunk(ModGateMsa)));
+
+  // Cross-attention to this block's LLM layer. No RoPE on either side.
+  cur = modulate(ctx, x, chunk(ModShiftMca), chunk(ModScaleMca), eps);
+  q = ggml_rms_norm(
+      ctx, heads(linear(ctx, cur, w.cross_q_w, w.cross_q_b)), qkEps);
+  q = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
+  o = linear(
+      ctx,
+      attend(ctx, q, c.cross_k, c.cross_v, crossMask),
+      w.cross_out_w,
+      w.cross_out_b);
+  x = ggml_add(ctx, x, ggml_mul(ctx, o, chunk(ModGateMca)));
+
+  cur = modulate(ctx, x, chunk(ModShiftMlp), chunk(ModScaleMlp), eps);
+  cur = ggml_mul(
+      ctx,
+      ggml_silu(ctx, linear(ctx, cur, w.gate_w, w.gate_b)),
+      linear(ctx, cur, w.up_w, w.up_b));
+  cur = linear(ctx, cur, w.down_w, w.down_b);
+  return ggml_add(ctx, x, ggml_mul(ctx, cur, chunk(ModGateMlp)));
+}
+
+// One graph for the whole flow: the context projection and the time
+// conditioning are step-independent, so they are nodes shared by every
+// unrolled step, and the trajectory never leaves the device between steps.
+void runExpertGraph(
+    MolmoAct2ModelInternal& m, const MolmoAct2NormTag& tag,
+    const MolmoAct2ExpertInput& in, int nSteps, MolmoAct2ExpertOutput& out) {
+  const MolmoAct2Hparams& h = m.hp;
+  const MolmoAct2PrefillOutput& pre = *in.prefill;
+  const int s = pre.n_tokens;
+  const int nl = h.expert_num_layers;
+  const int ed = h.expert_hidden_size;
+  const int hd = h.expert_head_dim;
+  const int nh = h.expert_num_heads;
+  const int kvd = h.expert_context_kv_dim;
+  const int ad = h.max_action_dim;
+  const int horizon = tag.action_horizon;
+  const int td = h.expert_timestep_embed_dim;
+  const float eps = h.expert_rms_norm_eps;
+
+  const size_t graphSize =
+      K_EXPERT_NODES_FIXED +
+      static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK +
+      static_cast<size_t>(nSteps) *
+          (K_EXPERT_NODES_PER_STEP +
+           static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK_STEP);
+  GraphCtx g(graphSize, graphSize);
+  ggml_context* ctx = g.ctx;
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, graphSize, false);
+  std::vector<Readback> rb;
+  auto wanted = [&](const std::string& name) {
+    return in.capture.count(name) != 0;
+  };
+  auto want = [&](const std::string& name, ggml_tensor* t) {
+    if (wanted(name)) {
+      markOut(gf, rb, name, t);
+    }
+  };
+
+  ggml_tensor* kIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, s, nl);
+  setInput(kIn, "llm_k");
+  ggml_tensor* vIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, s, nl);
+  setInput(vIn, "llm_v");
+  ggml_tensor* crossMask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, s, horizon);
+  setInput(crossMask, "cross_mask");
+  ggml_tensor* timeEmb = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, td, nSteps);
+  setInput(timeEmb, "time_embedding");
+  ggml_tensor* onePlusBlock =
+      ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ModBlockChunks * ed);
+  setInput(onePlusBlock, "one_plus_block");
+  ggml_tensor* onePlusFinal =
+      ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ModFinalChunks * ed);
+  setInput(onePlusFinal, "one_plus_final");
+  ggml_tensor* pos = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, horizon);
+  setInput(pos, "action_positions");
+  ggml_tensor* dimMask = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ad);
+  setInput(dimMask, "action_dim_mask");
+  ggml_tensor* xIn = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ad, horizon);
+  setInput(xIn, "trajectory");
+  ggml_tensor* x = xIn;
+
+  // Context: shared projection of every LLM layer's K and V, RMSNorm over
+  // the hidden width, then K alone gets the per-head RMSNorm of its block
+  // (non-affine, so one node covers all blocks).
+  ggml_tensor* kc = ggml_rms_norm(ctx, ggml_mul_mat(ctx, m.ctx_k_w, kIn), eps);
+  ggml_tensor* vc = ggml_rms_norm(ctx, ggml_mul_mat(ctx, m.ctx_v_w, vIn), eps);
+  kc = ggml_rms_norm(
+      ctx, ggml_reshape_4d(ctx, kc, hd, nh, s, nl), h.expert_qk_norm_eps);
+  vc = ggml_reshape_4d(ctx, vc, hd, nh, s, nl);
+  const size_t ctxElems = static_cast<size_t>(hd) * nh * s;
+  for (int l = 0; l < nl; ++l) {
+    const std::string name = "expert.ctx_" + std::to_string(l);
+    if (wanted(name + ".K")) {
+      markOut(gf, rb, name + ".K", kc, ctxElems * l, ctxElems);
+    }
+    if (wanted(name + ".V")) {
+      markOut(gf, rb, name + ".V", vc, ctxElems * l, ctxElems);
+    }
+  }
+  ggml_tensor* kp = ggml_cont(ctx, ggml_permute(ctx, kc, 0, 2, 1, 3));
+  ggml_tensor* vp = ggml_cont(ctx, ggml_permute(ctx, vc, 1, 2, 0, 3));
+
+  // Time conditioning and every block's modulation, for all steps at once.
+  ggml_tensor* cond = linear(
+      ctx,
+      ggml_silu(ctx, linear(ctx, timeEmb, m.time_in_w, m.time_in_b)),
+      m.time_out_w,
+      m.time_out_b); // [ed, nSteps]
+  ggml_tensor* condAct = ggml_silu(ctx, cond);
+  std::vector<ExpertBlockCtx> blocks(nl);
+  for (int l = 0; l < nl; ++l) {
+    const ExpertBlockW& w = m.eblocks[l];
+    blocks[l].mod =
+        ggml_add(ctx, linear(ctx, condAct, w.mod_w, w.mod_b), onePlusBlock);
+    blocks[l].cross_k =
+        ggml_view_3d(ctx, kp, hd, s, nh, kp->nb[1], kp->nb[2], l * kp->nb[3]);
+    blocks[l].cross_v =
+        ggml_view_3d(ctx, vp, s, hd, nh, vp->nb[1], vp->nb[2], l * vp->nb[3]);
+  }
+  ggml_tensor* finalMod = ggml_add(
+      ctx, linear(ctx, condAct, m.final_mod_w, m.final_mod_b), onePlusFinal);
+
+  const float dt = 1.0f / static_cast<float>(h.flow_num_steps);
+  for (int i = 0; i < nSteps; ++i) {
+    const std::string step = std::to_string(in.first_step + i);
+    const std::string stage = "expert.step_" + step + ".";
+    if (wanted(stage + "cond")) {
+      markOut(gf, rb, stage + "cond", cond, static_cast<size_t>(ed) * i, ed);
+    }
+    ggml_tensor* cur = linear(ctx, x, m.action_in_w, m.action_in_b);
+    want(stage + "action_embed_out", cur);
+    for (int l = 0; l < nl; ++l) {
+      cur =
+          expertBlock(ctx, cur, m.eblocks[l], blocks[l], i, pos, crossMask, h);
+      want(stage + "blk_" + std::to_string(l) + ".out", cur);
+    }
+    const size_t stepOffs = static_cast<size_t>(i) * finalMod->nb[1];
+    auto chunk = [&](int which) {
+      return ggml_view_1d(
+          ctx,
+          finalMod,
+          ed,
+          stepOffs + static_cast<size_t>(which) * ed * finalMod->nb[0]);
+    };
+    cur = modulate(ctx, cur, chunk(ModFinalShift), chunk(ModFinalScale), eps);
+    cur = linear(ctx, cur, m.action_out_w, m.action_out_b); // [ad, horizon]
+    want(stage + "final_out", cur);
+    // Padded action dims carry no signal: keep them at zero. The trajectory
+    // enters with those dims zeroed, so masking the velocity is enough.
+    ggml_tensor* v = ggml_mul(ctx, cur, dimMask);
+    want("flow.step_" + step + ".v", v);
+    x = ggml_add(ctx, x, ggml_scale(ctx, v, dt));
+    want("flow.step_" + step + ".x_next", x);
+  }
+  markOut(gf, rb, "__trajectory", x);
+
+  phaseAlloc(m.sched_expert, m, gf);
+
+  const size_t layerBytes = static_cast<size_t>(s) * kvd * sizeof(float);
+  for (int l = 0; l < nl; ++l) {
+    ggml_backend_tensor_set(
+        kIn, pre.layer_k[l].data(), layerBytes * l, layerBytes);
+    ggml_backend_tensor_set(
+        vIn, pre.layer_v[l].data(), layerBytes * l, layerBytes);
+  }
+  std::vector<float> maskHost(static_cast<size_t>(s) * horizon);
+  for (size_t i = 0; i < maskHost.size(); ++i) {
+    maskHost[i] = pre.cross_mask_valid[i % s] != 0 ? 0.0f : -INFINITY;
+  }
+  ggml_backend_tensor_set(
+      crossMask, maskHost.data(), 0, maskHost.size() * sizeof(float));
+  std::vector<float> timeHost;
+  timeHost.reserve(static_cast<size_t>(td) * nSteps);
+  for (int i = 0; i < nSteps; ++i) {
+    // Uniform schedule: step k sees t = k / N, noise at t = 0.
+    const float t = static_cast<float>(in.first_step + i) /
+                    static_cast<float>(h.flow_num_steps);
+    const std::vector<float> emb =
+        molmoact2TimeEmbedding(t, td, h.expert_timestep_max_period);
+    timeHost.insert(timeHost.end(), emb.begin(), emb.end());
+  }
+  ggml_backend_tensor_set(
+      timeEmb, timeHost.data(), 0, timeHost.size() * sizeof(float));
+  auto onePlus = [&](int chunks, const int* scaleChunks, size_t nScale) {
+    std::vector<float> v(static_cast<size_t>(chunks) * ed, 0.0f);
+    for (size_t c = 0; c < nScale; ++c) {
+      std::fill_n(
+          v.begin() + static_cast<size_t>(scaleChunks[c]) * ed, ed, 1.0f);
+    }
+    return v;
+  };
+  const std::vector<float> onePlusBlockHost = onePlus(
+      ModBlockChunks, K_BLOCK_SCALE_CHUNKS.data(), K_BLOCK_SCALE_CHUNKS.size());
+  const int finalScale = ModFinalScale;
+  const std::vector<float> onePlusFinalHost =
+      onePlus(ModFinalChunks, &finalScale, 1);
+  ggml_backend_tensor_set(
+      onePlusBlock,
+      onePlusBlockHost.data(),
+      0,
+      onePlusBlockHost.size() * sizeof(float));
+  ggml_backend_tensor_set(
+      onePlusFinal,
+      onePlusFinalHost.data(),
+      0,
+      onePlusFinalHost.size() * sizeof(float));
+  std::vector<int32_t> posHost(horizon);
+  for (int i = 0; i < horizon; ++i) {
+    posHost[i] = i;
+  }
+  ggml_backend_tensor_set(pos, posHost.data(), 0, horizon * sizeof(int32_t));
+  const bool maskPad = h.flow_mask_action_dim_padding;
+  std::vector<float> dimMaskHost(ad);
+  for (int d = 0; d < ad; ++d) {
+    dimMaskHost[d] = (!maskPad || d < tag.action_dim) ? 1.0f : 0.0f;
+  }
+  ggml_backend_tensor_set(dimMask, dimMaskHost.data(), 0, ad * sizeof(float));
+  std::vector<float> xHost(
+      in.trajectory, in.trajectory + static_cast<size_t>(ad) * horizon);
+  for (size_t i = 0; i < xHost.size(); ++i) {
+    xHost[i] *= dimMaskHost[i % ad];
+  }
+  ggml_backend_tensor_set(xIn, xHost.data(), 0, xHost.size() * sizeof(float));
+
+  phaseCompute(m.sched_expert, m, gf);
+
+  for (const Readback& r : rb) {
+    if (r.name == "__trajectory") {
+      out.trajectory = readF32(r);
+    } else {
+      out.captures[r.name] = readF32(r);
+    }
+  }
+}
+
 } // namespace
 
 // ── MolmoAct2Model ──────────────────────────────────────────────────────────
+
+namespace {
+
+void applyNormTag(const MolmoAct2NormTag& tag, VlaHparamsGeneric& hp) {
+  hp.chunk_size = tag.action_horizon;
+  hp.action_dim = tag.action_dim;
+  hp.num_cameras = tag.num_cameras;
+  hp.selected_embodiment_tag = tag.tag;
+}
+
+} // namespace
 
 MolmoAct2Model::MolmoAct2Model(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
     const std::vector<std::string>& backendOverride)
     : impl_(loadModel(ggufPath, forceCpu, backendsDir, backendOverride)) {
   const MolmoAct2Hparams& h = impl_->hp;
-  hparams_.chunk_size = h.max_action_horizon;
   hparams_.max_action_dim = h.max_action_dim;
   hparams_.vision_image_size = h.vision_image_size;
   hparams_.state_input_mode = VlaHparamsGeneric::StateInputMode::Discrete;
-  hparams_.image_input_mode = VlaHparamsGeneric::ImageInputMode::Pixels;
-  // action_dim and num_cameras depend on the norm tag the caller picks; the
-  // action-expert step fills them in with the infer() path.
+  // The processor's resize, normalisation and patchify stay with the caller,
+  // as for GR00T: prefill() consumes its `pixel_values` unchanged.
+  hparams_.image_input_mode = VlaHparamsGeneric::ImageInputMode::Patches;
+  hparams_.image_patch_elems =
+      h.vision_num_patches * h.vision_patch_size * h.vision_patch_size * 3;
+  applyNormTag(impl_->norm_tags[impl_->active_tag], hparams_);
   QLOG_IF(
       Priority::INFO,
       "MolmoAct2: loaded " + impl_->outtype + " weights on '" +
@@ -1304,15 +1921,154 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
   return out;
 }
 
+std::vector<std::string> MolmoAct2Model::normTags() const {
+  std::vector<std::string> tags;
+  for (const MolmoAct2NormTag& t : impl_->norm_tags) {
+    tags.push_back(t.tag);
+  }
+  return tags;
+}
+
+MolmoAct2NormTag MolmoAct2Model::activeNormTag() const {
+  const std::lock_guard<std::mutex> guard(impl_->tag_mutex);
+  return impl_->norm_tags[impl_->active_tag];
+}
+
+void MolmoAct2Model::setEmbodiment(const VlaEmbodimentRequest& request) {
+  if (request.cat_id >= 0) {
+    throw std::invalid_argument(
+        "MolmoAct2: embodiments are selected by norm tag, not by id");
+  }
+  const std::lock_guard<std::mutex> guard(impl_->tag_mutex);
+  size_t idx = impl_->active_tag;
+  if (!request.tag.empty()) {
+    idx = impl_->norm_tags.size();
+    for (size_t i = 0; i < impl_->norm_tags.size(); ++i) {
+      if (impl_->norm_tags[i].tag == request.tag) {
+        idx = i;
+      }
+    }
+    if (idx == impl_->norm_tags.size()) {
+      throw std::invalid_argument(
+          "MolmoAct2: unknown norm tag '" + request.tag + "'");
+    }
+  }
+  if (request.num_cameras > K_MAX_CAMERAS) {
+    throw std::invalid_argument("MolmoAct2: num_cameras out of range");
+  }
+  impl_->active_tag = idx;
+  applyNormTag(impl_->norm_tags[idx], hparams_);
+  if (request.num_cameras > 0) {
+    hparams_.num_cameras = request.num_cameras;
+  }
+}
+
+MolmoAct2ExpertOutput
+MolmoAct2Model::runExpert(const MolmoAct2ExpertInput& input) {
+  const MolmoAct2Hparams& h = impl_->hp;
+  const MolmoAct2NormTag tag = activeNormTag();
+  if (input.prefill == nullptr || input.trajectory == nullptr) {
+    throw std::invalid_argument("MolmoAct2::runExpert: missing input");
+  }
+  const MolmoAct2PrefillOutput& pre = *input.prefill;
+  const auto nl = static_cast<size_t>(h.expert_num_layers);
+  bool ok = pre.n_tokens > 0 &&
+            pre.n_tokens <= impl_->max_position_embeddings &&
+            pre.kv_dim == h.expert_context_kv_dim && pre.layer_k.size() == nl &&
+            pre.layer_v.size() == nl &&
+            pre.cross_mask_valid.size() == static_cast<size_t>(pre.n_tokens);
+  const size_t kvElems = static_cast<size_t>(pre.n_tokens) * pre.kv_dim;
+  for (size_t l = 0; ok && l < nl; ++l) {
+    ok = pre.layer_k[l].size() == kvElems && pre.layer_v[l].size() == kvElems;
+  }
+  if (!ok) {
+    throw std::invalid_argument(
+        "MolmoAct2::runExpert: prefill output does not match the model");
+  }
+  // A fully masked prefix would turn every cross-attention row into NaN.
+  if (std::find(pre.cross_mask_valid.begin(), pre.cross_mask_valid.end(), 1) ==
+      pre.cross_mask_valid.end()) {
+    throw std::invalid_argument(
+        "MolmoAct2::runExpert: the cross mask hides every prefix position");
+  }
+  const int nSteps =
+      input.n_steps > 0 ? input.n_steps : h.flow_num_steps - input.first_step;
+  if (input.first_step < 0 || nSteps <= 0 ||
+      input.first_step + nSteps > h.flow_num_steps) {
+    throw std::invalid_argument("MolmoAct2::runExpert: flow step out of range");
+  }
+
+  MolmoAct2ExpertOutput out;
+  const auto t0 = std::chrono::steady_clock::now();
+  runExpertGraph(*impl_, tag, input, nSteps, out);
+  out.n_actions = tag.n_action_steps;
+  out.action_dim = tag.action_dim;
+  out.actions = molmoact2UnnormalizeActions(
+      out.trajectory.data(),
+      h.max_action_dim,
+      h.n_obs_steps - 1,
+      tag.n_action_steps,
+      tag);
+  out.expert_ms = msSince(t0);
+  return out;
+}
+
 bool MolmoAct2Model::infer(
-    const float** /*images*/, int /*nImages*/, int /*imgWidth*/,
-    int /*imgHeight*/, const float* /*state*/, int /*stateDim*/,
-    const int32_t* /*langTokens*/, const bool* /*langMask*/, int /*langLen*/,
-    const float* /*noise*/, float* /*actionsOut*/, int* /*nActionsOut*/,
-    VlaTimingGeneric* /*timingOut*/) {
-  throw std::runtime_error(
-      "MolmoAct2Model::infer: the action expert is not implemented yet; only "
-      "prefill() is available");
+    const float** images, int nImages, int imgWidth, int imgHeight,
+    const float* /*state*/, int /*stateDim*/, const int32_t* langTokens,
+    const bool* /*langMask*/, int langLen, const float* noise,
+    float* actionsOut, int* nActionsOut, VlaTimingGeneric* timingOut) {
+  const MolmoAct2Hparams& h = impl_->hp;
+  if (images == nullptr || langTokens == nullptr || noise == nullptr ||
+      actionsOut == nullptr || nActionsOut == nullptr || nImages < 1 ||
+      nImages > K_MAX_CAMERAS || langLen < 1 ||
+      imgWidth != h.vision_image_size || imgHeight != h.vision_image_size) {
+    return false;
+  }
+  for (int c = 0; c < nImages; ++c) {
+    if (images[c] == nullptr) {
+      return false;
+    }
+  }
+  try {
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto perCam = static_cast<size_t>(hparams_.image_patch_elems);
+    std::vector<float> pixels(perCam * nImages);
+    for (int c = 0; c < nImages; ++c) {
+      std::copy_n(images[c], perCam, pixels.begin() + perCam * c);
+    }
+    MolmoAct2PrefillInput pin;
+    pin.pixel_values = pixels.data();
+    pin.n_cameras = nImages;
+    pin.token_ids = langTokens;
+    pin.n_tokens = langLen;
+    const MolmoAct2PrefillOutput pre = prefill(pin);
+
+    MolmoAct2ExpertInput ein;
+    ein.prefill = &pre;
+    ein.trajectory = noise;
+    const MolmoAct2ExpertOutput act = runExpert(ein);
+    // The addon sized actionsOut as chunk_size * action_dim from hparams();
+    // a setEmbodiment racing this call must not overrun it.
+    if (act.n_actions > hparams_.chunk_size ||
+        act.action_dim != hparams_.action_dim) {
+      return false;
+    }
+    std::copy(act.actions.begin(), act.actions.end(), actionsOut);
+    *nActionsOut = act.n_actions;
+    if (timingOut != nullptr) {
+      timingOut->vision_ms = pre.vision_ms;
+      timingOut->prefill_compute_ms = pre.prefill_ms;
+      timingOut->prefill_total_ms = pre.prefill_ms;
+      timingOut->ode_ms = act.expert_ms;
+      timingOut->total_ms = msSince(t0);
+    }
+    return true;
+  } catch (const std::exception& e) {
+    QLOG_IF(
+        Priority::ERROR, std::string("MolmoAct2::infer failed: ") + e.what());
+    return false;
+  }
 }
 
 } // namespace qvac_lib_infer_vla_ggml

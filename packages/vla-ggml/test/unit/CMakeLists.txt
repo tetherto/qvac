@@ -35,6 +35,7 @@ add_executable(
   test_pi05_m3_13_end_to_end.cpp
   test_pi05_integration.cpp
   test_molmoact2_prefill.cpp
+  test_molmoact2_expert.cpp
   backend_env.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla_adapter.cpp

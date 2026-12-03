@@ -1,0 +1,465 @@
+// MolmoAct2 action expert and flow loop: host-side helpers (always run) and
+// parity against the PyTorch fp32 reference dump (env-gated).
+//
+// The expert is first driven by the dump's raw `kv.layer_i.{K,V}`, so its
+// error is measured apart from the prefill's: every stage of step 0, each
+// flow step fed the reference trajectory, then the free-running chain from
+// noise to the unnormalised chunk. A last test runs infer() end to end from
+// the processor outputs.
+//
+//   MOLMOACT2_TEST_GGUF         molmoact2-f32.gguf or molmoact2-f16.gguf
+//   MOLMOACT2_TEST_ACTIVATIONS  dump/activations.safetensors
+//   MOLMOACT2_TEST_FIXTURE      dump/fixture.safetensors (optional: starts the
+//                               chain from the unmasked `fixture.noise_raw`)
+//   MOLMOACT2_TEST_FORCE_CPU=1  run on CPU even when a GPU is present
+//   MOLMOACT2_TEST_BENCH=1      also time infer() (warmup + runs)
+//
+// Gates: f32 weights, every stage and the final action cos >= 0.9999. f16
+// weights, the final action cos >= 0.999 on both paths; stages are printed
+// only. The max abs diff of the unnormalised chunk is printed in action units.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "model-interface/molmoact2.hpp"
+#include "molmoact2_test_util.hpp"
+#include "utils/safetensors_lite.hpp"
+
+namespace {
+
+using molmoact2_test::Cmp;
+using molmoact2_test::compare;
+using molmoact2_test::envOrNull;
+using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
+using qvac_lib_infer_vla_ggml::MolmoAct2ExpertOutput;
+using qvac_lib_infer_vla_ggml::MolmoAct2Model;
+using qvac_lib_infer_vla_ggml::MolmoAct2NormTag;
+using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
+using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
+
+constexpr double MIN_COS_F32 = 0.9999;
+constexpr double MIN_COS_F16 = 0.999;
+constexpr int BENCH_WARMUP = 1;
+constexpr int BENCH_RUNS = 5;
+constexpr double P50 = 0.50;
+constexpr double P95 = 0.95;
+
+// The dump holds every block of step 0 and these three for the other steps.
+constexpr int DUMPED_BLOCKS[] = {0, 17, 35};
+
+// Nearest-rank percentile of an unsorted sample.
+double percentile(std::vector<double> v, double p) {
+  std::sort(v.begin(), v.end());
+  const auto rank = static_cast<size_t>(std::ceil(p * v.size()));
+  return v[std::max<size_t>(rank, 1) - 1];
+}
+
+} // namespace
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+TEST(MolmoAct2ExpertHelpers, TimeEmbeddingIsSinThenCos) {
+  constexpr int dim = 8;
+  constexpr int half = dim / 2;
+  constexpr float maxPeriod = 10000.0f;
+  constexpr float t = 0.3f;
+  const std::vector<float> emb =
+      qvac_lib_infer_vla_ggml::molmoact2TimeEmbedding(t, dim, maxPeriod);
+  ASSERT_EQ(emb.size(), static_cast<size_t>(dim));
+  // Frequencies run from 1 down to 1 / maxPeriod.
+  EXPECT_FLOAT_EQ(emb[0], std::sin(t));
+  EXPECT_FLOAT_EQ(emb[half], std::cos(t));
+  EXPECT_NEAR(emb[half - 1], std::sin(t / maxPeriod), 1e-9);
+  EXPECT_NEAR(emb[dim - 1], std::cos(t / maxPeriod), 1e-6);
+
+  const std::vector<float> zero =
+      qvac_lib_infer_vla_ggml::molmoact2TimeEmbedding(0.0f, dim, maxPeriod);
+  for (int i = 0; i < half; ++i) {
+    EXPECT_EQ(zero[i], 0.0f);
+    EXPECT_EQ(zero[half + i], 1.0f);
+  }
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2TimeEmbedding(t, dim - 1, maxPeriod),
+      std::invalid_argument);
+}
+
+TEST(MolmoAct2ExpertHelpers, UnnormalizeClipsScalesAndPassesMaskedDims) {
+  constexpr int stride = 4; // padded row width
+  constexpr float lo = -2.0f;
+  constexpr float hi = 6.0f;
+  MolmoAct2NormTag tag;
+  tag.action_dim = 3;
+  tag.action_q01 = {lo, lo, lo};
+  tag.action_q99 = {hi, hi, hi};
+  tag.action_mask = {1, 1, 0}; // last dim is a pass-through gripper
+  // Row 0 is skipped (firstRow = 1). The fourth column is padding.
+  const std::vector<float> traj = {
+      9.0f,
+      9.0f,
+      9.0f,
+      9.0f, // skipped
+      -1.0f,
+      0.0f,
+      0.5f,
+      9.0f, // ends of the range, masked dim unchanged
+      1.0f,
+      3.0f,
+      3.0f,
+      9.0f, // out-of-range values clip to 1
+  };
+  const std::vector<float> out =
+      qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
+          traj.data(), stride, 1, 2, tag);
+  const std::vector<float> expected = {
+      lo, (lo + hi) / 2.0f, 0.5f, hi, hi, 1.0f};
+  ASSERT_EQ(out.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_FLOAT_EQ(out[i], expected[i]) << "element " << i;
+  }
+  tag.action_mask.pop_back();
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
+          traj.data(), stride, 1, 2, tag),
+      std::invalid_argument);
+}
+
+// ── Dump parity ─────────────────────────────────────────────────────────────
+
+namespace {
+
+struct ExpertSuite {
+  std::unique_ptr<qvac_vla_safetensors_lite::Reader> acts;
+  std::unique_ptr<MolmoAct2Model> model;
+  // The reference prefill: raw dumped K/V and cross mask.
+  MolmoAct2PrefillOutput ref_prefill;
+  // Noise as drawn, before the padded action dims are zeroed.
+  std::vector<float> noise;
+};
+
+ExpertSuite& suite() {
+  static ExpertSuite s;
+  return s;
+}
+
+} // namespace
+
+class MolmoAct2ExpertParity : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    const char* gguf = envOrNull("MOLMOACT2_TEST_GGUF");
+    const char* act = envOrNull("MOLMOACT2_TEST_ACTIVATIONS");
+    if (gguf == nullptr || act == nullptr) {
+      return;
+    }
+    ExpertSuite& s = suite();
+    s.acts = std::make_unique<qvac_vla_safetensors_lite::Reader>();
+    s.acts->open(act);
+    const bool forceCpu = envOrNull("MOLMOACT2_TEST_FORCE_CPU") != nullptr;
+    s.model = std::make_unique<MolmoAct2Model>(gguf, forceCpu, "");
+
+    const auto& h = s.model->molmoHparams();
+    MolmoAct2PrefillOutput& p = s.ref_prefill;
+    p.kv_dim = h.expert_context_kv_dim;
+    for (int l = 0; l < h.expert_num_layers; ++l) {
+      const std::string name = "kv.layer_" + std::to_string(l);
+      p.layer_k.push_back(s.acts->readF32(name + ".K"));
+      p.layer_v.push_back(s.acts->readF32(name + ".V"));
+    }
+    for (int64_t v : s.acts->readInt("expert.cross_mask_valid")) {
+      p.cross_mask_valid.push_back(v != 0 ? 1 : 0);
+    }
+    p.n_tokens = static_cast<int>(p.cross_mask_valid.size());
+
+    if (const char* fixture = envOrNull("MOLMOACT2_TEST_FIXTURE")) {
+      qvac_vla_safetensors_lite::Reader fx;
+      fx.open(fixture);
+      s.noise = fx.readF32("fixture.noise_raw");
+    } else {
+      s.noise = s.acts->readF32("flow.noise_masked");
+    }
+  }
+  static void TearDownTestSuite() { suite() = ExpertSuite{}; }
+  void SetUp() override {
+    if (!suite().model) {
+      GTEST_SKIP() << "Set MOLMOACT2_TEST_GGUF and MOLMOACT2_TEST_ACTIVATIONS "
+                      "to run the MolmoAct2 parity tests.";
+    }
+  }
+
+  static bool isF32() { return suite().model->weightType() == "f32"; }
+
+  // Prints one comparison; gates it when `minCos` > 0.
+  static void check(
+      const std::string& name, const std::vector<float>& got,
+      const std::string& refName, double minCos) {
+    check(name, got, suite().acts->readF32(refName), minCos);
+  }
+
+  static void check(
+      const std::string& name, const std::vector<float>& got,
+      const std::vector<float>& ref, double minCos) {
+    ASSERT_EQ(got.size(), ref.size()) << name;
+    const Cmp c = compare(got, ref);
+    std::printf(
+        "[molmoact2 %s %s] %-34s cos=%.7f rel=%.3e max_abs=%.3e%s\n",
+        suite().model->weightType().c_str(),
+        suite().model->backendName().c_str(),
+        name.c_str(),
+        c.cos,
+        c.rel,
+        c.max_abs,
+        minCos > 0.0 ? "" : " (not gated)");
+    if (minCos > 0.0) {
+      EXPECT_GE(c.cos, minCos) << name;
+    }
+  }
+
+  static void checkCaptures(
+      const MolmoAct2ExpertOutput& out, const std::vector<std::string>& stages,
+      double minCos) {
+    for (const std::string& s : stages) {
+      auto it = out.captures.find(s);
+      ASSERT_NE(it, out.captures.end()) << "stage not captured: " << s;
+      check(s, it->second, s, minCos);
+    }
+  }
+
+  // One flow step fed the reference trajectory.
+  static MolmoAct2ExpertOutput
+  runStep(int step, const std::vector<std::string>& stages) {
+    const std::vector<float> xIn =
+        suite().acts->readF32("flow.step_" + std::to_string(step) + ".x_in");
+    MolmoAct2ExpertInput in;
+    in.prefill = &suite().ref_prefill;
+    in.trajectory = xIn.data();
+    in.first_step = step;
+    in.n_steps = 1;
+    in.capture = std::set<std::string>(stages.begin(), stages.end());
+    return suite().model->runExpert(in);
+  }
+
+  // The chunk's first action_dim columns of a padded trajectory.
+  static std::vector<float> sliceActionDims(const std::vector<float>& traj) {
+    const int stride = suite().model->molmoHparams().max_action_dim;
+    const int dim = suite().model->hparams().action_dim;
+    std::vector<float> out;
+    for (size_t r = 0; r * stride < traj.size(); ++r) {
+      out.insert(
+          out.end(),
+          traj.begin() + r * stride,
+          traj.begin() + r * stride + dim);
+    }
+    return out;
+  }
+};
+
+TEST_F(MolmoAct2ExpertParity, DefaultNormTagSetsTheActionShape) {
+  const MolmoAct2NormTag tag = suite().model->activeNormTag();
+  const auto& hp = suite().model->hparams();
+  EXPECT_EQ(tag.tag, "franka_droid");
+  EXPECT_EQ(hp.selected_embodiment_tag, tag.tag);
+  EXPECT_EQ(hp.chunk_size, tag.action_horizon);
+  EXPECT_EQ(hp.action_dim, tag.action_dim);
+  const size_t padded =
+      static_cast<size_t>(tag.action_horizon) * hp.max_action_dim;
+  EXPECT_EQ(suite().noise.size(), padded);
+  EXPECT_EQ(
+      suite().acts->readF32("out.actions_unnormalised").size(),
+      static_cast<size_t>(tag.n_action_steps) * tag.action_dim);
+
+  qvac_lib_infer_vla_ggml::VlaEmbodimentRequest unknown;
+  unknown.tag = "no_such_robot";
+  EXPECT_THROW(suite().model->setEmbodiment(unknown), std::invalid_argument);
+  EXPECT_EQ(suite().model->activeNormTag().tag, tag.tag);
+}
+
+TEST_F(MolmoAct2ExpertParity, Step0StagesMatchReference) {
+  const auto& h = suite().model->molmoHparams();
+  std::vector<std::string> stages;
+  for (int l : DUMPED_BLOCKS) {
+    stages.push_back("expert.ctx_" + std::to_string(l) + ".K");
+    stages.push_back("expert.ctx_" + std::to_string(l) + ".V");
+  }
+  stages.push_back("expert.step_0.cond");
+  stages.push_back("expert.step_0.action_embed_out");
+  for (int l = 0; l < h.expert_num_layers; ++l) {
+    stages.push_back("expert.step_0.blk_" + std::to_string(l) + ".out");
+  }
+  stages.push_back("expert.step_0.final_out");
+  stages.push_back("flow.step_0.v");
+  stages.push_back("flow.step_0.x_next");
+  checkCaptures(runStep(0, stages), stages, isF32() ? MIN_COS_F32 : 0.0);
+}
+
+TEST_F(MolmoAct2ExpertParity, EveryStepMatchesWithReferenceInput) {
+  const int nSteps = suite().model->molmoHparams().flow_num_steps;
+  for (int k = 0; k < nSteps; ++k) {
+    const std::string e = "expert.step_" + std::to_string(k) + ".";
+    const std::string f = "flow.step_" + std::to_string(k) + ".";
+    std::vector<std::string> stages = {e + "cond", e + "action_embed_out"};
+    for (int l : DUMPED_BLOCKS) {
+      stages.push_back(e + "blk_" + std::to_string(l) + ".out");
+    }
+    stages.push_back(e + "final_out");
+    stages.push_back(f + "v");
+    stages.push_back(f + "x_next");
+    checkCaptures(runStep(k, stages), stages, isF32() ? MIN_COS_F32 : 0.0);
+  }
+}
+
+TEST_F(MolmoAct2ExpertParity, FreeRunningChainMatchesReference) {
+  MolmoAct2ExpertInput in;
+  in.prefill = &suite().ref_prefill;
+  in.trajectory = suite().noise.data();
+  const MolmoAct2ExpertOutput out = suite().model->runExpert(in);
+  const double gate = isF32() ? MIN_COS_F32 : MIN_COS_F16;
+  check(
+      "chain: normalised padded",
+      out.trajectory,
+      "out.actions_normalised_padded",
+      gate);
+  check(
+      "chain: normalised",
+      sliceActionDims(out.trajectory),
+      suite().acts->readF32("out.actions_normalised"),
+      gate);
+  check("chain: unnormalised", out.actions, "out.actions_unnormalised", gate);
+  std::printf(
+      "[molmoact2 %s %s] expert (context + flow) %.1f ms\n",
+      suite().model->weightType().c_str(),
+      suite().model->backendName().c_str(),
+      out.expert_ms);
+}
+
+namespace {
+
+// infer() arguments rebuilt from the dump's processor outputs.
+struct InferArgs {
+  std::vector<float> pixels;
+  std::vector<const float*> images;
+  std::vector<int32_t> tokens;
+};
+
+InferArgs inferArgs() {
+  InferArgs a;
+  a.pixels = suite().acts->readF32("proc.pixel_values");
+  const auto perCam =
+      static_cast<size_t>(suite().model->hparams().image_patch_elems);
+  for (size_t c = 0; c * perCam < a.pixels.size(); ++c) {
+    a.images.push_back(a.pixels.data() + c * perCam);
+  }
+  for (int64_t id : suite().acts->readInt("tokens.input_ids")) {
+    a.tokens.push_back(static_cast<int32_t>(id));
+  }
+  return a;
+}
+
+bool runInfer(
+    InferArgs& a, std::vector<float>& actions, VlaTimingGeneric& timing) {
+  const auto& hp = suite().model->hparams();
+  actions.assign(static_cast<size_t>(hp.chunk_size) * hp.action_dim, 0.0f);
+  int nActions = 0;
+  const bool ok = suite().model->infer(
+      a.images.data(),
+      static_cast<int>(a.images.size()),
+      hp.vision_image_size,
+      hp.vision_image_size,
+      nullptr,
+      0,
+      a.tokens.data(),
+      nullptr,
+      static_cast<int>(a.tokens.size()),
+      suite().noise.data(),
+      actions.data(),
+      &nActions,
+      &timing);
+  actions.resize(static_cast<size_t>(nActions) * hp.action_dim);
+  return ok;
+}
+
+} // namespace
+
+TEST_F(MolmoAct2ExpertParity, EndToEndInferMatchesReference) {
+  InferArgs args = inferArgs();
+  std::vector<float> actions;
+  VlaTimingGeneric timing;
+  ASSERT_TRUE(runInfer(args, actions, timing));
+  check(
+      "end to end: unnormalised",
+      actions,
+      "out.actions_unnormalised",
+      isF32() ? MIN_COS_F32 : MIN_COS_F16);
+
+  // Missing noise is refused rather than replaced by an unseeded draw.
+  const auto& hp = suite().model->hparams();
+  int nActions = 0;
+  EXPECT_FALSE(
+      suite().model->infer(
+          args.images.data(),
+          static_cast<int>(args.images.size()),
+          hp.vision_image_size,
+          hp.vision_image_size,
+          nullptr,
+          0,
+          args.tokens.data(),
+          nullptr,
+          static_cast<int>(args.tokens.size()),
+          nullptr,
+          actions.data(),
+          &nActions,
+          nullptr));
+}
+
+TEST_F(MolmoAct2ExpertParity, InferTiming) {
+  if (envOrNull("MOLMOACT2_TEST_BENCH") == nullptr) {
+    GTEST_SKIP() << "Set MOLMOACT2_TEST_BENCH=1 to time infer().";
+  }
+  InferArgs args = inferArgs();
+  std::vector<float> actions;
+  VlaTimingGeneric timing;
+  for (int i = 0; i < BENCH_WARMUP; ++i) {
+    ASSERT_TRUE(runInfer(args, actions, timing));
+  }
+  std::vector<double> total;
+  std::vector<double> vision;
+  std::vector<double> prefill;
+  std::vector<double> expert;
+  for (int i = 0; i < BENCH_RUNS; ++i) {
+    ASSERT_TRUE(runInfer(args, actions, timing));
+    total.push_back(timing.total_ms);
+    vision.push_back(timing.vision_ms);
+    prefill.push_back(timing.prefill_total_ms);
+    expert.push_back(timing.ode_ms);
+    std::printf(
+        "[molmoact2 bench %s %s] run %d vision %.1f ms, text prefill %.1f ms, "
+        "expert %.1f ms, total %.1f ms\n",
+        suite().model->weightType().c_str(),
+        suite().model->backendName().c_str(),
+        i,
+        timing.vision_ms,
+        timing.prefill_total_ms,
+        timing.ode_ms,
+        timing.total_ms);
+  }
+  auto report = [](const char* what, const std::vector<double>& v) {
+    std::printf(
+        "[molmoact2 bench %s %s] %-12s p50 %.1f ms, p95 %.1f ms\n",
+        suite().model->weightType().c_str(),
+        suite().model->backendName().c_str(),
+        what,
+        percentile(v, P50),
+        percentile(v, P95));
+  };
+  report("infer", total);
+  report("vision", vision);
+  report("text prefill", prefill);
+  report("expert", expert);
+}

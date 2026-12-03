@@ -28,10 +28,14 @@
 #include <gtest/gtest.h>
 
 #include "model-interface/molmoact2.hpp"
+#include "molmoact2_test_util.hpp"
 #include "utils/safetensors_lite.hpp"
 
 namespace {
 
+using molmoact2_test::Cmp;
+using molmoact2_test::compare;
+using molmoact2_test::envOrNull;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
@@ -47,32 +51,6 @@ constexpr int GRID = 27;
 constexpr int POOL = 2;
 constexpr int POOLED = (GRID + POOL - 1) / POOL;
 constexpr int WINDOW = POOL * POOL;
-
-const char* envOrNull(const char* n) {
-  const char* v = std::getenv(n);
-  return (v != nullptr && v[0] != '\0') ? v : nullptr;
-}
-
-struct Cmp {
-  double cos;
-  double rel;
-};
-
-Cmp compare(const std::vector<float>& got, const std::vector<float>& ref) {
-  double dot = 0.0;
-  double ng = 0.0;
-  double nr = 0.0;
-  double nd = 0.0;
-  for (size_t i = 0; i < ref.size(); ++i) {
-    const double g = got[i];
-    const double r = ref[i];
-    dot += g * r;
-    ng += g * g;
-    nr += r * r;
-    nd += (g - r) * (g - r);
-  }
-  return {dot / (std::sqrt(ng) * std::sqrt(nr)), std::sqrt(nd / nr)};
-}
 
 } // namespace
 
