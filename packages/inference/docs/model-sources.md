@@ -36,7 +36,10 @@ On macOS and iOS, a registry GGUF can pair with a compiled Apple Core ML bundle
 that the native addon runs a stage on when it sits next to the GGUF; the pairs
 are listed in `src/handlers/load-model/coreml-sidecars.ts`. The registry
 publishes each `.mlmodelc` component as its own file, and the catalog keeps them
-as companion-only entries, never as model constants. The resolver discovers a
+as companion-only entries, never as model constants. A rebuilt bundle goes into
+a new dated registry directory and older builds stay published for earlier
+releases, but the catalog lists only the newest build of each bundle. The
+resolver discovers a
 complete bundle and downloads it with the GGUF, preserving the directory layout
 the addon expects. Without a complete bundle, and on every other platform, the
 GGUF loads on its own.
