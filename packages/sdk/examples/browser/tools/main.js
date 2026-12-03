@@ -73,7 +73,7 @@ async function load() {
     modelId = await loadModel({
       modelSrc: await modelSource(),
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 4096, tools: true },
+      modelConfig: { ctxSize: 4096, tools: true },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
     $('#load-status').textContent = `Loaded ${modelId}`

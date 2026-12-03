@@ -48,8 +48,8 @@ async function load() {
     modelId = await loadModel({
       modelSrc: await modelSource(),
       modelType: 'llamacpp-completion',
-      // parallel opens the decode slots batching needs; they share ctx_size.
-      modelConfig: { ctx_size: 4096, parallel: 2 },
+      // parallel opens the decode slots batching needs; they share ctxSize.
+      modelConfig: { ctxSize: 4096, parallel: 2 },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
     $('#load-status').textContent = `Loaded ${modelId}`
@@ -67,7 +67,7 @@ function prompt(id, word) {
   return {
     id,
     history: [{ role: 'user', content: `Reply with only the word ${word}.` }],
-    generationParams: { temp: 0, seed: 42, predict: 16, reasoning_budget: 0 }
+    generationParams: { temp: 0, seed: 42, predict: 16, reasoningBudget: 0 }
   }
 }
 

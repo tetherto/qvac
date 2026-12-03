@@ -87,7 +87,7 @@ async function turn(name, history, kvCache) {
       modelId,
       history,
       kvCache,
-      generationParams: { temp: 0, predict: 96, reasoning_budget: 0 }
+      generationParams: { temp: 0, predict: 96, reasoningBudget: 0 }
     })
     const final = await result.final
     addRow(name, final.stats, final.contentText)
@@ -108,7 +108,7 @@ async function load() {
       // by its source, and a picked file gets a new mount path on every page load.
       modelSrc: $('#model-url').value,
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 4096 },
+      modelConfig: { ctxSize: 4096 },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
     $('#load-status').textContent = `Loaded ${modelId}`

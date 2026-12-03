@@ -54,8 +54,8 @@ async function load() {
       modelSrc: await source('model'),
       modelType: 'llamacpp-completion',
       modelConfig: {
-        ctx_size: 4096,
-        spec_type: 'draft-mtp',
+        ctxSize: 4096,
+        specType: 'draft-mtp',
         draftModelSrc: await source('draft')
       },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
@@ -79,7 +79,7 @@ async function run() {
       modelId,
       history: [{ role: 'user', content: $('#prompt').value }],
       stream: true,
-      generationParams: { temp: 0, predict: 128, reasoning_budget: 0 }
+      generationParams: { temp: 0, predict: 128, reasoningBudget: 0 }
     })
     for await (const token of result.tokenStream) $('#output').textContent += token
     const stats = await result.stats

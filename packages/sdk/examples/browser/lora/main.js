@@ -61,13 +61,13 @@ async function load() {
     baseId = await loadModel({
       modelSrc,
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 2048 },
+      modelConfig: { ctxSize: 2048 },
       onProgress
     })
     loraId = await loadModel({
       modelSrc,
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 2048, lora: await adapterPath() }
+      modelConfig: { ctxSize: 2048, lora: await adapterPath() }
     })
     $('#load-status').textContent = `Loaded ${baseId} and ${loraId}`
     log(`▸ Loaded the base model and the model with the adapter`)
@@ -91,7 +91,7 @@ async function answer(modelId, output) {
     modelId,
     history: [{ role: 'user', content: $('#prompt').value }],
     stream: true,
-    generationParams: { temp: 0, predict: 64, reasoning_budget: 0 }
+    generationParams: { temp: 0, predict: 64, reasoningBudget: 0 }
   })
   $(output).textContent = ''
   for await (const token of result.tokenStream) $(output).textContent += token

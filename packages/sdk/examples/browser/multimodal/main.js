@@ -52,7 +52,7 @@ async function load() {
       modelSrc: await source('model'),
       modelType: 'llamacpp-completion',
       // Each image takes hundreds of context tokens.
-      modelConfig: { ctx_size: 8192, projectionModelSrc: await source('projection') },
+      modelConfig: { ctxSize: 8192, projectionModelSrc: await source('projection') },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
     $('#load-status').textContent = `Loaded ${modelId}`
@@ -89,7 +89,7 @@ async function run() {
         }
       ],
       stream: true,
-      generationParams: { reasoning_budget: 0, predict: 256 }
+      generationParams: { reasoningBudget: 0, predict: 256 }
     })
     for await (const token of result.tokenStream) $('#output').textContent += token
     const stats = await result.stats

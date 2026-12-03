@@ -49,7 +49,7 @@ async function load() {
     modelId = await loadModel({
       modelSrc: await modelSource(),
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 4096 },
+      modelConfig: { ctxSize: 4096 },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
     $('#load-status').textContent = `Loaded ${modelId}`
@@ -75,7 +75,7 @@ async function run() {
         temp: Number($('#temp').value),
         predict: Number($('#predict').value),
         seed: Number($('#seed').value),
-        reasoning_budget: 0
+        reasoningBudget: 0
       }
     })
     for await (const token of result.tokenStream) $('#output').textContent += token

@@ -56,7 +56,7 @@ async function load() {
     modelId = await loadModel({
       modelSrc: await modelSource(),
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 4096 },
+      modelConfig: { ctxSize: 4096 },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
     $('#load-status').textContent = `Loaded ${modelId}`
@@ -84,7 +84,7 @@ async function run() {
         }
       ],
       stream: true,
-      generationParams: { reasoning_budget: 0 }
+      generationParams: { reasoningBudget: 0 }
     })
     log(`▸ requestId: ${run.requestId}`)
 
@@ -121,7 +121,7 @@ async function run() {
     const next = completion({
       modelId,
       history: [{ role: 'user', content: 'What is 2+2? Answer only.' }],
-      generationParams: { reasoning_budget: 0 }
+      generationParams: { reasoningBudget: 0 }
     })
     $('#result').textContent = `Next run on the same model: ${(await next.text).trim()}`
     log('▸ next run finished normally')

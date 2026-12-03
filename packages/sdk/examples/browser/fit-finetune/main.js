@@ -84,7 +84,7 @@ async function assessFit() {
         {
           modelSrc: $('#model-url').value,
           modelType: 'llamacpp-completion',
-          modelConfig: { ctx_size: 4096 }
+          modelConfig: { ctxSize: 4096 }
         }
       ]
     })
@@ -105,7 +105,7 @@ async function runFinetune() {
     modelId = await loadModel({
       modelSrc: $('#model-url').value,
       modelType: 'llamacpp-completion',
-      modelConfig: { ctx_size: 512 },
+      modelConfig: { ctxSize: 512 },
       onProgress: (progress) =>
         ($('#progress').textContent = `Downloading ${progress.percentage.toFixed(0)}%`)
     })
