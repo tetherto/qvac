@@ -30,6 +30,7 @@ set(ADDON_SOURCES
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/smolvla_adapter.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/pi05.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/groot.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/molmoact2.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/model_factory.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/utils/BackendSelection.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/utils/LoggingMacros.cpp

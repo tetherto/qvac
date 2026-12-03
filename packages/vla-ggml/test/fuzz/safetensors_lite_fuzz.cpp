@@ -144,7 +144,7 @@ TEST(SafetensorsLiteFuzzSeeds, FileOpenReadsValidTensor) {
 
 TEST(SafetensorsLiteFuzzSeeds, HeaderLengthBeyondBufferIsRejected) {
   std::vector<uint8_t> bytes(16, 0);
-  const uint64_t huge = Reader::kMaxHeaderLength + 1;
+  const uint64_t huge = Reader::MAX_HEADER_LENGTH + 1;
   std::memcpy(bytes.data(), &huge, 8);
   Reader reader;
   EXPECT_THROW(
@@ -165,7 +165,7 @@ protected:
 TEST_P(SafetensorsLiteHeaderLimit, MemoryOpenEnforcesLimit) {
   const auto bytes = fixture();
   Reader reader;
-  if (GetParam() > Reader::kMaxHeaderLength) {
+  if (GetParam() > Reader::MAX_HEADER_LENGTH) {
     EXPECT_THROW(
         reader.openFromMemory(bytes.data(), bytes.size()), std::runtime_error);
   } else {
@@ -178,7 +178,7 @@ TEST_P(SafetensorsLiteHeaderLimit, FileOpenEnforcesLimit) {
   const TempDirectory directory;
   const auto path = directory.write(fixture());
   Reader reader;
-  if (GetParam() > Reader::kMaxHeaderLength) {
+  if (GetParam() > Reader::MAX_HEADER_LENGTH) {
     EXPECT_THROW(reader.open(path.string()), std::runtime_error);
   } else {
     ASSERT_NO_THROW(reader.open(path.string()));
@@ -188,6 +188,7 @@ TEST_P(SafetensorsLiteHeaderLimit, FileOpenEnforcesLimit) {
 
 INSTANTIATE_TEST_SUITE_P(
     Boundary, SafetensorsLiteHeaderLimit,
-    ::testing::Values(Reader::kMaxHeaderLength, Reader::kMaxHeaderLength + 8));
+    ::testing::Values(
+        Reader::MAX_HEADER_LENGTH, Reader::MAX_HEADER_LENGTH + 8));
 
 } // namespace

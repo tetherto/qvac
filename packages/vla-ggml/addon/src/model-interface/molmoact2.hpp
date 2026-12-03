@@ -1,0 +1,169 @@
+#pragma once
+
+// MolmoAct2 (allenai/MolmoAct2): SigLIP-class vision tower, 2x2 attention
+// pooling connector, SwiGLU projector, Qwen3 text model and a flow-matching
+// action expert that cross-attends to every LLM layer's K/V. The GGUF layout,
+// KV schema and token protocol are specified in
+// scripts/README-molmoact2-converter.md.
+//
+// This file covers the prefill: vision, connector, image-feature injection and
+// the text model, ending in the per-layer K/V the action expert consumes
+// (MolmoAct2PrefillOutput). The action expert and its flow loop build on that
+// output; until they land, infer() throws.
+
+#include <cstdint>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "model-interface/vla_model.hpp"
+
+namespace qvac_lib_infer_vla_ggml {
+
+// Every value comes from the `molmoact2.*` GGUF KVs; a missing key fails the
+// load rather than falling back to a default.
+struct MolmoAct2Hparams {
+  // Vision tower
+  int vision_image_size = 0;
+  int vision_patch_size = 0;
+  int vision_num_patches = 0; // per image, (image_size / patch_size)^2
+  int vision_hidden_size = 0;
+  int vision_num_heads = 0;
+  int vision_head_dim = 0;
+  int vision_ffn_length = 0;
+  int vision_num_layers = 0;              // stored blocks
+  std::vector<int> vision_feature_layers; // concat order, e.g. [24, 18]
+  float vision_layer_norm_eps = 0.0f;
+  bool vision_requantize_uint8 = false;
+
+  // Connector
+  int pool_h = 0;
+  int pool_w = 0;
+  int pool_input_dim = 0;
+  int pool_hidden_size = 0;
+  int pool_num_heads = 0;
+  int pool_head_dim = 0;
+  int proj_ffn_length = 0;
+  int connector_out_dim = 0;
+  int tokens_per_image = 0;
+
+  // Text model
+  int text_num_layers = 0;
+  int text_hidden_size = 0;
+  int text_num_heads = 0;
+  int text_num_kv_heads = 0;
+  int text_head_dim = 0;
+  int text_ffn_length = 0;
+  int text_embd_rows = 0;
+  float text_rope_freq_base = 0.0f;
+  float text_rms_norm_eps = 0.0f;
+
+  // Tokens
+  int eos_token = 0;
+  int image_patch_token = 0;
+  // Every id the processor flags in token_type_ids; these positions attend
+  // to each other bidirectionally during prefill.
+  std::vector<int> image_token_ids;
+  // Cross-attention key mask for the action expert (action_mode "both").
+  bool cross_mask_enabled = false;
+  std::vector<int> cross_mask_token_ids;
+  int cross_mask_span_start = 0;
+  int cross_mask_span_end = 0;
+
+  // Action expert interface (consumed by the expert, checked at load)
+  int expert_num_layers = 0;
+  int expert_context_kv_dim = 0;
+  int max_action_dim = 0;
+  int max_action_horizon = 0;
+};
+
+// Prefill request. Pixels are pre-patchified per camera, [num_patches,
+// patch_size^2 * 3] row-major in [-1, 1], as the processor's `pixel_values`.
+struct MolmoAct2PrefillInput {
+  const float* pixel_values = nullptr;
+  int n_cameras = 0;
+  const int32_t* token_ids = nullptr;
+  int n_tokens = 0;
+  // Optional: stage names to copy back into MolmoAct2PrefillOutput::captures,
+  // spelled as in the reference dump (see molmoact2CaptureKeys()).
+  std::set<std::string> capture;
+};
+
+// What the action expert reads. Layer i's K is post qk-norm and post RoPE,
+// V is the raw projection; both are row-major (n_tokens, kv_dim) with
+// kv_dim = text_num_kv_heads * text_head_dim, heads contiguous in a row.
+struct MolmoAct2PrefillOutput {
+  int n_tokens = 0;
+  int kv_dim = 0;
+  std::vector<std::vector<float>> layer_k;
+  std::vector<std::vector<float>> layer_v;
+  // 1 = the expert may attend to this prefix position (see
+  // molmoact2BuildCrossMask).
+  std::vector<uint8_t> cross_mask_valid;
+  std::unordered_map<std::string, std::vector<float>> captures;
+  double vision_ms = 0.0;
+  double prefill_ms = 0.0;
+};
+
+// Pooling windows for one image, row-major over the patch grid. Each row holds
+// pool_h * pool_w patch indices into that image's own patches, -1 where the
+// window runs past the odd last row or column.
+std::vector<int32_t>
+molmoact2BuildPoolingIndices(int gridSize, int poolH, int poolW);
+
+// 1 where the token is one of `imageTokenIds`.
+std::vector<uint8_t> molmoact2BuildImageTokenMask(
+    const int32_t* tokens, int nTokens, const std::vector<int>& imageTokenIds);
+
+// Additive [n_tokens, n_tokens] prefill mask (row = query): causal, except
+// that image-token positions see each other both ways.
+std::vector<float>
+molmoact2BuildPrefillMask(const std::vector<uint8_t>& imageTokenMask);
+
+// Expert cross-attention key mask, as
+// MolmoAct2Model._get_encoder_attention_mask in the reference: masked at
+// `maskedIds`, and from each span start through its matching span end (to the
+// end of the prefix when unmatched).
+std::vector<uint8_t> molmoact2BuildCrossMask(
+    const int32_t* tokens, int nTokens, bool enabled,
+    const std::vector<int>& maskedIds, int spanStart, int spanEnd);
+
+struct MolmoAct2ModelInternal;
+
+class MolmoAct2Model final : public IVlaModel {
+public:
+  MolmoAct2Model(
+      const std::string& ggufPath, bool forceCpu,
+      const std::string& backendsDir,
+      const std::vector<std::string>& backendOverride = {});
+  ~MolmoAct2Model() override;
+
+  MolmoAct2Model(const MolmoAct2Model&) = delete;
+  MolmoAct2Model& operator=(const MolmoAct2Model&) = delete;
+
+  const VlaHparamsGeneric& hparams() const override { return hparams_; }
+  std::string backendName() const override;
+  bool hasGpu() const override;
+
+  const MolmoAct2Hparams& molmoHparams() const;
+  // GGUF `molmoact2.outtype` ("f32" or "f16").
+  std::string weightType() const;
+
+  // Vision tower + connector + text prefill. Throws on invalid input or a
+  // compute failure.
+  MolmoAct2PrefillOutput prefill(const MolmoAct2PrefillInput& input);
+
+  bool infer(
+      const float** images, int nImages, int imgWidth, int imgHeight,
+      const float* state, int stateDim, const int32_t* langTokens,
+      const bool* langMask, int langLen, const float* noise, float* actionsOut,
+      int* nActionsOut, VlaTimingGeneric* timingOut) override;
+
+private:
+  VlaHparamsGeneric hparams_{};
+  std::unique_ptr<MolmoAct2ModelInternal> impl_;
+};
+
+} // namespace qvac_lib_infer_vla_ggml
