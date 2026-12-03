@@ -7,6 +7,7 @@ import {
   getAppDir,
   getAppLinksDir,
   getAppName,
+  getLinksRoot,
   tryLockFile,
   unlockAndClose
 } from '@/runtime/app-storage'
@@ -609,6 +610,7 @@ export async function removeUnitForApp(
       : tryLockFile(sharedMarkPath(modelsDir, TOP_LEVEL_FILES), false)
     try {
       if (topClaim === 'held') return 'kept'
+      if (await keptByAnotherApp(unit, appFolder, modelsDir)) return 'kept'
       const remaining = await removeUnlinked(
         fromUnit(modelsDir, unit),
         options.removePartials === true
@@ -622,6 +624,25 @@ export async function removeUnitForApp(
     // The mark file stays: a holder may have it open, and a new file would not carry its lock.
     if (typeof claim === 'number') unlockAndClose(claim)
   }
+}
+
+// A copy, made where hard links are not supported, leaves the shared file's link count at 1.
+async function keptByAnotherApp(
+  unit: string,
+  appFolder: string,
+  modelsDir: string
+): Promise<boolean> {
+  let folders: string[]
+  try {
+    folders = (await fsPromises.readdir(getLinksRoot(modelsDir))) as string[]
+  } catch {
+    return false
+  }
+  for (const folder of folders) {
+    if (folder === appFolder || folder.startsWith('.')) continue
+    if (await lstatOrNull(fromUnit(getAppLinksDir(folder, modelsDir), unit))) return true
+  }
+  return false
 }
 
 // A process that died while linking leaves its temporary name behind, which

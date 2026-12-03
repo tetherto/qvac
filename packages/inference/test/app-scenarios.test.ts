@@ -240,6 +240,30 @@ test('registry store: opened while a suspend is in progress, it suspends too', a
   t.is(ops.at(-1), 'suspend', 'the store that missed the snapshot is suspended')
 })
 
+test("a filesystem without hard links: removing one app's copy keeps the model for another", async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('copied-twice.gguf', 'copied bytes')
+  const unit = sharedRelPath(shared)!
+  const original = fsPromises.link
+  fsPromises.link = (async () => {
+    throw Object.assign(new Error('operation not supported'), { code: 'ENOTSUP' })
+  }) as typeof fsPromises.link
+  t.teardown(() => {
+    fsPromises.link = original
+    resetModelLinksForTest()
+  })
+  const linked = await linkModelPath(shared)
+  linked.hold.release()
+  const otherCopy = path.join(getAppLinksDir('other-app'), ...unit.split('/'))
+  fs.mkdirSync(path.dirname(otherCopy), { recursive: true })
+  fs.copyFileSync(shared, otherCopy)
+
+  t.is(await removeUnitForApp(unit), 'kept')
+  t.ok(fs.existsSync(shared), 'the shared file stays for the other app')
+  t.is(await removeUnitForApp(unit, { appFolder: 'other-app' }), 'removed')
+  t.absent(fs.existsSync(shared))
+})
+
 test('a filesystem without hard links: each app keeps its own copy', async (t) => {
   useTempHome(t)
   const shared = sharedFile('no-links.gguf', 'copied bytes')
