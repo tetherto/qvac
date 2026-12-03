@@ -148,9 +148,9 @@ function build(app, env) {
       )
       .replaceAll('ReactNativeJS', 'QvacE2E')
   }
-  // The Swift app runs as its own process, which the syslog capture follows.
+  // The Swift app runs as its own process, which the syslog capture follows and its crash reports name.
   if (app === 'swift') {
-    spec = spec.replaceAll('--process-name QVACTestConsumer', '--process-name QvacSwiftE2E')
+    spec = spec.replaceAll('QVACTestConsumer', 'QvacSwiftE2E')
   }
   const specFile = join(tmp, `qvac-test-spec-${runId}.yml`)
   writeFileSync(specFile, spec)

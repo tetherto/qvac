@@ -483,6 +483,7 @@ jobs:
             test-results.txt
             testconsumer-logarchive.log
             appium.log
+            crash-reports/*
           skip-extensions: ${{ env.PLATFORM == 'Android' && 'mp4' || '' }}
       - if: always() && steps.logs.outcome == 'success'
         uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
