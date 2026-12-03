@@ -249,6 +249,11 @@ test('resolve: a local path in the models folder loads in place, beside its comp
   t.is(resolved, model)
   t.absent(fs.existsSync(path.join(getAppLinksDir(), path.basename(model))), 'nothing is linked')
   t.ok(isUnitInUse(sharedRelPath(model)!), 'it is held while loaded')
+  t.is(await removeUnitForApp(sharedRelPath(companion)!), 'kept', 'a file beside it stays')
+  t.ok(fs.existsSync(companion))
+
+  held?.release()
+  t.is(await removeUnitForApp(sharedRelPath(companion)!), 'removed', 'and goes once it is unloaded')
 })
 
 test('resolve: cancelled while a cleanup holds the models folder, it rejects as cancelled', async (t) => {

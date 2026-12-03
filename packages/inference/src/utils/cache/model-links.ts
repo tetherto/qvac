@@ -35,6 +35,9 @@ const COPY_SOURCE_SUFFIX = '.qvac-source'
 // Beside a copy: held while the copy and its source record are checked or replaced.
 const COPY_LOCK_SUFFIX = '.qvac-copy-lock'
 const SHARED_MARK_DIR = 'loaded'
+// Held by a model loaded in place from the top of the models folder: its
+// companion files sit beside it, so no top-level file is removed meanwhile.
+const TOP_LEVEL_FILES = '.'
 const LINK_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK'])
 const NO_WRITE_CODES = new Set(['EACCES', 'EROFS'])
 const MARK_WAIT_MS = 5_000
@@ -168,7 +171,11 @@ export async function linkModelPath(
   const hold = await holdUnits(units, signal)
   try {
     if (inPlace) {
-      return { path: sharedPath, hold: await holdSharedPaths(hold, units, modelsDir, signal) }
+      const marks = rel.includes('/') ? units : [...units, TOP_LEVEL_FILES]
+      return {
+        path: sharedPath,
+        hold: await holdSharedPaths(hold, units, modelsDir, signal, marks)
+      }
     }
     const linksDir = getAppLinksDir(undefined, modelsDir)
     for (const unit of units) {
@@ -189,9 +196,10 @@ async function holdSharedPaths(
   hold: ModelFilesHold,
   units: readonly string[],
   modelsDir: string,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  marks: readonly string[] = units
 ): Promise<ModelFilesHold> {
-  const shared = await holdMarks(units, (unit) => sharedMarkPath(modelsDir, unit), signal)
+  const shared = await holdMarks(marks, (unit) => sharedMarkPath(modelsDir, unit), signal)
   // A removal that ran before the mark was taken may have removed the files.
   for (const unit of units) {
     if (!(await lstatOrNull(fromUnit(modelsDir, unit)))) {
@@ -596,13 +604,18 @@ export async function removeUnitForApp(
     } catch {}
     const sharedClaim = tryLockFile(sharedMark, false)
     if (sharedClaim === 'held') return 'kept'
+    const topClaim = unit.includes('/')
+      ? null
+      : tryLockFile(sharedMarkPath(modelsDir, TOP_LEVEL_FILES), false)
     try {
+      if (topClaim === 'held') return 'kept'
       const remaining = await removeUnlinked(
         fromUnit(modelsDir, unit),
         options.removePartials === true
       )
       return remaining ? 'kept' : 'removed'
     } finally {
+      if (typeof topClaim === 'number') unlockAndClose(topClaim)
       if (typeof sharedClaim === 'number') unlockAndClose(sharedClaim)
     }
   } finally {
