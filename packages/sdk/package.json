@@ -249,7 +249,7 @@
     "@qvac/classification-ggml": "^0.43.1",
     "@qvac/decoder-audio": "^0.9.0",
     "@qvac/diffusion-cpp": "^0.38.0",
-    "@qvac/embed-llamacpp": "^0.59.1",
+    "@qvac/embed-llamacpp": "^0.60.0",
     "@qvac/error": "^0.1.1",
     "@qvac/ggml-rpc-server": "^0.12.1",
     "@qvac/inference": "^0.25.2",
