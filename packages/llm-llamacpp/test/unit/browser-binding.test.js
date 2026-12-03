@@ -1343,3 +1343,47 @@ test('a cancelled admission stops counting as busy before the engine reaches it 
   await isolated.destroyInstance(queued)
   await isolated.destroyInstance(other)
 })
+
+test('a run or cache discard made right after activate() waits for the model 20x', async (t) => {
+  const calls = []
+  const isolated = isolatedBinding((options) => {
+    const engine = cooperativeEngine(options)
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_create' || name === 'qvac_web_activate') calls.push(name)
+      if (name === 'qvac_web_activate') {
+        return delay().then(() => ccall.call(this, name, returnType, types, args))
+      }
+      if (name === 'qvac_web_run') {
+        calls.push(name)
+        options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
+        return 0
+      }
+      if (name === 'qvac_web_submit' || name === 'qvac_web_discard_cache') calls.push(name)
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
+  for (let iteration = 0; iteration < 20; iteration++) {
+    for (const parallel of [1, 2]) {
+      calls.length = 0
+      const handle = isolated.createInstance({}, { config: { parallel } }, () => {})
+      const activated = isolated.activate(handle)
+      const admission = isolated.runJob(handle, [{ type: 'text', input: '[]' }], false)
+      const saved = parallel === 1 ? isolated.discardCache(handle, '/cache/state.bin') : null
+      await activated
+      t.ok((await admission).accepted, `parallel ${parallel} run admitted ${iteration + 1}`)
+      await saved
+      while (isolated.activeJobs(handle) !== 0) await delay()
+      const run = parallel === 1 ? 'qvac_web_run' : 'qvac_web_submit'
+      t.alike(
+        calls.slice(0, parallel === 1 ? 4 : 3),
+        parallel === 1
+          ? ['qvac_web_create', 'qvac_web_activate', run, 'qvac_web_discard_cache']
+          : ['qvac_web_create', 'qvac_web_activate', run],
+        `parallel ${parallel} order ${iteration + 1}`
+      )
+      await isolated.destroyInstance(handle)
+    }
+  }
+})
