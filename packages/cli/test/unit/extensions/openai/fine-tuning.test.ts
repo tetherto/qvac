@@ -377,6 +377,11 @@ describe('fine-tuning jobs', () => {
       assert.match(message, /Set an absolute rate in learning_rate\./)
     })
 
+    it('rejects seed 0, which the addon treats as unseeded', async () => {
+      const res = await create({ model: 'chat-a', training_file: upload(app, DATASET), seed: 0 })
+      assert.equal(res.statusCode, 400)
+    })
+
     it('rejects unknown body fields', async () => {
       const res = await create({ model: 'chat-a', training_file: upload(app, DATASET), x: 1 })
       assert.equal(res.statusCode, 400)
@@ -941,6 +946,7 @@ describe('fine-tuning jobs', () => {
     }
     const createOp = doc.paths['/v1/fine_tuning/jobs']!['post']!
     assert.match(createOp.responses['409']!.description, /model_busy/)
+    assert.match(createOp.responses['429']!.description, /too_many_jobs/)
     assert.match(createOp.responses['403']!.description, /admin_disabled/)
     assert.match(createOp.responses['503']!.description, /model_not_ready/)
     const resumeOp = doc.paths['/v1/fine_tuning/jobs/{id}/resume']!['post']!
@@ -968,21 +974,63 @@ describe('checkTrainingFile', () => {
   })
 })
 
+function storeInput(sdkModelId = 's') {
+  return {
+    model: 'm',
+    sdkModelId,
+    dir: '/tmp/x',
+    training_file: 'file-1',
+    validation_file: null,
+    hyperparameters: {
+      n_epochs: 'auto',
+      batch_size: 'auto',
+      learning_rate_multiplier: 'auto'
+    } as const,
+    seed: 1,
+    suffix: null,
+    metadata: null,
+    sdkOptions: {
+      trainDatasetDir: 'a',
+      validation: { type: 'none' } as const,
+      outputParametersDir: 'b'
+    }
+  }
+}
+
+describe('fine-tuning job eviction', () => {
+  it('evicts the oldest finished job, never one that holds a model', () => {
+    const evicted: string[] = []
+    const store = createFineTuningJobsStore({
+      maxEntries: 3,
+      onEvict: (job) => evicted.push(job.id)
+    })
+    const running = store.create(storeInput('a'))
+    store.setStatus(running, 'running')
+    const stopping = store.create(storeInput('b'))
+    store.setStatus(stopping, 'cancelled')
+    stopping.run = new Promise(() => {})
+    const done = store.create(storeInput('c'))
+    store.setStatus(done, 'succeeded')
+
+    assert.equal(store.hasRoom(), true)
+    store.create(storeInput('d'))
+    assert.deepEqual(evicted, [done.id])
+    assert.equal(store.activeFor('a'), running)
+    assert.equal(store.activeFor('b'), stopping)
+  })
+
+  it('has no room when every job still holds a model', () => {
+    const store = createFineTuningJobsStore({ maxEntries: 2 })
+    store.setStatus(store.create(storeInput('a')), 'running')
+    store.setStatus(store.create(storeInput('b')), 'paused')
+    assert.equal(store.hasRoom(), false)
+  })
+})
+
 describe('fine-tuning job events', () => {
   it('pages newest first with an after cursor', () => {
     const store = createFineTuningJobsStore()
-    const job = store.create({
-      model: 'm',
-      sdkModelId: 's',
-      dir: '/tmp/x',
-      training_file: 'file-1',
-      validation_file: null,
-      hyperparameters: { n_epochs: 'auto', batch_size: 'auto', learning_rate_multiplier: 'auto' },
-      seed: 1,
-      suffix: null,
-      metadata: null,
-      sdkOptions: { trainDatasetDir: 'a', validation: { type: 'none' }, outputParametersDir: 'b' }
-    })
+    const job = store.create(storeInput())
     for (let i = 0; i < 5; i++) {
       store.addEvent(job, { level: 'info', type: 'message', message: `m${i}` })
     }

@@ -67,8 +67,9 @@ One job per model at a time: a model with a queued, running or paused job, or
 a cancelled job whose training has not stopped yet, answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
 same alias waits until the job ends or pauses.
 
-Jobs, checkpoints and adapters live in memory and a temp directory: a restart
-loses them.
+Up to 256 jobs are kept. A new job evicts the oldest finished one; when none
+has finished, create answers \`429 too_many_jobs\`. Jobs, checkpoints and
+adapters live in memory and a temp directory: a restart loses them.
 `.trim(),
   list: 'List fine-tuning jobs, newest first. Cursor pagination via `after` / `limit`.',
   retrieve: `
@@ -339,7 +340,15 @@ function admitJob(
       `Model "${alias}" already has fine-tuning job ${busy.id} (${busyStatus(busy)}). Cancel it or wait for it to finish.`
     )
   }
-  const seed = body.seed ?? randomInt(0, 2 ** 31 - 1)
+  if (!store.hasRoom()) {
+    throw new HttpError(
+      429,
+      'too_many_jobs',
+      'Every stored fine-tuning job is still queued, running, paused or stopping. Cancel one first.'
+    )
+  }
+  // The addon treats `loraSeed: 0` as unseeded, so never draw 0.
+  const seed = body.seed ?? randomInt(1, 2 ** 31 - 1)
   return store.create({
     model: alias,
     sdkModelId,
@@ -445,6 +454,10 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             409: {
               model_busy:
                 'The model already has a queued, running or paused job, or one still stopping'
+            },
+            429: {
+              too_many_jobs:
+                'The job store is full and every job is queued, running, paused or still stopping'
             },
             503: { ...SUSPENDED, ...MODEL_UNAVAILABLE }
           })

@@ -49,7 +49,12 @@ export const fineTuningCreateBody = z
       })
       .optional()
       .describe('Only `supervised` is supported.'),
-    seed: z.number().int().nullish().describe('LoRA initialization seed. Random when omitted.'),
+    seed: z
+      .number()
+      .int()
+      .min(1)
+      .nullish()
+      .describe('LoRA initialization seed, at least 1. Random when omitted.'),
     suffix: z.string().min(1).max(64).nullish(),
     metadata: z.record(z.string().max(64), z.string().max(512)).nullish(),
     integrations: z.array(z.unknown()).nullish().describe('Must be empty.'),

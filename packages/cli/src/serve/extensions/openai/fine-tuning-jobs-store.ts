@@ -130,6 +130,8 @@ export interface FineTuningJobsStore {
   all: () => FineTuningJob[]
   /** The job that holds `sdkModelId` right now, if any. */
   activeFor: (sdkModelId: string) => FineTuningJob | undefined
+  /** False when every stored job still holds a model, so `create` would evict a live one. */
+  hasRoom: () => boolean
   setStatus: (job: FineTuningJob, status: FineTuningJobStatus, message?: string) => void
   addEvent: (
     job: FineTuningJob,
@@ -165,6 +167,8 @@ export function createFineTuningJobsStore(
   const jobs = createJobsStore<FineTuningJob>({
     ...(options.maxEntries !== undefined ? { maxEntries: options.maxEntries } : {}),
     createdAt: (job) => order.get(job) ?? 0,
+    // A job whose run hasn't settled still holds its model, so it must stay visible to `activeFor`.
+    evictable: (job) => !ACTIVE_STATUSES.has(job.status) && job.run === null,
     ...(options.onEvict !== undefined ? { onEvict: options.onEvict } : {})
   })
 
@@ -238,6 +242,8 @@ export function createFineTuningJobsStore(
           (j) => j.sdkModelId === sdkModelId && (ACTIVE_STATUSES.has(j.status) || j.run !== null)
         )
     },
+
+    hasRoom: jobs.hasRoom,
 
     setStatus(job, status, message): void {
       if (job.status === status) return
