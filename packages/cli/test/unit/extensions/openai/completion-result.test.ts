@@ -2,7 +2,11 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CompletionRun, CompletionStats, ToolCall, ToolCallError } from '@qvac/sdk'
 import { InferenceCancelledError } from '@qvac/sdk'
-import { completionTokensFromStats, formatToolErrors } from '@/serve/core/completion'
+import {
+  completionTokensFromStats,
+  createStopMatcher,
+  formatToolErrors
+} from '@/serve/core/completion'
 import { drainCompletion } from '@/serve/extensions/openai/adapters/completion-result'
 import { HttpError } from '@/serve/lib/http-error'
 
@@ -186,6 +190,122 @@ describe('formatToolErrors', () => {
         { code: 'UNKNOWN_TOOL', message: 'c' }
       ]),
       ' toolerrors=3 (PARSE_ERROR,UNKNOWN_TOOL)'
+    )
+  })
+})
+
+describe('createStopMatcher', () => {
+  it('cuts the text before the earliest match', () => {
+    const m = createStopMatcher(['END', 'b'])
+    assert.deepEqual(m.push('aENDb'), { text: 'a', matched: true })
+  })
+
+  it('holds back a tail that could start a stop string', () => {
+    const m = createStopMatcher(['xxx'])
+    assert.deepEqual(m.push('abxx'), { text: 'ab', matched: false })
+    assert.deepEqual(m.push('x'), { text: '', matched: true })
+  })
+
+  it('releases a held tail once it can no longer match', () => {
+    const m = createStopMatcher(['xxx'])
+    assert.deepEqual(m.push('ax'), { text: 'a', matched: false })
+    assert.deepEqual(m.push('y'), { text: 'xy', matched: false })
+    assert.equal(m.flush(), '')
+  })
+
+  it('flushes the held tail at the end of the stream', () => {
+    const m = createStopMatcher(['xxx'])
+    m.push('abxx')
+    assert.equal(m.flush(), 'xx')
+  })
+
+  it('matches case-sensitively and ignores empty strings', () => {
+    const m = createStopMatcher(['', 'Stop'])
+    assert.deepEqual(m.push('stop'), { text: 'stop', matched: false })
+  })
+})
+
+describe('drainCompletion stop sequences', () => {
+  function recordCancel(): {
+    calls: string[]
+    cancelFn: (opts: { requestId: string }) => Promise<void>
+  } {
+    const calls: string[] = []
+    return {
+      calls,
+      cancelFn: (opts) => {
+        calls.push(opts.requestId)
+        return Promise.resolve()
+      }
+    }
+  }
+
+  it('stops at a match split across chunks and cancels the run', async () => {
+    const cancel = recordCancel()
+    const streamed: string[] = []
+    const r = await drainCompletion(
+      fakeRun({ tokens: ['Hello ', 'wor', 'ld xx', 'xx more', 'ignored'], stopReason: 'length' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      { sequences: ['xxxx'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'Hello world ')
+    assert.equal(streamed.join(''), 'Hello world ')
+    assert.equal(r.stopReason, 'stopSequence')
+    assert.equal(r.finishReason, 'stop')
+    assert.deepEqual(cancel.calls, ['test-request-id'])
+  })
+
+  it('swallows the cancellation it caused', async () => {
+    const cancel = recordCancel()
+    const r = await drainCompletion(
+      fakeRun({
+        tokens: ['a', 'STOP', 'b'],
+        stopReason: 'cancelled',
+        final: Promise.reject(new InferenceCancelledError('test-request-id'))
+      }),
+      undefined,
+      undefined,
+      undefined,
+      { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'a')
+    assert.equal(r.finishReason, 'stop')
+  })
+
+  it('keeps the run untouched when no stop string appears', async () => {
+    const cancel = recordCancel()
+    const streamed: string[] = []
+    const r = await drainCompletion(
+      fakeRun({ tokens: ['abx', 'x'], stopReason: 'length' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      { sequences: ['xxx'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'abxx')
+    assert.equal(streamed.join(''), 'abxx')
+    assert.equal(r.finishReason, 'length')
+    assert.deepEqual(cancel.calls, [])
+  })
+
+  it('still reports a client cancellation', async () => {
+    const cancel = recordCancel()
+    await assert.rejects(
+      () =>
+        drainCompletion(
+          fakeRun({
+            tokens: ['partial'],
+            stopReason: 'cancelled',
+            final: Promise.reject(new InferenceCancelledError('test-request-id'))
+          }),
+          undefined,
+          undefined,
+          undefined,
+          { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+        ),
+      (err) => err instanceof InferenceCancelledError
     )
   })
 })

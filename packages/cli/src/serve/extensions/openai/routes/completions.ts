@@ -27,6 +27,11 @@ interface SharedParams {
   sdkModelId: string
   modelAlias: string
   generationParams: GenerationParams | undefined
+  stopSequences: string[] | undefined
+}
+
+function stopOptions(p: SharedParams): { sequences: string[] } | undefined {
+  return p.stopSequences ? { sequences: p.stopSequences } : undefined
 }
 
 async function runBlockingSingle(
@@ -95,7 +100,13 @@ async function runOne(
     ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {})
   })
   req.bindCancel(result.requestId)
-  const { text, completionTokens, finishReason } = await drainCompletion(result)
+  const { text, completionTokens, finishReason } = await drainCompletion(
+    result,
+    undefined,
+    undefined,
+    undefined,
+    stopOptions(p)
+  )
   return {
     public: { text, index, logprobs: null, finish_reason: finishReason },
     tokenCount: completionTokens,
@@ -134,8 +145,12 @@ async function runStreaming(
     ...extra
   })
 
-  const { completionTokens, finishReason } = await drainCompletion(result, (token) =>
-    sendSSE(raw, chunk(token, null))
+  const { completionTokens, finishReason } = await drainCompletion(
+    result,
+    (token) => sendSSE(raw, chunk(token, null)),
+    undefined,
+    undefined,
+    stopOptions(p)
   )
 
   req.server.qvac.logger.info(
@@ -167,9 +182,10 @@ each prompt would need its own SSE stream which we don't support.
 as a single \`user\` turn. The SDK chat template still applies, so legacy
 clients expecting raw completion semantics may see template-shaped output.
 
+**\`stop\`**: same as \`/v1/chat/completions\`.
+
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\` (>1),
-\`user\`, \`seed\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`,
-\`frequency_penalty\`, \`presence_penalty\`, \`stop\`.
+\`user\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`.
 `.trim()
 }
 
@@ -209,7 +225,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       const shared: SharedParams = {
         sdkModelId: req.qvacModel!.sdkModelId,
         modelAlias: req.qvacModel!.alias,
-        generationParams: sdk.generationParams
+        generationParams: sdk.generationParams,
+        stopSequences: sdk.stopSequences
       }
 
       const promptCount = sdk.prompt.kind === 'single' ? 1 : sdk.prompt.values.length

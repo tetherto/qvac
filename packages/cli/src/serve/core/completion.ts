@@ -1,5 +1,63 @@
 import type { CompletionRun, CompletionStats, ToolCall, ToolCallError } from '@qvac/sdk'
+import { cancel, InferenceCancelledError } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
+
+export interface StopSequenceOptions {
+  sequences: string[]
+  /** Unit tests only; production uses the SDK's `cancel`. */
+  cancelFn?: (opts: { requestId: string }) => Promise<void>
+}
+
+export interface StopMatcher {
+  /** Returns the text safe to emit now; holds back a tail that may start a stop string. */
+  push: (chunk: string) => { text: string; matched: boolean }
+  /** The held-back tail, once the stream ended without a match. */
+  flush: () => string
+}
+
+// OpenAI semantics: exact, case-sensitive match on content; the stop string
+// itself is not returned. A chunk is withheld only while it could still be the
+// start of a stop string, so a stream never shows part of one.
+export function createStopMatcher(sequences: string[]): StopMatcher {
+  const stops = sequences.filter((s) => s.length > 0)
+  let held = ''
+
+  function heldPrefixLength(text: string): number {
+    let best = 0
+    for (const stop of stops) {
+      for (let len = Math.min(stop.length - 1, text.length); len > best; len--) {
+        if (text.endsWith(stop.slice(0, len))) {
+          best = len
+          break
+        }
+      }
+    }
+    return best
+  }
+
+  return {
+    push(chunk) {
+      const text = held + chunk
+      let at = -1
+      for (const stop of stops) {
+        const i = text.indexOf(stop)
+        if (i !== -1 && (at === -1 || i < at)) at = i
+      }
+      if (at !== -1) {
+        held = ''
+        return { text: text.slice(0, at), matched: true }
+      }
+      const keep = heldPrefixLength(text)
+      held = text.slice(text.length - keep)
+      return { text: text.slice(0, text.length - keep), matched: false }
+    },
+    flush() {
+      const rest = held
+      held = ''
+      return rest
+    }
+  }
+}
 
 export interface DrainedCompletion {
   text: string
@@ -18,6 +76,7 @@ export interface DrainedCompletion {
    * `stopSequence` / `cancelled`), or undefined if the stream ended without
    * one. `error` and `cancelled` are never present here — `drainCompletion`
    * throws on both (502 for error, `InferenceCancelledError` for cancelled).
+   * A request `stop` string that matched reports `stopSequence`.
    */
   stopReason: string | undefined
   /** See `completionTokensFromStats`. */
@@ -40,12 +99,17 @@ export interface DrainedCompletion {
  * it for blocking responses. Pass `onThinking` to stream reasoning deltas the
  * same way — only produced when the caller enabled `captureThinking` on the
  * SDK request.
+ *
+ * Pass `stop` to apply request stop strings to the content: on a match the
+ * text is cut before it and the run is cancelled, and events after the match
+ * are dropped.
  */
 export async function drainCompletion(
   result: CompletionRun,
   onToken?: (token: string) => void,
   onThinking?: (token: string) => void,
-  onToolCall?: (call: ToolCall) => void
+  onToolCall?: (call: ToolCall) => void,
+  stop?: StopSequenceOptions
 ): Promise<DrainedCompletion> {
   let text = ''
   let thinking = ''
@@ -54,11 +118,32 @@ export async function drainCompletion(
   let stats: CompletionStats | undefined
   let stopReason: string | undefined
   let rawFullText: string | undefined
+  const matcher = stop && stop.sequences.length > 0 ? createStopMatcher(stop.sequences) : undefined
+  let stopped = false
+
+  function emitContent(chunk: string): void {
+    if (!chunk) return
+    text += chunk
+    onToken?.(chunk)
+  }
 
   for await (const event of result.events) {
+    if (stopped) {
+      if (event.type === 'completionStats') stats = event.stats
+      continue
+    }
     if (event.type === 'contentDelta') {
-      text += event.text
-      onToken?.(event.text)
+      if (!matcher) {
+        emitContent(event.text)
+        continue
+      }
+      const out = matcher.push(event.text)
+      emitContent(out.text)
+      if (out.matched) {
+        stopped = true
+        const cancelFn = stop?.cancelFn ?? cancel
+        cancelFn({ requestId: result.requestId }).catch(() => {})
+      }
     } else if (event.type === 'thinkingDelta') {
       thinking += event.text
       onThinking?.(event.text)
@@ -82,8 +167,16 @@ export async function drainCompletion(
     }
   }
 
-  if (stopReason === 'cancelled') {
-    await result.final
+  if (stopped) {
+    stopReason = 'stopSequence'
+    await result.final.catch((err: unknown) => {
+      if (!(err instanceof InferenceCancelledError)) throw err
+    })
+  } else {
+    if (matcher) emitContent(matcher.flush())
+    if (stopReason === 'cancelled') {
+      await result.final
+    }
   }
 
   return {

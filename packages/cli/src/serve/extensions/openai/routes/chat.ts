@@ -210,8 +210,13 @@ request, SDK cache occupancy is reported as \`usage.qvac_cache_tokens\`; this is
 not a per-request count of reused tokens.
 
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\`, \`user\`,
-\`seed\`, \`logprobs\`, \`top_logprobs\`, \`frequency_penalty\`,
-\`presence_penalty\`, \`stop\`.
+\`logprobs\`, \`top_logprobs\`.
+
+**\`stop\`**: a string or an array of strings. Generation ends at the first
+match in \`content\`, the match is cut from the output, and \`finish_reason\` is
+\`stop\`. Matching is case-sensitive and does not look at \`reasoning_content\`.
+When streaming, text that could be the start of a stop string is held back until
+it is ruled out.
 
 **Reasoning**: models that emit \`<think>\` blocks (e.g. Qwen3.5) have their
 reasoning routed to \`reasoning_content\` (a \`message.reasoning_content\` field
@@ -267,6 +272,10 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   )
 }
 
+function stopOptions(p: PreparedRequest): { sequences: string[] } | undefined {
+  return p.stopSequences ? { sequences: p.stopSequences } : undefined
+}
+
 async function runBlocking(
   req: FastifyRequest,
   reply: FastifyReply,
@@ -299,10 +308,10 @@ async function runBlocking(
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
       })
       req.bindCancel(result.requestId)
-      drained = await drainCompletion(result)
+      drained = await drainCompletion(result, undefined, undefined, undefined, stopOptions(p))
       total = accumulateUsage(total, drained)
 
-      if (round >= MAX_TOOL_SEARCH_ROUNDS) break
+      if (round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopReason === 'stopSequence') break
       const extended = foldToolSearch(
         p.tools,
         turnHistory,
@@ -393,12 +402,14 @@ async function runStreaming(
       drained = await drainCompletion(
         result,
         (token) => emit({ content: token }),
-        (token) => emit({ reasoning_content: token })
+        (token) => emit({ reasoning_content: token }),
+        undefined,
+        stopOptions(p)
       )
       total = accumulateUsage(total, drained)
 
       const extended =
-        round >= MAX_TOOL_SEARCH_ROUNDS
+        round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopReason === 'stopSequence'
           ? null
           : foldToolSearch(
               p.tools,

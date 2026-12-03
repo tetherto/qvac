@@ -1,7 +1,8 @@
 import type { CompletionRun, ToolCall } from '@qvac/sdk'
 import {
   drainCompletion as drainCompletionRun,
-  type DrainedCompletion
+  type DrainedCompletion,
+  type StopSequenceOptions
 } from '@/serve/core/completion'
 
 export type OpenAiFinishReason = 'stop' | 'length' | 'tool_calls'
@@ -22,8 +23,9 @@ export async function drainCompletion(
   result: CompletionRun,
   onToken?: (token: string) => void,
   onThinking?: (token: string) => void,
-  onToolCall?: (call: ToolCall) => void
+  onToolCall?: (call: ToolCall) => void,
+  stop?: StopSequenceOptions
 ): Promise<DrainedOpenAICompletion> {
-  const drained = await drainCompletionRun(result, onToken, onThinking, onToolCall)
+  const drained = await drainCompletionRun(result, onToken, onThinking, onToolCall, stop)
   return { ...drained, finishReason: toOpenAiFinishReason(drained) }
 }
