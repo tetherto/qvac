@@ -71,41 +71,54 @@ function resample(pcm: Buffer, from: number, to: number): Buffer {
   return out
 }
 
+const SPEECH = '/qvac/v1/audio/speech/stream?model=test-tts'
+const TRANSCRIPTION = '/qvac/v1/audio/transcriptions/stream?model=test-whisper-stream'
+
+// Synthesizes the deltas and returns it as 16 kHz PCM with trailing silence, which
+// lets the VAD close the last segment.
+async function speak(app: FastifyInstance, deltas: string[]): Promise<Buffer> {
+  const speech = await converse(app, SPEECH, (ws) => {
+    for (const delta of deltas) ws.send(JSON.stringify({ type: 'input_text.delta', delta }))
+    ws.send(JSON.stringify({ type: 'input_text.done' }))
+  })
+  assert.equal(speech.close, 1000, JSON.stringify(speech.events))
+  const format = speech.events[0] as { type: string; sample_rate: number }
+  assert.equal(format.type, 'speech.audio.format')
+  assert.equal(speech.events.at(-1)?.['type'], 'speech.audio.done')
+  const pcm = Buffer.concat(speech.binary)
+  assert.ok(pcm.length > 0 && pcm.length % 2 === 0, `expected 16-bit PCM, got ${pcm.length}`)
+  return Buffer.concat([resample(pcm, format.sample_rate, STT_RATE), Buffer.alloc(STT_RATE * 2)])
+}
+
+async function transcribe(app: FastifyInstance, audio: Buffer): Promise<string> {
+  const transcript = await converse(app, TRANSCRIPTION, (ws) => {
+    const chunk = STT_RATE / 10
+    for (let offset = 0; offset < audio.length; offset += chunk * 2) {
+      ws.send(audio.subarray(offset, offset + chunk * 2))
+    }
+    ws.send(JSON.stringify({ type: 'input_audio.done' }))
+  })
+  assert.equal(transcript.close, 1000, JSON.stringify(transcript.events))
+  const done = transcript.events.at(-1) as { type: string; text: string }
+  assert.equal(done.type, 'transcript.text.done')
+  return done.text
+}
+
 describe('audio stream sockets (local models)', () => {
   const server = useModelServer(CONFIG)
 
   it('speaks text in over the speech socket and hears it back over the transcription socket', async () => {
-    const speech = await converse(server(), '/qvac/v1/audio/speech/stream?model=test-tts', (ws) => {
-      ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hello from ' }))
-      ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'QVAC.' }))
-      ws.send(JSON.stringify({ type: 'input_text.done' }))
-    })
-    assert.equal(speech.close, 1000, JSON.stringify(speech.events))
-    const format = speech.events[0] as { type: string; sample_rate: number }
-    assert.equal(format.type, 'speech.audio.format')
-    assert.equal(speech.events.at(-1)?.['type'], 'speech.audio.done')
-    const pcm = Buffer.concat(speech.binary)
-    assert.ok(pcm.length > 0 && pcm.length % 2 === 0, `expected 16-bit PCM, got ${pcm.length}`)
+    const audio = await speak(server(), ['Hello from ', 'QVAC.'])
+    assert.match(await transcribe(server(), audio), /hello/i)
+  })
 
-    // Trailing silence lets the VAD close the last segment.
-    const audio = Buffer.concat([
-      resample(pcm, format.sample_rate, STT_RATE),
-      Buffer.alloc(STT_RATE * 2)
-    ])
-    const transcript = await converse(
-      server(),
-      '/qvac/v1/audio/transcriptions/stream?model=test-whisper-stream',
-      (ws) => {
-        const chunk = STT_RATE / 10
-        for (let offset = 0; offset < audio.length; offset += chunk * 2) {
-          ws.send(audio.subarray(offset, offset + chunk * 2))
-        }
-        ws.send(JSON.stringify({ type: 'input_audio.done' }))
-      }
-    )
-    assert.equal(transcript.close, 1000, JSON.stringify(transcript.events))
-    const done = transcript.events.at(-1) as { type: string; text: string }
-    assert.equal(done.type, 'transcript.text.done')
-    assert.match(done.text, /hello/i)
+  it('keeps serving after a client closes a transcription socket mid-audio', async () => {
+    const audio = await speak(server(), ['Hello from QVAC.'])
+    await converse(server(), TRANSCRIPTION, (ws) => {
+      ws.send(audio.subarray(0, (STT_RATE / 5) * 2))
+      ws.close()
+    })
+    assert.match(await transcribe(server(), audio), /hello/i)
+    assert.ok((await speak(server(), ['Still here.'])).length > 0)
   })
 })

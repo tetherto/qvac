@@ -1416,6 +1416,9 @@ Before the first audio the server announces the format. Audio follows as binary 
 s16le mono PCM, then `speech.audio.done`, and a `1000` close. MOSS-SoundEffect and
 MOSS-Speech are batch-only; use `POST /v1/audio/speech` for them.
 
+An open socket holds its model until the input ends, so other requests on the same alias
+wait behind it; a quiet socket holds it until `input_timeout` (60 s).
+
 `instructions` works as on `POST /v1/audio/speech`: a CosyVoice3 alias gets it as the
 engine's per-request `instruct` control unless the alias configures `instruct`, `emotion` or
 a non-moderate `pace` of its own. Otherwise it is logged and ignored.

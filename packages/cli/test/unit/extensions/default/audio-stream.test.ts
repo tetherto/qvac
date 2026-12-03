@@ -85,7 +85,6 @@ describe('audio stream schemas', () => {
 interface SessionRecord {
   written: unknown[]
   ended: boolean
-  destroyed?: boolean
 }
 
 // A duplex SDK session the test drives: it records input and replays `outputs`
@@ -98,10 +97,6 @@ function fakeSession(outputs: unknown[], record: SessionRecord) {
     write: (input: unknown) => record.written.push(input),
     end() {
       record.ended = true
-      release()
-    },
-    destroy() {
-      record.destroyed = true
       release()
     },
     async *[Symbol.asyncIterator]() {
@@ -326,7 +321,7 @@ describe('transcription socket', () => {
     })
     assert.equal((got.events[0]?.['error'] as { code: string }).code, 'invalid_event')
     assert.deepEqual(got.close, { code: 1008, reason: 'invalid_event' })
-    assert.equal(record.destroyed, true)
+    assert.equal(record.ended, true)
   })
 
   it('closes 1011 with internal_error when the session cannot open', async () => {
@@ -484,7 +479,7 @@ describe('audio stream limits', () => {
     assert.equal((got.events.at(-1)?.['error'] as { code: string }).code, 'input_too_large')
     assert.deepEqual(got.close, { code: 1009, reason: 'input_too_large' })
     assert.equal(record.written.length, 1)
-    assert.equal(record.destroyed, true)
+    assert.equal(record.ended, true)
   })
 
   it('counts speech text frames against the same cap', async () => {
@@ -508,7 +503,7 @@ describe('audio stream limits', () => {
       ws.send(Buffer.alloc(2))
     })
     assert.deepEqual(got.close, { code: 1008, reason: 'input_timeout' })
-    assert.equal(record.destroyed, true)
+    assert.equal(record.ended, true)
   })
 
   it('closes 1008 with output_timeout and cancels when speech audio stays unread', async () => {

@@ -13,7 +13,7 @@ function fakeSession<Out>() {
   const queue: Array<IteratorResult<Out>> = []
   const waiting: Array<(result: IteratorResult<Out>) => void> = []
   let failure: Error | undefined
-  const state = { written: [] as unknown[], ended: false, destroyed: false }
+  const state = { written: [] as unknown[], ended: false }
   function push(result: IteratorResult<Out>): void {
     const next = waiting.shift()
     if (next) next(result)
@@ -32,9 +32,6 @@ function fakeSession<Out>() {
       write: (input: unknown) => state.written.push(input),
       end: () => {
         state.ended = true
-      },
-      destroy: () => {
-        state.destroyed = true
       },
       [Symbol.asyncIterator]: () => ({
         next: (): Promise<IteratorResult<Out>> => {
@@ -133,7 +130,7 @@ describe('openTranscriptionPipe', () => {
     assert.equal(deltas.join(''), done)
   })
 
-  it('destroys the session on abort and drops what follows', async () => {
+  it('ends the input on abort and drops what follows', async () => {
     const fake = fakeSession<TranscribeSegment>()
     const events: string[] = []
     const pipe = await openTranscriptionPipe({
@@ -142,26 +139,13 @@ describe('openTranscriptionPipe', () => {
       sink: { delta: (t) => events.push(t), done: (t) => events.push(`done:${t}`) }
     })
     pipe.abort()
-    assert.equal(fake.state.destroyed, true)
-    assert.equal(fake.state.ended, false)
+    assert.equal(fake.state.ended, true)
     pipe.write(new Uint8Array([1]))
     assert.equal(fake.state.written.length, 0)
     fake.emit(seg('late'))
     fake.finish()
     await pipe.done
     assert.deepEqual(events, [])
-  })
-
-  it('ignores the teardown error after abort', async () => {
-    const fake = fakeSession<TranscribeSegment>()
-    const pipe = await openTranscriptionPipe({
-      modelId: 'm1',
-      streamFn: sttFn(fake, []),
-      sink: { delta: () => {}, done: () => assert.fail('done after abort') }
-    })
-    pipe.abort()
-    fake.fail(new Error('premature close'))
-    await pipe.done
   })
 
   it('rejects done when the run fails', async () => {

@@ -52,18 +52,12 @@ export async function openTranscriptionPipe(
 
   async function run(): Promise<void> {
     let text = ''
-    try {
-      for await (const segment of session) {
-        if (aborted) continue
-        const delta = segmentDelta(segment, text.length === 0)
-        if (delta.length === 0) continue
-        text += delta
-        opts.sink.delta(delta)
-      }
-    } catch (err) {
-      // `destroy()` tears the response stream down under the loop.
-      if (aborted) return
-      throw err
+    for await (const segment of session) {
+      if (aborted) continue
+      const delta = segmentDelta(segment, text.length === 0)
+      if (delta.length === 0) continue
+      text += delta
+      opts.sink.delta(delta)
     }
     if (aborted) return
     opts.sink.done(text)
@@ -78,13 +72,13 @@ export async function openTranscriptionPipe(
       ended = true
       session.end()
     },
-    // The session has no request id to cancel; the worker aborts the run once
-    // its stream closes, instead of working through the queued audio.
+    // The session has no request id to cancel, and `destroy()` crashes the
+    // worker: end the input and drop whatever the run still produces.
     abort() {
       if (aborted) return
       aborted = true
       ended = true
-      session.destroy()
+      session.end()
     },
     done: run()
   }

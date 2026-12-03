@@ -95,6 +95,9 @@ control, as on \`POST /v1/audio/speech\`, when the alias configures no \`instruc
 The client sends text as \`{ "type": "input_text.delta", "delta" }\` frames, as many
 as it likes, then \`{ "type": "input_text.done" }\`.
 
+An open socket holds its model until the input ends, so other requests on the
+same alias wait behind it; a quiet socket holds it until \`input_timeout\` (60 s).
+
 Before the first audio the server sends
 \`{ "type": "speech.audio.format", "sample_rate", "channels": 1, "bits_per_sample": 16 }\`.
 Audio follows as binary frames of s16le mono PCM; with \`response_format=wav\` the
