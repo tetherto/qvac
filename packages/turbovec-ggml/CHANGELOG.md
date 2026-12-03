@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.10.0] - 2026-12-02
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- Exposed the TurboVec features of `@qvac/fabric` 0.33 that the addon did not
+  reach yet:
+  - `threads` constructor option, `setThreads(n)` and a `threads` getter:
+    searches, adds and TurboVec calibration on an index can split their work
+    across up to 256 threads from fabric's shared pool. Results do not depend
+    on the count. The default stays 1.
+  - `sync(path)` saves a TurboVec index incrementally, writing only what
+    changed since its last sync to that path.
+  - `toBytes()` and the static `IdMapIndex.fromBytes()` keep a TurboVec
+    snapshot in memory instead of a file. The bytes are those `write()` puts
+    in the file. The `serializedSize` getter gives their length without
+    serializing.
+  - `ids()` resolves to every live ID as a `BigUint64Array`.
+  - `turbovec-q3` storage (`bitWidth: 3`), TurboVec's 3-bit mode.
+  - `write(path, { durability: 'fast' })` skips the fsyncs on TurboVec
+    storage.
+  - `storage` getter, which tells TurboVec q4 from generic q4, and a `legacy`
+    getter for a TurboVec index loaded from a v3 snapshot.
+
 ## [0.8.1] - 2026-11-27
 
 ### Changed

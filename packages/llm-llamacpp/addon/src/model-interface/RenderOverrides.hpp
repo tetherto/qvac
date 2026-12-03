@@ -15,4 +15,5 @@ struct RenderOverrides {
   std::optional<std::string> toolChoice;
   // Unset keeps fabric's default of one call per response.
   std::optional<bool> parallelToolCalls;
+  std::optional<std::string> reasoningEffort;
 };

@@ -1,6 +1,6 @@
 import QvacLogger = require("@qvac/logging");
 import { QvacResponse } from "@qvac/infer-base";
-import { assessFit as assessFitImpl, type LlamaFitDevice, type LlamaFitRequest, type LlamaFitResult, type LlamaFitStats, type LlamaFitStatus } from "./fit";
+import { assessFit as assessFitImpl, type LlamaFitDevice, type LlamaFitRequest, type LlamaFitResult, type LlamaFitStats, type LlamaFitStatus, type LlamaFitUnknownReason } from "./fit";
 import type * as AddonModule from "./addon";
 type BareEventMap = Record<string | symbol, unknown[]>;
 /** Aliases: inside the namespace, `QvacResponse` resolves to its own member. */
@@ -15,6 +15,7 @@ type FinetuneOptions = LlmLlamacpp.FinetuneOptions;
 type LlmLlamacppArgs = LlmLlamacpp.LlmLlamacppArgs;
 type Message = LlmLlamacpp.Message;
 type RunOptions = LlmLlamacpp.RunOptions;
+declare const REASONING_EFFORT_LEVELS: readonly ["minimal", "low", "medium", "high", "xhigh", "max"];
 /**
  * Validates the single model path. For a sharded GGUF, pass only the first
  * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
@@ -603,6 +604,11 @@ declare namespace LlmLlamacpp {
          * value is restored afterwards.
          */
         reasoning_budget?: number;
+        /**
+         * Named effort for this request. The loaded chat template determines
+         * which levels are supported. Omit to use its default.
+         */
+        reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
     }
     interface RunOptions {
         /**
@@ -858,5 +864,6 @@ declare namespace LlmLlamacpp {
     type FitStatus = LlamaFitStatus;
     type FitDevice = LlamaFitDevice;
     type FitStats = LlamaFitStats;
+    type FitUnknownReason = LlamaFitUnknownReason;
 }
 export = LlmLlamacpp;
