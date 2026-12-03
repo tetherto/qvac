@@ -37,7 +37,7 @@ public:
   // Same 8-byte little-endian length prefix as the on-disk format. Caps the
   // header so a huge length field cannot allocate before the JSON parser
   // runs — the same class of bug as the NMT `n_dims` / tensor-name lengths.
-  static constexpr uint64_t kMaxHeaderLength = 16ull * 1024 * 1024;
+  static constexpr uint64_t MAX_HEADER_LENGTH = 16ull * 1024 * 1024;
 
   // Parses the header and reads the data blob into memory. The 8-byte
   // length is checked before any payload allocation, so a huge or zero
@@ -58,7 +58,7 @@ public:
 
     uint64_t headerLen = 0;
     in.read(reinterpret_cast<char*>(&headerLen), 8);
-    if (!in || headerLen == 0 || headerLen > kMaxHeaderLength ||
+    if (!in || headerLen == 0 || headerLen > MAX_HEADER_LENGTH ||
         headerLen > static_cast<uint64_t>(total) - 8) {
       throw std::runtime_error("safetensors: bad header length");
     }
@@ -90,7 +90,7 @@ public:
     }
     uint64_t headerLen = 0;
     std::memcpy(&headerLen, data, 8);
-    if (headerLen == 0 || headerLen > kMaxHeaderLength ||
+    if (headerLen == 0 || headerLen > MAX_HEADER_LENGTH ||
         headerLen > size - 8) {
       throw std::runtime_error("safetensors: bad header length");
     }

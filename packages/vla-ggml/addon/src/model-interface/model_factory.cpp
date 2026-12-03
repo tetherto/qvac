@@ -7,6 +7,7 @@
 #include <ggml.h>
 #include <gguf.h>
 
+#include "model-interface/diffusion_policy.hpp"
 #include "model-interface/gguf_helpers.hpp"
 #include "model-interface/groot.hpp"
 #include "model-interface/pi05.hpp"
@@ -107,9 +108,14 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
         ggufPath, forceCpu, backendsDir, embodiment, backendOverride);
   }
 
+  if (arch == "diffusion_policy") {
+    return std::make_unique<DiffusionPolicyModel>(
+        ggufPath, forceCpu, backendsDir, backendOverride);
+  }
+
   throw std::runtime_error(
       "createVlaModelFromGguf: unsupported general.architecture='" + arch +
-      "' (expected 'smolvla', 'pi05', or 'groot')");
+      "' (expected 'smolvla', 'pi05', 'groot' or 'diffusion_policy')");
 }
 
 } // namespace qvac_lib_infer_vla_ggml

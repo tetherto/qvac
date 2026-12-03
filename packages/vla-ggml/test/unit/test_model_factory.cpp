@@ -198,6 +198,24 @@ TEST(VlaModelFactory, RejectsUnknownArchitecture) {
   cleanupTempFile(path);
 }
 
+TEST(VlaModelFactory, DispatchesDiffusionPolicyArchitecture) {
+  // The metadata-only GGUF has none of the diffusion_policy.* KVs, so the
+  // loader stops on the first required key: proof the factory picked
+  // DiffusionPolicyModel and that a missing key fails loudly.
+  const std::string path = writeTempGguf("diffusion_policy");
+  ASSERT_FALSE(path.empty());
+  try {
+    (void)createVlaModelFromGguf(path, /*forceCpu=*/true, /*backendsDir=*/"");
+    FAIL() << "diffusion_policy factory dispatch should have thrown (no KVs)";
+  } catch (const std::runtime_error& e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find("DiffusionPolicyModel"), std::string::npos) << what;
+    EXPECT_NE(what.find("required GGUF key missing"), std::string::npos)
+        << what;
+  }
+  cleanupTempFile(path);
+}
+
 // ─── Backend override never lands on CPU ────────────────────────────────────
 
 // Backend selection runs before any of the three loaders reads the GGUF, so a

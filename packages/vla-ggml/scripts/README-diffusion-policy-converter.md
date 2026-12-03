@@ -101,5 +101,7 @@ diffusers 0.43.0, timm 1.0.31):
 * ViT-B/16: policy built from `train_diffusion_unet_timm_umi_workspace.yaml`, CLIP
   encoder pretrained, U-Net and normalizer random.
 
-The test `scripts/__tests__/convert-diffusion-policy.test.js` runs both conversions
-with `--verify --reference-dir` and skips when the fixtures or python deps are absent.
+The test `scripts/__tests__/test_convert_diffusion_policy.py` runs both conversions
+with `--verify --reference-dir` and skips when `DP_FIXTURE_DIR`, the fixtures or the
+python deps are absent:
+`DP_FIXTURE_DIR=<dir> python -m unittest scripts/__tests__/test_convert_diffusion_policy.py`.
