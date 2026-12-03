@@ -158,8 +158,11 @@ export async function loadPublishedLines(
   const file = await fetchFile<PublishedLinesFile>(`${built.path}/versions.json`);
   if (!file?.lines?.length) return null;
 
+  // The unreleased line exists only in the build that renders it, and
+  // publishes no inventory: it is never read from the shell's list.
+  const published = file.lines.filter((entry) => entry.version !== PREVIEW);
   const lines = await Promise.all(
-    file.lines.map(async (entry): Promise<Line> => {
+    published.map(async (entry): Promise<Line> => {
       const local = built.lines.find((line) => line.version === entry.version);
       const urls =
         local && local.urls.length > 0
@@ -174,7 +177,6 @@ export async function loadPublishedLines(
       };
     }),
   );
-  // The unreleased line exists only in the build that renders it.
   const preview = built.lines.filter((line) => line.version === PREVIEW);
-  return { path: built.path, lines: [...preview, ...lines.filter((line) => line.version !== PREVIEW)] };
+  return { path: built.path, lines: [...preview, ...lines] };
 }

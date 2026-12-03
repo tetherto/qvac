@@ -9,7 +9,6 @@ import {
 import { toDocumentedSoftware } from '../src/lib/versions'
 import { parseVersionsFile } from '../src/lib/versions-file'
 import { planBuild } from '../scripts/build'
-import { serveArgs } from '../scripts/serve'
 
 const sdk = toDocumentedSoftware(
   parseVersionsFile('sdk.json', {
@@ -123,11 +122,4 @@ describe('the build and serve commands', () => {
     expect(() => planBuild(['full'])).toThrow(/usage/)
   })
 
-  it('proxies missing paths to the origin, when one is set', () => {
-    expect(serveArgs(undefined)).not.toContain('--proxy')
-    expect(serveArgs('https://staging.example/some/path')).toEqual(
-      expect.arrayContaining(['--proxy', 'https://staging.example']),
-    )
-    expect(() => serveArgs('ftp://x')).toThrow(/http/)
-  })
 })

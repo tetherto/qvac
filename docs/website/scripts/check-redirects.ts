@@ -93,7 +93,7 @@ const FIXTURES: Fixture[] = [
   },
 ];
 
-interface Rule {
+export interface Rule {
   line: number;
   from: string;
   to: string;

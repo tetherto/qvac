@@ -46,9 +46,12 @@ Check it on your machine:
 npm run serve
 ```
 
-With `DOCS_PREVIEW_ORIGIN` set to a deployed non-production site, `serve`
-fetches every path missing from `out/` from it, so the published lines and
-the `latest` and version-less aliases show beside the local shell.
+`serve` answers as Sevalla does: it applies `out/_redirects`, proxying each
+published line to its object in the store. Set `DOCS_OBJECTS_ORIGIN` to the
+non-production bucket's public URL (in `.env.local`, which `bun` reads) before
+`npm run build`, so the build writes those proxy rules; the published lines,
+the `latest` and version-less aliases, and Markdown negotiation then work
+locally beside the working tree.
 
 ## Environments
 

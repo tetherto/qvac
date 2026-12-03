@@ -213,7 +213,7 @@ An object SHALL be built identically for every site that serves it, as an indexa
 
 ### Requirement: The local preview builds only the shell and the unreleased lines
 
-The local build, the development server and the pull-request checks SHALL build the shell together with each versioned collection's unreleased line, at `/<collection>/preview/`, and no published line. The local static server SHALL serve that build, and SHALL answer every other path from a configured deployed non-production site, so published lines and aliases are viewable beside the working tree without being built. No build SHALL render every published line at once.
+The local build, the development server and the pull-request checks SHALL build the shell together with each versioned collection's unreleased line, at `/<collection>/preview/`, and no published line. The local static server SHALL serve that build applying its routing rules as the hosting provider does, proxying each published line to its object in the configured non-production store, so published lines and aliases are viewable beside the working tree without being built and without any deployed site. No build SHALL render every published line at once.
 
 #### Scenario: A local build renders no published line
 
@@ -222,8 +222,13 @@ The local build, the development server and the pull-request checks SHALL build 
 
 #### Scenario: Published lines are viewable in the local preview
 
-- **WHEN** `npm run serve` is running and `/sdk/v0.25/js-ts-sdk/` is requested
-- **THEN** the page is answered from the configured non-production site
+- **WHEN** the build knew the non-production store's origin, `npm run serve` is running, and `/sdk/v0.25/js-ts-sdk/` is requested
+- **THEN** the page is answered from the line's object in that store
+
+#### Scenario: Aliases redirect in the local preview
+
+- **WHEN** `npm run serve` is running and `/sdk/latest/js-ts-sdk/` is requested
+- **THEN** it answers `302` to the same page in the current line
 
 #### Scenario: The working tree wins in the local preview
 

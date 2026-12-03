@@ -276,25 +276,24 @@ Alternatives rejected:
 
 ### D12. Local preview
 
-The local preview combines what the working tree builds with what a deployed non-production site already serves:
+The local preview combines what the working tree builds with the objects already in the non-production bucket:
 
-1. `npm run build` builds the shell with the preview lines into `out/`, and runs the same checks as any build. It builds no published line.
-2. `npm run serve` serves `out/` with `http-server --proxy <origin>`. A path present in `out/` is served locally. Any other path is fetched from `<origin>`.
-   - `<origin>` defaults to the staging site and is set by `DOCS_PREVIEW_ORIGIN`. Before the cut-over it points at test 1.
-   - That site resolves published lines, `latest` and version-less aliases, and Markdown negotiation through its own `_redirects` and the non-production bucket.
-3. `npm run dev` renders the same set as `npm run build`: the shell and the preview lines.
+1. `npm run build` builds the shell with the preview lines into `out/`, and runs the same checks as any build. It builds no published line. With `DOCS_OBJECTS_ORIGIN` set to the non-production bucket (in `.env.local`), its `_redirects` proxies every published line to its object, as a deployed shell's does.
+2. `npm run serve` (`scripts/serve.ts`) serves `out/` as Sevalla does: files first, Pretty URLs, then `out/_redirects`, first match wins, a `200` to a full URL proxied, `Header:Accept=` conditions honoured.
+3. `npm run dev` renders the same set as `npm run build`: the shell and the preview lines. It reads no `_redirects`.
 
 Reading `localhost:8080`:
 
 - `/ecosystem/...`, `/resources/...` and `/<collection>/preview/...` come from the working tree.
-- `/<collection>/vX.Y/...`, `/<collection>/latest/...`, and the switcher's published lines come from the origin site.
+- `/<collection>/vX.Y/...` come from the line's object in the bucket, and `/<collection>/latest/...` and the version-less paths redirect to the current line, through the local build's own rules.
+
+Rejected first: serving `out/` with a plain static server that fetches every missing path from a deployed non-production site. It needs a site already on this model, which does not exist before the cut-over, and it hides the local build's own rules.
 
 The preview line keeps the name `preview` rather than a guessed next version. The next release may be a patch, a minor or a major, so a guessed number could not be trusted in aliases, in D6, or in the switcher. `latest` keeps pointing at the last released line, and the switcher labels the preview line as `preview`, as #6057 already does.
 
 Accepted losses:
 
-- A local edit to a versions file, such as a pin or a new id, does not show in `serve`. Published lines are what the origin site serves. Such an edit is checked on a test site.
-- `serve` does not reproduce the Sevalla proxy: cache, keys, `Content-Type`. Those are checked on a test site.
+- `serve` reproduces Sevalla's routing, not its CDN: cache, compression and headers on proxied responses are checked on a test site.
 - Offline, only the shell and the preview lines are served.
 
 ### D13. Images travel with their line

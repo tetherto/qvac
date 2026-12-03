@@ -169,6 +169,20 @@ describe('the lines published now, read at runtime', () => {
     expect(urls).toEqual(['/sdk/v0.25/quickstart', '/sdk/v0.24/quickstart', '/sdk/v0.23/'])
   })
 
+  it('reads no inventory for the unreleased line, which publishes none', async () => {
+    const requested: string[] = []
+    const withPreview: Record<string, unknown> = {
+      ...files,
+      '/sdk/versions.json': { lines: [{ version: 'preview', current: false, url: '/sdk/preview/' }, ...(files['/sdk/versions.json'] as { lines: unknown[] }).lines] },
+    }
+    const lines = await loadPublishedLines(built, async <T,>(url: string) => {
+      requested.push(url)
+      return (withPreview[url] as T) ?? null
+    })
+    expect(requested).not.toContain('/sdk/preview/urls.json')
+    expect(lines!.lines.map((line) => line.version)).not.toContain('preview')
+  })
+
   it('keeps the lines it was built with when the line list cannot be read', async () => {
     expect(await loadPublishedLines(built, async () => null)).toBeNull()
   })
