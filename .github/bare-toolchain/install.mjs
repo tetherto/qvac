@@ -12,6 +12,9 @@
  *
  * Usage:
  *   node .github/bare-toolchain/install.mjs
+ *
+ * Compilation jobs set QVAC_SETUP_MSVC=true to activate the pinned Windows
+ * headers, libraries and CRT. Jobs that only load prebuilds leave it unset.
  */
 import { spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
@@ -49,9 +52,13 @@ for (const tool of ['bare-make', 'bare-link', 'clang', 'llvm-profdata']) {
   run(tool, tool === 'bare-link' ? ['--version', '.'] : ['--version'], { env })
 }
 
-// Providers and consumers need the same Microsoft headers, libraries and CRT,
-// including jobs that do not compile CUDA. clang-cl itself remains npm-locked.
-if (process.platform === 'win32' && process.env.GITHUB_ENV) {
+// Compilation jobs need the same Microsoft headers, libraries and CRT, even
+// without CUDA. Test-only jobs use the CRT packaged with their prebuilds.
+if (
+  process.platform === 'win32' &&
+  process.env.GITHUB_ENV &&
+  process.env.QVAC_SETUP_MSVC === 'true'
+) {
   run(
     'powershell.exe',
     [

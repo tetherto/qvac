@@ -52,6 +52,8 @@ jobs:
         run: node --test .github/scripts/test/bare-toolchain.test.mjs .github/scripts/test/windows-toolchain.test.mjs
 
       - name: Install the locked bare toolchain
+        env:
+          QVAC_SETUP_MSVC: "true"
         run: node .github/bare-toolchain/install.mjs
 
       - name: Check the tools on PATH come from the lock
