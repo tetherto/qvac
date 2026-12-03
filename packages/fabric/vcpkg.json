@@ -20,7 +20,8 @@
         {
           "name": "xdna-backend",
           "platform": "linux & x64"
-        }
+        },
+        "speech"
       ],
       "version>=": "12032.5.0"
     },
