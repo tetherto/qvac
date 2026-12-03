@@ -186,7 +186,7 @@ A filtered search scores only the allowed vectors and never probes IVF lists, so
 
 `index.sync({ path })` saves only what changed since the index last synced to that path, which costs much less than `write()` for an index you save often. The first sync to a path writes the whole file, and so does the first sync after calibration or a `setIvf()` build. Every sync is durable, and a crash at any point leaves the previous sync loadable. [`loadVectorIndex()`](/sdk/reference/api#loadvectorindex) opens a synced file like any other snapshot, and the loaded index keeps syncing to it incrementally. `sync()` needs TurboVec storage and rejects for indexes loaded from v3 snapshots.
 
-One index syncs to a path at a time. If another index has synced to the file since, `sync()` rejects, and you have to load the file again before syncing to it. A sync over a file that `write()` produced rewrites it whole.
+Use a single writer when converting a snapshot created by `write()` to incremental sync. If two handles load that snapshot before either syncs, both first syncs can succeed. The second replaces the first handle's changes. Once a handle has synced the file or loaded an already synced file, its next sync rejects if another writer has advanced the file. Reload the latest snapshot before applying further changes.
 
 With the built-in TurboVec provider, `index.storage` on a loaded index reports the storage mode recorded in the snapshot, so you can tell a `Q4` snapshot from a `TURBOVEC_Q4` one.
 
