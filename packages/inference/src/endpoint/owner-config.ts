@@ -1,6 +1,7 @@
-import { type QvacConfig, type RuntimeContext } from '@qvac/inference/surface'
+import { type QvacConfig, type RuntimeContext } from '@/schemas/index'
 import type RPC from 'bare-rpc'
-import { initialize, setConfig, setRuntimeContext } from '@qvac/inference/engine'
+import { setConfig, setRuntimeContext } from '@/runtime/state'
+import { initialize } from '@/runtime/lifecycle'
 
 // Internal config initialization (bypasses schema)
 type InitConfigMessage = {

@@ -1,9 +1,9 @@
 import type RPC from 'bare-rpc'
-import { createErrorResponse, responseSchema } from '@qvac/inference/surface'
-import { getServerLogger } from '@/logging'
-import { type ServerProfiler } from './rpc/profiling'
+import { createErrorResponse, responseSchema } from '@/schemas/index'
+import { getEngineLogger } from '@/logging/index'
+import { type ServerProfiler } from '@/profiling/profiler'
 
-const logger = getServerLogger()
+const logger = getEngineLogger()
 
 function buildErrorResponseData(error: unknown, profiler?: ServerProfiler): string {
   const errorResponse = createErrorResponse(error)
