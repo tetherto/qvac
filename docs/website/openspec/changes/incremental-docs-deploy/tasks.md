@@ -53,11 +53,11 @@ Each numbered group below is one commit. For each group:
 
 ## 5. Routing
 
-- [ ] 5.1 Generate the per-line proxy rules in `src/lib/line-redirects.ts` from the versions files, the `object` ids and `DOCS_OBJECTS_ORIGIN`. Every line gets, in order:
+- [x] 5.1 Generate the per-line proxy rules in `src/lib/line-redirects.ts` from the versions files, the `object` ids and `DOCS_OBJECTS_ORIGIN`. Every line gets, in order:
   - a splat;
   - a bare-root `301`;
   - a root `.md` rule
-- [ ] 5.2 Generate each collection's `302` aliases after its lines:
+- [x] 5.2 Generate each collection's `302` aliases after its lines:
   - `latest/*`;
   - `latest.md`;
   - the root `.md`;
@@ -65,9 +65,9 @@ Each numbered group below is one commit. For each group:
   - the bare collection root
 
   Place the dropped-page rules before them
-- [ ] 5.3 Add the generated markers for line rules and aliases to `public/_redirects`, and extend the Markdown negotiation rules to depth 7
-- [ ] 5.4 Adapt `scripts/check-redirects.ts` to proxy targets, and fail on any rule the provider would reject
-- [ ] 5.5 Add tests for rule order, the dotted-root cases, and alias placement after every line rule
+- [x] 5.3 Add the generated markers for line rules and aliases to `public/_redirects`, and extend the Markdown negotiation rules to depth 7
+- [x] 5.4 Adapt `scripts/check-redirects.ts` to proxy targets, and fail on any rule the provider would reject
+- [x] 5.5 Add tests for rule order, the dotted-root cases, and alias placement after every line rule
 
 ## 6. Agent and SEO artifacts
 

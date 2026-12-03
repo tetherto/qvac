@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  ALIAS_MARKER,
   PUBLISHED_MARKER,
   RETIRED_MARKER,
+  aliasRules,
   expandLineRedirects,
   publishedRules,
   retiredRules,
 } from '../src/lib/line-redirects'
+import { invalidRules } from '../scripts/check-redirects'
 import { DOCUMENTED_SOFTWARE, type DocumentedSoftware } from '../src/lib/versions'
 
 /**
@@ -35,6 +38,7 @@ describe('the source redirects', () => {
   it('carries each marker once, and no hand-written line rule', () => {
     expect(source.split('\n').filter((line) => line.trim() === PUBLISHED_MARKER)).toHaveLength(1)
     expect(source.split('\n').filter((line) => line.trim() === RETIRED_MARKER)).toHaveLength(1)
+    expect(source.split('\n').filter((line) => line.trim() === ALIAS_MARKER)).toHaveLength(1)
     for (const software of DOCUMENTED_SOFTWARE) {
       expect(fields(source).filter(([from]) => from.startsWith(`${software.path}/v`))).toEqual([])
     }
@@ -54,13 +58,53 @@ describe('the generated rules', () => {
     ])
   })
 
-  it('send every address of a retired line to the current line', () => {
+  it("send every address of a retired line to the collection's latest alias", () => {
     const rules = fields(retiredRules([demo]).join('\n'))
     expect(rules.map(([from, to, status]) => [from, to, status])).toEqual([
-      ['/demo/v1.0/', '/demo/', '301'],
-      ['/demo/v1.0', '/demo/', '301'],
-      ['/demo/v1.0/*', '/demo/:splat', '301'],
+      ['/demo/v1.0/', '/demo/latest/', '301'],
+      ['/demo/v1.0', '/demo/latest/', '301'],
+      ['/demo/v1.0/*', '/demo/latest/:splat', '301'],
     ])
+  })
+
+  it('proxy a line with an object to its key prefix: splat, then the bare root, then the root twin', () => {
+    const withObjects: DocumentedSoftware = {
+      ...demo,
+      versions: [{ version: 'v1.2', folder: 'v1.2', current: true, object: 'abc123abc123' }, demo.versions[1]],
+    }
+    const rules = fields(publishedRules([withObjects], 'https://bucket.example/').join('\n'))
+    expect(rules.map(([from, to, status]) => [from, to, status])).toEqual([
+      ['/demo/v1.2/*', 'https://bucket.example/demo/v1.2/abc123abc123/demo/v1.2/:splat', '200'],
+      ['/demo/v1.2', '/demo/v1.2/', '301'],
+      ['/demo/v1.2.md', 'https://bucket.example/demo/v1.2/abc123abc123/demo/v1.2.md', '200'],
+      // A line without an object is served from files in this build.
+      ['/demo/v1.1/', '/demo/v1.1/index.html', '200'],
+      ['/demo/v1.1', '/demo/v1.1/', '301'],
+      ['/demo/v1.1/*', '/demo/v1.1/:splat/index.html', '200'],
+    ])
+  })
+
+  it('serve lines from files when no origin is given, objects or not', () => {
+    const withObjects: DocumentedSoftware = {
+      ...demo,
+      versions: [{ version: 'v1.2', folder: 'v1.2', current: true, object: 'abc123abc123' }],
+    }
+    expect(publishedRules([withObjects]).join('\n')).not.toContain('abc123abc123')
+  })
+
+  it("alias a collection's version-less and latest paths to its current line, temporarily", () => {
+    const rules = fields(aliasRules([demo]).join('\n'))
+    expect(rules.map(([from, to, status]) => [from, to, status])).toEqual([
+      ['/demo/latest/*', '/demo/v1.2/:splat', '302'],
+      ['/demo/latest.md', '/demo/v1.2.md', '302'],
+      ['/demo.md', '/demo/v1.2.md', '302'],
+      ['/demo/*', '/demo/v1.2/:splat', '302'],
+      ['/demo', '/demo/v1.2/', '302'],
+    ])
+  })
+
+  it('alias no platform package, whose version-less path is its index', () => {
+    expect(aliasRules([{ ...demo, kind: 'platform', path: '/ecosystem/packages/demo' }])).toEqual([])
   })
 
   it('serve every version of an platform package, whose bare path is its index', () => {
@@ -69,12 +113,34 @@ describe('the generated rules', () => {
     expect(fields(publishedRules([pkg]).join('\n'))[0][0]).toBe('/ecosystem/packages/demo/v1.2/')
   })
 
-  it('expand in place of the markers, keeping every other rule where it is', () => {
-    const expanded = expandLineRedirects(`/a /b 301\n${PUBLISHED_MARKER}\n/c /d 301\n${RETIRED_MARKER}\n/* /404.html 404`, [demo])
+  it('expand in place of the markers, the aliases after every line and every other rule', () => {
+    const expanded = expandLineRedirects(
+      `/a /b 301\n${PUBLISHED_MARKER}\n/c /d 301\n${RETIRED_MARKER}\n/e /f 301\n${ALIAS_MARKER}\n/* /404.html 404`,
+      [demo],
+    )
     const sources = fields(expanded).map(([from]) => from)
     expect(sources[0]).toBe('/a')
     expect(sources.indexOf('/c')).toBe(7)
+    const firstAlias = sources.indexOf('/demo/latest/*')
+    expect(firstAlias).toBeGreaterThan(sources.indexOf('/e'))
+    expect(firstAlias).toBeGreaterThan(sources.lastIndexOf('/demo/v1.0/*'))
     expect(sources.at(-1)).toBe('/*')
+  })
+
+  it('generate only rules the provider accepts', () => {
+    const expanded = expandLineRedirects(
+      `${PUBLISHED_MARKER}\n${RETIRED_MARKER}\n${ALIAS_MARKER}`,
+      [{ ...demo, versions: [{ version: 'v1.2', folder: 'v1.2', current: true, object: 'abc123abc123' }] }],
+      'https://bucket.example',
+    )
+    expect(invalidRules(expanded)).toEqual([])
+    expect(invalidRules(source)).toEqual([])
+  })
+
+  it('name a rule the provider would reject', () => {
+    expect(invalidRules('/a/*/b /c 301')).toEqual([expect.stringMatching(/splat may only end/)])
+    expect(invalidRules('/a /b 299')).toEqual([expect.stringMatching(/unsupported status/)])
+    expect(invalidRules('/a/ /a.md 301 Header:Accept=text/markdown')).toEqual([expect.stringMatching(/header condition/)])
   })
 
   it('refuse a file that lost a marker', () => {

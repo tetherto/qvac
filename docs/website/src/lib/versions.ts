@@ -45,6 +45,8 @@ export interface DocumentedVersion {
   folder: VersionFolder;
   /** True for the line the versions file declares first. */
   current: boolean;
+  /** The id of the object serving this line, once one is built. */
+  object?: string;
 }
 
 /**
@@ -92,7 +94,7 @@ export function toDocumentedSoftware(declaration: VersionsFile): DocumentedSoftw
     versions: declaration.lines.map((line, index): DocumentedVersion => {
       const version = line.version as VersionNumber;
       const current = index === 0;
-      return { version, folder: version, current };
+      return { version, folder: version, current, ...(line.object ? { object: line.object } : {}) };
     }),
     retired: declaration.retired as VersionNumber[],
   };

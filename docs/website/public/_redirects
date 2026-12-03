@@ -25,9 +25,9 @@
 #     therefore requires one rule per depth. The splat form
 #     (`/* /:splat.md`) would be greedy but empirically crashes the
 #     Sevalla edge worker (HTTP 1101) when combined with `Header:Accept`
-#     — bug in their parser. Current site max depth is 4 segments (the
-#     collection prefix added one); one extra level is included as
-#     headroom.
+#     — bug in their parser. Every line carries its version segment, so a
+#     page can sit six segments deep (`/sdk/v0.24/a/b/c/d/`); one extra
+#     level is included as headroom.
 #
 # Loop safety: the source pattern always ends in `/`, the rewrite target
 # always ends in `.md` (no slash). Those two URL spaces are disjoint, so
@@ -42,6 +42,8 @@
 /:a/:b/:c/              /:a/:b/:c.md               303!   Header:Accept=text/markdown
 /:a/:b/:c/:d/           /:a/:b/:c/:d.md            303!   Header:Accept=text/markdown
 /:a/:b/:c/:d/:e/        /:a/:b/:c/:d/:e.md         303!   Header:Accept=text/markdown
+/:a/:b/:c/:d/:e/:f/     /:a/:b/:c/:d/:e/:f.md      303!   Header:Accept=text/markdown
+/:a/:b/:c/:d/:e/:f/:g/  /:a/:b/:c/:d/:e/:f/:g.md   303!   Header:Accept=text/markdown
 
 # ======================================================================
 # COLLECTIONS REORGANIZATION — every page gained a collection prefix
@@ -288,50 +290,32 @@
 # ======================================================================
 # DOCUMENTATION LINES
 # ----------------------------------------------------------------------
-# A line that is not the current one answers under its own version
-# segment, `/sdk/vX.Y/…`, so every URL of the line carries a dot. Pretty
-# URLs skips any path with a dot in it, wherever the dot sits, so no bare
-# line URL gains its trailing slash on its own. Each line carries three
-# rules to make up for it.
-#
-# The index pair serves the line's root, the one URL whose dot is in the
-# last segment. That costs it the directory resolution even with the
-# slash, so the `200` names the file; the `301` hands the bare form its
-# slash.
-#
-# The splat serves every page below the root addressed without the slash,
-# rewriting straight to its index.html. Only a splat reaches those
-# requests. Measured on production and on staging with Pretty URLs on, a
-# bare path with a dot in a segment other than the last is matched by
-# neither a literal nor a placeholder — both answered 404 under probe —
-# while a splat served all 77 pages of the lines that carried one. It
-# rewrites rather than redirects, so a page that was never built falls
-# through to the catch-all instead of looping, and the bare address serves
-# a page whose canonical names the slash form. With the slash, a page
-# resolves from its directory before any rule runs.
-#
-# ORDER MATTERS (first-match-wins), for the reason the archives above
-# document: Sevalla's matcher is lenient about a trailing slash in the
-# source, so the slash-less `301` would match the with-slash request too
-# and redirect it to itself. The `200` rewrite goes first, and the splat
-# after the pair, so the root is always answered by its own rules.
-#
-# The `301` is not just for inbound links. Next reads a dotted segment as a
-# file too, and strips the trailing slash off this URL whatever the page
-# tree hands it, so the site's own sidebar links the slash-less form and
-# reaches the index through this rule. `@vahor/next-broken-links` resolves
-# only the trailing-slash form, which is why `package.json` tells it to
-# ignore line indexes; `scripts/check-redirects.ts` is what proves they
-# resolve.
-#
-# The segment is written out rather than matched by a placeholder. A
-# `/sdk/:version` pattern would claim every first-level SDK path to cover
-# one, and it would not reach the bare form anyway.
+# Every line, the current one included, answers under its own version
+# segment, `/sdk/vX.Y/…`, so every URL of a line carries a dot. Pretty URLs
+# skips any path with a dot in it, so no bare line URL gains its trailing
+# slash on its own, and only a splat reaches a bare path whose dot sits in
+# a segment other than the last (measured on production and staging).
 #
 # The rules are generated, not written here: the marker below is expanded
-# into `out/_redirects` at build (`scripts/write-line-redirects.ts`), with
-# the three rules of every published line that is not current, read from
-# the versions files. Publishing a line is one edit to its versions file.
+# into `out/_redirects` at build (`scripts/write-line-redirects.ts`), from
+# the versions files. A line with an object id, in a build that knows the
+# object store's origin (`DOCS_OBJECTS_ORIGIN`), is proxied to its object:
+#
+#   /sdk/v0.24/*    <origin>/sdk/v0.24/<id>/sdk/v0.24/:splat   200
+#   /sdk/v0.24      /sdk/v0.24/                                301
+#   /sdk/v0.24.md   <origin>/sdk/v0.24/<id>/sdk/v0.24.md       200
+#
+# The splat goes first: it also answers the root with its slash. The
+# bare root's `301` must follow it, because a source without a splat
+# matches with or without the trailing slash and would redirect the root
+# to itself. The root's Markdown twin sits outside the line's prefix.
+#
+# A line served from files in this build — a build of every line — keeps
+# the index pair and splat that name its files instead.
+#
+# The `301` is not just for inbound links. Next reads a dotted segment as a
+# file too, and strips the trailing slash off a line's index URL, so the
+# site's own links reach the index through it.
 # @generated documentation-lines
 
 # ======================================================================
@@ -344,7 +328,9 @@
 # already point at them. Every page of a dropped line also exists in the
 # collection's current line, so the splat carries the reader to the same
 # page there instead of to the collection root — checked before the lines
-# were removed.
+# were removed. The target is the collection's `latest` alias, which moves
+# with every release; the alias itself answers `302` (see the end of this
+# file).
 #
 # Same order as the rules above, and for the same reason: the with-slash
 # source first, then the bare form, then the splat, so the line root is
@@ -457,6 +443,29 @@
 # RAG migration moved from /resources/ to /rag/ collection
 /resources/rag-migration/    /rag/migration/    301
 /resources/rag-migration.md  /rag/migration.md  301
+
+# ======================================================================
+# VERSION-LESS AND LATEST ALIASES
+# ----------------------------------------------------------------------
+# No page answers a versioned collection's version-less paths: every line
+# is served under its version segment. Those paths, and the `latest`
+# form the site itself links, redirect to the same path in the current
+# line:
+#
+#   /sdk/latest/*    /sdk/v0.25/:splat    302
+#   /sdk/latest.md   /sdk/v0.25.md        302
+#   /sdk.md          /sdk/v0.25.md        302
+#   /sdk/*           /sdk/v0.25/:splat    302
+#   /sdk             /sdk/v0.25/          302
+#
+# `302`, not `301`: the target moves with every release, and browsers keep
+# a `301` indefinitely. A file in the build under the collection's path —
+# `/sdk/llms.txt`, `/sdk/versions.json` — still wins over the catch-all.
+#
+# ORDER MATTERS: these come after every rule above, so a catch-all never
+# captures a path a line, a retired line, or a hand-written move owns.
+# Generated from the versions files like the blocks above.
+# @generated documentation-line-aliases
 
 # ======================================================================
 # CATCH-ALL 404 — MUST BE THE LAST RULE
