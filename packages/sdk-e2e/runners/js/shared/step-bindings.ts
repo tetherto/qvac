@@ -879,6 +879,11 @@ const vectorIndex = (indexId: string) => {
  */
 const scratchDirectories = new Set<string>()
 
+export function createScratchDirectory() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+  return { path: root, remove: () => fs.rmSync(root, { recursive: true, force: true }) }
+}
+
 /** Is this path one of this run's scratch roots, or inside one? */
 const withinScratch = (candidate: string): boolean => {
   const resolved = path.resolve(candidate)
@@ -2135,7 +2140,7 @@ export function createStepBindings(
       }
       /** A fresh directory the test may write into, and a look at what landed there. */
       if (method === 'scratchDirectory') {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+        const { path: root } = createScratchDirectory()
         const names = ((params as { subdirectories?: string[] }).subdirectories ?? []) as string[]
         const directories: Record<string, string> = {}
         for (const name of names) {

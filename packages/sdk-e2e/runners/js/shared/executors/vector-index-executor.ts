@@ -1,5 +1,6 @@
 import { createVectorIndex, embed, loadVectorIndex, type VectorIndex } from '@qvac/sdk'
 import { ValidationHelpers, type TestResult, type Expectation } from '@qvac/test-suite'
+import type { ResourceManager } from '../resource-manager.js'
 import { AbstractModelExecutor } from './abstract-model-executor.js'
 import {
   vectorIndexFilteredSearch,
@@ -26,11 +27,22 @@ async function rejectionMessage(call: () => Promise<unknown>): Promise<string | 
   }
 }
 
-// Pure SDK calls only, so the same executor runs on desktop, Electron, and
-// mobile. The snapshot path is relative and resolves under the QVAC data
-// directory on every platform.
+interface SnapshotDirectory {
+  path: string
+  remove(): void
+}
+
 export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorIndexTests> {
   pattern = /^vector-index-/
+
+  constructor(
+    resources: ResourceManager,
+    private createSnapshotDirectory: (
+      indexId: string
+    ) => Promise<SnapshotDirectory> | SnapshotDirectory
+  ) {
+    super(resources)
+  }
 
   // The mobile runner can't use step bindings because they need Node
   // built-ins, so it runs these handlers instead of the catalog `steps`.
@@ -147,19 +159,23 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
   async threadsSync(params: unknown, expectation: unknown): Promise<TestResult> {
     const p = params as VectorIndexSnapshotParams
     const open: VectorIndex[] = []
+    let directory: SnapshotDirectory | undefined
     try {
       const index = await createVectorIndex({ dim: p.dim, storage: p.storage, threads: p.threads })
       open.push(index)
+      directory = await this.createSnapshotDirectory(index.indexId)
+      const syncPath = `${directory.path}/synced.tvim`
+      const fastPath = `${directory.path}/fast.tvim`
       await index.add({ ids: p.ids, vectors: p.vectors })
-      await index.sync({ path: p.syncPath })
+      await index.sync({ path: syncPath })
       await index.remove({ ids: [p.removeId] })
-      await index.sync({ path: p.syncPath })
-      await index.write({ path: p.fastPath, durability: 'fast' })
+      await index.sync({ path: syncPath })
+      await index.write({ path: fastPath, durability: 'fast' })
 
-      const fast = await loadVectorIndex({ path: p.fastPath })
+      const fast = await loadVectorIndex({ path: fastPath })
       open.push(fast)
 
-      const reloaded = await loadVectorIndex({ path: p.syncPath, threads: p.loadThreads })
+      const reloaded = await loadVectorIndex({ path: syncPath, threads: p.loadThreads })
       open.push(reloaded)
       const [present] = await reloaded.contains({ ids: [p.removeId] })
       const output = [
@@ -175,6 +191,7 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
           await index.dispose()
         } catch {}
       }
+      directory?.remove()
     }
   }
 

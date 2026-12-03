@@ -460,8 +460,6 @@ export interface VectorIndexSnapshotParams {
   threads: number
   loadThreads: number
   removeId: string
-  syncPath: string
-  fastPath: string
 }
 
 const snapshotParams = {
@@ -469,9 +467,7 @@ const snapshotParams = {
   storage: 'turbovec-q3',
   threads: 4,
   loadThreads: 2,
-  removeId: '1',
-  syncPath: 'vector-index-e2e/synced.tvim',
-  fastPath: 'vector-index-e2e/fast.tvim'
+  removeId: '1'
 } satisfies VectorIndexSnapshotParams
 
 export const vectorIndexThreadsSync: TestDefinition = {
@@ -482,6 +478,21 @@ export const vectorIndexThreadsSync: TestDefinition = {
     contains: ['storage:turbovec-q3', 'length:7', 'present:false', 'fast-length:7']
   },
   steps: [
+    { call: { method: 'scratchDirectory', params: {}, as: 'scratch' } },
+    {
+      call: {
+        method: 'producedFile',
+        params: { directory: '$scratch.path', file: 'synced.tvim' },
+        as: 'syncFile'
+      }
+    },
+    {
+      call: {
+        method: 'producedFile',
+        params: { directory: '$scratch.path', file: 'fast.tvim' },
+        as: 'fastFile'
+      }
+    },
     {
       call: {
         method: 'createVectorIndex',
@@ -497,7 +508,7 @@ export const vectorIndexThreadsSync: TestDefinition = {
       }
     },
     {
-      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$params.syncPath' } }
+      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$syncFile.path' } }
     },
     {
       call: {
@@ -506,18 +517,18 @@ export const vectorIndexThreadsSync: TestDefinition = {
       }
     },
     {
-      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$params.syncPath' } }
+      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$syncFile.path' } }
     },
     {
       call: {
         method: 'vectorIndexWrite',
-        params: { indexId: '$indexId', path: '$params.fastPath', durability: 'fast' }
+        params: { indexId: '$indexId', path: '$fastFile.path', durability: 'fast' }
       }
     },
     {
       call: {
         method: 'loadVectorIndex',
-        params: { path: '$params.fastPath' },
+        params: { path: '$fastFile.path' },
         as: 'fast'
       }
     },
@@ -527,7 +538,7 @@ export const vectorIndexThreadsSync: TestDefinition = {
     {
       call: {
         method: 'loadVectorIndex',
-        params: { path: '$params.syncPath', threads: '$params.loadThreads' },
+        params: { path: '$syncFile.path', threads: '$params.loadThreads' },
         as: 'reloaded'
       }
     },
@@ -549,7 +560,8 @@ export const vectorIndexThreadsSync: TestDefinition = {
   finally: [
     { call: { method: 'vectorIndexDispose', params: { indexId: '$indexId?' } } },
     { call: { method: 'vectorIndexDispose', params: { indexId: '$fastId?' } } },
-    { call: { method: 'vectorIndexDispose', params: { indexId: '$reloadedId?' } } }
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$reloadedId?' } } },
+    { call: { method: 'discardScratchDirectory', params: { path: '$scratch.path?' } } }
   ],
   metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
 }
