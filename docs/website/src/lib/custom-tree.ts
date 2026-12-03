@@ -11,6 +11,7 @@ import {
   type DocumentedVersion,
   type NavigableLine,
 } from '@/lib/versions';
+import { rendersLine } from '@/lib/build-target';
 import { resolveIcon } from '@/lib/resolveIcon';
 
 /**
@@ -124,7 +125,18 @@ function offSite(name: string, url: string, icon: string): Node {
 function intoCollection(name: string, url: `/${string}/`, icon: string): Node[] {
   // A product no release has published yet has no pages to depart to.
   if (!isPublished(url.replace(/\/$/, ''))) return [];
-  return [{ type: 'page', name, url, icon: resolveIcon(icon) }];
+  return [{ type: 'page', name, url: throughLatest(url), icon: resolveIcon(icon) }];
+}
+
+/**
+ * A departure into a versioned collection goes through its `latest` alias:
+ * the page carrying it cannot know which line will be current when it is
+ * read. `/cli/http-server/` becomes `/cli/latest/http-server/`.
+ */
+function throughLatest(url: string): string {
+  const software = getDocumentedSoftware(url.replace(/\/$/, ''));
+  if (software?.kind !== 'product') return url;
+  return `${software.path}/latest${url.slice(software.path.length)}`;
 }
 
 /**
@@ -357,22 +369,14 @@ function folderChildren(pageTree: Root, folderPath: string): Node[] | undefined 
 }
 
 /**
- * Where a line is entered. The current line answers at the collection's own
- * path, written slash-less like every other entry declared here; an older line
- * answers at its version segment, which carries a dot and therefore needs the
- * trailing slash (see `computeSectionVersionUrl`).
+ * Where a line is entered: its version segment, the current line's included,
+ * since the collection's own path is only an alias. Written slash-less like
+ * every other entry declared here, so the sidebar resolves the index page to
+ * its line's root. Next renders a link ending in a dotted segment without its
+ * slash anyway, and the CDN's `301` restores it.
  */
-function lineIndexUrl(
-  basePath: string,
-  line: NavigableLine,
-  current: DocumentedVersion | null,
-): string {
-  const url = computeSectionVersionUrl(
-    basePath,
-    line.version,
-    current ? current.version : null,
-  );
-  return url === `${basePath}/` ? basePath : url;
+function lineIndexUrl(basePath: string, line: NavigableLine): string {
+  return computeSectionVersionUrl(basePath, line.version).replace(/\/$/, '');
 }
 
 /**
@@ -406,20 +410,23 @@ function collectionRoots(collection: Collection, pageTree: Root): Node[] {
     );
   }
 
-  const current = getCurrentLine(software);
   const folder = collection.path.slice(1);
   // A preview build materializes the unreleased line too, which needs its own
   // root like any other line.
   const previewBuilt = folderChildren(pageTree, `${folder}/${PREVIEW}`) !== undefined;
-  return navigableLines(software, previewBuilt).map((line): Node => ({
-    ...root,
-    index: {
-      type: 'page',
-      name: 'Overview',
-      url: lineIndexUrl(collection.path, line, current),
-    },
-    children: lineChildren(pageTree, `${folder}/${line.folder}`),
-  }));
+  return navigableLines(software, previewBuilt)
+    // A shell or an object build holds only some lines; a line it does not
+    // render has no pages here and no sidebar to draw.
+    .filter((line) => rendersLine(collection.path, line.version))
+    .map((line): Node => ({
+      ...root,
+      index: {
+        type: 'page',
+        name: 'Overview',
+        url: lineIndexUrl(collection.path, line),
+      },
+      children: lineChildren(pageTree, `${folder}/${line.folder}`),
+    }));
 }
 
 /**
@@ -443,22 +450,23 @@ export function packageRoots(
 ): Node[] {
   const ecosystem = COLLECTIONS.find((collection) => collection.path === '/ecosystem')!;
   return packages.flatMap((software) => {
-    const current = getCurrentLine(software);
-    return software.versions.map((line): Node => {
-      const index = lineIndexUrl(software.path, line, current);
-      return {
-        type: 'folder',
-        root: true,
-        name: ecosystem.name,
-        description: ecosystem.description,
-        index: { type: 'page', name: packageName(software), url: index },
-        children: ecosystemChildren(packages, {
-          software,
-          index,
-          children: lineChildren(pageTree, `${software.path.slice(1)}/${line.folder}`),
-        }),
-      };
-    });
+    return software.versions
+      .filter((line) => rendersLine(software.path, line.version))
+      .map((line): Node => {
+        const index = lineIndexUrl(software.path, line);
+        return {
+          type: 'folder',
+          root: true,
+          name: ecosystem.name,
+          description: ecosystem.description,
+          index: { type: 'page', name: packageName(software), url: index },
+          children: ecosystemChildren(packages, {
+            software,
+            index,
+            children: lineChildren(pageTree, `${software.path.slice(1)}/${line.folder}`),
+          }),
+        };
+      });
   });
 }
 
@@ -488,3 +496,23 @@ export const collectionTabs = COLLECTIONS.map((collection) => ({
   title: collection.name,
   description: collection.description,
 }));
+
+/**
+ * The collection bar as rendered. A versioned collection's entry links its
+ * `latest` alias, which the shell redirects to the current line, so a page
+ * built before a newer line was published still leads to that newer line.
+ * The alias matches no page, so the entry is marked active by the pages of
+ * this build that lie in the collection instead of by its URL.
+ */
+export function collectionBarTabs(pageUrls: readonly string[]) {
+  return collectionTabs.map((tab) => {
+    const software = getDocumentedSoftware(tab.url);
+    if (software?.kind !== 'product' || software.path !== tab.url) return tab;
+    const normalized = pageUrls.map((url) => url.replace(/\/+$/, '') || '/');
+    return {
+      ...tab,
+      url: `${tab.url}/latest/`,
+      urls: new Set(normalized.filter((url) => url === tab.url || url.startsWith(`${tab.url}/`))),
+    };
+  });
+}

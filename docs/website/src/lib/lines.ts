@@ -1,7 +1,6 @@
 import {
   computeSectionVersionUrl,
   DOCUMENTED_SOFTWARE,
-  getCurrentLine,
   navigableLines,
   PREVIEW,
 } from './versions';
@@ -55,8 +54,6 @@ export function collectionLines(pageUrls: string[]): CollectionLines[] {
   const urls = pageUrls.map(normalize);
 
   return DOCUMENTED_SOFTWARE.map((software) => {
-    const current = getCurrentLine(software);
-    const currentVersion = current ? current.version : null;
     // A preview build materializes the unreleased line: it is a line of its
     // own, so the current line must not claim its pages.
     const previewPrefix = `${software.path}/${PREVIEW}`;
@@ -68,26 +65,14 @@ export function collectionLines(pageUrls: string[]): CollectionLines[] {
     const lines = navigable.map((entry): Line => {
       const version = entry.version;
       const isCurrent = entry.current;
-      const prefix = isCurrent ? software.path : `${software.path}/${version}`;
-
-      // The current line holds what is left once the other lines have taken
-      // theirs: its pages are the ones no version segment claims.
-      const others = navigable
-        .filter((other) => !other.current)
-        .map((other) => `${software.path}/${other.version}`);
+      const prefix = `${software.path}/${version}`;
 
       return {
         version,
         current: isCurrent,
         title: lineTitle(version, isCurrent),
-        index: computeSectionVersionUrl(software.path, version, currentVersion),
-        urls: urls.filter((url) => {
-          if (url !== prefix && !url.startsWith(`${prefix}/`)) return false;
-          if (!isCurrent) return true;
-          return !others.some(
-            (other) => url === other || url.startsWith(`${other}/`),
-          );
-        }),
+        index: computeSectionVersionUrl(software.path, version),
+        urls: urls.filter((url) => url === prefix || url.startsWith(`${prefix}/`)),
       };
     });
 
@@ -130,10 +115,7 @@ export function destinationsFor(
   const rest = claimed ? tail.slice(`/${claimed.version}`.length) : tail;
 
   return collection.lines.map((line) => {
-    const prefix = line.current
-      ? collection.path
-      : `${collection.path}/${line.version}`;
-    const candidate = `${prefix}${rest}`;
+    const candidate = `${collection.path}/${line.version}${rest}`;
 
     return {
       line,

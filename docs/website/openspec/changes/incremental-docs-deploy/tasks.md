@@ -26,24 +26,24 @@ Each numbered group below is one commit. For each group:
 
 ## 3. Versioned URLs for every line
 
-- [ ] 3.1 Serve every line, the latest included, under `/<collection>/vX.Y/`, and emit canonical URLs at that path:
+- [x] 3.1 Serve every line, the latest included, under `/<collection>/vX.Y/`, and emit canonical URLs at that path:
   - write the latest line into a plain `vX.Y` folder, in `versions.ts` and the materializer;
   - rename the in-place `(vX.Y)` folders to `vX.Y`
-- [ ] 3.2 Extend `src/lib/remark-line-links.ts` to resolve authored version-less links, in HTML and Markdown alike:
+- [x] 3.2 Extend `src/lib/remark-line-links.ts` to resolve authored version-less links, in HTML and Markdown alike:
   - same collection → the page's own line, the latest included;
   - another versioned collection → the highest published line satisfying the dependency range in the line's own `package.json` (`dependencies`, `peerDependencies`), else its `latest` alias;
   - unversioned → unchanged
-- [ ] 3.3 Test the cross-collection cases: a dependency with a satisfied range, no dependency, and a range no published line satisfies
-- [ ] 3.4 Link each collection-bar entry to its `latest` alias, and point the trail's collection entry at the page's own versioned line index
-- [ ] 3.5 Render every link that leaves the current build as a plain `<a>`:
+- [x] 3.3 Test the cross-collection cases: a dependency with a satisfied range, no dependency, and a range no published line satisfies
+- [x] 3.4 Link each collection-bar entry to its `latest` alias, and point the trail's collection entry at the page's own versioned line index
+- [x] 3.5 Render every link that leaves the current build as a plain `<a>`:
   - the collection bar;
   - the switcher;
   - cross-collection links;
   - shell ↔ object links
 
   Keep Next `Link` and the prefetch policy in `src/app/provider.tsx` for links inside one build
-- [ ] 3.6 Verify that `custom-tree.ts` builds platform-package entries from the versions files, not from pages
-- [ ] 3.7 Make `custom-tree.ts` build sidebars only for the lines the build target holds: every line in a build of every line, the object's own line in an object build, and the preview lines in a shell. Today `lineChildren` throws for every declared line absent from the page tree, which stops every shell and object build
+- [x] 3.6 Verify that `custom-tree.ts` builds platform-package entries from the versions files, not from pages
+- [x] 3.7 Make `custom-tree.ts` build sidebars only for the lines the build target holds: every line in a build of every line, the object's own line in an object build, and the preview lines in a shell. Today `lineChildren` throws for every declared line absent from the page tree, which stops every shell and object build
 
 ## 4. Line switcher
 

@@ -100,7 +100,7 @@ describe('a collection with a development line', () => {
       new RegExp(current.version),
     );
     expect(() => referenceDirFor(shipped, root)).toThrow(
-      new RegExp(`content/docs/sdk/\\${current.folder.replace(')', '\\)')}`),
+      new RegExp(`content/docs/sdk/${current.folder.replace('.', '\\.')}`),
     );
   });
 

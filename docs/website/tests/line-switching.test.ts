@@ -20,6 +20,7 @@ import {
   lineTitle,
   type CollectionLines,
 } from '@/lib/lines'
+import { DOCUMENTED_SOFTWARE } from '@/lib/versions'
 
 const contentRoot = path.resolve(__dirname, '..', 'content', 'docs')
 
@@ -56,8 +57,8 @@ const synthetic: CollectionLines = {
       version: 'v0.17',
       current: true,
       title: 'v0.17 (latest)',
-      index: '/sdk/',
-      urls: ['/sdk', '/sdk/quickstart', '/sdk/guides/streaming'],
+      index: '/sdk/v0.17/',
+      urls: ['/sdk/v0.17', '/sdk/v0.17/quickstart', '/sdk/v0.17/guides/streaming'],
     },
     {
       version: 'v0.16',
@@ -86,7 +87,8 @@ describe('the line label', () => {
 })
 
 describe('the unreleased line of a preview build', () => {
-  const published = ['/sdk', '/sdk/quickstart']
+  const current = DOCUMENTED_SOFTWARE.find((software) => software.path === '/sdk')!.versions[0].version
+  const published = [`/sdk/${current}`, `/sdk/${current}/quickstart`]
 
   it('is a line of its own, first, holding only its pages', () => {
     const sdk = collectionLines([...published, '/sdk/preview', '/sdk/preview/quickstart']).find(
@@ -99,8 +101,8 @@ describe('the unreleased line of a preview build', () => {
       index: '/sdk/preview/',
       urls: ['/sdk/preview', '/sdk/preview/quickstart'],
     })
-    const current = sdk.lines.find((line) => line.current)!
-    expect(current.urls).toEqual(published)
+    const latest = sdk.lines.find((line) => line.current)!
+    expect(latest.urls).toEqual(published)
   })
 
   it('is absent when the build did not materialize it', () => {
@@ -111,21 +113,21 @@ describe('the unreleased line of a preview build', () => {
 
 describe('switching lines', () => {
   it('lands on the same path within the target line', () => {
-    expect(destination('/sdk/quickstart/', 'v0.16')).toBe('/sdk/v0.16/quickstart')
-    expect(destination('/sdk/v0.16/quickstart/', 'v0.17')).toBe('/sdk/quickstart')
+    expect(destination('/sdk/v0.17/quickstart/', 'v0.16')).toBe('/sdk/v0.16/quickstart')
+    expect(destination('/sdk/v0.16/quickstart/', 'v0.17')).toBe('/sdk/v0.17/quickstart')
   })
 
   it('lands on the line index when the target line lacks the page', () => {
-    expect(destination('/sdk/guides/streaming/', 'v0.16')).toBe('/sdk/v0.16/')
+    expect(destination('/sdk/v0.17/guides/streaming/', 'v0.16')).toBe('/sdk/v0.16/')
   })
 
   it('keeps the reader in place when the target is their own line', () => {
-    expect(destination('/sdk/quickstart/', 'v0.17')).toBe('/sdk/quickstart')
+    expect(destination('/sdk/v0.17/quickstart/', 'v0.17')).toBe('/sdk/v0.17/quickstart')
   })
 
   it('moves between the collection indexes', () => {
-    expect(destination('/sdk/', 'v0.16')).toBe('/sdk/v0.16')
-    expect(destination('/sdk/v0.16/', 'v0.17')).toBe('/sdk')
+    expect(destination('/sdk/v0.17/', 'v0.16')).toBe('/sdk/v0.16')
+    expect(destination('/sdk/v0.16/', 'v0.17')).toBe('/sdk/v0.17')
   })
 
   it('offers nothing outside a versioned collection', () => {
@@ -141,8 +143,8 @@ describe('switching lines inside a package documented in Ecosystem', () => {
         version: 'v1.4',
         current: true,
         title: lineTitle('v1.4', true),
-        index: '/ecosystem/packages/translation-nmtcpp/',
-        urls: ['/ecosystem/packages/translation-nmtcpp', '/ecosystem/packages/translation-nmtcpp/usage'],
+        index: '/ecosystem/packages/translation-nmtcpp/v1.4/',
+        urls: ['/ecosystem/packages/translation-nmtcpp/v1.4', '/ecosystem/packages/translation-nmtcpp/v1.4/usage'],
       },
       {
         version: 'v1.3',
@@ -156,13 +158,13 @@ describe('switching lines inside a package documented in Ecosystem', () => {
   const ecosystemWide: CollectionLines = { path: '/ecosystem', lines: [] }
 
   it('resolves a package page to the package, not to a shorter path around it', () => {
-    expect(collectionOfPath([ecosystemWide, pkg], '/ecosystem/packages/translation-nmtcpp/usage')).toBe(pkg)
+    expect(collectionOfPath([ecosystemWide, pkg], '/ecosystem/packages/translation-nmtcpp/v1.4/usage')).toBe(pkg)
   })
 
-  it('serves the newest line version-less and the others under their version', () => {
-    const fromCurrent = destinationsFor(pkg, '/ecosystem/packages/translation-nmtcpp/usage')
+  it('serves every line under its version, the newest included', () => {
+    const fromCurrent = destinationsFor(pkg, '/ecosystem/packages/translation-nmtcpp/v1.4/usage')
     expect(fromCurrent.map(({ url }) => url)).toEqual([
-      '/ecosystem/packages/translation-nmtcpp/usage',
+      '/ecosystem/packages/translation-nmtcpp/v1.4/usage',
       '/ecosystem/packages/translation-nmtcpp/v1.3/',
     ])
   })

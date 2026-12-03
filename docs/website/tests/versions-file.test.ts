@@ -96,14 +96,16 @@ describe('a versions file', () => {
 describe('the manifest derived from it', () => {
   it('makes the first line of a collection current', () => {
     const software = toDocumentedSoftware(parseVersionsFile('sdk.json', valid))
-    expect(software.versions.map((entry) => entry.folder)).toEqual(['(v0.24)', 'v0.23'])
+    expect(software.versions.map((entry) => entry.current)).toEqual([true, false])
+    expect(software.versions.map((entry) => entry.folder)).toEqual(['v0.24', 'v0.23'])
   })
 
   it("makes a package's first line current, like a product's", () => {
     const software = toDocumentedSoftware(
       parseVersionsFile('demo.json', { ...valid, kind: 'platform', path: '/ecosystem/packages/demo' }),
     )
-    expect(software.versions.map((entry) => entry.folder)).toEqual(['(v0.24)', 'v0.23'])
+    expect(software.versions.map((entry) => entry.current)).toEqual([true, false])
+    expect(software.versions.map((entry) => entry.folder)).toEqual(['v0.24', 'v0.23'])
   })
 
   it('parses every file shipped under versions/', () => {

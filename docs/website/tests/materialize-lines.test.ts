@@ -94,13 +94,13 @@ describe('materializing pinned lines', () => {
     })
   }, 120_000)
 
-  it('writes the current line as the folder group and the other as a version folder', () => {
-    expect(existsSync(path.join(website, 'content/docs/demo/(v1.1)/index.mdx'))).toBe(true)
+  it('writes every line, the current one included, as a version folder', () => {
+    expect(existsSync(path.join(website, 'content/docs/demo/v1.1/index.mdx'))).toBe(true)
     expect(existsSync(path.join(website, 'content/docs/demo/v1.0/index.mdx'))).toBe(true)
   })
 
   it("renders each line's pages from its own commit", async () => {
-    const current = await fs.readFile(path.join(website, 'content/docs/demo/(v1.1)/index.mdx'), 'utf-8')
+    const current = await fs.readFile(path.join(website, 'content/docs/demo/v1.1/index.mdx'), 'utf-8')
     const previous = await fs.readFile(path.join(website, 'content/docs/demo/v1.0/index.mdx'), 'utf-8')
     expect(current).toContain('v1.1 page')
     expect(previous).toContain('v1.0 page')
@@ -140,14 +140,14 @@ describe('materializing pinned lines', () => {
     expect(await fs.readFile(path.join(folder, '.gitignore'), 'utf-8')).toBe('*\n')
   })
 
-  it('removes a line that is no longer declared, and moves currency with the declaration', async () => {
+  it('removes a line that is no longer declared, and keeps the other in its version folder', async () => {
     await materializeLines({
       ...options(),
       files: demoFile([{ version: 'v1.0', ref: 'release-demo-1.0.0', sha: older }]),
     })
-    expect(existsSync(path.join(website, 'content/docs/demo/(v1.1)'))).toBe(false)
-    expect(existsSync(path.join(website, 'content/docs/demo/(v1.0)/index.mdx'))).toBe(true)
-    expect(existsSync(path.join(website, 'content/docs/demo/v1.0'))).toBe(false)
+    expect(existsSync(path.join(website, 'content/docs/demo/v1.1'))).toBe(false)
+    expect(existsSync(path.join(website, 'content/docs/demo/v1.0/index.mdx'))).toBe(true)
+    expect(existsSync(path.join(website, 'content/docs/demo/(v1.0)'))).toBe(false)
   }, 120_000)
 })
 
@@ -243,7 +243,7 @@ describe('overrides and the unreleased line', () => {
       files: demoFile([{ version: 'v1.1', inPlace: true }]),
       overrides: { 'demo@v1.1': repo },
     })
-    expect(line.folder).toBe('(v1.1)')
+    expect(line.folder).toBe('v1.1')
   })
 
   it('refuses an override naming an undeclared line', () => {
@@ -353,7 +353,7 @@ describe('a builder where git cannot provide the commit', () => {
         files: demoFile([{ version: 'v1.0', ref: 'release-demo-1.0.0', sha: older }]),
         log: () => {},
       })
-      expect(await fs.readFile(path.join(site, 'content/docs/demo/(v1.0)/index.mdx'), 'utf-8')).toContain('v1.0 page')
+      expect(await fs.readFile(path.join(site, 'content/docs/demo/v1.0/index.mdx'), 'utf-8')).toContain('v1.0 page')
       expect(
         await fs.readFile(path.join(site, '.lines/demo/v1.0/packages/demo/examples/hello.ts'), 'utf-8'),
       ).toContain('"old"')
@@ -372,5 +372,19 @@ describe('a shell build', () => {
     expect(planLines({ ...options(), files, previewOnly: true })).toEqual([])
     const planned = planLines({ ...options(), files, previewOnly: true, includeDev: true })
     expect(planned.map((line) => line.folder)).toEqual(['preview'])
+  })
+})
+
+describe("a line's package manifest", () => {
+  it('is extracted beside the pages of a line kept in its package', () => {
+    const files = demoFile([{ version: 'v1.1', ref: 'release-demo-1.1.0', sha: newer }])
+    const [line] = planLines({ ...options(), files })
+    expect(line.software.paths).toContain('packages/demo/package.json')
+  })
+
+  it('is not extracted for a line with its own root, which predates that layout', () => {
+    const files = demoFile([{ version: 'v1.1', ref: 'docs/demo-v1.1-x', sha: newer, root: 'legacy/demo' }])
+    const [line] = planLines({ ...options(), files })
+    expect(line.software.paths).not.toContain('packages/demo/package.json')
   })
 })

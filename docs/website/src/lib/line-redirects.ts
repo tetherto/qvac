@@ -53,15 +53,12 @@ export function retiredLineRules(path: string, version: string): string[] {
 }
 
 /**
- * Every published line not served at the version-less paths: every line but
- * the current one of a product, and every version of an
- * platform package, whose version-less path is its index.
+ * Every published line, the current one included: each is served under its
+ * version segment, and no version-less path answers a page.
  */
 export function publishedRules(software: readonly DocumentedSoftware[] = DOCUMENTED_SOFTWARE): string[] {
   return software.flatMap((entry) =>
-    entry.versions
-      .filter((version) => !version.folder.startsWith('('))
-      .flatMap((version) => publishedLineRules(entry.path, version.version)),
+    entry.versions.flatMap((version) => publishedLineRules(entry.path, version.version)),
   )
 }
 

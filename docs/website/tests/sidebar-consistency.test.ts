@@ -90,7 +90,7 @@ function contentPaths (url: string): string[] {
     const rest = cleanUrl
       .slice(collection.length)
       .replace(/^\//, '')
-      .replace(new RegExp(`^${version.version}(/|$)`), '')
+      .replace(new RegExp(`^(${version.version}|latest)(/|$)`), '')
     paths.push([collection, version.folder, rest].filter(Boolean).join('/'))
   }
 
@@ -180,11 +180,11 @@ describe('the unreleased line of a preview build', () => {
   it('gets a sidebar root of its own when its folder exists', () => {
     const pageTree = linePageTree()
     pageTree.children.push({ type: 'folder', $id: 'root:sdk/preview', name: 'preview', children: [] })
-    expect(sdkIndexes(buildCustomTree(pageTree))).toContain('/sdk/preview/')
+    expect(sdkIndexes(buildCustomTree(pageTree))).toContain('/sdk/preview')
   })
 
   it('gets none in a build without it', () => {
-    expect(sdkIndexes(buildCustomTree(linePageTree()))).not.toContain('/sdk/preview/')
+    expect(sdkIndexes(buildCustomTree(linePageTree()))).not.toContain('/sdk/preview')
   })
 })
 
@@ -211,14 +211,16 @@ describe('sidebar-consistency', () => {
     // the pathname it is given but not the URL it reads off the node.
     const tree = { $id: 'root', name: 'docs', children: buildCustomTree(linePageTree()) }
 
-    // `/sdk` and `/cli` are root indexes, which this stub tree carries. The
-    // model-provider page comes from a line's `meta.json`, which the stub
+    // Each current line's index is a root index, which this stub tree carries.
+    // The model-provider page comes from a line's `meta.json`, which the stub
     // leaves empty, so it resolves to nothing here — and nothing is the right
     // answer: what must never happen is that it resolves under Ecosystem.
+    const currentIndex = (path: string) =>
+      `${path}/${DOCUMENTED_SOFTWARE.find((software) => software.path === path)!.versions.find((line) => line.current)!.version}`
     const targets: Array<[string, string, boolean]> = [
-      ['/sdk', 'SDK', true],
-      ['/cli', 'CLI', true],
-      ['/cli/http-server/connection', 'CLI', false],
+      [currentIndex('/sdk'), 'SDK', true],
+      [currentIndex('/cli'), 'CLI', true],
+      [`${currentIndex('/cli')}/http-server/connection`, 'CLI', false],
     ]
 
     it.each(targets)('%s is never captured by a departure', (url, collection, carried) => {

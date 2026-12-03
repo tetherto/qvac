@@ -25,7 +25,7 @@ const demo: DocumentedSoftware = {
   kind: 'product',
   path: '/demo',
   versions: [
-    { version: 'v1.2', folder: '(v1.2)', current: true },
+    { version: 'v1.2', folder: 'v1.2', current: true },
     { version: 'v1.1', folder: 'v1.1', current: false },
   ],
   retired: ['v1.0'],
@@ -42,9 +42,12 @@ describe('the source redirects', () => {
 })
 
 describe('the generated rules', () => {
-  it('serve every published line except the current one', () => {
+  it('serve every published line, the current one included', () => {
     const rules = fields(publishedRules([demo]).join('\n'))
     expect(rules.map(([from, to, status]) => [from, to, status])).toEqual([
+      ['/demo/v1.2/', '/demo/v1.2/index.html', '200'],
+      ['/demo/v1.2', '/demo/v1.2/', '301'],
+      ['/demo/v1.2/*', '/demo/v1.2/:splat/index.html', '200'],
       ['/demo/v1.1/', '/demo/v1.1/index.html', '200'],
       ['/demo/v1.1', '/demo/v1.1/', '301'],
       ['/demo/v1.1/*', '/demo/v1.1/:splat/index.html', '200'],
@@ -70,7 +73,7 @@ describe('the generated rules', () => {
     const expanded = expandLineRedirects(`/a /b 301\n${PUBLISHED_MARKER}\n/c /d 301\n${RETIRED_MARKER}\n/* /404.html 404`, [demo])
     const sources = fields(expanded).map(([from]) => from)
     expect(sources[0]).toBe('/a')
-    expect(sources.indexOf('/c')).toBe(4)
+    expect(sources.indexOf('/c')).toBe(7)
     expect(sources.at(-1)).toBe('/*')
   })
 

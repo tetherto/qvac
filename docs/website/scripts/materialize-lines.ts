@@ -17,8 +17,8 @@
  *   2. Example sources in the snapshot are transpiled to `dist/examples`, as
  *      `prebuild:examples` does for `main`'s working tree.
  *   3. The documentation root (the first declared path) is copied to the
- *      line's folder under `content/docs/<software path>/`, written as the
- *      folder group when the line is current. The folder carries a
+ *      line's `v<major>.<minor>` folder under `content/docs/<software path>/`,
+ *      the current line's included. The folder carries a
  *      `.materialized` marker and a `.gitignore` that ignores itself, so it is
  *      never committed and is cleaned when its line stops being declared.
  *
@@ -53,6 +53,7 @@ import * as path from 'node:path'
 import { declaredSoftware } from '../src/lib/versions'
 import { isPinnedLine, type VersionsFile } from '../src/lib/versions-file'
 import { dropCurrencyMarkers } from './lib/line-titles'
+import { packageManifestPath } from '../src/lib/remark-line-links'
 
 export const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..')
 export const MONOREPO_ROOT = path.resolve(WEBSITE_ROOT, '../..')
@@ -71,6 +72,8 @@ export type LineSource =
 
 export interface PlannedLine {
   software: VersionsFile
+  /** True for the line its versions file declares first. */
+  current: boolean
   /** The software's path without the leading slash: `sdk`, `ecosystem/packages/x`. */
   slug: string
   /** The line's version, or `preview` for the unreleased line. */
@@ -121,10 +124,17 @@ export function parseOnly(raw: string): string {
 /**
  * The software as one of its lines sees it: the line's own `root`, when it
  * declares one, replaces the documentation root, and the other paths stay.
+ * A line kept in its package also extracts the package's `package.json`,
+ * whose dependency ranges decide where its links into another collection
+ * point. A line with its own `root` predates that layout and extracts none.
  */
-function softwareForLine(declaration: VersionsFile, line: VersionsFile['lines'][number]): VersionsFile {
-  const root = isPinnedLine(line) ? line.root : undefined
-  return root ? { ...declaration, paths: [root, ...declaration.paths.slice(1)] } : declaration
+export function softwareForLine(declaration: VersionsFile, line?: VersionsFile['lines'][number]): VersionsFile {
+  const root = line && isPinnedLine(line) ? line.root : undefined
+  if (root) return { ...declaration, paths: [root, ...declaration.paths.slice(1)] }
+  const manifest = packageManifestPath(declaration.paths[0])
+  return manifest && !declaration.paths.includes(manifest)
+    ? { ...declaration, paths: [...declaration.paths, manifest] }
+    : declaration
 }
 
 /** Every line to materialize, with where each comes from. */
@@ -142,11 +152,11 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       if (!override && !isPinnedLine(line)) return
 
       const current = index === 0
-      const folder = current ? `(${line.version})` : line.version
+      const folder = line.version
       const source: LineSource = override
         ? resolveOverride(override, monorepoRoot, declaration.repo)
         : { kind: 'commit', sha: (line as { sha: string }).sha, repo: declaration.repo }
-      planned.push({ software: softwareForLine(declaration, line), slug, version: line.version, folder, source })
+      planned.push({ software: softwareForLine(declaration, line), current, slug, version: line.version, folder, source })
     })
 
     // The unreleased line exists only once the software keeps its
@@ -158,8 +168,9 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       existsSync(path.join(monorepoRoot, declaration.paths[0]))
     ) {
       planned.push({
-        software: declaration,
+        software: softwareForLine(declaration),
         slug,
+        current: false,
         version: DEV_FOLDER,
         folder: DEV_FOLDER,
         source: { kind: 'tree', root: monorepoRoot },
@@ -414,8 +425,8 @@ async function publishPageTree(line: PlannedLine, snapshot: string, websiteRoot:
   const softwareDir = path.join(websiteRoot, 'content', 'docs', line.slug)
   const target = path.join(softwareDir, line.folder)
 
-  // The same version may have been materialized under its other folder name
-  // when currency moved; remove that one too.
+  // The same version may have been materialized as a folder group before every
+  // line kept its plain version folder; remove that one too.
   const version = line.folder.replace(/^\((.*)\)$/, '$1')
   for (const candidate of new Set([line.folder, version, `(${version})`])) {
     const existing = path.join(softwareDir, candidate)
@@ -441,7 +452,7 @@ async function publishPageTree(line: PlannedLine, snapshot: string, websiteRoot:
   // A page's title marks its series `(latest)` while its line is current, and
   // the commit a line is pinned to keeps the marker it had then. A line served
   // behind a newer one drops it here.
-  if (line.folder !== DEV_FOLDER && !line.folder.startsWith('(')) await dropCurrencyMarkers(target)
+  if (line.folder !== DEV_FOLDER && !line.current) await dropCurrencyMarkers(target)
   await fs.writeFile(path.join(target, MARKER), describe(line.source))
   await fs.writeFile(path.join(target, '.gitignore'), '*\n')
 }

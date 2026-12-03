@@ -11,12 +11,10 @@
  * filters — so none of them reads the files directly.
  *
  * Currency is read from line order: the first line a file declares is the
- * current one, and its entry says so in `current`. Surfaces read currency from
- * that flag, never from a folder name. The current line is still written as
- * the Fumadocs folder group `(v<major>.<minor>)` so it keeps the collection's
- * version-less paths. Every other line is written
- * `v<major>.<minor>`. A package declares no current version: its version-less
- * path belongs to its index, so none of its folders is a group.
+ * current one, and its entry says so in `current`. Every line, the current one
+ * included, is written `v<major>.<minor>` and served under that segment, so a
+ * URL always names the release it documents. A collection's version-less paths
+ * are aliases the shell redirects to the current line; no page answers them.
  *
  * Adding a software is adding its versions file and importing it below. A
  * versioned collection also needs its slot in the collection order of
@@ -39,8 +37,8 @@ const VERSIONS_FILES: Readonly<Record<string, unknown>> = {
 /** A documentation line or package version: major and minor, never a patch. */
 export type VersionNumber = `v${number}.${number}`;
 
-/** The folder holding a version. Parenthesized when the line is current. */
-export type VersionFolder = VersionNumber | `(${VersionNumber})`;
+/** The folder holding a version: the version itself, for every line. */
+export type VersionFolder = VersionNumber;
 
 export interface DocumentedVersion {
   version: VersionNumber;
@@ -94,7 +92,7 @@ export function toDocumentedSoftware(declaration: VersionsFile): DocumentedSoftw
     versions: declaration.lines.map((line, index): DocumentedVersion => {
       const version = line.version as VersionNumber;
       const current = index === 0;
-      return { version, folder: current ? `(${version})` : version, current };
+      return { version, folder: version, current };
     }),
     retired: declaration.retired as VersionNumber[],
   };
@@ -116,8 +114,8 @@ export function documentedSoftwareFrom(
 export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = documentedSoftwareFrom();
 
 /**
- * True when the folder is written as a Fumadocs folder group. For checks of
- * the folders on disk only: a line's currency is its entry's `current`.
+ * True when the folder is written as a Fumadocs folder group. No line folder
+ * may be one any more; the structure check uses this to reject a leftover.
  */
 export function isCurrentLineFolder(folder: string): boolean {
   return folder.startsWith('(') && folder.endsWith(')');
@@ -212,8 +210,8 @@ export function isPreviewLine(line: NavigableLine): line is PreviewLine {
 /**
  * The line a page belongs to, read from its URL. A path carrying a version
  * segment resolves to that version, and the `preview` segment to the
- * unreleased line; a path without one resolves to the current line, which is
- * why only a versioned collection can answer it.
+ * unreleased line. A path without one, or with the `latest` segment, resolves
+ * to the current line, the one those aliases redirect to.
  */
 export function getVersionForPath(pathname: string): {
   software: DocumentedSoftware;
@@ -231,7 +229,7 @@ export function getVersionForPath(pathname: string): {
   }
 
   const explicit = software.versions.find(
-    (entry) => entry.version === segment && !entry.current,
+    (entry) => entry.version === segment,
   );
   if (explicit) return { software, version: explicit };
 
@@ -245,10 +243,8 @@ export function isVersionedCollectionPath(pathname: string): boolean {
 }
 
 /**
- * Build the URL for a version of something published at `basePath`. The
- * version served without a segment — a collection's current line — maps to
- * `basePath/`; every other version maps to `basePath/<version>/`. Pass
- * `null` as `versionlessVersion` where no version is served bare.
+ * Build the URL for a version of something published at `basePath`:
+ * `basePath/<version>/`, for every version, the current one included.
  *
  * Trailing slash is mandatory: versioned slugs contain dots, and Sevalla's
  * Pretty URLs treats a slash-less dotted final segment as a file request and
@@ -256,14 +252,7 @@ export function isVersionedCollectionPath(pathname: string): boolean {
  * normalization never fires for them. Emitting the trailing-slash form
  * directly lands on the `200` rewrite (see `public/_redirects`).
  */
-export function computeSectionVersionUrl(
-  basePath: string,
-  targetVersion: string,
-  versionlessVersion: string | null,
-): string {
-  if (versionlessVersion !== null && targetVersion === versionlessVersion) {
-    return `${basePath}/`;
-  }
+export function computeSectionVersionUrl(basePath: string, targetVersion: string): string {
   return `${basePath}/${targetVersion}/`;
 }
 

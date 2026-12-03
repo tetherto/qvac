@@ -63,7 +63,7 @@ export default defineConfig({
       // own snapshot, extracted from the commit it documents.
       [remarkLineRoots, { websiteRoot, monorepoRoot }],
       [codeImport, { rootDir: monorepoRoot }],
-      remarkLineLinks,
+      [remarkLineLinks, { websiteRoot }],
     ],
     rehypePlugins: (v) => [rehypeKatex, ...v],
   },

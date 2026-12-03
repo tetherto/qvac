@@ -70,14 +70,14 @@ describe('the content a target renders', () => {
 
   it('leaves every published line out of a shell', () => {
     expect(matches(shell, 'ecosystem/index.mdx')).toBe(true)
-    expect(matches(shell, 'sdk/(v0.25)/index.mdx')).toBe(false)
+    expect(matches(shell, 'sdk/v0.25/index.mdx')).toBe(false)
     expect(matches(shell, 'sdk/v0.24/guide/index.mdx')).toBe(false)
     expect(matches(shell, 'sdk/preview/index.mdx')).toBe(false)
     expect(matches(shellPreview, 'sdk/preview/index.mdx')).toBe(true)
   })
 
   it('keeps only its own line in an object', () => {
-    expect(matches(object, 'sdk/(v0.25)/guide/index.mdx')).toBe(true)
+    expect(matches(object, 'sdk/v0.25/guide/index.mdx')).toBe(true)
     expect(matches(object, 'sdk/v0.24/index.mdx')).toBe(false)
     expect(matches(object, 'ecosystem/index.mdx')).toBe(false)
   })
