@@ -335,6 +335,10 @@
             {
               "command": "node ../../scripts/ci/msvc-env.mjs node ci/boundary-regressions.mjs test",
               "forwardAllArgs": false
+            },
+            {
+              "command": "node --test test/unit/windows-crt-version.test.js",
+              "forwardAllArgs": false
             }
           ]
         }

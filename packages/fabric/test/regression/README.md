@@ -152,12 +152,16 @@ The baseline does not establish Windows `/MTd`, XDNA/XRT, GPU, Android, or
 bare-sidecar results. Run those against matching artifacts on the appropriate
 hosts before using them as migration acceptance evidence.
 
-## Harness checks
+## Installed-port CI checks
 
-`npm run test:unit` in the fabric package includes the binding-parser and policy
-tests. They exercise wrong providers, XDNA collisions, diffusion leakage,
-missing observations, and runtime-provider relocation. The artifact-dependent
-coexistence audit runs separately using the commands above.
+Validate the coexistence runner with the real Fabric and diffusion binaries
+using the commands above. Unit tests do not test the regression harness itself.
+
+The Windows `cpp:tests` target also runs `windows-crt-version.test.js` against
+the production CRT version checker. It uses PE file-version resources to check
+matching/newer runtimes, older toolsets and servicing versions, missing DLLs,
+and missing version information. A real consumer's shared-core import performs
+the same check against the runtime DLLs in its resolved Fabric package.
 
 Fabric's package-owned `cpp:build` and `cpp:tests` targets run the installed-port
 boundary tests on Linux x64 and Windows x64 through the standard `PR build and

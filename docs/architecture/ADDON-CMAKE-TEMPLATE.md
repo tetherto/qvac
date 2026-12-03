@@ -51,8 +51,8 @@ Concretely, relative to the legacy `classification-ggml/CMakeLists.txt`:
 | `find_package(ggml CONFIG REQUIRED)` | `set(qvac-fabric_DIR …/node_modules/@qvac/fabric/prebuilds/share/qvac-fabric/cmake)` + `find_package(qvac-fabric CONFIG REQUIRED)` + `qvac_addon_fabric_layout()` + `include_bare_module(<resolved specifier> qvac_fabric_target PREBUILD WORKING_DIRECTORY <resolved dir>)` |
 | `foreach(_backend ${GGML_AVAILABLE_BACKENDS}) … INSTALL TARGET ggml::${_backend}` loop feeding `add_bare_module(… EXPORTS ${BACKEND_DL_LIBS})` | **deleted**; `add_bare_module(… EXPORTS)` (no exports) |
 | `BACKENDS_SUBDIR = ${bare_target_value}/${module_name}` (per-addon) | **deleted**; the addon calls `qvac_fabric_load_backends()` and fabric finds its backends beside its own module (`prebuilds/<host>/qvac__fabric-<suffix>/`) |
-| `target_link_libraries(${tgt} PRIVATE ggml::ggml ggml::ggml-base)` + conditional `ggml::ggml-cpu`; an engine library from a vcpkg port (the speech engines) exporting `ggml::*` in its link interface | `target_link_libraries(${tgt} PRIVATE qvac-fabric::headers)` (headers on lib target) **and** `target_link_libraries(${tgt}_module PRIVATE ${qvac_fabric_target}_module)` (dynamic link on module target); `qvac_addon_speech_engines(whisper parakeet)` compiles checksum-pinned speech sources against npm headers, without any speech/ggml vcpkg dependency |
-| `if(GGML_BACKEND_DL)` (read from the ggml vcpkg var) | `if((ANDROID OR UNIX) AND NOT APPLE)` (platform-derived; the ggml var no longer exists) |
+| `target_link_libraries(${tgt} PRIVATE ggml::ggml ggml::ggml-base)` + conditional `ggml::ggml-cpu`; an engine library from a vcpkg port (the speech engines) exporting `ggml::*` in its link interface | `qvac_addon_use_fabric()` + `qvac_addon_link_fabric(${tgt} ${qvac_fabric_target})` import the matching platform package and link the addon module to Fabric and the shared core; `qvac_addon_speech_engines(whisper parakeet)` compiles checksum-pinned speech sources against npm headers, without any speech/ggml vcpkg dependency |
+| `if(GGML_BACKEND_DL)` (read from the ggml vcpkg var) | `if((ANDROID OR UNIX OR WIN32) AND NOT APPLE)` (platform-derived; the ggml var no longer exists) |
 | `vcpkg.json` depends on `qvac-fabric` | dependency removed; the addon declares `@qvac/fabric` and its platform packages (optional deps for desktop, optional peers for mobile) |
 | test links `ggml::*` | test links `qvac-fabric::headers` + `${qvac_fabric_target}_module`, stages the `.bare` (under its SONAME `qvac__fabric-<suffix>@<major>.bare`) + backends next to the test exe, sets `$ORIGIN`/`@loader_path` rpath, links `bare_delay_load` on win32, and runs limited-ASan with `ASAN_OPTIONS=alloc_dealloc_mismatch=0:detect_leaks=0` |
 
@@ -196,22 +196,37 @@ state (`VCPKG_MANIFEST_FEATURES`, the vcpkg toolchain, `ANDROID_STL`,
   the addon lists as an exact devDependency. Returns the `include_bare_module`
   specifier and working directory, and the platform package's `prebuilds`
   root. Requires `@qvac/fabric` >= 0.21.
-- `qvac_addon_link_fabric(<addon_target> <fabric_target>)` — the two-target link
-  split (`qvac-fabric::headers` on the lib, `${fabric_target}_module` on the
-  module), plus `qvac_addon_import_fabric_cxx_runtime` on the module. The lib
-  also gets `<qvac-addon/fabric-bind.h>` and `QVAC_FABRIC_MODULE_NAME`
-  (`qvac_fabric_soname`), which the addon's exports function needs to bind
-  fabric (see below).
-- `qvac_addon_import_fabric_cxx_runtime(<target> <fabric_target>)` — Linux only: link `<target>`
-  with `-nostdlib++` so libc++ / libc++abi come from fabric rather than a second
-  static copy. Two copies means two `std::exception` typeinfos, and RTTI matches
-  by address, so an addon could not `catch` what fabric threw. Fabric exports the
-  ABI from `packages/fabric/symbols-linux-cxx-runtime.map`, spliced into its
-  version script for Linux targets only; Android keeps the NDK's shared libc++ on
-  both sides and needs none of this. Only a target that links fabric may use
-  this. Applied for you by `qvac_addon_link_fabric` and
-  `qvac_addon_stage_fabric_for_test`. Rationale:
-  `arch/qips/linux-fabric-libcxx-ownership.md`.
+- `qvac_addon_link_fabric(<addon_target> <fabric_target>)` — headers and shared-core
+  compile definitions on the addon library; `${fabric_target}_module` and the
+  shared core on its module. It calls `qvac_addon_import_fabric_cxx_runtime` on
+  the module. The library also gets `<qvac-addon/fabric-bind.h>` and
+  `QVAC_FABRIC_MODULE_NAME` (`qvac_fabric_soname`) for the addon's Fabric binding.
+- `qvac_addon_import_fabric_cxx_runtime(<target>)` — on non-Apple targets, links
+  `qvac-fabric::ggml`, `qvac-fabric::ggml-base` and
+  `qvac-fabric::ggml-vector-index` from the resolved platform package. Linux
+  also uses `-nostdlib++` and records `qvac-fabric::ggml-base` as the provider
+  for the post-build runtime assertion. ggml-base embeds libc++ and libc++abi
+  and exports them under `QVAC_GGML_BASE_ABI_1`; Fabric and its consumers
+  import that versioned surface. Android uses the NDK's shared libc++, Windows
+  uses the shared MSVC CRT, and Apple retains static ggml in Fabric with system
+  libc++. Applied by `qvac_addon_link_fabric` and
+  `qvac_addon_stage_fabric_for_test`. See the
+  [Fabric runtime contract](../../packages/fabric/README.md#architecture) and
+  [shared-core regression guide](../../packages/fabric/test/regression/README.md#shared-core-packaging).
+- `qvac_use_windows_shared_crt()` — selects `/MD` (`/MDd` for Debug) after
+  `project()`, overriding bare-make's default. Applied by project setup.
+- `qvac_check_windows_runtime(<directory>)` — on MSVC builds, compares the
+  packaged Release CRT DLL file versions with the redistributables selected by
+  the consumer's build tools. The selected STL runtime must also support the
+  active compiler's MSVC compatibility version. Fabric's shared-core import
+  calls this before linking; an older or missing packaged runtime fails
+  configuration with instructions to update the runtime owner and consumer
+  dependency floor, or use compatible tools.
+- `qvac_install_windows_runtime(<destination>)` — runtime owners (Fabric and
+  diffusion) validate and install the Release CRT DLLs beside their entry point.
+  Debug CRTs are not redistributed; UCRT comes from Windows. App-local CRT
+  servicing requires rebuilding and releasing the owner package. Updating the
+  runner's tools alone does not update an existing npm release.
 - `qvac_addon_static_cxx_runtime(<target>)` — Linux only: the other half of that
   choice, `-static-libstdc++`, for a target that does *not* link fabric and so
   has no runtime to import. Applied for you by `qvac_addon_add_fuzz_target` when

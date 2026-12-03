@@ -538,6 +538,8 @@ install(FILES
   ${CMAKE_CURRENT_BINARY_DIR}/qvac-fabricConfigVersion.cmake
   cmake/qvac-fabric-hosts.cmake
   cmake/qvac-fabric-shared-core.cmake
+  ../../cmake/qvac-addon/windows-runtime.cmake
+  ../../cmake/qvac-addon/check-windows-runtime.ps1
   DESTINATION share/qvac-fabric/cmake)
 
 # --- Platform-specific -------------------------------------------------------

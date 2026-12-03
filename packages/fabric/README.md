@@ -177,6 +177,14 @@ existing platform packages.
   link with `-nostdlib++` and record versioned imports from that provider. The
   node name is part of the ABI: renaming it requires rebuilding every consumer.
   The export map lives in `ggml/src/shared-core.map` in qvac-fabric-llm.cpp.
+- **Windows CRT compatibility** — Fabric ships Release MSVC runtime DLLs beside
+  its entry point. A native consumer's shared-core CMake import checks their
+  file versions against its selected build tools' redistributables and rejects
+  older or missing DLLs. When tools require a newer CRT, rebuild and release
+  Fabric and raise the consumer's minimum Fabric version, or build with
+  compatible tools. App-local DLLs are serviced through package releases;
+  Windows Update does not update those copies. Debug runtimes are not shipped.
+
 - **Backends** — dynamically loaded ggml modules link the same shared core.
   CUDA and XDNA use its C API while retaining their GNU runtime isolation.
 

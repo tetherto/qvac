@@ -20,6 +20,9 @@
 - Windows port dependencies and addon builds use the shared MSVC CRT (`/MD`,
   `/MDd` for Debug). Fabric packages the Release runtime DLLs beside its entry
   point; consumers must rebuild with matching CRT settings when adopting it.
+  Windows builds reject packaged CRT DLLs older than the selected build tools'
+  redistributables, including servicing updates. CRT updates require a new
+  owner package release and an updated consumer dependency floor.
 - Windows platform packages declare sibling DLLs as Bare bundle assets, keeping
   the shared ggml core and MSVC runtime beside the addon in relocated bundles.
 - Update `qvac-fabric` from `12032.4.0` to the merged `12032.5.0` registry port
