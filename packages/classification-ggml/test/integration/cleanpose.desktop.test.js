@@ -4,7 +4,7 @@ const test = require('brittle')
 const env = require('bare-env')
 const fs = require('bare-fs')
 const path = require('bare-path')
-const { CleanPose } = require('../../index')
+const { assessFit, CleanPose } = require('../../index')
 const { isMobile, TEST_TIMEOUT } = require('./utils')
 
 const fixtures = path.join(__dirname, '..', 'fixtures')
@@ -70,13 +70,28 @@ if (!isMobile) {
     for (const backend of backends) {
       const required = Boolean(env.QVAC_CLEANPOSE_TEST_BACKENDS) || env.CI === 'true'
       test(
-        `CleanPose ${profile} F16 on ${backend} matches PyTorch`,
+        `CleanPose ${profile} F16 on ${backend} fits and matches PyTorch`,
         {
           skip: !required && !fs.existsSync(modelPath)
         },
         async function (t) {
           t.timeout(TEST_TIMEOUT)
-          const model = new CleanPose({ modelPath, backend, threads: 4 })
+          const options = { modelPath, backend, threads: 4 }
+          const fit = await assessFit(options)
+          t.is(fit.status, 'fits', 'memory fits before loading')
+          t.is(fit.devices.length, backend === 'CPU' ? 1 : 2, 'expected memory pools')
+          t.is(fit.devices.at(-1)?.name, 'CPU', 'host memory row')
+          t.comment(JSON.stringify(fit))
+          if (backend === 'CPU') {
+            const reserved = await assessFit({
+              ...options,
+              workload: { width: 1280, height: 720 },
+              marginBytes: Number.MAX_SAFE_INTEGER
+            })
+            t.is(reserved.status, 'does-not-fit', 'respects the free memory margin')
+            t.is(reserved.devices[0]?.usedBytes, fit.devices[0]?.usedBytes, 'fixed workload')
+          }
+          const model = new CleanPose(options)
           try {
             await model.load()
             const actual = await model.infer(input)
@@ -95,6 +110,10 @@ if (!isMobile) {
             t.is(stats.backend_id, backendIds[backend], 'requested backend ran')
             t.is(stats.cpu_fallback_nodes, 0, 'no CPU fallback')
             t.ok(stats.weight_bytes > 0, 'weights loaded')
+            t.ok(
+              fit.devices[0]?.usedBytes - stats.weight_bytes >= 30 * 1024 * 1024,
+              'fit includes the inference buffer alongside the loaded weights'
+            )
             t.ok(stats.total_time_ms > 0, 'inference time recorded')
             t.comment(JSON.stringify(stats))
             const repeated = await model.infer(input)

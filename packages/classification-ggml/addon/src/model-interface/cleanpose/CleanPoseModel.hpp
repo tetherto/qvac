@@ -10,6 +10,8 @@
 #include <inference-addon-cpp/ModelInterfaces.hpp>
 #include <inference-addon-cpp/RuntimeStats.hpp>
 
+#include "model-interface/ModelFootprint.hpp"
+
 namespace classification_ggml::cleanpose {
 
 struct Config {
@@ -45,6 +47,8 @@ public:
   std::any process(const std::any& input) override;
   [[nodiscard]] qvac_lib_inference_addon_cpp::RuntimeStats
   runtimeStats() const override;
+
+  static MeasuredBuffers measure(const Config& config);
 
 private:
   struct Impl;

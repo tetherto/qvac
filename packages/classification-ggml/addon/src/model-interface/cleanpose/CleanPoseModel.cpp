@@ -32,6 +32,13 @@ constexpr int KEYPOINT_COUNT = 96;
 constexpr int BANK_SAMPLE_COUNT = 12;
 constexpr int CATEGORY_ROWS = 3 * 64;
 
+struct WeightFile {
+  std::ifstream stream;
+  std::unique_ptr<gguf_context, decltype(&gguf_free)> metadata;
+  size_t dataOffset;
+  size_t maxTensorBytes;
+};
+
 struct WeightSpec {
   const char* name;
   std::array<int64_t, GGML_MAX_DIMS> shape;
@@ -152,11 +159,15 @@ struct CleanPoseModel::Impl {
   int bankVectors = 0;
   std::mt19937 random{std::random_device{}()};
 
+  WeightFile declareWeights(const std::string& path);
+  void loadWeights(const std::string& path);
+  ggml_tensor* buildGraph();
   void load(const std::string& path);
+  MeasuredBuffers measure(const std::string& path);
   PoseOutput infer(const PoseInput& input);
 };
 
-void CleanPoseModel::Impl::load(const std::string& path) {
+WeightFile CleanPoseModel::Impl::declareWeights(const std::string& path) {
   std::ifstream input(path, std::ios::binary | std::ios::ate);
   check(input.good(), "could not open GGUF");
   const auto fileSize = input.tellg();
@@ -164,7 +175,7 @@ void CleanPoseModel::Impl::load(const std::string& path) {
       fileSize > 0 && fileSize <= 160 * 1024 * 1024,
       "unsupported GGUF file size");
   ggml_context* tensors = nullptr;
-  const std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf{
+  std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf{
       gguf_init_from_file(path.c_str(), {true, &tensors}), gguf_free};
   model.reset(tensors);
   check(gguf && model, "could not read GGUF");
@@ -205,10 +216,10 @@ void CleanPoseModel::Impl::load(const std::string& path) {
   check(
       dataOffset <= bufferEnd && gguf_get_n_tensors(gguf.get()) == 707,
       "invalid GGUF data");
-  const auto device = backends.device();
-  const int id = backendId(ggml_backend_name(device));
+  const int id = backendId(ggml_backend_name(backends.device()));
   check(id >= 0 && id <= 3, "use a CPU, Metal, CUDA, or Vulkan backend");
   const auto count = gguf_get_n_tensors(gguf.get());
+  size_t maxTensorBytes = 0;
   for (int64_t i = 0; i < count; ++i) {
     const auto* tensor =
         ggml_get_tensor(model.get(), gguf_get_tensor_name(gguf.get(), i));
@@ -217,26 +228,34 @@ void CleanPoseModel::Impl::load(const std::string& path) {
         offset <= bufferEnd - dataOffset &&
             ggml_nbytes(tensor) <= bufferEnd - dataOffset - offset,
         "truncated GGUF tensor data");
+    maxTensorBytes = std::max(maxTensorBytes, ggml_nbytes(tensor));
   }
-  weightBuffer.reset(ggml_backend_alloc_ctx_tensors(model.get(), device));
+  return {std::move(input), std::move(gguf), dataOffset, maxTensorBytes};
+}
+
+void CleanPoseModel::Impl::loadWeights(const std::string& path) {
+  auto file = declareWeights(path);
+  const auto* gguf = file.metadata.get();
+  weightBuffer.reset(
+      ggml_backend_alloc_ctx_tensors(model.get(), backends.device()));
   if (!weightBuffer)
     throw StatusError(
         InternalError, "CleanPose weight buffer allocation failed");
-  std::vector<std::byte> bytes;
-  for (int64_t i = 0; i < count; ++i) {
-    auto* tensor =
-        ggml_get_tensor(model.get(), gguf_get_tensor_name(gguf.get(), i));
-    const auto offset = gguf_get_tensor_offset(gguf.get(), i);
+  std::vector<std::byte> bytes(file.maxTensorBytes);
+  for (int64_t i = 0; i < gguf_get_n_tensors(gguf); ++i) {
+    auto* tensor = ggml_get_tensor(model.get(), gguf_get_tensor_name(gguf, i));
+    const auto offset = gguf_get_tensor_offset(gguf, i);
     const auto size = ggml_nbytes(tensor);
-    bytes.resize(size);
-    input.seekg(static_cast<std::streamoff>(dataOffset + offset));
-    if (!input.read(
+    file.stream.seekg(static_cast<std::streamoff>(file.dataOffset + offset));
+    if (!file.stream.read(
             reinterpret_cast<char*>(bytes.data()),
             static_cast<std::streamsize>(size)))
       throw StatusError(InvalidArgument, "CleanPose GGUF tensor read failed");
     ggml_backend_tensor_set(tensor, bytes.data(), 0, size);
   }
+}
 
+ggml_tensor* CleanPoseModel::Impl::buildGraph() {
   constexpr int maxNodes = 4096;
   ctx.reset(ggml_init(
       {ggml_tensor_overhead() * (maxNodes + 4) +
@@ -278,6 +297,7 @@ void CleanPoseModel::Impl::load(const std::string& path) {
     ggml_set_output(tensor);
     ggml_build_forward_expand(graph, tensor);
   }
+  const auto device = backends.device();
   for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
     const auto* node = ggml_graph_node(graph, i);
     if (!ggml_backend_supports_op(device, node))
@@ -286,8 +306,14 @@ void CleanPoseModel::Impl::load(const std::string& path) {
           std::string("CleanPose backend cannot execute ") +
               ggml_op_desc(node));
   }
-  allocator.reset(
-      ggml_gallocr_new(ggml_backend_get_default_buffer_type(device)));
+  return position;
+}
+
+void CleanPoseModel::Impl::load(const std::string& path) {
+  loadWeights(path);
+  auto* position = buildGraph();
+  allocator.reset(ggml_gallocr_new(
+      ggml_backend_get_default_buffer_type(backends.device())));
   if (!allocator || !ggml_gallocr_alloc_graph(allocator.get(), graph))
     throw StatusError(InternalError, "CleanPose graph allocation failed");
   const auto* table = ggml_get_tensor(model.get(), "rgb.pos_embed");
@@ -296,6 +322,55 @@ void CleanPoseModel::Impl::load(const std::string& path) {
   const auto interpolated =
       bridgedepth::interpolatePosEmbed(stored, 37, PATCH_GRID, PATCH_GRID);
   writeTensor(position, std::span<const float>(interpolated));
+}
+
+MeasuredBuffers CleanPoseModel::Impl::measure(const std::string& path) {
+  const size_t readBytes = declareWeights(path).maxTensorBytes;
+  const auto device = backends.device();
+  const auto type = ggml_backend_get_default_buffer_type(device);
+  MeasuredBuffers result;
+  result.deviceName = deviceName(device);
+  result.deviceIsCpu = device == backends.cpu();
+  result.buffers.weightBytes = ctxBufferBytes(model.get(), device);
+  const auto emptyWeights = placeOnEmptyWeightBuffers(model.get(), device);
+  const auto* position = buildGraph();
+  const std::unique_ptr<ggml_gallocr, decltype(&ggml_gallocr_free)> sizing{
+      ggml_gallocr_new(type), ggml_gallocr_free};
+  if (!sizing)
+    throw StatusError(InternalError, "CleanPose graph measurement failed");
+  size_t graphBytes = 0;
+  ggml_gallocr_reserve_n_size(
+      sizing.get(), graph, nullptr, nullptr, &graphBytes);
+  result.buffers.deviceComputeBytes =
+      ggml_backend_buft_get_buffer_alloc_size(type, graphBytes);
+  if (result.deviceIsCpu)
+    result.buffers.cpuWorkBytes =
+        ggml_backend_graph_get_work_size(device, graph);
+
+  // Graph and weight metadata persist. Weight reads, position resizing and
+  // inference each have their own temporary storage.
+  const size_t positionBytes =
+      ggml_nbytes(ggml_get_tensor(model.get(), "rgb.pos_embed")) +
+      ggml_nbytes(position);
+  const size_t inputBytes = ggml_nbytes(rgb) + ggml_nbytes(points) +
+                            POINT_COUNT * sizeof(int32_t) + ggml_nbytes(bank);
+  size_t outputBytes = 0;
+  for (const auto* tensor :
+       {output.rotation,
+        output.translation,
+        output.size,
+        output.keypoints,
+        output.nocs})
+    outputBytes += ggml_nbytes(tensor);
+  const size_t jobBytes =
+      inputBytes + std::max(
+                       ggml_nbytes(tapIndices) + ggml_nbytes(tapWeights) +
+                           ggml_nbytes(rows) + ggml_nbytes(bank) + outputBytes,
+                       2 * outputBytes);
+  result.hostStagingBytes = ggml_get_mem_size(model.get()) +
+                            ggml_get_mem_size(ctx.get()) +
+                            std::max({readBytes, positionBytes, jobBytes});
+  return result;
 }
 
 PoseOutput CleanPoseModel::Impl::infer(const PoseInput& input) {
@@ -365,6 +440,11 @@ PoseOutput CleanPoseModel::Impl::infer(const PoseInput& input) {
 
 CleanPoseModel::CleanPoseModel(Config config) : config_(std::move(config)) {}
 CleanPoseModel::~CleanPoseModel() = default;
+
+MeasuredBuffers CleanPoseModel::measure(const Config& config) {
+  Impl state(config);
+  return state.measure(config.modelPath);
+}
 
 void CleanPoseModel::load() {
   std::scoped_lock lock(mutex_);
