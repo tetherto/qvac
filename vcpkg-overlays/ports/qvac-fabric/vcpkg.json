@@ -1,7 +1,7 @@
 {
   "name": "qvac-fabric",
-  "version": "12032.2.0",
-  "port-version": 1,
+  "version": "12032.4.0",
+  "port-version": 2,
   "description": "LLM inference in C/C++",
   "homepage": "https://github.com/tetherto/qvac-fabric-llm.cpp",
   "license": "MIT",
@@ -101,6 +101,18 @@
     },
     "rpc-server": {
       "description": "Build and install the ggml-rpc-server tool from the same qvac-fabric revision.",
+      "dependencies": [
+        {
+          "name": "qvac-fabric",
+          "default-features": false,
+          "features": [
+            "llama"
+          ]
+        }
+      ]
+    },
+    "server-context": {
+      "description": "Build and install upstream's tools/server server-context library on its own (no HTTP server, web UI, CLI or llama-server executable), with its headers under include/llama/server-context. @qvac/decision-ggml links the archive statically and resolves its llama, common and mtmd references from the @qvac/fabric runtime. Requires the llama feature.",
       "dependencies": [
         {
           "name": "qvac-fabric",
