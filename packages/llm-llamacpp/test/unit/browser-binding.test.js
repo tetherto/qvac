@@ -1298,3 +1298,48 @@ test('cooperative cancel survives an engine cancel that suspends 20x', async (t)
     await isolated.destroyInstance(handle)
   }
 })
+
+test('a cancelled admission stops counting as busy before the engine reaches it 20x', async (t) => {
+  let gate = null
+  const isolated = isolatedBinding((options) => {
+    const engine = cooperativeEngine(options)
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_step' && gate) {
+        return gate.promise.then(() => ccall.call(this, name, returnType, types, args))
+      }
+      if (name === 'qvac_web_run') {
+        options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
+        return 0
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
+  const cooperative = isolated.createInstance({}, { config: { parallel: 2 } }, () => {})
+  const queued = isolated.createInstance({}, {}, () => {})
+  const other = isolated.createInstance({}, {}, () => {})
+  await isolated.activate(cooperative)
+  await isolated.activate(queued)
+  await isolated.activate(other)
+  for (let iteration = 0; iteration < 20; iteration++) {
+    let open
+    gate = { promise: new Promise((resolve) => (open = resolve)) }
+    await isolated.runJob(cooperative, [{ type: 'text', input: '[]' }])
+    // The cooperative step is now suspended, holding the engine queue.
+    await delay()
+    const waiting = isolated.runJob(queued, [{ type: 'text', input: '[]' }], false)
+    await isolated.cancel(queued)
+    const next = isolated.runJob(other, [{ type: 'text', input: '[]' }], true)
+    gate = null
+    open()
+    await t.exception.all(() => waiting, /Job cancelled/, `cancelled ${iteration + 1}`)
+    t.ok((await next).accepted, `other model not busy ${iteration + 1}`)
+    while (isolated.activeJobs(other) !== 0 || isolated.activeJobs(cooperative) !== 0) {
+      await delay()
+    }
+  }
+  await isolated.destroyInstance(cooperative)
+  await isolated.destroyInstance(queued)
+  await isolated.destroyInstance(other)
+})

@@ -3654,3 +3654,52 @@ test('cancel cleans the checkpoints of the run it cancelled, not a later one 20x
     opfs.restore()
   }
 })
+
+test('single-slot runs and cache saves keep their call order 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const calls = []
+  binding._setEngineFactoryForTest((options) => {
+    const engine = persistenceOrderingEngine(options)
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_run') {
+        calls.push(JSON.parse(args[2])[0].input)
+        return new Promise((resolve) => setTimeout(resolve, 5)).then(() =>
+          ccall.call(this, name, returnType, types, args)
+        )
+      }
+      if (name === 'qvac_web_save_cache') {
+        calls.push('save')
+        engine.FS.set(args[1], Uint8Array.of(calls.length))
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
+  try {
+    const errors = []
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      (_owner, event, _data, error) => {
+        if (event === 'Error') errors.push(error)
+      }
+    )
+    await binding.activate(handle)
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/order-cache-${iteration}/state.bin`
+      const start = calls.length
+      await binding.runJob(handle, [{ type: 'text', input: 'run1' }])
+      const second = binding.runJob(handle, [{ type: 'text', input: 'run2' }], false)
+      const saved = binding.saveCache(handle, cacheKey)
+      const third = binding.runJob(handle, [{ type: 'text', input: 'run3' }], false)
+      await Promise.all([second, saved, third])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.alike(calls.slice(start), ['run1', 'run2', 'save', 'run3'], `iteration ${iteration + 1}`)
+    }
+    t.alike(errors, [], 'every run completed')
+    await binding.destroyInstance(handle)
+  } finally {
+    opfs.restore()
+  }
+})

@@ -648,33 +648,39 @@ async function runPump() {
   }
 }
 
-function runLegacyJob(handle, id, job, prepared) {
-  const execution = enqueue(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    try {
-      if (!job.cancelled) {
-        await hydrateJobFiles(handle, prepared)
-        job.cachePaths = prepared.cachePaths
-        await call(
-          handle,
-          'qvac_web_run',
-          ['number', 'number', 'string'],
-          [handle.native, id, prepared.json],
-          (module) => {
-            ensureMessageCacheDirectories(module, prepared.json)
-            stageMedia(module, handle, id, prepared.media)
-          }
-        )
-      }
-    } catch (error) {
-      if (!job.ended) {
-        job.ended = true
-        job.terminals.push({ event: 'Error', data: null, error })
-      }
+async function executeLegacyJob(handle, id, job, prepared) {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  try {
+    if (!job.cancelled) {
+      await hydrateJobFiles(handle, prepared)
+      job.cachePaths = prepared.cachePaths
+      await call(
+        handle,
+        'qvac_web_run',
+        ['number', 'number', 'string'],
+        [handle.native, id, prepared.json],
+        (module) => {
+          ensureMessageCacheDirectories(module, prepared.json)
+          stageMedia(module, handle, id, prepared.media)
+        }
+      )
     }
-    return prepareFinishedJob(handle, id)
-  })
-  void execution.then((finished) => finalizeFinishedJob(handle, id, finished))
+  } catch (error) {
+    if (!job.ended) {
+      job.ended = true
+      job.terminals.push({ event: 'Error', data: null, error })
+    }
+  }
+  return prepareFinishedJob(handle, id)
+}
+
+// A cancelled or refused admission gives its busy reservation back once.
+function releaseAdmission(handle, pending) {
+  handle.pendingAdmissions.delete(pending)
+  if (pending.reserved) {
+    pending.reserved = false
+    legacyActiveJobs--
+  }
 }
 
 function runJob(handle, data, rejectWhenBusy = false) {
@@ -694,30 +700,44 @@ function runJob(handle, data, rejectWhenBusy = false) {
     return Promise.reject(busyError())
   }
   if (!handle.cooperative) {
-    const pending = { cancelled: false }
+    const pending = { cancelled: false, reserved: true }
     handle.pendingAdmissions.add(pending)
     legacyActiveJobs++
-    return serializeHandle(handle, () =>
-      enqueue(() => {
-        try {
-          if (pending.cancelled || handle.destroying) throw new Error('Job cancelled')
-          validateJob(
-            handle,
-            prepared.json,
-            prepared.media.some((media) => media.length > 0)
-          )
-        } catch (error) {
-          handle.pendingAdmissions.delete(pending)
-          legacyActiveJobs--
-          throw error
-        }
-        handle.pendingAdmissions.delete(pending)
-        const id = allocateJobId(handle)
-        const job = createJob(handle, id, true, true)
-        runLegacyJob(handle, id, job, prepared)
-        return { accepted: true, id }
-      })
+    let settleAdmission
+    const admission = new Promise((resolve, reject) => {
+      settleAdmission = { resolve, reject }
+    })
+    // Takes its place on the engine queue now, admission and run together, so
+    // a later saveCache() or run() on this worker runs after it.
+    let id
+    enqueue(async () => {
+      try {
+        if (pending.cancelled || handle.destroying) throw new Error('Job cancelled')
+        validateJob(
+          handle,
+          prepared.json,
+          prepared.media.some((media) => media.length > 0)
+        )
+      } catch (error) {
+        releaseAdmission(handle, pending)
+        throw error
+      }
+      handle.pendingAdmissions.delete(pending)
+      pending.reserved = false
+      id = allocateJobId(handle)
+      const job = createJob(handle, id, true, true)
+      settleAdmission.resolve({ accepted: true, id })
+      return executeLegacyJob(handle, id, job, prepared)
+    }).then(
+      (finished) => finalizeFinishedJob(handle, id, finished),
+      // Rejected once the engine queue has moved on, as an admitted run's
+      // terminal is delivered.
+      (error) => {
+        if (id === undefined) settleAdmission.reject(error)
+        else void finishJob(handle, id, error)
+      }
     )
+    return admission
   }
 
   const id = allocateJobId(handle)
@@ -785,7 +805,10 @@ async function cancelJob(
 }
 
 function cancel(handle, savePauseCheckpoint = 0, clearPauseCheckpoints = true) {
-  for (const pending of handle.pendingAdmissions) pending.cancelled = true
+  for (const pending of handle.pendingAdmissions) {
+    pending.cancelled = true
+    releaseAdmission(handle, pending)
+  }
   const pendingFinetune = handle.pendingFinetuneAdmission
   if (pendingFinetune) pendingFinetune.cancelled = true
   const ids = [...handle.jobs.keys()]
@@ -963,29 +986,29 @@ function cacheOperation(handle, cacheKey, discard) {
   }
   cacheKey = canonicalPersistentPath(cacheKey)
   if (!handle.cooperative) {
-    return serializeHandle(handle, () =>
-      enqueue(async () => {
-        if (!discard && !handle.hydratedPaths.has(cacheKey)) {
-          if (await hydrateFile(usableEngine(handle).module, cacheKey)) {
-            handle.hydratedPaths.add(cacheKey)
-          }
-        }
-        await call(
-          handle,
-          discard ? 'qvac_web_discard_cache' : 'qvac_web_save_cache',
-          ['number', 'string'],
-          [handle.native, cacheKey],
-          discard ? undefined : (module) => ensureParentDirectory(module, cacheKey)
-        )
-        if (discard) {
-          await finishCacheDiscard(handle, usableEngine(handle).module, cacheKey)
-        } else {
-          rememberCachePath(handle, cacheKey)
-          await persistFile(usableEngine(handle).module, cacheKey)
+    // Straight onto the engine queue, like a single-slot run, so the two keep
+    // their call order.
+    return enqueue(async () => {
+      if (!discard && !handle.hydratedPaths.has(cacheKey)) {
+        if (await hydrateFile(usableEngine(handle).module, cacheKey)) {
           handle.hydratedPaths.add(cacheKey)
         }
-      })
-    )
+      }
+      await call(
+        handle,
+        discard ? 'qvac_web_discard_cache' : 'qvac_web_save_cache',
+        ['number', 'string'],
+        [handle.native, cacheKey],
+        discard ? undefined : (module) => ensureParentDirectory(module, cacheKey)
+      )
+      if (discard) {
+        await finishCacheDiscard(handle, usableEngine(handle).module, cacheKey)
+      } else {
+        rememberCachePath(handle, cacheKey)
+        await persistFile(usableEngine(handle).module, cacheKey)
+        handle.hydratedPaths.add(cacheKey)
+      }
+    })
   }
   handle.pendingCacheOperations++
   return serializeHandle(handle, async () => {
