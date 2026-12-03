@@ -123,3 +123,58 @@ export function destinationsFor(
     };
   });
 }
+
+/** Where a line publishes its page inventory: every pathname it serves. */
+export function lineInventoryUrl(collectionPath: string, version: string): string {
+  return `${collectionPath}/${version}/urls.json`;
+}
+
+/** The fields of the shell's `/<collection>/versions.json` the switcher reads. */
+interface PublishedLinesFile {
+  lines: Array<{ version: string; current: boolean; url: string }>;
+}
+
+async function fetchJson<T>(url: string): Promise<T | null> {
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    return response.ok ? ((await response.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The collection's lines as published now, read at runtime: the line list
+ * from the shell's `versions.json`, and each line's pathnames from its own
+ * `urls.json`. A line this build holds keeps the pathnames it was built
+ * with; a line whose inventory cannot be read has none, so a switch to it
+ * lands on its index. Null when the line list cannot be read, in which case
+ * the caller keeps the lines it was built with.
+ */
+export async function loadPublishedLines(
+  built: CollectionLines,
+  fetchFile: <T>(url: string) => Promise<T | null> = fetchJson,
+): Promise<CollectionLines | null> {
+  const file = await fetchFile<PublishedLinesFile>(`${built.path}/versions.json`);
+  if (!file?.lines?.length) return null;
+
+  const lines = await Promise.all(
+    file.lines.map(async (entry): Promise<Line> => {
+      const local = built.lines.find((line) => line.version === entry.version);
+      const urls =
+        local && local.urls.length > 0
+          ? local.urls
+          : ((await fetchFile<string[]>(lineInventoryUrl(built.path, entry.version))) ?? []).map(normalize);
+      return {
+        version: entry.version,
+        current: entry.current,
+        title: lineTitle(entry.version, entry.current),
+        index: entry.url,
+        urls,
+      };
+    }),
+  );
+  // The unreleased line exists only in the build that renders it.
+  const preview = built.lines.filter((line) => line.version === PREVIEW);
+  return { path: built.path, lines: [...preview, ...lines.filter((line) => line.version !== PREVIEW)] };
+}

@@ -11,44 +11,15 @@
  * manifest following.
  */
 import { describe, it, expect } from 'vitest'
-import { readdirSync } from 'node:fs'
-import * as path from 'node:path'
 import {
   collectionLines,
   collectionOfPath,
   destinationsFor,
   lineTitle,
+  loadPublishedLines,
   type CollectionLines,
 } from '@/lib/lines'
 import { DOCUMENTED_SOFTWARE } from '@/lib/versions'
-
-const contentRoot = path.resolve(__dirname, '..', 'content', 'docs')
-
-/** The URL a content file is served at, as the loader derives it. */
-function urlOfFile(relative: string): string {
-  const segments = relative
-    .replace(/\.mdx?$/, '')
-    .split('/')
-    .filter((segment) => !(segment.startsWith('(') && segment.endsWith(')')))
-  if (segments.at(-1) === 'index') segments.pop()
-  return `/${segments.join('/')}`.replace(/\/$/, '') || '/'
-}
-
-function contentUrls(): string[] {
-  const urls: string[] = []
-  const walk = (directory: string, prefix: string) => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const relative = prefix ? `${prefix}/${entry.name}` : entry.name
-      if (entry.isDirectory()) {
-        walk(path.join(directory, entry.name), relative)
-      } else if (/\.mdx?$/.test(entry.name)) {
-        urls.push(urlOfFile(relative))
-      }
-    }
-  }
-  walk(contentRoot, '')
-  return urls
-}
 
 const synthetic: CollectionLines = {
   path: '/sdk',
@@ -170,94 +141,35 @@ describe('switching lines inside a package documented in Ecosystem', () => {
   })
 })
 
-describe('every page of every line', () => {
-  const urls = contentUrls()
-  const published = new Set(urls)
-  // A collection the manifest declares but whose content is not cut into
-  // lines yet has nothing to switch between. `line-structure.test.ts` owns
-  // that case and names the folder that is missing; repeating it here would
-  // only report the same cut twice, in worse terms.
-  const collections = collectionLines(urls).filter((collection) =>
-    collection.lines.every((line) => line.urls.length > 0),
-  )
+describe('the lines published now, read at runtime', () => {
+  const built: CollectionLines = {
+    path: '/sdk',
+    lines: [{ version: 'v0.24', current: true, title: 'v0.24 (latest)', index: '/sdk/v0.24/', urls: ['/sdk/v0.24', '/sdk/v0.24/quickstart'] }],
+  }
+  const files: Record<string, unknown> = {
+    '/sdk/versions.json': {
+      lines: [
+        { version: 'v0.25', current: true, url: '/sdk/v0.25/' },
+        { version: 'v0.24', current: false, url: '/sdk/v0.24/' },
+        { version: 'v0.23', current: false, url: '/sdk/v0.23/' },
+      ],
+    },
+    '/sdk/v0.25/urls.json': ['/sdk/v0.25/', '/sdk/v0.25/quickstart/'],
+  }
+  const fetchFile = async <T,>(url: string) => (files[url] as T) ?? null
 
-  it('finds a line for each collection that has been cut', () => {
-    expect(collections.length).toBeGreaterThan(0)
-    for (const collection of collections) {
-      expect(collection.lines.length).toBeGreaterThan(0)
-    }
+  it('offers a line published after the page was built, and relabels the page own line', async () => {
+    const lines = await loadPublishedLines(built, fetchFile)
+    expect(lines!.lines.map((line) => line.title)).toEqual(['v0.25 (latest)', 'v0.24', 'v0.23'])
   })
 
-  it('switches into a page the site publishes, inside the line asked for', () => {
-    for (const collection of collections) {
-      for (const line of collection.lines) {
-        for (const pathname of line.urls) {
-          for (const { line: target, url } of destinationsFor(
-            collection,
-            pathname,
-          )) {
-            const landed = url.replace(/\/$/, '') || '/'
-            expect(
-              published.has(landed),
-              `${pathname} → ${target.version} lands on ${url}, which is not published`,
-            ).toBe(true)
-            expect(
-              target.urls.includes(landed),
-              `${pathname} → ${target.version} lands on ${url}, outside that line`,
-            ).toBe(true)
-          }
-        }
-      }
-    }
+  it('lands on the same page in a line whose inventory it read, and on the index otherwise', async () => {
+    const lines = (await loadPublishedLines(built, fetchFile))!
+    const urls = destinationsFor(lines, '/sdk/v0.24/quickstart/').map(({ url }) => url)
+    expect(urls).toEqual(['/sdk/v0.25/quickstart', '/sdk/v0.24/quickstart', '/sdk/v0.23/'])
   })
 
-  it('prefers the equivalent page over the line index whenever it exists', () => {
-    for (const collection of collections) {
-      for (const line of collection.lines) {
-        for (const pathname of line.urls) {
-          const prefix = line.current
-            ? collection.path
-            : `${collection.path}/${line.version}`
-          const rest = pathname.slice(prefix.length)
-
-          for (const { line: target, url } of destinationsFor(
-            collection,
-            pathname,
-          )) {
-            const equivalent = target.current
-              ? `${collection.path}${rest}`
-              : `${collection.path}/${target.version}${rest}`
-            if (!published.has(equivalent)) continue
-            expect(
-              url.replace(/\/$/, '') || '/',
-              `${pathname} → ${target.version} should reach ${equivalent}`,
-            ).toBe(equivalent)
-          }
-        }
-      }
-    }
-  })
-
-  it('returns the reader to the page they left when they switch back', () => {
-    for (const collection of collections) {
-      for (const line of collection.lines) {
-        for (const pathname of line.urls) {
-          for (const { line: target, url } of destinationsFor(
-            collection,
-            pathname,
-          )) {
-            const back = destinationsFor(collection, url).find(
-              (entry) => entry.line.version === line.version,
-            )
-            const landed = url.replace(/\/$/, '') || '/'
-            // Only a switch that found its equivalent has a page to come back
-            // from; a switch that fell back to the index comes back to the
-            // origin line's index, which is the index's own destination.
-            if (landed === (target.index.replace(/\/$/, '') || '/')) continue
-            expect(back?.url.replace(/\/$/, '') || '/').toBe(pathname)
-          }
-        }
-      }
-    }
+  it('keeps the lines it was built with when the line list cannot be read', async () => {
+    expect(await loadPublishedLines(built, async () => null)).toBeNull()
   })
 })

@@ -47,9 +47,9 @@ Each numbered group below is one commit. For each group:
 
 ## 4. Line switcher
 
-- [ ] 4.1 Stop embedding every line's page list in `(docs)/layout.tsx`
-- [ ] 4.2 Load the line list from `/<collection>/versions.json`, and resolve the equivalent page from the target line's `urls.json` with fallback to the line index, in `src/lib/lines.ts` and `components/line-switcher.tsx`
-- [ ] 4.3 Remove the build-time validation of switcher destinations
+- [x] 4.1 Stop embedding every line's page list in `(docs)/layout.tsx`. The layout passes only the lines its own build holds, which is one line in an object build
+- [x] 4.2 Load the line list from `/<collection>/versions.json`, and resolve the equivalent page from the target line's `urls.json` with fallback to the line index, in `src/lib/lines.ts` and `components/line-switcher.tsx`
+- [x] 4.3 Remove the build-time validation of switcher destinations
 
 ## 5. Routing
 
