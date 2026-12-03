@@ -253,6 +253,7 @@ TEST_F(
   EXPECT_TRUE(containsCaseInsensitive((*outputs)[1], "Moon"));
   const auto stats = model->consumeJobStats(kJobId);
   EXPECT_GT(test_common::getStatValue(stats, "avgConcurrentSeq"), 1.0);
+  EXPECT_GT(test_common::getStatValue(stats, "ppTPS"), 0.0);
   EXPECT_EQ(model->activeSlots(), 0u);
 }
 
