@@ -133,7 +133,7 @@ private object DesktopSession {
         val calls = Calls(wire, resources, Files.createTempDirectory("qvac-e2e-scratch").toFile())
         val interpreter = Interpreter(resources, calls, fixtureRoot, ::log, restartWorker = transport::restart)
         log("✅ Worker ready")
-        return Runtime(client, wire, resources, calls, interpreter)
+        return Runtime(client, wire, resources, calls, interpreter, callerProcesses = true)
     }
 
     /** The bundled worker config, with the keys of the QVAC_CONFIG_PATH file over it (CI's model cache). */
