@@ -19,7 +19,10 @@ export const nativeResourceCollectorDependencies: ResourceCollectorDependencies 
   now() {
     return Date.now()
   },
-  sampleProcessMemory() {
-    return { usedBytes: undefined, availableBytes: undefined }
+  sampleProcessUsedBytes() {
+    return undefined
+  },
+  sampleProcessAvailableBytes() {
+    return undefined
   }
 }
