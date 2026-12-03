@@ -10,7 +10,7 @@ const VERIFIER = fileURLToPath(
   new URL('../verify-prebuild-symbols/verify-prebuild-symbols.mjs', import.meta.url)
 )
 
-// The provider's platform packages (<name>-<host>), wherever npm placed them.
+// The provider's workspace artifacts and installed platform packages.
 export function providerDirs(workdir, provider) {
   const meta = join(workdir, 'node_modules', provider)
   if (!provider || !existsSync(meta)) return []
@@ -21,14 +21,17 @@ export function providerDirs(workdir, provider) {
     join(real, 'node_modules', dirname(provider)),
     join(workdir, 'node_modules', dirname(provider))
   ]
-  const found = roots.flatMap((root) =>
-    existsSync(root)
-      ? readdirSync(root)
-          .filter((d) => d.startsWith(`${name}-`))
-          .map((d) => join(root, d, 'prebuilds'))
-          .filter(existsSync)
-      : []
-  )
+  const found = [
+    join(real, 'prebuilds'),
+    ...roots.flatMap((root) =>
+      existsSync(root)
+        ? readdirSync(root)
+            .filter((d) => d.startsWith(`${name}-`))
+            .map((d) => join(root, d, 'prebuilds'))
+            .filter(existsSync)
+        : []
+    )
+  ].filter(existsSync)
   const dirs = found.flatMap((prebuilds) => {
     // link:platform stages each host as a directory link. The verifier walks
     // real directories, so pass the linked host directories as roots too.

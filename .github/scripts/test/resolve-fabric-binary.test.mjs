@@ -61,8 +61,24 @@ test('prebuild symbol checks include the linked workspace provider build', (t) =
   symlinkSync(artifact, join(local, 'linux-arm64'), 'junction')
 
   assert.deepEqual(providerDirs(consumer, '@qvac/fabric'), [
+    realpathSync(dirname(artifact)),
     realpathSync(local),
     realpathSync(artifact),
+    realpathSync(published)
+  ])
+})
+
+test('prebuild symbol checks find an unpacked workspace provider without platform links', (t) => {
+  const root = fixture(t)
+  const consumer = join(root, 'consumer')
+  const fabric = install(join(root, 'workspace'), '@qvac/fabric')
+  const published = dirname(dirname(binary(consumer, 'linux-x64')))
+  const artifact = join(fabric, 'prebuilds', 'linux-x64')
+  mkdirSync(artifact, { recursive: true })
+  symlinkSync(fabric, join(consumer, 'node_modules/@qvac/fabric'), 'junction')
+
+  assert.deepEqual(providerDirs(consumer, '@qvac/fabric'), [
+    realpathSync(dirname(artifact)),
     realpathSync(published)
   ])
 })
