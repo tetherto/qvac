@@ -1,3 +1,4 @@
+import type RPC from 'bare-rpc'
 import type { RPCOptions } from '@qvac/inference/surface'
 import { ModelHandleInvalidatedError, SessionInvalidatedError } from '@/utils/errors-client'
 
@@ -16,14 +17,26 @@ import { ModelHandleInvalidatedError, SessionInvalidatedError } from '@/utils/er
  * goes away with its handle.
  */
 
-export type SessionEndReason = 'closed' | 'shutdown' | 'crashed'
+export type SessionEndReason = 'closed' | 'shutdown' | 'crashed' | 'disconnected'
 
 /** The owner's id in errors about its own model handles. It never goes on the wire. */
 export const OWNER_HANDLE_ID = 'owner'
 
+/** The connection of a session on a runtime that another process owns. */
+export interface SessionConnection {
+  readonly rpc: RPC
+  /** Ends the connection; the runtime then closes the session. */
+  end(): void
+}
+
 export interface SessionRecord {
   readonly sessionId: string
   readonly opened: Promise<void>
+  /**
+   * Set for a session from `connectSession()`: its requests go over this
+   * connection instead of to this process's worker.
+   */
+  readonly connection?: SessionConnection
   /** Why the open failed; every later call on the handle fails with it. */
   openError: unknown
   ended: SessionEndReason | undefined
@@ -59,10 +72,15 @@ const ownerModels = new Set<string>()
  */
 const invalidOwnerModels = new Set<string>()
 
-export function createSessionRecord(sessionId: string, opened: Promise<void>): SessionRecord {
+export function createSessionRecord(
+  sessionId: string,
+  opened: Promise<void>,
+  connection?: SessionConnection
+): SessionRecord {
   const record: SessionRecord = {
     sessionId,
     opened,
+    ...(connection && { connection }),
     openError: undefined,
     ended: undefined,
     heldModels: new Set()
@@ -83,23 +101,27 @@ export function endSession(record: SessionRecord, reason: SessionEndReason): voi
 }
 
 /**
- * Runtime shutdown or worker loss: every open session is gone with it, and so
- * is every model the owner had loaded.
+ * Runtime shutdown or worker loss: every session opened on this process's
+ * runtime is gone with it, and so is every model the owner had loaded. A
+ * session on a runtime that another process owns is not affected.
  */
-export function endAllSessions(reason: Exclude<SessionEndReason, 'closed'>): void {
-  for (const record of openSessions) endSession(record, reason)
+export function endAllSessions(reason: 'shutdown' | 'crashed'): void {
+  for (const record of openSessions) {
+    if (!record.connection) endSession(record, reason)
+  }
   for (const modelId of ownerModels) invalidOwnerModels.add(modelId)
   ownerModels.clear()
 }
 
 /**
- * Whether this client has a session open or still opening. A session counts
- * from `openSession()`, before the worker has registered it; one whose open
- * failed does not.
+ * Whether this client has a session open or still opening on its own
+ * runtime. A session counts from `openSession()`, before the worker has
+ * registered it; one whose open failed, or one on another process's runtime,
+ * does not.
  */
 export function hasClientSessions(): boolean {
   for (const record of openSessions) {
-    if (record.openError === undefined) return true
+    if (record.openError === undefined && !record.connection) return true
   }
   return false
 }
