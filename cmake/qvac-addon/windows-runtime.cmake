@@ -8,6 +8,14 @@ macro(qvac_use_windows_shared_crt)
 endmacro()
 
 function(qvac_windows_runtime_libraries out)
+  # CI pins this independently of CUDA's compiler environment. CMake otherwise
+  # searches newer VS installations, even when INCLUDE/LIB use the older tools.
+  if(DEFINED ENV{QVAC_MSVC_REDIST_DIR})
+    set(MSVC_REDIST_DIR "$ENV{QVAC_MSVC_REDIST_DIR}")
+    if(NOT IS_DIRECTORY "${MSVC_REDIST_DIR}")
+      message(FATAL_ERROR "Pinned MSVC redistributable directory is missing: ${MSVC_REDIST_DIR}")
+    endif()
+  endif()
   set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
   set(CMAKE_INSTALL_DEBUG_LIBRARIES FALSE)
   set(CMAKE_INSTALL_DEBUG_LIBRARIES_ONLY FALSE)
