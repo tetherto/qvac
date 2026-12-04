@@ -26,7 +26,6 @@ const PADDING_ID = BigInt(VECTOR_ID_RESERVED)
 
 const IVF_UNSUPPORTED_MESSAGE = 'The vector index provider does not support IVF search'
 const FILTERED_UNSUPPORTED_MESSAGE = 'The vector index provider does not support filtered search'
-const THREADS_UNSUPPORTED_MESSAGE = 'The vector index provider does not support setting threads'
 
 const STORAGE_MODES: readonly unknown[] = Object.values(VectorIndexStorage)
 
@@ -276,7 +275,9 @@ function openIndex(
       }),
     setThreads: (threads, signal) =>
       exclusive(signal, async () => {
-        if (!index.setThreads) throw new Error(THREADS_UNSUPPORTED_MESSAGE)
+        if (!index.setThreads) {
+          throw new Error('The vector index provider does not support setting threads')
+        }
         await index.setThreads(threads)
       }),
     dispose: () => exclusive(undefined, async () => await index.dispose())
@@ -294,19 +295,8 @@ export function getTurboVecBackend(): VectorIndexBackend | undefined {
   const provider = getTurboVecIndexProvider()
   if (!provider) return undefined
   return {
-    async create(dim, storage, threads) {
-      const index: IndexWithControls = await provider.create({
-        dim,
-        storage,
-        ...(threads !== undefined && { threads })
-      })
-      // A provider that predates threads ignores the option, so reject the
-      // count here as load does through setThreads().
-      if (threads !== undefined && !index.setThreads) {
-        await index.dispose()
-        throw new Error(THREADS_UNSUPPORTED_MESSAGE)
-      }
-      return openIndex(index, storage)
+    async create(dim, storage) {
+      return openIndex(await provider.create({ dim, storage }), storage)
     },
     async load(path) {
       const index: IndexWithControls = await provider.load(path)

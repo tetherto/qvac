@@ -42,10 +42,6 @@ export interface TurboVecIndex {
 }
 
 export interface TurboVecIndexProvider {
-  create(options: {
-    dim: number
-    storage: `${VectorIndexStorage}`
-    threads?: number
-  }): MaybePromise<TurboVecIndex>
+  create(options: { dim: number; storage: `${VectorIndexStorage}` }): MaybePromise<TurboVecIndex>
   load(path: string): MaybePromise<TurboVecIndex>
 }

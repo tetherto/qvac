@@ -176,9 +176,12 @@ export async function createVectorIndex(params: {
   sessionId?: string | undefined
 }) {
   const backend = requireBackend()
-  const { index, indexId } = await openVectorIndex(resolveSessionId(params), () =>
-    backend.create(params.dim, params.storage, params.threads)
-  )
+  const sessionId = resolveSessionId(params)
+  const { index, indexId } = await openVectorIndex(sessionId, async () => {
+    const index = await backend.create(params.dim, params.storage)
+    if (params.threads !== undefined) await applyThreads(index, params.threads, sessionId)
+    return index
+  })
   return {
     indexId,
     dim: index.dim,
@@ -188,11 +191,11 @@ export async function createVectorIndex(params: {
   }
 }
 
-// Snapshots do not save a thread count, so a loaded index starts at 1 and
-// takes the requested count before anything else runs on it. The index is
+// A new or loaded index starts at 1 thread (snapshots do not save the count)
+// and takes the requested count before anything else runs on it. The index is
 // not registered yet, so a failure here frees it. If that fails too, keep the
 // index registered so shutdown can retry, as after a cancelled load.
-async function applyLoadThreads(index: OpenVectorIndex, threads: number, sessionId: string) {
+async function applyThreads(index: OpenVectorIndex, threads: number, sessionId: string) {
   try {
     await index.setThreads(threads)
   } catch (error) {
@@ -219,7 +222,7 @@ export async function loadVectorIndex(
     sessionId,
     async () => {
       const index = await backend.load(resolveVectorIndexPath(params.path))
-      if (params.threads !== undefined) await applyLoadThreads(index, params.threads, sessionId)
+      if (params.threads !== undefined) await applyThreads(index, params.threads, sessionId)
       return index
     },
     signal

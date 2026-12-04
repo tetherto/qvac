@@ -1586,15 +1586,18 @@ test('vector index: providers without filtered search reject allowedIds', async 
   })
 })
 
-test('vector index: create passes threads to the provider only when set', async (t) => {
+test('vector index: create applies threads before the index is registered', async (t) => {
   await withProvider(
-    async (_calls, _failures, _failRemoveId, _lastIvfArgs, _gates, _lastFilter, received) => {
+    async (calls, _failures, _failRemoveId, _lastIvfArgs, _gates, _lastFilter, received) => {
       await createVectorIndex({ dim: 8 })
+      t.is(calls.setThreads, 0, 'without threads the native default stays')
       await createVectorIndex({ dim: 8, storage: 'turbovec-q3', threads: 8 })
       t.alike(received.create, [
         { dim: 8, storage: 'turbovec-q4' },
-        { dim: 8, storage: 'turbovec-q3', threads: 8 }
+        { dim: 8, storage: 'turbovec-q3' }
       ])
+      t.alike(received.setThreads, [8])
+      t.is(getOpenVectorIndexCount(), 2)
     },
     { threadsAndSnapshotSync: true }
   )
@@ -1608,10 +1611,32 @@ test('vector index: a create whose threads cannot be applied frees the index', a
       VectorIndexFailedError,
       'a provider without setThreads reports a coded error'
     )
-    t.is(calls.create, 1)
     t.is(calls.dispose, 1, 'the created index is disposed')
     t.is(getOpenVectorIndexCount(), 0)
   })
+})
+
+test('vector index: a create whose threads and dispose both fail stays registered for shutdown', async (t) => {
+  await withProvider(
+    async (calls, failures) => {
+      failures.setThreads = true
+      failures.dispose = true
+      await expectRejects(
+        t,
+        () => createVectorIndex({ dim: 8, threads: 2 }),
+        VectorIndexFailedError,
+        'the setThreads failure is reported'
+      )
+      t.is(calls.dispose, 1, 'the worker tried to free the index')
+      t.is(getOpenVectorIndexCount(), 1, 'the index stays registered')
+
+      failures.dispose = false
+      await disposeAllVectorIndexes()
+      t.is(calls.dispose, 2, 'shutdown disposes it again')
+      t.is(getOpenVectorIndexCount(), 0)
+    },
+    { threadsAndSnapshotSync: true }
+  )
 })
 
 test('vector index: load reports the storage the provider reads from the snapshot', async (t) => {

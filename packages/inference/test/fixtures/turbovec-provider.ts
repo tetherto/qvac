@@ -57,7 +57,7 @@ export function observableIndexProvider({
 
   // Arguments the provider received, in call order.
   const received = {
-    create: [] as { dim: number; storage: string; threads?: number }[],
+    create: [] as { dim: number; storage: string }[],
     write: [] as { path: string; options: TurboVecWriteOptions | undefined }[],
     setThreads: [] as number[],
     sync: [] as string[]
