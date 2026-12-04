@@ -23,10 +23,11 @@ import {
   BarePackNodeUnsupportedError,
   BundleFailedError,
   BundleTargetNotInstalledError,
+  BundleTargetUnsupportedError,
   BundleVerificationFailedError,
   HostPrebuildsMissingError
 } from '@/utils/errors-client'
-import { loadTargetPackage } from '@/commands/bundle/targets'
+import { BUNDLE_TARGET_PACKAGE_RANGE, loadTargetPackage } from '@/commands/bundle/targets'
 import { parseBareKitPins } from '@/commands/verify/bare-kit-runtime'
 import { bundleTargetOf } from '@/client/rpc/bundle-stamp'
 import { linkDependency } from './fixtures/link-dependency'
@@ -106,7 +107,7 @@ describe('generateWorkerEntry', () => {
     const entry = generateWorkerEntry(['@qvac/sdk/llamacpp-completion/plugin'], '@qvac/sdk')
     assert.match(entry, /import \{ startWorker \} from "@qvac\/sdk\/worker"/)
     assert.match(entry, /import \{ llmPlugin \} from "@qvac\/sdk\/llamacpp-completion\/plugin"/)
-    assert.match(entry, /export default function start\(ipc, ready\)/)
+    assert.match(entry, /export default function start\(\{ ipc \}, ready\)/)
     assert.match(entry, /startWorker\(ipc, ready, \{ plugins: \[llmPlugin\] \}\)/)
   })
 
@@ -167,19 +168,53 @@ describe('loadTargetPackage', () => {
     )
   })
 
-  it('loads the target package the project installed', async (t) => {
-    const projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-target-')))
-    t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+  function writeTargetPackage(projectRoot: string, version: string) {
     const targetDir = path.join(projectRoot, 'node_modules', 'qvac-project-stow-target')
     writeFile(
       path.join(targetDir, 'package.json'),
-      JSON.stringify({ name: 'qvac-project-stow-target', main: 'index.js' })
+      JSON.stringify({ name: 'qvac-project-stow-target', version, main: 'index.js' })
     )
     writeFile(path.join(targetDir, 'index.js'), "exports.name = 'project-target'\n")
+  }
+
+  it('loads the target package the project installed', async (t) => {
+    const projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-target-')))
+    t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+    writeTargetPackage(projectRoot, '0.4.0')
 
     const target = await loadTargetPackage('pear-runtime', 'qvac-project-stow-target', projectRoot)
 
     assert.equal((target as { name?: string }).name, 'project-target')
+  })
+
+  it('refuses a target package made for another bare-stow', async (t) => {
+    const projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-target-')))
+    t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+    writeTargetPackage(projectRoot, '0.3.0')
+
+    await assert.rejects(
+      loadTargetPackage('pear-runtime', 'qvac-project-stow-target', projectRoot),
+      (error: unknown) =>
+        error instanceof BundleTargetUnsupportedError &&
+        error.message.includes(`qvac-project-stow-target ${BUNDLE_TARGET_PACKAGE_RANGE}`) &&
+        error.message.includes('found 0.3.0')
+    )
+  })
+
+  it('accepts the target package ranges the SDK depends on', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(SDK_DIR, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
+      peerDependencies: Record<string, string>
+    }
+
+    assert.equal(
+      manifest.dependencies['bare-stow-target-react-native'],
+      BUNDLE_TARGET_PACKAGE_RANGE
+    )
+    assert.equal(
+      manifest.peerDependencies['bare-stow-target-pear-runtime'],
+      BUNDLE_TARGET_PACKAGE_RANGE
+    )
   })
 })
 

@@ -227,8 +227,16 @@ void applySpeculativeConfig(
     params.speculative.draft.n_max = *config.draftNMax;
     params.speculative.draft.n_max_explicit = true;
   }
-  // As fabric's argument parser does once the types are final: draft-dflash
-  // drafts n_max_dflash tokens unless spec-draft-n-max is set.
+  if (!config.draftModelPath.empty()) {
+    // llama-server's -md, with -ngld / -devd following the target model:
+    // the addon's device and gpu-layers settings apply to both models.
+    params.speculative.draft.mparams.path = config.draftModelPath;
+    params.speculative.draft.n_gpu_layers = params.n_gpu_layers;
+    params.speculative.draft.devices = params.devices;
+  }
+  // As fabric's argument parser does once the types and the draft model path
+  // are final: draft-dflash drafts n_max_dflash tokens unless
+  // spec-draft-n-max is set or the draft has a Markov head (DSpark).
   common_speculative_set_default_n_max(params.speculative);
   if (config.draftNMin.has_value()) {
     if (*config.draftNMin > params.speculative.draft.n_max) {
@@ -240,13 +248,6 @@ void applySpeculativeConfig(
   }
   if (config.draftPMin.has_value()) {
     params.speculative.draft.p_min = *config.draftPMin;
-  }
-  if (!config.draftModelPath.empty()) {
-    // llama-server's -md, with -ngld / -devd following the target model:
-    // the addon's device and gpu-layers settings apply to both models.
-    params.speculative.draft.mparams.path = config.draftModelPath;
-    params.speculative.draft.n_gpu_layers = params.n_gpu_layers;
-    params.speculative.draft.devices = params.devices;
   }
 
   // Every generating sequence feeds its sample plus its whole draft in one
@@ -308,7 +309,7 @@ SpeculativeFitModel::create(const common_params& params) {
   }
   model->cparams_.n_rs_seq = 0;
   model->extra_ = {
-      /*.path_model   =*/model->params_.model.path.c_str(),
+      /*.paths_model  =*/model->params_.model.get_paths(),
       /*.mparams      =*/&model->mparams_,
       /*.cparams      =*/&model->cparams_,
       // an MTP context runs on the target's weights, a draft model on its own
@@ -327,17 +328,19 @@ bool SpeculativeFitModel::addMemory(
   }
   std::vector<ggml_backend_dev_t> draftDevices;
   uint32_t nLayer = 0;
+  uint32_t nLayerSkip = 0;
   uint32_t nCtxTrain = 0;
   uint32_t nExpert = 0;
   common_device_memory_data_vec measured;
   try {
     measured = common_get_extra_device_memory_data(
         &extra_,
-        pathTarget,
+        {pathTarget},
         &mparamsTarget,
         &cparamsTarget,
         draftDevices,
         nLayer,
+        nLayerSkip,
         nCtxTrain,
         nExpert,
         GGML_LOG_LEVEL_INFO);
