@@ -110,8 +110,8 @@ contract promises durable files. Inference without a cache key, an ephemeral
 cache, and a read-only `baseCacheKey` write no cache files, so they do not
 need OPFS for them. As on native, `unload()` writes the conversations with
 unsaved turns, except ephemeral ones, and logs a failed write; it then copies
-every cache file of the model to OPFS, and a failed copy fails the unload so
-that it can be retried.
+to OPFS the cache file of every key the model used and did not discard, and a
+failed copy fails the unload so that it can be retried.
 
 Exact cache and checkpoint file commits use the browser's cross-context Web
 Locks API when available. Writable cache, output, and checkpoint paths must

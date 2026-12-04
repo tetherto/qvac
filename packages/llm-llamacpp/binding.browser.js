@@ -531,14 +531,16 @@ async function persistJobFiles(handle, job) {
   // A request can make a previously active conversation write its cache while
   // the current conversation remains resident. Persist every known writable
   // key so that switch/eviction output reaches OPFS at this terminal boundary.
-  // Only this request's own keys fail it: another key's failed write is
-  // retried at the next terminal and at unload, which reports it.
+  // Only this request's own keys fail it, unless it already failed and must
+  // keep that error: any other failed write is retried at the next terminal
+  // and at unload, which reports it.
+  const failed = Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error')
   const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
   for (const path of handle.cachePaths) {
     try {
       await persistTree(module, path)
     } catch (error) {
-      if (ownKeys.has(pathParts(path).join('/'))) throw error
+      if (!failed && ownKeys.has(pathParts(path).join('/'))) throw error
       log(
         `Cache write for ${path} failed and will be retried: ${error?.message ?? error}`,
         LOG_PRIORITY.WARNING

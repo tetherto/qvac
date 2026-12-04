@@ -2220,7 +2220,7 @@ test('cooperative saveCache waits for a cache request that suspends, then persis
   }
 })
 
-test('failed browser jobs do not create durable cache ownership 20x', async (t) => {
+test('failed browser jobs that wrote nothing leave no durable cache 20x', async (t) => {
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const root = new DirectoryHandle()
   Object.defineProperty(globalThis, 'navigator', {
@@ -3463,6 +3463,74 @@ test('a failed write for another cache key fails only its own requests 20x', asy
       file.failWrite = null
       await binding.destroyInstance(handle)
       t.alike(file.bytes, pending, `pending key persisted ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a failed request keeps its own error when its cache write also fails 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_run' && JSON.parse(args[2])[0].input === 'boom') {
+        module.runCalls++
+        module.FS.set(JSON.parse(args[2])[0].cacheKey, Uint8Array.of(module.runCalls))
+        module.result = JSON.stringify({ code: 'INVALID_ARGUMENT', error: 'engine boom' })
+        options.qvacEmit(args[0], args[1], 'Error', module.result)
+        return -1
+      }
+      if (name === 'qvac_web_result') return module.result
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directoryPath = `/failed-own-write-${iteration}`
+      const cacheKey = `${directoryPath}/key.bin`
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      async function run(input) {
+        await binding.runJob(handle, [{ type: 'text', input, cacheKey, generationParams: {} }])
+        await eventually(() => binding.activeJobs(handle) === 0)
+      }
+      await run('keyed')
+      const file = (await opfsDirectory(opfs.root, directoryPath, false)).children.get('key.bin')
+      file.failWrite = fsError('QuotaExceededError')
+      const warnings = []
+      binding.setLogger((priority, message) => {
+        if (priority === 1) warnings.push(message)
+      })
+      try {
+        await run('boom')
+      } finally {
+        binding.releaseLogger()
+      }
+      const written = Uint8Array.of(handle.engine.module.runCalls)
+      t.is(errors.length, 1, `one error ${iteration + 1}`)
+      t.ok(/engine boom/.test(errors[0]?.message), `engine error kept ${iteration + 1}`)
+      t.ok(
+        warnings.some((message) => message.includes(cacheKey)),
+        `failed write logged ${iteration + 1}`
+      )
+      await t.exception.all(
+        () => binding.destroyInstance(handle),
+        /QuotaExceededError/,
+        `unload reports the write ${iteration + 1}`
+      )
+      file.failWrite = null
+      await binding.destroyInstance(handle)
+      t.alike(file.bytes, written, `failed request's write persisted ${iteration + 1}`)
     }
   } finally {
     opfs.restore()
