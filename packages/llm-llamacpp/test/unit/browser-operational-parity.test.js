@@ -222,6 +222,14 @@ async function opfsDirectory(root, path, create = true) {
   return directory
 }
 
+function opfsHasName(directory, prefix) {
+  for (const [name, entry] of directory.children) {
+    if (name.startsWith(prefix)) return true
+    if (entry.children && opfsHasName(entry, prefix)) return true
+  }
+  return false
+}
+
 async function opfsWrite(root, path, bytes) {
   const parts = path.split('/').filter(Boolean)
   const name = parts.pop()
@@ -325,6 +333,29 @@ function memoryFs() {
     }
   }
 }
+
+test('tree and checkpoint persistence leave skipped paths out of OPFS 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const module = { FS: memoryFs() }
+      const skip = (path) => path.split('/').some((name) => name.startsWith('qvac_llamacpp_'))
+      for (const [label, persist, root] of [
+        ['tree', persistTree, `/skip-tree-${iteration}`],
+        ['checkpoint', persistCompletedTree, `/skip-checkpoint-${iteration}`]
+      ]) {
+        module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(iteration))
+        module.FS.set(`${root}/qvac_llamacpp_${iteration}/seq-0.bin`, Uint8Array.of(1))
+        t.ok(await persist(module, root, skip), `${label} persisted ${iteration + 1}`)
+        const directory = await opfsDirectory(opfs.root, root, false)
+        t.ok(opfsHasName(directory, 'adapter.gguf'), `${label} output copied ${iteration + 1}`)
+        t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `${label} skips ${iteration + 1}`)
+      }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
 
 test('browser directory persistence and pause-checkpoint cleanup hold 20x', async (t) => {
   const opfs = installOpfsRoot()
@@ -3760,11 +3791,10 @@ test("unload keeps a path inside or around another loaded model's path 20x", asy
           `${firstOut} holder out first keeps the folder ${iteration + 1}`
         )
         await binding.destroyInstance(second)
-        if (firstOut === 'file') {
-          t.absent(module.FS.exists(root), `last holder frees the folder ${iteration + 1}`)
-        } else {
-          t.absent(module.FS.exists(cacheKey), `last holder frees its file ${iteration + 1}`)
-        }
+        t.absent(
+          module.FS.exists(root),
+          `${firstOut} holder out first: last holder frees the folder ${iteration + 1}`
+        )
       }
     }
   } finally {
@@ -3785,6 +3815,7 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
         ['cache_checkpoint_dir', `./other/..${base}/.`, base],
         ['cache_checkpoint_dir', base.slice(1), base],
         ['cache_checkpoint_dir', 1000 + iteration, `/${1000 + iteration}`],
+        ['cache_checkpoint_dir', null, '/null'],
         ['cache_checkpoint_dir', '.', '']
       ].entries()) {
         const snapshotOwner = binding.createInstance(
@@ -3803,17 +3834,78 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
         const snapshots = `${directory}/qvac_llamacpp_${iteration}`
         const snapshot = `${snapshots}/seq-0.bin`
         module.FS.set(snapshot, Uint8Array.of(1))
+        await t.exception.all(
+          () =>
+            binding.finetune(other, {
+              trainDatasetDir: `/ckpt-train-${index}-${iteration}.jsonl`,
+              outputParametersDir: `${snapshots}/adapter`
+            }),
+          /outputParametersDir must not be inside a model's snapshot folder/,
+          `${key} ${value} output into the snapshot folder is refused ${iteration + 1}`
+        )
         // The other model writes its finetune output to the snapshot base or
-        // into the snapshot folder.
+        // beside the snapshot folder.
+        const output = directory === '' ? `/root-output-${iteration}` : directory
         await binding.finetune(other, {
           trainDatasetDir: `/ckpt-train-${index}-${iteration}.jsonl`,
-          outputParametersDir: iteration % 2 === 0 && directory !== '' ? directory : snapshots
+          outputParametersDir: iteration % 2 === 0 ? output : `${output}/adapter`
         })
         await eventually(() => binding.activeJobs(other) === 0)
         await binding.destroyInstance(other)
         t.ok(module.FS.exists(snapshot), `${key} ${value} snapshot kept ${iteration + 1}`)
+        t.absent(
+          opfsHasName(opfs.root, 'qvac_llamacpp_'),
+          `${key} ${value} snapshot stays out of OPFS ${iteration + 1}`
+        )
         await binding.destroyInstance(snapshotOwner)
       }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('unload keeps the snapshot directory of a model that already unloaded 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directory = `/unloaded-snapshots-${iteration}`
+      const config = { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+      // The model writes its own finetune checkpoints into its snapshot base.
+      const own = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+      await binding.activate(own)
+      const module = own.engine.module
+      const snapshot = `${directory}/qvac_llamacpp_${iteration}/seq-0.bin`
+      module.FS.set(snapshot, Uint8Array.of(1))
+      await binding.finetune(own, {
+        trainDatasetDir: `/unloaded-train-own-${iteration}.jsonl`,
+        outputParametersDir: `/unloaded-output-own-${iteration}`,
+        checkpointSaveDir: directory
+      })
+      await eventually(() => binding.activeJobs(own) === 0)
+      await binding.destroyInstance(own)
+      t.ok(module.FS.exists(snapshot), `own snapshot kept ${iteration + 1}`)
+
+      // Another model writes there after the snapshot owner unloaded.
+      const other = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(other)
+      t.is(other.engine.module, module, `same engine ${iteration + 1}`)
+      await binding.finetune(other, {
+        trainDatasetDir: `/unloaded-train-other-${iteration}.jsonl`,
+        outputParametersDir: directory
+      })
+      await eventually(() => binding.activeJobs(other) === 0)
+      await binding.destroyInstance(other)
+      t.ok(module.FS.exists(snapshot), `snapshot kept after the owner unloaded ${iteration + 1}`)
+      t.absent(
+        opfsHasName(opfs.root, 'qvac_llamacpp_'),
+        `snapshot stays out of OPFS ${iteration + 1}`
+      )
     }
   } finally {
     opfs.restore()

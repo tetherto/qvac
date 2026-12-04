@@ -14,7 +14,7 @@ const MEDIA_STAGE_CHUNK_BYTES = 1024 * 1024
 const { ensureMessageCacheDirectories, ensureParentDirectory } = require('./browser/cache-files.js')
 const createEngine = require('./browser/create-engine.js')
 const { validateFitRequest } = require('./browser/fit.js')
-const { checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
+const { browserLoadConfig, checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
 const { mountModelFiles, unmountModelFiles } = require('./browser/model-files.js')
 const { hydrateCheckpointTree, persistCompletedTree } = require('./browser/checkpoint-files.js')
 const {
@@ -51,7 +51,7 @@ function log(line, fallback) {
 }
 
 async function persistPendingCheckpoint(module, handle, job, path) {
-  const persisted = await persistCompletedTree(module, path)
+  const persisted = await persistCompletedTree(module, path, snapshotStores(handle?.engine))
   if (persisted || !hasOpfs()) {
     job?.checkpointPaths.delete(path)
     handle?.checkpointPaths.delete(path)
@@ -68,7 +68,7 @@ async function persistPendingFinetuneState(handle, module) {
     if (!persisted && hasOpfs()) throw new Error(`Pending checkpoint is unavailable: ${path}`)
   }
   for (const path of [...handle.pendingFinetunePaths]) {
-    const persisted = await persistTree(module, path)
+    const persisted = await persistTree(module, path, snapshotStores(handle.engine))
     if (persisted || !hasOpfs()) handle.pendingFinetunePaths.delete(path)
     else throw new Error(`Pending finetune output is unavailable: ${path}`)
   }
@@ -96,19 +96,33 @@ const MOUNT_ROOT = '/qvac-files'
 // mounts: they are never freed.
 const ENGINE_DIRECTORIES = ['/tmp', '/dev', '/proc', '/home', MOUNT_ROOT]
 
-// A loaded model's sequence snapshots live under its cache_checkpoint_dir,
-// which the engine gets as a string and resolves against its working
-// directory, `/`.
+// A model's sequence snapshots live under its cache_checkpoint_dir, which the
+// engine resolves against its working directory, `/`.
 function snapshotDirectory(handle) {
-  const config = handle.params?.config ?? {}
+  const config = browserLoadConfig(handle.params?.config)
   const directory = config.cache_checkpoint_dir ?? config['cache-checkpoint-dir']
-  if (directory === undefined || directory === null || directory === '') return null
+  if (directory === undefined || directory === '') return null
   const parts = []
-  for (const part of String(directory).split('/')) {
+  for (const part of directory.split('/')) {
     if (part === '..') parts.pop()
     else if (part !== '' && part !== '.') parts.push(part)
   }
   return `/${parts.join('/')}`
+}
+
+// The engine keeps each model's snapshots in a private `qvac_llamacpp_*`
+// folder under its snapshot directory. They hold conversation state, so
+// nothing in such a folder is copied to OPFS.
+function snapshotStores(engine) {
+  return (path) => {
+    const canonical = canonicalPersistentPath(path)
+    for (const directory of engine?.snapshotDirectories ?? []) {
+      const prefix = directory === '/' ? '/' : `${directory}/`
+      if (!canonical.startsWith(prefix)) continue
+      if (canonical.slice(prefix.length).split('/')[0].startsWith('qvac_llamacpp_')) return true
+    }
+    return false
+  }
 }
 
 function overlapsPath(a, b) {
@@ -117,19 +131,25 @@ function overlapsPath(a, b) {
 
 // After a successful unload, everything this model wrote is in OPFS, so its
 // MEMFS copies only cost memory in an engine that later loads reuse. A path
-// another loaded model on the engine also holds, or that overlaps its
-// snapshot directory, stays.
+// that overlaps a snapshot directory of any model the engine loaded stays:
+// the engine keeps using those directories for its lifetime and cannot
+// recreate them. A path another loaded model also holds is freed when the
+// last of them unloads.
 function releaseMemoryPaths(handle, engine) {
-  const kept = []
+  const held = []
   for (const other of engine.handles) {
-    if (other === handle) continue
-    kept.push(...other.memoryPaths)
-    const snapshots = snapshotDirectory(other)
-    if (snapshots) kept.push(snapshots)
+    if (other !== handle) held.push(...other.memoryPaths)
   }
-  for (const path of handle.memoryPaths) {
-    if (kept.some((other) => overlapsPath(other, path))) continue
+  const paths = new Set([...engine.deferredPaths, ...handle.memoryPaths])
+  engine.deferredPaths.clear()
+  handle.memoryPaths.clear()
+  for (const path of paths) {
     if (ENGINE_DIRECTORIES.some((directory) => overlapsPath(directory, path))) continue
+    if ([...engine.snapshotDirectories].some((directory) => overlapsPath(directory, path))) continue
+    if (held.some((other) => overlapsPath(other, path))) {
+      engine.deferredPaths.add(path)
+      continue
+    }
     try {
       removeMemfsTree(engine.module, path)
       forgetPersistedCopies(engine.module, path)
@@ -137,7 +157,6 @@ function releaseMemoryPaths(handle, engine) {
       log(`Could not free ${path} from memory: ${error?.message ?? error}`, LOG_PRIORITY.WARNING)
     }
   }
-  handle.memoryPaths.clear()
 }
 
 function forgetCachePath(handle, path) {
@@ -172,7 +191,14 @@ async function retryCheckpointCleanups(handle, module) {
 }
 
 const loadEngine = retryableModule(async () => {
-  const engine = { module: null, handles: new Set(), instances: new Map(), failure: null }
+  const engine = {
+    module: null,
+    handles: new Set(),
+    instances: new Map(),
+    snapshotDirectories: new Set(),
+    deferredPaths: new Set(),
+    failure: null
+  }
   engine.module = await createEngine({
     print: (line) => log(line, LOG_PRIORITY.INFO),
     printErr: (line) => log(line, LOG_PRIORITY.WARNING),
@@ -467,6 +493,8 @@ function activate(handle) {
     // cooperative work.
     engines.add(engine)
     engine.handles.add(handle)
+    const snapshots = snapshotDirectory(handle)
+    if (snapshots) engine.snapshotDirectories.add(snapshots)
     const { module } = engine
     try {
       const files = await mountLoadFiles(handle.params, (filePath) =>
@@ -602,7 +630,7 @@ async function persistJobFiles(handle, job) {
   const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
   for (const path of handle.cachePaths) {
     try {
-      await persistTree(module, path)
+      await persistTree(module, path, snapshotStores(handle.engine))
     } catch (error) {
       if (!failed && ownKeys.has(pathParts(path).join('/'))) throw error
       log(
@@ -614,7 +642,7 @@ async function persistJobFiles(handle, job) {
   for (const path of job.finetunePaths) {
     let persisted
     try {
-      persisted = await persistTree(module, path)
+      persisted = await persistTree(module, path, snapshotStores(handle.engine))
     } catch (error) {
       if (!failed) throw error
       log(
@@ -1000,6 +1028,12 @@ function finetune(handle, params) {
     }
     normalized[key] = canonicalPersistentPath(normalized[key])
   }
+  const inSnapshotStore = snapshotStores(handle.engine)
+  for (const key of ['outputParametersDir', 'checkpointSaveDir']) {
+    if (inSnapshotStore(normalized[key])) {
+      return Promise.reject(new TypeError(`${key} must not be inside a model's snapshot folder`))
+    }
+  }
   if (!hasOpfs()) {
     return Promise.reject(new Error('Browser finetuning requires OPFS for outputs and checkpoints'))
   }
@@ -1084,6 +1118,7 @@ async function assessFit(request) {
   const mounts = []
   const handle = { engine, failure: null, mounts }
   return enqueue(async () => {
+    if (engine.failure) throw engine.failure
     let primaryError = null
     try {
       // As natively, a CPU load needs the model to exist and nothing more: it
@@ -1218,7 +1253,9 @@ function destroyInstance(handle) {
             await call(handle, 'qvac_web_flush_caches', ['number'], [native], (module) => {
               for (const path of handle.cachePaths) ensureParentDirectory(module, path)
             })
-            for (const path of handle.cachePaths) await persistTree(engine.module, path)
+            for (const path of handle.cachePaths) {
+              await persistTree(engine.module, path, snapshotStores(engine))
+            }
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
             await call(handle, 'qvac_web_destroy', ['number'], [native])

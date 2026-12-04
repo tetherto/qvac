@@ -91,14 +91,15 @@ async function persistFileToDirectory(module, sourcePath, directory, name) {
   )
 }
 
-async function persistTreeToDirectory(module, sourceRoot, destination) {
+async function persistTreeToDirectory(module, sourceRoot, destination, skip) {
   for (const name of module.FS.readdir(sourceRoot)) {
     if (name === '.' || name === '..') continue
     const sourcePath = `${sourceRoot}/${name}`
+    if (skip?.(sourcePath)) continue
     const stat = module.FS.stat(sourcePath)
     if (module.FS.isDir(stat.mode)) {
       const child = await destination.getDirectoryHandle(name, { create: true })
-      await persistTreeToDirectory(module, sourcePath, child)
+      await persistTreeToDirectory(module, sourcePath, child, skip)
     } else if (module.FS.isFile(stat.mode)) {
       await persistFileToDirectory(module, sourcePath, destination, name)
     } else {
@@ -107,7 +108,7 @@ async function persistTreeToDirectory(module, sourceRoot, destination) {
   }
 }
 
-function persistCompletedTree(module, root) {
+function persistCompletedTree(module, root, skip) {
   if (!hasOpfs()) return Promise.resolve(false)
   return serializePath(root, async () => {
     let stat
@@ -123,7 +124,7 @@ function persistCompletedTree(module, root) {
     const generation = checkpointGenerationName()
     const staged = await directory.getDirectoryHandle(generation, { create: true })
     try {
-      await persistTreeToDirectory(module, root, staged)
+      await persistTreeToDirectory(module, root, staged, skip)
       await writeCompletionFile(
         `${root}/${CHECKPOINT_COMPLETE_FILE}`,
         checkpointMarkerBytes(generation)

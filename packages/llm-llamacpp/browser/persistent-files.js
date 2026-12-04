@@ -254,8 +254,10 @@ function persistFile(module, path) {
   return serializePath(path, () => persistFileUnlocked(module, path))
 }
 
-async function persistTree(module, root) {
+// `skip` names paths that stay out of OPFS.
+async function persistTree(module, root, skip) {
   if (!hasOpfs()) return false
+  if (skip?.(root)) return true
   let stat
   try {
     stat = module.FS.stat(root)
@@ -270,7 +272,7 @@ async function persistTree(module, root) {
   if (!module.FS.isDir(stat.mode)) throw new Error(`Unsupported file type at ${root}`)
   for (const name of module.FS.readdir(root)) {
     if (name === '.' || name === '..') continue
-    await persistTree(module, `${root}/${name}`)
+    await persistTree(module, `${root}/${name}`, skip)
   }
   return true
 }

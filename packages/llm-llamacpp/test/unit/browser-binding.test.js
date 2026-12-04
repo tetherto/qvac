@@ -1001,6 +1001,32 @@ test('poisoned engines suppress unsafe filesystem cleanup errors', async (t) => 
   }
 })
 
+test('assessFit queued behind a fatal engine error reports the terminated engine 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const fitCalls = []
+    const isolated = isolatedBinding(() => ({
+      FS: {},
+      ccall(name) {
+        if (name === 'qvac_web_create') return 1
+        if (name === 'qvac_web_run') throw new WebAssembly.RuntimeError('aborted')
+        if (name === 'qvac_web_validate_fit') fitCalls.push(name)
+        return 0
+      }
+    }))
+    const handle = isolated.createInstance({}, {}, () => {})
+    await isolated.activate(handle)
+    const run = isolated.runJob(handle, [{ type: 'text', input: '[]' }])
+    await t.exception.all(
+      () => isolated.assessFit({ modelPath: '/models/model.gguf' }),
+      /engine terminated/,
+      `iteration ${iteration + 1}`
+    )
+    t.is(fitCalls.length, 0, `fit never reaches the dead engine ${iteration + 1}`)
+    await run.catch(() => {})
+    await isolated.destroyInstance(handle)
+  }
+})
+
 test('fatal WebAssembly errors invalidate only their engine generation', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     let loads = 0
