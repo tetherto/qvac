@@ -98,10 +98,9 @@ share a checkpoint directory, a pause checkpoint already in a worker stays
 there after another page removed it.
 
 As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
-it finds in `checkpointSaveDir`. On WebGPU that resume aborts the engine (see
-below), so after `pause()` start the next run with a new `checkpointSaveDir`,
-or clear the pause checkpoint with `cancel()` before unloading. Removing it
-from OPFS directly does not reach a worker that already holds it.
+it finds in `checkpointSaveDir`; `cancel()` clears that pause checkpoint so the
+next run starts fresh. Removing it from OPFS directly does not reach a worker
+that already holds it.
 
 ## Cache files
 
@@ -134,13 +133,10 @@ Supported:
 - Runtime stats
 - `saveCache`/`discardCache`; saved cache files are persisted in OPFS and restored after reload
 - `calcTokens` while the engine is idle
-- `finetune()`, including progress events, pausing to a checkpoint, cancellation,
-  and final adapter output persisted in OPFS. Resuming from a pause checkpoint
-  on WebGPU is not supported yet: the WebGPU backend has no optimizer kernel
-  for the restored adapter, so resuming aborts the engine, and every model
-  loaded in that worker must be loaded again. Operations the WebGPU
-  backend does not implement run on the CPU, single-threaded, so browser
-  training is much slower than native GPU training.
+- `finetune()`, including progress events, pausing to a checkpoint and resuming
+  from it, cancellation, and final adapter output persisted in OPFS. Operations
+  the WebGPU backend does not implement run on the CPU, single-threaded, so
+  browser training is much slower than native GPU training.
 - `assessFit()` returns `unknown`. The request is checked first. A CPU load
   then returns `cpu-load` without reading the model, as natively. Any other
   load also validates the complete GGUF metadata and normalized load
