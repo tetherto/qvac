@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import type { QVACModelEntry } from '@qvac/registry-client'
 
+import { keepPublishedDeprecated } from '../models/update-models/deprecation.ts'
 import { processRegistryModel } from '../models/update-models/processing.ts'
 import { resolveCanonicalEngine } from '../models/update-models/schemas.ts'
 
@@ -20,9 +21,23 @@ function registryEntry(overrides: Partial<QVACModelEntry> & { deprecated?: boole
   } as QVACModelEntry
 }
 
-test('deprecated registry rows are skipped by the codegen', () => {
-  const processed = processRegistryModel(registryEntry({ deprecated: true }))
-  assert.equal(processed, null)
+test('deprecated registry rows keep their deprecation fields for the retention step', () => {
+  const processed = processRegistryModel(
+    registryEntry({
+      deprecated: true,
+      deprecatedAt: '2026-12-01T00:00:00.000Z',
+      replacedBy: 's3:///qvac_models_compiled/ocr/gguf/easyocr/2026-05-15/latin_g3.gguf',
+      deprecationReason: 'Superseded'
+    } as Partial<QVACModelEntry>)
+  )
+  assert.ok(processed, 'deprecated rows reach collectModels, which decides what to keep')
+  assert.equal(processed.deprecated, true)
+  assert.equal(processed.deprecatedAt, '2026-12-01T00:00:00.000Z')
+  assert.equal(
+    processed.replacedBy,
+    's3:///qvac_models_compiled/ocr/gguf/easyocr/2026-05-15/latin_g3.gguf'
+  )
+  assert.equal(processed.deprecationReason, 'Superseded')
 })
 
 test('live @qvac/ocr-ggml rows resolve to the ggml-ocr engine and ocr addon', () => {
@@ -91,3 +106,24 @@ for (const component of [
     }
   })
 }
+
+test('a deprecated registry row with a published constant survives processing and retention', () => {
+  const deprecatedRow = processRegistryModel(
+    registryEntry({
+      deprecated: true,
+      deprecatedAt: '2026-12-01T00:00:00.000Z'
+    } as Partial<QVACModelEntry>)
+  )
+  assert.ok(deprecatedRow)
+
+  const kept = keepPublishedDeprecated(
+    [deprecatedRow],
+    [],
+    [{ name: 'OCR_LATIN_G2', registryPath: deprecatedRow.registryPath }],
+    new Date('2026-12-04T00:00:00.000Z')
+  )
+
+  assert.equal(kept.length, 1)
+  assert.equal(kept[0]?.name, 'OCR_LATIN_G2')
+  assert.equal(kept[0]?.registryPath, deprecatedRow.registryPath)
+})

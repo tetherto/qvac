@@ -1,5 +1,5 @@
 import { addDistinguishingTags, addFilenameTokens, baseExportName } from './naming'
-import type { ProcessedModel } from './types'
+import type { DeprecationNotice, ProcessedModel } from './types'
 
 // Published names that were renamed, each mapped to the constant for the file
 // it loaded before the rename. Generated as deprecated exports. No catalog
@@ -40,6 +40,19 @@ function catalogAliasSpecifier(modulePath: string) {
   return ['@', '/', modulePath].join('')
 }
 
+function docText(value: string): string {
+  return value.replace(/\*\//g, '* /').replace(/\s+/g, ' ').trim()
+}
+
+export function deprecationDoc(notice: DeprecationNotice | undefined): string {
+  if (!notice) return ''
+  const instead = notice.replacement
+    ? `Use \`${assertExportName(notice.replacement)}\`.`
+    : 'Deprecated in the model registry.'
+  const reason = notice.reason ? ` ${docText(notice.reason)}` : ''
+  return `/** @deprecated ${instead}${reason} */\n`
+}
+
 function jsString(value: string): string {
   return JSON.stringify(value)
 }
@@ -70,17 +83,32 @@ interface NamedEntry {
  */
 export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & { name: string })[] {
   const named = new Map<ProcessedModel, NamedEntry>()
-  const exported = models.filter((m) => !m.isCompanionOnly)
+  const retained = models.filter(isRetainedDeprecated)
+  const exported = models.filter((m) => !m.isCompanionOnly && !isRetainedDeprecated(m))
 
   nameTier(exported, new Set(), named)
+  keepRetainedNames(retained, named)
   nameTier(
     models.filter((m) => m.isCompanionOnly),
-    new Set(exported.map((m) => named.get(m)!.name)),
+    new Set([...exported, ...retained].map((m) => named.get(m)!.name)),
     named
   )
 
   assertDistinctNames(models, named)
   return models.map((m) => ({ ...m, name: named.get(m)!.name }))
+}
+
+function isRetainedDeprecated(model: ProcessedModel): boolean {
+  return model.deprecation !== undefined && model.name !== undefined
+}
+
+function keepRetainedNames(
+  retained: ProcessedModel[],
+  named: Map<ProcessedModel, NamedEntry>
+): void {
+  for (const model of retained) {
+    named.set(model, { name: model.name!, fromPath: false })
+  }
 }
 
 function nameTier(
@@ -208,7 +236,7 @@ function generateFileContentWithNames(
     .map((m) => {
       const i = modelsWithNames.indexOf(m)
       const exportName = assertExportName(m.name)
-      return `export const ${exportName} = {
+      return `${deprecationDoc(m.deprecation)}export const ${exportName} = {
   name: ${jsString(exportName)},
   src: \`registry://\${models[${i}].registrySource}/\${models[${i}].registryPath}\`,
   registryPath: models[${i}].registryPath,

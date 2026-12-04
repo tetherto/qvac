@@ -28,15 +28,25 @@ export function extractModelName(registryPath: string): string {
   )
 }
 
-export function processRegistryModel(model: QVACModelEntry): ProcessedModel | null {
-  // Retired models must not re-enter the catalog under a live engine (the
-  // registry client only filters them server-side from 0.6.x on, and the
-  // QVACModelEntry type does not declare the field).
-  if ((model as QVACModelEntry & { deprecated?: boolean }).deprecated) {
-    console.warn(`⚠️  Skipping deprecated model: ${model.path}`)
-    return null
-  }
+interface RegistryDeprecationFields {
+  deprecated?: boolean
+  deprecatedAt?: string
+  replacedBy?: string
+  deprecationReason?: string
+}
 
+function deprecationFields(model: QVACModelEntry): Partial<ProcessedModel> {
+  const entry = model as QVACModelEntry & RegistryDeprecationFields
+  if (!entry.deprecated) return {}
+  return {
+    deprecated: true,
+    deprecatedAt: entry.deprecatedAt || '',
+    replacedBy: entry.replacedBy || '',
+    deprecationReason: entry.deprecationReason || ''
+  }
+}
+
+export function processRegistryModel(model: QVACModelEntry): ProcessedModel | null {
   // Core ML bundle and source-package components are not standalone models.
   if (isCoremlBundleComponent(model.path)) return null
 
@@ -76,7 +86,8 @@ export function processRegistryModel(model: QVACModelEntry): ProcessedModel | nu
     modelName: extractModelName(model.path),
     quantization: model.quantization || '',
     params: model.params || '',
-    tags: model.tags || []
+    tags: model.tags || [],
+    ...deprecationFields(model)
   }
 
   const shardDetection = detectShardedModel(filename)
