@@ -3,10 +3,11 @@
 // belong in serve and these transforms are gated behind the `shim` option so
 // they can be dropped once serve closes the gaps.
 //
-//   1. `flattenMessages` — serve's /v1/chat/completions accepts `content` only
-//      as a string, but the AI SDK always sends the OpenAI array-of-parts form
-//      (`[{ type: 'text', text }]`). Without flattening every request 400s with
-//      `messages: Invalid input` before inference. Tracked by serve PR #2459.
+//   1. `flattenMessages` — serve's /v1/chat/completions reads `content` as a
+//      string or as text and image parts, and 400s with `messages: Invalid
+//      input` on any other part type the AI SDK's array-of-parts form carries.
+//      Text-only content becomes a string; content with an image keeps its
+//      text and image parts. Tracked by serve PR #2459.
 //   2. `makeThinkSplitter` / `transformSSEChunk` — with reasoning on, the model
 //      emits `<think>…</think>` inline and serve forwards it as `delta.content`,
 //      so OpenCode renders raw tags. Re-routing the inner text to
@@ -27,12 +28,25 @@ interface TextPart {
   text?: string
 }
 
+function isImagePart(part: unknown): boolean {
+  return (part as TextPart | null)?.type === 'image_url'
+}
+
+function isTextPart(part: unknown): boolean {
+  const p = part as TextPart | null
+  return p?.type === 'text' && typeof p.text === 'string'
+}
+
 // Collapse an OpenAI array-of-parts `content` into the plain string serve
 // accepts, concatenating the text parts. Strings and nullish values pass
-// through unchanged; non-text parts (e.g. image_url) contribute nothing.
+// through unchanged. Content that carries an image stays as its text and image
+// parts, which serve reads; it refuses any other part type.
 export function flattenContent(content: unknown): unknown {
   if (typeof content === 'string' || content === null || content === undefined) return content
   if (!Array.isArray(content)) return content
+  if (content.some(isImagePart)) {
+    return content.filter((part: unknown) => isImagePart(part) || isTextPart(part))
+  }
   return content
     .map((part: unknown): string => {
       if (typeof part === 'string') return part

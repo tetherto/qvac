@@ -5,7 +5,12 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { InvalidOptionError } from '../src/errors.ts'
-import { managedServeOptions, resolveManagedServeHostConfig } from '../src/managed-serve-config.ts'
+import {
+  managedServeOptions,
+  resolveManagedServeHostConfig,
+  type ManagedServeHostConfig
+} from '../src/managed-serve-config.ts'
+import { findProjectionModel } from '../src/projection-model.ts'
 import {
   DEFAULT_OPTIONS,
   hostEnv,
@@ -105,6 +110,7 @@ test('hostEnv carries the resolved model-loading subset as strings', () => {
   assert.equal(env['QVAC_CTX_SIZE'], '32768')
   assert.equal(env['QVAC_TOOLS'], 'true')
   assert.equal(env['QVAC_SHIM'], 'false')
+  assert.equal(env['QVAC_IMAGES'], 'true')
 })
 
 // Unset must stay absent, not become the string "undefined".
@@ -142,6 +148,43 @@ test('resolveManagedServeHostConfig is derived from the host env', () => {
   assert.equal(config.upstreamTimeoutMs, 5678)
   assert.equal(config.logFile, '/tmp/qvac-host.log')
   assert.equal(config.serveBinPath, undefined)
+})
+
+function serveModelConfig(config: ManagedServeHostConfig): Record<string, unknown> {
+  const model = managedServeOptions(config).models[0]
+  return typeof model === 'object' ? (model.config ?? {}) : {}
+}
+
+test('a multimodal model is served with its projection model unless images are off', () => {
+  const config = resolveManagedServeHostConfig({ QVAC_MODEL: 'qwen3.5-9b' })
+  assert.equal(config.projectionModel, 'MMPROJ_QWEN3_5_9B_MULTIMODAL_F16')
+  assert.equal(serveModelConfig(config)['projectionModelSrc'], 'MMPROJ_QWEN3_5_9B_MULTIMODAL_F16')
+
+  const off = resolveManagedServeHostConfig({ QVAC_MODEL: 'qwen3.5-9b', QVAC_IMAGES: 'false' })
+  assert.equal(off.projectionModel, undefined)
+  assert.equal('projectionModelSrc' in serveModelConfig(off), false)
+})
+
+test('a raw multimodal constant resolves its projection model too', () => {
+  const config = resolveManagedServeHostConfig({ QVAC_MODEL: 'QWEN3_5_2B_MULTIMODAL_Q4_K_M' })
+  assert.equal(config.projectionModel, 'MMPROJ_QWEN3_5_2B_MULTIMODAL_F16')
+})
+
+test('a projection model outside the preferred quantizations is still found', () => {
+  assert.equal(
+    findProjectionModel('QWEN3VL_2B_MULTIMODAL_Q4_K'),
+    'MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K'
+  )
+  assert.equal(findProjectionModel('TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0'), undefined)
+})
+
+test('a text-only model gets no projection model', () => {
+  assert.equal(findProjectionModel('GPT_OSS_20B_INST_Q4_K_M'), undefined)
+  assert.equal(findProjectionModel('MMPROJ_QWEN3_5_9B_MULTIMODAL_F16'), undefined)
+  assert.equal(
+    resolveManagedServeHostConfig({ QVAC_MODEL: 'gpt-oss-20b' }).projectionModel,
+    undefined
+  )
 })
 
 test('managedServeOptions passes serveBinPath to the provider only when set', () => {

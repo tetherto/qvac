@@ -15,13 +15,33 @@ test('flattenContent leaves strings and nullish untouched', () => {
   assert.equal(flattenContent(undefined), undefined)
 })
 
-test('flattenContent concatenates text parts and drops non-text parts', () => {
+test('flattenContent concatenates text parts and drops other non-image parts', () => {
   const parts = [
     { type: 'text', text: 'Hello ' },
     { type: 'text', text: 'world' },
-    { type: 'image_url', image_url: { url: 'data:...' } }
+    { type: 'input_audio', input_audio: { data: '...' } }
   ]
   assert.equal(flattenContent(parts), 'Hello world')
+})
+
+test('flattenContent keeps content that carries an image as parts', () => {
+  const parts = [
+    { type: 'text', text: 'What is this?' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }
+  ]
+  assert.deepEqual(flattenContent(parts), parts)
+})
+
+test('flattenContent drops the parts serve refuses from content that carries an image', () => {
+  const text = { type: 'text', text: 'Compare these.' }
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }
+  const parts = [
+    text,
+    { type: 'file', file: { filename: 'spec.pdf', file_data: 'data:application/pdf;base64,AAAA' } },
+    image,
+    { type: 'input_audio', input_audio: { data: '...' } }
+  ]
+  assert.deepEqual(flattenContent(parts), [text, image])
 })
 
 test('flattenMessages flattens every message content in place', () => {

@@ -21,7 +21,11 @@ import type { ChildProcess } from 'node:child_process'
 
 import { Plugin } from '@opencode/plugin'
 
-import { createManagedProviderConfig, PROVIDER_ID } from './managed-serve-handshake.js'
+import {
+  createManagedProviderConfig,
+  NO_REASONING_VARIANT,
+  PROVIDER_ID
+} from './managed-serve-handshake.js'
 import { resolveOptions, type RawOptions } from './options.js'
 import { spawnManagedServeHost } from './spawn-host.js'
 
@@ -38,6 +42,8 @@ function watchHostExit(child: ChildProcess): void {
     )
   })
 }
+
+const TITLE_AGENT = 'title'
 
 export const QvacManagedServe = Plugin.define({
   id: 'qvac',
@@ -62,6 +68,19 @@ export const QvacManagedServe = Plugin.define({
       if (resolved.setDefaultModel) {
         await ctx.model.transform((editor) => {
           editor.default.set(PROVIDER_ID, listening.modelId)
+        })
+        // The title request shares the single serve slot with the first prompt, so
+        // a title written with reasoning on holds that prompt back.
+        await ctx.agent.transform((editor) => {
+          const title = editor.get(TITLE_AGENT)
+          if (title === undefined || title.model !== undefined) return
+          editor.update(TITLE_AGENT, (agent) => {
+            agent.model = {
+              providerID: PROVIDER_ID,
+              id: listening.modelId,
+              variant: NO_REASONING_VARIANT
+            } as typeof agent.model
+          })
         })
       }
     } catch (err) {

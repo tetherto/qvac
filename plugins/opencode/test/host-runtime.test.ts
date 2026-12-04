@@ -38,6 +38,7 @@ function hostConfig(overrides: Partial<ManagedServeHostConfig> = {}): ManagedSer
     ctxSize: 4096,
     reasoningBudget: 0,
     tools: true,
+    projectionModel: undefined,
     openAICompatTransforms: true,
     readyTimeoutMs: 30_000,
     upstreamTimeoutMs: 5_000,

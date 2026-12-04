@@ -145,11 +145,12 @@ export async function startManagedServeHost(
     proxyToken,
     baseURL: proxyBaseURL,
     modelId: config.modelId,
-    modelName: config.modelName
+    modelName: config.modelName,
+    imageInput: config.projectionModel !== undefined
   })
 
   logger.log(
-    `starting managed serve for ${config.modelId} (ctx_size=${config.ctxSize}, reasoning_budget=${config.reasoningBudget}, tools=${config.tools})...`
+    `starting managed serve for ${config.modelId} (ctx_size=${config.ctxSize}, reasoning_budget=${config.reasoningBudget}, tools=${config.tools}, projection=${config.projectionModel ?? 'none'})...`
   )
   logger.log('first run downloads the model - this can take a while.')
 

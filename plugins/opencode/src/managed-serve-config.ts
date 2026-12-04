@@ -2,6 +2,7 @@ import type { QvacManagedOptions } from '@qvac/ai-sdk-provider'
 import { findCatalogEntry } from '@qvac/ai-sdk-provider/models'
 
 import { mergeOptions, optionsFromEnv } from './options.js'
+import { findProjectionModel } from './projection-model.js'
 
 export interface ManagedServeHostConfig {
   readonly modelId: string
@@ -9,6 +10,8 @@ export interface ManagedServeHostConfig {
   readonly ctxSize: number
   readonly reasoningBudget: number
   readonly tools: boolean
+  // Constant name of the projection model to load with the chat model, if any.
+  readonly projectionModel: string | undefined
   readonly openAICompatTransforms: boolean
   readonly readyTimeoutMs: number
   readonly upstreamTimeoutMs: number
@@ -32,6 +35,9 @@ export function resolveManagedServeHostConfig(env: NodeJS.ProcessEnv): ManagedSe
     ctxSize: options.ctxSize,
     reasoningBudget: options.reasoningBudget,
     tools: options.tools,
+    projectionModel: options.images
+      ? findProjectionModel(catalogEntry?.constant ?? options.model)
+      : undefined,
     openAICompatTransforms: options.shim,
     readyTimeoutMs: options.readyTimeoutMs,
     upstreamTimeoutMs: numberFromEnv(env['QVAC_UPSTREAM_TIMEOUT_MS'], 300_000),
@@ -52,7 +58,10 @@ export function managedServeOptions(config: ManagedServeHostConfig): QvacManaged
         config: {
           ctx_size: config.ctxSize,
           reasoning_budget: config.reasoningBudget,
-          tools: config.tools
+          tools: config.tools,
+          ...(config.projectionModel !== undefined
+            ? { projectionModelSrc: config.projectionModel }
+            : {})
         },
         default: true
       }
