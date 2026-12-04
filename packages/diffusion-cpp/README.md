@@ -21,6 +21,7 @@ The package exposes four JS entry points:
 - [Platform packages](#platform-packages)
 - [Building From Source](#building-from-source)
 - [Core ML sidecars on Apple](#core-ml-sidecars-on-apple)
+- [Stable Diffusion on Android](#stable-diffusion-on-android)
 - [Downloading Models](#downloading-models)
 - [Examples](#examples)
 - [Image API](#image-api)
@@ -326,6 +327,48 @@ for exporting compatible artifacts. The package's `test/integration/coreml.test.
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
 The on-device mobile suite does not currently stage these sidecars.
+
+## Stable Diffusion on Android
+
+These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
+512x512 on a Galaxy S25 (Adreno 830, OpenCL).
+
+- **Tiny autoencoder (`files.taesd`, opt-in).** The full SD VAE takes 8-12 s to
+  decode one image, longer than a whole one-step generation. The tiny
+  autoencoder decodes the same latent in about 0.7 s, with softer fine detail.
+  The model registry lists it as `taesd.safetensors`. For a direct download,
+  the same file is
+  [`diffusion_pytorch_model.safetensors`](https://huggingface.co/madebyollin/taesd/blob/614f76814bbe30edbe2e627ace1c2234c81a2c0e/diffusion_pytorch_model.safetensors)
+  in madebyollin/taesd, not `taesd_decoder.safetensors`. The addon keeps the
+  full VAE unless you pass it.
+- **Flash attention for the diffusion model (`diffusion_fa`, default `true`).**
+  Keep it on: without it, CFG UNet steps are about 2.6x slower and SD 2.1 at
+  768x768 runs out of memory.
+- **Q8_0 rather than Q4_0.** Convolution weights stay F16 in both, so Q4_0 is
+  not faster. Q4_0 files that also quantize the normalization weights drift
+  from Q8_0 or produce noise.
+- **One-step models.** SDXS-512 (built-in tiny autoencoder) takes about 2 s per
+  image at one step and CFG 1. The first image after `load()` takes about 13 s
+  on a Galaxy S25 Ultra while OpenCL compiles its kernels. The generation
+  defaults are 20 steps at CFG 7, so
+  pass `steps` and `cfg_scale` as in the example below. Models that need 20 CFG
+  steps take 1.5-2.5 minutes per image.
+
+```js
+const model = new ImgStableDiffusion({
+  files: { model: '/absolute/models/sdxs-512-tinySDdistilled_Q8_0.gguf' }
+})
+await model.load()
+try {
+  const response = await model.run({
+    prompt: 'a red fox in a snowy forest',
+    width: 512, height: 512, steps: 1, cfg_scale: 1, seed: 42
+  })
+  await response.onUpdate((image) => { /* save image bytes */ }).await()
+} finally {
+  await model.unload()
+}
+```
 
 ## Downloading Models
 
