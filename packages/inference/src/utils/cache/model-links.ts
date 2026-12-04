@@ -9,6 +9,7 @@ import {
   getAppName,
   getLinksRoot,
   tryLockFile,
+  tryLockForRemoval,
   unlockAndClose
 } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
@@ -537,20 +538,10 @@ export function claimModelsForCleanup(
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true })
   } catch {}
-  const lock = tryLockFile(file, false)
+  const lock = tryLockForRemoval(file)
   if (lock === 'held') return null
-  // Go ahead unlocked only where files cannot be locked at all, never when the lock file cannot be opened.
-  if (lock === 'unsupported') return canOpen(file) ? () => {} : null
+  if (lock === 'unsupported') return () => {}
   return once(() => unlockAndClose(lock))
-}
-
-function canOpen(file: string): boolean {
-  try {
-    fs.closeSync(fs.openSync(file, 'r+'))
-    return true
-  } catch {
-    return false
-  }
 }
 
 function once(fn: () => void): () => void {
@@ -572,7 +563,7 @@ export function isUnitInUse(
   appFolder: string = appFolderName(getAppName()),
   modelsDir: string = getConfiguredCacheDir()
 ): boolean {
-  const lock = tryLockFile(inUseMarkPath(appFolder, modelsDir, unit), false, false)
+  const lock = tryLockForRemoval(inUseMarkPath(appFolder, modelsDir, unit), false)
   if (typeof lock === 'number') unlockAndClose(lock)
   return lock === 'held'
 }
@@ -605,7 +596,7 @@ export async function removeUnitForApp(
   try {
     fs.mkdirSync(path.dirname(mark), { recursive: true })
   } catch {}
-  const claim = tryLockFile(mark, false)
+  const claim = tryLockForRemoval(mark)
   if (claim === 'held') return 'in-use'
   try {
     const link = fromUnit(getAppLinksDir(appFolder, modelsDir), unit)
@@ -621,11 +612,11 @@ export async function removeUnitForApp(
     try {
       fs.mkdirSync(path.dirname(sharedMark), { recursive: true })
     } catch {}
-    const sharedClaim = tryLockFile(sharedMark, false)
+    const sharedClaim = tryLockForRemoval(sharedMark)
     if (sharedClaim === 'held') return 'kept'
     const topClaim = unit.includes('/')
       ? null
-      : tryLockFile(sharedMarkPath(modelsDir, TOP_LEVEL_FILES), false)
+      : tryLockForRemoval(sharedMarkPath(modelsDir, TOP_LEVEL_FILES))
     try {
       if (topClaim === 'held') return 'kept'
       if (await keptByAnotherApp(unit, appFolder, modelsDir)) return 'kept'

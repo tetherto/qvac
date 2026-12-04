@@ -171,7 +171,10 @@ export function isAppStorageBeingRemoved(appDir: string = getAppDir()): boolean 
  */
 export function claimAppForRemoval(appDir: string): (() => void) | null {
   if (slot?.appDir === appDir) return null
-  const lock = lockApp(appDir, false)
+  try {
+    fs.mkdirSync(path.dirname(appLockPath(appDir)), { recursive: true })
+  } catch {}
+  const lock = tryLockForRemoval(appLockPath(appDir))
   if (lock === 'held') return null
   if (lock === 'unsupported') return isAppRunning(appDir) ? null : () => {}
   if (isAppRunning(appDir)) {
@@ -323,7 +326,7 @@ export function listRunDirs(appDir: string): string[] {
 /** Whether a process holds this run folder, this one included. */
 export function isRunDirHeld(runDir: string): boolean {
   if (slot?.dir === runDir) return true
-  const lock = tryLockFile(path.join(runDir, RUN_LOCK_FILE), false, false)
+  const lock = tryLockForRemoval(path.join(runDir, RUN_LOCK_FILE), false)
   if (typeof lock === 'number') {
     unlockAndClose(lock)
     return false
@@ -344,7 +347,7 @@ export function isAppRunning(appDir: string): boolean {
 export function removeRunDir(runDir: string, appClaimed = false): boolean {
   if (slot?.dir === runDir) return false
   const lockFile = path.join(runDir, RUN_LOCK_FILE)
-  const lock = tryLockFile(lockFile, false, false)
+  const lock = tryLockForRemoval(lockFile, false)
   if (lock === 'held') return false
   // No lock file yet: a process of an unclaimed app may be taking the folder right now.
   if (lock === 'unsupported' && !appClaimed) return false
@@ -398,6 +401,23 @@ export function tryLockFile(
   } catch {
     closeQuietly(fd)
     return 'unsupported'
+  }
+}
+
+/**
+ * An exclusive try for a check that decides whether something may be removed. A
+ * lock file that exists but cannot be opened may still be held, so it counts as held.
+ */
+export function tryLockForRemoval(file: string, create = true): number | 'held' | 'unsupported' {
+  const lock = tryLockFile(file, false, create)
+  if (lock !== 'unsupported') return lock
+  try {
+    fs.closeSync(fs.openSync(file, 'r+'))
+    return 'unsupported'
+  } catch (error) {
+    // Only a permission error leaves a lock file its owner may still hold; a folder or a missing file holds none.
+    const code = (error as { code?: string }).code
+    return code === 'EACCES' || code === 'EPERM' ? 'held' : 'unsupported'
   }
 }
 

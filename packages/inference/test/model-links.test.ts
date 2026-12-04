@@ -3,7 +3,7 @@ import fs from 'bare-fs'
 import { AbortController } from 'bare-abort-controller'
 import { InferenceCancelledError, ModelFileNotFoundError } from '@/errors/index'
 import path from 'bare-path'
-import { getAppLinksDir, getAppName } from '@/runtime/app-storage'
+import { getAppDir, getAppLinksDir, getAppName } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import {
   claimModelsForCleanup,
@@ -285,6 +285,25 @@ test('resolve: cancelled while a cleanup holds the models folder, it rejects as 
     (rejected: unknown) => rejected
   )
   t.ok(error instanceof InferenceCancelledError, String(error))
+})
+
+test('remove: an in-use mark that cannot be opened still counts as held', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('held-unreadable.gguf')
+  const unit = sharedRelPath(shared)!
+  const linked = await linkModelPath(shared)
+  t.teardown(() => linked.hold.release())
+  const marks = path.join(getAppDir(), 'in-use')
+  const mark = path.join(marks, fs.readdirSync(marks)[0]!)
+  fs.chmodSync(mark, 0o000)
+  let result
+  try {
+    result = await removeUnitForApp(unit)
+  } finally {
+    fs.chmodSync(mark, 0o644)
+  }
+  t.is(result, 'in-use')
+  t.ok(fs.existsSync(linked.path), 'the loaded model keeps its link')
 })
 
 test('cleanup: a lock file that cannot be opened stops it', (t) => {

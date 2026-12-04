@@ -12,7 +12,7 @@ import {
   listRunDirs,
   readAppInfo,
   removeRunDir,
-  tryLockFile,
+  tryLockForRemoval,
   unlockAndClose
 } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
@@ -272,7 +272,7 @@ export async function removeIdlePartials(): Promise<CleanupOutcome> {
   try {
     for (const name of listFiles(lockDir)) {
       if (name === CLEANUP_LOCK_FILE) continue
-      const lock = tryLockFile(path.join(lockDir, name), false, false)
+      const lock = tryLockForRemoval(path.join(lockDir, name), false)
       if (lock === 'held') {
         outcome.skipped.push({ reason: 'downloading' })
         return outcome
