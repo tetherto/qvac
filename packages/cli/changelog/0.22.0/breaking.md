@@ -75,9 +75,9 @@ The full old → new map is in `contract/legacy-keys.json`, which `npm run contr
 }
 ```
 
-### The fine-tuning capability contract is version 2
+### The completion and fine-tuning capability contracts are version 2
 
-`GET /qvac/v1/runtime/capabilities` reports the `fine-tuning` contract at `version: 2`. Every other contract stays at 1.
+`GET /qvac/v1/runtime/capabilities` reports the `completion` and `fine-tuning` contracts at `version: 2`. Every other contract stays at 1. A client that checks for version 1 of either has to accept 2; the example shows `fine-tuning`, and `completion` changes the same way.
 
 **BEFORE:**
 
