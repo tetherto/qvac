@@ -5,6 +5,7 @@
 
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
 // Windows' npm is npm.cmd, which Node only starts through a shell.
@@ -75,12 +76,21 @@ function install([source, dir, tarballs]) {
 
 // check installs the package from one source, then runs each target with its dependencies excluded, since the other
 // workspace packages are not installed; a failed target fails the run after the rest have run, as main's checks did.
-function check([source, dir, project, targets, tarballs]) {
-  // Selection reads the default branch's graph, so a package this pull request moves or removes is still selected.
-  if (!existsSync(dir)) {
-    console.log(`::notice::${project} has no ${dir} in this commit; it was moved or removed, so there is nothing to check`)
-    return
-  }
+// Selection reads the default branch's graph, so a package this commit moved is still selected at its old directory.
+// It is checked where it moved to, from the renames package-paths.cjs records; a directory with no such record fails.
+function movedTo(dir, project) {
+  if (existsSync(dir)) return { dir, project }
+  const { PREVIOUS_NAMES, getPackageDir } = createRequire(import.meta.url)('../sdk/package-paths.cjs')
+  const slug = Object.keys(PREVIOUS_NAMES).find((name) => PREVIOUS_NAMES[name].dir === dir)
+  if (!slug) throw new Error(`${project}: ${dir} does not exist in this commit and no rename in scripts/sdk/package-paths.cjs names it`)
+  const to = getPackageDir(slug)
+  const name = JSON.parse(readFileSync(join(to, 'project.json'), 'utf8')).name
+  console.log(`::notice::${project} moved from ${dir} to ${to}; checking ${name}`)
+  return { dir: to, project: name }
+}
+
+function check([source, oldDir, oldProject, targets, tarballs]) {
+  const { dir, project } = movedTo(oldDir, oldProject)
   install([source, dir, tarballs])
   let failed = 0
   for (const target of targets.split(',').filter(Boolean)) {
