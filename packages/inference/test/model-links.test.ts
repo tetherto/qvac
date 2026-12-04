@@ -287,6 +287,19 @@ test('resolve: cancelled while a cleanup holds the models folder, it rejects as 
   t.ok(error instanceof InferenceCancelledError, String(error))
 })
 
+test('in use: a models folder reached through a symlink shares the marks of its real path', async (t) => {
+  useTempHome(t)
+  const shared = sharedFile('through-symlink.gguf')
+  const unit = sharedRelPath(shared)!
+  const linked = await linkModelPath(shared)
+  t.teardown(() => linked.hold.release())
+  const alias = path.join(path.dirname(getAppDir()), `models-alias-${counter++}`)
+  fs.symlinkSync(getConfiguredCacheDir(), alias)
+  t.teardown(() => fs.rmSync(alias, { force: true }))
+
+  t.ok(isUnitInUse(unit, undefined, alias))
+})
+
 test('remove: an in-use mark that cannot be opened still counts as held', async (t) => {
   useTempHome(t)
   const shared = sharedFile('held-unreadable.gguf')

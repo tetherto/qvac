@@ -449,8 +449,17 @@ async function restoreAll(): Promise<void> {
   }
 }
 
+// The real path, so processes reaching the folder through a symlink share its marks.
+function folderIdentity(dir: string): string {
+  try {
+    return fs.realpathSync(dir)
+  } catch {
+    return path.resolve(dir)
+  }
+}
+
 function inUseMarkPath(appFolder: string, modelsDir: string, unit: string): string {
-  const key = generateShortHash(`${path.resolve(modelsDir)}\n${unit}`)
+  const key = generateShortHash(`${folderIdentity(modelsDir)}\n${unit}`)
   return path.join(getAppDir(appFolder), 'in-use', `${key}.lock`)
 }
 
