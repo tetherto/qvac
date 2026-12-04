@@ -253,6 +253,7 @@ inline js_value_t* hparamsToJs(js_env_t* env, const VlaHparamsGeneric& hp) {
         env, reinterpret_cast<const utf8_t*>(value), std::strlen(value), &v);
     js_set_named_property(env, obj, name, v);
   };
+  setStr("architecture", hp.architecture.c_str());
   setInt("chunkSize", hp.chunk_size);
   setInt("actionDim", hp.action_dim);
   setInt("maxActionDim", hp.max_action_dim);
@@ -414,8 +415,8 @@ getVlaBackendName(js_env_t* env, js_callback_info_t* info) try {
 }
 JSCATCH
 
-// getVlaHparams(instance) -> { chunkSize, actionDim, maxActionDim,
-//                              maxStateDim, tokenizerMaxLength,
+// getVlaHparams(instance) -> { architecture, chunkSize, actionDim,
+//                              maxActionDim, maxStateDim, tokenizerMaxLength,
 //                              visionImageSize, numCameras, imagePatchElems,
 //                              stateInputMode, imageInputMode,
 //                              selectedEmbodimentTag? }
@@ -426,6 +427,8 @@ JSCATCH
 // the prompt), and GR00T (continuous state, pre-patchified images ->
 // imageInputMode "patches"). `imagePatchElems` is the exact per-camera patch
 // buffer length the patches-path validator checks against (0 on pixel models).
+// `architecture` is the GGUF `general.architecture` value, for rules the two
+// mode enums cannot express.
 inline js_value_t* getVlaHparams(js_env_t* env, js_callback_info_t* info) try {
   using namespace qvac_lib_inference_addon_cpp;
 

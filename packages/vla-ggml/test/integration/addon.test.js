@@ -503,6 +503,7 @@ async function _runEndToEnd(t, modelPath, backend, fixtureName) {
     }
 
     const hp = model.hparams
+    t.is(hp.architecture, 'smolvla', 'architecture')
     t.ok(hp.chunkSize > 0)
     t.ok(hp.actionDim > 0)
 

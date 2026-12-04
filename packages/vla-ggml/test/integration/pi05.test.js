@@ -691,6 +691,7 @@ async function _runPi05EndToEnd(t, ggufPath, inputs, backend, quant) {
   try {
     await model.load({ backend })
     t.ok(model.hparams, `[${tag}] hparams populated`)
+    t.is(model.hparams.architecture, 'pi05', `[${tag}] architecture`)
     t.is(model.hparams.chunkSize, 50, `[${tag}] chunk_size`)
     t.is(model.hparams.actionDim, 32, `[${tag}] action_dim`)
     t.is(model.hparams.tokenizerMaxLength, 200, `[${tag}] tokenizer_max_length`)

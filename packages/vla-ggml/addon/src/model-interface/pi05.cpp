@@ -2021,6 +2021,7 @@ Pi05Model::Pi05Model(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
     const std::vector<std::string>& backendOverride) {
   impl_ = pi05LoadModel(ggufPath, forceCpu, backendsDir, backendOverride);
+  hparams_.architecture = "pi05";
   hparams_.chunk_size = impl_->action_horizon;
   hparams_.action_dim = impl_->action_dim;
   hparams_.max_action_dim = impl_->action_dim;
