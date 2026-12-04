@@ -3,7 +3,7 @@
 // up alone as main's pod checks did (npm, its sdk-source:workspace script, the train's tarballs, or none for self);
 // check installs it and runs each target. Usage: resolve | install <source> <dir> [tarballs] | check <source> <dir> <project> <targets> [tarballs]
 
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 
@@ -76,6 +76,11 @@ function install([source, dir, tarballs]) {
 // check installs the package from one source, then runs each target with its dependencies excluded, since the other
 // workspace packages are not installed; a failed target fails the run after the rest have run, as main's checks did.
 function check([source, dir, project, targets, tarballs]) {
+  // Selection reads the default branch's graph, so a package this pull request moves or removes is still selected.
+  if (!existsSync(dir)) {
+    console.log(`::notice::${project} has no ${dir} in this commit; it was moved or removed, so there is nothing to check`)
+    return
+  }
   install([source, dir, tarballs])
   let failed = 0
   for (const target of targets.split(',').filter(Boolean)) {
