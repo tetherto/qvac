@@ -226,6 +226,8 @@ export * from '@/models/registry/index'
 
 export { SUPPORTED_AUDIO_FORMATS } from '@/constants/audio'
 
+export { getAppFolderName } from '@/utils/cache/layout'
+
 // Error classes consumers need for `instanceof` checks: on rejected promises,
 // and on the synchronous throws of `plugins()` / `registerPlugin` (the plugin
 // group below).
@@ -250,6 +252,7 @@ export {
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
+  CleanupStorageFailedError,
   TranslationFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,

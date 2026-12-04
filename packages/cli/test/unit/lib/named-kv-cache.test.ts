@@ -4,7 +4,11 @@ import { mkdtemp, mkdir, rm, stat, unlink, utimes, writeFile } from 'node:fs/pro
 import { utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createNamedKvCacheRetention, folderUsage } from '@/serve/lib/named-kv-cache'
+import {
+  createNamedKvCacheRetention,
+  defaultKvCacheDir,
+  folderUsage
+} from '@/serve/lib/named-kv-cache'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -138,11 +142,12 @@ describe('createNamedKvCacheRetention', () => {
     releaseB()
   })
 
-  it('looks under SNAP_USER_COMMON when set, like the SDK', async (t) => {
+  it("looks in the CLI app's folder under SNAP_USER_COMMON when set, like the SDK", async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'qvac-kv-snap-'))
     t.after(() => rm(home, { recursive: true, force: true }))
-    await mkdir(join(home, '.qvac', 'kv-cache', K.old, 'model'), { recursive: true })
-    const file = join(home, '.qvac', 'kv-cache', K.old, 'model', 'config.bin')
+    const kvDir = join(home, '.qvac', 'apps', 'qvac+cli', 'kv-cache')
+    await mkdir(join(kvDir, K.old, 'model'), { recursive: true })
+    const file = join(kvDir, K.old, 'model', 'config.bin')
     await writeFile(file, Buffer.alloc(10))
     await utimes(file, new Date(NOW - 30 * HOUR_MS), new Date(NOW - 30 * HOUR_MS))
     const previous = process.env['SNAP_USER_COMMON']
@@ -163,6 +168,16 @@ describe('createNamedKvCacheRetention', () => {
     })
     await r.sweep()
     assert.deepEqual(deleted, [K.old])
+  })
+
+  it('follows the app name the server runs as', (t) => {
+    const previous = process.env['QVAC_APP_NAME']
+    process.env['QVAC_APP_NAME'] = '@acme/assistant'
+    t.after(() => {
+      if (previous === undefined) delete process.env['QVAC_APP_NAME']
+      else process.env['QVAC_APP_NAME'] = previous
+    })
+    assert.match(defaultKvCacheDir(), /[\\/]\.qvac[\\/]apps[\\/]acme\+assistant[\\/]kv-cache$/)
   })
 
   it('runs overlapping sweeps one after the other', async (t) => {

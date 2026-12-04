@@ -13,7 +13,8 @@ import {
 } from '@/schemas/index'
 import { loadModel } from '@/plugins/ops/load-model'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
-import { createResolveSession } from '@/handlers/load-model/resolve-session'
+import { createResolveSession, type ResolveSession } from '@/handlers/load-model/resolve-session'
+import { attachModelFileHolds } from '@/runtime/model-file-holds'
 import { nowMs, generateProfileId } from '@/profiling/clock'
 import { getModelEntry, updateModelConfig } from '@/runtime/model-registry'
 import {
@@ -33,7 +34,6 @@ import {
   ModelTypeMismatchError,
   ModelNotFoundError,
   ModelLoadFailedError,
-  ModelRegistryBusyError,
   PluginLoadConfigValidationFailedError,
   PluginNotFoundError
 } from '@/errors/index'
@@ -82,6 +82,8 @@ export async function handleLoadModel(
   const log = withRequestContext(getEngineLogger(), ctx)
   log.debug(`loadModel start modelSrc=${String(modelSrc ?? '')}`)
 
+  // Releases the file marks of a load that fails.
+  let resolveSession: ResolveSession | undefined
   try {
     const plugin = getPlugin(canonicalModelType)
     if (!plugin) {
@@ -115,6 +117,7 @@ export async function handleLoadModel(
       },
       security: { requireHttpChecksum, requireSecureTransport }
     })
+    resolveSession = session
 
     const primaryResolve = session.resolvePrimaryModelPath(modelSrc, fallbackSrc)
 
@@ -200,6 +203,8 @@ export async function handleLoadModel(
         sessionId
       }
     )
+    // Held while the model is loaded, so a removal from any process of this app skips it.
+    if (getModelEntry(modelId)) attachModelFileHolds(modelId, session.takeFileHolds())
 
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
@@ -257,14 +262,14 @@ export async function handleLoadModel(
       throw error
     }
     if (error instanceof ModelReconfiguredError) throw error
-    // Typed so callers can tell another process has the registry.
-    if (error instanceof ModelRegistryBusyError) throw error
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
+  } finally {
+    resolveSession?.releaseFileHolds()
   }
 }
 
