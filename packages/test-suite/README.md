@@ -266,10 +266,20 @@ build, in one of two modes:
 - `bridge`: the framework keeps MQTT, the queue, timeouts and reporting; the
   client reads one definition at a time off stdin and answers with a verdict.
 - `mqtt`: the client speaks the consumer protocol to the broker itself, as an
-  app on a device must. The framework only starts the command with the run in
+  app on a device must. The framework starts the command with the run in
   its environment (`QVAC_RUN_ID`, `QVAC_TEST_PLATFORM`, `QVAC_MQTT_BROKER_URL`,
   and `QVAC_MQTT_USERNAME` / `QVAC_MQTT_PASSWORD` / `QVAC_MQTT_SESSION_EXPIRY`
   when set), and the consumer lives as long as the command does.
+
+`memory` says who samples app memory for the report:
+
+- `process` (default for `bridge`): the framework samples the RSS of its
+  process tree, client included. An `mqtt` client on this machine, such as a
+  desktop program, sets it too.
+- `client` (default for `mqtt`): the client publishes `qvac/app-memory` itself,
+  as an app on a device must. A sample carries `runId`, `ts`, `memoryKb` and
+  `platform`, and optionally `metric`, `unit`, `peakKb` and `consumerId`. A
+  `bridge` client has no broker connection, so it gets no memory with `client`.
 
 An optional `prepare` step (e.g. building the app) runs to completion before
 `run:local:<name>` starts the producer, whose consumer-registration window is

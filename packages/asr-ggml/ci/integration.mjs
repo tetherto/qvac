@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// asr's test:integration, as main's asr integration workflow ran it: the package installs with npm (it is outside the
-// pnpm workspace) and links its local build again, then both engines' suite, the whisper GPU suite and, on the
-// Vulkan host, the GPU smoke test. The manifest supplies the models.
+// Run both engines' integration suites, the Whisper GPU suite and, on the Vulkan host, the GPU smoke test.
+// The manifest supplies the models.
 //
 //   node ci/integration.mjs [--no-gpu] [--whisper-gpu] [--cuda-lib <dir>] [--vulkan-smoke] [--set NAME=value]...
 
@@ -51,16 +50,14 @@ const must = (status) => {
   if (status !== 0) process.exit(status ?? 1)
 }
 
-// npm install restores the published platform package over the local link, so link again after it.
-export function install() {
-  must(run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund']))
+export function linkPlatform() {
   must(run('npm', ['run', 'link:platform']))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const o = options(process.argv.slice(2))
   const base = { ...process.env, ...o.set }
-  install()
+  linkPlatform()
   const noGpu = o['no-gpu'] ? 'true' : 'false'
   must(
     run('npm', ['run', 'test:integration'], {

@@ -285,7 +285,7 @@ export const modelLoadOcr: TestDefinition = {
   }
 }
 
-// Loads OCR_DOCTR with no explicit pipelineType/detectorModelSrc — the
+// Loads OCR_DOCTR_RECOGNIZER with no explicit pipelineType/detectorModelSrc — the
 // gap that let QVAC-22514 ship: with only OCR_LATIN (EasyOCR) covered, the
 // plugin could assume the EasyOCR pipeline for every recognizer and no e2e
 // test noticed. This exercises the auto pipelineType: "doctr" inference and

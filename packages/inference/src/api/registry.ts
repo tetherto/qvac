@@ -41,8 +41,7 @@ function validateRegistryResponse(response: RegistryResponse): void {
  * Returns all available models from the QVAC distributed model registry.
  *
  * @returns A promise resolving to an array of `ModelRegistryEntry` describing every model the connected registry knows about,
- *   decorated with a synchronous `requestId` for `cancel({ requestId })` while the query waits for the registry.
- * @throws {ModelRegistryBusyError} When another QVAC process kept the registry for longer than the query waits.
+ *   decorated with a synchronous `requestId` for `cancel({ requestId })`.
  * @throws {ModelRegistryQueryFailedError} When the registry query fails.
  */
 function modelRegistryList(): RegistryQuery<ModelRegistryEntry[]> {
@@ -72,8 +71,7 @@ async function runList(requestId: string): Promise<ModelRegistryEntry[]> {
  * @param params.modelType - Alias for `addon`; kept for backward compatibility.
  * @param params.addon - Model addon / category to restrict results to.
  * @returns A promise resolving to the matching `ModelRegistryEntry` entries, decorated with a
- *   synchronous `requestId` for `cancel({ requestId })` while the query waits for the registry.
- * @throws {ModelRegistryBusyError} When another QVAC process kept the registry for longer than the query waits.
+ *   synchronous `requestId` for `cancel({ requestId })`.
  * @throws {ModelRegistryQueryFailedError} When the registry query fails.
  */
 function modelRegistrySearch(
@@ -107,9 +105,8 @@ async function runSearch(
  * @param registryPath - Registry-relative path of the model to fetch.
  * @param registrySource - Registry source identifier (e.g., `"huggingface"`, `"local"`).
  * @returns A promise resolving to the matching `ModelRegistryEntry`, decorated with a
- *   synchronous `requestId` for `cancel({ requestId })` while the query waits for the registry.
+ *   synchronous `requestId` for `cancel({ requestId })`.
  * @throws {ModelRegistryModelNotFoundError} When the registry has no model at this source and path.
- * @throws {ModelRegistryBusyError} When another QVAC process kept the registry for longer than the query waits.
  * @throws {ModelRegistryQueryFailedError} When the registry query fails.
  */
 function modelRegistryGetModel(
