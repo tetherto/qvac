@@ -99,8 +99,8 @@ slots share the alias's `ctxSize`.
 
 Each prompt takes these `/v1/chat/completions` fields: `messages` (required), `tools`,
 `tool_choice`, `parallel_tool_calls`, `response_format`, `temperature`, `top_p`, `seed`,
-`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens` and
-`reasoning_budget`. It may also carry an `id`, unique within the batch. Tools with
+`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens`,
+`reasoning_budget` and `reasoning_effort`. It may also carry an `id`, unique within the batch. Tools with
 `defer_loading` are not supported.
 
 `results` comes back in prompt order. Each entry has its `id` (the one given, or one the server

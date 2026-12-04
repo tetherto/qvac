@@ -352,8 +352,8 @@ The slots share the alias's `ctxSize`.
 
 Each prompt takes these [Chat](#chat) fields: `messages` (required), `tools`, `tool_choice`,
 `parallel_tool_calls`, `response_format`, `temperature`, `top_p`, `seed`,
-`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens` and
-`reasoning_budget`. It may also carry an `id`, unique within the batch. Tools with
+`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens`,
+`reasoning_budget` and `reasoning_effort`. It may also carry an `id`, unique within the batch. Tools with
 `defer_loading` are not supported.
 
 `results` comes back in prompt order. Each entry has its `id` (the one given, or one the
@@ -1940,6 +1940,7 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `frequency_penalty` | `frequencyPenalty` | Penalize frequent tokens |
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
+| `reasoning_effort` | `reasoningEffort` | Choose `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. The chat template must support the level and reasoning must be enabled. Omit the field to use the model default. |
 
 `stop` takes a string or an array of up to 4 strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop` (`tool_calls` when the model called a tool before the match). Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
 
