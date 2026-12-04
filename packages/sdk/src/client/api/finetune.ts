@@ -76,7 +76,7 @@ function createFinetuneReplyRequest(params: FinetuneReplyParams) {
  * @param params.options.checkpointSaveSteps - Optional checkpoint save interval
  * @param params.options.chatTemplatePath - Optional custom chat template path
  * @param params.options.lrScheduler - Optional learning rate scheduler
- * @param params.options.lrMin - Optional floor the cosine and linear schedules decay toward; the last step stays just above it. Defaults to 0
+ * @param params.options.lrMin - Minimum learning rate for cosine and linear decay. Defaults to 0.
  * @param params.options.warmupRatio - Optional warmup ratio
  * @param params.options.warmupRatioSet - Optional flag to enable warmup ratio
  * @param params.options.warmupSteps - Optional warmup step count
