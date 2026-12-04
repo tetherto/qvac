@@ -55,6 +55,8 @@ jobs:
         with:
           node-version: lts/*
       - run: node scripts/ci/check-workspace-ranges.mjs
+      - uses: tetherto/qvac-actions/setup-pnpm@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - run: node --test .github/scripts/test/pnpm-workspace-filter.test.mjs
 
   # Every package that builds the qvac-fabric port pins one version, and records it in package.json as qvac["qvac-fabric"].
   # On every pull request, since a pin or a record lives in any package's vcpkg.json or package.json.

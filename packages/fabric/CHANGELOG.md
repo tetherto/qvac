@@ -2,8 +2,45 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- Dynamic-backend builds on Linux, Windows and Android share ggml core libraries
+  between Fabric and its backends. Native addons must rebuild against the new
+  layout and ship with the matching Fabric version. Linux libc++ is provided by
+  the shared ggml core instead of the Fabric addon; Linux CUDA and XDNA retain
+  their existing C++ runtimes. macOS and iOS retain static ggml linkage.
+
+### Changed
+
+- Shared addon helpers link the core directly on Linux, Windows and Android,
+  propagate its compile definitions, and stage core/CRT DLLs for Windows native
+  tests. Linux validates libc++ imports against ggml-base; the old Fabric-only
+  consumer linkage path is removed.
+
+- Windows port dependencies and addon builds use the shared MSVC CRT (`/MD`,
+  `/MDd` for Debug). Fabric packages the Release runtime DLLs beside its entry
+  point; consumers must rebuild with matching CRT settings when adopting it.
+  Windows builds reject packaged CRT DLLs older than the selected build tools'
+  redistributables, including servicing updates. CRT updates require a new
+  owner package release and an updated consumer dependency floor.
+- Remove the obsolete Linux Fabric-owned libc++ export path. Fully instrumented
+  Fabric/shared-core ASan builds remain unsupported; consumer-only ASan and
+  standalone fuzz targets retain their existing coverage.
+- Windows platform packages declare sibling DLLs as Bare bundle assets, keeping
+  the shared ggml core and MSVC runtime beside the addon in relocated bundles.
+- Update `qvac-fabric` from `12032.4.0` to the merged `12032.5.0` registry port
+  and remove the temporary Fabric port overlay. Registry baselines remain
+  unchanged.
+- Backend logging uses the shared core's callback directly, removing per-module
+  logger forwarding and keeping callback replacement consistent across modules.
+  This also removes the forwarding bridge's synchronous stderr echo of ERROR
+  and CONT lines. As with upstream ggml, an asynchronous callback may lose
+  queued diagnostic lines if the process aborts before delivering them.
+
 ### Added
 
+- Regression coverage for allocation/free, logging and abort callbacks across
+  module boundaries, plus shared-core packaging and Linux runtime ownership.
 - The runtime exports what upstream llama.cpp's `server-context` uses from
   libcommon, for `@qvac/decision-ggml`, which links `server-context`
   statically from its own build of the `qvac-fabric` port: four functions and
@@ -22,13 +59,6 @@
   as `qvac["qvac-fabric"]`, which `pr-checks.yml` now checks against the
   `vcpkg.json` pins on every pull request; the build warns if it installed
   another port.
-
-### Changed
-
-- `qvac-fabric` dependency `12032.4.0` -> `12032.4.0#1`: same source, plus a
-  `server-context` port feature that `@qvac/decision-ggml` builds. The runtime
-  does not use the feature, so its build is unchanged. It moves only so its
-  port matches the addon's exactly, which the check above requires.
 
 ## [0.35.0] - 2026-12-02
 
