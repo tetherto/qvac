@@ -694,7 +694,7 @@ importers:
   packages/decision-ggml:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.35.0
+        specifier: ^0.36.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -707,11 +707,11 @@ importers:
         version: 3.1.2
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
       '@qvac/fabric-ios':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -795,20 +795,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: ^0.36.0
+        version: 0.36.0
 
   packages/decoder-audio:
     dependencies:
