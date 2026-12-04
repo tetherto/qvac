@@ -38,7 +38,7 @@ BridgeDepth is not in the model registry yet, so there is no model constant. Con
 
 ## Features
 
-* Device selection: `modelConfig.backend` takes an exact GGML device name, such as `CPU`, `CUDA0`, `Vulkan0`, or `MTL0`. If omitted, the addon selects a GPU, then CPU. `modelConfig.threads` accepts integers from 1 to 1024, and `modelConfig.backendsDir` selects a directory of GGML backend modules.
+* Device selection: `modelConfig.backend` takes an exact GGML device name, such as `CPU`, `CUDA0`, `Vulkan0`, or `MTL0`. If omitted, the addon selects a GPU, then CPU. `modelConfig.threads` accepts integers from 1 to 1024.
 * Statistics: `stats` exposes `totalTime` in milliseconds, `weightBytes`, `cpuFallbackNodes`, and `backendId`. Backend IDs are CPU=0, Metal=1, CUDA=2, Vulkan=3, OpenCL=4, and other=99.
 * Plugin: when bundling a plugin subset, include `@qvac/sdk/ggml-stereo-depth/plugin` or `PLUGIN_STEREO_DEPTH`. The default SDK worker includes it.
 

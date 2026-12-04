@@ -6,6 +6,8 @@ import {
   processLineConversation
 } from '@/client/api/transcribe'
 import { TranscriptionFailedError } from '@/utils/errors-client'
+import { RequestRejectedByPolicyError } from '@/utils/errors-server'
+import { SDK_SERVER_ERROR_CODES } from '@/schemas/sdk-errors-server'
 
 interface FakeRequestStream {
   write(chunk: Uint8Array): void
@@ -321,4 +323,26 @@ test('parakeet conversation events keep the native boundary and chunk detail', a
     { type: 'endOfTurn', source: 'parakeet', timestamp: 4.125, chunkIndex: 6, confidence: 0.93 },
     { type: 'endOfTurn', source: 'parakeet' }
   ])
+})
+
+test('transcribe stream error frame keeps a queue rejection as cause', (t) => {
+  const line = JSON.stringify({
+    type: 'error',
+    name: 'REQUEST_REJECTED_BY_POLICY',
+    code: SDK_SERVER_ERROR_CODES.REQUEST_REJECTED_BY_POLICY,
+    message: 'rejected',
+    typedFields: { requestId: 'r1', kind: 'transcribe', modelId: 'whisper', reason: 'queue full' }
+  })
+  try {
+    processLine(line, () => {})
+    t.fail('expected processLine to throw')
+  } catch (err) {
+    t.ok(err instanceof TranscriptionFailedError)
+    const cause = (err as TranscriptionFailedError).cause
+    t.ok(cause instanceof RequestRejectedByPolicyError)
+    t.is(
+      (cause as RequestRejectedByPolicyError).code,
+      SDK_SERVER_ERROR_CODES.REQUEST_REJECTED_BY_POLICY
+    )
+  }
 })

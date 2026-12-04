@@ -28,6 +28,30 @@
   `vcpkg.json` pins on every pull request; the build warns if it installed
   another port.
 
+## [0.36.1] - 2026-12-04
+
+### Changed
+
+- `qvac-fabric` dependency bumped `12429.0.0` -> `12429.1.0`. No header,
+  struct or RPC change (RPC protocol stays 121), so consumers on `^0.36.0`
+  pick it up without a rebuild.
+- No change to these packages from the Core ML FFN OS check
+  ([qvac-fabric-llm.cpp#658](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/658)),
+  which the port does not build, the Windows NVRTC builtins DLL load
+  ([qvac-fabric-llm.cpp#657](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/657)),
+  which needs NVRTC fusion and the port enables it on Linux only, or the speech
+  benchmark scripts
+  ([qvac-fabric-llm.cpp#665](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/665)).
+
+### Added
+
+- Qwen4: the `qwen4` pre-tokenizer, which Qwen4 GGUFs such as
+  `ggml-org/Qwen4-35B-A3B-GGUF` need to load, a dense qwen4exp FFN and the
+  Qwen4 chat template. The Qwen3-Coder chat parser also reads Qwen4's compact
+  `<think>…</think>` reasoning layout and `<|im_start|>tool` turn; templates of
+  other Qwen models are parsed as before
+  ([qvac-fabric-llm.cpp#667](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/667)).
+
 ## [0.36.0] - 2026-12-04
 
 ### Breaking
