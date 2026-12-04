@@ -15,6 +15,7 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
+import { clearRegistryBlobs, findRegistryBlobBinding } from '@/handlers/load-model/registry-blobs'
 import {
   holdsDownloadLockHere,
   partialDownloadPath,
@@ -51,7 +52,6 @@ const logger = getEngineLogger()
 const CANCELLED_DOWNLOAD_STOP_MS = 10_000
 
 type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
-type RegistryLease = Awaited<ReturnType<typeof acquireRegistryClient>>
 type DeletePlan = { targets: string[]; bindings: BlobRange[]; registryPaths: string[] }
 
 /**
@@ -88,10 +88,7 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
       await using _sharedLock = await lockOutOtherProcesses(modelSrc, sharedKeys)
       assertNotLoaded(modelSrc, plan.targets)
 
-      if (plan.bindings.length > 0) {
-        await using lease = await acquireRegistryClient({ wait: 'query' })
-        for (const binding of plan.bindings) await lease.client.clearBlob(binding)
-      }
+      await clearRegistryBlobs(plan.bindings)
 
       assertNotLoaded(modelSrc, plan.targets)
       for (const target of plan.targets) {
@@ -237,14 +234,10 @@ async function planUncatalogued(registryPath: string, registrySource: string): P
     }
   }
 
-  let model: Awaited<ReturnType<RegistryLease['client']['getModel']>>
-  {
-    await using lease = await acquireRegistryClient({ wait: 'query' })
-    model = await lease.client.getModel(registryPath, registrySource)
-  }
+  const binding = await findRegistryBlobBinding(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],
-    bindings: model?.blobBinding ? [model.blobBinding] : [],
+    bindings: binding ? [binding] : [],
     registryPaths: [registryPath]
   }
 }

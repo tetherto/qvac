@@ -170,41 +170,39 @@ function cancelTrackedFinetune(modelId: string, callerSessionId: string): boolea
   return true
 }
 
-export function getFinetuneStateFromCheckpoints(options: FinetuneOptions): FinetuneStatus {
+export async function getFinetuneStateFromCheckpoints(
+  options: FinetuneOptions
+): Promise<FinetuneStatus> {
   const checkpointDirectory = options.checkpointSaveDir ?? './checkpoints'
 
-  if (!fs.existsSync(checkpointDirectory)) {
-    return 'IDLE'
-  }
-
+  let entries: unknown[]
   try {
-    const entries = fs.readdirSync(checkpointDirectory)
-
-    for (const entry of entries) {
-      if (typeof entry !== 'string') {
-        continue
-      }
-
-      if (entry.startsWith(PAUSE_CHECKPOINT_PREFIX)) {
-        return 'PAUSED'
-      }
-    }
+    entries = await fs.promises.readdir(checkpointDirectory)
   } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === 'ENOENT') {
+      return 'IDLE'
+    }
     throw new CompletionFailedError(
       `Failed to inspect finetune checkpoints in "${checkpointDirectory}"`,
       error
     )
   }
 
+  for (const entry of entries) {
+    if (typeof entry === 'string' && entry.startsWith(PAUSE_CHECKPOINT_PREFIX)) {
+      return 'PAUSED'
+    }
+  }
+
   return 'IDLE'
 }
 
-function validateExplicitFinetuneOperation(request: FinetuneRunRequest) {
+async function validateExplicitFinetuneOperation(request: FinetuneRunRequest) {
   if (!request.operation) {
     return
   }
 
-  const state = getFinetuneStateFromCheckpoints(request.options)
+  const state = await getFinetuneStateFromCheckpoints(request.options)
 
   if (request.operation === 'start' && state === 'PAUSED') {
     throw new CompletionFailedError(
@@ -225,7 +223,6 @@ export async function startFinetune(
   context?: PluginHandlerContext
 ): Promise<FinetuneResult> {
   const model = getModel(request.modelId) as FinetuneCapableModel
-  validateExplicitFinetuneOperation(request)
 
   // One finetune per model: reject a second start/resume while one is pending or
   // running. With no queued finetune peers, pause/cancel never has to disambiguate
@@ -250,6 +247,16 @@ export async function startFinetune(
   // the params.
   const tracked = { requestId, sessionId: context ? context.sessionId : request.sessionId }
   finetuneRequestIds.set(request.modelId, tracked)
+
+  try {
+    await validateExplicitFinetuneOperation(request)
+  } catch (err) {
+    clearFinetuneRuntimeState(request.modelId)
+    if (finetuneRequestIds.get(request.modelId) === tracked) {
+      finetuneRequestIds.delete(request.modelId)
+    }
+    throw err
+  }
 
   // Scope the run into the registry so cancel({ requestId }) and
   // cancel({ modelId, kind: "finetune" }) reach it; onAbort forwards to
@@ -298,7 +305,7 @@ export async function startFinetune(
   // exclusive lane, so a peer finetune could have changed the checkpoint state
   // while we waited. Re-validate now that we hold the lane exclusively and the
   // state is stable.
-  validateExplicitFinetuneOperation(request)
+  await validateExplicitFinetuneOperation(request)
 
   // Global cancel is finetune's only stop; it runs exclusively, so nothing else
   // is on the model when this fires.
@@ -394,12 +401,12 @@ export function cancelFinetune(
   })
 }
 
-export function getFinetuneState(params: FinetuneGetStateRequest): FinetuneResult {
+export async function getFinetuneState(params: FinetuneGetStateRequest): Promise<FinetuneResult> {
   const runtimeState = getRunningFinetuneState(params.modelId)
 
   return {
     type: 'finetune',
-    status: runtimeState ? 'RUNNING' : getFinetuneStateFromCheckpoints(params.options)
+    status: runtimeState ? 'RUNNING' : await getFinetuneStateFromCheckpoints(params.options)
   }
 }
 

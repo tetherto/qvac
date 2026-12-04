@@ -212,7 +212,7 @@ test('getFinetuneState: returns idle when no pause checkpoint exists', async (t)
   })
 
   try {
-    const result = getFinetuneState({
+    const result = await getFinetuneState({
       type: 'finetune',
       modelId,
       operation: 'getState',
@@ -284,7 +284,7 @@ test('getFinetuneState: returns running while finetune is active', async (t) => 
       }
     })
 
-    const result = getFinetuneState({
+    const result = await getFinetuneState({
       type: 'finetune',
       modelId,
       operation: 'getState',
@@ -1028,5 +1028,147 @@ test('cancelFinetune: a session invoke stops as its own session whatever the par
   } finally {
     unregisterModel(modelId)
     clearRegistry()
+  }
+})
+
+const stateOptions = (checkpointSaveDir: string) => ({
+  trainDatasetDir: '/tmp/train.jsonl',
+  validation: { type: 'none' as const },
+  outputParametersDir: '/tmp/out',
+  checkpointSaveDir
+})
+
+test('getFinetuneStateFromCheckpoints: a missing checkpoint directory is idle', async (t) => {
+  const checkpointDir = createTempCheckpointDir()
+  cleanupCheckpointDir(checkpointDir)
+
+  t.is(await getFinetuneStateFromCheckpoints(stateOptions(checkpointDir)), 'IDLE')
+})
+
+test('getFinetuneStateFromCheckpoints: a checkpoint path that is a file fails', async (t) => {
+  const checkpointDir = createTempCheckpointDir()
+  const filePath = path.join(checkpointDir, 'not-a-directory')
+  fs.writeFileSync(filePath, 'x')
+
+  try {
+    await t.exception(
+      getFinetuneStateFromCheckpoints(stateOptions(filePath)),
+      /Failed to inspect finetune checkpoints/
+    )
+  } finally {
+    cleanupCheckpointDir(checkpointDir)
+  }
+})
+
+test('startFinetune: a rejected explicit operation leaves the model idle and startable', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-rejected-operation-model'
+  const checkpointDir = createTempCheckpointDir()
+  let finetuneCalls = 0
+
+  registerModel(modelId, {
+    model: {
+      finetune: async function () {
+        finetuneCalls++
+        throw new Error('finetune reached')
+      },
+      pause: async function () {},
+      cancel: async function () {}
+    } as unknown as AnyModel,
+    path: '/tmp/rejected-operation-model.gguf',
+    config: {},
+    modelType: ModelType.llamacppCompletion
+  })
+
+  try {
+    await t.exception(
+      startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      }),
+      /no paused finetune checkpoint to resume/
+    )
+
+    const state = await getFinetuneState({
+      type: 'finetune',
+      modelId,
+      operation: 'getState',
+      options: stateOptions(checkpointDir)
+    })
+    t.is(state.status, 'IDLE')
+
+    await t.exception(
+      startFinetune({ type: 'finetune', modelId, options: stateOptions(checkpointDir) }),
+      /finetune reached/
+    )
+    t.is(finetuneCalls, 1)
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+    cleanupCheckpointDir(checkpointDir)
+  }
+})
+
+test('getFinetuneState: an explicit resume is running as soon as it is called', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-resume-running-model'
+  const checkpointDir = createTempCheckpointDir()
+  let resolveAwait: ((value: unknown) => void) | null = null
+
+  createPauseCheckpointDir(checkpointDir, 2)
+  registerModel(modelId, {
+    model: {
+      finetune: async function () {
+        return {
+          on() {
+            return this
+          },
+          removeListener() {
+            return this
+          },
+          await() {
+            return new Promise((resolve) => {
+              resolveAwait = resolve
+            })
+          }
+        }
+      },
+      pause: async function () {},
+      cancel: async function () {}
+    } as unknown as AnyModel,
+    path: '/tmp/resume-running-model.gguf',
+    config: {},
+    modelType: ModelType.llamacppCompletion
+  })
+
+  try {
+    const startPromise = startFinetune({
+      type: 'finetune',
+      modelId,
+      operation: 'resume',
+      options: stateOptions(checkpointDir)
+    })
+
+    const result = await getFinetuneState({
+      type: 'finetune',
+      modelId,
+      operation: 'getState',
+      options: stateOptions(checkpointDir)
+    })
+    t.is(result.status, 'RUNNING')
+
+    while (!resolveAwait) await new Promise<void>((resolve) => setTimeout(resolve, 1))
+    ;(resolveAwait as (value: unknown) => void)({
+      op: 'finetune',
+      status: 'COMPLETED',
+      stats: { global_steps: 1, epochs_completed: 1 }
+    })
+    await startPromise
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+    cleanupCheckpointDir(checkpointDir)
   }
 })
