@@ -3772,6 +3772,44 @@ test("unload keeps a path inside or around another loaded model's path 20x", asy
   }
 })
 
+test("unload keeps another loaded model's snapshot directory 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      for (const key of ['cache_checkpoint_dir', 'cache-checkpoint-dir']) {
+        const directory = `/ckpt-${key}-${iteration}`
+        const snapshotOwner = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config: { [key]: directory } },
+          () => {}
+        )
+        const other = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config: {} },
+          () => {}
+        )
+        await binding.activate(snapshotOwner)
+        await binding.activate(other)
+        const module = other.engine.module
+        const snapshot = `${directory}/qvac_llamacpp_${iteration}/seq-0.bin`
+        module.FS.set(snapshot, Uint8Array.of(1))
+        // The other model writes its finetune output to that same folder.
+        await binding.finetune(other, {
+          trainDatasetDir: `/ckpt-train-${key}-${iteration}.jsonl`,
+          outputParametersDir: directory
+        })
+        await eventually(() => binding.activeJobs(other) === 0)
+        await binding.destroyInstance(other)
+        t.ok(module.FS.exists(snapshot), `${key} snapshot kept ${iteration + 1}`)
+        await binding.destroyInstance(snapshotOwner)
+      }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test("unload frees a finetune's inputs, outputs and checkpoints from memory 20x", async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(completedFinetuneEngine)

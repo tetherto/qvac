@@ -20,6 +20,8 @@ async function withMockedEngine(config, createModule, testBinding) {
   const enginePath = require.resolve('../../browser/create-engine.js')
   const loadConfigPath = require.resolve('../../browser/load-config.js')
   const persistentFilesPath = require.resolve('../../browser/persistent-files.js')
+  const checkpointFilesPath = require.resolve('../../browser/checkpoint-files.js')
+  const checkpointFilesLoaded = Boolean(require.cache[checkpointFilesPath])
   const bindingModule = require.cache[bindingPath]
   const createEngine = require(enginePath)
   const loadConfig = require(loadConfigPath)
@@ -48,6 +50,9 @@ async function withMockedEngine(config, createModule, testBinding) {
     require.cache[enginePath].exports = createEngine
     require.cache[loadConfigPath].exports = loadConfig
     require.cache[persistentFilesPath].exports = persistentFiles
+    // First loaded with the binding while persistent-files was stubbed, it
+    // holds the stub; drop it so the next require uses the real module.
+    if (!checkpointFilesLoaded) delete require.cache[checkpointFilesPath]
   }
 }
 

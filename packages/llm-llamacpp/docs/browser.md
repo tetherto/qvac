@@ -113,7 +113,8 @@ unsaved turns, except ephemeral ones, and logs a failed write; it then copies
 to OPFS the cache file of every key the model used and did not discard, and a
 failed copy fails the unload so that it can be retried. Once everything is in
 OPFS, unload frees the worker's memory copies of the model's cache, finetune
-and checkpoint files, except those another loaded model in the worker uses.
+and checkpoint files, except those another loaded model in the worker uses and
+those under `/tmp` or `/home`, which stay until the page is reloaded.
 
 Exact cache and checkpoint file commits use the browser's cross-context Web
 Locks API when available. Writable cache, output, and checkpoint paths must

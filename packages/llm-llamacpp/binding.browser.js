@@ -92,9 +92,21 @@ function holdMemoryPath(handle, path) {
 }
 
 const MOUNT_ROOT = '/qvac-files'
-// Folders the engine itself uses: freeing one would remove other models'
-// files, such as their sequence snapshots under /tmp.
+// Folders Emscripten and the engine set up for every model, and the model
+// mounts: they are never freed.
 const ENGINE_DIRECTORIES = ['/tmp', '/dev', '/proc', '/home', MOUNT_ROOT]
+
+// A loaded model's sequence snapshots live under its cache_checkpoint_dir.
+function snapshotDirectory(handle) {
+  const config = handle.params?.config ?? {}
+  const directory = config.cache_checkpoint_dir ?? config['cache-checkpoint-dir']
+  if (typeof directory !== 'string' || directory === '') return null
+  try {
+    return canonicalPersistentPath(directory)
+  } catch {
+    return null
+  }
+}
 
 function overlapsPath(a, b) {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
@@ -102,11 +114,15 @@ function overlapsPath(a, b) {
 
 // After a successful unload, everything this model wrote is in OPFS, so its
 // MEMFS copies only cost memory in an engine that later loads reuse. A path
-// another loaded model on the engine also holds stays.
+// another loaded model on the engine also holds, or that overlaps its
+// snapshot directory, stays.
 function releaseMemoryPaths(handle, engine) {
   const kept = []
   for (const other of engine.handles) {
-    if (other !== handle) kept.push(...other.memoryPaths)
+    if (other === handle) continue
+    kept.push(...other.memoryPaths)
+    const snapshots = snapshotDirectory(other)
+    if (snapshots) kept.push(snapshots)
   }
   for (const path of handle.memoryPaths) {
     if (kept.some((other) => overlapsPath(other, path))) continue
