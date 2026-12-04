@@ -294,6 +294,7 @@
     "@electron-forge/plugin-base": "^8.0.1",
     "@expo/config-plugins": "~58.0.12",
     "bare-module": "^7.2.1",
+    "bare-module-lexer": "^1.8.0",
     "@lancedb/lancedb": "^0.21.3",
     "@modelcontextprotocol/sdk": "^1.12.1",
     "apache-arrow": "^18.1.0",

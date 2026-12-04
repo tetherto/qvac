@@ -178,12 +178,12 @@ function writeMixedHostBundle(projectRoot: string, options: { linkedOnDesktop: b
     '/node_modules/ios-only/stub.js': { '#package': pkg },
     [pkg]: {}
   })
-  // Bare 1.36.2 does not satisfy the addon's engines.bare.
+  // No Bare Kit release in the built-in tables satisfies the addon's engines.bare.
   const addon = writePackage(projectRoot, 'node_modules/ios-only', {
     name: 'ios-only',
     version: '1.0.0',
     addon: true,
-    engines: { bare: '>=1.40.0' }
+    engines: { bare: `>${IOS_BARE}` }
   })
   writePrebuilds(addon, ['ios-arm64', 'android-arm64', 'darwin-arm64'])
   return { bundlePath, bareStowDir: writeBareStow(projectRoot, CURRENT_PINS) }
