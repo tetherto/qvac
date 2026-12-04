@@ -61,8 +61,9 @@ is its own:
 - **Links.** Downloading or loading a model hard links its files into
   `apps/<app>/models/` at the same relative paths, and the model loads through
   the link. A shard, companion-set or legacy ONNX folder is linked file by file,
-  so addons still find the files side by side. With a custom `cacheDirectory`
-  the links sit inside it, in `.apps/<app>/models/`, on the same disk. On a
+  so addons still find the files side by side. With a custom `cacheDirectory`,
+  or a `models/` folder mounted or linked from another disk, the links sit
+  inside it, in `.apps/<app>/models/`, on the same disk. On a
   filesystem without hard links each app copies the files instead. If an older
   SDK removes a shared file this app still links, the next resolve puts the
   shared name back from the link.
@@ -73,7 +74,7 @@ is its own:
   is never removed: a load holds a shared lock under `apps/<app>/in-use/` until
   the model leaves memory, and a removal needs that lock exclusively.
 - **Cleanup.** `cleanupStorage()` lists every app with the models it links and
-  when it last ran. It can remove one app's links and stores, a model for every
+  when it last ran. It can remove one app's links, KV caches and stores, a model for every
   app, or partial downloads nobody is writing. A running app is skipped unless
   `force` is set, and a loaded model always stays. `qvac storage` wraps it.
   Every process holds a shared lock, `models/.locks/cleanup.lock`, while it

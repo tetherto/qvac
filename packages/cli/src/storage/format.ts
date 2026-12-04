@@ -51,7 +51,7 @@ export function formatOutcome(result: CleanupStorageResult, action?: string): st
     lines.push(
       action === 'removePartials'
         ? 'No partial downloads to remove.'
-        : 'Nothing left the disk: other apps still use these models.'
+        : 'Nothing left the disk: other apps still use these models, or there were none to remove.'
     )
   }
   return lines.join('\n')

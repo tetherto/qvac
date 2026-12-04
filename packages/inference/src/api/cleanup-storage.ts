@@ -13,7 +13,7 @@ type CleanupStorageParams =
  * when it last ran, and removes what a user no longer wants. Model files are
  * shared, so a model leaves the disk only once no app links it.
  *
- * @param params.action - `list` (the default); `removeApp` to remove one app's links and registry stores; `removeModel` to remove a model for every app; `removePartials` to remove partial downloads that nobody is writing
+ * @param params.action - `list` (the default); `removeApp` to remove one app's links, KV caches and registry stores; `removeModel` to remove a model for every app; `removePartials` to remove partial downloads that nobody is writing
  * @param params.appName - The app to remove, as the listing names it
  * @param params.model - The model to remove, as the listing names it
  * @param params.modelsDir - The model's models folder, as the listing gives it; defaults to this engine's

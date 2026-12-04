@@ -17,7 +17,8 @@ const pkg = require('../package.json') as { version: string }
 
 function setupCli(): void {
   // The CLI keeps its own model links and stores, whatever project it runs in.
-  process.env['QVAC_APP_NAME'] ??= CLI_APP_NAME
+  // A blank value counts as unset, as the SDK and the KV cache sweeper read it.
+  if (!process.env['QVAC_APP_NAME']?.trim()) process.env['QVAC_APP_NAME'] = CLI_APP_NAME
 
   const program = new Command()
 

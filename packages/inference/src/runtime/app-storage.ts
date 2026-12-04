@@ -15,8 +15,8 @@ const logger = getEngineLogger()
 // <home>/.qvac/apps/<app>/run/<n>/     one running process: registry and Hyperdrive stores
 // <home>/.qvac/apps/.locks/<app>.lock  held by every process of the app while it runs
 //
-// With a custom cacheDirectory the links sit in <cacheDirectory>/.apps/<app>/,
-// on the same disk as the files they link.
+// With a custom cacheDirectory, or a models folder on another disk, the links sit
+// in <cacheDirectory>/.apps/<app>/, on the same disk as the files they link.
 
 export const DEFAULT_APP_NAME = 'default'
 
@@ -24,6 +24,8 @@ const APP_INFO_FILE = 'app.json'
 const RUN_LOCK_FILE = '.lock'
 const APP_LOCK_DIR = '.locks'
 const MAX_RUN_SLOTS = 1024
+// Engines in one process share the pid, so the pid alone does not keep their names apart.
+const REMOVAL_TOKEN = Math.random().toString(36).slice(2, 10)
 let removals = 0
 
 /** What `app.json` in an app's folder records. */
@@ -70,7 +72,26 @@ export function getAppDir(appFolder: string = appFolderName(getAppName())): stri
  * default, inside a custom one as `.apps`.
  */
 export function getLinksRoot(modelsDir: string = getConfiguredCacheDir()): string {
-  return isDefaultModelsDir(modelsDir) ? getAppsRoot() : path.join(modelsDir, '.apps')
+  const appsRoot = getAppsRoot()
+  return isDefaultModelsDir(modelsDir) && isOnDiskOf(modelsDir, appsRoot)
+    ? appsRoot
+    : path.join(modelsDir, '.apps')
+}
+
+// Hard links cannot cross disks, so a default models folder mounted or linked
+// from another disk keeps its links inside it, as a custom one does.
+function isOnDiskOf(modelsDir: string, appsRoot: string): boolean {
+  const models = deviceOf(modelsDir)
+  const apps = deviceOf(appsRoot) ?? deviceOf(path.dirname(appsRoot))
+  return models === null || apps === null || models === apps
+}
+
+function deviceOf(target: string): number | null {
+  try {
+    return fs.statSync(target).dev
+  } catch {
+    return null
+  }
 }
 
 /** The folder holding an app's links, mirroring the shared folder's layout. */
@@ -335,7 +356,10 @@ export function removeRunDir(runDir: string, appClaimed = false): boolean {
   // Moved aside while still locked: a process starting now cannot claim a name it no longer has.
   let target = runDir
   try {
-    const aside = path.join(path.dirname(runDir), `.removing-${os.pid()}-${removals++}`)
+    const aside = path.join(
+      path.dirname(runDir),
+      `.removing-${os.pid()}-${REMOVAL_TOKEN}-${removals++}`
+    )
     fs.renameSync(runDir, aside)
     target = aside
   } catch {

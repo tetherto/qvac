@@ -27,7 +27,7 @@ Examples:
 
   storage
     .command('remove-app')
-    .description("Remove an app's model links and registry stores")
+    .description("Remove an app's model links, KV caches and registry stores")
     .argument('<appName>', 'The app, as the listing names it')
     .option('--force', 'Also act while the app is running; loaded models stay')
     .option('--json', 'Output the result as JSON')

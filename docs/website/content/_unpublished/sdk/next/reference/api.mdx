@@ -415,7 +415,7 @@ Lists the apps that keep storage in this home, with the models each links and wh
 **Signature**:
 
 ```ts
-function cleanupStorage(params?: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: AppStorage[]; removed: string[]; skipped: CleanupStorageSkip[]; partials: number }>;
+function cleanupStorage(params?: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: AppStorage[]; unlinked: AppStorageModel[]; removed: string[]; skipped: CleanupStorageSkip[]; partials: number }>;
 ```
 
 **Throws**:

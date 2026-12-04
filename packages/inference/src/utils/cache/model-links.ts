@@ -86,6 +86,12 @@ class CannotWriteLinksError extends Error {
 let copyMode = false
 let cannotLinkWarned = false
 let tempCounter = 0
+// Engines in one process share the pid, so the pid alone does not keep their temporary names apart.
+const TEMP_TOKEN = Math.random().toString(36).slice(2, 10)
+
+function temporaryName(link: string): string {
+  return `${link}.${os.pid()}-${TEMP_TOKEN}-${tempCounter++}${TEMP_LINK_SUFFIX}`
+}
 let restoring: Promise<void> | null = null
 
 /** A path's place in the shared folder, with `/` separators. `null` outside it. */
@@ -293,7 +299,7 @@ async function linkFile(
   // Built under a temporary name and renamed over the link, so a link is never
   // half made. The pid keeps processes of one app off each other's names.
   if (copyMode) return copyIntoApp(shared, link, signal)
-  const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
+  const temporary = temporaryName(link)
   try {
     try {
       await fsPromises.link(shared, temporary)
@@ -331,7 +337,7 @@ async function copyIntoApp(
     const linkStats = await statOrNull(link)
     if (linkStats && isCurrentLink(sharedStats, linkStats, link)) return
     const source = `${link}${COPY_SOURCE_SUFFIX}`
-    const temporary = `${link}.${os.pid()}-${tempCounter++}${TEMP_LINK_SUFFIX}`
+    const temporary = temporaryName(link)
     try {
       await fsPromises.copyFile(shared, temporary)
       // Dropped before the copy changes, so a record never describes other bytes.
@@ -606,11 +612,9 @@ export async function removeUnitForApp(
     await fsPromises.rm(link, { recursive: true, force: true })
     await fsPromises.rm(`${link}${COPY_SOURCE_SUFFIX}`, { force: true })
     await removeStaleTempLinks(link)
-    if (options.linkOnly === true) {
-      // The caller holds the download locks, so no download writes these.
-      if (options.removePartials === true) await removePartialsUnder(fromUnit(modelsDir, unit))
-      return 'kept'
-    }
+    // Before any early return: the caller holds the download locks, so no download writes these.
+    if (options.removePartials === true) await removePartialsUnder(fromUnit(modelsDir, unit))
+    if (options.linkOnly === true) return 'kept'
     // A process that loads the model from the shared path holds this mark.
     // Created if missing and held through the removal, so a reader arriving meanwhile waits.
     const sharedMark = sharedMarkPath(modelsDir, unit)
