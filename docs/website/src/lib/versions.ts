@@ -85,7 +85,8 @@ export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = [
     kind: 'collection',
     path: '/cli',
     versions: [
-      { version: 'v0.21', folder: '(v0.21)' },
+      { version: 'v0.22', folder: '(v0.22)' },
+      { version: 'v0.21', folder: 'v0.21' },
       { version: 'v0.20', folder: 'v0.20' },
       { version: 'v0.19', folder: 'v0.19' },
     ],
