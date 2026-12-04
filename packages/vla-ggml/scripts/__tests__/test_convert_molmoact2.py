@@ -240,6 +240,36 @@ def tiny_tensors(t=TINY, seed=0):
     return out
 
 
+# Think checkpoint: per-layer depth gate plus depth-reasoning config keys.
+THINK_DEPTH = {
+    "depth_mode": 2, "num_depth_codes": 100, "num_depth_tokens": 6,
+    "depth_output_token_id": 60, "depth_start_token_id": 61, "depth_end_token_id": 62,
+    # Equals depth_end_token_id, so the range overlaps a marker id and exercises
+    # the de-duplication.
+    "depth_token_start_id": 62,
+}
+THINK_HORIZON_BIG = 20  # makes horizon * 16 exceed num_depth_codes + 8
+
+
+def tiny_think_config(t=TINY):
+    cfg = tiny_config(t)
+    cfg.update(THINK_DEPTH)
+    cfg.update(action_expert_depth_gate=True, action_expert_depth_gate_per_layer=True,
+               enable_depth_reasoning=True)
+    return cfg
+
+
+def tiny_think_tensors(t=TINY, seed=1):
+    rng = np.random.default_rng(seed)
+    out = tiny_tensors(t)
+    kv_dim = t["llm_kv"] * t["llm_head_dim"]
+    for i in range(t["llm_layers"]):
+        name = f"model.action_expert_depth_gate.{i}"
+        out[f"{name}.weight"] = rng.standard_normal((1, kv_dim)).astype(np.float32)
+        out[f"{name}.bias"] = rng.standard_normal((1,)).astype(np.float32)
+    return out
+
+
 def write_tiny_checkpoint(directory, tensors=None, config=None):
     directory = Path(directory)
     tensors = tiny_tensors() if tensors is None else tensors
@@ -387,6 +417,25 @@ class SyntheticCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "depth_gate"):
             converter.convert(other, self.dir / "z.gguf", "f32")
 
+    def test_shared_depth_gate_is_rejected(self):
+        cfg = tiny_think_config()
+        cfg["action_expert_depth_gate_per_layer"] = False
+        other = self.dir / "ckpt5"
+        other.mkdir()
+        write_tiny_checkpoint(other, tiny_think_tensors(), cfg)
+        with self.assertRaisesRegex(ValueError, "single shared gate"):
+            converter.convert(other, self.dir / "w.gguf", "f32")
+
+    def test_depth_gate_layer_count_must_match_llm_layers(self):
+        tensors = tiny_think_tensors()
+        for n in ("weight", "bias"):
+            del tensors[f"model.action_expert_depth_gate.{TINY['llm_layers'] - 1}.{n}"]
+        other = self.dir / "ckpt6"
+        other.mkdir()
+        write_tiny_checkpoint(other, tensors, tiny_think_config())
+        with self.assertRaisesRegex(ValueError, "one per LLM layer"):
+            converter.convert(other, self.dir / "v.gguf", "f32")
+
     def test_verify_catches_corrupted_bytes(self):
         out = self.convert("f32")
         reader = GGUFReader(str(out))
@@ -399,6 +448,111 @@ class SyntheticCheckpointTests(unittest.TestCase):
             fh.write(bytes([first[0] ^ 0xFF]))
         with self.assertRaisesRegex(RuntimeError, "expert.blk.0.attn_k.weight"):
             converter.verify(self.ckpt, out, "f32", False)
+
+
+@unittest.skipUnless(HAVE_DEPS, "needs numpy, safetensors and gguf")
+class ThinkCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def make(self, config=None, tensors=None, name="think"):
+        d = self.dir / name
+        d.mkdir()
+        tensors = tiny_think_tensors() if tensors is None else tensors
+        write_tiny_checkpoint(d, tensors, config or tiny_think_config())
+        return d, tensors
+
+    def test_gate_tensors_mapped_f32_and_f16(self):
+        d, src = self.make()
+        kv_dim = TINY["llm_kv"] * TINY["llm_head_dim"]
+        for outtype in ("f32", "f16"):
+            out = self.dir / f"t-{outtype}.gguf"
+            info = converter.convert(d, out, outtype)
+            converter.verify(d, out, outtype)
+            reader = GGUFReader(str(out))
+            types = {t.name: t.tensor_type.name for t in reader.tensors}
+            for i in range(TINY["llm_layers"]):
+                w = gguf_tensor(reader, f"expert.blk.{i}.depth_gate.weight")
+                self.assertEqual(w.shape, (1, kv_dim))
+                np.testing.assert_array_equal(
+                    w, src[f"model.action_expert_depth_gate.{i}.weight"])
+                np.testing.assert_array_equal(
+                    gguf_tensor(reader, f"expert.blk.{i}.depth_gate.bias"),
+                    src[f"model.action_expert_depth_gate.{i}.bias"])
+                self.assertEqual(types[f"expert.blk.{i}.depth_gate.weight"], "F32")
+                self.assertEqual(types[f"expert.blk.{i}.depth_gate.bias"], "F32")
+        gate_names = [t.name for t in reader.tensors if "depth_gate" in t.name]
+        self.assertEqual(len(gate_names), 2 * TINY["llm_layers"])
+        self.assertEqual(set(info["skipped"]), {"model.transformer.rotary_emb.inv_freq"})
+
+    def test_lm_head_defaults_on_for_depth_reasoning(self):
+        d, src = self.make()
+        out = self.dir / "auto.gguf"
+        converter.convert(d, out, "f32")
+        reader = GGUFReader(str(out))
+        self.assertTrue(kv(reader, "molmoact2.has_lm_head"))
+        np.testing.assert_array_equal(gguf_tensor(reader, "output.weight"), src["lm_head.weight"])
+
+    def test_explicit_no_lm_head_errors(self):
+        d, _ = self.make()
+        with self.assertRaisesRegex(ValueError, "needs lm_head"):
+            converter.convert(d, self.dir / "no.gguf", "f32", include_lm_head=False)
+        self.assertFalse((self.dir / "no.gguf").exists())
+
+    def test_depth_config_without_lm_head_tensor_errors(self):
+        tensors = tiny_think_tensors()
+        del tensors["lm_head.weight"]
+        d, _ = self.make(tensors=tensors)
+        with self.assertRaisesRegex(KeyError, "lm_head.weight"):
+            converter.convert(d, self.dir / "nolm.gguf", "f32")
+
+    def test_depth_kv(self):
+        d, _ = self.make()
+        out = self.dir / "kv.gguf"
+        converter.convert(d, out, "f32")
+        reader = GGUFReader(str(out))
+        p = "molmoact2."
+        self.assertTrue(kv(reader, p + "depth.enabled"))
+        self.assertEqual(kv(reader, p + "depth.mode"), THINK_DEPTH["depth_mode"])
+        self.assertEqual(kv(reader, p + "depth.num_codes"), THINK_DEPTH["num_depth_codes"])
+        self.assertEqual(kv(reader, p + "depth.num_tokens"), THINK_DEPTH["num_depth_tokens"])
+        for cfg_key in ("depth_output_token_id", "depth_start_token_id", "depth_end_token_id",
+                        "depth_token_start_id"):
+            self.assertEqual(kv(reader, p + "token." + cfg_key.removesuffix("_id")),
+                             THINK_DEPTH[cfg_key])
+        # horizon 3 * 16 = 48 < 100 + 8
+        self.assertEqual(kv(reader, p + "depth.max_decode_steps"),
+                         THINK_DEPTH["num_depth_codes"] + converter.DEPTH_DECODE_EXTRA_STEPS)
+        start = THINK_DEPTH["depth_token_start_id"]
+        want = list(dict.fromkeys(
+            [60, 61, 62] + list(range(start, start + THINK_DEPTH["num_depth_tokens"]))))
+        self.assertEqual(want, [60, 61, 62, 63, 64, 65, 66, 67])
+        self.assertEqual(list(kv(reader, p + "expert.depth_gate_token_ids")), want)
+
+    def test_max_decode_steps_uses_horizon_when_larger(self):
+        t = dict(TINY, horizon=THINK_HORIZON_BIG)
+        cfg = tiny_think_config(t)
+        d, _ = self.make(config=cfg, name="bigh")
+        out = self.dir / "bigh.gguf"
+        converter.convert(d, out, "f32")
+        steps = kv(GGUFReader(str(out)), "molmoact2.depth.max_decode_steps")
+        self.assertEqual(steps, THINK_HORIZON_BIG * converter.DEPTH_DECODE_STEPS_PER_ACTION)
+
+    def test_base_checkpoint_only_gains_depth_enabled_false(self):
+        d = self.dir / "base"
+        d.mkdir()
+        write_tiny_checkpoint(d)
+        out = self.dir / "base.gguf"
+        converter.convert(d, out, "f32")
+        reader = GGUFReader(str(out))
+        self.assertFalse(kv(reader, "molmoact2.depth.enabled"))
+        self.assertFalse(kv(reader, "molmoact2.has_lm_head"))
+        extra = [k for k in reader.fields if k.startswith("molmoact2.depth.")
+                 or "depth" in k.split("molmoact2.", 1)[-1]]
+        self.assertEqual(extra, ["molmoact2.depth.enabled"])
+        self.assertFalse(any("depth_gate" in t.name for t in reader.tensors))
 
 
 # ---------------------------------------------------------------------------

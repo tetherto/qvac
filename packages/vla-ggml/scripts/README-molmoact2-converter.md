@@ -31,7 +31,7 @@ python3 convert_molmoact2_to_gguf.py \
 | Flag | Meaning |
 |---|---|
 | `--outtype f16\|f32` | Output dtype policy, default `f16`, see [Dtype policy](#dtype-policy). |
-| `--include-lm-head` | Also write `lm_head` as `output.weight`. Off by default, see [Skipped tensors](#skipped-tensors). |
+| `--include-lm-head` / `--no-include-lm-head` | Write `lm_head` as `output.weight`. Default is auto: on when `config.json` has `enable_depth_reasoning`, off otherwise. `--no-include-lm-head` is an error for a depth-reasoning checkpoint. See [Skipped tensors](#skipped-tensors). |
 | `--verify` | Re-open the GGUF and compare every tensor against the safetensors bytes after undoing the layout changes below: bit-exact for F32, exact `astype(float16)` rounding for F16. Fails on any missing, extra, mis-shaped or mis-typed tensor and on any source tensor not checked. |
 
 Tensors are mmapped out of the shards and written one at a time, so peak
@@ -40,7 +40,7 @@ checkpoint. The file is written as `<out>.partial` and renamed when done.
 
 The converter reads hparams from `config.json` and `processor_config.json`
 and checks each one against the tensor shapes. Config variants the schema
-does not describe (depth gate on, post-norm decoder, rope scaling layers,
+does not describe (a single shared depth gate, a per-layer depth gate whose layer count differs from the LLM, post-norm decoder, rope scaling layers,
 qkv bias, continuous state, tied embeddings) are rejected, as is any
 checkpoint tensor that is neither mapped nor in the skip list.
 
@@ -90,6 +90,7 @@ expert.blk.[n].attn_out.{weight,bias}
 expert.blk.[n].cross_q.{weight,bias}
 expert.blk.[n].cross_out.{weight,bias}
 expert.blk.[n].ffn_{gate,up,down}.{weight,bias}
+expert.blk.[n].depth_gate.{weight,bias}      (1, 1024) and (1,), Think only, from model.action_expert_depth_gate.[n]
 expert.final.modulation.{weight,bias}     (1536, 768), [shift | scale]
 expert.action_out.{weight,bias}     final_layer.linear, 768 -> 32
 ```
@@ -122,7 +123,7 @@ RoPE, which is what HF `rotate_half` and the expert's own rotation compute.
 
 | Source | Why |
 |---|---|
-| `lm_head.weight` | Text logits. The continuous action path (`predict_action(inference_action_mode="continuous")` -> `MolmoAct2Model.generate_actions_from_inputs`) runs the base model and reads the per-layer KV cache; it never calls `lm_head`. Discrete-action decoding and depth reasoning do, so `--include-lm-head` writes it as `output.weight` (154624 rows: it has no rows for the 128 extra tokens). |
+| `lm_head.weight` | Text logits. The continuous action path (`predict_action(inference_action_mode="continuous")` -> `MolmoAct2Model.generate_actions_from_inputs`) runs the base model and reads the per-layer KV cache; it never calls `lm_head`. Discrete-action decoding and depth reasoning do, so `--include-lm-head` (automatic for depth-reasoning checkpoints) writes it as `output.weight` (`text.vocab_size` rows: 154624 for MolmoAct2, 155648 for MolmoAct2-Think; no rows for the 128 extra tokens). |
 | `model.transformer.rotary_emb.inv_freq` | RoPE buffer, rebuilt from `molmoact2.text.rope_freq_base` and `head_dim`. The test checks the buffer equals `1 / theta^(2i/d)`. |
 
 ## Dtype policy
@@ -133,6 +134,7 @@ RoPE, which is what HF `rotate_half` and the expert's own rotation compute.
 | `token_embd.weight` | F32 | F16 (row lookup, standard llama.cpp practice) |
 | `*.modulation.weight` (adaLN) | F32 | F32: shift/scale/gate sit on the residual path, the same guardrail pi05 keeps on its `.ada.` weights |
 | `v.position_embd.weight` | F32 | F32: added to activations, small |
+| `expert.blk.[n].depth_gate.weight` (Think only, shape `[1, 1024]`) | F32 | F32: logit row of a sigmoid gate on the cross-attention context, tiny |
 | norms, biases (rank 1) | F32 | F32 |
 
 No quantised profile yet. Quantisation needs its own parity sweep, as pi05
@@ -147,7 +149,7 @@ All keys are prefixed `molmoact2.` unless they start with `general.`.
 | `general.name` | str | `MolmoAct2` | |
 | `general.source.huggingface.repository` | str | `allenai/MolmoAct2` | |
 | `outtype` | str | `f32` / `f16` | flag |
-| `has_lm_head` | bool | `false` | flag |
+| `has_lm_head` | bool | `false` (`true` for Think) | flag or auto |
 | `vision.image_size` | u32 | 378 | vit_config, processor |
 | `vision.patch_size` | u32 | 14 | |
 | `vision.num_patches` | u32 | 729 | `image_num_pos` |
@@ -187,6 +189,11 @@ All keys are prefixed `molmoact2.` unless they start with `general.`.
 | `token.state_start_token` / `state_end_token` / `state_token_start` | u32 | 151673 / 151674 / 151675 | `<state_k>` = 151675 + k |
 | `token.action_output_token` / `action_start_token` / `action_end_token` / `action_token_start` | u32 | 151931 / 151932 / 151933 / 151934 | |
 | `token.num_state_tokens` / `num_action_tokens` | u32 | 256 / 2048 | |
+| `depth.enabled` | bool | `false` (`true` for Think) | `enable_depth_reasoning` |
+| `depth.mode` / `num_codes` / `num_tokens` | u32 | Think only: 2 / 100 / 128 | `depth_mode`, `num_depth_codes`, `num_depth_tokens` |
+| `token.depth_output_token` / `depth_start_token` / `depth_end_token` / `depth_token_start` | u32 | Think only: 153982 / 153983 / 153984 / 153985 | `<depth_k>` = 153985 + k |
+| `depth.max_decode_steps` | u32 | Think only: `max(num_codes + 8, max_action_horizon * 16, 1)` | `_max_depth_decode_steps` in modeling_molmoact2.py |
+| `expert.depth_gate_token_ids` | i32[] | Think only: `[depth_output, depth_start, depth_end]` then `depth_token_start .. + num_tokens`, de-duplicated in order | `_resolve_depth_gate_token_ids`; positions the gate applies to |
 | `action_mode` | str | `both` | |
 | `expert.num_layers` / `hidden_size` / `num_heads` / `head_dim` | u32 | 36 / 768 / 8 / 96 | block `i` cross-attends to LLM layer `i` |
 | `expert.ffn_length` | u32 | 3072 | `round_up(768 * 4.0, 256)` |

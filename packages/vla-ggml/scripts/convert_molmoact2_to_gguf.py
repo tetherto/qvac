@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ai2 MolmoAct2 (allenai/MolmoAct2) HF checkpoint -> one unified GGUF.
+"""Ai2 MolmoAct2 (allenai/MolmoAct2, MolmoAct2-Think-LIBERO) HF checkpoint -> one unified GGUF.
 
 Reads the transformers ``trust_remote_code`` checkpoint directory (sharded
 F32 safetensors + ``config.json`` + ``processor_config.json`` +
@@ -71,6 +71,7 @@ PT_PROJ = "model.vision_backbone.image_projector"
 PT_LLM = "model.transformer"
 PT_EXPERT = "model.action_expert"
 PT_LM_HEAD = "lm_head.weight"
+PT_DEPTH_GATE = "model.action_expert_depth_gate"
 PT_ROPE_INV_FREQ = f"{PT_LLM}.rotary_emb.inv_freq"
 
 # The 9 adaLN chunks of ActionExpertBlock.modulation, in the order
@@ -238,6 +239,10 @@ AE_NORM_EPS = 1e-6
 AE_ROPE_THETA = 10000.0
 # SinusoidalTimeEmbedding uses exp(-log(10000) * i / (half_dim - 1)).
 AE_TIME_MAX_PERIOD = 10000.0
+# Depth decode budget from _max_depth_decode_steps in modeling_molmoact2.py:
+# max(num_depth_codes + 8, action_horizon * 16, 1).
+DEPTH_DECODE_EXTRA_STEPS = 8
+DEPTH_DECODE_STEPS_PER_ACTION = 16
 
 
 def _round_up_multiple(value: int, multiple_of: int) -> int:
@@ -354,11 +359,11 @@ def read_hparams(ckpt_dir: Path, ckpt: SafetensorsCheckpoint) -> Hparams:
         num_state_tokens=int(cfg["num_state_tokens"]),
         raw=cfg,
     )
-    _check_supported(hp)
+    _check_supported(hp, ckpt)
     return hp
 
 
-def _check_supported(hp: Hparams) -> None:
+def _check_supported(hp: Hparams, ckpt: SafetensorsCheckpoint | None = None) -> None:
     """Reject config variants the KV schema below does not describe."""
     cfg, txt, ae = hp.raw, hp.raw["text_config"], hp.raw["action_expert_config"]
     unsupported = []
@@ -367,7 +372,18 @@ def _check_supported(hp: Hparams) -> None:
     if hp.ae_layers != hp.llm_layers:
         unsupported.append("action expert needs one block per LLM layer")
     if cfg.get("action_expert_depth_gate"):
-        unsupported.append("action_expert_depth_gate=true (depth-gate weights not mapped)")
+        if not cfg.get("action_expert_depth_gate_per_layer"):
+            unsupported.append("action_expert_depth_gate=true with "
+                               "action_expert_depth_gate_per_layer=false (single shared gate; "
+                               "only the per-layer gate is mapped)")
+        elif ckpt is not None:
+            gate_layers = {
+                int(k[len(PT_DEPTH_GATE) + 1:].split(".")[0]) for k in ckpt.names()
+                if k.startswith(PT_DEPTH_GATE + ".")
+            }
+            if gate_layers != set(range(hp.llm_layers)):
+                unsupported.append(f"depth gate stores layers {sorted(gate_layers)}, "
+                                   f"expected one per LLM layer (0..{hp.llm_layers - 1})")
     if txt.get("norm_after"):
         unsupported.append("text_config.norm_after=true (post-norm decoder)")
     if txt.get("rope_scaling_layers") is not None:
@@ -456,9 +472,24 @@ class _PlanBuilder:
             begin += n
 
 
+def depth_reasoning_enabled(hp: Hparams) -> bool:
+    return bool(hp.raw.get("enable_depth_reasoning"))
+
+
+def resolve_include_lm_head(hp: Hparams, requested: bool | None) -> bool:
+    """None means auto: on for depth-reasoning checkpoints, off otherwise."""
+    if requested is None:
+        return depth_reasoning_enabled(hp)
+    if not requested and depth_reasoning_enabled(hp):
+        raise ValueError("enable_depth_reasoning=true needs lm_head (depth tokens are decoded "
+                         "greedily); drop --no-include-lm-head")
+    return requested
+
+
 def build_plan(hp: Hparams, ckpt: SafetensorsCheckpoint,
                include_lm_head: bool) -> tuple[list[TensorPlan], dict[str, str]]:
     """Return (plans in write order, {skipped source key: reason})."""
+    resolve_include_lm_head(hp, include_lm_head)
     b = _PlanBuilder(ckpt)
 
     # Vision tower (fabric-style v.* names). patch_embedding is a Linear over
@@ -537,6 +568,9 @@ def build_plan(hp: Hparams, ckpt: SafetensorsCheckpoint,
         b.linear(f"{dst}.ffn_gate", f"{src}.mlp.gate_proj", hp.ae_ffn, ah)
         b.linear(f"{dst}.ffn_up", f"{src}.mlp.up_proj", hp.ae_ffn, ah)
         b.linear(f"{dst}.ffn_down", f"{src}.mlp.down_proj", ah, hp.ae_ffn)
+        if hp.raw.get("action_expert_depth_gate"):
+            # nn.Linear(llm_kv_dim, 1) per layer, gating that layer's context KV.
+            b.linear(f"{dst}.depth_gate", f"{PT_DEPTH_GATE}.{i}", 1, hp.ae_kv_input_dim)
     b.linear("expert.final.modulation", f"{PT_EXPERT}.final_layer.modulation.linear",
              len(FINAL_MODULATION_LAYOUT) * ah, ah)
     b.linear("expert.action_out", f"{PT_EXPERT}.final_layer.linear", hp.max_action_dim, ah)
@@ -590,7 +624,9 @@ OUTTYPES = ("f32", "f16")
 #   v.position_embd.weight  added to activations, not a matmul; small.
 #   *.modulation.weight     adaLN shift/scale/gate on the residual path; same
 #                           F32 guardrail pi05 keeps for its `.ada.` weights.
-F32_KEEP_SUFFIXES = ("v.position_embd.weight", ".modulation.weight")
+#   *.depth_gate.weight     (1, kv_dim) logit row of a sigmoid gate on the cross-attention
+#                           context; tiny, and an F16 rounding shifts the gate on every step.
+F32_KEEP_SUFFIXES = ("v.position_embd.weight", ".modulation.weight", ".depth_gate.weight")
 
 
 def target_dtype(name: str, shape: Sequence[int], outtype: str) -> GGMLQuantizationType:
@@ -702,6 +738,7 @@ def write_kv(writer: GGUFWriter, hp: Hparams, norm_stats: dict, outtype: str,
         writer.add_uint32(k + "token." + key.removesuffix("_id"), int(cfg[key]))
     writer.add_uint32(k + "token.num_state_tokens", hp.num_state_tokens)
     writer.add_uint32(k + "token.num_action_tokens", int(cfg["num_action_tokens"]))
+    write_depth_kv(writer, hp)
 
     # Action expert.
     writer.add_string(k + "action_mode", str(cfg["action_mode"]))
@@ -739,6 +776,39 @@ def write_kv(writer: GGUFWriter, hp: Hparams, norm_stats: dict, outtype: str,
     writer.add_string(k + "state_format", str(cfg["state_format"]))
 
     write_norm_stats_kv(writer, norm_stats)
+
+
+def depth_gate_token_ids(cfg: dict) -> list[int]:
+    # Mirrors MolmoAct2ForConditionalGeneration._resolve_depth_gate_token_ids:
+    # the three marker tokens, then the depth token range, de-duplicated in order.
+    ids = [int(cfg[key]) for key in ("depth_output_token_id", "depth_start_token_id",
+                                     "depth_end_token_id") if cfg.get(key) is not None]
+    if cfg.get("depth_token_start_id") is not None and int(cfg.get("num_depth_tokens") or 0) > 0:
+        start = int(cfg["depth_token_start_id"])
+        ids.extend(range(start, start + int(cfg["num_depth_tokens"])))
+    return list(dict.fromkeys(ids))
+
+
+def write_depth_kv(writer: GGUFWriter, hp: Hparams) -> None:
+    cfg = hp.raw
+    k = f"{ARCH}."
+    enabled = depth_reasoning_enabled(hp)
+    writer.add_bool(k + "depth.enabled", enabled)
+    if not enabled:
+        return
+    num_codes = int(cfg["num_depth_codes"])
+    writer.add_uint32(k + "depth.mode", int(cfg["depth_mode"]))
+    writer.add_uint32(k + "depth.num_codes", num_codes)
+    writer.add_uint32(k + "depth.num_tokens", int(cfg["num_depth_tokens"]))
+    for key in ("depth_output_token_id", "depth_start_token_id", "depth_end_token_id",
+                "depth_token_start_id"):
+        writer.add_uint32(k + "token." + key.removesuffix("_id"), int(cfg[key]))
+    # Same formula as MolmoAct2ForConditionalGeneration._max_depth_decode_steps.
+    writer.add_uint32(k + "depth.max_decode_steps",
+                      max(num_codes + DEPTH_DECODE_EXTRA_STEPS,
+                          hp.max_action_horizon * DEPTH_DECODE_STEPS_PER_ACTION, 1))
+    if cfg.get("action_expert_depth_gate"):
+        _add_i32_array(writer, k + "expert.depth_gate_token_ids", depth_gate_token_ids(cfg))
 
 
 def write_norm_stats_kv(writer: GGUFWriter, norm_stats: dict) -> None:
@@ -780,9 +850,10 @@ def write_norm_stats_kv(writer: GGUFWriter, norm_stats: dict) -> None:
 
 
 def convert(ckpt_dir: Path, out_path: Path, outtype: str = "f16",
-            include_lm_head: bool = False) -> dict[str, Any]:
+            include_lm_head: bool | None = None) -> dict[str, Any]:
     ckpt = SafetensorsCheckpoint(ckpt_dir)
     hp = read_hparams(ckpt_dir, ckpt)
+    include_lm_head = resolve_include_lm_head(hp, include_lm_head)
     plans, skipped = build_plan(hp, ckpt, include_lm_head)
     norm_stats = json.loads((ckpt_dir / hp.raw.get("norm_stats_filename", "norm_stats.json")).read_text())
 
@@ -828,11 +899,12 @@ def convert(ckpt_dir: Path, out_path: Path, outtype: str = "f16",
 
 
 def verify(ckpt_dir: Path, gguf_path: Path, outtype: str,
-           include_lm_head: bool) -> dict[str, Any]:
+           include_lm_head: bool | None = None) -> dict[str, Any]:
     from gguf import GGUFReader
 
     ckpt = SafetensorsCheckpoint(ckpt_dir)
     hp = read_hparams(ckpt_dir, ckpt)
+    include_lm_head = resolve_include_lm_head(hp, include_lm_head)
     plans, skipped = build_plan(hp, ckpt, include_lm_head)
     reader = GGUFReader(str(gguf_path), "r")
     got = {t.name: t for t in reader.tensors}
@@ -888,14 +960,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--checkpoint", type=Path, required=True,
-                        help="Local HF snapshot dir of allenai/MolmoAct2 (safetensors + configs + norm_stats.json).")
+                        help="Local HF snapshot dir of allenai/MolmoAct2 or MolmoAct2-Think-LIBERO (safetensors + configs + norm_stats.json).")
     parser.add_argument("--out", type=Path, required=True, help="Output GGUF path.")
     parser.add_argument("--outtype", choices=OUTTYPES, default="f16",
                         help="f16 (default): 2-D matmul weights and the token embedding F16, "
                              "everything else F32. f32: bit-exact copy for parity.")
-    parser.add_argument("--include-lm-head", action="store_true",
-                        help="Also write lm_head as output.weight (discrete-action / text "
-                             "decoding). The continuous action path does not use it.")
+    parser.add_argument("--include-lm-head", action=argparse.BooleanOptionalAction, default=None,
+                        help="Write lm_head as output.weight (discrete-action / text / depth "
+                             "decoding). Default: on when config.json has "
+                             "enable_depth_reasoning, off otherwise. --no-include-lm-head "
+                             "is an error for a depth-reasoning checkpoint.")
     parser.add_argument("--verify", action="store_true",
                         help="After writing, re-read the GGUF and compare every tensor "
                              "against the safetensors bytes (bit-exact for f32, exact "
