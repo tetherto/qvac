@@ -465,27 +465,27 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 
 `--no-default` leaves the QVAC surface out. `qvac serve openai` is a deprecated alias for `qvac serve --openai --no-default`.
 
-| Flag                             | Description                                                                                                                                         |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c, --config <path>`            | Config file path (default: auto-detect `qvac.config.*`).                                                                                            |
-| `-p, --port <number>`            | Port to listen on (default: `11435`).                                                                                                               |
-| `-H, --host <address>`           | Host to bind to (default: `127.0.0.1`).                                                                                                             |
-| `--model <alias>`                | Force a model alias to preload at startup (repeatable; must be in config). Models not preloaded still load lazily on first request.                 |
-| `--api-key <key>`                | Require Bearer authentication. Recommended for every non-loopback bind.                                                                             |
-| `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                             |
-| `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                          |
-| `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                          |
-| `--cors-origin <origin>`         | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed).                                                                           |
-| `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                    |
-| `--allow-any-host`               | Accept any `Host` header, turning off DNS-rebinding protection.                                                                                     |
-| `--enable-admin`                 | Allow the admin-only routes (runtime suspend/resume, plugin invoke). Needs `--api-key` on a non-loopback bind, even with `--allow-unauthenticated`. |
-| `--public-base-url <url>`        | Externally reachable origin required for image `response_format=url`.                                                                               |
-| `--docs`                         | Mount Swagger UI at `/docs` and add same-port loopback CORS origins.                                                                                |
-| `--no-lazy-load`                 | Disable lazy loading; a request for an unloaded model returns `503 model_not_loaded`.                                                               |
-| `--load-concurrency <n>`         | Max simultaneous model loads (default: `1`).                                                                                                        |
-| `--load-timeout <ms>`            | Per-load timeout in milliseconds (default: unbounded).                                                                                              |
-| `--no-cancel-load-on-disconnect` | Keep loading a model even if the client that triggered the load disconnects.                                                                        |
-| `-v, --verbose`                  | Detailed output.                                                                                                                                    |
+| Flag                             | Description                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c, --config <path>`            | Config file path (default: auto-detect `qvac.config.*`).                                                                                                              |
+| `-p, --port <number>`            | Port to listen on (default: `11435`).                                                                                                                                 |
+| `-H, --host <address>`           | Host to bind to (default: `127.0.0.1`).                                                                                                                               |
+| `--model <alias>`                | Force a model alias to preload at startup (repeatable; must be in config). Models not preloaded still load lazily on first request.                                   |
+| `--api-key <key>`                | Require Bearer authentication. Recommended for every non-loopback bind.                                                                                               |
+| `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                                               |
+| `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                                            |
+| `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                                            |
+| `--cors-origin <origin>`         | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed).                                                                                             |
+| `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                                      |
+| `--allow-any-host`               | Accept any `Host` header, turning off DNS-rebinding protection.                                                                                                       |
+| `--enable-admin`                 | Allow the admin-only routes (runtime suspend/resume, plugin invoke, fine-tuning jobs). Needs `--api-key` on a non-loopback bind, even with `--allow-unauthenticated`. |
+| `--public-base-url <url>`        | Externally reachable origin required for image `response_format=url`.                                                                                                 |
+| `--docs`                         | Mount Swagger UI at `/docs` and add same-port loopback CORS origins.                                                                                                  |
+| `--no-lazy-load`                 | Disable lazy loading; a request for an unloaded model returns `503 model_not_loaded`.                                                                                 |
+| `--load-concurrency <n>`         | Max simultaneous model loads (default: `1`).                                                                                                                          |
+| `--load-timeout <ms>`            | Per-load timeout in milliseconds (default: unbounded).                                                                                                                |
+| `--no-cancel-load-on-disconnect` | Keep loading a model even if the client that triggered the load disconnects.                                                                                          |
+| `-v, --verbose`                  | Detailed output.                                                                                                                                                      |
 
 With lazy loading on (the default), the server starts even when some preload models fail; a failed model still loads lazily on the next request. With `--no-lazy-load`, preloaded models are the only ones that can serve, so if every preload model fails the server exits non-zero instead of listening — under a supervisor (systemd, Docker) that surfaces the failure rather than a running-but-empty server. The worker stderr behind the failure (for example a missing addon) is logged either way.
 
