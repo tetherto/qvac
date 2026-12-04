@@ -16,7 +16,14 @@ export const TOOL_DIALECTS = [
 export type ToolDialect = (typeof TOOL_DIALECTS)[number]
 
 /** The contract's `constants.VectorIndexStorage`. */
-export const VECTOR_INDEX_STORAGES = ['f32', 'q8', 'q4', 'turbovec-q4', 'turbovec-q2'] as const
+export const VECTOR_INDEX_STORAGES = [
+  'f32',
+  'q8',
+  'q4',
+  'turbovec-q4',
+  'turbovec-q3',
+  'turbovec-q2'
+] as const
 export type VectorIndexStorage = (typeof VECTOR_INDEX_STORAGES)[number]
 
 /** A decision state, question instruction or criterion: any JSON value. */
