@@ -6,6 +6,7 @@ const fs = require('bare-fs')
 const { loadDecoder, runDecoder } = require('../helpers/ffmpeg-decoder-helper')
 const { isMobile, getAssetPath } = require('./utils')
 const { FFmpegDecoder } = require('../..')
+const { ERR_CODES } = require('../../utils/error.js')
 
 function sampleMp3() {
   return isMobile
@@ -438,6 +439,81 @@ test('FFmpegDecoder - decodes multiple audio formats', async (t) => {
   } finally {
     await decoder.unload()
     await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+})
+
+function fixture(name) {
+  return path.join(__dirname, '../fixtures', name)
+}
+
+async function decodeFile(filePath, config = {}) {
+  const decoder = new FFmpegDecoder({
+    config: { audioFormat: 's16le', sampleRate: 16000, ...config }
+  })
+  await decoder.load()
+  try {
+    const response = decoder.run(fs.createReadStream(filePath), { retainOutput: false })
+    let bytes = 0
+    response.onUpdate(({ outputArray }) => {
+      bytes += outputArray.length
+    })
+    await response.await()
+    return { bytes, codecName: response.stats.codecName }
+  } finally {
+    await decoder.unload()
+  }
+}
+
+// Each fixture is 2 s of example/sample.mp3 in a container with a second stream.
+const TWO_SECONDS_S16LE = 2 * 16000 * 2
+
+test('FFmpegDecoder - decodes the audio of files with cover art', { skip: isMobile }, async (t) => {
+  for (const [name, codec] of [
+    ['cover-art.mp3', 'mp3'],
+    ['cover-art.m4a', 'aac']
+  ]) {
+    const { bytes, codecName } = await decodeFile(fixture(name))
+    t.is(codecName, codec, `${name} decodes its ${codec} stream`)
+    t.ok(bytes > TWO_SECONDS_S16LE * 0.75, `${name} yields its audio (${bytes} bytes)`)
+  }
+})
+
+test('FFmpegDecoder - decodes the audio track of a video', { skip: isMobile }, async (t) => {
+  for (const [name, codec] of [
+    ['video.mp4', 'aac'],
+    ['video.webm', 'opus']
+  ]) {
+    const { bytes, codecName } = await decodeFile(fixture(name))
+    t.is(codecName, codec, `${name} decodes its audio track, not stream 0`)
+    t.ok(bytes > TWO_SECONDS_S16LE * 0.75, `${name} yields its audio (${bytes} bytes)`)
+  }
+})
+
+test(
+  'FFmpegDecoder - an explicit streamIndex is decoded as given',
+  { skip: isMobile },
+  async (t) => {
+    // Stream 0 of video.mp4 is the video track. Unset, the audio track is chosen;
+    // set, stream 0 is decoded and fails instead of being swapped for the audio.
+    await t.exception(
+      decodeFile(fixture('video.mp4'), { streamIndex: 0 }),
+      'streamIndex 0 decodes the video track'
+    )
+  }
+)
+
+test('FFmpegDecoder - config.streamIndex wins over the top-level fallback, including 0', (t) => {
+  t.is(new FFmpegDecoder({ config: { streamIndex: 0 }, streamIndex: 1 }).config.streamIndex, 0)
+  t.is(new FFmpegDecoder({ config: {}, streamIndex: 1 }).config.streamIndex, 1)
+  t.is(new FFmpegDecoder().config.streamIndex, undefined, 'unset picks the best audio stream')
+})
+
+test('FFmpegDecoder - rejects input without an audio stream', { skip: isMobile }, async (t) => {
+  try {
+    await decodeFile(fixture('video-only.webm'))
+    t.fail('a video without audio should not decode')
+  } catch (error) {
+    t.is(error.code, ERR_CODES.NO_AUDIO_STREAM, 'fails with NO_AUDIO_STREAM')
   }
 })
 

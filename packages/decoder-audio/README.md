@@ -30,7 +30,7 @@ The SDK uses this package through `@qvac/inference` to decode audio input. Use i
 
 | Direction | Formats | Notes |
 | --- | --- | --- |
-| Input | MP3, M4A, OGG, FLAC, AAC, WAV | Listed as `FORMATS_NEEDING_DECODE` in `@qvac/decoder-audio/constants`; FFmpeg does the decoding |
+| Input | MP3, M4A, OGG, FLAC, AAC, WAV, WebM, MP4, Opus, Matroska, AIFF, CAF, 3GP | Listed as `FORMATS_NEEDING_DECODE` in `@qvac/decoder-audio/constants`; FFmpeg does the decoding. The audio stream is found in a video or beside cover art |
 | Output | Raw mono PCM, `s16le` (default) or `f32le` | Resampled to `sampleRate`, 16000 Hz by default |
 
 See [Configuration](docs/configuration.md) for the output options and [Constants](docs/api.md#constants) for the format lists.
