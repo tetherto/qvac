@@ -28,6 +28,17 @@ const CHANGELOG_EXTRA_SCAN_DIRS = Object.freeze({
   ])
 })
 
+/**
+ * The tag prefix and directory a package released under before it was renamed.
+ * Until it has a tag of its own, its changelog and release plan start from the
+ * newest old tag, and they also scan the old directory, because git log does
+ * not follow a directory rename.
+ * @type {Readonly<Record<string, Readonly<{ tagPrefix: string, dir: string }>>>}
+ */
+const PREVIOUS_NAMES = Object.freeze({
+  'sdk-tools': Object.freeze({ tagPrefix: 'cli', dir: 'packages/cli' })
+})
+
 function getPackageDir (packageName) {
   if (!packageName || typeof packageName !== 'string') {
     throw new Error('packageName is required')
@@ -36,15 +47,35 @@ function getPackageDir (packageName) {
 }
 
 /**
+ * Release tag prefixes for a package, its own first.
+ * @param {string} packageName
+ * @returns {string[]}
+ */
+function getTagPrefixes (packageName) {
+  const previous = PREVIOUS_NAMES[packageName]
+  return previous ? [packageName, previous.tagPrefix] : [packageName]
+}
+
+/**
+ * The package's own dir plus the dir it had before a rename.
+ * @param {string} packageName
+ * @returns {string[]}
+ */
+function getHistoryDirs (packageName) {
+  const own = getPackageDir(packageName)
+  const previous = PREVIOUS_NAMES[packageName]
+  return previous ? [own, previous.dir] : [own]
+}
+
+/**
  * All directories whose commits count toward a package's changelog: the
- * package's own dir plus any CHANGELOG_EXTRA_SCAN_DIRS entries.
+ * package's history dirs plus any CHANGELOG_EXTRA_SCAN_DIRS entries.
  * @param {string} packageName
  * @returns {string[]}
  */
 function getChangelogScanDirs (packageName) {
-  const own = getPackageDir(packageName)
   const extra = CHANGELOG_EXTRA_SCAN_DIRS[packageName] || []
-  return [own, ...extra]
+  return [...getHistoryDirs(packageName), ...extra]
 }
 
 function getNpmName (packageName) {
@@ -54,7 +85,10 @@ function getNpmName (packageName) {
 module.exports = {
   PACKAGE_DIR_OVERRIDES,
   CHANGELOG_EXTRA_SCAN_DIRS,
+  PREVIOUS_NAMES,
   getPackageDir,
+  getTagPrefixes,
+  getHistoryDirs,
   getChangelogScanDirs,
   getNpmName
 }
