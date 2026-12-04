@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   chatMessage,
-  reasoningEffort,
+  requestReasoningEffort,
   responseFormat,
   toolChoice,
   toolDef
@@ -26,7 +26,7 @@ export const batchPrompt = z.strictObject({
   max_tokens: z.number().int().positive().optional(),
   max_completion_tokens: z.number().int().positive().optional(),
   reasoning_budget: z.union([z.boolean(), z.literal(-1), z.literal(0)]).optional(),
-  reasoning_effort: reasoningEffort.nullish()
+  reasoning_effort: requestReasoningEffort.nullish()
 })
 
 export type BatchPromptBody = z.infer<typeof batchPrompt>

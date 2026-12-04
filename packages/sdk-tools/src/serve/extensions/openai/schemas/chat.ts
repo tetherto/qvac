@@ -4,7 +4,7 @@ import { namedKvCacheKey } from '@/serve/lib/named-kv-cache'
 import { removePrivateTempFile, writePrivateTempFile } from '@/serve/lib/temp-file'
 import {
   chatMessage,
-  reasoningEffort,
+  requestReasoningEffort,
   responseFormat,
   toolDef,
   openaiToolsToSdk,
@@ -35,7 +35,7 @@ export const chatCompletionsBody = z
     tool_choice: toolChoice.optional(),
     parallel_tool_calls: z.boolean().optional(),
     response_format: responseFormat.optional(),
-    reasoning_effort: reasoningEffort.nullish(),
+    reasoning_effort: requestReasoningEffort.nullish(),
     temperature: z.number().optional(),
     top_p: z.number().optional(),
     max_tokens: z.number().int().optional(),

@@ -6,6 +6,7 @@ import { HttpError } from '@/serve/lib/http-error'
 import { removePrivateTempFile } from '@/serve/lib/temp-file'
 import { errorResponses } from '@/serve/lib/error-responses'
 import { requireModel } from '@/serve/core/plugins/require-model'
+import { sdkErrorAsHttp } from '@/serve/core/plugins/error-handler'
 import { resolveModelAlias } from '@/serve/core/config/models'
 import { assertToolsEnabled, toolsRequested } from '@/serve/lib/assert-tools-enabled'
 import { formatToolErrors } from '@/serve/core/completion'
@@ -16,6 +17,7 @@ import {
   type SdkChatArgs
 } from '@/serve/extensions/openai/schemas/chat'
 import {
+  InvalidReasoningEffortError,
   InvalidResponseFormatError,
   InvalidToolChoiceError,
   UnsupportedImageContentError
@@ -160,6 +162,9 @@ function prepare(req: FastifyRequest, prompt: BatchPromptBody, index: number): S
     if (err instanceof InvalidToolChoiceError) {
       throw new HttpError(400, 'invalid_tool_choice', `${where}: ${err.message}`)
     }
+    if (err instanceof InvalidReasoningEffortError) {
+      throw new HttpError(400, 'invalid_reasoning_effort', `${where}: ${err.message}`)
+    }
     if (err instanceof UnsupportedImageContentError) {
       throw new HttpError(400, 'unsupported_image_content', `${where}: ${err.message}`)
     }
@@ -227,7 +232,7 @@ async function runBatch(
     try {
       ;[results, stats] = await Promise.all([run.results, run.stats])
     } catch (err) {
-      throw toHttpError(err)
+      throw toHttpError(err, prepared)
     }
 
     const toolErrors = results.flatMap(({ final }) => final.toolErrors ?? [])
@@ -248,7 +253,10 @@ async function runBatch(
 
 // Matched by code: the SDK does not export `CompletionFailedError`. A
 // cancellation only follows a client disconnect, so nobody reads its reply.
-export function toHttpError(err: unknown): unknown {
+export function toHttpError(
+  err: unknown,
+  prepared: readonly Pick<SdkChatArgs, 'generationParams'>[] = []
+): unknown {
   const code = (err as { code?: unknown } | null)?.code
   if (code === SDK_SERVER_ERROR_CODES.CONTEXT_OVERFLOW) {
     return new HttpError(400, 'context_length_exceeded', (err as Error).message)
@@ -256,7 +264,33 @@ export function toHttpError(err: unknown): unknown {
   if (code === SDK_SERVER_ERROR_CODES.COMPLETION_FAILED) {
     return new HttpError(502, 'inference_failed', 'Inference failed mid-stream.')
   }
+  const httpError = sdkErrorAsHttp(err)
+  if (httpError?.code === 'invalid_reasoning_effort') {
+    return withRequestedEfforts(httpError, prepared)
+  }
   return err
+}
+
+// The batch runs as one add-on call, so its rejection names no prompt. Listing
+// the level each prompt asked for points the client at the one to change.
+// Every prompt that sets a level fails without Jinja, so that one is left as is.
+function withRequestedEfforts(
+  httpError: HttpError,
+  prepared: readonly Pick<SdkChatArgs, 'generationParams'>[]
+): HttpError {
+  if (httpError.message.startsWith('generationParams.reasoning_effort requires Jinja')) {
+    return httpError
+  }
+  const requested = prepared.flatMap(({ generationParams }, index) => {
+    const effort = generationParams?.reasoningEffort
+    return effort === undefined ? [] : [`prompts[${index}]: ${effort}`]
+  })
+  if (requested.length === 0) return httpError
+  return new HttpError(
+    httpError.status,
+    httpError.code,
+    `${httpError.message.replace(/\.$/, '')} (requested: ${requested.join(', ')})`
+  )
 }
 
 export function toResultItem(id: string, index: number, final: CompletionFinal): BatchResultItem {

@@ -157,21 +157,13 @@ const plugin: FastifyPluginAsync<ErrorHandlerOptions> = async (app, opts) => {
   })
 }
 
-// The SDK worker sends these native rejections as RPCError with no error code.
-const reasoningEffortErrors = new Map([
-  [
-    'generationParams.reasoning_effort is unsupported by this chat template',
-    'The model template does not support the requested reasoning_effort.'
-  ],
-  [
-    'generationParams.reasoning_effort requires reasoning_budget != 0',
-    'Enable reasoning before setting reasoning_effort.'
-  ],
-  [
-    'generationParams.reasoning_effort requires Jinja',
-    'Enable Jinja before setting reasoning_effort.'
-  ]
-])
+// The SDK worker sends the add-on's reasoning effort rejections as RPCError
+// with no error code, so they are matched by the start of the message. The
+// add-on's own messages are short and name what the client set wrong.
+const REASONING_EFFORT_REJECTED = 'generationParams.reasoning_effort'
+// The rest of this message is the chat template's exception text.
+const REASONING_EFFORT_RENDER_FAILED =
+  'the chat template could not render the request with reasoning_effort:'
 
 // SDK errors a client can act on, rather than a server fault.
 export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
@@ -184,13 +176,10 @@ export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
   }
   if (isLifecycleBlockedError(err)) return runtimeSuspendedError()
   if (err instanceof Error && err.name === 'RPCError') {
-    const message = reasoningEffortErrors.get(err.message)
-    if (message) return new HttpError(400, 'invalid_reasoning_effort', message)
-    if (
-      err.message.startsWith(
-        'the chat template could not render the request with reasoning_effort:'
-      )
-    ) {
+    if (err.message.startsWith(REASONING_EFFORT_REJECTED)) {
+      return new HttpError(400, 'invalid_reasoning_effort', err.message)
+    }
+    if (err.message.startsWith(REASONING_EFFORT_RENDER_FAILED)) {
       return new HttpError(
         400,
         'invalid_reasoning_effort',

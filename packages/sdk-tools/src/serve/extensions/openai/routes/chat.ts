@@ -35,6 +35,7 @@ import {
   type SdkChatArgs
 } from '@/serve/extensions/openai/schemas/chat'
 import {
+  InvalidReasoningEffortError,
   InvalidResponseFormatError,
   InvalidToolChoiceError,
   UnsupportedImageContentError
@@ -70,6 +71,9 @@ function prepare(req: FastifyRequest, body: Parameters<typeof toSdkChatArgs>[0])
     }
     if (err instanceof InvalidToolChoiceError) {
       throw new HttpError(400, 'invalid_tool_choice', err.message)
+    }
+    if (err instanceof InvalidReasoningEffortError) {
+      throw new HttpError(400, 'invalid_reasoning_effort', err.message)
     }
     if (err instanceof UnsupportedImageContentError) {
       throw new HttpError(400, 'unsupported_image_content', err.message)

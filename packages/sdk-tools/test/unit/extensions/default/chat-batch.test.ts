@@ -30,7 +30,12 @@ describe('chatBatchBody', () => {
       model: 'llm',
       prompts: [
         { ...prompt, id: 'a', max_tokens: 16, temperature: 0, seed: 42, reasoning_effort: 'low' },
-        { ...prompt, response_format: { type: 'json_object' }, reasoning_budget: false }
+        {
+          ...prompt,
+          response_format: { type: 'json_object' },
+          reasoning_budget: false,
+          reasoning_effort: 'none'
+        }
       ]
     })
     assert.equal(result.success, true)
@@ -146,6 +151,49 @@ describe('toHttpError', () => {
     assert.ok(err instanceof HttpError)
     assert.equal(err.status, 502)
     assert.equal(err.code, 'inference_failed')
+  })
+
+  function rpcError(message: string): Error {
+    return Object.assign(new Error(message), { name: 'RPCError' })
+  }
+
+  it('lists the level each prompt requested when the add-on rejects one', () => {
+    const err = toHttpError(
+      rpcError('generationParams.reasoning_effort is unsupported by this chat template'),
+      [
+        { generationParams: { reasoningEffort: 'low' } },
+        { generationParams: undefined },
+        { generationParams: { reasoningBudget: 0 } },
+        { generationParams: { reasoningEffort: 'high', temperature: 0 } }
+      ]
+    )
+    assert.ok(err instanceof HttpError)
+    assert.equal(err.status, 400)
+    assert.equal(err.code, 'invalid_reasoning_effort')
+    assert.equal(
+      err.message,
+      'generationParams.reasoning_effort is unsupported by this chat template ' +
+        '(requested: prompts[0]: low, prompts[3]: high)'
+    )
+  })
+
+  it('lists the requested levels without the template text when rendering fails', () => {
+    const err = toHttpError(
+      rpcError('the chat template could not render the request with reasoning_effort: secret'),
+      [{ generationParams: { reasoningEffort: 'max' } }]
+    )
+    assert.ok(err instanceof HttpError)
+    assert.equal(err.code, 'invalid_reasoning_effort')
+    assert.doesNotMatch(err.message, /secret/)
+    assert.match(err.message, /\(requested: prompts\[0\]: max\)$/)
+  })
+
+  it('leaves the Jinja rejection without a list, since it fails every level', () => {
+    const message = 'generationParams.reasoning_effort requires Jinja'
+    const err = toHttpError(rpcError(message), [{ generationParams: { reasoningEffort: 'low' } }])
+    assert.ok(err instanceof HttpError)
+    assert.equal(err.code, 'invalid_reasoning_effort')
+    assert.equal(err.message, message)
   })
 
   it('passes anything else through unchanged', () => {
