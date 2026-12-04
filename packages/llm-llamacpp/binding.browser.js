@@ -97,13 +97,14 @@ const MOUNT_ROOT = '/qvac-files'
 const ENGINE_DIRECTORIES = ['/tmp', '/dev', '/proc', '/home', MOUNT_ROOT]
 
 // A loaded model's sequence snapshots live under its cache_checkpoint_dir,
-// which the engine resolves against its working directory, `/`.
+// which the engine gets as a string and resolves against its working
+// directory, `/`.
 function snapshotDirectory(handle) {
   const config = handle.params?.config ?? {}
   const directory = config.cache_checkpoint_dir ?? config['cache-checkpoint-dir']
-  if (typeof directory !== 'string' || directory === '') return null
+  if (directory === undefined || directory === null || directory === '') return null
   const parts = []
-  for (const part of directory.split('/')) {
+  for (const part of String(directory).split('/')) {
     if (part === '..') parts.pop()
     else if (part !== '' && part !== '.') parts.push(part)
   }
@@ -111,7 +112,7 @@ function snapshotDirectory(handle) {
 }
 
 function overlapsPath(a, b) {
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+  return a === '/' || b === '/' || a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 }
 
 // After a successful unload, everything this model wrote is in OPFS, so its

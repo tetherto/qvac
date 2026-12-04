@@ -3777,17 +3777,19 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
-      for (const [key, spelling] of [
-        ['cache_checkpoint_dir', (directory) => directory],
-        ['cache-checkpoint-dir', (directory) => directory],
-        ['cache_checkpoint_dir', (directory) => `.${directory}`],
-        ['cache_checkpoint_dir', (directory) => `./other/..${directory}/.`],
-        ['cache_checkpoint_dir', (directory) => directory.slice(1)]
-      ]) {
-        const directory = `/ckpt-${key}-${iteration}`
+      const base = `/ckpt-${iteration}`
+      for (const [index, [key, value, directory]] of [
+        ['cache_checkpoint_dir', base, base],
+        ['cache-checkpoint-dir', base, base],
+        ['cache_checkpoint_dir', `.${base}`, base],
+        ['cache_checkpoint_dir', `./other/..${base}/.`, base],
+        ['cache_checkpoint_dir', base.slice(1), base],
+        ['cache_checkpoint_dir', 1000 + iteration, `/${1000 + iteration}`],
+        ['cache_checkpoint_dir', '.', '']
+      ].entries()) {
         const snapshotOwner = binding.createInstance(
           {},
-          { path: '', projectionPath: '', config: { [key]: spelling(directory) } },
+          { path: '', projectionPath: '', config: { [key]: value } },
           () => {}
         )
         const other = binding.createInstance(
@@ -3798,16 +3800,18 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
         await binding.activate(snapshotOwner)
         await binding.activate(other)
         const module = other.engine.module
-        const snapshot = `${directory}/qvac_llamacpp_${iteration}/seq-0.bin`
+        const snapshots = `${directory}/qvac_llamacpp_${iteration}`
+        const snapshot = `${snapshots}/seq-0.bin`
         module.FS.set(snapshot, Uint8Array.of(1))
-        // The other model writes its finetune output to that same folder.
+        // The other model writes its finetune output to the snapshot base or
+        // into the snapshot folder.
         await binding.finetune(other, {
-          trainDatasetDir: `/ckpt-train-${key}-${iteration}.jsonl`,
-          outputParametersDir: directory
+          trainDatasetDir: `/ckpt-train-${index}-${iteration}.jsonl`,
+          outputParametersDir: iteration % 2 === 0 && directory !== '' ? directory : snapshots
         })
         await eventually(() => binding.activeJobs(other) === 0)
         await binding.destroyInstance(other)
-        t.ok(module.FS.exists(snapshot), `${key} snapshot kept ${iteration + 1}`)
+        t.ok(module.FS.exists(snapshot), `${key} ${value} snapshot kept ${iteration + 1}`)
         await binding.destroyInstance(snapshotOwner)
       }
     }
