@@ -16,6 +16,7 @@ const { packageRoot } = require('./helpers')
 
 const portCmake = path.join(packageRoot, 'cmake/qvac-fabric-port.cmake')
 const hostsCmake = path.join(packageRoot, 'cmake/qvac-fabric-hosts.cmake')
+const sharedCoreCmake = path.join(packageRoot, 'cmake/qvac-fabric-shared-core.cmake')
 const configTemplate = path.join(packageRoot, 'cmake/qvac-fabricConfig.cmake.in')
 const addonCmake = path.resolve(packageRoot, '../../cmake/qvac-addon/qvac-addon.cmake')
 
@@ -100,6 +101,7 @@ function configureAddon(t, { addonPort, runtimePort }) {
   fs.mkdirSync(fabricCmake, { recursive: true })
   fs.copyFileSync(hostsCmake, path.join(fabricCmake, 'qvac-fabric-hosts.cmake'))
   fs.copyFileSync(portCmake, path.join(fabricCmake, 'qvac-fabric-port.cmake'))
+  fs.copyFileSync(sharedCoreCmake, path.join(fabricCmake, 'qvac-fabric-shared-core.cmake'))
   fs.writeFileSync(
     path.join(fabricCmake, 'qvac-fabricTargets.cmake'),
     'if(NOT TARGET qvac-fabric::headers)\n' +
