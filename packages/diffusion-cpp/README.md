@@ -303,9 +303,12 @@ These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
 
 - **Tiny autoencoder (`files.taesd`, opt-in).** The full SD VAE takes 8-12 s to
   decode one image, longer than a whole one-step generation. The tiny
-  autoencoder (`taesd.safetensors` from madebyollin/taesd, in the model
-  registry) decodes the same latent in about 0.7 s, with softer fine detail.
-  The addon keeps the full VAE unless you pass it.
+  autoencoder decodes the same latent in about 0.7 s, with softer fine detail.
+  The model registry lists it as `taesd.safetensors`. For a direct download,
+  the same file is
+  [`diffusion_pytorch_model.safetensors`](https://huggingface.co/madebyollin/taesd/blob/614f76814bbe30edbe2e627ace1c2234c81a2c0e/diffusion_pytorch_model.safetensors)
+  in madebyollin/taesd, not `taesd_decoder.safetensors`. The addon keeps the
+  full VAE unless you pass it.
 - **Flash attention for the diffusion model (`diffusion_fa`, default `true`).**
   Keep it on: without it, CFG UNet steps are about 2.6x slower and SD 2.1 at
   768x768 runs out of memory.
