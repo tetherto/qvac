@@ -135,18 +135,6 @@ TEST(LlamaFinetuningHelpers, SchedulerLrForStep_WarmupPhase) {
   EXPECT_LT(lr, state.lrInit);
 }
 
-TEST(LlamaFinetuningHelpers, SchedulerLrForStep_FirstWarmupStepIsPositive) {
-  llama_finetuning_helpers::LoraLrSchedulerState state;
-  state.lrInit = 1e-4f;
-  state.totalSteps = 10;
-  state.warmupSteps = 5;
-  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Cosine;
-
-  float lr = llama_finetuning_helpers::schedulerLrForStep(state, 0);
-  EXPECT_GT(lr, 0.0f);
-  EXPECT_NEAR(lr, state.lrInit / 5.0f, 1e-7f);
-}
-
 TEST(LlamaFinetuningHelpers, SchedulerLrForStep_CosineInRange) {
   llama_finetuning_helpers::LoraLrSchedulerState state;
   state.lrInit = 1e-4f;
@@ -474,45 +462,6 @@ TEST(
   EXPECT_EQ(state.currentStep, 5);
 }
 
-TEST(
-    LlamaFinetuningHelpers,
-    SchedulerOptimizerParams_DefaultCosineStaysPositiveAtFinalStep) {
-  llama_finetuning_helpers::LoraLrSchedulerState state{};
-  state.lrInit = 1e-4f;
-  state.lrMin = 0.0f;
-  state.totalSteps = 1;
-  state.currentStep = 0;
-  state.warmupSteps = 0;
-  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Cosine;
-
-  auto params = llama_finetuning_helpers::schedulerOptimizerParams(&state);
-
-  EXPECT_EQ(state.currentStep, 1);
-  EXPECT_GT(params.adamw.alpha, 0.0f);
-  EXPECT_NEAR(params.adamw.alpha, state.lrInit, 1e-7f);
-}
-
-TEST(
-    LlamaFinetuningHelpers,
-    SchedulerOptimizerParams_UsesEachZeroBasedCosineStep) {
-  llama_finetuning_helpers::LoraLrSchedulerState state{};
-  state.lrInit = 1e-4f;
-  state.lrMin = 0.0f;
-  state.totalSteps = 4;
-  state.currentStep = 0;
-  state.warmupSteps = 0;
-  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Cosine;
-
-  for (int64_t step = 0; step < state.totalSteps; ++step) {
-    const float expected =
-        llama_finetuning_helpers::schedulerLrForStep(state, step);
-    auto params = llama_finetuning_helpers::schedulerOptimizerParams(&state);
-    EXPECT_GT(params.adamw.alpha, 0.0f);
-    EXPECT_NEAR(params.adamw.alpha, expected, 1e-7f);
-  }
-  EXPECT_EQ(state.currentStep, state.totalSteps);
-}
-
 TEST(LlamaFinetuningHelpers, SchedulerLrForStep_ZeroTotalStepsReturnsLrInit) {
   llama_finetuning_helpers::LoraLrSchedulerState state{};
   state.lrInit = 5e-5f;
@@ -551,6 +500,95 @@ TEST(
   float lrPostWarmup = llama_finetuning_helpers::schedulerLrForStep(state, 11);
   EXPECT_NEAR(lrAtWarmupEnd, state.lrInit, 1e-6f);
   EXPECT_NEAR(lrPostWarmup, state.lrInit, 1e-6f);
+}
+
+TEST(LlamaFinetuningHelpers, SchedulerLrForStep_LinearDecayStopsShortOfLrMin) {
+  llama_finetuning_helpers::LoraLrSchedulerState state{};
+  state.lrInit = 1e-4f;
+  state.lrMin = 0.0f;
+  state.totalSteps = 4;
+  state.warmupSteps = 0;
+  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Linear;
+
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 1), 1e-4f);
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 2), 0.75e-4f);
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 3), 0.5e-4f);
+  EXPECT_FLOAT_EQ(
+      llama_finetuning_helpers::schedulerLrForStep(state, 4), 0.25e-4f);
+}
+
+// ggml-opt aborts the process on a learning rate of 0, so every optimizer
+// step must get a positive rate with the default lrMin of 0.
+TEST(
+    LlamaFinetuningHelpers,
+    SchedulerOptimizerParams_EveryStepPositiveWithZeroLrMin) {
+  using llama_finetuning_helpers::LoraLrScheduleType;
+  for (auto schedule :
+       {LoraLrScheduleType::Cosine,
+        LoraLrScheduleType::Linear,
+        LoraLrScheduleType::Constant}) {
+    for (int64_t warmup : {int64_t{0}, int64_t{3}, int64_t{20}}) {
+      SCOPED_TRACE(
+          "schedule=" + std::to_string(static_cast<int>(schedule)) +
+          " warmup=" + std::to_string(warmup));
+      llama_finetuning_helpers::LoraLrSchedulerState state{};
+      state.lrInit = 1e-5f;
+      state.lrMin = 0.0f;
+      state.totalSteps = 20;
+      state.warmupSteps = warmup;
+      state.schedule = schedule;
+
+      float previous = 0.0f;
+      for (int64_t step = 1; step <= state.totalSteps; ++step) {
+        auto params =
+            llama_finetuning_helpers::schedulerOptimizerParams(&state);
+        EXPECT_GT(params.adamw.alpha, 0.0f) << "step " << step;
+        EXPECT_GT(params.sgd.alpha, 0.0f) << "step " << step;
+        EXPECT_LE(params.adamw.alpha, state.lrInit) << "step " << step;
+        if (step == warmup + 1) {
+          EXPECT_FLOAT_EQ(params.adamw.alpha, state.lrInit);
+        }
+        if (step > warmup + 1) {
+          EXPECT_LE(params.adamw.alpha, previous) << "step " << step;
+        }
+        previous = params.adamw.alpha;
+      }
+      EXPECT_EQ(state.currentStep, state.totalSteps);
+    }
+  }
+}
+
+TEST(
+    LlamaFinetuningHelpers,
+    SchedulerLrForStep_CosineFinalStepPositiveOnLongRuns) {
+  llama_finetuning_helpers::LoraLrSchedulerState state{};
+  state.lrInit = 1e-5f;
+  state.lrMin = 0.0f;
+  state.totalSteps = 1000000;
+  state.warmupSteps = 0;
+  state.schedule = llama_finetuning_helpers::LoraLrScheduleType::Cosine;
+
+  EXPECT_GT(
+      llama_finetuning_helpers::schedulerLrForStep(state, state.totalSteps),
+      0.0f);
+}
+
+// One optimizer step per n_batch chunk of a sample; micro-batches within a
+// chunk accumulate and do not add steps.
+TEST(LlamaFinetuningHelpers, SchedulerTotalOptimizerSteps_CountsBatchChunks) {
+  using llama_finetuning_helpers::schedulerTotalOptimizerSteps;
+  // batchSize == contextLength: one step per sample.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(2, 20, 128, 128), 40);
+  // batchSize < contextLength: contextLength / batchSize steps per sample.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(1, 20, 128, 32), 80);
+  EXPECT_EQ(schedulerTotalOptimizerSteps(3, 10, 1024, 128), 240);
+  // batchSize > contextLength is clamped to the context: one step per sample.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(1, 20, 128, 512), 20);
+  // Never below one step.
+  EXPECT_EQ(schedulerTotalOptimizerSteps(0, 0, 128, 128), 1);
 }
 
 TEST(LlamaFinetuningHelpers, TryHandlePauseRequest_NullStateReturnsFalse) {

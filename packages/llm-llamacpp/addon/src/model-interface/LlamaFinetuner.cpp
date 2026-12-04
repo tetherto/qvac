@@ -226,10 +226,13 @@ std::string LlamaFinetuner::finetune(
             static_cast<int64_t>(llama_n_ubatch(ctx)));
     const int64_t stepsPerEpoch =
         std::max<int64_t>(int64_t{1}, trainSplit * ubatchPerSample);
-    // The LR scheduler advances once per optimizer step (once per sample),
-    // not once per micro-batch callback, so use trainSplit directly.
-    const int64_t schedulerTotalSteps = std::max<int64_t>(
-        int64_t{1}, static_cast<int64_t>(params.numberOfEpochs) * trainSplit);
+    // The LR schedule must span every optimizer step: steps past its budget
+    // would all run at the last decay step's near-zero rate.
+    const int64_t schedulerTotalSteps = schedulerTotalOptimizerSteps(
+        static_cast<int64_t>(params.numberOfEpochs),
+        trainSplit,
+        static_cast<int64_t>(llama_n_ctx(ctx)),
+        static_cast<int64_t>(llama_n_batch(ctx)));
 
     auto schedulerState = createLrScheduler(params, schedulerTotalSteps);
 

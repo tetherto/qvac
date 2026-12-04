@@ -177,14 +177,21 @@ See the [API reference](docs/api.md) for methods and the response shape, and
 
 ## Development
 
+From the repository root, run `pnpm install --ignore-scripts` to use the local
+ASR addon for desktop quality checks. The desktop Nx build includes the ASR
+native prebuild. See [Development](docs/development.md#testing) for the test
+commands.
+
+For a standalone TTS build using published npm dependencies, run the following
+from `packages/tts-ggml`.
+
 ```bash
 npm install
 npm run build
 npm run test:unit
 ```
 
-Run these from `packages/tts-ggml` in a repository checkout. See
-[Development](docs/development.md) for the build prerequisites, the
+See [Development](docs/development.md) for the build prerequisites, the
 integration tests, fuzzing and troubleshooting.
 
 ## License
