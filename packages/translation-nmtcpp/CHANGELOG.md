@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time.
+
 ### Changed
 
 - Use registry ports `bergamot-translator >= 1.0.2#1` and `marian-dev >= 1.0.0#3`
