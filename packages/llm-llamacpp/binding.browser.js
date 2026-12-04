@@ -742,8 +742,8 @@ async function hydrateJobFiles(handle, prepared) {
   for (const path of prepared.hydratePaths) {
     holdMemoryPath(handle, path)
     const key = canonicalPersistentPath(path)
-    if (inMemory(handle, key)) continue
-    if (await hydrateFile(module, path)) handle.hydratedPaths.add(key)
+    // Using another model's copy claims it too, so that model's discard keeps it.
+    if (inMemory(handle, key) || (await hydrateFile(module, path))) handle.hydratedPaths.add(key)
   }
 }
 
@@ -1120,6 +1120,7 @@ function finetune(handle, params) {
           // An input no longer in OPFS must not fall back to an earlier run's
           // copy, so the engine sees it missing, as native does.
           for (const path of inputs) {
+            if (inMemory(handle, canonicalPersistentPath(path))) continue
             if (!(await hydrateFile(module, path))) removeMemoryFile(module, path)
           }
           for (const path of outputs) ensureParentDirectory(module, path)

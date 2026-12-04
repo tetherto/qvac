@@ -4409,6 +4409,93 @@ test('a model whose unload failed after freeing its files does not block restore
   }
 })
 
+test("a peer's discard keeps a cache another model's queued run reads 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  let seen = []
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options, true)
+    const ccall = module.ccall
+    const pending = new Map()
+    module.stepping = false
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_submit') pending.set(args[0], JSON.parse(args[3]))
+      // Holds the queued run until the test lets the engine step.
+      if (name === 'qvac_web_step' && !module.stepping) return 0
+      if (name === 'qvac_web_step' && pending.has(args[0])) {
+        for (const message of pending.get(args[0])) {
+          if (message.baseCacheKey) seen.push(module.FS.exists(message.baseCacheKey))
+        }
+        pending.delete(args[0])
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      seen = []
+      const cacheKey = `/queued-read-${iteration}/conv.bin`
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(9))
+      const holder = binding.createInstance({}, { path: '', config: {} }, () => {})
+      const reader = binding.createInstance({}, { path: '', config: { parallel: 2 } }, () => {})
+      await binding.activate(holder)
+      await binding.activate(reader)
+      await binding.runJob(holder, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(holder) === 0)
+      const module = holder.engine.module
+      module.stepping = false
+      await binding.runJob(reader, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await binding.discardCache(holder, cacheKey)
+      module.stepping = true
+      await eventually(() => binding.activeJobs(reader) === 0)
+      t.alike(seen, [true], `queued run reads the cache ${iteration + 1}`)
+      await binding.destroyInstance(reader)
+      await binding.destroyInstance(holder)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("a finetune input never replaces another model's unpersisted cache 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directory = `/claimed-input-${iteration}`
+      const cacheKey = `${directory}/conv.bin`
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(99))
+      const file = (await opfsDirectory(opfs.root, directory, false)).children.get('conv.bin')
+      const writer = binding.createInstance({}, { path: '', config: {} }, () => {})
+      const trainer = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(writer)
+      await binding.activate(trainer)
+      const module = writer.engine.module
+      file.failWrite = fsError('QuotaExceededError')
+      await binding.runJob(writer, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
+      await eventually(() => binding.activeJobs(writer) === 0)
+      const newer = module.FS.bytes(cacheKey)
+      await binding.finetune(trainer, {
+        trainDatasetDir: `/claimed-input-train-${iteration}.jsonl`,
+        evalDatasetPath: cacheKey,
+        outputParametersDir: `/claimed-input-out-${iteration}`
+      })
+      await eventually(() => binding.activeJobs(trainer) === 0)
+      t.alike(module.FS.bytes(cacheKey), newer, `newer copy kept ${iteration + 1}`)
+      file.failWrite = null
+      await binding.destroyInstance(trainer)
+      await binding.destroyInstance(writer)
+      t.alike(file.bytes, newer, `unload writes it ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('cache calls before load report that the model is not loaded 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(persistenceOrderingEngine)

@@ -111,12 +111,14 @@ cache, and a read-only `baseCacheKey` write no cache files, so they do not
 need OPFS for them. As on native, `unload()` writes the conversations with
 unsaved turns, except ephemeral ones, and logs a failed write; it then copies
 to OPFS the cache file of every key the model used and did not discard, and a
-failed copy fails the unload so that it can be retried. Once everything is in
-OPFS, unload frees the worker's memory copies of the model's cache, finetune
-and checkpoint files. A path another loaded model in the worker also uses is
-freed when the last of them unloads. Paths under `/tmp` or `/home`, and paths
-in or around a `cache_checkpoint_dir` of any model loaded in the worker, stay
-until the page is reloaded.
+failed copy fails the unload so that it can be retried. A model's
+`discardCache()` after a failed copy drops the unsaved conversation, which
+natively would remain on disk. Once everything is in OPFS, unload frees the
+worker's memory copies of the model's cache, finetune and checkpoint files. A
+path another loaded model in the worker also uses is freed when the last of
+them unloads. Paths under `/tmp` or `/home`, and paths in or around a
+`cache_checkpoint_dir` of any model loaded in the worker, stay until the page
+is reloaded.
 
 With `cache_checkpoint_storage: 'disk'`, conversation snapshots go to a
 private `qvac_llamacpp_*` folder under `cache_checkpoint_dir` in the worker's
