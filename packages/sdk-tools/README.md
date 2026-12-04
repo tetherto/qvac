@@ -189,10 +189,10 @@ Model files are shared by every app. Each app links the models it uses, and a mo
 leaves the disk only once no app links it. The CLI itself runs as the app `@qvac/cli`.
 
 ```bash
-qvac storage                          # every app with its models, then models no app links
-qvac storage remove-app my-old-app    # its links, KV caches and registry stores
-qvac storage remove-model <model>     # a model for every app, named as the listing shows it
-qvac storage remove-partials          # partial downloads nobody is writing
+qvac-sdk storage                          # every app with its models, then models no app links
+qvac-sdk storage remove-app my-old-app    # its links, KV caches and registry stores
+qvac-sdk storage remove-model <model>     # a model for every app, named as the listing shows it
+qvac-sdk storage remove-partials          # partial downloads nobody is writing
 ```
 
 | Flag                 | Description                                                                         |
@@ -206,7 +206,7 @@ once the download ends.
 
 Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly
 under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and
-`corestore/`. `qvac storage` does not list them. Once no app on those versions
+`corestore/`. `qvac-sdk storage` does not list them. Once no app on those versions
 is left, delete those four folders by hand.
 
 ### `configure`

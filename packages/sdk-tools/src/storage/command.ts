@@ -16,10 +16,10 @@ Model files are shared by every app. Each app links the models it uses, and a
 model leaves the disk only once no app links it.
 
 Examples:
-  qvac storage
-  qvac storage remove-app my-old-app
-  qvac storage remove-model 5b8aae816570a09d_Qwen3-0.6B-Q4_0.gguf
-  qvac storage remove-partials`
+  qvac-sdk storage
+  qvac-sdk storage remove-app my-old-app
+  qvac-sdk storage remove-model 5b8aae816570a09d_Qwen3-0.6B-Q4_0.gguf
+  qvac-sdk storage remove-partials`
     )
     .action(async (options: { json?: boolean }) => {
       await run({ params: { action: 'list' }, json: options.json })

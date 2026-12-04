@@ -50,7 +50,7 @@ async function waitForEnd(app: FastifyInstance, id: string): Promise<Job> {
   assert.fail(`job ${id} did not finish in time`)
 }
 
-describe('qvac serve: fine-tuning jobs', () => {
+describe('qvac-sdk serve: fine-tuning jobs', () => {
   const server = useModelServer(CONFIG, { enableAdmin: true })
 
   it('trains a LoRA adapter from uploaded files and serves it', async () => {
