@@ -82,9 +82,11 @@ git -C <repo> grep -l "qvac-fabric" origin/main -- "packages/*/vcpkg.json"
 git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.json"
 ```
 
-- The **vcpkg roster** (first command) is what gets the Phase 1 overlay and the Phase 2b `version>=`
-  floor. It has been `packages/fabric` alone for several rollouts; if it ever returns more, each extra
-  package needs the same overlay and floor.
+- The **vcpkg roster** (first command) lists manifests, not packages, and each one it returns gets the
+  Phase 1 overlay and the Phase 2b `version>=` floor. Today it returns `packages/fabric/vcpkg.json` and
+  `packages/fabric/test/native/vcpkg.json`, the manifest of fabric's native boundary tests that its
+  `cpp:build` and `cpp:tests` install (`packages/fabric/ci/boundary-regressions.mjs`). A manifest left on
+  the old floor makes its tests pass against the previous `qvac-fabric`.
 - The **npm roster** (second command, minus `packages/fabric/test/...`) is every addon that loads the
   shared runtime. Phase 1 validates them against the fabric prebuild built in the same CI run; Phase 3
   moves their ranges and releases them.
@@ -94,7 +96,8 @@ git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.jso
 
 ## THE GOLDEN RULE — never touch the baseline
 
-A rollout bumps `version>=` in `packages/fabric/vcpkg.json` and package versions. It never bumps
+A rollout bumps `version>=` in each vcpkg roster manifest (`packages/fabric/vcpkg.json` and
+`packages/fabric/test/native/vcpkg.json`) and package versions. It never bumps
 `default-registry.baseline` in any `vcpkg-configuration.json` — not even in a separate PR. vcpkg resolves
 `version>=` against the registry's published versions, not the baseline commit; the baseline only floors
 ports with no explicit constraint. The only edit to a `vcpkg-configuration.json` in a whole rollout is
