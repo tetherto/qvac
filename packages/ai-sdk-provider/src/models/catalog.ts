@@ -32,8 +32,42 @@ export const qvacCatalog: readonly QvacCatalogEntry[] = [
   { id: 'qwen3.5-9b', constant: 'QWEN3_5_9B_MULTIMODAL_Q4_K_M', name: 'Qwen3.5 9B' },
   { id: 'qwen3.6-27b', constant: 'QWEN3_6_27B_MULTIMODAL_Q4_K_XL', name: 'Qwen3.6 27B' },
   { id: 'qwen3.6-35b-a3b', constant: 'QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M', name: 'Qwen3.6 35B A3B' },
+  { id: 'qwen3.8-27b', constant: 'QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL', name: 'Qwen3.8 27B' },
+  {
+    id: 'qwen3.8-flash-next',
+    constant: 'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD',
+    name: 'Qwen3.8 Flash Next'
+  },
+  { id: 'qwen4-35b-a3b', constant: 'QWEN4_35B_A3B_MULTIMODAL_Q4_K_M', name: 'Qwen4 35B A3B' },
   { id: 'gpt-oss-20b', constant: 'GPT_OSS_20B_INST_Q4_K_M', name: 'GPT-OSS 20B' },
-  { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' }
+  { id: 'gpt-oss-120b', constant: 'GPT_OSS_120B_INST_Q4_K_M_SHARD', name: 'GPT-OSS 120B' },
+  { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' },
+  { id: 'kat-coder-v2.5-dev', constant: 'MOE_35B_INST_Q4_K_M', name: 'KAT-Coder V2.5 Dev' },
+  {
+    id: 'inkling-2-mini',
+    constant: 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M',
+    name: 'Inkling 2 Mini'
+  },
+  {
+    id: 'ternary-bonsai-2.5-27b',
+    constant: 'TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0',
+    name: 'Ternary Bonsai 2.5 27B'
+  },
+  {
+    id: 'glm-5.3-flash',
+    constant: 'GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD',
+    name: 'GLM-5.3 Flash'
+  },
+  {
+    id: 'deepseek-v4-flash',
+    constant: 'DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD',
+    name: 'DeepSeek V4 Flash'
+  },
+  {
+    id: 'deepseek-v4.1-flash',
+    constant: 'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD',
+    name: 'DeepSeek V4.1 Flash'
+  }
 ]
 
 const byId = new Map(qvacCatalog.map((entry) => [entry.id, entry]))

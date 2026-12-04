@@ -37,12 +37,12 @@ The plugin uses `qvac/qwen3.5-9b` by default. Use that for the best friendly-id 
 ```json title="opencode.json"
 {
   "plugins": [
-    { "package": "@qvac/opencode-plugin", "options": { "model": "GPT_OSS_20B_INST_Q4_K_M" } }
+    { "package": "@qvac/opencode-plugin", "options": { "model": "gpt-oss-20b" } }
   ]
 }
 ```
 
-See the [`@qvac/opencode-plugin` README](https://www.npmjs.com/package/@qvac/opencode-plugin) for friendly model ids, raw QVAC constants such as GPT-OSS and Gemma4, and advanced options.
+See the [`@qvac/opencode-plugin` README](https://www.npmjs.com/package/@qvac/opencode-plugin) for the full list of friendly model ids, how to pass a raw QVAC model constant instead, and advanced options.
 
 ## OpenClaw quickstart
 
@@ -239,25 +239,24 @@ Consult your tool's documentation for where it stores custom-provider settings (
 
 ### OpenCode manual provider
 
-If you are not using the plugin, configure `opencode.json` with a full `qvac` provider block and point it at the `qvac serve --openai` instance you started yourself:
+If you are not using the plugin, configure `opencode.json` with a full `qvac` provider block and point it at the `qvac serve --openai` instance you started yourself. This is the OpenCode 2.x config shape:
 
 ```json title="opencode.json"
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "qvac": {
-      "npm": "@ai-sdk/openai-compatible",
       "name": "QVAC (local)",
-      "options": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
         "baseURL": "http://localhost:11435/v1",
         "apiKey": "the-value-you-passed-to-qvac-serve"
       },
       "models": {
         "qwen3-8b-chat": {
           "name": "Qwen3 8B (chat)",
-          "tool_call": true,
-          "limit": { "context": 16384 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 16384 }
         }
       }
     }
@@ -266,13 +265,13 @@ If you are not using the plugin, configure `opencode.json` with a full `qvac` pr
 }
 ```
 
-Drop `options.apiKey` only if you started the server without authentication. `opencode.json` is a plaintext file that is commonly committed, so prefer starting the server with `--api-key-file` and keeping the key somewhere you are willing to have on disk in the clear.
+Drop `settings.apiKey` only if you started the server without authentication. `opencode.json` is a plaintext file that is commonly committed, so prefer starting the server with `--api-key-file` and keeping the key somewhere you are willing to have on disk in the clear.
 
-For a custom (non-[models.dev](https://models.dev)) provider, OpenCode will not list or let you select the QVAC models unless `opencode.json` also declares a `provider.qvac.models` map. Without it, you get `Provider not found: qvac` and no models in the picker.
+OpenCode only lists the models declared under `providers.qvac.models`, so the map is required: without it the picker shows no QVAC models.
 
-Each key under `models` must match an alias declared in `serve.models`; `limit.context` should match that alias's `ctx_size` so OpenCode tracks remaining context correctly; and `modalities` declares the input/output types the model accepts. Declare `"image"` as an input only for a multimodal model; see [Text and image input](#text-and-image-input).
+Each key under `models` must match an alias declared in `serve.models`; `limit.context` should match that alias's `ctx_size` so OpenCode tracks remaining context correctly; and `capabilities.input` declares the input types the model accepts. Declare `"image"` as an input only for a multimodal model; see [Text and image input](#text-and-image-input).
 
-For details on configuring a custom provider in OpenCode, see [OpenCode docs › Custom providers](https://opencode.ai/docs/providers/#custom-provider).
+For details on configuring a custom provider in OpenCode, see [OpenCode docs › Custom providers](https://opencode.ai/docs/providers/#custom).
 
 ## Caveats
 
@@ -282,7 +281,7 @@ The following behaviors are not configured the same way (or at all) on either si
 
 The chat endpoint accepts text and images and returns text. An image is an `image_url` content part carrying a base64 `data:` URL of a PNG or JPEG; a remote URL or another image format is rejected with `400` rather than dropped. Other content types, such as audio, are not accepted.
 
-Set `modalities` to `{ "input": ["text", "image"], "output": ["text"] }` only for an alias whose model is multimodal, and keep `{ "input": ["text"], "output": ["text"] }` for every other model. Declaring `"image"` for a text-only model lets the tool send images the model cannot use.
+In OpenCode, set `capabilities.input` to `["text", "image"]` only for an alias whose model is multimodal, and keep `["text"]` for every other model. Declaring `"image"` for a text-only model lets the tool send images the model cannot use.
 
 ### `@qvac/sdk` must be resolvable next to the CLI running `qvac serve`
 
@@ -292,7 +291,7 @@ If `qvac` is launched from a global install that cannot resolve `@qvac/sdk`, the
 
 The underlying `llm-llamacpp` addon runs one decode at a time per native model context. The HTTP server queues same-model completion requests, so a coding agent can point its main chat and utility calls at the same alias without failing on a native job-lock collision.
 
-Coding agents routinely fire concurrent requests — typically a main chat completion plus a title, summary, or compaction call. Those utility calls wait behind the active decode when they use the same alias. You can still configure a separate `small_model` alias if you want utility calls to avoid waiting, but it is no longer required for correctness.
+Coding agents routinely fire concurrent requests — typically a main chat completion plus a title, summary, or compaction call. Those utility calls wait behind the active decode when they use the same alias. You can still point utility calls at a separate alias if you want them to avoid waiting (in OpenCode, `agents.title.model`), but it is no longer required for correctness.
 
 ### `ctx_size` defaults to 1024 — too small for agents
 
