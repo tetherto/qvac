@@ -105,7 +105,7 @@ void AcestepModel::loadLocked() {
 
   // The engine dlopens the ggml backend modules staged next to the `.bare` --
   // required on arm64, where the CPU backend ships as per-microarch MODULE .so
-  // files (GGML_BACKEND_DL). A configured `backendsDir` is scanned as given.
+  // files (GGML_BACKEND_DL). Fabric discovers its backend directory.
   opts.backends_dir = resolveBackendsDir(cfg_.backendsDir).string();
 
   engine_ = tts_cpp::acestep::Engine::create(opts);

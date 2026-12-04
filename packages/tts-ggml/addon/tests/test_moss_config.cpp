@@ -320,7 +320,7 @@ TEST(MossEngineOptions, DirectableAndDialogueFieldsReachTheEngine) {
   const auto opts = MossModel::toEngineOptions(cfg);
   EXPECT_EQ(opts.dialogue_reference_paths, cfg.dialogueReferences);
   EXPECT_EQ(opts.duration_tokens, DURATION_TOKENS);
-  EXPECT_EQ(opts.backends_dir.rfind(BACKENDS_ROOT, 0), 0u);
+  EXPECT_EQ(opts.backends_dir, qvac::ttsggml::resolveBackendsDir("").string());
 }
 
 TEST(MossEngineOptions, UnsetDirectableFieldsKeepEngineDefaults) {

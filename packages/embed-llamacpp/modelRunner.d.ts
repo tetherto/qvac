@@ -18,6 +18,7 @@ export type MappedModelEvent<Output> = {
 export interface ModelConfigurationParams<Config> {
     path: string;
     config: Config;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 }
 /** The binding calls every native model instance shares. */

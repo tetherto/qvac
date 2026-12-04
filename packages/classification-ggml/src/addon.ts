@@ -24,7 +24,7 @@ export interface ClassificationConfigurationParams {
   path: string;
   modelType?: "mobilenet" | "megaloc" | "bridgedepth";
   config: {
-    /** Directory of ggml backend modules; defaults to the ones @qvac/fabric ships. */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     backend?: string;
     threads?: number;

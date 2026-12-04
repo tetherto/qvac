@@ -81,8 +81,7 @@ struct OcrConfig {
   int recognizerBatchSize{0};
   // <0 leave GGML default, 0 auto-detect physical cores, >0 explicit override.
   int nThreads{0};
-  // Directory that holds dynamic ggml backend shared libraries, overriding
-  // the ones @qvac/fabric ships. Default empty -> qvac_fabric_load_backends().
+  // Legacy per-model directory, ignored. Fabric discovers backend modules.
   std::string backendsDir;
   // Requested ggml backend device. CPU is the default and is always available;
   // VULKAN / METAL opt in to GPU inference and transparently fall back to CPU

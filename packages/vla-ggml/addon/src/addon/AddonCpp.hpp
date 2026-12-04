@@ -41,9 +41,7 @@ struct VlaInput {
 class VlaModel : public qvac_lib_inference_addon_cpp::model::IModel {
 public:
   // `forceCpu`: skip GPU device selection and run on the CPU backend only.
-  // `backendsDir`: absolute path to the prebuilds folder; forwarded to the
-  // backend implementation so ggml backends are loaded from an absolute
-  // path rather than relative to process CWD (required on mobile).
+  // `backendsDir`: legacy argument, ignored; @qvac/fabric discovers modules.
   explicit VlaModel(
       const std::string& ggufPath, bool forceCpu = false,
       std::string backendsDir = {}, const VlaEmbodimentRequest& embodiment = {},

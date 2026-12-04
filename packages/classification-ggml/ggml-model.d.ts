@@ -7,6 +7,7 @@ export interface GgmlModelOptions {
     /** Exact GGML device name, such as CPU, CUDA0 or Vulkan0. Default: GPU, then CPU. */
     backend?: string;
     threads?: number;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     logger?: ImageClassifierLogger;
 }

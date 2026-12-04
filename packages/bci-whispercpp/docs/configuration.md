@@ -66,7 +66,7 @@ These keys back the `whisper_context`. Changing any of them between jobs forces 
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `backendsDir` | string | the `@qvac/fabric` backends | Directory scanned as given for dynamically-loaded ggml backend modules. Unset, the `@qvac/fabric` runtime loads the backends it ships: from its platform package in an npm install, or from next to the runtime where bare-link or the SDK worker bundle put them. The first load or `assessFit` in a process decides; later values are ignored. |
+| `backendsDir` | string | the `@qvac/fabric` backends | Deprecated and ignored; native backend discovery is automatic. |
 
 ## streamOpts (passed to `transcribeStream()`)
 

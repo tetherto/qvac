@@ -41,7 +41,7 @@ The projection covers the whisper model and the embedder. The embedder's share o
 | `gpuDevice` | As the load takes it. |
 | `decoders` | Worst-case resident decoders, the `best_of` or `beam_size` the run will use. The KV cache and decode graph grow with it. |
 | `marginBytes` | Free memory that must remain for the projection to count as fitting. Defaults to whisper's own headroom. |
-| `backendsDir` | Directory scanned as given for the dynamically-loaded ggml backends. Unset uses the backends the `@qvac/fabric` runtime ships, as a real load does, since the native side registers backends once per process. |
+| `backendsDir` | Deprecated and ignored; native backend discovery is automatic. |
 
 ## Behavior and errors
 

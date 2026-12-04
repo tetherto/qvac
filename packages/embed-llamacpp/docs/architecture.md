@@ -485,7 +485,7 @@ There is no `BaseInference` class, no `WeightsProvider`, and no `downloadWeights
 
 **Responsibility:** Deferred backend initialization and dynamic library loading
 
-- Loads GPU backend libraries (`.so`/`.dylib`) at runtime from `backendsDir`
+- Loads GPU backend libraries through Fabric's automatic discovery
 - Enables single binary distribution with optional GPU acceleration
 
 ---

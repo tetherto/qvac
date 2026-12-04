@@ -68,16 +68,10 @@ This selector currently applies to the Whisper engine.
 
 ## Backend library paths
 
-Two paths matter on Android and Linux:
+Backend discovery and caching on Android and Linux:
 
-- **`backendsDir`** (in `whisperConfig` / `parakeetConfig`) — directory
-  scanned, as given, for dynamically-loaded ggml backend libraries (CUDA,
-  Vulkan, OpenCL, per-arch CPU variants). Unset uses the directory the
-  `@qvac/fabric` runtime loads its own backends from
-  (`prebuilds/<host>/qvac__fabric-<suffix>/` of the installed platform
-  package, or next to the runtime in a `bare-link`ed app). Pass a path only
-  when backend libraries ship somewhere else.
-  No-op on Apple, where backends are linked into the runtime.
+- **`backendsDir`** is deprecated and ignored. Fabric automatically discovers
+  its packaged backend modules in installed, bundled and mobile layouts.
 - **`openclCacheDir`** (parakeet) — persistent directory for ggml-opencl's
   compiled program-binary cache. Android-only; pass the host app's cache
   directory to avoid a cold `clBuildProgram` on every process start.
@@ -156,4 +150,4 @@ the headers shipped by `@qvac/fabric`. No speech or ggml vcpkg port is built. Se
 
 Shared ggml logging belongs to Fabric. Speech initialization preserves its
 callback; Whisper and Parakeet retain their engine-local log forwarding.
-Explicit `backendsDir` overrides remain supported; an unset value uses Fabric.
+`backendsDir` is deprecated and ignored. Fabric discovers its own backend modules.

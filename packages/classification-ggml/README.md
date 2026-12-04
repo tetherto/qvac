@@ -107,9 +107,8 @@ inference would reject, or an otherwise invalid request rejects with an
 `InvalidArgument` error, and a backend that fails to initialize or a graph that
 cannot be sized rejects with an `InternalError`.
 
-`backendsDir` overrides where the dynamic ggml backends are loaded from. Every
-library in it is loaded as native code, so pass only a trusted directory, as
-for `createInstance`.
+`backendsDir` is deprecated and ignored for both load and fit. Fabric discovers
+the backend modules shipped with its runtime.
 
 ## MobileNet classification
 

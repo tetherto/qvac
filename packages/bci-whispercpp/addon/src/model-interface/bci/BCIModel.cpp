@@ -53,12 +53,8 @@ static bool shouldAbortWhisper(void* userData) {
 }
 
 namespace {
-void loadBackends(const std::string& configuredDir) {
-  if (configuredDir.empty()) {
-    qvac_fabric_load_backends();
-    return;
-  }
-  ggml_backend_load_all_from_path(configuredDir.c_str());
+void loadBackends(const std::string& /*configuredDir*/) {
+  qvac_fabric_load_backends();
 }
 } // namespace
 
