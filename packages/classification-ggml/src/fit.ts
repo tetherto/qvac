@@ -20,11 +20,7 @@ export interface ClassificationFitRequest {
    * CPU and ignores it.
    */
   backend?: string;
-  /**
-   * Directory to load dynamic ggml backends from. Every library in it is
-   * loaded as native code, so it must be a trusted directory, as for
-   * `createInstance`.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /** CPU threads the model will run with, 1 to 1024. Default 8, as MegaLoc and BridgeDepth. */
   threads?: number;

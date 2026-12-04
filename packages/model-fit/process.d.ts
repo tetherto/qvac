@@ -11,6 +11,7 @@ export type LlamaLoadKind = 'completion' | 'embedding';
 export interface FitLlamaProcessConfig {
     modelPath: string;
     params: Record<string, string>;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     marginMiB?: number;
     nCtxMin?: number;

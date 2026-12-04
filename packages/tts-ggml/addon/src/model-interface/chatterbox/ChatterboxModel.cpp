@@ -124,10 +124,7 @@ tts_cpp::chatterbox::EngineOptions toEngineOptions(const ChatterboxConfig& cfg) 
   if (cfg.minP.has_value())
     opts.min_p = *cfg.minP;
 
-  // A configured `backendsDir` is scanned as given; otherwise the module's
-  // own backends directory. Empty only when the loader cannot locate the
-  // module, which leaves tts-cpp on ggml's default search
-  // (`ggml_backend_load_all()` rather than `..._from_path()`).
+  // Fabric discovers its backend modules; legacy per-model paths are ignored.
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   // Forwarded as-is. Empty -> leave $GGML_OPENCL_CACHE_DIR alone

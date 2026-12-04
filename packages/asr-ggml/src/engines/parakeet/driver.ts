@@ -153,10 +153,7 @@ export interface ParakeetConfig {
    * frames: 0 = auto (default), < 0 = none.
    */
   longFormContextFrames?: number;
-  /**
-   * Directory containing dynamically-loaded ggml backend libraries. Defaults
-   * to the backends the `@qvac/fabric` runtime ships.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /**
    * Persistent directory for ggml-opencl's compiled program-binary cache.

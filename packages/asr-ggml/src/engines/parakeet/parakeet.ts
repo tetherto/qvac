@@ -70,6 +70,7 @@ export interface ParakeetConfigurationParams {
   prewarmAudioSeconds?: number;
   longFormWindowFrames?: number;
   longFormContextFrames?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
 }

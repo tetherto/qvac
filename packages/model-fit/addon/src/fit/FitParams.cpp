@@ -8,9 +8,9 @@
 
 #include <common/fit.h>
 #include <ggml-backend.h>
-#include <qvac-fabric.h>
 #include <gguf.h>
 #include <llama.h>
+#include <qvac-fabric.h>
 
 #include "fit/FitResultContext.hpp"
 #include "fit/LlamaLoadConfig.hpp"
@@ -86,45 +86,6 @@ void captureProjection(
   }
 }
 
-/// Resolves the directory the packaged ggml backends are loaded from.
-///
-/// The resolved path is handed to `ggml_backend_load_all_from_path`, which
-/// scans it and `dlopen`s every backend library it finds — so it is a
-/// native-code-loading sink, and the one string field in this API that reaches
-/// one. Callers are expected to pass an app-controlled location (see the trust
-/// note in index.d.ts), but resolve it to something concrete anyway, so what
-/// gets loaded is decided here rather than by whatever the string happened to
-/// mean at `dlopen` time:
-///
-///  - absolute only, so resolution never depends on the process working
-///    directory, which nothing in a worklet controls;
-///  - canonicalised, which collapses `..` and follows symlinks, so the
-///    directory we scan is the real one and not an alias pointing elsewhere;
-///  - must already exist as a directory, so a typo fails loudly here instead
-///    of silently projecting against an empty device list.
-///
-/// Throws `std::invalid_argument` when any of those does not hold.
-///
-std::filesystem::path resolveBackendsPath(const std::string& backendsDir) {
-  const std::filesystem::path backendsPath(backendsDir);
-  if (!backendsPath.is_absolute()) {
-    throw std::invalid_argument(
-        "model-fit: backendsDir must be an absolute path, got '" + backendsDir +
-        "'");
-  }
-
-  std::error_code ec;
-  const std::filesystem::path resolved =
-      std::filesystem::canonical(backendsPath, ec);
-  if (ec || !std::filesystem::is_directory(resolved, ec)) {
-    throw std::invalid_argument(
-        "model-fit: backendsDir is not an existing directory: '" +
-        backendsPath.string() + "'");
-  }
-
-  return resolved;
-}
-
 /// Registers the ggml/llama backends this fit will be projected against.
 ///
 /// `common_fit_params` does not load backends — it only reads ggml's global
@@ -136,9 +97,8 @@ std::filesystem::path resolveBackendsPath(const std::string& backendsDir) {
 ///
 /// Skipping it happens to work on a static build and silently produces a
 /// projection against an empty device list on a dynamic one, so do it properly:
-/// load the backends from the directory we were told, otherwise the ones
-/// @qvac/fabric ships (it locates them next to its runtime and loads them once
-/// per process), then hand off to `llama_backend_init()`.
+/// load the backends @qvac/fabric ships (it locates them next to its runtime
+/// and loads them once per process), then hand off to `llama_backend_init()`.
 /// The explicit load keeps this correct regardless of whether the linked llama
 /// build performs its own guarded load.
 ///
@@ -152,15 +112,8 @@ std::filesystem::path resolveBackendsPath(const std::string& backendsDir) {
 /// open — so freeing here would pull those tables out from under live
 /// inference. Leaving the backends registered costs nothing: ggml's registry
 /// de-duplicates by reg pointer, and every fit needs the same inventory anyway.
-void loadBackends(const std::string& backendsDir) {
-  if (!backendsDir.empty()) {
-    const std::filesystem::path backendsPath = resolveBackendsPath(backendsDir);
-    ggml_backend_load_all_from_path(backendsPath.string().c_str());
-  } else {
-    // A no-op where the backends are linked statically (Apple): they
-    // self-register when the registry is first constructed.
-    qvac_fabric_load_backends();
-  }
+void loadBackends(const std::string& /*backendsDir*/) {
+  qvac_fabric_load_backends();
 
   llama_backend_init();
   // Upstream's tools/fit-params calls this immediately after backend init.
@@ -236,17 +189,15 @@ FitResult runFit(const FitRequest& req) {
     throw std::invalid_argument("model-fit: modelPath is required");
   }
 
-  // Absolute only, for the reason `backendsDir` is: a relative path resolves
+  // Absolute only: a relative path resolves
   // against the process working directory, which nothing in a worklet controls,
   // so the same request would mean different files depending on where the host
   // happened to be launched. index.d.ts documents the field as absolute — this
   // is where that becomes true, since ./binding.js is a public export and the
   // wrapper's check can be bypassed entirely.
   //
-  // Deliberately not canonicalised, unlike backendsDir. That path is a
-  // native-code-loading sink and has to be pinned to a real directory before
-  // anything is dlopen'd from it; this one is only ever opened for reading, and
-  // requiring it to exist here would turn the documented ERROR/model-unreadable
+  // Deliberately not canonicalised: this path is only opened for reading.
+  // Requiring it to exist here would turn the documented ERROR/model-unreadable
   // outcome into a thrown exception.
   //
   // NOTE: on Windows this is stricter than the wrapper. bare-path follows
