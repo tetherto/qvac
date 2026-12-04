@@ -1041,6 +1041,26 @@ async function assessFit(request) {
   })
 }
 
+// Before a save: bring the key's OPFS copy into MEMFS once, so the engine
+// sees the conversation it saves on top of.
+async function hydrateCacheKey(handle, cacheKey) {
+  if (handle.hydratedPaths.has(cacheKey)) return
+  if (await hydrateFile(usableEngine(handle).module, cacheKey)) {
+    handle.hydratedPaths.add(cacheKey)
+  }
+}
+
+// After the engine finished a save or discard of cacheKey.
+async function finishCacheOperation(handle, cacheKey, discard) {
+  if (discard) {
+    await finishCacheDiscard(handle, usableEngine(handle).module, cacheKey)
+    return
+  }
+  rememberCachePath(handle, cacheKey)
+  await persistFile(usableEngine(handle).module, cacheKey)
+  handle.hydratedPaths.add(cacheKey)
+}
+
 function cacheOperation(handle, cacheKey, discard) {
   if (!discard && !hasOpfs()) {
     return Promise.reject(new Error('saveCache requires OPFS in the browser'))
@@ -1050,11 +1070,7 @@ function cacheOperation(handle, cacheKey, discard) {
     // Straight onto the engine queue, like a single-slot run, so the two keep
     // their call order.
     return enqueue(async () => {
-      if (!discard && !handle.hydratedPaths.has(cacheKey)) {
-        if (await hydrateFile(usableEngine(handle).module, cacheKey)) {
-          handle.hydratedPaths.add(cacheKey)
-        }
-      }
+      if (!discard) await hydrateCacheKey(handle, cacheKey)
       await call(
         handle,
         discard ? 'qvac_web_discard_cache' : 'qvac_web_save_cache',
@@ -1062,13 +1078,7 @@ function cacheOperation(handle, cacheKey, discard) {
         [handle.native, cacheKey],
         discard ? undefined : (module) => ensureParentDirectory(module, cacheKey)
       )
-      if (discard) {
-        await finishCacheDiscard(handle, usableEngine(handle).module, cacheKey)
-      } else {
-        rememberCachePath(handle, cacheKey)
-        await persistFile(usableEngine(handle).module, cacheKey)
-        handle.hydratedPaths.add(cacheKey)
-      }
+      await finishCacheOperation(handle, cacheKey, discard)
     })
   }
   handle.pendingCacheOperations++
@@ -1076,11 +1086,10 @@ function cacheOperation(handle, cacheKey, discard) {
     try {
       const operationId = handle.nextCacheOperationId++
       await enqueue(async () => {
-        const module = usableEngine(handle).module
-        if (!discard && !handle.hydratedPaths.has(cacheKey)) {
-          if (await hydrateFile(module, cacheKey)) handle.hydratedPaths.add(cacheKey)
+        if (!discard) {
+          await hydrateCacheKey(handle, cacheKey)
+          ensureParentDirectory(usableEngine(handle).module, cacheKey)
         }
-        if (!discard) ensureParentDirectory(module, cacheKey)
         // A cooperative save runs in this call and reads state back from the
         // GPU, which can suspend.
         await call(
@@ -1099,15 +1108,7 @@ function cacheOperation(handle, cacheKey, discard) {
             ['number', 'number'],
             [handle.native, operationId]
           )
-          if (current === 0) {
-            if (discard) {
-              await finishCacheDiscard(handle, usableEngine(handle).module, cacheKey)
-            } else {
-              rememberCachePath(handle, cacheKey)
-              await persistFile(usableEngine(handle).module, cacheKey)
-              handle.hydratedPaths.add(cacheKey)
-            }
-          }
+          if (current === 0) await finishCacheOperation(handle, cacheKey, discard)
           return current
         })
         if (status === 0) return

@@ -180,43 +180,28 @@ async function hydrateDirectory(module, directory, root, skipInternal = false) {
   }
 }
 
-async function persistFileUnlocked(module, path) {
-  if (!hasOpfs()) return false
-  const stat = module.FS.stat(path)
-  if (!module.FS.isFile(stat.mode)) throw new Error(`Expected a file at ${path}`)
-  if (await copyIsCurrent(module, path, stat)) return true
-  copiesFor(module).delete(pathParts(path).join('/'))
-  let committed = null
-  let source = null
+// Copies a MEMFS file into the OPFS file openDestination() returns, in bounded
+// chunks. A failed copy aborts the write and calls onCopyFailure(); a failed
+// close of the MEMFS source is reported after either.
+async function copyMemfsFile(module, sourcePath, size, openDestination, onCopyFailure) {
+  const source = module.FS.open(sourcePath, 'r')
+  let destination = null
   let writable = null
-  let chunk
   let failure = null
-  let destinationExisted = null
-  let position = 0
   try {
-    source = module.FS.open(path, 'r')
-    chunk = new Uint8Array(Math.min(COPY_CHUNK_BYTES, Math.max(1, stat.size)))
-    const { directory, name } = await parentDirectory(path, true)
-    let destination
-    destinationExisted = true
-    try {
-      destination = await directory.getFileHandle(name)
-    } catch (error) {
-      if (error?.name !== 'NotFoundError') throw error
-      destinationExisted = false
-      destination = await directory.getFileHandle(name, { create: true })
-    }
+    destination = await openDestination()
     writable = await destination.createWritable({ keepExistingData: false })
-    while (position < stat.size) {
-      const length = Math.min(chunk.byteLength, stat.size - position)
+    const chunk = new Uint8Array(Math.min(COPY_CHUNK_BYTES, Math.max(1, size)))
+    let position = 0
+    while (position < size) {
+      const length = Math.min(chunk.byteLength, size - position)
       const read = module.FS.read(source, chunk, 0, length, position)
-      if (read <= 0) throw new Error(`Unable to read ${path} at byte ${position}`)
+      if (read <= 0) throw new Error(`Unable to read ${sourcePath} at byte ${position}`)
       await writable.write(chunk.subarray(0, read))
       position += read
     }
     await writable.close()
     writable = null
-    committed = destination
   } catch (error) {
     failure = error
     if (writable) {
@@ -224,20 +209,49 @@ async function persistFileUnlocked(module, path) {
         await writable.abort()
       } catch {}
     }
-    if (destinationExisted === false) {
-      try {
-        const { directory, name } = await parentDirectory(path, false)
-        await directory.removeEntry(name)
-      } catch {}
-    }
+    await onCopyFailure?.()
   } finally {
     try {
-      if (source) module.FS.close(source)
+      module.FS.close(source)
     } catch (error) {
       if (!failure) failure = error
     }
   }
   if (failure) throw failure
+  return destination
+}
+
+async function persistFileUnlocked(module, path) {
+  if (!hasOpfs()) return false
+  const stat = module.FS.stat(path)
+  if (!module.FS.isFile(stat.mode)) throw new Error(`Expected a file at ${path}`)
+  if (await copyIsCurrent(module, path, stat)) return true
+  copiesFor(module).delete(pathParts(path).join('/'))
+  let destinationExisted = null
+  const committed = await copyMemfsFile(
+    module,
+    path,
+    stat.size,
+    async () => {
+      const { directory, name } = await parentDirectory(path, true)
+      try {
+        const destination = await directory.getFileHandle(name)
+        destinationExisted = true
+        return destination
+      } catch (error) {
+        if (error?.name !== 'NotFoundError') throw error
+        destinationExisted = false
+        return directory.getFileHandle(name, { create: true })
+      }
+    },
+    async () => {
+      if (destinationExisted !== false) return
+      try {
+        const { directory, name } = await parentDirectory(path, false)
+        await directory.removeEntry(name)
+      } catch {}
+    }
+  )
   try {
     rememberCopy(module, path, stat, await committed.getFile())
   } catch {
@@ -323,38 +337,9 @@ function checkpointMarkerBytes(generation) {
 async function persistFileToDirectory(module, sourcePath, directory, name) {
   const stat = module.FS.stat(sourcePath)
   if (!module.FS.isFile(stat.mode)) throw new Error(`Expected a file at ${sourcePath}`)
-  const source = module.FS.open(sourcePath, 'r')
-  let writable = null
-  let failure = null
-  try {
-    const destination = await directory.getFileHandle(name, { create: true })
-    writable = await destination.createWritable({ keepExistingData: false })
-    const chunk = new Uint8Array(Math.min(COPY_CHUNK_BYTES, Math.max(1, stat.size)))
-    let position = 0
-    while (position < stat.size) {
-      const length = Math.min(chunk.byteLength, stat.size - position)
-      const read = module.FS.read(source, chunk, 0, length, position)
-      if (read <= 0) throw new Error(`Unable to read ${sourcePath} at byte ${position}`)
-      await writable.write(chunk.subarray(0, read))
-      position += read
-    }
-    await writable.close()
-    writable = null
-  } catch (error) {
-    failure = error
-    if (writable) {
-      try {
-        await writable.abort()
-      } catch {}
-    }
-  } finally {
-    try {
-      module.FS.close(source)
-    } catch (error) {
-      if (!failure) failure = error
-    }
-  }
-  if (failure) throw failure
+  await copyMemfsFile(module, sourcePath, stat.size, () =>
+    directory.getFileHandle(name, { create: true })
+  )
 }
 
 async function persistTreeToDirectory(module, sourceRoot, destination) {

@@ -325,12 +325,8 @@ function memoryFs() {
 }
 
 test('browser directory persistence and pause-checkpoint cleanup hold 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const base = `/round-${iteration}`
@@ -366,18 +362,12 @@ test('browser directory persistence and pause-checkpoint cleanup hold 20x', asyn
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser persistence maps relative and absolute paths safely 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const relative = `cache-${iteration}/session.bin`
@@ -414,18 +404,13 @@ test('browser persistence maps relative and absolute paths safely 20x', async (t
       t.ok(error instanceof TypeError && /Invalid OPFS path/.test(error.message), invalid)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser persistence copies to OPFS only when either side changed 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const path = `/unchanged-${iteration}/session.bin`
@@ -476,18 +461,13 @@ test('browser persistence copies to OPFS only when either side changed 20x', asy
       t.is(hydratedHandle.createWritableCount, writes, `hydrated copy skipped ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser persistence keeps a committed copy and recopies when its metadata is unreadable or fresh 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const path = `/metadata-${iteration}/session.bin`
@@ -524,8 +504,7 @@ test('browser persistence keeps a committed copy and recopies when its metadata 
       module.FS.stat = stat
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -580,12 +559,8 @@ test('browser persistence uses canonical cross-context Web Locks 20x', async (t)
 })
 
 test('browser persistence aborts failed writes and serializes same-path callers', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const path = `concurrent-${iteration}/state.bin`
@@ -624,18 +599,13 @@ test('browser persistence aborts failed writes and serializes same-path callers'
       t.alike(handle.bytes, Uint8Array.of(5, iteration), `rejected tail recovered ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser persistence recovers when the MEMFS source cannot be opened 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const path = `/source-open-${iteration}/state.bin`
@@ -693,18 +663,13 @@ test('browser persistence recovers when the MEMFS source cannot be opened 20x', 
       t.is(handle.activeWritables, 0, `no writable leaked ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('new browser persistence destinations are removed after failed commits 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       for (const failure of ['failCreateWritable', 'failWrite', 'failClose']) {
@@ -747,8 +712,7 @@ test('new browser persistence destinations are removed after failed commits 20x'
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -850,12 +814,8 @@ test('mounted browser files reject traversal before touching MEMFS 20x', async (
 })
 
 test('browser checkpoint hydration ignores incomplete directories 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const base = `/checkpoint-recovery-${iteration}`
@@ -887,18 +847,13 @@ test('browser checkpoint hydration ignores incomplete directories 20x', async (t
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('invalid and orphan checkpoint generations preserve pending MEMFS state 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/invalid-generations-${iteration}`
@@ -929,18 +884,13 @@ test('invalid and orphan checkpoint generations preserve pending MEMFS state 20x
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser checkpoint replacement preserves the prior generation on failure 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/atomic-checkpoints-${iteration}`
@@ -1001,18 +951,13 @@ test('browser checkpoint replacement preserves the prior generation on failure 2
       t.alike(recovered.FS.bytes(modelPath), newBytes, `retry bytes ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser checkpoint markers cannot survive incomplete commits 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/marker-checkpoints-${iteration}`
@@ -1064,8 +1009,7 @@ test('browser checkpoint markers cannot survive incomplete commits 20x', async (
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -1086,12 +1030,8 @@ test('browser checkpoint persistence is optional without OPFS 20x', async (t) =>
 })
 
 test('missing checkpoint trees never receive completion markers 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const path = `/missing-checkpoints-${iteration}/checkpoint_step_1`
@@ -1111,18 +1051,13 @@ test('missing checkpoint trees never receive completion markers 20x', async (t) 
       t.ok(module.FS.exists(`${path}/sentinel.bin`), `MEMFS preserved ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('missing MEMFS checkpoint sources preserve existing durable checkpoints 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const checkpointRoot = `/durable-checkpoints-${iteration}`
@@ -1149,18 +1084,12 @@ test('missing MEMFS checkpoint sources preserve existing durable checkpoints 20x
       t.alike(restarted.FS.bytes(modelPath), bytes, `old checkpoint restored ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser checkpoint helpers reject traversal before mutating MEMFS 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const invalid = `/checkpoints-${iteration}/../cache`
@@ -1182,8 +1111,7 @@ test('browser checkpoint helpers reject traversal before mutating MEMFS 20x', as
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -1432,12 +1360,8 @@ function cancellingFinetuneEngine(options) {
 }
 
 test('no-save finetune termination removes stale pause checkpoints 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(cancellingFinetuneEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1474,18 +1398,13 @@ test('no-save finetune termination removes stale pause checkpoints 20x', async (
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('unload preserves a resumable pause checkpoint while cancelling active finetune 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(cancellingFinetuneEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1514,18 +1433,13 @@ test('unload preserves a resumable pause checkpoint while cancelling active fine
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('public pause keeps the pause checkpoint and a full cancel clears it 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(cancellingFinetuneEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1557,8 +1471,7 @@ test('public pause keeps the pause checkpoint and a full cancel clears it 20x', 
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -1617,12 +1530,7 @@ test('browser finetune rejects unsafe persistent paths before admission 20x', as
 })
 
 test('browser finetune rejects null and non-finite numeric options 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(finetuneEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1649,18 +1557,13 @@ test('browser finetune rejects null and non-finite numeric options 20x', async (
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser binding retries only failed exact checkpoint callbacks 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(checkpointRetryEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1744,18 +1647,13 @@ test('browser binding retries only failed exact checkpoint callbacks 20x', async
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('a later finetune retries pending checkpoints before hydrating the same root 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(checkpointRetryEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1796,8 +1694,7 @@ test('a later finetune retries pending checkpoints before hydrating the same roo
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -1830,12 +1727,8 @@ test('browser checkpoint callback rejects unsafe paths without poisoning unload 
 })
 
 test('failed pause-checkpoint deletion is retried before unload 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(checkpointRetryEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -1867,8 +1760,7 @@ test('failed pause-checkpoint deletion is retried before unload 20x', async (t) 
       t.is(module.destroyCalls, destroyCallsBefore + 1, `native destroyed once ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -2173,12 +2065,8 @@ function idleCooperativeCacheEngine(options) {
 }
 
 test('cooperative saveCache waits for a cache request that suspends, then persists 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest((options) => {
     const module = idleCooperativeCacheEngine(options)
     const ccall = module.ccall
@@ -2215,18 +2103,13 @@ test('cooperative saveCache waits for a cache request that suspends, then persis
       await binding.destroyInstance(handle)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('failed browser jobs that wrote nothing leave no durable cache 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (const scenario of [
       { cooperative: false, callbackFailure: true },
@@ -2278,18 +2161,13 @@ test('failed browser jobs that wrote nothing leave no durable cache 20x', async 
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('failed browser jobs preserve previously tracked durable caches 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       binding._setEngineFactoryForTest((options) => failedCacheJobEngine(options, false, true))
@@ -2320,18 +2198,13 @@ test('failed browser jobs preserve previously tracked durable caches 20x', async
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('idle cooperative cache operations complete and preserve control order 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(idleCooperativeCacheEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -2384,8 +2257,7 @@ test('idle cooperative cache operations complete and preserve control order 20x'
       t.alike(module.order.slice(-2), ['save', 'destroy'], `unload follows cache ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -2420,12 +2292,8 @@ test('immediate unload waits for deferred browser activation 20x', async (t) => 
 })
 
 test('browser cache persistence separates writable, base, and ephemeral paths 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(cacheLifecycleEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -2523,8 +2391,7 @@ test('browser cache persistence separates writable, base, and ephemeral paths 20
       await binding.destroyInstance(explicit)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -2549,12 +2416,8 @@ function destroyPersistenceEngine() {
 }
 
 test('browser unload retries when the native cache flush fails 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(destroyPersistenceEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -2585,8 +2448,7 @@ test('browser unload retries when the native cache flush fails 20x', async (t) =
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -2618,12 +2480,8 @@ function rolledBackKeyEngine(options) {
 }
 
 test('unload skips a cache key whose first request committed nothing 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   let engine
   binding._setEngineFactoryForTest((options) => (engine = rolledBackKeyEngine(options)))
   try {
@@ -2646,18 +2504,13 @@ test('unload skips a cache key whose first request committed nothing 20x', async
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('discard drops runtime cache state but preserves its durable file 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (const cooperative of [false, true]) {
       binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
@@ -2724,18 +2577,13 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('discard rejects directory cache keys without removing their contents 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (const cooperative of [false, true]) {
       binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
@@ -2774,18 +2622,13 @@ test('discard rejects directory cache keys without removing their contents 20x',
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('unload retries every cache path after the first persistence failure 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -2824,8 +2667,7 @@ test('unload retries every cache path after the first persistence failure 20x', 
       t.alike(secondFile.bytes, expected, `later path retried ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -2871,12 +2713,8 @@ test('unsafe cache paths never dispatch, mutate MEMFS, or poison unload 20x', as
 })
 
 test('unload retries finetune output persistence before destroying native state 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -2914,18 +2752,13 @@ test('unload retries finetune output persistence before destroying native state 
       t.is(module.destroyCalls, destroyCallsBefore + 1, `destroyed once ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser terminal persistence owns shared MEMFS across handles 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   try {
     for (const cooperative of [false, true]) {
       binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
@@ -2992,18 +2825,13 @@ test('browser terminal persistence owns shared MEMFS across handles 20x', async 
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser finetune stays exclusive through final persistence 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -3071,18 +2899,13 @@ test('browser finetune stays exclusive through final persistence 20x', async (t)
       await binding.destroyInstance(second)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser unload retries persistence before destroying native state 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(destroyPersistenceEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -3126,18 +2949,13 @@ test('browser unload retries persistence before destroying native state 20x', as
       t.alike(destination.bytes, Uint8Array.of(2, iteration), `cache persisted ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
 test('browser finetune admission, pause, cancel, and terminal ordering hold 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(finetuneEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -3209,8 +3027,7 @@ test('browser finetune admission, pause, cancel, and terminal ordering hold 20x'
       }
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
@@ -3239,12 +3056,8 @@ test('browser finetune rejects a queued single-request admission 20x', async (t)
 })
 
 test('completed browser finetune removes stale pause checkpoints but keeps periodic ones 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  const opfs = installOpfsRoot()
+  const root = opfs.root
   binding._setEngineFactoryForTest(completedFinetuneEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -3287,8 +3100,7 @@ test('completed browser finetune removes stale pause checkpoints but keeps perio
       await binding.destroyInstance(handle)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    opfs.restore()
   }
 })
 
