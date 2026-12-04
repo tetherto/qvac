@@ -24,6 +24,7 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "assessModelFit",
         "calcTokens",
         "cancel",
+        "cleanupStorage",
         "closeSession",
         "deleteCache",
         "getLoadedModelInfo",

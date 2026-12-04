@@ -10,7 +10,7 @@ import {
 } from '@/serve/extensions/default/schemas/music'
 import { createMusicJobsStore, musicJobResource } from '@/serve/extensions/default/music-jobs-store'
 import { tearDownMusicJob } from '@/serve/extensions/default/routes/music'
-import { buildWavHeader } from '@/serve/extensions/openai/audio'
+import { buildWavHeader } from '@/serve/lib/pcm'
 import { extensionErrorCodes } from '@/serve/core/extensions'
 import openaiExtension from '@/serve/extensions/openai'
 import defaultExtension from '@/serve/extensions/default'
