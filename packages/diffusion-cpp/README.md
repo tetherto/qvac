@@ -316,7 +316,9 @@ These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
   not faster. Q4_0 files that also quantize the normalization weights drift
   from Q8_0 or produce noise.
 - **One-step models.** SDXS-512 (built-in tiny autoencoder) takes about 2 s per
-  image at one step and CFG 1. The generation defaults are 20 steps at CFG 7, so
+  image at one step and CFG 1. The first image after `load()` takes about 13 s
+  on a Galaxy S25 Ultra while OpenCL compiles its kernels. The generation
+  defaults are 20 steps at CFG 7, so
   pass `steps` and `cfg_scale` as in the example below. Models that need 20 CFG
   steps take 1.5-2.5 minutes per image.
 
