@@ -55,6 +55,8 @@ jobs:
         with:
           node-version: lts/*
       - run: node scripts/ci/check-workspace-ranges.mjs
+      - uses: tetherto/qvac-actions/setup-pnpm@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - run: node --test .github/scripts/test/pnpm-workspace-filter.test.mjs
 
   # No git URLs and no dev or tmp prerelease pins in a contract package's dependencies.
   disallowed-deps:

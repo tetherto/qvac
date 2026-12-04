@@ -83,6 +83,38 @@ async def test_upscale_collects_the_images_and_sends_bare_base64():
     streams.upscale(FakeTransport(), model_id="m", image="aGVsbG8=")
 
 
+@pytest.mark.parametrize(
+    ("image_key", "images_key"),
+    [("init_image", "init_images"), ("initImage", "initImages")],
+)
+async def test_diffusion_sends_init_image_bytes_as_bare_base64(
+    image_key: str, images_key: str
+):
+    transport = FakeTransport(
+        frames(
+            schemas.DiffusionStreamResponse,
+            {"type": "diffusionStream", "done": True},
+        )
+    )
+    run = streams.diffusion(
+        transport, model_id="m", prompt="p", **{image_key: b"\xff\xd8\xff"}
+    )
+    await run.result
+    assert transport.sent[0]["initImage"] == b64(b"\xff\xd8\xff")
+
+    transport = FakeTransport(
+        frames(
+            schemas.DiffusionStreamResponse,
+            {"type": "diffusionStream", "done": True},
+        )
+    )
+    run = streams.diffusion(
+        transport, model_id="m", prompt="p", **{images_key: [b"\x89PNG", b"\xff\xd8"]}
+    )
+    await run.result
+    assert transport.sent[0]["initImages"] == [b64(b"\x89PNG"), b64(b"\xff\xd8")]
+
+
 async def test_ocr_flattens_the_block_batches():
     block = {"text": "hi", "bbox": [0, 0, 1, 1], "confidence": 1}
     transport = FakeTransport(

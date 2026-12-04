@@ -2,17 +2,19 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DEFAULT_SPEECH_FORMAT,
-  DEFAULT_SAMPLE_RATE,
   mapResponseFormat,
   pcmContentType,
+  speechAliasKey,
+  speechInstructFor
+} from '@/serve/extensions/openai/audio'
+import {
+  DEFAULT_SAMPLE_RATE,
   resolveSampleRate,
   int16SamplesToBuffer,
   buildWavHeader,
   buildStreamingWavHeader,
-  buildWavBuffer,
-  speechAliasKey,
-  speechInstructFor
-} from '@/serve/extensions/openai/audio'
+  buildWavBuffer
+} from '@/serve/lib/pcm'
 import { parseOpenAIOptions } from '@/serve/extensions/openai/config'
 import { speechEncodeArgs, ENCODED_SPEECH_FORMATS } from '@/serve/lib/audio-transcode'
 

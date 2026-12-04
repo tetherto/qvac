@@ -2,7 +2,7 @@ import {
   loadModel,
   unloadModel,
   video,
-  WAN2_1_I2V_14B_Q4_K_M,
+  WAN2_1_I2V_14B_480P_Q4_K_M,
   CLIP_VISION_H,
   UMT5_XXL_FP16,
   WAN_2_1_COMFYUI_REPACKAGED_VAE
@@ -18,7 +18,7 @@ const initImagePath = process.argv[2]
 const prompt =
   process.argv[3] || 'the subject slowly turns and smiles, soft natural lighting, cinematic'
 const outputDir = process.argv[4] || '.'
-const diffusionModelSrc = process.argv[5] || WAN2_1_I2V_14B_Q4_K_M
+const diffusionModelSrc = process.argv[5] || WAN2_1_I2V_14B_480P_Q4_K_M
 const t5XxlModelSrc = process.argv[6] || UMT5_XXL_FP16
 const vaeModelSrc = process.argv[7] || WAN_2_1_COMFYUI_REPACKAGED_VAE
 const clipVisionModelSrc = process.argv[8] || CLIP_VISION_H
