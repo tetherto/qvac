@@ -56,7 +56,7 @@ Uploads are capped at 100 MB per file and 10 files per request.
 
 ## KV-cache retention
 
-`/v1/chat/completions` caches each conversation's prefix under `~/.qvac/kv-cache`, so a
+`/v1/chat/completions` caches each conversation's prefix under `~/.qvac/apps/<app>/kv-cache`, so a
 follow-up turn only prefills the new tail. `/v1/chat/completions` and `/v1/responses` can
 also name a cache session, which keeps the cache across tool calls (see
 [KV cache sessions](openai.md#kv-cache-sessions)); `/v1/completions` runs uncached. That directory
@@ -192,11 +192,10 @@ curl -X DELETE http://localhost:11435/qvac/v1/kv_cache
 { "object": "kv_cache.reclaim", "deleted": true }
 ```
 
-> **Scope is the host, not this server.** `~/.qvac/kv-cache` is shared by every QVAC process
-> running under the same home directory, so this reclaims another local process's automatic
-> caches too. That is the same scope the automatic sweep already acts on. Nothing in a cache
-> path identifies the process that wrote it, because cache identity is content-derived, so
-> per-server scoping is not available.
+> **Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV
+> cache, `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every `qvac` process under the same
+> home directory. This reclaims their automatic caches too, the same scope the automatic sweep
+> acts on. Other apps keep their own caches.
 
 This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore
 under the deprecated `qvac serve openai`, which implies it.
@@ -684,9 +683,8 @@ Entries are registry models, not `serve.models` aliases. To call one, add an ali
 is `registry://<registrySource>/<registryPath>`.
 
 The first request after start-up connects to the registry over P2P and can take several seconds.
-Only one process on a machine can use the registry at a time. While another QVAC process is using
-it, a request waits up to a minute, then returns `503 registry_busy`. When that process runs the
-same SDK, the response carries `Retry-After`. Disconnecting stops the wait.
+The server keeps its own registry store, so it never waits on another QVAC process. Disconnecting
+cancels the request.
 
 ```bash
 curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&limit=1"
@@ -725,7 +723,7 @@ curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&
 | 400  | `invalid_limit`         | `limit` is not a positive integer            |
 | 400  | `invalid_offset`        | `offset` is not a non-negative integer       |
 | 502  | `registry_query_failed` | The registry could not be reached or queried |
-| 503  | `registry_busy`         | Another QVAC process kept the registry       |
+| 503  | `registry_busy`         | Deprecated; no longer returned               |
 
 ## `GET /qvac/v1/registry/models/lookup`
 
@@ -746,7 +744,7 @@ curl -sS -G http://localhost:11435/qvac/v1/registry/models/lookup \
 | 400  | `invalid_registry_path`   | `registryPath` is missing or empty           |
 | 404  | `model_not_found`         | No registry entry has this source and path   |
 | 502  | `registry_query_failed`   | The registry could not be reached or queried |
-| 503  | `registry_busy`           | Another QVAC process kept the registry       |
+| 503  | `registry_busy`           | Deprecated; no longer returned               |
 
 ## Music: `/qvac/v1/audio/*`
 

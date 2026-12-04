@@ -9,6 +9,7 @@ export {
   batchCompletion,
   completion,
   deleteCache,
+  cleanupStorage,
   calcTokens,
   loadModel,
   downloadAsset,
