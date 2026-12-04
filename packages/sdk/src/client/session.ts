@@ -2,7 +2,8 @@ import type {
   CloseSessionRequest,
   OpenSessionRequest,
   RPCOptions,
-  AbortableRPCOptions
+  AbortableRPCOptions,
+  SessionLimits
 } from '@qvac/inference/surface'
 import * as api from '@/client/api'
 import { createVectorIndexClient } from '@/client/api/vector-index'
@@ -32,6 +33,12 @@ export interface OpenSessionOptions {
    * refuses an operation outside the grant with `CapabilityNotGrantedError`.
    */
   grant?: readonly string[]
+  /**
+   * How many of the session's requests may be active and waiting at once.
+   * Unlimited when omitted. The worker refuses a request beyond them with
+   * `SessionLimitExceededError`.
+   */
+  limits?: SessionLimits
 }
 
 type Api = typeof api
@@ -133,7 +140,8 @@ export interface QvacSession {
  * wait for it, so the handle is usable immediately.
  *
  * @param options - `name` labels the session in worker logs; `grant` limits
- *   the session to the listed permissions.
+ *   the session to the listed permissions; `limits` caps how many of its
+ *   requests may be active and queued at once.
  * @returns The session handle.
  * @throws {SessionIdConflictError} Through `session.opened` and every call,
  *   when the worker already has a session with the minted id.
@@ -159,7 +167,8 @@ export function openSession(options: OpenSessionOptions = {}): QvacSession {
     type: 'openSession',
     sessionId,
     ...(name && { name }),
-    ...(grant && { grant })
+    ...(grant && { grant }),
+    ...(options.limits && { limits: { ...options.limits } })
   })
   // Later calls surface the failure themselves; an unobserved rejection here
   // must not crash the host.

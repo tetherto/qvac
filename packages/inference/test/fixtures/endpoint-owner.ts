@@ -6,14 +6,16 @@
 //   returned to <resultFile> as JSON. Appends "<sessionId> <requestId>" to
 //   <resultFile>.aborted for each `wait` stream the engine aborts. Then stays
 //   alive until it is killed, or until <resultFile>.close exists, when it
-//   closes the runtime and exits.
+//   closes the runtime and exits. Each time <resultFile>.usage appears it
+//   removes it and writes what `getSessionUsage` returned to
+//   <resultFile>.usage.json.
 //
 //   With close-while-minting it closes the runtime while the first mint is in
 //   progress, connects with that mint's descriptor if it returned one, writes
 //   both outcomes and the files left in the socket directory, and exits.
 import fs from 'bare-fs'
 import path from 'bare-path'
-import { close, connectSession, mintSessionToken, registerPlugins } from '@/index'
+import { close, connectSession, getSessionUsage, mintSessionToken, registerPlugins } from '@/index'
 import { setConfig } from '@/runtime/state'
 import { initialize } from '@/runtime/lifecycle'
 import { registerModel, type AnyModel } from '@/runtime/model-registry'
@@ -35,7 +37,12 @@ const TOKENS = [
   { name: 'streamer', grant: [WAIT_PERMISSION, DUPLEX_PERMISSION] },
   { name: 'other', grant: [WAIT_PERMISSION] },
   { name: 'victim', grant: [WAIT_PERMISSION] },
-  { name: 'spare', grant: [] }
+  { name: 'spare', grant: [] },
+  {
+    name: 'limited',
+    grant: [WAIT_PERMISSION],
+    limits: { maxActiveRequests: 1, maxQueuedRequests: 0 }
+  }
 ]
 
 async function run(): Promise<void> {
@@ -61,7 +68,14 @@ async function run(): Promise<void> {
   fs.writeFileSync(resultFile!, JSON.stringify({ ok: true, access }))
 
   const closeFile = `${resultFile!}.close`
+  const usageFile = `${resultFile!}.usage`
   const poll = setInterval(() => {
+    if (fs.existsSync(usageFile)) {
+      fs.rmSync(usageFile)
+      void getSessionUsage().then((usage) =>
+        fs.writeFileSync(`${usageFile}.json`, JSON.stringify(usage))
+      )
+    }
     if (!fs.existsSync(closeFile)) return
     clearInterval(poll)
     void close().then(() => Bare.exit(0))

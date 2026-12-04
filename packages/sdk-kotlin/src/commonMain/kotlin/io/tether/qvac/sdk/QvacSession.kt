@@ -3,6 +3,7 @@ package io.tether.qvac.sdk
 import io.tether.qvac.sdk.generated.QvacMethods
 import io.tether.qvac.sdk.generated.schema.CloseSessionRequest
 import io.tether.qvac.sdk.generated.schema.OpenSessionRequest
+import io.tether.qvac.sdk.generated.schema.OpenSessionRequestLimits
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
@@ -226,14 +227,22 @@ class QvacOwnerOnlyException(val operation: String, val sessionId: String) :
  * permission. The worker fails the open with `SESSION_GRANT_INVALID` for a
  * permission it does not have, and a call outside the grant with
  * `CAPABILITY_NOT_GRANTED`.
+ *
+ * [limits] caps how many of the session's requests may be active and waiting
+ * at once; `null` leaves them unlimited. The worker fails a request beyond
+ * them with `SESSION_LIMIT_EXCEEDED`.
  */
-fun QvacClient.openSession(name: String? = null, grant: List<String>? = null): QvacSession {
+fun QvacClient.openSession(
+    name: String? = null,
+    grant: List<String>? = null,
+    limits: OpenSessionRequestLimits? = null,
+): QvacSession {
     val sessionId = qvacRequestId()
     val granted = grant?.toList()
     // The handle is registered before the open starts, so a worker loss or an
     // owner close during the open ends it too.
     val opened = scope.async(start = CoroutineStart.LAZY) {
-        openSession(OpenSessionRequest(sessionId = sessionId, name = name, grant = granted))
+        openSession(OpenSessionRequest(sessionId = sessionId, name = name, grant = granted, limits = limits))
         Unit
     }
     val transport = SessionTransport(transportForSessions, sessionId, opened)

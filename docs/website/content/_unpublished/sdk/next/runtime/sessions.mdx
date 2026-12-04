@@ -20,11 +20,12 @@ Calls made without a session run as the **owner**. Existing single-caller code n
 
 ## Functions
 
-1. `openSession({ name?, grant? })` — returns a session handle at once. The open round trip runs in the background; calls on the handle wait for it.
-2. `mintSessionToken({ name?, grant })` — the owner's call. Returns a `descriptor` that another process passes to `connectSession()`. See [Sessions in another process](#sessions-in-another-process).
+1. `openSession({ name?, grant?, limits? })` — returns a session handle at once. The open round trip runs in the background; calls on the handle wait for it.
+2. `mintSessionToken({ name?, grant, limits? })` — the owner's call. Returns a `descriptor` that another process passes to `connectSession()`. See [Sessions in another process](#sessions-in-another-process).
 3. `connectSession(descriptor)` — connects to a runtime another process owns and returns the session handle the token opens.
-4. `session.close()` — ends the session. It does not stop the runtime.
-5. `close()` — the owner's shutdown. It stops the runtime and ends every session opened on it.
+4. `getSessionUsage()` — the owner's call. Reports each session's requests and models. See [Request limits and usage](#request-limits-and-usage).
+5. `session.close()` — ends the session. It does not stop the runtime.
+6. `close()` — the owner's shutdown. It stops the runtime and ends every session opened on it.
 
 For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
@@ -38,7 +39,30 @@ The worker keys every request by its session and its `requestId`, so two session
 
 See [Cancellation](/sdk/runtime/cancellation) for the cancel forms themselves.
 
-Sessions share each model's admission slots, so one session's stalled request delays the requests another session queues behind it. The runtime owner bounds that with [deadlines](/sdk/runtime/deadlines) in the configuration.
+Sessions share each model's admission slots, so one session's stalled request delays the requests another session queues behind it. The runtime owner bounds that with [deadlines](/sdk/runtime/deadlines) in the configuration, and bounds how much of the runtime one session holds with [request limits](#request-limits-and-usage).
+
+## Request limits and usage
+
+The owner sets a session's limits when it opens the session or mints its token. They stay fixed for the life of the session.
+
+```typescript
+const session = openSession({
+  name: 'skill-runner',
+  limits: { maxActiveRequests: 2, maxQueuedRequests: 4 }
+})
+```
+
+- `maxActiveRequests` — how many of the session's requests may be active at once. A request is active from the moment it is admitted until its native work has stopped, including time spent waiting for a model that other sessions' requests are using.
+- `maxQueuedRequests` — how many of the session's requests may wait at once, either for one of its active places or for a model slot.
+- Without `limits`, or without one of the two fields, that count is unlimited. The owner's own requests are never limited.
+
+The worker checks both limits when a request starts, before it registers any work, downloads anything or takes a model lease. A request beyond them fails with `SessionLimitExceededError`, whose `limit` names the limit and whose `recoverable` is `true`: the same call can succeed once one of the session's requests has ended. A permission refusal is `CapabilityNotGrantedError`, and a full model queue is `RequestRejectedByPolicyError`, so a caller can tell the three apart.
+
+A request waiting on its own session's limit does not hold up other sessions: another session's request may take a free model slot ahead of it. Work the runtime starts on the session's behalf inside one of its requests, such as the inner request of a plugin handler, counts under that request.
+
+Closing a session, or losing a caller's connection, cancels its queued and active requests and releases its leases. Its counts return to zero once the native work of its requests has stopped, and no other session's requests or models are touched.
+
+`getSessionUsage()` reports, for the owner and each open session, its limits, its `activeRequests` and `queuedRequests` with each request's id, kind, model and state, and the models it holds a lease on with their lease count. Only the owner may call it. The report holds ids, kinds, counts and times, and no prompts, inputs, outputs or grants. Memory and compute of a loaded model are shared by every session that holds a lease on it, and native work runs in one process, so the report does not divide memory, compute or device time by session; its `sharedResources` field says so.
 
 ## Model leases
 
@@ -52,7 +76,7 @@ A loaded model records which sessions hold it.
 
 ## Owner-only operations
 
-[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) and `mintSessionToken()` change the runtime for every session or open new ones, so only the owner may call them. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
+[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) and `mintSessionToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
 
 ## Capability grants
 
@@ -183,6 +207,7 @@ The following script opens two sessions that share one model by lease, shows tha
 - `OwnerOnlyError` — a session called an owner-only operation.
 - `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover.
 - `SessionGrantInvalidError` — the grant passed to `openSession()` or `mintSessionToken()` names a permission the worker does not have.
+- `SessionLimitExceededError` — a session started a request while it had as many active and queued requests as its limits allow.
 - `SessionTokenRejectedError` — `connectSession()` with a token that is unknown, expired or already used.
 - `EndpointConnectFailedError` — `connectSession()` found nothing listening at the address (`reason: 'unreachable'`), did not finish within its time limit (`timeout`), or reached a process that is not the runtime the descriptor names (`wrong-runtime`).
 - `EndpointProtocolIncompatibleError` — the descriptor or the runtime speaks a protocol version this SDK does not.

@@ -54,6 +54,7 @@ export {
   type SessionTokenOptions,
   type SessionAccess
 } from './mint-session-token'
+export { getSessionUsage, type SessionUsageReport } from './get-session-usage'
 export { vla, vlaHparams, vlaSetEmbodiment } from './vla'
 export { vlaPreprocessImage, vlaPadState, VLA_DEFAULT_IMAGE_SIZE } from './vla-helpers'
 export { audioGen } from '@/client/api/audio-gen'

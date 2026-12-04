@@ -25,6 +25,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Mapping,
     Sequence,
 )
 from typing import Any
@@ -51,6 +52,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "startRpcServer",
         "stopRpcServer",
         "mintSessionToken",
+        "getSessionUsage",
         "openSession",
         "closeSession",
     }
@@ -210,6 +212,7 @@ async def open_session(
     name: str | None = None,
     *,
     grant: Sequence[str] | None = None,
+    limits: Mapping[str, int] | None = None,
     on_closed: Callable[[Session], None] | None = None,
 ) -> Session:
     """Registers a new session on the worker and returns its handle. `owner`
@@ -224,7 +227,11 @@ async def open_session(
     unrestricted; an empty list allows only operations that need no
     permission. The worker raises `SessionGrantInvalidError` for a permission
     it does not have, and `CapabilityNotGrantedError` for a call outside the
-    grant."""
+    grant.
+
+    `limits` caps the session's requests: "maxActiveRequests" running at once
+    and "maxQueuedRequests" waiting. None leaves them unlimited. The worker
+    raises `SessionLimitExceededError` for a request beyond them."""
     if isinstance(owner, SessionTransport):
         raise ValueError(
             f'session "{owner.session_id}" cannot open a session; '
@@ -237,6 +244,8 @@ async def open_session(
     granted = tuple(grant) if grant is not None else None
     if granted is not None:
         payload["grant"] = list(granted)
+    if limits is not None:
+        payload["limits"] = dict(limits)
     session = Session(owner, session_id, name, on_closed, granted)
     # The owner transport ends its sessions when it closes or loses its worker,
     # including ones opened here directly rather than through `Client`. The

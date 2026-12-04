@@ -132,6 +132,7 @@ export const SDK_SERVER_ERROR_CODES = {
   SESSION_ENDPOINT_UNAVAILABLE: 53629,
   ENDPOINT_CONNECTION_LOST: 53630,
   ENDPOINT_CONNECT_FAILED: 53631,
+  SESSION_LIMIT_EXCEEDED: 53632,
 
   // Security (53,900-53,949)
   PATH_TRAVERSAL: 53900,
@@ -669,6 +670,11 @@ const serverErrorDefinitions: ErrorCodesMap = {
     name: 'ENDPOINT_CONNECT_FAILED',
     message: (reason: string, details: string) =>
       `Could not connect to the runtime (${reason}): ${details}`
+  },
+  [SDK_SERVER_ERROR_CODES.SESSION_LIMIT_EXCEEDED]: {
+    name: 'SESSION_LIMIT_EXCEEDED',
+    message: (sessionId: string, details: string) =>
+      `Session "${sessionId}" cannot start another request now: ${details}`
   },
 
   // Security (53,900-53,949)

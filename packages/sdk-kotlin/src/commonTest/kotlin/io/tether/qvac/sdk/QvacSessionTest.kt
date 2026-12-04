@@ -2,6 +2,7 @@ package io.tether.qvac.sdk
 
 import io.tether.qvac.sdk.generated.schema.CancelRequest
 import io.tether.qvac.sdk.generated.schema.CancelRequestRequest
+import io.tether.qvac.sdk.generated.schema.OpenSessionRequestLimits
 import io.tether.qvac.sdk.generated.schema.UnloadModelRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -67,6 +69,20 @@ class QvacSessionTest {
             opens[0]["grant"]?.jsonArray?.map { it.jsonPrimitive.content },
         )
         assertEquals(null, opens[1]["grant"])
+    }
+
+    @Test
+    fun theLimitsRideOnTheOpen() = runTest {
+        val transport = SessionRecordingTransport()
+        val client = QvacClient(transport)
+        client.openSession(limits = OpenSessionRequestLimits(maxActiveRequests = 2, maxQueuedRequests = 0)).heartbeat()
+        client.openSession().heartbeat()
+
+        val opens = transport.requests.filter { it.type() == "openSession" }
+        val limits = opens[0]["limits"]?.jsonObject
+        assertEquals("2", limits?.get("maxActiveRequests")?.jsonPrimitive?.content)
+        assertEquals("0", limits?.get("maxQueuedRequests")?.jsonPrimitive?.content)
+        assertEquals(null, opens[1]["limits"], "a session without limits sends none")
     }
 
     @Test

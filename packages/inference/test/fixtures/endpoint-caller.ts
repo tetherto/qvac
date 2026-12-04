@@ -16,6 +16,9 @@
 //              <resultFile>.cancel exists it cancels that request.
 //   victim     Opens a `wait` stream, writes <resultFile>.ready and waits to be
 //              killed.
+//   limited    Opens a `wait` stream, then a second one, which its session's
+//              limit of one active request refuses. Writes the refusal to
+//              <resultFile>.ready and waits to be killed.
 //   other      Cancels SHARED_REQUEST_ID, which another session runs, and opens
 //              a two-way request its grant does not cover.
 //   forger     Opens a log stream naming the session <extra>, which may use it.
@@ -234,6 +237,21 @@ async function runVictim(session: EndpointSession): Promise<Json> {
   return {}
 }
 
+async function runLimited(session: EndpointSession): Promise<Json> {
+  const waiting = session.stream(waitRequest('limited-1'))
+  await waiting.next()
+  const refused = await outcome(async () => {
+    for await (const answer of session.stream(waitRequest('limited-2'))) return answer
+    return undefined
+  })
+  fs.writeFileSync(
+    `${resultFile!}.ready`,
+    JSON.stringify({ sessionId: session.sessionId, refused })
+  )
+  await new Promise(() => {})
+  return {}
+}
+
 async function runOther(session: EndpointSession): Promise<Json> {
   const cancel = await session.request(
     asRequest({ type: 'cancel', operation: 'request', requestId: SHARED_REQUEST_ID })
@@ -369,6 +387,7 @@ async function run(): Promise<void> {
   else if (mode === 'restricted') report(await runRestricted(session))
   else if (mode === 'streamer') report(await runStreamer(session))
   else if (mode === 'victim') report(await runVictim(session))
+  else if (mode === 'limited') report(await runLimited(session))
   else if (mode === 'other') report(await runOther(session))
   else if (mode === 'forger') report(await runForger(session))
   else throw new Error(`unknown mode: ${mode}`)

@@ -1232,5 +1232,6 @@ export {
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
-  type EndpointConnectFailure
+  type EndpointConnectFailure,
+  SessionLimitExceededError
 } from '@qvac/inference/surface'

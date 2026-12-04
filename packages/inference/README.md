@@ -188,6 +188,8 @@ await session.close()
 
 `connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. On mobile only worklets of the same app can connect. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
 
+`mintSessionToken({ grant, limits: { maxActiveRequests, maxQueuedRequests } })` also caps how many of the session's requests may be active and waiting at once; a request beyond them fails with `SessionLimitExceededError`. `getSessionUsage()` reports each session's queued and active requests and the models it holds.
+
 ## Custom plugins
 
 Author an engine with `definePlugin` / `defineHandler` and register it like any built-in:
