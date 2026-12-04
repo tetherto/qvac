@@ -257,7 +257,7 @@ test('the qvac-fabric port the runtime is built from is recorded', () => {
     cmake,
     /qvac_fabric_installed_port_version\("\$\{VCPKG_INSTALLED_PATH\}" QVAC_FABRIC_PORT_VERSION\)/
   )
-  assert.match(cmake, /cmake\/qvac-fabric-port\.cmake\s+DESTINATION share\/qvac-fabric\/cmake/)
+  assert.match(cmake, /cmake\/qvac-fabric-port\.cmake\s[^)]*DESTINATION share\/qvac-fabric\/cmake/)
   // The runtime reports the same port, for the check when an addon loads,
   // from a generated header: CMake drops a compile definition holding '#'.
   assert.match(cmake, /target_sources\(\$\{qvac-fabric\} PRIVATE [^)]*addon\/port\.cpp/)
