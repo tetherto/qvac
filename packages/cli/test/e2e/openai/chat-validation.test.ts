@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test'
+import { describe, it, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { RequestRejectedByPolicyError } from '@qvac/sdk'
 import { createServer, useServer } from '../helpers/server.js'
@@ -36,6 +36,19 @@ describe('serve: chat completions validation', () => {
     assertStatusAndError(res, 400, 'missing_messages')
   })
 
+  it('rejects unknown reasoning effort before looking up the model', async () => {
+    const res = await server().inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: {
+        model: 'test',
+        messages: [{ role: 'user', content: 'hi' }],
+        reasoning_effort: 'extreme'
+      }
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+  })
+
   it('unknown model returns 404', async () => {
     const res = await server().inject({
       method: 'POST',
@@ -43,6 +56,82 @@ describe('serve: chat completions validation', () => {
       payload: { model: 'nonexistent', messages: [{ role: 'user', content: 'hi' }] }
     })
     assertStatusAndError(res, 404, 'model_not_found')
+  })
+
+  it('reports the model rejecting an otherwise valid effort level', async (t) => {
+    const app = await createServer(t, {
+      extensions: ['openai'],
+      config: {
+        serve: { models: { chat: { src: '/models/chat.gguf', type: 'llamacpp-completion' } } }
+      },
+      loadModelOverride: () => Promise.resolve('sdk-chat-id')
+    })
+    openaiState(app.qvac).completionOverride = (params) => {
+      assert.deepEqual(params.generationParams, { reasoningEffort: 'high' })
+      const error = new Error(
+        'generationParams.reasoning_effort is unsupported by this chat template'
+      )
+      error.name = 'RPCError'
+      throw error
+    }
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: {
+        model: 'chat',
+        messages: [{ role: 'user', content: 'hi' }],
+        reasoning_effort: 'high'
+      }
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+  })
+
+  async function rejectEffort(
+    t: TestContext,
+    message: string,
+    body: Record<string, unknown> = { reasoning_effort: 'high' }
+  ) {
+    const app = await createServer(t, {
+      extensions: ['openai'],
+      config: {
+        serve: { models: { chat: { src: '/models/chat.gguf', type: 'llamacpp-completion' } } }
+      },
+      loadModelOverride: () => Promise.resolve('sdk-chat-id')
+    })
+    openaiState(app.qvac).completionOverride = () => {
+      throw Object.assign(new Error(message), { name: 'RPCError' })
+    }
+    return await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: { model: 'chat', messages: [{ role: 'user', content: 'hi' }], ...body }
+    })
+  }
+
+  it('passes on the add-on rejection of an effort level', async (t) => {
+    const message =
+      'generationParams.reasoning_effort is unsupported by this chat template (supported: low)'
+    const res = await rejectEffort(t, message)
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+    assert.equal((res.json() as { error: { message: string } }).error.message, message)
+  })
+
+  it('keeps the template exception out of a render failure', async (t) => {
+    const res = await rejectEffort(
+      t,
+      'the chat template could not render the request with reasoning_effort: template secret'
+    )
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+    assert.doesNotMatch(res.body, /template secret/)
+  })
+
+  it('rejects a level with reasoning off before calling the model', async (t) => {
+    const res = await rejectEffort(t, 'the model must not be called', {
+      reasoning_effort: 'low',
+      reasoning_budget: false
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+    assert.doesNotMatch(res.body, /must not be called/)
   })
 
   it('returns 429 when an existing chat route exceeds its model queue policy', async (t) => {

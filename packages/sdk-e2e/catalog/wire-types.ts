@@ -15,6 +15,10 @@ export const TOOL_DIALECTS = [
 ] as const
 export type ToolDialect = (typeof TOOL_DIALECTS)[number]
 
+/** The contract's `generationParams.reasoningEffort` enum. */
+export const REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
+
 /** The contract's `constants.VectorIndexStorage`. */
 export const VECTOR_INDEX_STORAGES = ['f32', 'q8', 'q4', 'turbovec-q4', 'turbovec-q2'] as const
 export type VectorIndexStorage = (typeof VECTOR_INDEX_STORAGES)[number]
