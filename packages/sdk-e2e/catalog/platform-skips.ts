@@ -26,8 +26,8 @@ const RULES: Rule[] = [
       /^translation-(indictrans|bergamot)-.+-(long-text|short-text|question|numbers|special-chars|empty-text|batch-multiple|batch-array|cache-reload)$/,
     skip: {
       reason:
-        'Input variants exercise the NMT engine, not the client: the Python and Kotlin desktop legs keep the basic, streaming, stats, batch and pivot cases that cover their translate bindings, and the JS desktop legs run the rest.',
-      platforms: ['desktop-python', 'desktop-kotlin']
+        'Input variants exercise the NMT engine, not the client or its packaging: the Python, Kotlin desktop, Electron and Snap legs keep the basic, streaming, stats, batch and pivot cases, and the JS desktop legs run the rest.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'electron', 'snap']
     }
   },
   {
