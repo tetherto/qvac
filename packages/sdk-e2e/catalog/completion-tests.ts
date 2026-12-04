@@ -1,5 +1,6 @@
 // Completion test definitions
 import type { Step, TestDefinition } from '@qvac/test-suite'
+import type { ReasoningEffort } from './wire-types.js'
 
 interface GenerationParams {
   temperature?: number
@@ -11,7 +12,7 @@ interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: number
-  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  reasoningEffort?: ReasoningEffort
 }
 
 type ResponseFormat =
@@ -751,6 +752,16 @@ export const completionReasoningBudgetUnrestricted = createCompletionTest(
   { validation: 'type', expectedType: 'string' }
 )
 
+/** One completion that must fail; the expectation matches the error message. */
+const completionErrorSteps = (dependency: string): Step[] => [
+  { useModel: { deps: [dependency], as: 'model' } },
+  { callError: { method: 'completion', collect: 'text', params: completionCall(), as: 'err' } },
+  { project: { from: '$err', path: 'message', as: 'message' } },
+  { assert: { on: '$message', use: 'expectation' } }
+]
+
+// The `llm` model's chat template has no reasoning_effort levels, so an
+// explicit effort fails before decoding.
 export const completionReasoningEffortUnsupported = createCompletionTest(
   'completion-reasoning-effort-unsupported',
   {
@@ -759,16 +770,20 @@ export const completionReasoningEffortUnsupported = createCompletionTest(
     generationParams: { reasoningEffort: 'low', predict: 32 }
   },
   { validation: 'throws-error', errorContains: 'reasoning_effort is unsupported' },
+  { steps: completionErrorSteps('llm') }
+)
+
+// A zero budget turns thinking off, which conflicts with an explicit effort.
+// The addon checks this before the template's levels.
+export const completionReasoningEffortBudgetZero = createCompletionTest(
+  'completion-reasoning-effort-budget-zero',
   {
-    steps: [
-      { useModel: { deps: ['llm'], as: 'model' } },
-      {
-        callError: { method: 'completion', collect: 'text', params: completionCall(), as: 'err' }
-      },
-      { project: { from: '$err', path: 'message', as: 'message' } },
-      { assert: { on: '$message', use: 'expectation' } }
-    ]
-  }
+    history: [{ role: 'user', content: 'What is 2+2?' }],
+    stream: false,
+    generationParams: { reasoningEffort: 'low', reasoningBudget: 0, predict: 32 }
+  },
+  { validation: 'throws-error', errorContains: 'reasoning_effort requires reasoning_budget' },
+  { steps: completionErrorSteps('llm') }
 )
 
 // Validates that stopReason "length" is emitted when the token budget is
@@ -1083,6 +1098,7 @@ export const completionTests = [
   completionReasoningBudgetDisabled,
   completionReasoningBudgetUnrestricted,
   completionReasoningEffortUnsupported,
+  completionReasoningEffortBudgetZero,
   completionStats,
   completionStopReasonLength,
   completionContextBoundaryStop,

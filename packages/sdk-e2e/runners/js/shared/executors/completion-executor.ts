@@ -26,7 +26,7 @@ interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: number
-  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  reasoningEffort?: NonNullable<CompletionFnParams['generationParams']>['reasoningEffort']
 }
 
 interface CompletionTestParams {
@@ -59,8 +59,11 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       if (test.testId === 'completion-response-format-with-tools-rejected') {
         return [test.testId, this.responseFormatWithToolsRejected.bind(this)]
       }
-      if (test.testId === 'completion-reasoning-effort-unsupported') {
-        return [test.testId, this.reasoningEffortUnsupported.bind(this)]
+      if (
+        test.testId === 'completion-reasoning-effort-unsupported' ||
+        test.testId === 'completion-reasoning-effort-budget-zero'
+      ) {
+        return [test.testId, this.reasoningEffortRejected.bind(this)]
       }
       if (test.testId === 'completion-stats') {
         return [test.testId, this.statsVerification.bind(this)]
@@ -574,9 +577,9 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
     }
   }
 
-  // Mobile has no step interpreter, so it runs the rejection here: the loaded
-  // model's chat template has no reasoning_effort levels.
-  async reasoningEffortUnsupported(
+  // Mobile has no step interpreter, so it runs the reasoning effort
+  // rejections here.
+  async reasoningEffortRejected(
     params: CompletionTestParams,
     expectation: Expectation
   ): Promise<TestResult> {
@@ -584,7 +587,7 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       await this.runCompletion(params)
       return {
         passed: false,
-        output: 'Expected the chat template to reject generationParams.reasoningEffort'
+        output: 'Expected the addon to reject generationParams.reasoningEffort'
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
