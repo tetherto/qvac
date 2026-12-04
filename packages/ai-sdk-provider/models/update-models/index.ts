@@ -18,6 +18,7 @@ import {
   separateUpdates
 } from './history.ts'
 import { collectModels } from './registry.ts'
+import { changedDeprecationNotices, loadDeprecationNotices } from './deprecation.ts'
 import { getEndpointCategoryFromAddon } from './schemas.ts'
 import type { ProcessedModel } from './types.ts'
 import { formatSize } from './utils.ts'
@@ -79,8 +80,9 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
       MODEL_EXPORT_COMPATIBILITY_ALIASES
     )
     const { added: rawAdded, removed: rawRemoved } = compareModels(remoteModels, currentModels)
+    const noticeChanges = changedDeprecationNotices(named, loadDeprecationNotices(OUTPUT_FILE))
 
-    if (rawAdded.length === 0 && rawRemoved.length === 0) {
+    if (rawAdded.length === 0 && rawRemoved.length === 0 && noticeChanges.length === 0) {
       console.log(`✅ Models are up to date (${remoteModels.length} models)`)
       process.exit(0)
     }
@@ -121,6 +123,8 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
       }
     }
 
+    reportNoticeChanges(noticeChanges)
+
     console.log('')
     console.log(`💡 Run 'npm run update-models' to sync changes`)
     console.log('')
@@ -135,6 +139,19 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
     const message = error instanceof Error ? error.message : 'Unknown error'
     console.error('❌ Model check failed:', message)
     process.exit(nonBlocking ? 0 : 1)
+  }
+}
+
+function reportNoticeChanges(noticeChanges: string[]): void {
+  if (noticeChanges.length === 0) return
+  console.log(
+    `\n🕰️  ${noticeChanges.length} deprecation notice${noticeChanges.length === 1 ? '' : 's'} changed:`
+  )
+  noticeChanges.slice(0, 10).forEach((name) => {
+    console.log(`  ~ ${name}`)
+  })
+  if (noticeChanges.length > 10) {
+    console.log(`  ... and ${noticeChanges.length - 10} more`)
   }
 }
 

@@ -7,8 +7,10 @@ import {
   nameCatalogModels
 } from '../models/update-models/codegen.ts'
 import {
+  changedDeprecationNotices,
   DEPRECATION_WINDOW_DAYS,
-  keepPublishedDeprecated
+  keepPublishedDeprecated,
+  parseDeprecationNotices
 } from '../models/update-models/deprecation.ts'
 import type { ProcessedModel } from '../models/update-models/types.ts'
 
@@ -59,7 +61,7 @@ function activeQ8(): ProcessedModel {
 
 function keep(deprecatedRows: ProcessedModel[], active: ProcessedModel[], publishedName: string) {
   return keepPublishedDeprecated(
-    deprecatedRows,
+    [...deprecatedRows, ...active],
     active,
     [{ name: publishedName, registryPath: OLD_PATH }],
     NOW
@@ -79,7 +81,7 @@ test('a published deprecated model keeps its name and points at its replacement'
 })
 
 test('a deprecated model the catalog never published stays out', () => {
-  const kept = keepPublishedDeprecated([deprecatedQ4(RECENT)], [activeQ8()], [], NOW)
+  const kept = keepPublishedDeprecated([deprecatedQ4(RECENT), activeQ8()], [activeQ8()], [], NOW)
 
   assert.equal(kept.length, 0)
 })
@@ -125,4 +127,38 @@ test('codegen keeps active names and marks the retained export deprecated', () =
 test('deprecationDoc without a replacement names the registry', () => {
   assert.equal(deprecationDoc({}), '/** @deprecated Deprecated in the model registry. */\n')
   assert.equal(deprecationDoc(undefined), '')
+})
+
+test('a retained model keeps the active files of its companion set', () => {
+  const onnxPath = 'org/ocr/rev1/model.onnx'
+  const dataPath = `${onnxPath}_data`
+  const primary = makeModel({ registryPath: onnxPath, deprecated: true, deprecatedAt: RECENT })
+  const companion = makeModel({ registryPath: dataPath })
+
+  const kept = keepPublishedDeprecated(
+    [primary, companion],
+    [companion],
+    [{ name: PUBLISHED_NAME, registryPath: onnxPath }],
+    NOW
+  )
+
+  assert.equal(kept.length, 1)
+  assert.ok(
+    kept[0]!.companionSet?.files.some((f) => f.registryPath === dataPath),
+    'the active companion file stays in the retained set'
+  )
+})
+
+test('a published deprecated model without a deprecation date stops the generator', () => {
+  assert.throws(() => keep([deprecatedQ4('')], [activeQ8()], PUBLISHED_NAME), /valid deprecatedAt/)
+})
+
+test('a new deprecation notice counts as a catalog change', () => {
+  const active = [activeQ8()]
+  const kept = keep([deprecatedQ4(RECENT)], active, PUBLISHED_NAME)
+  const named = nameCatalogModels([...active, ...kept])
+  const regenerated = parseDeprecationNotices(generateModelsFileContent([...active, ...kept]))
+
+  assert.deepEqual(changedDeprecationNotices(named, new Map()), [PUBLISHED_NAME])
+  assert.deepEqual(changedDeprecationNotices(named, regenerated), [])
 })

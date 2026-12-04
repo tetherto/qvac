@@ -47,14 +47,6 @@ function deprecationFields(model: QVACModelEntry): Partial<ProcessedModel> {
 }
 
 export function processRegistryModel(model: QVACModelEntry): ProcessedModel | null {
-  // Retired models must not re-enter the catalog under a live engine (the
-  // registry client only filters them server-side from 0.6.x on, and the
-  // QVACModelEntry type does not declare the field).
-  if ((model as QVACModelEntry & { deprecated?: boolean }).deprecated) {
-    console.warn(`⚠️  Skipping deprecated model: ${model.path}`)
-    return null
-  }
-
   // Core ML bundle and source-package components are not standalone models.
   if (isCoremlBundleComponent(model.path)) return null
 

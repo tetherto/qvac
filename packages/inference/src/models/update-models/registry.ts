@@ -19,12 +19,7 @@ export async function collectModels(options: CollectOptions = {}): Promise<Proce
     showDuplicates,
     noDedup
   )
-  const retained = keepPublishedDeprecated(
-    models.filter((m) => m.deprecated),
-    activeCatalog,
-    published,
-    now
-  )
+  const retained = keepPublishedDeprecated(models, activeCatalog, published, now)
   if (retained.length > 0) {
     console.log(`🕰️  Kept ${retained.length} deprecated model(s) within the deprecation window`)
   }

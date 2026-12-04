@@ -35,7 +35,11 @@ its `replacedBy` entry and the registry's reason. The first regeneration after
 the window drops it, and the history file lists it as removed. It leaves at
 once when an active entry takes the same name, which is how a name follows its
 file to a new revision. A deprecated entry the catalog never published is not
-added.
+added. The window needs a valid `deprecatedAt`; a published deprecated entry
+without one stops the generator, which lists its registry path. Retained
+entries are grouped with the active registry rows, so their companion files
+stay in the set. `check-models` also reports a constant whose deprecation
+notice would change.
 
 A model descriptor's `engine` identifies its canonical plugin, independently of
 which addon package implements it. Multiple plugins can share an addon without
