@@ -82,6 +82,16 @@ describe('storage: removal outcome', () => {
       /other apps still use/
     )
   })
+
+  it('says when there were no partial downloads to remove', () => {
+    assert.equal(
+      formatOutcome(
+        { apps: [], unlinked: [], removed: [], partials: 0, skipped: [] },
+        'removePartials'
+      ),
+      'No partial downloads to remove.'
+    )
+  })
 })
 
 describe('storage: sizes', () => {

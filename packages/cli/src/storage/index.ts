@@ -18,7 +18,7 @@ export async function runStorage(options: RunStorageOptions): Promise<void> {
     }
     const listing = formatApps(result.apps, result.unlinked)
     const isList = options.params.action === undefined || options.params.action === 'list'
-    console.log(isList ? listing : `${formatOutcome(result)}\n\n${listing}`)
+    console.log(isList ? listing : `${formatOutcome(result, options.params.action)}\n\n${listing}`)
   } finally {
     await close()
   }

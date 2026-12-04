@@ -1,7 +1,7 @@
 import test from 'brittle'
 import fs from 'bare-fs'
 import { AbortController } from 'bare-abort-controller'
-import { InferenceCancelledError } from '@/errors/index'
+import { InferenceCancelledError, ModelFileNotFoundError } from '@/errors/index'
 import path from 'bare-path'
 import { getAppLinksDir, getAppName } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
@@ -257,6 +257,18 @@ test('resolve: a local path in the models folder loads in place, beside its comp
 
   held?.release()
   t.is(await removeUnitForApp(sharedRelPath(companion)!), 'removed', 'and goes once it is unloaded')
+})
+
+test('resolve: a missing local path in the models folder is reported as not found', async (t) => {
+  useTempHome(t)
+  const missing = path.join(getConfiguredCacheDir(), `missing-${Date.now()}.gguf`)
+  let error: unknown
+  try {
+    await resolveModelPath(missing)
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof ModelFileNotFoundError, String(error))
 })
 
 test('resolve: cancelled while a cleanup holds the models folder, it rejects as cancelled', async (t) => {

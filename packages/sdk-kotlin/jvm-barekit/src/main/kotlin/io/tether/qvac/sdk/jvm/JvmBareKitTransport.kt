@@ -200,8 +200,15 @@ class JvmBareKitTransport private constructor(
             command: String? = System.getProperty("sun.java.command"),
         ): String? {
             fromEnv?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-            val launched = command?.trim()?.split(Regex("\\s+"))?.firstOrNull()
-            if (launched.isNullOrEmpty()) return null
+            val trimmed = command?.trim().orEmpty()
+            val first = trimmed.split(Regex("\\s+")).first()
+            if (first.isEmpty()) return null
+            // A jar path may hold spaces, as under `C:\Program Files`; a main class never has a separator.
+            val launched = if (first.contains('/') || first.contains('\\')) {
+                Regex("""^(.*?\.jar)(?=\s|$)""").find(trimmed)?.let { it.groupValues[1] } ?: first
+            } else {
+                first
+            }
             return if (launched.endsWith(".jar")) {
                 launched.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".jar")
             } else {

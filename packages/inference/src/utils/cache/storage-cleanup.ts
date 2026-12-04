@@ -126,7 +126,7 @@ export async function listUnlinkedModels(apps: AppStorageEntry[]): Promise<AppSt
  */
 export async function removeAppStorage(appName: string, force = false): Promise<CleanupOutcome> {
   const outcome: CleanupOutcome = { removed: [], skipped: [], partials: 0 }
-  const folder = appFolderName(appName)
+  const folder = listedAppFolder(appName)
   const appDir = getAppDir(folder)
   // Held to the end, so the app cannot start while its folder is removed.
   const releaseApp = claimAppForRemoval(appDir)
@@ -138,6 +138,8 @@ export async function removeAppStorage(appName: string, force = false): Promise<
   try {
     const modelsDirs = modelsDirsOf(readAppInfo(appDir))
     for (const modelsDir of modelsDirs) {
+      // A folder the app links nothing into is not waited on for others' downloads.
+      if ((await listAppUnits(folder, modelsDir)).length === 0) continue
       const releaseModels = claimModelsForCleanup(modelsDir)
       if (!releaseModels) {
         outcome.skipped.push({ appName, reason: 'downloading' })
@@ -155,7 +157,8 @@ export async function removeAppStorage(appName: string, force = false): Promise<
     }
     for (const runDir of listRunDirs(appDir)) removeRunDir(runDir, releaseApp !== null)
 
-    if (releaseApp && outcome.skipped.length === 0) {
+    const whole = releaseApp !== null && outcome.skipped.length === 0
+    if (whole) {
       for (const modelsDir of modelsDirs) {
         await fsPromises.rm(path.dirname(getAppLinksDir(folder, modelsDir)), {
           recursive: true,
@@ -164,11 +167,24 @@ export async function removeAppStorage(appName: string, force = false): Promise<
       }
       await fsPromises.rm(appDir, { recursive: true, force: true })
     }
+    logger.info(
+      whole
+        ? `🧹 Removed the storage of app ${appName}`
+        : `🧹 Removed part of the storage of app ${appName}; the rest is in use`
+    )
   } finally {
     releaseApp?.()
   }
-  logger.info(`🧹 Removed the storage of app ${appName}`)
   return outcome
+}
+
+// The listing names an app by its recorded name, or by its folder when it has none.
+function listedAppFolder(appName: string): string {
+  const listed = new Set([...listFolders(getAppsRoot()), ...listFolders(getLinksRoot())])
+  const folder = appFolderName(appName)
+  if (listed.has(folder)) return folder
+  if (listed.has(appName) && readAppInfo(getAppDir(appName)) === null) return appName
+  throw new CleanupStorageFailedError(`${appName} is not an app with storage here`)
 }
 
 /**

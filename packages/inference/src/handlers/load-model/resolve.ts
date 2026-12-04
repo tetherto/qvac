@@ -498,14 +498,17 @@ async function resolveAndLinkHeld(
       fallbackSrc,
       security
     )
+    const { inPlace, ...resolved } = result
     try {
-      const { inPlace, ...resolved } = result
       const linked = await linkModelPath(result.path, colocated, signal, inPlace)
       if (hooks?.onModelFilesHeld) hooks.onModelFilesHeld(linked.hold)
       else linked.hold.release()
       return { ...resolved, path: linked.path }
     } catch (error) {
-      if (!(error instanceof SharedFileGoneError) || attempt > 0) throw error
+      if (!(error instanceof SharedFileGoneError)) throw error
+      // A path the caller gave is not downloaded again, so it is simply missing.
+      if (inPlace) throw new ModelFileNotFoundError(result.path, error)
+      if (attempt > 0) throw new ModelLoadFailedError(error.message, error)
       logger.info(`${error.sharedPath} was removed while resolving; resolving it again`)
     }
   }

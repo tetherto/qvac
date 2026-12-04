@@ -114,7 +114,7 @@ const STORAGE_REMOVAL_WAIT_MS = 30_000
 // While the app's storage is being removed, the engine waits rather than start without its lock.
 async function takeRunFolder(gen: number): Promise<void> {
   const deadline = Date.now() + STORAGE_REMOVAL_WAIT_MS
-  let waited = false
+  let retried = false
   let blocked: unknown
   for (;;) {
     // A close() has released the engine: taking a folder now would leak it.
@@ -127,15 +127,17 @@ async function takeRunFolder(gen: number): Promise<void> {
       return
     } catch (error) {
       blocked = error
-      const removing = isAppStorageBeingRemoved()
-      // A removal that ended since the attempt gets one more try.
-      if (!removing && !waited) {
+      if (!isAppStorageBeingRemoved()) {
+        // A removal that ended since the attempt gets one more try.
+        if (!retried) {
+          retried = true
+          continue
+        }
         logger.warn('Could not take a run folder for this process', { error })
         return
       }
       if (Date.now() >= deadline) throw error
-      waited = removing
-      if (removing) await new Promise<void>((resolve) => setTimeout(resolve, 100))
+      await new Promise<void>((resolve) => setTimeout(resolve, 100))
     }
   }
 }

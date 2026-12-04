@@ -42,12 +42,18 @@ function countModels(count: number): string {
 }
 
 /** What a removal did, and what it left and why. */
-export function formatOutcome(result: CleanupStorageResult): string {
+export function formatOutcome(result: CleanupStorageResult, action?: string): string {
   const lines: string[] = []
   for (const model of result.removed) lines.push(`Removed from disk: ${model}`)
   if (result.partials > 0) lines.push(`Removed ${result.partials} partial download(s)`)
   for (const skip of result.skipped) lines.push(formatSkip(skip))
-  if (lines.length === 0) lines.push('Nothing left the disk: other apps still use these models.')
+  if (lines.length === 0) {
+    lines.push(
+      action === 'removePartials'
+        ? 'No partial downloads to remove.'
+        : 'Nothing left the disk: other apps still use these models.'
+    )
+  }
   return lines.join('\n')
 }
 

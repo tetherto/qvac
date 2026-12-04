@@ -13,6 +13,14 @@ class DefaultAppNameTest {
     }
 
     @Test
+    fun aJarPathWithSpacesIsNamedAfterItsFile() {
+        assertEquals(
+            "my-app",
+            JvmBareKitTransport.defaultAppName(null, "C:\\Program Files\\My App\\my-app.jar --port 1"),
+        )
+    }
+
+    @Test
     fun aMainClassIsNamedAfterTheClass() {
         assertEquals("com.example.Main", JvmBareKitTransport.defaultAppName(null, "com.example.Main a b"))
     }

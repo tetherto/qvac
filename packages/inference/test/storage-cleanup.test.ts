@@ -235,6 +235,20 @@ test('removeApp: links in a custom models folder the app used go too', async (t)
   t.absent(fs.existsSync(path.join(custom, '.apps', 'old-app')))
 })
 
+test('removeApp: takes an app the listing names by its folder, and refuses an unknown one', async (t) => {
+  useTempHome(t)
+  const folder = 'scope+unrecorded'
+  fs.mkdirSync(path.join(getAppDir(folder), 'run', '0'), { recursive: true })
+  t.ok((await listAppStorage()).some((app) => app.appName === folder))
+
+  t.alike((await removeAppStorage(folder)).skipped, [])
+  t.absent(fs.existsSync(getAppDir(folder)))
+  await t.exception(
+    () => removeAppStorage(`no-such-app-${Date.now()}`),
+    /not an app with storage here/
+  )
+})
+
 test('handler: replies with the apps, and rejects a path outside the models folder', async (t) => {
   useTempHome(t)
   const listed = await handleCleanupStorage({ type: 'cleanupStorage', action: 'list' })
