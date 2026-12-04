@@ -129,11 +129,10 @@ constant and is nonzero even when nothing was detected.
 outcome (that is a valid `FAILURE` result) or for a missing model file (`ERROR`);
 it throws only on invalid arguments.
 
-Calls are **serialised process-wide**. `common/fit.h` documents `common_fit_params` as
-not thread safe because it mutates global llama logger state, so concurrent
-callers block rather than corrupt each other. Serialising also guarantees two
-backend registrations never overlap, which is why the backend setup above
-needs no reference counting.
+Calls are **serialised process-wide**, including the addon's setup and final
+memory projection. Fabric also serialises its native fit and memory probes.
+Backend registration is separately serialised, so overlapping callers cannot
+register modules concurrently.
 
 ### Fit semantics (from `common/fit.h`)
 

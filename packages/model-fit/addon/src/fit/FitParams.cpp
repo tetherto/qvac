@@ -21,11 +21,10 @@ namespace {
 
 /// Serialises whole fit calls.
 ///
-/// `common/fit.h` states that `common_fit_params` "is NOT thread safe because
-/// it modifies the global llama logger state", so two concurrent fits are
-/// unsafe no matter how the backend is managed. Bare runs JS single-threaded
-/// per worklet, but this addon's C++ statics are shared across every worklet in
-/// the process, so nothing else prevents two of them calling in at once.
+/// Serialises this addon's setup, fit, and projection as one operation. Fabric
+/// serialises its own probes, while this mutex also covers the surrounding
+/// addon state. Bare runs JS single-threaded per worklet, but this addon's C++
+/// statics are shared across every worklet in the process.
 ///
 /// Holding this for the entire call also means two registrations can never
 /// overlap, which is what lets the backend setup below stay unconditional
@@ -50,14 +49,16 @@ void captureProjection(
   try {
     std::vector<ggml_backend_dev_t> devs;
     uint32_t hpNgl = 0;
+    uint32_t hpNglSkip = 0;
     uint32_t hpNctTrain = 0;
     uint32_t hpNexpert = 0;
     const common_device_memory_data_vec rows = common_get_device_memory_data(
-        modelPath.c_str(),
+        {modelPath},
         &mparams,
         &cparams,
         devs,
         hpNgl,
+        hpNglSkip,
         hpNctTrain,
         hpNexpert,
         GGML_LOG_LEVEL_INFO);
@@ -384,7 +385,7 @@ FitResult runFit(const FitRequest& req) {
       maxDevices, static_cast<size_t>(req.marginMiB) * 1024ULL * 1024ULL);
 
   const common_params_fit_status status = common_fit_params(
-      req.modelPath.c_str(),
+      {req.modelPath},
       &mparams,
       &cparams,
       tensorSplit.data(),
@@ -560,7 +561,7 @@ FitResult runLlamaFit(const LlamaLoadFitRequest& req) {
                bool prefetchWeightsAuto,
                ggml_log_level logLevel) {
               return common_fit_params(
-                  path,
+                  {path},
                   modelParams,
                   contextParams,
                   split,
