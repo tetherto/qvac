@@ -160,6 +160,9 @@ test('a multimodal model is served with its projection model unless images are o
   assert.equal(config.projectionModel, 'MMPROJ_QWEN3_5_9B_MULTIMODAL_F16')
   assert.equal(serveModelConfig(config)['projectionModelSrc'], 'MMPROJ_QWEN3_5_9B_MULTIMODAL_F16')
 
+  const noShim = resolveManagedServeHostConfig({ QVAC_MODEL: 'qwen3.5-9b', QVAC_SHIM: 'false' })
+  assert.equal(noShim.projectionModel, undefined)
+
   const off = resolveManagedServeHostConfig({ QVAC_MODEL: 'qwen3.5-9b', QVAC_IMAGES: 'false' })
   assert.equal(off.projectionModel, undefined)
   assert.equal('projectionModelSrc' in serveModelConfig(off), false)
@@ -175,7 +178,17 @@ test('a projection model outside the preferred quantizations is still found', ()
     findProjectionModel('QWEN3VL_2B_MULTIMODAL_Q4_K'),
     'MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K'
   )
-  assert.equal(findProjectionModel('TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0'), undefined)
+})
+
+test('a model that reuses another model projection file is paired with it', () => {
+  assert.equal(
+    findProjectionModel('TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0'),
+    'MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0'
+  )
+  assert.equal(
+    findProjectionModel('TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0', new Set(['OTHER'])),
+    undefined
+  )
 })
 
 test('a model variant gets its own projection model, not a sibling variant one', () => {
@@ -190,6 +203,25 @@ test('a model variant gets its own projection model, not a sibling variant one',
   assert.equal(
     findProjectionModel('VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0', names),
     'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0'
+  )
+})
+
+test('a numbered copy of a model gets the projection model with the same number', () => {
+  const names = new Set([
+    'MMPROJ_SAMPLE_VISION_1B_MULTIMODAL_Q8_0',
+    'MMPROJ_SAMPLE_VISION_1B_MULTIMODAL_Q8_0_1'
+  ])
+  assert.equal(
+    findProjectionModel('SAMPLE_VISION_1B_MULTIMODAL_Q4_K_M_1', names),
+    'MMPROJ_SAMPLE_VISION_1B_MULTIMODAL_Q8_0_1'
+  )
+  assert.equal(
+    findProjectionModel('SAMPLE_VISION_1B_MULTIMODAL_Q8_0_1', names),
+    'MMPROJ_SAMPLE_VISION_1B_MULTIMODAL_Q8_0_1'
+  )
+  assert.equal(
+    findProjectionModel('SAMPLE_VISION_1B_MULTIMODAL_Q8_0', names),
+    'MMPROJ_SAMPLE_VISION_1B_MULTIMODAL_Q8_0'
   )
 })
 

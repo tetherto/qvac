@@ -3,7 +3,7 @@ import {
   IncompatibleProviderError,
   UntrustedUpstreamError
 } from './errors.js'
-import type { HostLogger } from './host-logger.js'
+import { formatUnknownError, type HostLogger } from './host-logger.js'
 import type { ManagedServeHostConfig } from './managed-serve-config.js'
 import { generateProxyToken, type HostListening } from './managed-serve-handshake.js'
 import {
@@ -12,6 +12,7 @@ import {
   startOpenAICompatibleProxy,
   type Upstream
 } from './openai-compatible-proxy.js'
+import type { ImageInput } from './shim.js'
 
 // The subset of `ManagedQvacProvider` the host needs. `apiKey` and `baseURL` are
 // live getters on the real provider, so they are read per request rather than
@@ -41,7 +42,9 @@ export interface HostRuntimeDeps {
   readonly config: ManagedServeHostConfig
   readonly logger: HostLogger
   readonly emitHandshake: (listening: HostListening) => void
-  readonly startManagedServe: () => Promise<PossiblyIncompatibleHandle>
+  readonly startManagedServe: (
+    config: ManagedServeHostConfig
+  ) => Promise<PossiblyIncompatibleHandle>
 }
 
 export interface RunningManagedServeHost {
@@ -117,6 +120,8 @@ export async function startManagedServeHost(
   const proxyToken = generateProxyToken()
   const live: { managed: ManagedServeHandle | undefined } = { managed: undefined }
   const upstreamReady = deferred()
+  let imageInput: ImageInput = config.projectionModel !== undefined ? 'on' : 'off'
+  let stopping = false
 
   // `baseURL` is a live getter: a crash-recovery respawn can move the serve, so
   // re-check the destination on every read rather than trusting the startup one.
@@ -136,7 +141,7 @@ export async function startManagedServeHost(
     getApiKey: () => live.managed?.apiKey,
     whenUpstream: upstreamReady.promise,
     openAICompatTransforms: config.openAICompatTransforms,
-    imageInput: config.projectionModel !== undefined,
+    getImageInput: () => imageInput,
     upstreamTimeoutMs: config.upstreamTimeoutMs,
     logger
   })
@@ -155,10 +160,25 @@ export async function startManagedServeHost(
   )
   logger.log('first run downloads the model - this can take a while.')
 
+  // Text chat must not depend on the projection model: when the serve cannot
+  // start with it, start once more without it.
+  async function startServe(): Promise<PossiblyIncompatibleHandle> {
+    try {
+      return await deps.startManagedServe(config)
+    } catch (err) {
+      if (config.projectionModel === undefined || stopping) throw err
+      logger.error(
+        `managed serve did not start (${formatUnknownError(err)}); trying again without ${config.projectionModel}, so without image input. Set \`images: false\` to skip the projection model.`
+      )
+      imageInput = 'unavailable'
+      return await deps.startManagedServe({ ...config, projectionModel: undefined })
+    }
+  }
+
   const whenManaged = (async () => {
     let managed: PossiblyIncompatibleHandle
     try {
-      managed = await deps.startManagedServe()
+      managed = await startServe()
     } catch (err) {
       upstreamReady.reject(err)
       throw err
@@ -178,7 +198,6 @@ export async function startManagedServeHost(
     )
   })()
 
-  let stopping = false
   async function stop(reason: string): Promise<void> {
     if (stopping) return
     stopping = true

@@ -508,3 +508,161 @@ test('hop-by-hop headers are not relayed to serve', async () => {
     await upstream.close()
   }
 })
+
+const PNG_PART = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }
+
+function postChat(baseURL: string, token: string, content: unknown): Promise<number> {
+  return fetch(`${baseURL}/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content }] })
+  }).then((res) => res.status)
+}
+
+interface RecordingServe {
+  readonly handle: ManagedServeHandle
+  readonly bodies: string[]
+  close: () => Promise<void>
+}
+
+async function startRecordingServe(): Promise<RecordingServe> {
+  const bodies: string[] = []
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      bodies.push(Buffer.concat(chunks).toString('utf8'))
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{}')
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const addr = server.address()
+  assert.ok(typeof addr === 'object' && addr !== null)
+  return {
+    handle: {
+      apiKey: SERVE_KEY,
+      baseURL: `http://127.0.0.1:${addr.port}/v1`,
+      port: addr.port,
+      pid: process.pid,
+      close: () => Promise.resolve()
+    },
+    bodies,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}
+
+test('host starts without the projection model when the serve cannot start with it', async () => {
+  const serve = await startRecordingServe()
+  const { handle, bodies } = serve
+  const attempts: (string | undefined)[] = []
+  const errors: string[] = []
+  const handshakes: HostListening[] = []
+
+  const host = await startManagedServeHost({
+    config: hostConfig({ projectionModel: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16' }),
+    logger: { ...quietLogger(), error: (line) => errors.push(line) },
+    emitHandshake: (payload) => handshakes.push(payload),
+    startManagedServe: (config) => {
+      attempts.push(config.projectionModel)
+      return config.projectionModel === undefined
+        ? Promise.resolve(handle)
+        : Promise.reject(new Error('projection download failed'))
+    }
+  })
+  try {
+    await host.whenManaged
+    assert.deepEqual(attempts, ['MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16', undefined])
+    assert.match(errors.join('\n'), /images: false/)
+
+    const listening = handshakes[0]
+    assert.ok(listening)
+    const text = { type: 'text', text: 'what is this? ' }
+    assert.equal(await postChat(listening.baseURL, listening.proxyToken, [text, PNG_PART]), 200)
+    assert.deepEqual(JSON.parse(bodies[0] ?? ''), {
+      messages: [
+        {
+          role: 'user',
+          content: 'what is this? [image omitted: the model was loaded without image support]'
+        }
+      ]
+    })
+  } finally {
+    await host.stop('test')
+    await serve.close()
+  }
+})
+
+test('an image sent while the serve is still starting follows the fallback', async () => {
+  const serve = await startRecordingServe()
+  let failProjection!: (err: Error) => void
+  const handshakes: HostListening[] = []
+
+  const host = await startManagedServeHost({
+    config: hostConfig({ projectionModel: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16' }),
+    logger: quietLogger(),
+    emitHandshake: (payload) => handshakes.push(payload),
+    startManagedServe: (config) =>
+      config.projectionModel === undefined
+        ? Promise.resolve(serve.handle)
+        : new Promise<never>((_resolve, reject) => {
+            failProjection = reject
+          })
+  })
+  try {
+    const listening = handshakes[0]
+    assert.ok(listening)
+    const queued = postChat(listening.baseURL, listening.proxyToken, [PNG_PART])
+    await delay(100)
+    failProjection(new Error('projection download failed'))
+
+    assert.equal(await queued, 200)
+    assert.deepEqual(JSON.parse(serve.bodies[0] ?? ''), {
+      messages: [
+        { role: 'user', content: '[image omitted: the model was loaded without image support]' }
+      ]
+    })
+  } finally {
+    await host.stop('test')
+    await serve.close()
+  }
+})
+
+test('host fails once when a text-only serve cannot start', async () => {
+  let attempts = 0
+  const host = await startManagedServeHost({
+    config: hostConfig(),
+    logger: quietLogger(),
+    emitHandshake: () => {},
+    startManagedServe: () => {
+      attempts++
+      return Promise.reject(new Error('no serve'))
+    }
+  })
+  try {
+    await assert.rejects(host.whenManaged, /no serve/)
+    assert.equal(attempts, 1)
+  } finally {
+    await host.stop('test')
+  }
+})
+
+test('host does not retry without the projection model once it is stopping', async () => {
+  let attempts = 0
+  let fail!: (err: Error) => void
+  const host = await startManagedServeHost({
+    config: hostConfig({ projectionModel: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16' }),
+    logger: quietLogger(),
+    emitHandshake: () => {},
+    startManagedServe: () => {
+      attempts++
+      return new Promise<never>((_resolve, reject) => {
+        fail = reject
+      })
+    }
+  })
+  await host.stop('test')
+  fail(new Error('stopped mid-start'))
+  await assert.rejects(host.whenManaged, /stopped mid-start/)
+  assert.equal(attempts, 1)
+})

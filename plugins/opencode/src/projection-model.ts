@@ -7,6 +7,11 @@ const PREFERRED_SUFFIXES = ['F16', 'BF16', 'Q8_0']
 
 const CATALOG_NAMES: ReadonlySet<string> = new Set(catalog.allModels.map((model) => model.name))
 
+// Models that load another model's projection file, so the names share no stem.
+const SHARED_PROJECTIONS: Readonly<Record<string, string>> = {
+  TERNARY_BONSAI_2_5_27B_MULTIMODAL: 'MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0'
+}
+
 // A deprecated constant keeps its old name and loads the same file as a current one.
 function currentName(constant: string): string {
   const exported = (catalog as Record<string, unknown>)[constant] as { src?: unknown } | undefined
@@ -34,9 +39,15 @@ export function findProjectionModel(
   for (let kept = Math.max(tokens.length - 1, 0); kept >= 0; kept--) {
     stems.push(`${PROJECTION}${[head, ...tokens.slice(0, kept)].join('_')}_`)
   }
-  for (const stem of stems) {
-    for (const suffix of PREFERRED_SUFFIXES) {
-      if (names.has(stem + suffix)) return stem + suffix
+  // A catalog that tells two same-named models apart by a trailing number
+  // (`..._Q4_K_M_1`) numbers the projection model of each the same way.
+  const copy = /_(\d+)$/.exec(model)?.[1]
+  const endings = copy === undefined ? [''] : [`_${copy}`, '']
+  for (const ending of endings) {
+    for (const stem of stems) {
+      for (const suffix of PREFERRED_SUFFIXES) {
+        if (names.has(stem + suffix + ending)) return stem + suffix + ending
+      }
     }
   }
   // Some projection models ship in a single other quantization.
@@ -44,5 +55,6 @@ export function findProjectionModel(
     const match = [...names].filter((name) => name.startsWith(stem)).sort()[0]
     if (match !== undefined) return match
   }
-  return undefined
+  const shared = SHARED_PROJECTIONS[head]
+  return shared !== undefined && names.has(shared) ? shared : undefined
 }

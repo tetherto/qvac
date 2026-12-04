@@ -132,6 +132,14 @@ Models whose constant has a matching projection model (the Qwen3.5, Qwen3.6 and
 Gemma4 families, among others) read image attachments. The plugin loads that
 projection model next to the chat model, which adds one download on first run.
 Set `images: false` (or `QVAC_IMAGES=0`) to skip it and keep the model text-only.
+Images need the shim: with `shim: false` the model is loaded text-only too.
+
+An install that already has the chat model downloads the projection model on its
+next start (about 0.9 GB for `qwen3.5-9b`), and the model is not ready until
+that finishes. Offline, the download waits for the whole `readyTimeoutMs` budget,
+so set `images: false` on a machine that has no network. When the server fails
+to start with the projection model, the plugin starts it again without it and
+image attachments are replaced with a text note.
 
 The server reads PNG and JPEG images sent inline on user messages. The proxy
 replaces any other image (another format, a remote URL, bytes that do not match

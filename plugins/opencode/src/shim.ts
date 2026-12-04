@@ -34,11 +34,18 @@ interface ImagePart {
 }
 
 // What to do with image parts: `drop` them (a text-only model), `keep` the ones
-// serve can read, or leave a `note` where the message cannot carry an image.
-export type ImageHandling = 'drop' | 'keep' | 'note'
+// serve can read, leave a `note` where the message cannot carry an image, or
+// say the model is `unavailable` for images.
+export type ImageHandling = 'drop' | 'keep' | 'note' | 'unavailable'
+
+// Whether the served model reads images: it does (`on`), it has no projection
+// model (`off`), or the projection model was asked for and did not load
+// (`unavailable`).
+export type ImageInput = 'on' | 'off' | 'unavailable'
 
 export const OMITTED_IMAGE_NOTE =
   '[image omitted: only inline PNG and JPEG images on user messages can be read]'
+export const UNAVAILABLE_IMAGE_NOTE = '[image omitted: the model was loaded without image support]'
 
 // serve answers 400 for any other image, and that image would stay in the
 // history and fail every later request of the session.
@@ -69,7 +76,8 @@ function textOf(part: unknown, images: ImageHandling): string {
   if (typeof part === 'string') return part
   const p = part as TextPart | null
   if (p?.type === 'text' && typeof p.text === 'string') return p.text
-  return isImagePart(part) && images !== 'drop' ? OMITTED_IMAGE_NOTE : ''
+  if (!isImagePart(part) || images === 'drop') return ''
+  return images === 'unavailable' ? UNAVAILABLE_IMAGE_NOTE : OMITTED_IMAGE_NOTE
 }
 
 // Collapse an OpenAI array-of-parts `content` into the plain string serve
@@ -90,17 +98,21 @@ export function flattenContent(content: unknown, images: ImageHandling = 'drop')
 }
 
 // Flatten the `content` of every message in a chat-completion body in place.
-// `images` says whether the served model reads images; serve takes them on user
-// messages only.
+// serve takes images on user messages only.
+function imageHandling(images: ImageInput, role: unknown): ImageHandling {
+  if (images === 'off') return 'drop'
+  if (images === 'unavailable') return 'unavailable'
+  return role === 'user' ? 'keep' : 'note'
+}
+
 export function flattenMessages(
   body: ChatCompletionBody,
-  options: { readonly images: boolean } = { images: false }
+  options: { readonly images: ImageInput } = { images: 'off' }
 ): ChatCompletionBody {
   if (Array.isArray(body.messages)) {
     for (const msg of body.messages) {
       if (msg !== null && msg !== undefined && 'content' in msg) {
-        const images = !options.images ? 'drop' : msg['role'] === 'user' ? 'keep' : 'note'
-        msg.content = flattenContent(msg.content, images)
+        msg.content = flattenContent(msg.content, imageHandling(options.images, msg['role']))
       }
     }
   }

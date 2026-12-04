@@ -6,6 +6,7 @@ import {
   flattenMessages,
   makeThinkSplitter,
   OMITTED_IMAGE_NOTE,
+  UNAVAILABLE_IMAGE_NOTE,
   transformSSEChunk,
   type SSEChunk
 } from '../src/shim.ts'
@@ -67,9 +68,21 @@ test('flattenMessages keeps images on user messages only', () => {
       { role: 'tool', content: [{ type: 'text', text: 'shot ' }, PNG] }
     ]
   }
-  const out = flattenMessages(body, { images: true })
+  const out = flattenMessages(body, { images: 'on' })
   assert.deepEqual(out.messages?.[0]?.content, [{ type: 'text', text: 'See ' }, PNG])
   assert.equal(out.messages?.[1]?.content, `shot ${OMITTED_IMAGE_NOTE}`)
+})
+
+test('flattenMessages says so when the model was loaded without image support', () => {
+  const body = {
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'See ' }, PNG] },
+      { role: 'tool', content: [PNG] }
+    ]
+  }
+  const out = flattenMessages(body, { images: 'unavailable' })
+  assert.equal(out.messages?.[0]?.content, `See ${UNAVAILABLE_IMAGE_NOTE}`)
+  assert.equal(out.messages?.[1]?.content, UNAVAILABLE_IMAGE_NOTE)
 })
 
 test('flattenMessages flattens every message content in place', () => {

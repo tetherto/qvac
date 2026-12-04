@@ -35,9 +35,11 @@ export function resolveManagedServeHostConfig(env: NodeJS.ProcessEnv): ManagedSe
     ctxSize: options.ctxSize,
     reasoningBudget: options.reasoningBudget,
     tools: options.tools,
-    projectionModel: options.images
-      ? findProjectionModel(catalogEntry?.constant ?? options.model)
-      : undefined,
+    // The shim is what keeps an image the serve cannot read out of the request.
+    projectionModel:
+      options.images && options.shim
+        ? findProjectionModel(catalogEntry?.constant ?? options.model)
+        : undefined,
     openAICompatTransforms: options.shim,
     readyTimeoutMs: options.readyTimeoutMs,
     upstreamTimeoutMs: numberFromEnv(env['QVAC_UPSTREAM_TIMEOUT_MS'], 300_000),

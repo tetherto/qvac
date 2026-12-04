@@ -76,7 +76,7 @@ function startProxy(
     getApiKey: () => SERVE_KEY,
     whenUpstream: Promise.resolve(),
     openAICompatTransforms: true,
-    imageInput: false,
+    getImageInput: () => 'off',
     upstreamTimeoutMs: 1000,
     logger,
     ...overrides
@@ -377,7 +377,7 @@ test('proxy forwards a user image as parts only when the model reads images', as
   const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }
   const content = [{ type: 'text', text: 'what is this?' }, image]
   const textOnly = await startProxy({ getUpstream: () => upstream })
-  const vision = await startProxy({ getUpstream: () => upstream, imageInput: true })
+  const vision = await startProxy({ getUpstream: () => upstream, getImageInput: () => 'on' })
   try {
     await postJson(textOnly.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
     await postJson(vision.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
