@@ -1,0 +1,220 @@
+import test from 'brittle'
+import { createRequestRegistry, type ManagedRequestContext } from '@/runtime/request-registry'
+import { SessionLimitExceededError as LimitError } from '@/errors'
+import type { SessionLimits } from '@/schemas/session'
+
+const SessionLimitExceededError = LimitError as unknown as new () => Error
+
+// A session's requests are admitted under the limits its owner set: at most
+// `maxActiveRequests` active and `maxQueuedRequests` waiting. These tests run
+// the request registry with a fixed limit table, the way the engine runs it
+// with the limits of its open sessions.
+
+function registryWith(limits: Record<string, SessionLimits>) {
+  const registry = createRequestRegistry({ sessionLimits: (sessionId) => limits[sessionId] })
+  return registry as typeof registry & {
+    __sessionPlacesSize: () => number
+    __keyStateSize: () => number
+  }
+}
+
+// The error a begin was refused with; fails the test when the begin succeeded.
+async function refusal(promise: Promise<ManagedRequestContext>): Promise<LimitError> {
+  const outcome = await promise.then(
+    (ctx) => ctx,
+    (error: unknown) => error
+  )
+  if (!(outcome instanceof LimitError)) throw new Error('the begin was not refused by a limit')
+  return outcome
+}
+
+// Resolves on the next turn of the event loop, after every queued admission
+// has had the chance to run.
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function begun(promise: Promise<ManagedRequestContext>) {
+  const state: { ctx: ManagedRequestContext | undefined; error: unknown } = {
+    ctx: undefined,
+    error: undefined
+  }
+  promise.then(
+    (ctx) => {
+      state.ctx = ctx
+    },
+    (error: unknown) => {
+      state.error = error
+    }
+  )
+  return state
+}
+
+test('limits: a session at maxActiveRequests with no queue is refused, other sessions are not', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 0 } })
+  await using first = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'loadModel' })
+
+  const error = await refusal(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'loadModel' }))
+  t.is(error.limit, 'maxActiveRequests', 'the second request of A is refused')
+  t.is(error.recoverable, true)
+  t.is(r.get('a-2', 'A'), null, 'the refused request left no request behind')
+  t.is(r.sessionRequests('A').length, 1)
+
+  await using other = await r.begin({ requestId: 'b-1', sessionId: 'B', kind: 'loadModel' })
+  await using owner = await r.begin({ requestId: 'o-1', kind: 'loadModel' })
+  t.is(other.state, 'running', 'a session without limits is not affected')
+  t.is(owner.state, 'running', 'the owner is never limited')
+  t.is(first.state, 'running')
+})
+
+test('limits: a request past maxActiveRequests waits, and one past maxQueuedRequests is refused', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 1 } })
+  const first = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'embeddings' })
+  const second = begun(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'embeddings' }))
+  await settle()
+  t.is(second.ctx, undefined, 'the second request waits for the session’s active place')
+  t.alike(
+    r.sessionRequests('A').map((request) => [request.requestId, request.state]),
+    [
+      ['a-2', 'queued'],
+      ['a-1', 'active']
+    ]
+  )
+
+  await t.exception(
+    r.begin({ requestId: 'a-3', sessionId: 'A', kind: 'embeddings' }),
+    SessionLimitExceededError
+  )
+  const refused = await refusal(r.begin({ requestId: 'a-4', sessionId: 'A', kind: 'embeddings' }))
+  t.is(refused.limit, 'maxQueuedRequests')
+
+  await first[Symbol.asyncDispose]()
+  await settle()
+  t.is(second.ctx?.state, 'running', 'the waiting request starts once the active one has ended')
+  await second.ctx?.[Symbol.asyncDispose]()
+  t.is(r.sessionRequests('A').length, 0)
+  t.is(r.__sessionPlacesSize(), 0, 'no place is left once the session has no work')
+})
+
+test('limits: a session waiting on its own limit does not hold up other sessions on a shared model', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 2 })
+  const a1 = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'completion', modelId: 'm' })
+  const a2 = begun(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'completion', modelId: 'm' }))
+  await settle()
+  t.is(a2.ctx, undefined, 'A’s second request waits although the model has a free slot')
+
+  const b1 = begun(r.begin({ requestId: 'b-1', sessionId: 'B', kind: 'completion', modelId: 'm' }))
+  await settle()
+  t.is(b1.ctx?.state, 'running', 'B takes the free slot ahead of A’s waiting request')
+
+  await a1[Symbol.asyncDispose]()
+  await settle()
+  t.is(a2.ctx?.state, 'running', 'A’s waiting request takes the slot A freed')
+  await a2.ctx?.[Symbol.asyncDispose]()
+  await b1.ctx?.[Symbol.asyncDispose]()
+  t.is(r.__keyStateSize(), 0)
+  t.is(r.__sessionPlacesSize(), 0)
+})
+
+test('limits: a model full of other sessions’ work counts against maxQueuedRequests', async (t) => {
+  const r = registryWith({ A: { maxQueuedRequests: 1 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 1 })
+  await using busy = await r.begin({
+    requestId: 'b-1',
+    sessionId: 'B',
+    kind: 'completion',
+    modelId: 'm'
+  })
+  const a1 = begun(r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'completion', modelId: 'm' }))
+  await settle()
+  t.is(a1.ctx, undefined)
+  const refused = await refusal(
+    r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'completion', modelId: 'm' })
+  )
+  t.is(refused.limit, 'maxQueuedRequests')
+  t.is(busy.state, 'running')
+  r.cancel({ requestId: 'a-1', sessionId: 'A' })
+  await settle()
+  await a1.ctx?.[Symbol.asyncDispose]()
+})
+
+test('limits: cancelling a waiting request frees its queue place without touching other work', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 1 } })
+  await using first = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'embeddings' })
+  await using other = await r.begin({ requestId: 'b-1', sessionId: 'B', kind: 'embeddings' })
+  const second = begun(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'embeddings' }))
+  await settle()
+
+  t.is(r.cancel({ requestId: 'a-2', sessionId: 'A' }), 1)
+  await settle()
+  t.is(second.ctx?.signal.aborted, true, 'the cancelled request starts aborted, holding no place')
+  await second.ctx?.[Symbol.asyncDispose]()
+  t.is(first.state, 'running')
+  t.is(other.state, 'running')
+
+  const third = begun(r.begin({ requestId: 'a-3', sessionId: 'A', kind: 'embeddings' }))
+  await settle()
+  t.is(third.error, undefined, 'the freed queue place takes a new request')
+  r.cancel({ requestId: 'a-3', sessionId: 'A' })
+  await settle()
+  await third.ctx?.[Symbol.asyncDispose]()
+})
+
+test('limits: losing a session ends its work and clears its accounting, other sessions keep running', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 2 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 2 })
+  const active = await r.begin({
+    requestId: 'a-1',
+    sessionId: 'A',
+    kind: 'completion',
+    modelId: 'm'
+  })
+  active.signal.addEventListener('abort', () => {
+    void active[Symbol.asyncDispose]()
+  })
+  const queued = begun(
+    r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'completion', modelId: 'm' })
+  )
+  await using other = await r.begin({
+    requestId: 'b-1',
+    sessionId: 'B',
+    kind: 'completion',
+    modelId: 'm'
+  })
+  await settle()
+
+  const draining = r.drainSession('A', 'sessionClosed')
+  await settle()
+  t.is(queued.ctx?.signal.aborted, true, 'the waiting request starts aborted')
+  await queued.ctx?.[Symbol.asyncDispose]()
+  t.is(await draining, 2)
+
+  t.alike(r.sessionRequests('A'), [])
+  t.is(r.__sessionPlacesSize(), 0, 'the session holds no place after it is gone')
+  t.is(other.state, 'running', 'the other session’s request is not touched')
+  t.is(other.signal.aborted, false)
+})
+
+test('limits: work the engine starts inside a request counts under that request', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 0 } })
+  await using parent = await r.begin({
+    requestId: 'invoke',
+    sessionId: 'A',
+    kind: 'plugin',
+    modelId: 'm'
+  })
+  await using child = await r.begin({
+    requestId: 'inner',
+    sessionId: 'A',
+    kind: 'embeddings',
+    modelId: 'm',
+    parentSignal: parent.signal
+  })
+  t.is(child.state, 'running', 'the inner request does not wait for its parent’s place')
+  t.alike(
+    r.sessionRequests('A').map((request) => request.requestId),
+    ['invoke'],
+    'the report lists the request the session started'
+  )
+})

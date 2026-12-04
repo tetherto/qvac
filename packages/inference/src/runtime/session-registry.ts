@@ -1,7 +1,7 @@
 import { OwnerOnlyError, SessionIdConflictError, SessionNotOpenError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
-import { OWNER_ONLY_OPERATIONS } from '@/schemas/session'
+import { OWNER_ONLY_OPERATIONS, type SessionLimits } from '@/schemas/session'
 
 const logger = getEngineLogger()
 
@@ -11,6 +11,8 @@ export interface SessionEntry {
   openedAt: Date
   /** The permissions the session may use; `undefined` when it is unrestricted. */
   grant: ReadonlySet<string> | undefined
+  /** Limits on the session's requests; `undefined` when it has none. */
+  limits: Readonly<SessionLimits> | undefined
 }
 
 /**
@@ -30,7 +32,12 @@ const closingSessions = new Set<string>()
 // as a log subscription.
 const closeListeners = new Map<string, Set<() => void>>()
 
-export function openSession(id: string, name?: string, grant?: readonly string[]): SessionEntry {
+export function openSession(
+  id: string,
+  name?: string,
+  grant?: readonly string[],
+  limits?: SessionLimits
+): SessionEntry {
   if (id === OWNER_SESSION_ID || sessions.has(id) || closingSessions.has(id)) {
     throw new SessionIdConflictError(id)
   }
@@ -38,7 +45,8 @@ export function openSession(id: string, name?: string, grant?: readonly string[]
     id,
     name,
     openedAt: new Date(),
-    grant: grant ? new Set(grant) : undefined
+    grant: grant ? new Set(grant) : undefined,
+    limits: limits ? Object.freeze({ ...limits }) : undefined
   }
   sessions.set(id, entry)
   logger.info(
@@ -53,6 +61,16 @@ export function openSession(id: string, name?: string, grant?: readonly string[]
  */
 export function getSessionGrant(id: string): ReadonlySet<string> | undefined {
   return sessions.get(id)?.grant
+}
+
+/** The limits of an open session, or `undefined` for the owner and a session without limits. */
+export function getSessionLimits(id: string): Readonly<SessionLimits> | undefined {
+  return sessions.get(id)?.limits
+}
+
+/** The record of an open session, or `undefined` for the owner and a closed session. */
+export function getSession(id: string): SessionEntry | undefined {
+  return sessions.get(id)
 }
 
 /**
