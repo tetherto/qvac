@@ -1,4 +1,4 @@
-// Pure-JS helpers for SmolVLA preprocessing. No dependency on the native
+// Pure-JS preprocessing helpers. No dependency on the native
 // `.bare` addon, so CI's `ts-checks` job (which runs `test:unit --if-present`
 // without a native build) can exercise these without ADDON_NOT_FOUND failures.
 
@@ -138,6 +138,152 @@ export function preprocessImage(
     }
   }
 
+  return out;
+}
+
+/** Side of the square image the MolmoAct2 vision tower takes. */
+export const MOLMOACT2_IMAGE_SIZE = 378;
+/** Side of one MolmoAct2 vision patch. */
+export const MOLMOACT2_PATCH_SIZE = 14;
+
+const RGB_CHANNELS = 3;
+const UINT8_MAX = 255;
+
+// One axis of torch's bilinear resize with align_corners=False and no
+// antialias (upsample_bilinear2d on float32). The source coordinate and the
+// weights go through float32 exactly as there, so a value that lands next to a
+// rounding tie resolves the same way.
+//
+// Where a product feeds a sum below, the product is left unrounded: that is a
+// fused multiply-add, which is how the arm64 torch build behind the reference
+// dump evaluates these expressions. It makes the output bit-identical to that
+// dump. A torch build that does not fuse them can differ by one uint8 level on
+// a rounding tie (a handful of values per image).
+function bilinearAxis(
+  inSize: number,
+  outSize: number,
+): { lo: Int32Array; hi: Int32Array; wLo: Float32Array; wHi: Float32Array } {
+  const lo = new Int32Array(outSize);
+  const hi = new Int32Array(outSize);
+  const wLo = new Float32Array(outSize);
+  const wHi = new Float32Array(outSize);
+  const scale = Math.fround(inSize / outSize);
+  for (let i = 0; i < outSize; i++) {
+    if (inSize === outSize) {
+      // torch copies when the sizes match instead of computing a coordinate.
+      lo[i] = i;
+      hi[i] = i;
+      wLo[i] = 1;
+      continue;
+    }
+    // Pixel centres map onto pixel centres, hence the two half-pixel shifts.
+    const src = Math.max(0, Math.fround(scale * Math.fround(i + 0.5) - 0.5));
+    const idx = Math.min(Math.floor(src), inSize - 1);
+    const frac = Math.min(1, Math.max(0, Math.fround(src - idx)));
+    lo[i] = idx;
+    hi[i] = Math.min(idx + 1, inSize - 1);
+    wHi[i] = frac;
+    wLo[i] = Math.fround(1 - frac);
+  }
+  return { lo, hi, wLo, wHi };
+}
+
+// torch.round: halfway cases go to the even integer. `v` is never negative.
+function roundHalfToEven(v: number): number {
+  const up = Math.round(v);
+  return up - v === 0.5 && up % 2 !== 0 ? up - 1 : up;
+}
+
+/**
+ * Turn one camera frame into the patch buffer MolmoAct2 takes in
+ * `VlaRunInput.images`, as the checkpoint's Hugging Face image processor does
+ * for uint8 input: stretch to 378x378 (no letterbox, aspect ratio not kept)
+ * with bilinear sampling and no antialias, round back to uint8, map to
+ * `[-1, 1]` with mean and std 0.5, then cut into 14x14 patches.
+ *
+ * The result has `729 * 588` floats: patches in row-major grid order, and
+ * inside a patch rows, then columns, then RGB.
+ *
+ * @param pixels - RGB bytes, row-major `height x width x 3`
+ * @param width - source width
+ * @param height - source height
+ */
+export function preprocessMolmoAct2Image(
+  pixels: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+): Float32Array {
+  if (!(pixels instanceof Uint8Array || pixels instanceof Uint8ClampedArray)) {
+    throw new TypeError(
+      "preprocessMolmoAct2Image: pixels must be a Uint8Array or Uint8ClampedArray of RGB bytes",
+    );
+  }
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new TypeError(
+      "preprocessMolmoAct2Image: width/height must be positive integers",
+    );
+  }
+  const expected = width * height * RGB_CHANNELS;
+  if (pixels.length !== expected) {
+    throw new RangeError(
+      `preprocessMolmoAct2Image: expected ${expected} pixel values, got ${pixels.length}`,
+    );
+  }
+
+  const size = MOLMOACT2_IMAGE_SIZE;
+  const patch = MOLMOACT2_PATCH_SIZE;
+  const grid = size / patch;
+  const patchElems = patch * patch * RGB_CHANNELS;
+  const rows = bilinearAxis(height, size);
+  const cols = bilinearAxis(width, size);
+
+  // The processor computes level / 255 * 2 - 1 in float32.
+  const levelToUnit = new Float32Array(UINT8_MAX + 1);
+  for (let level = 0; level <= UINT8_MAX; level++) {
+    levelToUnit[level] = Math.fround(level / UINT8_MAX) * 2 - 1;
+  }
+
+  const out = new Float32Array(grid * grid * patchElems);
+  for (let y = 0; y < size; y++) {
+    const top = rows.lo[y] * width;
+    const bottom = rows.hi[y] * width;
+    const wTop = rows.wLo[y];
+    const wBottom = rows.wHi[y];
+    const patchRow = Math.floor(y / patch) * grid;
+    const inPatchRow = (y % patch) * patch;
+    for (let x = 0; x < size; x++) {
+      const left = cols.lo[x];
+      const right = cols.hi[x];
+      const wLeft = cols.wLo[x];
+      const wRight = cols.wHi[x];
+      const i00 = (top + left) * RGB_CHANNELS;
+      const i01 = (top + right) * RGB_CHANNELS;
+      const i10 = (bottom + left) * RGB_CHANNELS;
+      const i11 = (bottom + right) * RGB_CHANNELS;
+      const outIdx =
+        (patchRow + Math.floor(x / patch)) * patchElems +
+        (inPatchRow + (x % patch)) * RGB_CHANNELS;
+      for (let c = 0; c < RGB_CHANNELS; c++) {
+        const upper = Math.fround(
+          wLeft * pixels[i00 + c] + Math.fround(wRight * pixels[i01 + c]),
+        );
+        const lower = Math.fround(
+          wLeft * pixels[i10 + c] + Math.fround(wRight * pixels[i11 + c]),
+        );
+        const value = Math.fround(
+          wTop * upper + Math.fround(wBottom * lower),
+        );
+        // Float32 weights can sum a hair above 1, so clip as the processor does.
+        out[outIdx + c] =
+          levelToUnit[Math.min(UINT8_MAX, roundHalfToEven(value))];
+      }
+    }
+  }
   return out;
 }
 
