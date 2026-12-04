@@ -33,3 +33,4 @@ Release Date: 2026-12-04
 
 - Move the SDK onto @qvac/embed-llamacpp 0.60.0. (see PR [#6104](https://github.com/tetherto/qvac/pull/6104))
 - Move the SDK onto the fabric 0.36 addon set. (see PR [#6148](https://github.com/tetherto/qvac/pull/6148)) - See [breaking changes](./breaking.md)
+- Run SDK and serve finetunes on the default lrMin. (see PR [#6158](https://github.com/tetherto/qvac/pull/6158))
