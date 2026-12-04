@@ -39,6 +39,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   translations for the whole batch. Each blank entry now translates to `''` in
   its own place and the other entries are translated
   ([#6037](https://github.com/tetherto/qvac/pull/6037)).
+- Long inputs no longer come back empty or with sentences missing on the
+  GGML backend. When an input is longer than the encoder context, or its
+  translation would pass the decoder context (`n_decoder_ctx`, 256 for
+  IndicTrans2), the text is translated sentence by sentence and the results
+  are joined. Before, greedy decoding returned an empty string and beam search
+  returned a translation with sentences dropped, both reported as success.
+  Inputs that fit in one pass are translated exactly as before.
+- Inputs longer than the encoder context are no longer cut into token chunks
+  that skipped one token at each boundary and lost the language tags.
+- A failed translation pass now throws instead of returning an empty string.
+- Beam search adds its output tokens to `totalTokens` instead of replacing
+  the count, like greedy decoding and the timers, so the stats of a request
+  translated sentence by sentence cover every pass.
 
 ### Changed
 

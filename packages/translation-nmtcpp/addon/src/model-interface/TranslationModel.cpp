@@ -517,11 +517,152 @@ std::string TranslationModel::processString(const std::string& text) {
       qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
       "[PROCESS] Input to model: \"" + input + "\"");
 
-  nmt_full(nmtCtx_.get(), input.c_str());
+  std::string output;
+  if (translateOnce(input, output)) {
+    return output;
+  }
 
-  std::string output = nmt_get_output(nmtCtx_.get());
+  // Too long for one pass: translate sentence by sentence, keeping the
+  // IndicTrans language tags on each sentence.
+  std::string prefix;
+  std::string body = input;
+  if (!srcLang_.empty() && !tgtLang_.empty()) {
+    const std::string tags = srcLang_ + " " + tgtLang_ + " ";
+    if (body.compare(0, tags.size(), tags) == 0) {
+      prefix = tags;
+      body.erase(0, tags.size());
+    }
+  }
 
-  return output;
+  const std::vector<std::string> sentences = splitIntoSentences(body);
+  if (sentences.size() <= 1) {
+    throw std::runtime_error(
+        "Input is too long to translate in one pass and has no sentence "
+        "boundary to split at");
+  }
+
+  QLOG(
+      qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+      "[PROCESS] Input too long for one pass, translating " +
+          std::to_string(sentences.size()) + " sentences separately");
+
+  std::string joined;
+  for (const std::string& sentence : sentences) {
+    std::string piece;
+    if (!translateOnce(prefix + sentence, piece)) {
+      throw std::runtime_error(
+          "A sentence is too long to translate in one pass");
+    }
+    if (!joined.empty() && !piece.empty()) {
+      joined += ' ';
+    }
+    joined += piece;
+  }
+  return joined;
+}
+
+bool TranslationModel::translateOnce(
+    const std::string& input, std::string& output) {
+  nmtResetState(nmtCtx_.get());
+  const int result = nmt_full(nmtCtx_.get(), input.c_str());
+  if (result == kNmtErrInputTooLong) {
+    return false;
+  }
+  if (result != 0) {
+    throw std::runtime_error(
+        "Translation failed (nmt_full returned " + std::to_string(result) +
+        ")");
+  }
+  if (!nmtOutputComplete(nmtCtx_.get())) {
+    return false;
+  }
+  output = nmt_get_output(nmtCtx_.get());
+  return true;
+}
+
+std::vector<std::string>
+TranslationModel::splitIntoSentences(const std::string& text) {
+  // Sentence ends that the IndicTrans2 preprocessing passes through: danda
+  // and double danda (every Brahmic script is transliterated to Devanagari),
+  // the Arabic full stop and question mark (Urdu, Kashmiri and Sindhi in
+  // Perso-Arabic script), the Ol Chiki mucaad (Santali) and the Meetei Mayek
+  // cheikhei (Manipuri).
+  static const std::vector<std::string> kMultiByteTerminators = {
+      "\xE0\xA5\xA4",  // U+0964 DEVANAGARI DANDA
+      "\xE0\xA5\xA5",  // U+0965 DEVANAGARI DOUBLE DANDA
+      "\xDB\x94",      // U+06D4 ARABIC FULL STOP
+      "\xD8\x9F",      // U+061F ARABIC QUESTION MARK
+      "\xE1\xB1\xBE",  // U+1C7E OL CHIKI PUNCTUATION MUCAAD
+      "\xE1\xB1\xBF",  // U+1C7F OL CHIKI PUNCTUATION DOUBLE MUCAAD
+      "\xEA\xAF\xAB"}; // U+ABEB MEETEI MAYEK CHEIKHEI
+  // Words that end in '.' without ending a sentence.
+  static const std::vector<std::string> kAbbreviations = {
+      "Dr",  "Mr",  "Mrs", "Ms", "Prof", "Sr",  "Jr", "St",  "Mt",  "vs",
+      "etc", "e.g", "i.e", "No", "Inc",  "Ltd", "Co", "Gen", "Gov", "Rev"};
+  auto isSpace = [](unsigned char chr) { return std::isspace(chr) != 0; };
+
+  std::vector<std::string> sentences;
+  auto push = [&](size_t begin, size_t end) {
+    while (begin < end && isSpace(text[begin])) {
+      ++begin;
+    }
+    while (end > begin && isSpace(text[end - 1])) {
+      --end;
+    }
+    if (end > begin) {
+      sentences.emplace_back(text.substr(begin, end - begin));
+    }
+  };
+
+  // A '.' ends a sentence unless the word before it is an abbreviation or a
+  // single letter (an initial), or the next word starts in lower case.
+  auto periodEndsSentence = [&](size_t dot, size_t next) {
+    size_t wordBegin = dot;
+    while (wordBegin > 0 && !isSpace(text[wordBegin - 1])) {
+      --wordBegin;
+    }
+    const std::string word = text.substr(wordBegin, dot - wordBegin);
+    if (word.size() == 1 && std::isalpha(static_cast<unsigned char>(word[0]))) {
+      return false;
+    }
+    if (std::find(kAbbreviations.begin(), kAbbreviations.end(), word) !=
+        kAbbreviations.end()) {
+      return false;
+    }
+    return next >= text.size() ||
+           !std::islower(static_cast<unsigned char>(text[next]));
+  };
+
+  size_t start = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    size_t terminatorEnd = 0;
+    if (text[i] == '.' || text[i] == '!' || text[i] == '?') {
+      terminatorEnd = i + 1;
+    } else {
+      for (const std::string& terminator : kMultiByteTerminators) {
+        if (text.compare(i, terminator.size(), terminator) == 0) {
+          terminatorEnd = i + terminator.size();
+          break;
+        }
+      }
+    }
+    if (terminatorEnd == 0 || terminatorEnd >= text.size() ||
+        !isSpace(text[terminatorEnd])) {
+      continue;
+    }
+    size_t next = terminatorEnd;
+    while (next < text.size() && isSpace(text[next])) {
+      ++next;
+    }
+    if (text[i] == '.' && !periodEndsSentence(i, next)) {
+      continue;
+    }
+    push(start, terminatorEnd);
+    start = terminatorEnd;
+    i = terminatorEnd - 1;
+  }
+  push(start, text.size());
+  return sentences;
 }
 
 std::vector<std::string>

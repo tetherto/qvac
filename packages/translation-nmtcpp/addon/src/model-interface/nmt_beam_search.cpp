@@ -344,8 +344,12 @@ int nmtDecodeBeamSearch(
 
   if (best_beam != beams.end()) {
     ctx->state->decoder_inputs = best_beam->tokens;
-    // Count actual output tokens (excluding BOS) for consistent metrics
-    ctx->state->n_decode =
+    // Count actual output tokens (excluding BOS) for consistent metrics.
+    // Add rather than assign: like greedy decoding and the timers, the count
+    // covers every pass since the last nmtResetRuntimeStats, and one request
+    // can run several passes when a long input is translated sentence by
+    // sentence.
+    ctx->state->n_decode +=
         static_cast<int32_t>(best_beam->tokens.size()) - 1; // -1 for BOS
   }
 
