@@ -20,7 +20,7 @@ import {
   kvCacheDirIdFor,
   kvCacheIdentityConfig
 } from '@/utils/index'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getKvCacheDirIdsRoot } from '@/runtime/app-storage'
 import { makeFakePlugin } from './fixtures/fake-plugin'
 import { useTestCacheDir } from './fixtures/test-cache'
 
@@ -317,7 +317,7 @@ test('kv cache folder: a damaged saved mapping falls back to the model id', asyn
   const sharingId = await load(modelSrc, { ctx_size: 768, cache_share_across_keys: true })
   unregisterModel(isolatedId)
   unregisterModel(sharingId)
-  const mappingPath = getQvacPath('kv-cache-dir-ids', sharingId)
+  const mappingPath = path.join(getKvCacheDirIdsRoot(), sharingId)
   t.is(fs.readFileSync(mappingPath).toString(), isolatedId, 'the load saved the full mapping')
   t.absent(
     fs.readdirSync(path.dirname(mappingPath)).some((name) => name.includes('.tmp-')),

@@ -21,7 +21,7 @@ function runLink(t, platform, exitCode = 0) {
 const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.appendFileSync(process.env.CALLS, JSON.stringify(args) + '\\n')
-if (args.includes('--version')) { process.exitCode = args.at(-1) === '--version' ? 1 : 0; console.log('v4.2.0'); return }
+if (args.includes('--version')) { process.exitCode = args.at(-1) === '--version' ? 1 : 0; console.log('v5.0.0'); return }
 if (Number(process.env.LINK_EXIT)) process.exit(Number(process.env.LINK_EXIT))
 fs.mkdirSync(args[args.indexOf('--out') + 1], { recursive: true })
 `)
@@ -47,11 +47,12 @@ test('Android links only the arm64 host built by Gradle', (t) => {
   assert.match(action, /-PreactNativeArchitectures=arm64-v8a/)
 })
 
-test('iOS keeps its device and simulator preset', (t) => {
+test('iOS keeps its device and simulator XCFramework layout', (t) => {
   const result = runLink(t, 'iOS')
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(result.calls[1], [
-    '--preset', 'ios', '--out', 'node_modules/react-native-bare-kit/ios/addons', 'backend/backend.cjs',
+    '--host', 'ios-arm64', '--host', 'ios-arm64-simulator', '--host', 'ios-x64-simulator', '--xcframework',
+    '--out', 'node_modules/react-native-bare-kit/ios/addons', 'backend/backend.cjs',
   ])
 })
 

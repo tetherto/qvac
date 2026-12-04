@@ -367,11 +367,6 @@ export const llmPlugin = definePlugin({
       cancel: { scope: 'request', hard: true },
 
       handler: async function* (request, _inputStream, context) {
-        const filteredHistory = request.history.map((message) => ({
-          ...message,
-          attachments: message.attachments ?? []
-        }))
-
         const modelCfg = getModelConfig(request.modelId)
         const toolsActive =
           (request.tools?.length ?? 0) > 0 && (modelCfg as { tools?: boolean }).tools === true
@@ -429,7 +424,7 @@ export const llmPlugin = definePlugin({
 
         const stream = completion(
           {
-            history: filteredHistory,
+            history: request.history,
             modelId: request.modelId,
             kvCache: request.kvCache,
             prefill: request.prefill,

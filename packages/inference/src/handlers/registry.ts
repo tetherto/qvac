@@ -15,14 +15,13 @@ import {
   resolveCanonicalEngine,
   resolveRegistryEngine
 } from '@/schemas/engine-addon-map'
-import { acquireRegistryClient } from '@/runtime/registry-client'
+import { getRegistryClient } from '@/runtime/registry-client'
 import { getRequestRegistry } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
 import { getEngineLogger } from '@/logging/index'
 import {
   InferenceCancelledError,
-  ModelRegistryBusyError,
   ModelRegistryModelNotFoundError,
   ModelRegistryQueryFailedError
 } from '@/errors/index'
@@ -43,10 +42,9 @@ function toHexString(value: Buffer | string | { data: number[] } | undefined): s
   return ''
 }
 
-type RegistryClient = Awaited<ReturnType<typeof acquireRegistryClient>>['client']
+type RegistryClient = Awaited<ReturnType<typeof getRegistryClient>>
 
-// One query, cancellable by `requestId` while it waits for another process to
-// release the registry.
+// One query, registered so `cancel({ requestId })` reaches it while the store opens.
 async function withRegistryClient<T>(
   request: { requestId?: string | undefined; sessionId?: string | undefined },
   query: (client: RegistryClient) => Promise<T>
@@ -57,20 +55,17 @@ async function withRegistryClient<T>(
     sessionId: resolveSessionId(request),
     kind: 'modelRegistry'
   })
-  await using lease = await acquireRegistryClient({
-    wait: 'query',
+  const client = await getRegistryClient({
     signal: ctx.signal,
     cancelled: () => new InferenceCancelledError(id)
   })
-  // Awaited here: returning the promise would release the lease before the query ends.
-  return await query(lease.client)
+  return await query(client)
 }
 
 // Errors a caller can act on pass through unwrapped.
 function isPassThrough(error: unknown): boolean {
   const code = (error as QvacError).code
   return (
-    error instanceof ModelRegistryBusyError ||
     error instanceof InferenceCancelledError ||
     code === REGISTRY_ERROR_CODES.FAILED_TO_CONNECT ||
     code === REGISTRY_ERROR_CODES.FAILED_TO_CLOSE ||

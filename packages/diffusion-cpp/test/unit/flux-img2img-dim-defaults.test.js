@@ -1,7 +1,8 @@
 'use strict'
 
 const test = require('brittle')
-const { applyFluxImg2ImgDimDefaults } = require('../../index.js')
+const ImgStableDiffusion = require('../../index.js')
+const { applyFluxImg2ImgDimDefaults } = ImgStableDiffusion
 
 const FLUX_PRED = 'flux2_flow'
 const SD_PRED = 'v'
@@ -52,4 +53,24 @@ test('both axes explicit — params returned unchanged', function (t) {
   const result = applyFluxImg2ImgDimDefaults(params, FLUX_PRED, false)
   t.is(result.width, 512)
   t.is(result.height, 512)
+})
+
+for (const mode of ['initial', 'reference']) {
+  test(`explicit ${mode} mode lets the addon derive omitted axes from the input`, function (t) {
+    const params = { ...BASE_PARAMS, init_image_mode: mode, width: 768 }
+    const result = applyFluxImg2ImgDimDefaults(params, FLUX_PRED, false)
+    t.is(result, params)
+    t.is(result.width, 768)
+    t.absent(result.height)
+  })
+}
+
+test('explicit image mode requires a nonempty single image', async function (t) {
+  const model = new ImgStableDiffusion({ files: { model: '/models/flux.gguf' } })
+  for (const init_image of [undefined, new Uint8Array()]) {
+    await t.exception.all(
+      model.run({ prompt: 'test', init_image_mode: 'reference', init_image }),
+      /init_image_mode requires init_image/
+    )
+  }
 })

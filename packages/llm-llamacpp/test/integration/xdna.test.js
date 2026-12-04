@@ -57,9 +57,9 @@ const hasNpu = hasAmdXdnaNpu()
 // Fallback smoke test model: small, cached on CI, no NPU needed.
 const FALLBACK_MODEL = 'Llama-3.2-1B-Instruct-Q4_0.gguf'
 
-// The NPU's fused decode layer accepts this quant as published: ssm_out is
-// Q5_K, ffn_gate/ffn_up Q4_K and ffn_down Q4_K/Q6_K. A Q8_0 ssm_out (such as
-// Qwen3.5-0.8B-Q8_0.gguf) is refused at the first decode.
+// The NPU's fused decode layers take this quant as published: ssm_out is
+// Q5_K, ffn_gate/ffn_up Q4_K and ffn_down Q4_K/Q6_K. A model with a Q8_0
+// ssm_out (such as Qwen3.5-0.8B-Q8_0.gguf) decodes on the host CPU instead.
 const NPU_MODEL = 'Qwen3.5-0.8B-Q4_K_M.gguf'
 
 const PROMPT = [
@@ -122,7 +122,10 @@ const NO_NPU_RE = /No NPU device found; falling back to the GPU backend order, t
 // llama.cpp names each weight buffer after its buffer type; the XDNA device's
 // is XDNA_Host.
 const XDNA_BUFFER_RE = /\bXDNA\w*\s+model buffer size\s*=/i
-const FUSED_REFUSAL_RE = /unsupported fused weight set|needs the .*-bit activation layout/i
+// Fabric logs one of these, once per process, when the decode leaves the fused
+// layers: a misfit warning (host decode) or a refusal.
+const FUSED_MISFIT_RE =
+  /the fused decode layers (read|take)|unsupported fused weight set|needs the .*-bit activation layout/i
 // Fabric falls back to the host when its kernels are missing or stale, and the
 // output stays correct, so these are what show the NPU had kernels to run.
 const KERNELS_FOUND_RE = /GEMM geometries: decode=gemm_/
@@ -202,7 +205,7 @@ function assertRanOnNpu(t, { output, kvTypes, backendDevice, logText }) {
   t.is(backendDevice, 'npu', 'stats report the NPU device class')
   t.ok(KERNELS_FOUND_RE.test(processText), 'fabric found its NPU GEMM kernels')
   t.absent(KERNELS_MISSING_RE.test(processText), 'NPU kernel artifacts are present and current')
-  t.absent(FUSED_REFUSAL_RE.test(logText), 'fused decode layer accepted the model weights')
+  t.absent(FUSED_MISFIT_RE.test(processText), 'the fused decode layers took the model')
   t.ok(XDNA_BUFFER_RE.test(logText), 'model weights were placed in an XDNA buffer')
   t.ok(kvTypes, 'KV-cache allocation line was logged')
   t.is(kvTypes?.k, 'f16', 'cache-type-k stays f16 on the NPU')

@@ -67,10 +67,12 @@ export type {
 export { assessFit } from "./fit";
 export type {
   EmbedFitDevice,
+  EmbedFitKind,
   EmbedFitRequest,
   EmbedFitResult,
   EmbedFitStats,
-  EmbedFitStatus
+  EmbedFitStatus,
+  EmbedFitUnknownReason
 } from "./fit";
 export type { QvacResponse };
 

@@ -88,7 +88,7 @@ const GenerationParamHandlerList GENERATION_PARAM_HANDLERS = {
      }},
     {"reasoning_effort",
      [](const GenerationParamSource& src, GenerationParams& p) {
-       p.reasoning_effort = src.string("reasoning_effort");
+       readNonEmptyStrInto(src, "reasoning_effort", p.reasoning_effort);
      }},
 };
 

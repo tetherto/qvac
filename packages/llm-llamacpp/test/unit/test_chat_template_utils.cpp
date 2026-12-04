@@ -1,5 +1,7 @@
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -1272,4 +1274,140 @@ TEST_F(ChatTemplateUtilsTest, HistoryReasoningTagsComeFromTheTemplate) {
   common_chat_templates_ptr harmony =
       common_chat_templates_init(nullptr, HARMONY_STYLE_TEMPLATE);
   EXPECT_FALSE(historyReasoningTags(harmony.get(), nullptr, true).has_value());
+}
+
+namespace {
+
+// Selects fabric's Inkling handler (`<|message_user|>` and
+// `<|content_image|>`): every block, thinking or not, ends with
+// `<|end_message|>`.
+constexpr const char* INKLING_STYLE_TEMPLATE =
+    "{%- for m in messages -%}"
+    "{%- if m.role == 'user' -%}<|message_user|>"
+    "{%- else -%}<|message_model|>{%- endif -%}"
+    "{%- if m.content is string -%}"
+    "<|content_text|>{{ m.content }}<|end_message|>"
+    "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+    "{%- endfor -%}";
+
+} // namespace
+
+// Inkling frames thinking, text and tool calls with special tokens. The
+// render reports them as preserved without tools too, so generation can
+// render them for a request that declares none.
+TEST_F(ChatTemplateUtilsTest, GetPromptExportsInklingMarkersWithoutTools) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  common_chat_templates_inputs inputs;
+  inputs.use_jinja = true;
+  common_chat_msg user;
+  user.role = "user";
+  user.content = "Hi";
+  inputs.messages = {user};
+
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  EXPECT_EQ(
+      rendered.preservedTokens,
+      (std::vector<std::string>{
+          "<|message_model|>",
+          "<|content_thinking|>",
+          "<|content_text|>",
+          "<|content_invoke_tool_json|>",
+          "<|end_message|>"}));
+}
+
+// Inkling's thinking close, `<|end_message|>`, ends its answer blocks too, so
+// it cannot mark where reasoning stops in a replayed answer: a text-only
+// answer would move into `reasoning_content`. No tags, so history is left
+// whole, as for Harmony.
+TEST_F(
+    ChatTemplateUtilsTest, HistoryReasoningTagsSkipACloseThatEndsEveryBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  common_chat_templates_inputs inputs;
+  inputs.use_jinja = true;
+  common_chat_msg user;
+  user.role = "user";
+  user.content = "Hi";
+  inputs.messages = {user};
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  ASSERT_EQ(rendered.thinkingStartTag, "<|content_thinking|>");
+  ASSERT_EQ(rendered.thinkingEndTag, "<|end_message|>");
+
+  EXPECT_FALSE(historyReasoningTags(tmpls.get(), nullptr, true).has_value());
+
+  // Also when the template wraps the user text, here in quotes.
+  constexpr const char* QUOTED_INKLING_STYLE_TEMPLATE =
+      "{%- for m in messages -%}"
+      "{%- if m.role == 'user' -%}<|message_user|>"
+      "{%- else -%}<|message_model|>{%- endif -%}"
+      "{%- if m.content is string -%}"
+      "<|content_text|>\"{{ m.content }}\"<|end_message|>"
+      "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+      "{%- endfor -%}";
+  common_chat_templates_ptr quoted =
+      common_chat_templates_init(nullptr, QUOTED_INKLING_STYLE_TEMPLATE);
+  EXPECT_FALSE(historyReasoningTags(quoted.get(), nullptr, true).has_value());
+}
+
+// A default system prompt that names the tag pair (as SmolLM3's does) puts the
+// close tag in the prompt without ending a message with it, so the tags stay.
+TEST_F(
+    ChatTemplateUtilsTest,
+    HistoryReasoningTagsKeepATagPairNamedInADefaultSystemPrompt) {
+  constexpr const char* DEFAULT_SYSTEM_TEMPLATE =
+      "{%- if messages[0].role != 'system' -%}"
+      "<|system|>Reply as <reason> thoughts </reason> answer.<|end|>"
+      "{%- endif -%}"
+      "{%- for m in messages -%}"
+      "{%- if m.role == 'assistant' -%}<|assistant|>"
+      "{%- if m.reasoning_content -%}"
+      "<reason>{{ m.reasoning_content }}</reason>"
+      "{%- endif -%}{{ m.content }}<|end|>"
+      "{%- else -%}<|{{ m.role }}|>{{ m.content }}<|end|>{%- endif -%}"
+      "{%- endfor -%}"
+      "{%- if add_generation_prompt -%}<|assistant|>{%- endif -%}";
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, DEFAULT_SYSTEM_TEMPLATE);
+  const auto tags = historyReasoningTags(tmpls.get(), nullptr, true);
+  ASSERT_TRUE(tags.has_value());
+  EXPECT_EQ(tags->open, "<reason>");
+  EXPECT_EQ(tags->close, "</reason>");
+}
+
+// llama-server's `accept_special_token` on a real vocabulary: a control token
+// is rendered when preserved or under `special`; a preserved
+// end-of-generation token is not.
+TEST(RendersTokenAsTextTest, RendersPreservedControlTokensOnly) {
+  const test_common::TestModelPath modelPath(
+      "Qwen3.5-0.8B-Q8_0.gguf",
+      "QWEN35_MODEL_PATH",
+      test_common::TestModelPath::OnMissing::Fail);
+  ASSERT_TRUE(modelPath.found()) << modelPath.missingMessage();
+  auto params = llama_model_default_params();
+  params.vocab_only = true;
+  params.n_gpu_layers = 0;
+  std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
+      llama_model_load_from_file(modelPath.path.c_str(), params),
+      llama_model_free);
+  ASSERT_NE(model, nullptr);
+  const llama_vocab* vocab = llama_model_get_vocab(model.get());
+  const Tokenizer tokenize = [vocab](const std::string& text) {
+    return common_tokenize(vocab, text, false, true);
+  };
+
+  const std::set<llama_token> preserved =
+      preservedTokenIds(tokenize, {"<|im_start|>", "<|im_end|>"});
+  ASSERT_EQ(preserved.size(), 2U);
+  const llama_token open = tokenize("<|im_start|>").front();
+  const llama_token close = tokenize("<|im_end|>").front();
+  ASSERT_TRUE(common_token_to_piece(vocab, open, false).empty())
+      << "a control token is hidden by default";
+  ASSERT_FALSE(llama_vocab_is_eog(vocab, open));
+  ASSERT_TRUE(llama_vocab_is_eog(vocab, close));
+
+  EXPECT_FALSE(rendersTokenAsText(false, {}, vocab, open));
+  EXPECT_TRUE(rendersTokenAsText(false, preserved, vocab, open));
+  EXPECT_FALSE(rendersTokenAsText(false, preserved, vocab, close));
+  EXPECT_TRUE(rendersTokenAsText(true, {}, vocab, close));
 }

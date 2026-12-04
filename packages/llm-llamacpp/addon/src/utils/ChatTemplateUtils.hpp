@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -177,9 +178,17 @@ struct PromptRenderResult {
   bool toolDefinitionsDropped = false;
 };
 
+struct ReasoningEffortLevels {
+  std::vector<std::string> defaultLevels;
+  std::optional<std::vector<std::string>> toolUseLevels;
+};
+
+ReasoningEffortLevels loadReasoningEffortLevels(
+    const common_chat_templates* tmpls, const llama_model* model);
+
 void applyReasoningEffort(
-    const common_chat_templates* tmpls, common_chat_templates_inputs& inputs,
-    const std::optional<std::string>& effort, const llama_model* model);
+    const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
+    const std::optional<std::string>& effort);
 
 /**
  * @brief Applies chat templates to generate a prompt, with fallback handling
@@ -208,7 +217,10 @@ PromptRenderResult getPrompt(
  * surrounding whitespace. Falls back to `selectReasoningTagsForModel` when the
  * template reports none, the order the reasoning detector uses. A template
  * that cannot render the probe falls back too. Harmony (gpt-oss) returns
- * `std::nullopt`: its answers are channels, which this split cannot cut.
+ * `std::nullopt`: its answers are channels, which this split cannot cut. So
+ * does a template whose close tag also ends the probe's user message, found
+ * after the user text and before the generation prompt (Inkling's
+ * `<|end_message|>`), since cutting at it would cut an answer.
  */
 std::optional<ReasoningTags> historyReasoningTags(
     const struct common_chat_templates* tmpls, const ::llama_model* model,
@@ -287,6 +299,27 @@ bool configureTemplateDerivedSampling(
     common_params& params, const Tokenizer& tokenize,
     const PromptRenderResult& rendered, bool toolsRequested,
     const std::optional<ReasoningTags>& fallbackReasoningTags);
+
+/**
+ * @brief The ids of a render's `preservedTokens`, keeping only strings that
+ * tokenize to a single id, as fabric's `common_sampling_add_preserved_tokens`
+ * does. Empty when @p tokenize is empty.
+ */
+[[nodiscard]] std::set<llama_token> preservedTokenIds(
+    const Tokenizer& tokenize, const std::vector<std::string>& texts);
+
+/**
+ * @brief Whether a generated token is rendered with its special-token text.
+ *
+ * As llama-server's `accept_special_token`: under @p special, or when the
+ * request's chat format preserves the token (@p preserved, from every render
+ * with or without tools), so the format's markers reach the caller. Unlike
+ * llama-server, a preserved end-of-generation token stays hidden: the addon
+ * has no chat parser to strip it from the text.
+ */
+[[nodiscard]] bool rendersTokenAsText(
+    bool special, const std::set<llama_token>& preserved,
+    const llama_vocab* vocab, llama_token token);
 
 /**
  * @brief The template-side view of a request's `tool_choice`.

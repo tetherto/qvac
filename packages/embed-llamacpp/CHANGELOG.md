@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.62.0] - 2026-12-04
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- The memory fit calls the `b12429` fit API, which takes the model paths as
+  a list (`paths_model`) and reports `hp_ngl_skip`.
+
+## [0.61.0] - 2026-12-02
+
+### Added
+
+- `assessFit` takes `kind`, typed as `EmbedFitKind`: `embedding` (the
+  default) or `rerank`. A `rerank` fit applies the `Reranker` load's own
+  context setup, so its context is the batch size
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `EmbedFitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+- An `embedding` fit runs the `GGMLBert` load's own context setup, so it
+  rejects rank pooling, from `pooling: 'rank'` or the GGUF, as the load does
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+
+## [0.60.0] - 2026-12-01
+
+### Changed
+
+- With `files.projectionModel`, the load caps the per-image token budget
+  (`image-max-tokens`, or the projector's default) to half of `batch_size`,
+  with a warning, as llama-server does. A large image now embeds with a small
+  `batch_size` instead of failing with `InputTokensExceedBatchSize`. At the
+  default `batch_size` of 2048, EmbeddingGemma 2's budget goes from 1120 to
+  1024 tokens, so the embeddings of the largest images change slightly
+  ([#5645](https://github.com/tetherto/qvac/pull/5645)).
+
 ## [0.59.1] - 2026-11-27
 
 ### Changed

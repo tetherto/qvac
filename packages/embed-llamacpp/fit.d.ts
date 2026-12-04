@@ -1,6 +1,13 @@
+/**
+ * The model class the load runs: `embedding` for `GGMLBert`, `rerank` for
+ * `Reranker`. Each sets up its own context.
+ */
+export type EmbedFitKind = 'embedding' | 'rerank';
 export interface EmbedFitRequest {
     /** Absolute path to the GGUF, or to the registry's weightless copy. */
     modelPath: string;
+    /** Defaults to `embedding`. A model the load of that kind would refuse rejects. */
+    kind?: EmbedFitKind;
     /** The load, as `loadModel` takes it, resolved by the same code that load runs. */
     config?: Record<string, string>;
     /**
@@ -34,11 +41,19 @@ export type EmbedFitStats = {
     ctxSize: number;
     gpuLayers: number;
 } | Record<string, never>;
+/**
+ * Why a load is `unknown`: it runs on the CPU, carries LoRA adapters or a
+ * projector, turns fitting off, or the breakdown or host device could not be
+ * measured.
+ */
+export type EmbedFitUnknownReason = 'cpu-load' | 'lora-adapter' | 'projector' | 'fit-disabled' | 'measurement-failed' | 'host-device-unavailable';
 export interface EmbedFitResult {
     status: EmbedFitStatus;
     /** One row per device the model is assigned to, then the host CPU. Empty when `unknown`. */
     devices: EmbedFitDevice[];
     stats: EmbedFitStats;
+    /** Set when `unknown`. */
+    reason?: EmbedFitUnknownReason;
 }
 /**
  * Projects one model against the memory free right now, reading GGUF metadata

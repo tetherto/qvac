@@ -1,6 +1,23 @@
 # Changelog
 
-## [Unreleased]
+## [0.38.3] - 2026-12-02
+
+### Features
+
+- Run the FLUX.2-klein denoiser and optional text encoder through Core ML
+  on macOS and iOS. The addon accepts `files.coremlDiffusion` and
+  `files.coremlTextEncoder` ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+- Support initial-image editing and single-reference editing with the
+  FLUX.2 Core ML denoiser ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+
+### Changed
+
+- Update the engine pin to include on-demand Core ML loading on iOS and
+  the FLUX.2 reference denoiser
+  ([engine #87](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/87),
+  [engine #88](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/88)).
+
+## [0.38.2] - 2026-11-30
 
 ### Fixes
 

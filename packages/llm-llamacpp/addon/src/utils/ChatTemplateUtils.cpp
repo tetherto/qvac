@@ -394,9 +394,44 @@ PromptRenderResult exportParams(
 
 } // namespace
 
+ReasoningEffortLevels loadReasoningEffortLevels(
+    const common_chat_templates* tmpls, const llama_model* model) {
+  const bool harmony = isHarmonyModel(model);
+  const auto readLevels = [harmony](const common_chat_templates* templates) {
+    const auto caps = common_chat_templates_get_caps(templates);
+    const auto& reportedLevels = caps.at("reasoning_effort_levels");
+    std::vector<std::string> levels;
+    levels.reserve(reportedLevels.size());
+    for (const auto& level : reportedLevels) {
+      std::string name = level;
+      // GPT-OSS renders arbitrary strings, but Harmony defines three levels.
+      if (!harmony || name == "low" || name == "medium" || name == "high") {
+        levels.push_back(std::move(name));
+      }
+    }
+    return levels;
+  };
+  ReasoningEffortLevels levels{
+      .defaultLevels = readLevels(tmpls), .toolUseLevels = std::nullopt};
+
+  // Fabric reports tool-use caps when that template is available. If it
+  // differs from the default, probe the default once at load.
+  const auto toolSource = common_chat_templates_source(tmpls, "tool_use");
+  if (!toolSource.empty()) {
+    const auto defaultSource = common_chat_templates_source(tmpls);
+    if (defaultSource != toolSource) {
+      const auto defaultTemplate =
+          common_chat_templates_init(model, defaultSource);
+      levels.toolUseLevels = std::move(levels.defaultLevels);
+      levels.defaultLevels = readLevels(defaultTemplate.get());
+    }
+  }
+  return levels;
+}
+
 void applyReasoningEffort(
-    const common_chat_templates* tmpls, common_chat_templates_inputs& inputs,
-    const std::optional<std::string>& effort, const llama_model* model) {
+    const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
+    const std::optional<std::string>& effort) {
   if (!effort) {
     return;
   }
@@ -410,35 +445,16 @@ void applyReasoningEffort(
     throw qvac_errors::StatusError(
         InvalidArgument, "generationParams.reasoning_effort requires Jinja");
   }
-  // GPT-OSS renders arbitrary strings, but Harmony defines only three levels.
-  const bool modelAllowsEffort = *effort == "low" || *effort == "medium" ||
-                                 *effort == "high" || !isHarmonyModel(model);
-
-  // Fabric's capability getter prefers the tool-use template, even when
-  // generation selects a different default template for a request with no
-  // tools.
-  common_chat_templates_ptr defaultTemplate;
-  if (inputs.tools.empty()) {
-    const auto toolTemplate = common_chat_templates_source(tmpls, "tool_use");
-    if (!toolTemplate.empty()) {
-      const auto source = common_chat_templates_source(tmpls);
-      if (source != toolTemplate) {
-        defaultTemplate = common_chat_templates_init(model, source);
-      }
-    }
-  }
-  const auto caps = common_chat_templates_get_caps(
-      defaultTemplate ? defaultTemplate.get() : tmpls);
-  const auto& levels = caps.at("reasoning_effort_levels");
-  const common_json value(*effort);
-  if (!modelAllowsEffort ||
-      std::find(levels.begin(), levels.end(), value) == levels.end()) {
+  const auto& activeLevels = !inputs.tools.empty() && levels.toolUseLevels
+                                 ? *levels.toolUseLevels
+                                 : levels.defaultLevels;
+  if (std::ranges::find(activeLevels, *effort) == activeLevels.end()) {
     throw qvac_errors::StatusError(
         InvalidArgument,
         "generationParams.reasoning_effort is unsupported by this chat "
         "template");
   }
-  inputs.chat_template_kwargs["reasoning_effort"] = value.dump();
+  inputs.chat_template_kwargs["reasoning_effort"] = common_json(*effort).dump();
 }
 
 PromptRenderResult getPrompt(
@@ -492,7 +508,9 @@ PromptRenderResult getPrompt(
   if (inputs.chat_template_kwargs.contains("reasoning_effort")) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
-        "the chat template could not render the request with reasoning_effort");
+        "the chat template could not render the request with "
+        "reasoning_effort: " +
+            forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC));
   }
 
   if (!inputs.tools.empty()) {
@@ -799,13 +817,8 @@ bool samplingChanged(
 bool applyToolGrammar(
     common_params_sampling& next, const Tokenizer& tokenize,
     const PromptRenderResult& rendered) {
-  std::set<llama_token> preserved;
-  for (const std::string& text : rendered.preservedTokens) {
-    const auto ids = tokenize(text);
-    if (ids.size() == 1) {
-      preserved.insert(ids[0]);
-    }
-  }
+  std::set<llama_token> preserved =
+      preservedTokenIds(tokenize, rendered.preservedTokens);
 
   std::vector<common_grammar_trigger> triggers;
   triggers.reserve(rendered.grammarTriggers.size());
@@ -1212,6 +1225,30 @@ bool configureTemplateDerivedSampling(
   return changed;
 }
 
+std::set<llama_token> preservedTokenIds(
+    const Tokenizer& tokenize, const std::vector<std::string>& texts) {
+  std::set<llama_token> preserved;
+  if (!tokenize) {
+    return preserved;
+  }
+  for (const std::string& text : texts) {
+    const auto ids = tokenize(text);
+    if (ids.size() == 1) {
+      preserved.insert(ids[0]);
+    }
+  }
+  return preserved;
+}
+
+bool rendersTokenAsText(
+    bool special, const std::set<llama_token>& preserved,
+    const llama_vocab* vocab, llama_token token) {
+  // llama-server also renders a preserved end-of-generation token and strips
+  // it with its chat parser; the addon passes the text through unparsed.
+  return special ||
+         (preserved.contains(token) && !llama_vocab_is_eog(vocab, token));
+}
+
 size_t generationPromptTailLength(
     llama_context* lctx, const std::string& generationPrompt,
     const std::vector<llama_token>& promptTokens) {
@@ -1279,8 +1316,25 @@ std::optional<ReasoningTags> historyReasoningTags(
   if (isHarmonyModel(model) || open.starts_with("<|channel|>")) {
     return std::nullopt;
   }
-  return selectReasoningTagSource(
-      open, trim(rendered.thinkingEndTag), fallback);
+  // A close tag the template also ends ordinary messages with (Inkling's
+  // `<|end_message|>`) does not mark where reasoning stops: cutting at it
+  // would move an answer into the reasoning. Left whole, as Harmony is. Only
+  // a close after the probe's user text and before the generation prompt
+  // counts: a default system prompt may name the tag pair (SmolLM3), and a
+  // generation prompt may close an empty thinking block.
+  const std::string close = trim(rendered.thinkingEndTag);
+  const std::string_view prompt(rendered.prompt);
+  const std::string_view body =
+      prompt.ends_with(rendered.generationPrompt)
+          ? prompt.substr(0, prompt.size() - rendered.generationPrompt.size())
+          : prompt;
+  if (const size_t userAt = body.rfind(user.content);
+      !close.empty() && userAt != std::string_view::npos &&
+      body.find(close, userAt + user.content.size()) !=
+          std::string_view::npos) {
+    return std::nullopt;
+  }
+  return selectReasoningTagSource(open, close, fallback);
 }
 
 } // namespace utils
