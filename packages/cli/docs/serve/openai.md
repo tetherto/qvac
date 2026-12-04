@@ -686,7 +686,7 @@ curl -sS http://127.0.0.1:11435/v1/audio/transcriptions \
 
 Configure MOSS with a catalog model such as `MOSS_TRANSCRIBE_DIARIZE_Q8_0`,
 or use `type: moss-transcribe` and a local GGUF `src`. Model `config` accepts
-`threads`, `useGpu` for Metal, and `backendsDir`. MOSS processes whole
+`threads` and `useGpu` for Metal. MOSS processes whole
 recordings and does not support streaming or CoreML sidecars in this integration.
 For Nemotron diarization before registry models are available, configure
 `type: parakeet-transcription` and a local Nemotron 3 Diarization GGUF `src`,
