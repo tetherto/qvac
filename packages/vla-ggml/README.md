@@ -5,12 +5,14 @@
 
 A vision-language-action (VLA) inference addon for the Bare runtime, running
 [SmolVLA](https://huggingface.co/HuggingFaceVLA/smolvla_libero), Physical
-Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05), and
-NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B) on ggml. Given
-camera frames and a natural-language instruction, it produces a chunk of robot
-actions ready to dispatch to a manipulator. The model architecture is selected
-automatically from the GGUF `general.architecture` key, so the same `VlaModel`
-API serves all three.
+Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05),
+NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B), and the
+[UMI](https://github.com/real-stanford/universal_manipulation_interface)
+Diffusion Policy on ggml. Given camera frames and, for the VLA models, a
+natural-language instruction, it produces a chunk of robot actions ready to
+dispatch to a manipulator. The model architecture is selected automatically
+from the GGUF `general.architecture` key, so the same `VlaModel` API serves all
+of them.
 
 ## Key Features
 
@@ -37,16 +39,17 @@ API serves all three.
 
 ## Models
 
-Both architectures ship as a single unified GGUF (vision tower, language
-model, action expert, and flow-matching projections in one file) and are
-loaded through the same `VlaModel` API; `getVlaHparams()` reports the
-per-architecture shape so callers can adapt.
+Every architecture ships as a single unified GGUF (all towers, heads and
+scheduler metadata in one file) and is loaded through the same `VlaModel` API;
+`getVlaHparams()` reports the per-architecture shape, and `hparams.architecture`
+the GGUF `general.architecture` value, so callers can adapt.
 
 | Model | GGUF `general.architecture` | Cameras | Robot state | Default fixture |
 |---|---|---|---|---|
 | **SmolVLA** | `smolvla` (or no key — legacy) | 2 | continuous (`state` Float32Array) | `HuggingFaceVLA/smolvla_libero`, ~1.9 GB |
 | **π₀.₅** | `pi05` | 3 | discrete — encoded as text in the prompt (`state` arg ignored) | `pi05_base.gguf` |
 | **GR00T N1.7** | `groot` | per embodiment (LIBERO 2, DROID 4) | continuous (`state` Float32Array) | `groot-q8_vf16.gguf`, ~3.76 GB |
+| **Diffusion Policy (UMI)** | `diffusion_policy` | one image per obs frame (cup ViT-L/14: 1) | continuous, exact length (cup: 32) | `diffusion-policy-umi-cup-vitl-f16.gguf`, ~764 MB |
 
 For π₀.₅ the prompt is **not** just the instruction: following the openpi /
 PaliGemma-VLA convention, the caller builds a templated prompt
@@ -114,6 +117,28 @@ the response first. For the converter (`--embodiments` /
 `--default-embodiment` / `--embodiment-cameras`), the `groot.embodiment.*` GGUF
 metadata, and the quantization profiles, see
 [`scripts/README-groot-converter.md`](./scripts/README-groot-converter.md#multi-embodiment).
+
+Diffusion Policy is the UMI `DiffusionUnetTimmPolicy`: a CLIP ViT encoder
+(the CLS token after the final norm), a 1D conditional U-Net and a DDIM loop. It
+takes no instruction, so pass empty `tokens` and `mask` arrays. Its inputs are
+fixed by the checkpoint and checked before the native call:
+
+- `images`: exactly `hparams.numCameras` buffers, one per obs frame, camera-major
+  in sorted camera-key order, oldest frame first. Each is `3 * 224 * 224` floats,
+  CHW, RGB in `[0, 1]` with no mean/std normalisation. `preprocessImage` does not
+  fit this model, since it letterboxes and maps to `[-1, 1]`.
+- `state`: exactly `hparams.maxStateDim` raw (unnormalised) floats. The low-dim
+  keys are packed in sorted key order, each key `(horizon, dim)` row-major. For
+  the cup checkpoint that is `robot0_eef_pos` (2x3), `robot0_eef_rot_axis_angle`
+  (2x6), `robot0_eef_rot_axis_angle_wrt_start` (2x6), `robot0_gripper_width`
+  (2x1), so 32 floats.
+- `noise`: exactly `hparams.chunkSize * hparams.maxActionDim` floats (16x10), the
+  DDIM start sample. The model has no sampler of its own.
+
+`actions` comes back unnormalised, `chunkSize x actionDim` row-major (16x10 for
+the cup checkpoint: position, 6D rotation, gripper). `stats.ode_ms` is the DDIM
+loop and the prefill timings are 0. For converting a UMI checkpoint, see
+[`scripts/README-diffusion-policy-converter.md`](./scripts/README-diffusion-policy-converter.md).
 
 ## Installation
 

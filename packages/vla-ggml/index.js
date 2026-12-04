@@ -36,6 +36,9 @@ const MAX_NUM_CAMERAS = 64;
 // binding would otherwise have to narrow a JS number to int32, and 2**32 narrows
 // to 0 — silently selecting a different embodiment instead of failing.
 const MAX_EMBODIMENT_CAT_ID = 31;
+// `hparams.architecture` of a Diffusion Policy GGUF, the key the native factory
+// dispatches on (model_factory.cpp).
+const DIFFUSION_POLICY_ARCH = "diffusion_policy";
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
 // rewording one there is a visible break rather than a silent change of a
@@ -246,6 +249,44 @@ function validateRunInput(input, hparams) {
                 code: ERR_CODES.INVALID_INPUT,
                 adds: `state.length (${input.state.length}) must be > 0 and <= hparams.maxStateDim (${hparams.maxStateDim})`,
             });
+        }
+    }
+    // Diffusion Policy has a fixed obs layout: every frame of the obs history is
+    // one image, and encodeObs rejects any other count or a partial low-dim
+    // vector. It takes no language input, so empty tokens/mask are valid. The
+    // DDIM loop has no sampler of its own and starts from the caller's noise;
+    // natively a missing or short buffer is only an opaque INFERENCE_FAILED and a
+    // long one is silently truncated, so require the exact length here.
+    if (hparams && hparams.architecture === DIFFUSION_POLICY_ARCH) {
+        if (Number.isInteger(hparams.numCameras) &&
+            input.images.length !== hparams.numCameras) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: `diffusion_policy requires exactly ${hparams.numCameras} image buffers, one per obs frame (got ${input.images.length})`,
+            });
+        }
+        if (Number.isInteger(hparams.maxStateDim) &&
+            input.state.length !== hparams.maxStateDim) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: `diffusion_policy requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
+            });
+        }
+        if (!input.noise || !(input.noise instanceof Float32Array)) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: "diffusion_policy requires input.noise (Float32Array), the DDIM loop starts from it",
+            });
+        }
+        if (Number.isInteger(hparams.chunkSize) &&
+            Number.isInteger(hparams.maxActionDim)) {
+            const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+            if (input.noise.length !== expectedNoise) {
+                throw new QvacErrorAddonVla({
+                    code: ERR_CODES.INVALID_INPUT,
+                    adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+                });
+            }
         }
     }
     // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model

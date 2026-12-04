@@ -68,9 +68,9 @@ declare namespace VlaModel {
     interface VlaHparams {
         /**
          * The GGUF `general.architecture` value the model was loaded as
-         * (`'smolvla'`, `'pi05'`, `'groot'`). Use it to tell models apart where
-         * the input-mode fields are not enough. Optional for back-compat, older
-         * addon builds omit it.
+         * (`'smolvla'`, `'pi05'`, `'groot'`, `'diffusion_policy'`). Use it to
+         * tell models apart where the input-mode fields are not enough. Optional
+         * for back-compat, older addon builds omit it.
          */
         architecture?: string;
         chunkSize: number;

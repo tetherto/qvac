@@ -1192,6 +1192,7 @@ DiffusionPolicyModel::DiffusionPolicyModel(
   bindWeights(m);
 
   const DiffusionPolicyHparams& hp = m.hp;
+  hparams_.architecture = "diffusion_policy";
   hparams_.chunk_size = hp.action.horizon;
   hparams_.action_dim = hp.action.dim;
   hparams_.max_action_dim = hp.action.dim;
@@ -1471,20 +1472,29 @@ bool DiffusionPolicyModel::infer(
   if (actionsOut == nullptr || nActionsOut == nullptr || noise == nullptr) {
     return false;
   }
-  const auto start = std::chrono::steady_clock::now();
-  const std::vector<float> cond =
-      encodeObs(images, nImages, imgWidth, imgHeight, state, stateDim);
-  const double visionMs = elapsedMs(start);
-  const std::vector<float> actions = denoise(cond, noise);
-  std::copy(actions.begin(), actions.end(), actionsOut);
-  *nActionsOut = impl_->hp.action.horizon;
-  if (timingOut != nullptr) {
-    *timingOut = {};
-    timingOut->vision_ms = visionMs;
-    timingOut->total_ms = elapsedMs(start);
-    timingOut->ode_ms = timingOut->total_ms - visionMs;
+  // A shape mismatch or a ggml failure must surface as a failed run, not an
+  // exception escaping into the addon's job loop.
+  try {
+    const auto start = std::chrono::steady_clock::now();
+    const std::vector<float> cond =
+        encodeObs(images, nImages, imgWidth, imgHeight, state, stateDim);
+    const double visionMs = elapsedMs(start);
+    const std::vector<float> actions = denoise(cond, noise);
+    std::copy(actions.begin(), actions.end(), actionsOut);
+    *nActionsOut = impl_->hp.action.horizon;
+    if (timingOut != nullptr) {
+      *timingOut = {};
+      timingOut->vision_ms = visionMs;
+      timingOut->total_ms = elapsedMs(start);
+      timingOut->ode_ms = timingOut->total_ms - visionMs;
+    }
+    return true;
+  } catch (const std::exception& e) {
+    QLOG_IF(
+        Priority::ERROR,
+        std::string("DiffusionPolicy::infer failed: ") + e.what());
+    return false;
   }
-  return true;
 }
 
 } // namespace qvac_lib_infer_vla_ggml
