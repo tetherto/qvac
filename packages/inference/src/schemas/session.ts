@@ -57,6 +57,7 @@ export const OWNER_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'suspend',
   'resume',
   'deleteCache',
+  'cleanupStorage',
   'startRpcServer',
   'stopRpcServer'
 ])

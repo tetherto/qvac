@@ -10,6 +10,7 @@ This package is published to npm as **`@qvac/cli`** and lives in the QVAC monore
 - [Command Reference](#command-reference)
   - [`doctor`](#doctor)
   - [`fit`](#fit)
+  - [`storage`](#storage)
   - [`configure`](#configure)
   - [`bundle sdk`](#bundle-sdk)
   - [`verify deps`](#verify-deps)
@@ -180,6 +181,33 @@ qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 # Every SDK model, language models at the longest context that fits, as JSON
 qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```
+
+### `storage`
+
+List the apps that keep QVAC storage on this machine, and remove what is no longer used.
+Model files are shared by every app. Each app links the models it uses, and a model
+leaves the disk only once no app links it. The CLI itself runs as the app `@qvac/cli`.
+
+```bash
+qvac storage                          # every app with its models, then models no app links
+qvac storage remove-app my-old-app    # its links, KV caches and registry stores
+qvac storage remove-model <model>     # a model for every app, named as the listing shows it
+qvac storage remove-partials          # partial downloads nobody is writing
+```
+
+| Flag                 | Description                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `--force`            | `remove-app`, `remove-model`: also act on running apps. Loaded models stay          |
+| `--models-dir <dir>` | `remove-model`: the model's custom models folder, which the listing shows beside it |
+| `--json`             | Output the result as JSON                                                           |
+
+Nothing is removed while any app is downloading a model; run the command again
+once the download ends.
+
+Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly
+under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and
+`corestore/`. `qvac storage` does not list them. Once no app on those versions
+is left, delete those four folders by hand.
 
 ### `configure`
 

@@ -454,7 +454,10 @@ class ModelRegistryModelNotFoundError(QvacError):
 
 
 class ModelRegistryBusyError(QvacError):
-    """Another QVAC process kept the model registry longer than the call waits.
+    """Deprecated: no longer raised, since each app has its own registry
+    store. Kept so code that catches it still runs.
+
+    Another QVAC process kept the model registry longer than the call waits.
 
     ``holder`` is ``"legacy"`` when that process runs an older SDK, which keeps
     the registry until it exits, and ``"current"`` when it will hand the
