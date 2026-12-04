@@ -126,7 +126,13 @@ Branch `chore/fabric-<ver>` from `origin/main`.
 
 1. **Floor.** In `packages/fabric/vcpkg.json`, set `version>=` on the **top-level `dependencies`**
    `qvac-fabric` entry to `<VERSION>` (or `<VERSION>#<n>`). Parse the JSON: the entries under
-   `features.*.dependencies` select features and carry no floor. `--rebuild ci` leaves the floor alone.
+   `features.*.dependencies` select features and carry no floor. Set the same floor in every other
+   manifest of the vcpkg roster (`/qv-fabric-rollout` § Who consumes fabric): today that is
+   `packages/fabric/test/native/vcpkg.json`, which fabric's `cpp:build` and `cpp:tests` install for the
+   native boundary tests. Left behind, those tests keep passing against the previous `qvac-fabric`. Then
+   `git -C <wt> grep -n "<previous floor>" -- packages/fabric ":!packages/fabric/CHANGELOG.md"` must print
+   only deliberate history. `packages/fabric/test/regression/README.md` names the version both manifests
+   request, and its tag and commit. `--rebuild ci` leaves the floors alone.
 2. **Version.** Read `packages/fabric/package.json` on `origin/main` and compare with npm `latest`. Bump
    the **minor** when the fabric changes a struct layout, an exported signature, the RPC protocol version
    or op/type numbering (the Phase 1 ⚠️ list), or when the validation branch carries consumer fixes
@@ -150,8 +156,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    `pnpm-lock.yaml` diff: it changes only `@qvac/fabric*` entries and the importers that reference them.
    Anything else re-resolved means stop and report it.
 5. **Assert**, before committing, that the staged bump (`git diff --cached --stat HEAD`) is
-   `packages/fabric/{vcpkg.json,package.json,CHANGELOG.md}` plus `pnpm-lock.yaml` (fewer for
-   `--rebuild ci`), and that no `vcpkg-configuration.json` changed. `HEAD` is the `origin/main` commit
+   `packages/fabric/{vcpkg.json,package.json,CHANGELOG.md}`, `packages/fabric/test/native/vcpkg.json`,
+   `packages/fabric/test/regression/README.md` and `pnpm-lock.yaml` (fewer for `--rebuild ci`), and
+   that no `vcpkg-configuration.json` changed. `HEAD` is the `origin/main` commit
    the branch started from, or under `--on-top-of-pr` the overlay-removal commit; against `origin/main`
    a feature PR's own files would be counted too. Under `--on-top-of-pr` it may also hold, for each
    consumer whose `@qvac/fabric*` ranges

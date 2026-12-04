@@ -94,6 +94,16 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
 5. **Chat-format owners.** Every **new** chat-format finding from Phase 1 Step 9 has a fix PR or a
    ticket before this phase's PR merges (`qv-fabric-1-validate/references/chat-format-check.md`
    § Classifying findings). If one has neither, say so and ask.
+6. **Consumers that depend on each other.** List every roster package whose `package.json` names another
+   roster package, in any dependency section:
+
+   ```bash
+   git -C <repo> grep -n -E "\"@qvac/(<roster names joined by |>)\":" origin/<base-branch> -- "packages/*/package.json"
+   ```
+
+   Keep only hits in a roster package's own `packages/<pkg>/package.json`. Today that is tts-ggml's
+   `devDependencies` `@qvac/asr-ggml` (its WER tests). 3b moves each such range; 3c releases the dependent
+   after its dependency.
 
 **Under `--release-only`** the bump has merged, so checks 2 and 3 invert: each package in the release
 set must have an unpublished version on `origin/<base-branch>` (not in
@@ -118,6 +128,13 @@ string values under `dependencies`, `devDependencies`, `peerDependencies` and `o
 entry on the old minor; mixed minors resolve two runtimes. Excluded packages move too, always:
 `workspace-ranges` in `pr-checks.yml` fails while any range excludes the workspace `@qvac/fabric`. The PR
 says why they are not released.
+
+**Ranges between consumers.** Move each range 3a check 6 found to the dependency's new version
+(`^<ver>`), in the same PR. PR CI links the workspace package through pnpm, but the publish build runs a
+plain `npm install`: an old range there installs the dependency's previous release, which peers the
+previous `@qvac/fabric-*`, and fails with `ERESOLVE` (tts-ggml 0.18.0, fixed by
+[#6115](https://github.com/tetherto/qvac/pull/6115) and a re-cut of its release branch; tts-ggml 0.19.0
+again). Under `--changelog unreleased` no version moves, so these ranges move in the later bump PR.
 
 **Consumer code.** Bring any consumer fix from Phase 1's validation branch, line by line with the editor,
 never by checking out whole files. A behaviour change the fabric forces on a consumer (e.g. an API that
@@ -193,6 +210,13 @@ unpublished version on npm 11, the same error a mistyped name gives.)
 **Ordering.** The auto-release starts every bumped package in parallel. When the RPC protocol version
 moved, `llm-llamacpp` and `ggml-rpc-server` must both reach `latest`; until both gates are approved,
 `latest` pairs mismatched protocols. Say so at the gate.
+
+A dependent from 3a check 6 publishes only after its dependency is on npm. The auto-release waits on
+`dependencies`, `peerDependencies` and `optionalDependencies`, not `devDependencies`, so tts-ggml's publish
+starts beside asr-ggml's and its `npm install` fails with `ETARGET` (no `^<ver>` on npm yet). Expect it,
+and say so at the gate. Once the dependency is public and the dependent's run has completed, ask, then
+`gh run rerun <id> --failed` it: the release branch already has the new range, so the rerun installs the
+published dependency and returns to the gate.
 
 1. **Find the auto-release `push` run** for the merge commit (full 40-character sha) and print its row
    for every package:
