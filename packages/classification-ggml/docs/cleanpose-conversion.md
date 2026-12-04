@@ -32,7 +32,9 @@ matrices. The geometry and pose weights and the feature bank remain F32.
 | Q8_0 | 80.9 MiB | 82.9 MiB |
 
 These sizes describe the original GGUFs with reconstruction tensors. CI uses
-the original F16 files for both profiles. F16 saves about 40.5 MiB per checkpoint and
+the original F16 files for both profiles and also loads an inference-only
+REAL275 file made by removing the reconstruction tensors. F16 saves about
+40.5 MiB per checkpoint and
 preserves full precision in the geometry and pose layers. Across 48 synthetic
 RGB-D inputs, CUDA F16 differed from PyTorch by at most 1.81° of rotation and
 1.32 mm of translation. A Vulkan case differed by 7.26° in both F16 and F32

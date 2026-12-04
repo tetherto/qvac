@@ -47,6 +47,7 @@ public:
   std::any process(const std::any& input) override;
   [[nodiscard]] qvac_lib_inference_addon_cpp::RuntimeStats
   runtimeStats() const override;
+  [[nodiscard]] BufferFootprint allocatedBuffers() const;
 
   static MeasuredBuffers measure(const Config& config);
 

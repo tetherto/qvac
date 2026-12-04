@@ -8,4 +8,7 @@ namespace classification_ggml::cleanpose {
 ggml_tensor* buildPointFeatures(
     ggml_context* graph, ggml_context* weights, ggml_tensor* centered);
 
+ggml_tensor* interpolatePointFeatures(
+    ggml_context* graph, ggml_tensor* squared, ggml_tensor* features);
+
 } // namespace classification_ggml::cleanpose

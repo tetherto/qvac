@@ -495,6 +495,17 @@ std::any CleanPoseModel::process(const std::any& input) {
   return std::any(std::move(result));
 }
 
+BufferFootprint CleanPoseModel::allocatedBuffers() const {
+  std::scoped_lock lock(mutex_);
+  if (!impl_)
+    return {};
+  return {
+      allocatedCtxBytes(impl_->model.get()),
+      allocatedCtxBytes(impl_->ctx.get()),
+      0,
+      ggml_backend_get_work_size(impl_->backends.device())};
+}
+
 qvac_lib_inference_addon_cpp::RuntimeStats
 CleanPoseModel::runtimeStats() const {
   std::scoped_lock lock(mutex_);

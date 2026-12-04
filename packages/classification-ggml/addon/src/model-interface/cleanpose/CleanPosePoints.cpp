@@ -120,11 +120,27 @@ struct PointGraph {
     return ggml_concat(ctx, small, large, 0);
   }
 
-  Tensor* propagate(
-      Tensor* points, Tensor* known, Tensor* features, Tensor* knownFeatures,
-      int level) const {
-    auto* squared = distances(known, points);
-    auto* nearest = ggml_argsort_top_k(ctx, ggml_scale(ctx, squared, -1), 3);
+  Tensor* interpolate(Tensor* squared, Tensor* knownFeatures) const {
+    constexpr int neighborsCount = 3;
+    const auto points = static_cast<float>(squared->ne[0]);
+    auto* top =
+        ggml_argsort_top_k(ctx, ggml_scale(ctx, squared, -1), neighborsCount);
+    auto* thresholds = rowValues(squared, top);
+    auto* score = ggml_neg(ctx, ggml_arange(ctx, 0, points, 1));
+    // Count how many of the three best distances are strictly smaller.
+    // Exact integer scores preserve the reference order within each tie.
+    for (int i = 0; i < neighborsCount; ++i) {
+      auto* threshold = ggml_view_2d(
+          ctx,
+          thresholds,
+          1,
+          thresholds->ne[1],
+          thresholds->nb[1],
+          i * sizeof(float));
+      auto* worse = ggml_step(ctx, ggml_sub(ctx, squared, threshold));
+      score = ggml_add(ctx, ggml_scale(ctx, worse, -points), score);
+    }
+    auto* nearest = ggml_argsort_top_k(ctx, score, neighborsCount);
     auto* distance = ggml_sqrt(ctx, rowValues(squared, nearest));
     auto* inverse = ggml_div(
         ctx,
@@ -132,12 +148,19 @@ struct PointGraph {
         ggml_scale_bias(ctx, distance, 1, 1e-8f));
     auto* normalized = ggml_div(ctx, inverse, ggml_sum_rows(ctx, inverse));
     auto* neighbors = gather(knownFeatures, nearest);
-    normalized = ggml_reshape_3d(ctx, normalized, 1, 3, points->ne[1]);
+    normalized =
+        ggml_reshape_3d(ctx, normalized, 1, neighborsCount, squared->ne[1]);
     auto* combined = ggml_mul(ctx, neighbors, normalized);
     combined = ggml_cont(ctx, ggml_permute(ctx, combined, 1, 0, 2, 3));
     combined = ggml_sum_rows(ctx, combined);
-    combined =
-        ggml_reshape_2d(ctx, combined, knownFeatures->ne[0], points->ne[1]);
+    return ggml_reshape_2d(ctx, combined, knownFeatures->ne[0], squared->ne[1]);
+  }
+
+  Tensor* propagate(
+      Tensor* points, Tensor* known, Tensor* features, Tensor* knownFeatures,
+      int level) const {
+    auto* combined =
+        interpolatePointFeatures(ctx, distances(known, points), knownFeatures);
     if (features)
       combined = ggml_concat(ctx, combined, features, 0);
     return mlp(
@@ -146,6 +169,11 @@ struct PointGraph {
 };
 
 } // namespace
+
+ggml_tensor* interpolatePointFeatures(
+    ggml_context* graph, ggml_tensor* squared, ggml_tensor* features) {
+  return PointGraph{graph, nullptr}.interpolate(squared, features);
+}
 
 ggml_tensor* buildPointFeatures(
     ggml_context* ctx, ggml_context* weights, ggml_tensor* centered) {

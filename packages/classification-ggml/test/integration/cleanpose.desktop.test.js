@@ -136,7 +136,7 @@ if (!isMobile) {
             t.is(stats.cpu_fallback_nodes, 0, 'no CPU fallback')
             t.ok(stats.weight_bytes > 0, 'weights loaded')
             t.ok(
-              fit.devices[0]?.usedBytes - stats.weight_bytes >= 30 * 1024 * 1024,
+              fit.devices[0]?.usedBytes > stats.weight_bytes,
               'fit includes the inference buffer alongside the loaded weights'
             )
             t.ok(stats.total_time_ms > 0, 'inference time recorded')

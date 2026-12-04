@@ -15,7 +15,7 @@ const GGUF =
 const YAML =
   'PyYAML==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc'
 
-const dir = mkdtempSync(join(tmpdir(), 'megaloc-'))
+const dir = mkdtempSync(join(tmpdir(), 'converter-'))
 const python = join(dir, 'venv/bin/python')
 const sh = (cmd, args) => execFileSync(cmd, args, { cwd: PKG, stdio: 'inherit' })
 writeFileSync(join(dir, 'requirements.txt'), `${NUMPY}\n${GGUF}\n${YAML}\n`)

@@ -1,13 +1,66 @@
 #include <array>
+#include <cstdlib>
+#include <memory>
 #include <stdexcept>
 
+#include <ggml-alloc.h>
 #include <gtest/gtest.h>
 
+#include "model-interface/GgmlBackend.hpp"
+#include "model-interface/cleanpose/CleanPosePoints.hpp"
 #include "model-interface/cleanpose/CleanPoseRgb.hpp"
 
 namespace {
 
 namespace cp = classification_ggml::cleanpose;
+
+TEST(CleanPoseTest, InterpolationUsesTheFirstThreeEquidistantPoints) {
+  const char* backend = std::getenv("QVAC_FOOTPRINT_BACKEND");
+  const classification_ggml::GgmlBackends backends(
+      backend ? backend : "CPU", "", 4, "CleanPose interpolation test");
+  auto* device = backends.device();
+  constexpr int points = 64;
+  constexpr int nodes = 128;
+  const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+      ggml_init(
+          {nodes * ggml_tensor_overhead() +
+               ggml_graph_overhead_custom(nodes, false),
+           nullptr,
+           true}),
+      ggml_free);
+  ASSERT_NE(ctx, nullptr);
+  auto* squared = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, points, 2);
+  auto* features = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 1, points);
+  ggml_set_input(squared);
+  ggml_set_input(features);
+  auto* out = cp::interpolatePointFeatures(ctx.get(), squared, features);
+  auto* graph = ggml_new_graph_custom(ctx.get(), nodes, false);
+  ggml_build_forward_expand(graph, out);
+  const std::unique_ptr<ggml_gallocr, decltype(&ggml_gallocr_free)> allocator(
+      ggml_gallocr_new(ggml_backend_get_default_buffer_type(device)),
+      ggml_gallocr_free);
+  ASSERT_TRUE(ggml_gallocr_alloc_graph(allocator.get(), graph));
+
+  std::array<float, 2 * points> distances;
+  distances.fill(100.0f);
+  for (const int index : {1, 16, 32, 48}) {
+    distances[index] = 4.0f;
+    distances[points + index] = 4.0f;
+  }
+  distances[points + 48] = 1.0f;
+  std::array<float, points> values{};
+  values[1] = 3.0f;
+  values[16] = 6.0f;
+  values[32] = 9.0f;
+  values[48] = 30.0f;
+  ggml_backend_tensor_set(squared, distances.data(), 0, sizeof(distances));
+  ggml_backend_tensor_set(features, values.data(), 0, sizeof(values));
+  ASSERT_EQ(ggml_backend_graph_compute(device, graph), GGML_STATUS_SUCCESS);
+  std::array<float, 2> result{};
+  ggml_backend_tensor_get(out, result.data(), 0, sizeof(result));
+  EXPECT_FLOAT_EQ(result[0], 6.0f);
+  EXPECT_FLOAT_EQ(result[1], 17.25f);
+}
 
 TEST(CleanPoseTest, BilinearTapsMatchClampedPixelCenters) {
   std::array<int, cp::POINT_COUNT> pixels{};
