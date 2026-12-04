@@ -779,7 +779,9 @@ export async function listSharedUnits(
 
 // Only where the engine keeps models, unit by unit: a folder that cannot be read hides only itself.
 async function listManagedFiles(modelsDir: string): Promise<string[]> {
-  const entries = (await fsPromises.readdir(modelsDir, { withFileTypes: true })) as unknown as Array<{
+  const entries = (await fsPromises.readdir(modelsDir, {
+    withFileTypes: true
+  })) as unknown as Array<{
     name: string
     isDirectory(): boolean
     isFile(): boolean
