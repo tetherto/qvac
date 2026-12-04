@@ -200,10 +200,13 @@ registry-port CI workflow.
 
 Dynamic-backend builds now use shared ggml core libraries by default. Both the
 Fabric and native regression manifests request registry `qvac-fabric` version
-`12032.5.0`. This uses the signed upstream `v12032.5.0` tag at merge commit
-`ee2b8a9a138d4ae77942f97d895aa2687e75839a`, with no source patches or
-shared-core feature. No temporary qvac-fabric overlay is needed, and registry
-baselines remain unchanged so unrelated packages retain their resolved versions.
+`12429.0.0`. This uses the `v12429.0.0` tag at
+`995631f92a9ed153fb594e8fd68bf8676a99025d`, which carries the `v12032.5.0`
+shared core forward
+([qvac-fabric-llm.cpp#660](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/660)),
+with no source patches or shared-core feature. No temporary qvac-fabric
+overlay is needed, and registry baselines remain unchanged so unrelated
+packages retain their resolved versions.
 
 Top-level `BUILD_SHARED_LIBS` remains off: enabling it also changes llama and
 mtmd into shared libraries. The source instead sets it within ggml when
@@ -383,7 +386,7 @@ from `temp-12032`:
 | Android arm64 | NDK 29 CPU build, allocation/logger/abort probes on a Pixel 10 Pro XL, and two Qwen 3 0.6B CPU requests with clean unload under Bare 1.36.0 over ADB. The shell app loads from local npm tarballs without LD_LIBRARY_PATH; the NDK's libc++_shared.so is included in this test fixture. This does not test APK packaging or its linker namespace. |
 
 That validation used source `b21b1ce813`, including the Android RUNPATH fix.
-The current port uses upstream `v12032.5.0`, including the logger cleanup,
+The current port uses upstream `v12429.0.0`, including the logger cleanup,
 the optional Windows nm check and the documented linkage-generation policy. CMake suppresses Android
 INSTALL_RPATH, so the source explicitly emits `$ORIGIN` for core and backend
 libraries, and Fabric emits the companion directory on its `.bare` module.
