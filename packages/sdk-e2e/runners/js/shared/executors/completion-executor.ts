@@ -26,6 +26,7 @@ interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: number
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 }
 
 interface CompletionTestParams {
@@ -57,6 +58,9 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       }
       if (test.testId === 'completion-response-format-with-tools-rejected') {
         return [test.testId, this.responseFormatWithToolsRejected.bind(this)]
+      }
+      if (test.testId === 'completion-reasoning-effort-unsupported') {
+        return [test.testId, this.reasoningEffortUnsupported.bind(this)]
       }
       if (test.testId === 'completion-stats') {
         return [test.testId, this.statsVerification.bind(this)]
@@ -563,6 +567,24 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       return {
         passed: false,
         output: 'Expected zod refinement to reject responseFormat + tools combination'
+      }
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error)
+      return ValidationHelpers.validate(errorMsg, expectation)
+    }
+  }
+
+  // Mobile has no step interpreter, so it runs the rejection here: the loaded
+  // model's chat template has no reasoning_effort levels.
+  async reasoningEffortUnsupported(
+    params: CompletionTestParams,
+    expectation: Expectation
+  ): Promise<TestResult> {
+    try {
+      await this.runCompletion(params)
+      return {
+        passed: false,
+        output: 'Expected the chat template to reject generationParams.reasoningEffort'
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
