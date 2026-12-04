@@ -628,7 +628,6 @@ endfunction()
 #     (qvac__fabric-<suffix>@<major>.bare),
 #   * stage @qvac/fabric's dynamically loaded ggml backends alongside it,
 #   * $ORIGIN / @loader_path rpath so the copies resolve,
-#   * the Windows delay-load helper the imported module target doesn't carry,
 #   * --allow-shlib-undefined on Linux for the runtime's host (js_*) imports,
 #   * ggml-base's C++ runtime on Linux, so the test binary exercises the same
 #     single-runtime link as the production module (a test that kept its own
@@ -643,9 +642,8 @@ function(qvac_addon_stage_fabric_for_test test_target fabric_target)
   target_compile_definitions(${test_target} PRIVATE
     GGML_BACKEND_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 
-  if(WIN32)
-    target_link_libraries(${test_target} PRIVATE bare_delay_load)
-  endif()
+  # Standalone executables use the default Windows delay loader. The Bare
+  # module helper defines DllMain and must stay on production module targets.
 
   bare_target(_qvac_host)
   qvac_addon_fabric_layout("${_qvac_host}" "${CMAKE_SOURCE_DIR}"
