@@ -215,8 +215,10 @@ ggml_tensor* channelRow(ggml_context* ctx, ggml_tensor* v) {
 }
 
 // torch Conv1d. ggml_conv_1d always unfolds to F16, which rounds the
-// activations even with F32 weights; unfolding in the weight type keeps an F32
-// GGUF exact and is the pairing the CPU im2col kernels accept.
+// activations even with F32 weights, so this unfolds to F32. The weight is
+// src0 and the unfolded input src1: with the operands the other way round
+// (ggml_conv_1d's order) Metal multiplies a 16-row src0 by an F16 src1 and the
+// U-Net step costs about 6 ms on an M5 Pro instead of 3.6.
 ggml_tensor* conv1d(
     ggml_context* ctx, ggml_tensor* x, const DpAffine& c, int stride, int pad) {
   ggml_tensor* cols = ggml_im2col(
@@ -230,11 +232,12 @@ ggml_tensor* conv1d(
       /*d0=*/1,
       0,
       /*is_2D=*/false,
-      c.w->type); // [IC*K, OL, 1]
+      GGML_TYPE_F32); // [IC*K, OL, 1]
   ggml_tensor* y = ggml_mul_mat(
       ctx,
-      ggml_reshape_2d(ctx, cols, cols->ne[0], cols->ne[1]),
-      ggml_reshape_2d(ctx, c.w, c.w->ne[0] * c.w->ne[1], c.w->ne[2]));
+      ggml_reshape_2d(ctx, c.w, c.w->ne[0] * c.w->ne[1], c.w->ne[2]),
+      ggml_reshape_2d(ctx, cols, cols->ne[0], cols->ne[1])); // [OC, OL]
+  y = ggml_cont(ctx, ggml_transpose(ctx, y));
   return ggml_add(ctx, y, channelRow(ctx, c.b)); // [OL, OC]
 }
 
