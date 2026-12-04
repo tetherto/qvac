@@ -1,0 +1,290 @@
+import test from 'brittle'
+import env from 'bare-env'
+import fs from 'bare-fs'
+import os from 'bare-os'
+import path from 'bare-path'
+import { AbortController } from 'bare-abort-controller'
+import { z } from 'zod'
+import { send, close } from '@/dispatch'
+import { getReadiness, watchReadiness } from '@/api/readiness'
+import { clearPlugins, registerPlugin } from '@/plugins'
+import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
+import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
+import { CAPABILITY_CONTRACTS, type Readiness } from '@/schemas'
+import { definePlugin, type PluginHandlerDefinition, type QvacPlugin } from '@/schemas/plugin'
+
+env['HOME'] = path.join(os.tmpdir(), `qvac-inference-readiness-test-${os.pid()}`)
+
+const MODEL_TYPE = 'readiness-embedding'
+const FAILURE = 'native load failed'
+
+const modelDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-readiness-'))
+
+function modelFile(name: string): string {
+  const file = path.join(modelDir, name)
+  fs.writeFileSync(file, '')
+  return file
+}
+
+function replyHandler(): PluginHandlerDefinition {
+  return {
+    requestSchema: z.object({}),
+    responseSchema: z.object({ ok: z.boolean() }),
+    streaming: false,
+    handler: async () => ({ ok: true })
+  } as PluginHandlerDefinition
+}
+
+interface LoadControl {
+  fail: boolean
+  hold?: Promise<void>
+}
+
+function embeddingPlugin(control: LoadControl): QvacPlugin {
+  return definePlugin({
+    modelType: MODEL_TYPE,
+    displayName: 'Readiness embedding',
+    addonPackage: '@acme/readiness-embedding',
+    loadConfigSchema: z.looseObject({}),
+    skipPrimaryModelPathValidation: true,
+    createModel() {
+      return {
+        model: {
+          load: async () => {
+            if (control.hold) await control.hold
+            if (control.fail) throw new Error(FAILURE)
+          },
+          unload: async () => {}
+        }
+      }
+    },
+    handlers: { embed: replyHandler(), embedBatch: replyHandler() },
+    provides: [CAPABILITY_CONTRACTS.embedding]
+  })
+}
+
+async function setup(t: { teardown(fn: () => Promise<void>): void }, control: LoadControl) {
+  await close()
+  clearPlugins()
+  registerPlugin(embeddingPlugin(control))
+  t.teardown(async () => {
+    await close()
+    clearPlugins()
+  })
+}
+
+async function load(name: string): Promise<{ success: boolean; modelId?: string }> {
+  const response = await send({
+    type: 'loadModel',
+    modelSrc: modelFile(name),
+    modelType: MODEL_TYPE,
+    modelConfig: {},
+    modelFitPolicy: 'off'
+  } as never)
+  if (response.type !== 'loadModel') throw new Error(`unexpected ${response.type}`)
+  return response as { success: boolean; modelId?: string }
+}
+
+function embedding(readiness: Readiness) {
+  return readiness.capabilities.find((c) => c.id === 'embedding')
+}
+
+test('readiness: a started runtime reports declared capabilities as registered only', async (t) => {
+  await setup(t, { fail: false })
+  const readiness = await getReadiness()
+
+  t.ok(readiness.runtime.runtimeId.length > 0)
+  t.is(readiness.runtime.state, 'active')
+  t.alike(readiness.models, [])
+  t.alike(embedding(readiness), {
+    id: 'embedding',
+    version: CAPABILITY_CONTRACTS.embedding.version,
+    state: 'registered',
+    modelIds: []
+  })
+})
+
+test('readiness: is allowed before any plugin registers', async (t) => {
+  await close()
+  clearPlugins()
+  t.teardown(() => close())
+  const readiness = await getReadiness()
+  t.alike(readiness.capabilities, [])
+})
+
+test('readiness: a loaded model makes its capability ready', async (t) => {
+  await setup(t, { fail: false })
+  const { success, modelId } = await load('ready.bin')
+  t.ok(success)
+
+  const readiness = await getReadiness()
+  const model = readiness.models.find((m) => m.modelId === modelId)
+  t.is(model?.state, 'ready')
+  t.is(model?.runtimeId, readiness.runtime.runtimeId)
+  t.is(embedding(readiness)?.state, 'ready')
+  t.alike(embedding(readiness)?.modelIds, [modelId])
+})
+
+test('readiness: a model is loading while its native load runs', async (t) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await setup(t, { fail: false, hold })
+  const loading = load('loading.bin')
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+
+  const during = await getReadiness()
+  t.alike(
+    during.models.map((m) => m.state),
+    ['loading']
+  )
+  t.is(embedding(during)?.state, 'registered', 'a loading model does not make its capability ready')
+
+  release()
+  await loading
+  t.alike(
+    (await getReadiness()).models.map((m) => m.state),
+    ['ready']
+  )
+})
+
+test('readiness: a failed load reports the model failed with a reason', async (t) => {
+  await setup(t, { fail: true })
+  const { success } = await load('failing.bin')
+  t.absent(success)
+
+  const readiness = await getReadiness()
+  t.is(readiness.models.length, 1)
+  t.is(readiness.models[0]?.state, 'failed')
+  t.is(readiness.models[0]?.reason, 'load-failed')
+  const capability = embedding(readiness)
+  t.is(capability?.state, 'registered')
+  t.is(capability?.reason, 'load-failed', 'the capability carries why it is not ready')
+})
+
+test('readiness: unloading the model ends its readiness', async (t) => {
+  await setup(t, { fail: false })
+  const { modelId } = await load('unload.bin')
+  await send({ type: 'unloadModel', modelId: modelId!, clearStorage: false })
+
+  const readiness = await getReadiness()
+  const model = readiness.models.find((m) => m.modelId === modelId)
+  t.is(model?.state, 'unloaded')
+  t.is(model?.reason, 'unloaded')
+  t.is(embedding(readiness)?.state, 'registered')
+  t.is(embedding(readiness)?.reason, 'unloaded')
+})
+
+test('readiness: a load pending when the loaded model unloads is reported and its failure kept', async (t) => {
+  await setup(t, { fail: false })
+  const { modelId } = await load('pending.bin')
+  markModelLoading(modelId!, MODEL_TYPE)
+  t.is((await getReadiness()).models.find((m) => m.modelId === modelId)?.state, 'ready')
+
+  await send({ type: 'unloadModel', modelId: modelId!, clearStorage: false })
+  t.is(
+    (await getReadiness()).models.find((m) => m.modelId === modelId)?.state,
+    'loading',
+    'the pending load is reported after the last lease is released'
+  )
+
+  markModelLoadSettled(modelId!, new Error('native load failed'))
+  const model = (await getReadiness()).models.find((m) => m.modelId === modelId)
+  t.is(model?.state, 'failed')
+  t.is(model?.reason, 'load-failed')
+})
+
+test('readiness: a suspended runtime reports no ready capability', async (t) => {
+  await setup(t, { fail: false })
+  await load('suspend.bin')
+  await suspendRuntime()
+  t.teardown(() => resumeRuntime())
+
+  const suspended = await getReadiness()
+  t.is(suspended.runtime.state, 'suspended')
+  t.is(embedding(suspended)?.state, 'registered')
+
+  await resumeRuntime()
+  t.is(embedding(await getReadiness())?.state, 'ready')
+})
+
+test('readiness: closing the runtime replaces its identity and drops its models', async (t) => {
+  await setup(t, { fail: false })
+  await load('replace.bin')
+  const before = await getReadiness()
+
+  await close()
+  registerPlugin(embeddingPlugin({ fail: false }))
+  const after = await getReadiness()
+
+  t.not(after.runtime.runtimeId, before.runtime.runtimeId)
+  t.alike(after.models, [], 'models of the closed runtime are not reported as ready')
+  t.is(embedding(after)?.state, 'registered')
+})
+
+test('readiness: watch yields the state, then each change, and ends on close', async (t) => {
+  await setup(t, { fail: false })
+  const controller = new AbortController()
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const readiness of watchReadiness({ signal: controller.signal })) {
+      states.push(readiness)
+    }
+  })()
+
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  const { modelId } = await load('watch.bin')
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  await close()
+  await watching
+
+  t.is(states[0]?.models.length, 0, 'the first state is the one at subscription')
+  t.ok(
+    states.some((s) => s.models.find((m) => m.modelId === modelId)?.state === 'ready'),
+    'the loaded model was reported ready'
+  )
+  t.ok(
+    states.some((s) => s.models.some((m) => m.state === 'loading')),
+    'the load was reported while it ran'
+  )
+  t.ok(
+    states.every((s, i) => i === 0 || JSON.stringify(s) !== JSON.stringify(states[i - 1])),
+    'no state repeats the one before it'
+  )
+})
+
+test('readiness: watch reports a plugin that registers after it started', async (t) => {
+  await close()
+  clearPlugins()
+  t.teardown(() => close())
+  const controller = new AbortController()
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const readiness of watchReadiness({ signal: controller.signal })) {
+      states.push(readiness)
+    }
+  })()
+
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  registerPlugin(embeddingPlugin({ fail: false }))
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  controller.abort(undefined)
+  await watching
+
+  t.alike(states[0]?.capabilities, [], 'the first state has no capability')
+  t.is(embedding(states[states.length - 1]!)?.state, 'registered')
+})
+
+test('readiness: an aborted watch ends', async (t) => {
+  await setup(t, { fail: false })
+  const controller = new AbortController()
+  let count = 0
+  const watching = (async () => {
+    for await (const _ of watchReadiness({ signal: controller.signal })) count++
+  })()
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  controller.abort(undefined)
+  await watching
+  t.is(count, 1)
+})

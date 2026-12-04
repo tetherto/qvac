@@ -437,6 +437,7 @@ export async function send<T extends Request>(
       request.type === 'stopRpcServer' ||
       request.type === 'discoverRpcServers' ||
       request.type === 'getRuntimeCapabilities' ||
+      request.type === 'getReadiness' ||
       (request.type === 'cancel' && request.operation === 'request')
   )
   assertLifecycleAllowed(request)
@@ -473,7 +474,7 @@ export async function* stream<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
 ): AsyncGenerator<Response> {
-  await ensureReady()
+  await ensureReady(request.type === 'watchReadiness')
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
