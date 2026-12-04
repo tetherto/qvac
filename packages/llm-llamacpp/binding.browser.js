@@ -1059,6 +1059,7 @@ function finetune(handle, params) {
   return serializeHandle(handle, () => {
     try {
       if (admission.cancelled || handle.destroying) return false
+      if (handle.failure) throw handle.failure
       if (!handle.native) throw new Error('Model is not loaded')
       refuseSnapshotPaths(handle, [...inputs, ...outputs, normalized.checkpointSaveDir])
       handle.checkpointSaveDir = normalized.checkpointSaveDir

@@ -4154,6 +4154,37 @@ test('a checkpoint around a snapshot folder leaves the snapshots out of OPFS 20x
   }
 })
 
+test('finetune on a model whose load crashed the engine reports the terminated engine 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, ...rest) {
+      if (name === 'qvac_web_create') throw new WebAssembly.RuntimeError('aborted')
+      return ccall.call(this, name, ...rest)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await t.exception.all(() => binding.activate(handle), /aborted/, `load ${iteration + 1}`)
+      await t.exception.all(
+        () =>
+          binding.finetune(handle, {
+            trainDatasetDir: `/crashed-${iteration}/train.jsonl`,
+            outputParametersDir: `/crashed-${iteration}/out`
+          }),
+        /engine terminated/,
+        `finetune ${iteration + 1}`
+      )
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('unload frees the files of a model whose native load failed 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest((options) => {
