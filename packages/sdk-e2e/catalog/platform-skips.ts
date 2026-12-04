@@ -22,6 +22,15 @@ const RULES: Rule[] = [
     }
   },
   {
+    match:
+      /^translation-(indictrans|bergamot)-.+-(long-text|short-text|question|numbers|special-chars|empty-text|batch-multiple|batch-array|cache-reload)$/,
+    skip: {
+      reason:
+        'Input variants exercise the NMT engine, not the client: the Python and Kotlin desktop legs keep the basic, streaming, stats, batch and pivot cases that cover their translate bindings, and the JS desktop legs run the rest.',
+      platforms: ['desktop-python', 'desktop-kotlin']
+    }
+  },
+  {
     match: /^tts-moss-/,
     skip: {
       reason:
