@@ -46,15 +46,12 @@ test('classification: a load with no model path is unknown', (t) => {
 })
 
 test('image embedding: carries the model and the load placement', (t) => {
-  const plan = imageEmbeddingFitRequest(
-    load(MEGALOC, { backend: 'MTL0', threads: 4, backendsDir: '/backends' })
-  )
+  const plan = imageEmbeddingFitRequest(load(MEGALOC, { backend: 'MTL0', threads: 4 }))
 
   t.alike(requestOf(plan), {
     modelPath: MEGALOC,
     backend: 'MTL0',
-    threads: 4,
-    backendsDir: '/backends'
+    threads: 4
   })
 })
 
@@ -71,15 +68,12 @@ test('image embedding: a relative load model path is made absolute', (t) => {
 })
 
 test('stereo depth: carries the model and the load placement', (t) => {
-  const plan = stereoDepthFitRequest(
-    load(BRIDGEDEPTH, { backend: 'MTL0', threads: 4, backendsDir: '/backends' })
-  )
+  const plan = stereoDepthFitRequest(load(BRIDGEDEPTH, { backend: 'MTL0', threads: 4 }))
 
   t.alike(requestOf(plan), {
     modelPath: BRIDGEDEPTH,
     backend: 'MTL0',
-    threads: 4,
-    backendsDir: '/backends'
+    threads: 4
   })
 })
 
