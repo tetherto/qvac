@@ -87,6 +87,7 @@ export const SDK_SERVER_ERROR_CODES = {
   INVALID_SEED_FROM_PARAMS: 53204,
   KV_CACHE_SEED_SOURCE_NOT_FOUND: 53205,
   KV_CACHE_SEED_SHARING_DISABLED: 53206,
+  CLEANUP_STORAGE_FAILED: 53207,
 
   // Config Operations (53,350-53,499)
   SET_CONFIG_FAILED: 53350,
@@ -135,6 +136,7 @@ export const SDK_SERVER_ERROR_CODES = {
   // Note: Registry client errors (19,001-20,000) are re-thrown directly
   QVAC_MODEL_REGISTRY_QUERY_FAILED: 53950,
   QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND: 53951,
+  /** @deprecated No longer raised: each app has its own registry store. */
   QVAC_MODEL_REGISTRY_BUSY: 53952
 } as const
 
@@ -471,6 +473,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
   [SDK_SERVER_ERROR_CODES.DELETE_CACHE_FAILED]: {
     name: 'DELETE_CACHE_FAILED',
     message: (details?: string) => `Failed to delete cache${details ? `: ${details}` : ''}`
+  },
+  [SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED]: {
+    name: 'CLEANUP_STORAGE_FAILED',
+    message: (details?: string) => `Failed to clean up storage${details ? `: ${details}` : ''}`
   },
   [SDK_SERVER_ERROR_CODES.INVALID_DELETE_CACHE_PARAMS]: {
     name: 'INVALID_DELETE_CACHE_PARAMS',

@@ -77,6 +77,7 @@ export async function downloadCompanionSetFromRegistry(
     const flatPath = await checkLegacyFlatCache(files, primaryKey, hooks)
     if (flatPath) {
       logger.info(`✅ Using legacy flat cache for companion set: ${flatPath}`)
+      hooks?.onColocatedFiles?.(files.map((file) => getSingleFileCachePath(file.registryPath)))
       hooks?.markCacheHit?.()
       emitFinalProgress(progressCallback, downloadKey, setKey, files)
       return flatPath
