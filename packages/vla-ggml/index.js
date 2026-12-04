@@ -620,9 +620,10 @@ class VlaModel {
     }
     // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
     // in the same GGUF — no reload, only that embodiment's weight rows are re-read
-    // (~20MB vs a multi-GB model load). Refreshes the cached hparams:
-    // `numCameras` follows the new embodiment, so subsequent run() calls must pass
-    // that many images.
+    // (~20MB vs a multi-GB model load). On MolmoAct2 it selects another norm tag
+    // stored in the GGUF, by tag only (a cat_id is rejected). Refreshes the cached
+    // hparams: `numCameras` follows the new embodiment, so subsequent GR00T run()
+    // calls must pass that many images, and MolmoAct2 runs 1..numCameras.
     //
     // Takes a tag string, a numeric cat_id, or `{ tag | catId, numCameras }` —
     // `numCameras` overrides the GGUF's camera count for that embodiment, which is

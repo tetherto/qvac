@@ -272,12 +272,12 @@ inline js_value_t* hparamsToJs(js_env_t* env, const VlaHparamsGeneric& hp) {
       hp.image_input_mode == VlaHparamsGeneric::ImageInputMode::Patches
           ? "patches"
           : "pixels");
-  // GR00T only — omitted for models that resolve no embodiment (SmolVLA, π₀.₅,
-  // or a GR00T GGUF naming none), so the key's presence signals an embodiment
-  // was selected, NOT that it can be changed: a single-embodiment GGUF reports
-  // its baked tag here and still rejects every setEmbodiment(). The cat_id is
-  // the numeric form of the same selection, so a caller can round-trip either
-  // way.
+  // GR00T and MolmoAct2 (its norm tag) only. Omitted for models that resolve
+  // no embodiment (SmolVLA, π₀.₅, or a GR00T GGUF naming none), so the key's
+  // presence signals an embodiment was selected, NOT that it can be changed: a
+  // single-embodiment GGUF reports its baked tag here and still rejects every
+  // setEmbodiment(). The cat_id is the numeric form of the same selection, so
+  // a caller can round-trip either way; MolmoAct2 has none.
   if (!hp.selected_embodiment_tag.empty()) {
     setStr("selectedEmbodimentTag", hp.selected_embodiment_tag.c_str());
   }
@@ -306,8 +306,9 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   const std::string backend =
       detail::normaliseBackendSelector(args.getMapEntry(1, "backend"));
   const std::string backendsDir = args.getMapEntry(1, "backendsDir");
-  // Embodiment selector for multi-embodiment GR00T GGUFs; all keys empty = the
-  // GGUF's default. index.js always sets them (empty when unconfigured).
+  // Embodiment selector for multi-embodiment GR00T GGUFs, or the norm tag of a
+  // MolmoAct2 GGUF; all keys empty = the GGUF's default. index.js always sets
+  // them (empty when unconfigured).
   const VlaEmbodimentRequest embodiment = detail::parseEmbodimentRequest(args);
   const bool forceCpu = (backend == "cpu");
   // 'cpu' is handled by forceCpu above and is not a GPU family name, so it
@@ -452,6 +453,9 @@ JSCATCH
 // known camera count and no override, a single-embodiment model, or an
 // inference job still in flight (VlaModel::setEmbodiment enforces that last one
 // natively, so it holds for callers that never go through index.js).
+//
+// On MolmoAct2 it selects another norm tag stored in the GGUF, by tag only: a
+// cat_id is rejected, and `numCameras` sets the camera maximum.
 inline js_value_t*
 setVlaEmbodiment(js_env_t* env, js_callback_info_t* info) try {
   using namespace qvac_lib_inference_addon_cpp;

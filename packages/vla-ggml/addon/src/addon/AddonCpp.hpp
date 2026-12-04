@@ -69,8 +69,9 @@ public:
   // sentinel values ("none", "unknown") are passed through.
   std::string backendName() const { return model_->backendName(); }
 
-  // Switch the active embodiment on the loaded model (multi-embodiment GR00T
-  // only; throws otherwise). Called from the JS thread.
+  // Switch the active embodiment on the loaded model (a multi-embodiment GR00T
+  // embodiment or a MolmoAct2 norm tag; throws otherwise). Called from the JS
+  // thread.
   //
   // Refuses while an inference is in flight, and that refusal — not the model's
   // embodiment mutex — is what makes the switch correct. The mutex SERIALIZES a
