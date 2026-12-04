@@ -15,7 +15,8 @@ const HANDSHAKE_JSON = JSON.stringify({
   proxyToken: PROXY_TOKEN,
   baseURL: 'http://127.0.0.1:45678/v1',
   modelId: 'qwen3.5-0.8b',
-  modelName: 'Qwen 3.5 0.8B'
+  modelName: 'Qwen 3.5 0.8B',
+  imageInput: false
 })
 
 // Stand-ins for the node/bun runtime that hosts managed serve. Each ignores the
@@ -169,9 +170,18 @@ interface FakeContext {
   readonly ctx: PluginContext
   readonly providers: unknown[]
   readonly defaults: [string, string][]
+  readonly agents: Map<string, FakeAgent>
 }
 
-function fakeContext(pluginOptions: RawOptions, failProviderTransform = false): FakeContext {
+interface FakeAgent {
+  model?: { providerID: string; id: string; variant?: string }
+}
+
+function fakeContext(
+  pluginOptions: RawOptions,
+  failProviderTransform = false,
+  agents = new Map<string, FakeAgent>([['title', {}]])
+): FakeContext {
   const providers: unknown[] = []
   const defaults: [string, string][] = []
   const ctx = {
@@ -191,9 +201,27 @@ function fakeContext(pluginOptions: RawOptions, failProviderTransform = false): 
         fn({ default: { set: (providerID, modelID) => defaults.push([providerID, modelID]) } })
         return Promise.resolve()
       }
+    },
+    agent: {
+      transform: (
+        fn: (editor: {
+          get(id: string): FakeAgent | undefined
+          update(id: string, update: (agent: FakeAgent) => void): void
+        }) => void
+      ) => {
+        fn({
+          get: (id) => agents.get(id),
+          update: (id, update) => {
+            const agent = agents.get(id)
+            if (agent === undefined) throw new Error(`unknown agent ${id}`)
+            update(agent)
+          }
+        })
+        return Promise.resolve()
+      }
     }
   } as unknown as PluginContext
-  return { ctx, providers, defaults }
+  return { ctx, providers, defaults, agents }
 }
 
 test('plugin is a V2 definition with a stable id', () => {
@@ -221,6 +249,11 @@ test('setup registers the qvac provider, sets the default model, and cleanup sto
         ['qwen3.5-0.8b']
       )
       assert.deepEqual(fake.defaults, [['qvac', 'qwen3.5-0.8b']])
+      assert.deepEqual(fake.agents.get('title')?.model, {
+        providerID: 'qvac',
+        id: 'qwen3.5-0.8b',
+        variant: 'no-reasoning'
+      })
       assert.ok(isAlive(pid))
     } finally {
       assert.equal(typeof cleanup, 'function')
@@ -243,6 +276,44 @@ test('setDefaultModel: false leaves the default model untouched', async () => {
 
     assert.equal(fake.providers.length, 1)
     assert.deepEqual(fake.defaults, [])
+    assert.equal(fake.agents.get('title')?.model, undefined)
+  })
+})
+
+test('a title model the user chose, or a missing title agent, is left alone', async () => {
+  await withFakeRuntimes(async (runtimes) => {
+    const options = { runtime: runtimes.path('fd3-handshake'), listenTimeoutMs: 1_500 }
+    const chosen = { providerID: 'openai', id: 'gpt-5-nano' }
+
+    const configured = fakeContext(options, false, new Map([['title', { model: chosen }]]))
+    const first = await QvacManagedServe.setup(configured.ctx)
+    if (typeof first === 'function') await first()
+    assert.deepEqual(configured.agents.get('title')?.model, chosen)
+
+    const none = fakeContext(options, false, new Map())
+    const second = await QvacManagedServe.setup(none.ctx)
+    if (typeof second === 'function') await second()
+    assert.equal(none.agents.size, 0)
+  })
+})
+
+test('an OpenCode without the agent API, or one that rejects the edit, still gets the provider', async () => {
+  await withFakeRuntimes(async (runtimes) => {
+    const options = { runtime: runtimes.path('fd3-handshake'), listenTimeoutMs: 1_500 }
+
+    const noApi = fakeContext(options)
+    delete (noApi.ctx as { agent?: unknown }).agent
+    const first = await QvacManagedServe.setup(noApi.ctx)
+    if (typeof first === 'function') await first()
+    assert.equal(noApi.providers.length, 1)
+
+    const rejecting = fakeContext(options)
+    ;(rejecting.ctx as { agent: unknown }).agent = {
+      transform: () => Promise.reject(new Error('agent transform rejected'))
+    }
+    const second = await QvacManagedServe.setup(rejecting.ctx)
+    if (typeof second === 'function') await second()
+    assert.equal(rejecting.providers.length, 1)
   })
 })
 
