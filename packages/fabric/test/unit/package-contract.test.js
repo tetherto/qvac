@@ -236,6 +236,25 @@ test('the runtime exports exactly the jinja symbols server-context needs', () =>
   ])
 })
 
+test('the runtime exports the vendored helpers server-context calls', () => {
+  // Since qvac-fabric 12429.0.0 server-context also calls vendor-hash's
+  // hash_sha256 and cpp-httplib's hosted_at, which the runtime links but does
+  // not call itself. hash_sha256 is named exactly: hash_sha256_hex is not one.
+  const mapLines = read('symbols.map')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+  assert.ok(mapLines.includes('_Z11hash_sha256PKvm;'))
+  assert.ok(mapLines.includes('httplib::hosted_at*;'))
+  assert.ok(!mapLines.some((line) => /^hash_sha256\*/.test(line)))
+  const exportsTxt = read('exports.txt').split(/\r?\n/)
+  assert.ok(exportsTxt.includes('__Z11hash_sha256PKvm'))
+  assert.ok(exportsTxt.includes('__ZN7httplib9hosted_at*'))
+  // Windows scans the two archives on their own, for these two only.
+  const cmake = read('CMakeLists.txt')
+  assert.match(cmake, /foreach\(_fabric_vendor_lib llama::vendor-hash llama::cpp-httplib\)/)
+  assert.match(cmake, /"-DVENDOR_INPUTS=\$<JOIN:\$\{_fabric_vendor_export_libs\},\|>"/)
+})
+
 test('fabric neither builds nor ships server-context', () => {
   // The decision addon builds it from the qvac-fabric port itself.
   assert.ok(

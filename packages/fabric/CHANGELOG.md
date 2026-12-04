@@ -8,7 +8,8 @@
   libcommon, for `@qvac/decision-ggml`, which links `server-context`
   statically from its own build of the `qvac-fabric` port: four functions and
   seven value classes' vtables and typeinfo of the `jinja` engine, named
-  exactly, plus `fs_validate_filename` and `glob_match`, on ELF, Mach-O and
+  exactly, plus `fs_validate_filename` and `glob_match`, and from the port's
+  vendored helpers `hash_sha256` and `httplib::hosted_at`, on ELF, Mach-O and
   Windows. On ELF it also exports libcommon's `common_json::get<T>()`
   specializations, which the existing `common_*` pattern missed there, and
   `common_json_error`'s typeinfo and vtable. As the port defines its

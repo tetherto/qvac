@@ -38,3 +38,5 @@ __ZTVN5jinja14value_object_tE
 __ZTVN5jinja14value_string_tE
 __Z*fs_validate_filename*
 __Z*glob_match*
+__Z11hash_sha256PKvm
+__ZN7httplib9hosted_at*
