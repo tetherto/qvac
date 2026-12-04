@@ -59,7 +59,7 @@ To migrate, start the server once, read the warnings, and rename each key they n
 Three smaller changes come with the rename:
 
 - The music routes `POST /qvac/v1/audio/generations` and `POST /qvac/v1/audio/edits` take `keyScale` and `timeSignature`. `keyscale` and `timesignature` are accepted in this release with a warning. The `description` returned by `POST /qvac/v1/audio/understandings` carries both spellings in this release; read the camelCase ones.
-- `GET /qvac/v1/runtime/capabilities` reports the `fine-tuning` contract at `version: 2`. A client that checks for version 1 of that contract has to accept 2. Every other contract stays at 1.
+- `GET /qvac/v1/runtime/capabilities` reports the `completion` and `fine-tuning` contracts at `version: 2`. A client that checks for version 1 of either contract has to accept 2. Every other contract stays at 1.
 - The message of the `400 context_length_exceeded` error now names `ctxSize`. The error code is unchanged.
 
 ### The CLI keeps its storage in its own app folder

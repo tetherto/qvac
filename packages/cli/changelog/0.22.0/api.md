@@ -168,7 +168,7 @@ curl -sS http://localhost:11435/qvac/v1/models/fit \
   -d '{"models":[{"model":"my-llm","modelConfig":{"ctxSize":8192}}]}'
 ```
 
-`GET /qvac/v1/runtime/capabilities` reports the `fine-tuning` contract at `version: 2`.
+`GET /qvac/v1/runtime/capabilities` reports the `completion` and `fine-tuning` contracts at `version: 2`.
 
 ---
 
