@@ -544,5 +544,6 @@ module.exports = {
   persistFile,
   persistTree,
   removeMatchingDirectories,
+  removeMemfsTree,
   removeMemoryFile
 }

@@ -94,14 +94,14 @@ Without `checkpointSaveDir`, checkpoints go to `checkpoints` in the OPFS root,
 the browser equivalent of the native `./checkpoints`. Every page of the origin
 shares that directory, so a run can pick up or remove another run's pause
 checkpoint. Give each independent run its own `checkpointSaveDir`. When pages
-share a checkpoint directory, a pause checkpoint already in a worker stays
-there after another page removed it.
+share a checkpoint directory, a pause checkpoint already in a loaded model's
+worker stays there after another page removed it.
 
 As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
 it finds in `checkpointSaveDir`, also after a page reload. `cancel()` after a
 `finetune()` on the same model clears that pause checkpoint so the next run
-starts fresh. Removing it from OPFS directly does not reach a worker that
-already holds it.
+starts fresh. Removing it from OPFS directly does not reach a loaded model
+that already holds it.
 
 ## Cache files
 
@@ -111,7 +111,9 @@ cache, and a read-only `baseCacheKey` write no cache files, so they do not
 need OPFS for them. As on native, `unload()` writes the conversations with
 unsaved turns, except ephemeral ones, and logs a failed write; it then copies
 to OPFS the cache file of every key the model used and did not discard, and a
-failed copy fails the unload so that it can be retried.
+failed copy fails the unload so that it can be retried. Once everything is in
+OPFS, unload frees the worker's memory copies of the model's cache, finetune
+and checkpoint files, except those another loaded model in the worker uses.
 
 Exact cache and checkpoint file commits use the browser's cross-context Web
 Locks API when available. Writable cache, output, and checkpoint paths must

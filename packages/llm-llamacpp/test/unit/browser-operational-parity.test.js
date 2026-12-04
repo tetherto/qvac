@@ -1764,6 +1764,189 @@ test('failed pause-checkpoint deletion is retried before unload 20x', async (t) 
   }
 })
 
+function failingAfterCancelFinetuneEngine(options) {
+  let nextHandle = 1
+  const module = {
+    FS: memoryFs(),
+    result: '{}',
+    ccall(name, _returnType, _types, args) {
+      if (name === 'qvac_web_create') return nextHandle++
+      if (name === 'qvac_web_finetune') {
+        const params = JSON.parse(args[2])
+        const checkpoint = `${params.checkpointSaveDir}/pause_checkpoint_step_1`
+        module.FS.set(`${checkpoint}/state.bin`, Uint8Array.of(1))
+        return options.qvacPersistPath(args[0], checkpoint).then(
+          () =>
+            new Promise((resolve) => {
+              const poll = () => {
+                if (options.qvacCancelMode(args[0], args[1]) === 0) return setTimeout(poll, 0)
+                module.result = JSON.stringify({ code: 'INVALID_ARGUMENT', error: 'finetune boom' })
+                options.qvacEmit(args[0], args[1], 'Error', module.result)
+                resolve(-1)
+              }
+              poll()
+            })
+        )
+      }
+      if (name === 'qvac_web_result') return module.result
+      return 0
+    }
+  }
+  return module
+}
+
+test('a cancelled finetune that fails keeps its error when checkpoint cleanup fails 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(failingAfterCancelFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpointRoot = `/failed-cleanup-${iteration}`
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      await binding.finetune(handle, {
+        trainDatasetDir: `/failed-cleanup-train-${iteration}.jsonl`,
+        outputParametersDir: `/failed-cleanup-output-${iteration}`,
+        checkpointSaveDir: checkpointRoot
+      })
+      let directory = null
+      for (
+        let attempt = 0;
+        attempt < 100 && !directory?.children.get('pause_checkpoint_step_1');
+        attempt++
+      ) {
+        directory = await opfsDirectory(opfs.root, checkpointRoot, false).catch(() => null)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      t.ok(
+        directory?.children.get('pause_checkpoint_step_1'),
+        `checkpoint in OPFS ${iteration + 1}`
+      )
+      directory.failRemove = fsError('QuotaExceededError')
+      const warnings = []
+      binding.setLogger((priority, message) => {
+        if (priority === 1) warnings.push(message)
+      })
+      let cancelError = null
+      try {
+        await binding.cancel(handle, 0).catch((error) => {
+          cancelError = error
+        })
+        await eventually(() => binding.activeJobs(handle) === 0)
+      } finally {
+        binding.releaseLogger()
+      }
+      t.is(errors.length, 1, `one error ${iteration + 1}`)
+      t.ok(/finetune boom/.test(errors[0]?.message), `finetune error kept ${iteration + 1}`)
+      t.ok(
+        warnings.some((message) => message.includes(checkpointRoot)),
+        `failed cleanup logged ${iteration + 1}`
+      )
+      t.is(cancelError?.name, 'QuotaExceededError', `cancel reports its cleanup ${iteration + 1}`)
+      directory.failRemove = null
+      await binding.destroyInstance(handle)
+      t.absent(
+        directory.children.get('pause_checkpoint_step_1'),
+        `unload retried the cleanup ${iteration + 1}`
+      )
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+function failingCheckpointFinetuneEngine(options) {
+  let nextHandle = 1
+  const module = {
+    FS: memoryFs(),
+    result: '{}',
+    ccall(name, _returnType, _types, args) {
+      if (name === 'qvac_web_create') return nextHandle++
+      if (name === 'qvac_web_finetune') {
+        const params = JSON.parse(args[2])
+        const checkpoint = `${params.checkpointSaveDir}/checkpoint_step_1`
+        module.FS.set(`${checkpoint}/state.bin`, Uint8Array.of(args[0]))
+        return options
+          .qvacPersistPath(args[0], checkpoint)
+          .catch(() => {})
+          .then(() => {
+            module.result = JSON.stringify({ code: 'INVALID_ARGUMENT', error: 'finetune boom' })
+            options.qvacEmit(args[0], args[1], 'Error', module.result)
+            return -1
+          })
+      }
+      if (name === 'qvac_web_result') return module.result
+      return 0
+    }
+  }
+  return module
+}
+
+test('a failed finetune keeps its error when its checkpoint cannot be written 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(failingCheckpointFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpointRoot = `/failed-checkpoint-${iteration}`
+      await opfsWrite(opfs.root, `${checkpointRoot}/checkpoint_step_1/state.bin`, Uint8Array.of(0))
+      const directory = await opfsDirectory(opfs.root, `${checkpointRoot}/checkpoint_step_1`, false)
+      // Every file created under it fails, so the retry at the terminal fails too.
+      directory.failDescendantFile = {
+        get enabled() {
+          return true
+        },
+        set enabled(_value) {},
+        error: fsError('QuotaExceededError')
+      }
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      const warnings = []
+      binding.setLogger((priority, message) => {
+        if (priority === 1) warnings.push(message)
+      })
+      try {
+        await binding.finetune(handle, {
+          trainDatasetDir: `/failed-checkpoint-train-${iteration}.jsonl`,
+          outputParametersDir: `/failed-checkpoint-output-${iteration}`,
+          checkpointSaveDir: checkpointRoot
+        })
+        await eventually(() => binding.activeJobs(handle) === 0)
+      } finally {
+        binding.releaseLogger()
+      }
+      t.is(errors.length, 1, `one error ${iteration + 1}`)
+      t.ok(/finetune boom/.test(errors[0]?.message), `finetune error kept ${iteration + 1}`)
+      t.ok(
+        warnings.some((message) => message.includes(`${checkpointRoot}/checkpoint_step_1`)),
+        `failed checkpoint write logged ${iteration + 1}`
+      )
+      await t.exception.all(
+        () => binding.destroyInstance(handle),
+        /QuotaExceededError/,
+        `unload reports the checkpoint ${iteration + 1}`
+      )
+      directory.failDescendantFile = null
+      await binding.destroyInstance(handle)
+      t.ok(committedDirectory(directory), `checkpoint written at unload ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 function completedFinetuneEngine(options) {
   const module = {
     FS: memoryFs(),
@@ -3414,6 +3597,115 @@ test('a failed finetune keeps its own error when its output write also fails 20x
       file.failWrite = null
       await binding.destroyInstance(handle)
       t.alike(file.bytes, written, `failed finetune's output persisted ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("unload frees a model's cache files from memory once they are in OPFS 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    let module = null
+    const keys = []
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/memory-release/key-${iteration}.bin`
+      keys.push(cacheKey)
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(handle)
+      if (module) t.is(handle.engine.module, module, `engine reused ${iteration + 1}`)
+      module = handle.engine.module
+      await binding.runJob(
+        handle,
+        [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }],
+        false
+      )
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.ok(module.FS.exists(cacheKey), `in memory while loaded ${iteration + 1}`)
+      await binding.destroyInstance(handle)
+      t.absent(
+        keys.some((key) => module.FS.exists(key)),
+        `no unloaded key left in memory ${iteration + 1}`
+      )
+      const directory = await opfsDirectory(opfs.root, '/memory-release', false)
+      t.ok(directory.children.get(`key-${iteration}.bin`), `persisted to OPFS ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('unload keeps a file another loaded model on the engine holds 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/memory-shared/key-${iteration}.bin`
+      const first = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      const second = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(first)
+      await binding.activate(second)
+      const module = first.engine.module
+      t.is(second.engine.module, module, `one engine ${iteration + 1}`)
+      for (const handle of [first, second]) {
+        await binding.runJob(
+          handle,
+          [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }],
+          false
+        )
+        await eventually(() => binding.activeJobs(handle) === 0)
+      }
+      await binding.destroyInstance(first)
+      t.ok(module.FS.exists(cacheKey), `kept for the loaded model ${iteration + 1}`)
+      await binding.destroyInstance(second)
+      t.absent(module.FS.exists(cacheKey), `freed with the last holder ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("unload frees a finetune's inputs, outputs and checkpoints from memory 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(completedFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const train = `/memory-finetune-${iteration}/train.jsonl`
+      const output = `/memory-finetune-${iteration}/adapter`
+      const checkpoints = `/memory-finetune-${iteration}/checkpoints`
+      await opfsWrite(opfs.root, train, Uint8Array.of(1, 2, 3))
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(handle)
+      const module = handle.engine.module
+      await binding.finetune(handle, {
+        trainDatasetDir: train,
+        outputParametersDir: output,
+        checkpointSaveDir: checkpoints
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.ok(module.FS.exists(train), `dataset in memory while loaded ${iteration + 1}`)
+      t.ok(module.FS.exists(`${output}/adapter.gguf`), `adapter in memory ${iteration + 1}`)
+      await binding.destroyInstance(handle)
+      for (const path of [train, output, checkpoints]) {
+        t.absent(module.FS.exists(path), `${path} freed ${iteration + 1}`)
+      }
+      const adapter = await opfsDirectory(opfs.root, output, false)
+      t.ok(adapter.children.get('adapter.gguf'), `adapter in OPFS ${iteration + 1}`)
+      const periodic = await opfsDirectory(opfs.root, `${checkpoints}/checkpoint_step_2`, false)
+      t.ok(committedDirectory(periodic), `checkpoint in OPFS ${iteration + 1}`)
     }
   } finally {
     opfs.restore()
