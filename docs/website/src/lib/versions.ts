@@ -74,7 +74,8 @@ export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = [
     kind: 'collection',
     path: '/sdk',
     versions: [
-      { version: 'v0.25', folder: '(v0.25)' },
+      { version: 'v0.26', folder: '(v0.26)' },
+      { version: 'v0.25', folder: 'v0.25' },
       { version: 'v0.24', folder: 'v0.24' },
       { version: 'v0.23', folder: 'v0.23' },
     ],
