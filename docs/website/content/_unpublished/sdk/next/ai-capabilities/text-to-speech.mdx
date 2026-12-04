@@ -192,7 +192,7 @@ time-stretch bounded to `0.25`–`4.0` (Chatterbox has no `pace` channel).
 KV cache is allocated up front at that length, so it directly bounds memory.
 `kvCacheType` picks the KV-cache dtype — `f16` (the safe cross-backend
 default), `f32`, or `q8_0` (smaller and faster where the backend implements
-its ops). `seed`, `threads`, `nGpuLayers`, `outputSampleRate` and `backendsDir` work
+its ops). `seed`, `threads`, `nGpuLayers` and `outputSampleRate` work
 as on the other engines; `openclCacheDir` (the Android OpenCL program cache)
 is accepted by Chatterbox, Supertonic and CosyVoice3 only. Chatterbox supports
 [LavaSR](#lavasr) post-processing.
@@ -245,7 +245,7 @@ mutually exclusive and rejected together at load. Unlike Parler and CosyVoice3,
 Supertonic conditions `pace` when the engine is built, so it cannot be changed
 per request — set it in `modelConfig`.
 
-`seed`, `threads`, `nGpuLayers`, `outputSampleRate` and `backendsDir` work
+`seed`, `threads`, `nGpuLayers` and `outputSampleRate` work
 as on the other engines; `openclCacheDir` is accepted by Chatterbox,
 Supertonic and CosyVoice3 only, and `vulkanCacheDir` additionally persists
 the compiled Vulkan pipeline cache when `useGpu` is set. `vulkanDevice` picks
@@ -697,7 +697,7 @@ text into sentences; `sentenceStreamLocale` and `sentenceStreamMaxChunkScalars`
 only apply there, and a MOSS request without `sentenceStream: true` rejects
 them.
 
-`seed` (engine default `1234`), `threads` and `backendsDir` work as on the
+`seed` (engine default `1234`) and `threads` work as on the
 other engines. MOSS runs on the CPU by default; `useGpu: true` or a non-zero
 `nGpuLayers` asks for a GPU backend, and when none is usable it falls back to
 the CPU and sets `stats.gpuUnsupported`.
