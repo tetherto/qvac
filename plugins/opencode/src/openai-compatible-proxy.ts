@@ -31,6 +31,8 @@ export interface ProxyOptions {
   readonly getApiKey: () => string | undefined
   readonly whenUpstream: Promise<void>
   readonly openAICompatTransforms: boolean
+  // The served model reads images, so user messages keep their image parts.
+  readonly imageInput: boolean
   readonly upstreamTimeoutMs: number
   readonly logger: HostLogger
 }
@@ -314,7 +316,9 @@ async function handleRequest(
     body.length > 0
   ) {
     try {
-      const parsed = flattenMessages(JSON.parse(body.toString('utf8')) as ChatCompletionBody)
+      const parsed = flattenMessages(JSON.parse(body.toString('utf8')) as ChatCompletionBody, {
+        images: options.imageInput
+      })
       body = Buffer.from(JSON.stringify(parsed))
       const msgs = Array.isArray(parsed.messages) ? parsed.messages.length : 0
       options.logger.trace(

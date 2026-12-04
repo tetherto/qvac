@@ -133,8 +133,10 @@ Gemma4 families, among others) read image attachments. The plugin loads that
 projection model next to the chat model, which adds one download on first run.
 Set `images: false` (or `QVAC_IMAGES=0`) to skip it and keep the model text-only.
 
-The server reads PNG and JPEG images sent inline. It refuses any other format,
-and an image given as a remote URL, with a 400.
+The server reads PNG and JPEG images sent inline on user messages. The proxy
+replaces any other image (another format, a remote URL, bytes that do not match
+the stated type, an image outside a user message) with a short text note, so one
+unreadable image does not fail the rest of the session.
 
 ## Reasoning per request
 
@@ -150,8 +152,8 @@ back the first prompt of every session.
 two points today, so the host runs a small in-process proxy that bridges them:
 
 - **array `content`** — the AI SDK sends `content` as an array of typed parts;
-  serve takes text as a string, so the proxy flattens text parts. Content that
-  carries an image keeps its text and image parts.
+  serve takes text as a string, so the proxy flattens text parts. A user message
+  with an image the model can read keeps its text and image parts.
 - **reasoning** — with reasoning on, the model emits `<think>…</think>` inline
   on the content channel; the proxy re-routes that to `reasoning_content` so
   OpenCode shows a collapsed "Thought" block instead of raw tags.

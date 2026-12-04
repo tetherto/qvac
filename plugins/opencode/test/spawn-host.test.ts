@@ -297,6 +297,26 @@ test('a title model the user chose, or a missing title agent, is left alone', as
   })
 })
 
+test('an OpenCode without the agent API, or one that rejects the edit, still gets the provider', async () => {
+  await withFakeRuntimes(async (runtimes) => {
+    const options = { runtime: runtimes.path('fd3-handshake'), listenTimeoutMs: 1_500 }
+
+    const noApi = fakeContext(options)
+    delete (noApi.ctx as { agent?: unknown }).agent
+    const first = await QvacManagedServe.setup(noApi.ctx)
+    if (typeof first === 'function') await first()
+    assert.equal(noApi.providers.length, 1)
+
+    const rejecting = fakeContext(options)
+    ;(rejecting.ctx as { agent: unknown }).agent = {
+      transform: () => Promise.reject(new Error('agent transform rejected'))
+    }
+    const second = await QvacManagedServe.setup(rejecting.ctx)
+    if (typeof second === 'function') await second()
+    assert.equal(rejecting.providers.length, 1)
+  })
+})
+
 test('a failed provider registration terminates the host', async () => {
   await withFakeRuntimes(async (runtimes) => {
     const fake = fakeContext(

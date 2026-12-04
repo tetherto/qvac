@@ -76,6 +76,7 @@ function startProxy(
     getApiKey: () => SERVE_KEY,
     whenUpstream: Promise.resolve(),
     openAICompatTransforms: true,
+    imageInput: false,
     upstreamTimeoutMs: 1000,
     logger,
     ...overrides
@@ -359,6 +360,34 @@ test('proxy flattens OpenCode array message content before forwarding', async ()
   } finally {
     upstream = undefined
     await proxy.close()
+    await upstreamServer.close()
+  }
+})
+
+test('proxy forwards a user image as parts only when the model reads images', async () => {
+  const forwarded: unknown[] = []
+  const upstreamServer = await startServer((req, res) => {
+    void readBody(req).then((body) => {
+      forwarded.push(JSON.parse(body.toString('utf8')))
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+    })
+  })
+  const upstream = { hostname: '127.0.0.1', port: String(upstreamServer.port) }
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }
+  const content = [{ type: 'text', text: 'what is this?' }, image]
+  const textOnly = await startProxy({ getUpstream: () => upstream })
+  const vision = await startProxy({ getUpstream: () => upstream, imageInput: true })
+  try {
+    await postJson(textOnly.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
+    await postJson(vision.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
+    assert.deepEqual(forwarded, [
+      { messages: [{ role: 'user', content: 'what is this?' }] },
+      { messages: [{ role: 'user', content }] }
+    ])
+  } finally {
+    await textOnly.close()
+    await vision.close()
     await upstreamServer.close()
   }
 })

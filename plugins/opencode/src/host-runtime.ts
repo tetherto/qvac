@@ -136,6 +136,7 @@ export async function startManagedServeHost(
     getApiKey: () => live.managed?.apiKey,
     whenUpstream: upstreamReady.promise,
     openAICompatTransforms: config.openAICompatTransforms,
+    imageInput: config.projectionModel !== undefined,
     upstreamTimeoutMs: config.upstreamTimeoutMs,
     logger
   })

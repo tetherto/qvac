@@ -45,6 +45,40 @@ function watchHostExit(child: ChildProcess): void {
 
 const TITLE_AGENT = 'title'
 
+type SetupContext = Parameters<Parameters<typeof Plugin.define>[0]['setup']>[0]
+
+// The title request shares the single serve slot with the first prompt, so a
+// title written with reasoning on holds that prompt back. Best effort: an
+// OpenCode without the agent API, or without a title agent, keeps its own choice.
+async function useNoReasoningForTitles(
+  ctx: { readonly agent?: SetupContext['agent'] },
+  modelId: string
+): Promise<void> {
+  function warn(err: unknown): void {
+    process.stderr.write(`[qvac] could not set the title model: ${String(err)}\n`)
+  }
+  try {
+    // The host may run the edit again on a later agent reload, outside this call.
+    await ctx.agent?.transform((editor) => {
+      try {
+        const title = editor.get(TITLE_AGENT)
+        if (title === undefined || title.model !== undefined) return
+        editor.update(TITLE_AGENT, (agent) => {
+          agent.model = {
+            providerID: PROVIDER_ID,
+            id: modelId,
+            variant: NO_REASONING_VARIANT
+          } as typeof agent.model
+        })
+      } catch (err) {
+        warn(err)
+      }
+    })
+  } catch (err) {
+    warn(err)
+  }
+}
+
 export const QvacManagedServe = Plugin.define({
   id: 'qvac',
   async setup(ctx) {
@@ -69,19 +103,7 @@ export const QvacManagedServe = Plugin.define({
         await ctx.model.transform((editor) => {
           editor.default.set(PROVIDER_ID, listening.modelId)
         })
-        // The title request shares the single serve slot with the first prompt, so
-        // a title written with reasoning on holds that prompt back.
-        await ctx.agent.transform((editor) => {
-          const title = editor.get(TITLE_AGENT)
-          if (title === undefined || title.model !== undefined) return
-          editor.update(TITLE_AGENT, (agent) => {
-            agent.model = {
-              providerID: PROVIDER_ID,
-              id: listening.modelId,
-              variant: NO_REASONING_VARIANT
-            } as typeof agent.model
-          })
-        })
+        await useNoReasoningForTitles(ctx, listening.modelId)
       }
     } catch (err) {
       child.kill('SIGTERM')

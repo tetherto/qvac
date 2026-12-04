@@ -199,7 +199,7 @@ Known limitation: the host proxy is a raw `node:http` forwarder, so a failed ups
 
 Current plugin shims:
 
-- **Array `content` flattening**: `@ai-sdk/openai-compatible` sends OpenAI array-of-parts message content. QVAC serve reads text and image parts only, so the plugin proxy flattens text-only content to a string, keeps the text and image parts of content that carries an image, and drops every other part type. Move this down when serve supports the needed shape directly.
+- **Array `content` flattening**: `@ai-sdk/openai-compatible` sends OpenAI array-of-parts message content. QVAC serve reads text and image parts only, so the plugin proxy flattens text-only content to a string, keeps the text and readable image parts of a user message when the model reads images, replaces an image serve cannot read with a text note, and drops every other part type. Move this down when serve supports the needed shape directly.
 - **Reasoning stream transform**: reasoning models may emit `<think>...</think>` inside content. The proxy transforms this to `reasoning_content` so OpenCode renders a collapsed thought block instead of raw tags. Move this down when serve emits a first-class reasoning channel for OpenAI-compatible streaming.
 
 These shims are stopgaps. Track them as debt; do not duplicate them in other plugins unless the same client mismatch exists.

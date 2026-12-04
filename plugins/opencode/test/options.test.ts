@@ -178,6 +178,21 @@ test('a projection model outside the preferred quantizations is still found', ()
   assert.equal(findProjectionModel('TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0'), undefined)
 })
 
+test('a model variant gets its own projection model, not a sibling variant one', () => {
+  const names = new Set([
+    'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0',
+    'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0'
+  ])
+  assert.equal(
+    findProjectionModel('VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M', names),
+    'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0'
+  )
+  assert.equal(
+    findProjectionModel('VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0', names),
+    'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0'
+  )
+})
+
 test('a text-only model gets no projection model', () => {
   assert.equal(findProjectionModel('GPT_OSS_20B_INST_Q4_K_M'), undefined)
   assert.equal(findProjectionModel('MMPROJ_QWEN3_5_9B_MULTIMODAL_F16'), undefined)
