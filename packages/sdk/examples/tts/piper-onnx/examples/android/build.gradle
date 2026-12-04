@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' version '8.11.0' }
+
+def piperTarget = providers.gradleProperty('piperTarget').getOrElse('android-x64')
+if (!(piperTarget in ['android-x64', 'android-arm64'])) throw new GradleException('Unknown Piper target')
+def generated = "../../.build/android-worklet/${piperTarget}"
+android {
+    namespace 'org.qvac.example.piper'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'org.qvac.example.piper'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets.main {
+        assets.srcDirs = ["${generated}/assets"]
+        jniLibs.srcDirs = ["${generated}/jniLibs"]
+    }
+    packagingOptions.jniLibs {
+        useLegacyPackaging = true
+    }
+}

@@ -28,6 +28,11 @@ const SKIP_EXTENSIONS = new Set([".ts", ".js", ".md"]);
 
 async function collectAssets(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
+  // Standalone example packages own their assets and build output. A local
+  // build may have downloaded model weights or installed native libraries.
+  if (entries.some((entry) => entry.isFile() && entry.name === "package.json")) {
+    return [];
+  }
   const assets: string[] = [];
 
   for (const entry of entries) {
