@@ -37,7 +37,7 @@ using the extension's usual termination sentinel.
 
 The default `127.0.0.1` bind is unauthenticated. A non-loopback `--host` refuses to start without `--api-key <key>` or `--api-key-file <path>`; `--allow-unauthenticated` downgrades that refusal to a warning for operators who accept the exposure.
 
-Admin-only routes, runtime suspend and resume and plugin invoke, answer `403 admin_disabled` unless the server starts with `--enable-admin` or `"enableAdmin": true` under `serve`. On a non-loopback host `--enable-admin` needs a key even with `--allow-unauthenticated`, and admin routes refuse browser requests from an origin outside the CORS allowlist. See [default.md](default.md#runtime-qvacv1runtime).
+Admin-only routes, runtime suspend and resume, plugin invoke and the [fine-tuning jobs](openai.md#fine-tuning-jobs-v1fine_tuningjobs), answer `403 admin_disabled` unless the server starts with `--enable-admin` or `"enableAdmin": true` under `serve`. On a non-loopback host `--enable-admin` needs a key even with `--allow-unauthenticated`, and admin routes refuse browser requests from an origin outside the CORS allowlist. See [default.md](default.md#runtime-qvacv1runtime).
 
 CORS does not apply to WebSocket upgrades, so the audio stream sockets refuse a browser `Origin` outside the CORS allowlist too, with or without a key. See [default.md](default.md#audio-streams-qvacv1audiostream-websocket).
 
