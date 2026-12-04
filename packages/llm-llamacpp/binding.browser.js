@@ -51,7 +51,7 @@ function log(line, fallback) {
 }
 
 async function persistPendingCheckpoint(module, handle, job, path) {
-  const persisted = await persistCompletedTree(module, path, snapshotStores(handle?.engine))
+  const persisted = await persistCompletedTree(module, path)
   if (persisted || !hasOpfs()) {
     job?.checkpointPaths.delete(path)
     handle?.checkpointPaths.delete(path)
@@ -110,18 +110,28 @@ function snapshotDirectory(handle) {
   return `/${parts.join('/')}`
 }
 
-// The engine keeps each model's snapshots in a private `qvac_llamacpp_*`
-// folder under its snapshot directory. They hold conversation state, so
-// nothing in such a folder is copied to OPFS.
+// The engine keeps each model's snapshots in a private folder it creates
+// under its snapshot directory with mkdtemp(`qvac_llamacpp_XXXXXX`). They hold
+// conversation state: no request reads or writes there, and a finetune output
+// or checkpoint written around one leaves it out of OPFS.
+const SNAPSHOT_STORE = /^qvac_llamacpp_[A-Za-z0-9]{6}$/
+
 function snapshotStores(engine) {
   return (path) => {
     const canonical = canonicalPersistentPath(path)
     for (const directory of engine?.snapshotDirectories ?? []) {
       const prefix = directory === '/' ? '/' : `${directory}/`
       if (!canonical.startsWith(prefix)) continue
-      if (canonical.slice(prefix.length).split('/')[0].startsWith('qvac_llamacpp_')) return true
+      if (SNAPSHOT_STORE.test(canonical.slice(prefix.length).split('/')[0])) return true
     }
     return false
+  }
+}
+
+function refuseSnapshotPaths(handle, paths) {
+  const inSnapshotStore = snapshotStores(handle.engine)
+  for (const path of paths) {
+    if (inSnapshotStore(path)) throw new TypeError(`${path} is inside a model's snapshot folder`)
   }
 }
 
@@ -493,6 +503,8 @@ function activate(handle) {
     // cooperative work.
     engines.add(engine)
     engine.handles.add(handle)
+    // Before the native load: it may register the directory for the engine's
+    // lifetime even when a later load step fails.
     const snapshots = snapshotDirectory(handle)
     if (snapshots) engine.snapshotDirectories.add(snapshots)
     const { module } = engine
@@ -630,7 +642,7 @@ async function persistJobFiles(handle, job) {
   const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
   for (const path of handle.cachePaths) {
     try {
-      await persistTree(module, path, snapshotStores(handle.engine))
+      await persistTree(module, path)
     } catch (error) {
       if (!failed && ownKeys.has(pathParts(path).join('/'))) throw error
       log(
@@ -688,6 +700,7 @@ function forgetCheckpointPaths(handle, root, prefix) {
 
 async function hydrateJobFiles(handle, prepared) {
   const module = usableEngine(handle).module
+  refuseSnapshotPaths(handle, prepared.hydratePaths)
   for (const path of prepared.hydratePaths) {
     holdMemoryPath(handle, path)
     const key = canonicalPersistentPath(path)
@@ -1028,12 +1041,6 @@ function finetune(handle, params) {
     }
     normalized[key] = canonicalPersistentPath(normalized[key])
   }
-  const inSnapshotStore = snapshotStores(handle.engine)
-  for (const key of ['outputParametersDir', 'checkpointSaveDir']) {
-    if (inSnapshotStore(normalized[key])) {
-      return Promise.reject(new TypeError(`${key} must not be inside a model's snapshot folder`))
-    }
-  }
   if (!hasOpfs()) {
     return Promise.reject(new Error('Browser finetuning requires OPFS for outputs and checkpoints'))
   }
@@ -1052,6 +1059,7 @@ function finetune(handle, params) {
   return serializeHandle(handle, () => {
     try {
       if (admission.cancelled || handle.destroying) return false
+      refuseSnapshotPaths(handle, [...inputs, ...outputs, normalized.checkpointSaveDir])
       handle.checkpointSaveDir = normalized.checkpointSaveDir
       for (const path of [...inputs, ...outputs, normalized.checkpointSaveDir]) {
         holdMemoryPath(handle, path)
@@ -1182,6 +1190,7 @@ function cacheOperation(handle, cacheKey, discard) {
     // Straight onto the engine queue, like a single-slot run, so the two keep
     // their call order.
     return enqueue(async () => {
+      refuseSnapshotPaths(handle, [cacheKey])
       if (!discard) await hydrateCacheKey(handle, cacheKey)
       await call(
         handle,
@@ -1198,6 +1207,7 @@ function cacheOperation(handle, cacheKey, discard) {
     try {
       const operationId = handle.nextCacheOperationId++
       await enqueue(async () => {
+        refuseSnapshotPaths(handle, [cacheKey])
         if (!discard) {
           await hydrateCacheKey(handle, cacheKey)
           ensureParentDirectory(usableEngine(handle).module, cacheKey)
@@ -1253,9 +1263,7 @@ function destroyInstance(handle) {
             await call(handle, 'qvac_web_flush_caches', ['number'], [native], (module) => {
               for (const path of handle.cachePaths) ensureParentDirectory(module, path)
             })
-            for (const path of handle.cachePaths) {
-              await persistTree(engine.module, path, snapshotStores(engine))
-            }
+            for (const path of handle.cachePaths) await persistTree(engine.module, path)
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
             await call(handle, 'qvac_web_destroy', ['number'], [native])
@@ -1264,6 +1272,8 @@ function destroyInstance(handle) {
             if (!handle.failure) throw error
           }
         }
+        // A model whose native load failed may still have hydrated files.
+        if (!native && engine && !engine.failure) releaseMemoryPaths(handle, engine)
         handle.native = 0
         engine?.instances.delete(native)
         let cleanupError = null

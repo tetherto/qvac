@@ -222,6 +222,11 @@ async function opfsDirectory(root, path, create = true) {
   return directory
 }
 
+// A private snapshot folder name, as mkdtemp(`qvac_llamacpp_XXXXXX`) makes it.
+function snapshotStoreName(iteration) {
+  return `qvac_llamacpp_Sn${String(iteration).padStart(4, '0')}`
+}
+
 function opfsHasName(directory, prefix) {
   for (const [name, entry] of directory.children) {
     if (name.startsWith(prefix)) return true
@@ -334,23 +339,19 @@ function memoryFs() {
   }
 }
 
-test('tree and checkpoint persistence leave skipped paths out of OPFS 20x', async (t) => {
+test('tree persistence leaves skipped paths out of OPFS 20x', async (t) => {
   const opfs = installOpfsRoot()
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const module = { FS: memoryFs() }
       const skip = (path) => path.split('/').some((name) => name.startsWith('qvac_llamacpp_'))
-      for (const [label, persist, root] of [
-        ['tree', persistTree, `/skip-tree-${iteration}`],
-        ['checkpoint', persistCompletedTree, `/skip-checkpoint-${iteration}`]
-      ]) {
-        module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(iteration))
-        module.FS.set(`${root}/qvac_llamacpp_${iteration}/seq-0.bin`, Uint8Array.of(1))
-        t.ok(await persist(module, root, skip), `${label} persisted ${iteration + 1}`)
-        const directory = await opfsDirectory(opfs.root, root, false)
-        t.ok(opfsHasName(directory, 'adapter.gguf'), `${label} output copied ${iteration + 1}`)
-        t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `${label} skips ${iteration + 1}`)
-      }
+      const root = `/skip-tree-${iteration}`
+      module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(iteration))
+      module.FS.set(`${root}/qvac_llamacpp_${iteration}/seq-0.bin`, Uint8Array.of(1))
+      t.ok(await persistTree(module, root, skip), `persisted ${iteration + 1}`)
+      const directory = await opfsDirectory(opfs.root, root, false)
+      t.ok(opfsHasName(directory, 'adapter.gguf'), `output copied ${iteration + 1}`)
+      t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `skips ${iteration + 1}`)
     }
   } finally {
     opfs.restore()
@@ -3820,7 +3821,11 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
       ].entries()) {
         const snapshotOwner = binding.createInstance(
           {},
-          { path: '', projectionPath: '', config: { [key]: value } },
+          {
+            path: '',
+            projectionPath: '',
+            config: { cache_checkpoint_storage: 'disk', [key]: value }
+          },
           () => {}
         )
         const other = binding.createInstance(
@@ -3831,7 +3836,7 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
         await binding.activate(snapshotOwner)
         await binding.activate(other)
         const module = other.engine.module
-        const snapshots = `${directory}/qvac_llamacpp_${iteration}`
+        const snapshots = `${directory}/${snapshotStoreName(iteration)}`
         const snapshot = `${snapshots}/seq-0.bin`
         module.FS.set(snapshot, Uint8Array.of(1))
         await t.exception.all(
@@ -3840,7 +3845,7 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
               trainDatasetDir: `/ckpt-train-${index}-${iteration}.jsonl`,
               outputParametersDir: `${snapshots}/adapter`
             }),
-          /outputParametersDir must not be inside a model's snapshot folder/,
+          /is inside a model's snapshot folder/,
           `${key} ${value} output into the snapshot folder is refused ${iteration + 1}`
         )
         // The other model writes its finetune output to the snapshot base or
@@ -3876,7 +3881,7 @@ test('unload keeps the snapshot directory of a model that already unloaded 20x',
       const own = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
       await binding.activate(own)
       const module = own.engine.module
-      const snapshot = `${directory}/qvac_llamacpp_${iteration}/seq-0.bin`
+      const snapshot = `${directory}/${snapshotStoreName(iteration)}/seq-0.bin`
       module.FS.set(snapshot, Uint8Array.of(1))
       await binding.finetune(own, {
         trainDatasetDir: `/unloaded-train-own-${iteration}.jsonl`,
@@ -3906,6 +3911,183 @@ test('unload keeps the snapshot directory of a model that already unloaded 20x',
         opfsHasName(opfs.root, 'qvac_llamacpp_'),
         `snapshot stays out of OPFS ${iteration + 1}`
       )
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a finetune output retried at unload leaves snapshots out of OPFS 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directory = `/retry-snapshots-${iteration}`
+      const owner = binding.createInstance(
+        {},
+        {
+          path: '',
+          projectionPath: '',
+          config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+        },
+        () => {}
+      )
+      const errors = []
+      const other = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(owner)
+      await binding.activate(other)
+      const module = other.engine.module
+      module.FS.set(`${directory}/${snapshotStoreName(iteration)}/seq-0.bin`, Uint8Array.of(1))
+      const output = await opfsDirectory(opfs.root, directory)
+      output.failDescendantFile = { enabled: true, error: fsError('QuotaExceededError') }
+      await binding.finetune(other, {
+        trainDatasetDir: `/retry-train-${iteration}.jsonl`,
+        outputParametersDir: directory
+      })
+      await eventually(() => binding.activeJobs(other) === 0)
+      t.is(errors[0]?.name, 'QuotaExceededError', `terminal write failed ${iteration + 1}`)
+      await binding.destroyInstance(other)
+      t.ok(output.children.has('adapter.gguf'), `unload wrote the output ${iteration + 1}`)
+      t.absent(
+        opfsHasName(opfs.root, 'qvac_llamacpp_'),
+        `snapshot stays out of OPFS ${iteration + 1}`
+      )
+      await binding.destroyInstance(owner)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('cache keys and finetune paths inside a snapshot folder are refused 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  try {
+    for (let run = 0; run < 40; run++) {
+      const iteration = run >> 1
+      const cooperative = run % 2 === 1
+      binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
+      const directory = `/refused-snapshots-${cooperative}-${iteration}`
+      const store = `${directory}/${snapshotStoreName(iteration)}`
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        {
+          path: '',
+          projectionPath: '',
+          config: {
+            cache_checkpoint_storage: 'disk',
+            cache_checkpoint_dir: directory,
+            parallel: cooperative ? 2 : 1
+          }
+        },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      const module = handle.engine.module
+      module.FS.set(`${store}/seq-0.bin`, Uint8Array.of(1))
+      for (const key of ['cacheKey', 'baseCacheKey']) {
+        errors.length = 0
+        await binding
+          .runJob(handle, [
+            { type: 'text', input: 'hi', [key]: `${store}/conv.bin`, generationParams: {} }
+          ])
+          .catch((error) => errors.push(error))
+        await eventually(() => binding.activeJobs(handle) === 0)
+        t.ok(
+          /is inside a model's snapshot folder/.test(errors[0]?.message),
+          `${key} ${cooperative} ${iteration + 1}`
+        )
+      }
+      for (const operation of ['saveCache', 'discardCache']) {
+        await t.exception.all(
+          () => binding[operation](handle, `${store}/conv.bin`),
+          /is inside a model's snapshot folder/,
+          `${operation} ${cooperative} ${iteration + 1}`
+        )
+      }
+      for (const key of [
+        'trainDatasetDir',
+        'evalDatasetPath',
+        'chatTemplatePath',
+        'outputParametersDir',
+        'checkpointSaveDir'
+      ]) {
+        await t.exception.all(
+          () =>
+            binding.finetune(handle, {
+              trainDatasetDir: `/refused-train-${iteration}.jsonl`,
+              outputParametersDir: `/refused-output-${iteration}`,
+              [key]: `${store}/${key}`
+            }),
+          /is inside a model's snapshot folder/,
+          `${key} ${cooperative} ${iteration + 1}`
+        )
+      }
+      t.ok(
+        module.FS.exists(`${store}/seq-0.bin`),
+        `snapshot untouched ${cooperative} ${iteration + 1}`
+      )
+
+      // Only the folder mkdtemp makes is private: a user file beside it with a
+      // similar name is an ordinary cache key.
+      const userKey = `${directory}/qvac_llamacpp_user.bin`
+      errors.length = 0
+      await binding.runJob(handle, [
+        { type: 'text', input: 'hi', cacheKey: userKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.is(errors.length, 0, `similar name runs ${cooperative} ${iteration + 1}`)
+      const opfsDirectoryHandle = await opfsDirectory(opfs.root, directory, false)
+      t.ok(
+        opfsDirectoryHandle.children.has('qvac_llamacpp_user.bin'),
+        `similar name persisted ${cooperative} ${iteration + 1}`
+      )
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('unload frees the files of a model whose native load failed 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, ...rest) {
+      if (name === 'qvac_web_create') return -1
+      return ccall.call(this, name, ...rest)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const train = `/failed-load-${iteration}/train.jsonl`
+      await opfsWrite(opfs.root, train, Uint8Array.of(1, 2, 3))
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await t.exception.all(
+        () => binding.activate(handle),
+        undefined,
+        `load fails ${iteration + 1}`
+      )
+      const module = handle.engine.module
+      await binding
+        .finetune(handle, {
+          trainDatasetDir: train,
+          outputParametersDir: `/failed-load-out-${iteration}`
+        })
+        .catch(() => {})
+      await eventually(() => binding.activeJobs(handle) === 0)
+      await binding.destroyInstance(handle)
+      t.absent(module.FS.exists(train), `input freed ${iteration + 1}`)
     }
   } finally {
     opfs.restore()
