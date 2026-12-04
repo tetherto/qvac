@@ -2,7 +2,12 @@ import { AbortController } from 'bare-abort-controller'
 import type { AbortSignalLike } from '@/schemas/common'
 import { createDisposableScope, type DisposableScope } from '@/runtime/disposable-scope'
 import type { RequestContext, RequestKind, RequestState } from '@/runtime/request-context'
-import { RequestIdConflictError, RequestRejectedByPolicyError } from '@/errors/index'
+import {
+  RequestIdConflictError,
+  RequestRejectedByPolicyError,
+  SessionLimitExceededError
+} from '@/errors/index'
+import type { SessionLimits } from '@/schemas/session'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 import { OWNER_SESSION_ID, requestRegistryKey } from '@/runtime/session-id'
@@ -210,6 +215,14 @@ export interface RequestRegistry {
   get(requestId: string, sessionId?: string): RequestContext | null
 
   /**
+   * The requests one session started that have not ended: `queued` while they
+   * wait for an admission slot or for one of the session's active places,
+   * `active` from admission until their native teardown has finished.
+   * Requests the engine began inside one of them are not listed.
+   */
+  sessionRequests(sessionId: string): SessionRequestSnapshot[]
+
+  /**
    * Snapshot of currently-tracked requests. Useful for diagnostics /
    * structured logs ("which requests are in flight right now?"). Returns
    * a fresh array; mutations on it are not observed by the registry.
@@ -301,8 +314,31 @@ export interface RequestRegistry {
   ): () => void
 }
 
+/** One request of a session, as `sessionRequests` reports it. */
+export interface SessionRequestSnapshot {
+  requestId: string
+  kind: RequestKind
+  modelId: string | undefined
+  state: 'queued' | 'active'
+  /** `Date.now()` when the request entered its current state. */
+  since: number
+}
+
+/**
+ * The limits a session's requests are admitted under. `maxActive` and
+ * `maxQueued` are `Infinity` where the session has no such limit.
+ */
+interface SessionGate {
+  maxActive: number
+  maxQueued: number
+}
+
 interface RegistryEntry {
   ctx: RequestContext
+  /** Started by a caller rather than by the engine inside another request. */
+  topLevel: boolean
+  /** Holds one of its session's active places; released in `disposeEntry`. */
+  holdsPlace: boolean
   controller: AbortController
   scope: DisposableScope
   /**
@@ -374,6 +410,25 @@ interface NormalizedPolicy {
   exclusive: boolean
 }
 
+/** The admission lane one `begin(...)` queues in, resolved from its policy. */
+interface Lane {
+  /** `KeyState` key. */
+  key: string
+  /** Slots of the lane; `Infinity` for a session lane. */
+  cap: number
+  onOverflow: 'queue' | 'reject'
+  maxQueueDepth: number
+  queueTimeoutMs: number | undefined
+  exclusive: boolean
+}
+
+/**
+ * Lane label of the requests of a limited session that no model lane gates.
+ * The leading control character keeps it apart from every kind and
+ * `sharedSlotGroup` label.
+ */
+const SESSION_LANE = '\u0001session'
+
 /**
  * One queued `begin(...)` awaiting an admission slot. `resolve(true)` hands
  * the waiter the freed slot (it inherits the in-flight count — see
@@ -395,8 +450,15 @@ interface SlotWaiter {
   /** `requestRegistryKey(sessionId, requestId)`; the `waitersById` key. */
   key: string
   kind: RequestKind
-  modelId: string
+  modelId: string | undefined
   enqueuedAt: number
+  /** Started by a caller rather than by the engine inside another request. */
+  topLevel: boolean
+  /**
+   * Takes one of its session's active places when granted, and is passed over
+   * while the session has `maxActive` of them.
+   */
+  gate: SessionGate | undefined
   resolve: (granted: boolean) => void
   reject: (err: unknown) => void
   /** `queueTimeoutMs` timer, cleared on resolve / reject / drain. */
@@ -469,6 +531,11 @@ export function createRequestRegistry(options?: {
    * closed; this refuses that late begin.
    */
   assertSessionOpen?: (sessionId: string) => void
+  /**
+   * The limits of a session other than the owner, read when one of its
+   * requests begins. `undefined` leaves the session's requests unlimited.
+   */
+  sessionLimits?: (sessionId: string) => Readonly<SessionLimits> | undefined
 }): RequestRegistry {
   // Every per-request map below is keyed by `requestRegistryKey(sessionId,
   // requestId)`, so two sessions reusing one request id never collide and a
@@ -522,6 +589,13 @@ export function createRequestRegistry(options?: {
   // still-tearing-down request and a cancel would land as a cancel-before-begin
   // tripwire that aborts a later reuse. Held until teardown completes.
   const disposingIds = new Set<string>()
+  // The signals of registered requests. A begin whose parent signal is one of
+  // them is the engine's own work inside that request: it counts under the
+  // request, so a session limit never makes it wait for its parent's place.
+  const entrySignals = new WeakSet<object>()
+  // Active places each limited session holds: requests admitted under its
+  // limits whose teardown has not finished.
+  const sessionPlaces = new Map<string, number>()
 
   function logLifecycle(
     event: 'begin' | 'cancel' | 'end' | 'deadline',
@@ -645,73 +719,168 @@ export function createRequestRegistry(options?: {
    * across a hand-off — that's what guarantees FIFO fairness with no
    * acquire/release race in the single-threaded event loop.
    */
+  /**
+   * The admission lane a request queues in, or `undefined` when nothing gates
+   * it. A request with a policy-capped model lane uses that lane. A request of
+   * a limited session that no model lane gates uses its session's own lane,
+   * which has no cap of its own, so the session's limits alone decide when it
+   * starts.
+   */
+  function laneFor(
+    opts: BeginOpts,
+    sessionId: string,
+    gate: SessionGate | undefined
+  ): Lane | undefined {
+    const policy = opts.modelId !== undefined ? policies.get(opts.kind) : undefined
+    // The per-request override (the model's own `parallel`) wins over the
+    // per-kind default. A non-finite effective cap disables gating entirely.
+    const requestedMax = policy ? (opts.maxConcurrentPerModel ?? policy.maxConcurrent) : Infinity
+    if (policy && opts.modelId !== undefined && Number.isFinite(requestedMax)) {
+      // Lane precedence: the policy's shared group → the kind itself. A shared
+      // lane lets unrelated kinds contend for one slot pool per model.
+      return {
+        key: slotKey(policy.slotGroup ?? opts.kind, opts.modelId),
+        cap: clampSlotCount(requestedMax),
+        onOverflow: policy.onOverflow,
+        maxQueueDepth: policy.maxQueueDepth,
+        queueTimeoutMs: policy.queueTimeoutMs,
+        exclusive: policy.exclusive
+      }
+    }
+    if (!gate) return undefined
+    return {
+      key: slotKey(SESSION_LANE, sessionId),
+      cap: Infinity,
+      onOverflow: 'queue',
+      maxQueueDepth: Infinity,
+      queueTimeoutMs: undefined,
+      exclusive: false
+    }
+  }
+
+  function placesOf(sessionId: string): number {
+    return sessionPlaces.get(sessionId) ?? 0
+  }
+
+  function queuedOf(sessionId: string): number {
+    let queued = 0
+    for (const { waiter } of waitersById.values()) {
+      if (waiter.gate && waiter.sessionId === sessionId) queued++
+    }
+    return queued
+  }
+
+  // A waiter whose session already holds all its active places waits without
+  // holding up the waiters behind it: the lane passes it over.
+  function waiterBlocked(waiter: SlotWaiter): boolean {
+    return waiter.gate !== undefined && placesOf(waiter.sessionId) >= waiter.gate.maxActive
+  }
+
+  function takePlace(sessionId: string): void {
+    sessionPlaces.set(sessionId, placesOf(sessionId) + 1)
+  }
+
+  // Frees one of the session's places and admits its waiters the freed place
+  // lets through, in every lane they wait in.
+  function releasePlace(sessionId: string): void {
+    const left = placesOf(sessionId) - 1
+    if (left > 0) sessionPlaces.set(sessionId, left)
+    else sessionPlaces.delete(sessionId)
+    for (const [key, st] of Array.from(keyStates)) {
+      if (st.waiters.some((waiter) => waiter.gate && waiter.sessionId === sessionId)) {
+        drain(st, key)
+      }
+    }
+  }
+
+  function gateOf(sessionId: string): SessionGate | undefined {
+    const limits = options?.sessionLimits?.(sessionId)
+    if (limits?.maxActiveRequests === undefined && limits?.maxQueuedRequests === undefined) {
+      return undefined
+    }
+    return {
+      maxActive: limits.maxActiveRequests ?? Infinity,
+      maxQueued: limits.maxQueuedRequests ?? Infinity
+    }
+  }
+
   async function acquireSlot(
     opts: BeginOpts,
     sessionId: string,
     registryKey: string,
-    deadline: DeadlineClock | undefined
-  ): Promise<{ slotKey: string | undefined; exclusive: boolean }> {
-    if (opts.modelId === undefined) return { slotKey: undefined, exclusive: false }
-    const policy = policies.get(opts.kind)
-    if (!policy) return { slotKey: undefined, exclusive: false }
-    // The per-request override (the model's own `parallel`) wins over the
-    // per-kind default. A non-finite effective cap disables gating entirely.
-    const requestedMax = opts.maxConcurrentPerModel ?? policy.maxConcurrent
-    if (!Number.isFinite(requestedMax)) {
-      return { slotKey: undefined, exclusive: false }
-    }
-    const maxConcurrent = clampSlotCount(requestedMax)
+    deadline: DeadlineClock | undefined,
+    gate: SessionGate | undefined,
+    topLevel: boolean
+  ): Promise<{ slotKey: string | undefined; exclusive: boolean; place: boolean }> {
     // A parent (process-shutdown) signal that's already aborted: don't
     // queue behind live work that may never drain — let begin() proceed
     // and abort immediately via the parentSignal path.
-    if (opts.parentSignal?.aborted) return { slotKey: undefined, exclusive: false }
+    if (opts.parentSignal?.aborted) return { slotKey: undefined, exclusive: false, place: false }
+    const lane = laneFor(opts, sessionId, gate)
+    if (!lane) return { slotKey: undefined, exclusive: false, place: false }
 
     const modelId = opts.modelId
-    // Lane precedence: the policy's shared group → the kind itself. A shared
-    // lane lets unrelated kinds contend for one slot pool per model.
-    const key = slotKey(policy.slotGroup ?? opts.kind, modelId)
+    const key = lane.key
+    const maxConcurrent = lane.cap
     let st = keyStates.get(key)
     if (!st) {
       st = { active: 0, waiters: [], exclusiveActive: false }
       keyStates.set(key, st)
     }
 
-    const exclusive = policy.exclusive
+    const exclusive = lane.exclusive
     // A reader admits below the lane's pinned cap (see `readerCap`); an exclusive
     // writer needs the lane empty. A queued waiter (of any kind) blocks admission
-    // so a writer isn't starved by a steady reader stream. For reader-only lanes
+    // so a writer isn't starved by a steady reader stream, unless its session's
+    // limit holds it back. For reader-only lanes without limited sessions
     // `waiters` is empty whenever `active < cap`, so this guard is a no-op there.
     const readerCap = st.readerCap ?? maxConcurrent
-    const canAdmit =
-      st.waiters.length === 0 &&
+    const laneHasRoom =
+      !st.waiters.some((waiter) => !waiterBlocked(waiter)) &&
       !st.exclusiveActive &&
       (exclusive ? st.active === 0 : st.active < readerCap)
-    if (canAdmit) {
+    const sessionHasRoom = !gate || placesOf(sessionId) < gate.maxActive
+    if (laneHasRoom && sessionHasRoom) {
       if (exclusive) {
         st.exclusiveActive = true
       } else {
         st.active++
         if (st.readerCap === undefined) st.readerCap = maxConcurrent
       }
-      return { slotKey: key, exclusive }
+      if (gate) takePlace(sessionId)
+      return { slotKey: key, exclusive, place: gate !== undefined }
     }
 
-    if (policy.onOverflow === 'reject') {
+    if (!laneHasRoom && lane.onOverflow === 'reject') {
       throw new RequestRejectedByPolicyError(
         opts.requestId,
         opts.kind,
-        modelId,
+        modelId ?? '-',
         `another ${opts.kind} request is already running on this model`
       )
     }
 
-    if (st.waiters.length >= policy.maxQueueDepth) {
+    if (!laneHasRoom && st.waiters.length >= lane.maxQueueDepth) {
       throw new RequestRejectedByPolicyError(
         opts.requestId,
         opts.kind,
-        modelId,
+        modelId ?? '-',
         `request queue for this model is full (${st.waiters.length} waiting)`
       )
+    }
+
+    if (gate && queuedOf(sessionId) >= gate.maxQueued) {
+      if (
+        keyStates.get(key) === st &&
+        st.active <= 0 &&
+        !st.exclusiveActive &&
+        st.waiters.length === 0
+      ) {
+        keyStates.delete(key)
+      }
+      throw !sessionHasRoom && gate.maxQueued === 0
+        ? new SessionLimitExceededError(sessionId, 'maxActiveRequests', gate.maxActive)
+        : new SessionLimitExceededError(sessionId, 'maxQueuedRequests', gate.maxQueued)
     }
 
     // A parent abort while queued must not leave this begin behind a busy lane
@@ -738,21 +907,23 @@ export function createRequestRegistry(options?: {
           kind: opts.kind,
           modelId,
           enqueuedAt: Date.now(),
+          topLevel,
+          gate,
           resolve,
           reject,
           timer: undefined,
           exclusive,
           cap: maxConcurrent
         }
-        if (policy.queueTimeoutMs !== undefined) {
-          const timeoutMs = policy.queueTimeoutMs
+        if (lane.queueTimeoutMs !== undefined) {
+          const timeoutMs = lane.queueTimeoutMs
           waiter.timer = setTimeout(() => {
             removeWaiter(key, waiter)
             reject(
               new RequestRejectedByPolicyError(
                 opts.requestId,
                 opts.kind,
-                modelId,
+                modelId ?? '-',
                 `timed out waiting ${timeoutMs}ms for a slot on this model`
               )
             )
@@ -770,19 +941,29 @@ export function createRequestRegistry(options?: {
       parent?.removeEventListener('abort', onParentAbortWhileQueued)
     }
 
-    return granted ? { slotKey: key, exclusive } : { slotKey: undefined, exclusive: false }
+    // A granted waiter took its session's place in `drain`.
+    return granted
+      ? { slotKey: key, exclusive, place: gate !== undefined }
+      : { slotKey: undefined, exclusive: false, place: false }
   }
 
   /**
    * Grant the lane to as many FIFO-head waiters as now fit: an exclusive writer
    * only when the lane is idle, readers up to each one's own cap. Stops at the
-   * first head that can't be admitted, so FIFO order holds. Deletes the
+   * first head that can't be admitted, so FIFO order holds. A waiter whose
+   * session holds all its active places is passed over, not waited for, so one
+   * session's backlog never holds up another session's requests. Deletes the
    * `KeyState` once fully idle.
    */
   function drain(st: KeyState, key: string): void {
-    while (st.waiters.length > 0) {
-      const head = st.waiters[0]
+    let index = 0
+    while (index < st.waiters.length) {
+      const head = st.waiters[index]
       if (head === undefined) break
+      if (waiterBlocked(head)) {
+        index++
+        continue
+      }
       if (head.exclusive) {
         if (st.exclusiveActive || st.active > 0) break
         st.exclusiveActive = true
@@ -792,12 +973,13 @@ export function createRequestRegistry(options?: {
         st.active++
         if (st.readerCap === undefined) st.readerCap = head.cap
       }
-      st.waiters.shift()
+      st.waiters.splice(index, 1)
       waitersById.delete(head.key)
       if (head.timer !== undefined) {
         clearTimeout(head.timer)
         head.timer = undefined
       }
+      if (head.gate) takePlace(head.sessionId)
       head.resolve(true)
     }
     if (st.active <= 0 && !st.exclusiveActive && st.waiters.length === 0) {
@@ -850,6 +1032,7 @@ export function createRequestRegistry(options?: {
       // guarantees the slot is freed even if a deferred cleanup throws,
       // otherwise a throwing teardown would strand the queue forever.
       if (entry.slotKey !== undefined) releaseSlot(entry.slotKey, entry.exclusive)
+      if (entry.holdsPlace) releasePlace(entry.ctx.sessionId)
       disposingEntries.delete(entry)
       // The id is free for reuse only now that native teardown is complete.
       disposingIds.delete(entry.ctx.registryKey)
@@ -960,20 +1143,26 @@ export function createRequestRegistry(options?: {
     // controller / scope behind. This may await: a gated `(kind, modelId)` at
     // capacity queues the begin FIFO and resolves once a slot frees (or rejects
     // on overflow / queue-depth cap / timeout).
+    const topLevel = !(
+      beginOpts.parentSignal !== undefined && entrySignals.has(beginOpts.parentSignal)
+    )
+    const gate = sessionId !== OWNER_SESSION_ID && topLevel ? gateOf(sessionId) : undefined
     let slotKey: string | undefined
     let exclusive = false
+    let holdsPlace = false
     if (!preCancel) {
       // Plain try/catch, not `.catch()`, so admission adds no extra microtask
       // and observers still see the request registered on the same tick.
-      let acquired: { slotKey: string | undefined; exclusive: boolean }
+      let acquired: { slotKey: string | undefined; exclusive: boolean; place: boolean }
       try {
-        acquired = await acquireSlot(opts, sessionId, registryKey, deadline)
+        acquired = await acquireSlot(opts, sessionId, registryKey, deadline, gate, topLevel)
       } catch (err) {
         settlePending()
         throw err
       }
       slotKey = acquired.slotKey
       exclusive = acquired.exclusive
+      holdsPlace = acquired.place
 
       // The only interleaving point in this otherwise synchronous body is the
       // await above. A duplicate id could (astronomically unlikely) have landed
@@ -981,6 +1170,7 @@ export function createRequestRegistry(options?: {
       // rather than stranding it on the conflicting throw.
       if (entries.has(registryKey)) {
         if (slotKey !== undefined) releaseSlot(slotKey, exclusive)
+        if (holdsPlace) releasePlace(sessionId)
         settlePending()
         throw new RequestIdConflictError(opts.requestId)
       }
@@ -1041,6 +1231,8 @@ export function createRequestRegistry(options?: {
     })
     const entry: RegistryEntry = {
       ctx,
+      topLevel,
+      holdsPlace,
       controller,
       scope,
       detachParent,
@@ -1053,6 +1245,7 @@ export function createRequestRegistry(options?: {
       deadline
     }
     entries.set(registryKey, entry)
+    entrySignals.add(controller.signal)
     settlePending()
     logLifecycle('begin', ctx)
     if (deadline) {
@@ -1108,6 +1301,31 @@ export function createRequestRegistry(options?: {
 
   function list(): RequestContext[] {
     return Array.from(entries.values(), (e) => e.ctx)
+  }
+
+  function sessionRequests(sessionId: string): SessionRequestSnapshot[] {
+    const snapshots: SessionRequestSnapshot[] = []
+    for (const { waiter } of waitersById.values()) {
+      if (waiter.sessionId !== sessionId || !waiter.topLevel) continue
+      snapshots.push({
+        requestId: waiter.requestId,
+        kind: waiter.kind,
+        modelId: waiter.modelId,
+        state: 'queued',
+        since: waiter.enqueuedAt
+      })
+    }
+    for (const entry of [...entries.values(), ...disposingEntries]) {
+      if (entry.ctx.sessionId !== sessionId || !entry.topLevel) continue
+      snapshots.push({
+        requestId: entry.ctx.requestId,
+        kind: entry.ctx.kind,
+        modelId: entry.ctx.modelId,
+        state: 'active',
+        since: entry.startedAt
+      })
+    }
+    return snapshots
   }
 
   function overdue(): RequestContext[] {
@@ -1205,7 +1423,7 @@ export function createRequestRegistry(options?: {
         new RequestRejectedByPolicyError(
           waiter.requestId,
           waiter.kind,
-          waiter.modelId,
+          waiter.modelId ?? '-',
           `queued request cancelled (${reason})`
         )
       )
@@ -1296,6 +1514,7 @@ export function createRequestRegistry(options?: {
     begin,
     get,
     list,
+    sessionRequests,
     overdue,
     cancel,
     cancelAll,
@@ -1314,10 +1533,14 @@ export function createRequestRegistry(options?: {
     // Test-only: the number of live per-`(kind, modelId)` admission
     // states. Lets the queue tests assert the map empties on drain /
     // dispose (no `KeyState` leak). Also off the public interface.
-    __keyStateSize: () => keyStates.size
+    __keyStateSize: () => keyStates.size,
+    // Test-only: the number of sessions holding active places, so the limit
+    // tests can assert a session's accounting is gone once its work has ended.
+    __sessionPlacesSize: () => sessionPlaces.size
   } as RequestRegistry & {
     __cancelBeforeBeginSize: () => number
     __keyStateSize: () => number
+    __sessionPlacesSize: () => number
   }
 }
 

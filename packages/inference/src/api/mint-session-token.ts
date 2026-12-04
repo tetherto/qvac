@@ -1,5 +1,6 @@
 import { send } from '@/dispatch'
 import { InvalidResponseError } from '@/errors/index'
+import type { SessionLimits } from '@/schemas/session'
 
 export interface SessionTokenOptions {
   /** Label of the session in runtime logs. */
@@ -10,6 +11,8 @@ export interface SessionTokenOptions {
    * that need no permission.
    */
   grant: readonly string[]
+  /** Limits on the session's requests. Unlimited when omitted. */
+  limits?: SessionLimits
 }
 
 /** What the owner hands to the caller process. */
@@ -30,7 +33,9 @@ export interface SessionAccess {
  * starts the runtime's listener: a Unix domain socket, or a named pipe on
  * Windows, that only the current user can connect to.
  *
- * @param options - `grant` limits the session; `name` labels it in logs.
+ * @param options - `grant` sets what the session may call; `limits` caps how
+ *   many of its requests may be active and queued at once; `name` labels it in
+ *   logs.
  * @returns The descriptor and the id the session will have.
  * @throws {SessionGrantInvalidError} When the grant names a permission the
  *   runtime does not have.
@@ -46,7 +51,8 @@ export async function mintSessionToken(options: SessionTokenOptions): Promise<Se
   const response = await send({
     type: 'mintSessionToken',
     grant: [...options.grant],
-    ...(options.name && { name: options.name })
+    ...(options.name && { name: options.name }),
+    ...(options.limits && { limits: { ...options.limits } })
   })
   if (response.type !== 'mintSessionToken') {
     throw new InvalidResponseError('mintSessionToken')

@@ -82,6 +82,8 @@ interface Processes {
     closeFile: string
     /** One line "<sessionId> <requestId>" per `wait` stream the engine aborted. */
     abortedFile: string
+    /** Created to ask the owner for `getSessionUsage`; the answer is `<usageFile>.json`. */
+    usageFile: string
   }>
   /** Runs the owner process in `mode` and returns what it wrote. */
   runOwner(mode: string): Promise<Json>
@@ -112,7 +114,8 @@ async function withProcesses(
         owner,
         access: minted['access'] as Record<string, Json>,
         closeFile: `${resultFile}.close`,
-        abortedFile: `${resultFile}.aborted`
+        abortedFile: `${resultFile}.aborted`,
+        usageFile: `${resultFile}.usage`
       }
     },
     async runOwner(mode) {
@@ -308,6 +311,55 @@ test('a cancel, a two-way stream and a killed caller reach only their own sessio
     )
     t.is(later['connected'], true, 'the runtime accepts another caller afterwards')
     t.ok(owner.alive(), 'the owner process is still running')
+  })
+})
+
+test('a session’s limit refuses its extra request, and a killed caller leaves no usage behind', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startOwner, startCaller }) => {
+    const { access, abortedFile, usageFile } = await startOwner()
+    const usage = async (): Promise<Json[]> => {
+      fs.rmSync(`${usageFile}.json`, { force: true })
+      fs.writeFileSync(usageFile, '')
+      return (await resultOf(`${usageFile}.json`, 'the owner to report usage'))[
+        'sessions'
+      ] as Json[]
+    }
+
+    const limitedProcess = startCaller('limited', access['limited']!)
+    const limited = await resultOf(`${limitedProcess.resultFile}.ready`, 'the limited caller')
+    const sessionId = String(limited['sessionId'])
+
+    t.comment('the second request of a session limited to one')
+    t.is(errorOf(limited['refused'])['code'], ERROR_CODES.SESSION_LIMIT_EXCEEDED)
+    t.is(typedOf(limited['refused'])['limit'], 'maxActiveRequests')
+    t.is(typedOf(limited['refused'])['recoverable'], true, 'the caller may try again later')
+
+    t.comment('the owner’s usage report')
+    const session = (await usage()).find((entry) => entry['sessionId'] === sessionId)
+    t.alike(session?.['limits'], { maxActiveRequests: 1, maxQueuedRequests: 0 })
+    t.is(session?.['activeRequests'], 1)
+    t.is(session?.['queuedRequests'], 0)
+    t.alike(
+      (session?.['requests'] as Json[]).map((request) => request['requestId']),
+      ['limited-1'],
+      'the refused request is not in the report'
+    )
+
+    t.comment('the caller is killed during its request')
+    forceKill(limitedProcess.child)
+    await limitedProcess.child.exited
+    await waitUntil(
+      () => fs.existsSync(abortedFile) && readText(abortedFile).includes(`${sessionId} limited-1`),
+      'the engine to abort the request of the killed caller'
+    )
+    let left: Json[] = await usage()
+    while (left.some((entry) => entry['sessionId'] === sessionId)) {
+      await sleep(50)
+      left = await usage()
+    }
+    t.pass('the lost session is gone from the usage report')
   })
 })
 

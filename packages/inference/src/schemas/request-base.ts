@@ -70,6 +70,7 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'getLoadedModelInfo',
   'getModelInfo',
   'getRuntimeCapabilities',
+  'getSessionUsage',
   'getSystemResources',
   'heartbeat',
   'loggingStream',

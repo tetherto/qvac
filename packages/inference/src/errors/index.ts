@@ -1171,6 +1171,51 @@ export class SessionGrantInvalidError extends QvacErrorBase {
   }
 }
 
+/**
+ * A session started a request while it already had as many requests as its
+ * limits allow: `maxActiveRequests` running and `maxQueuedRequests` waiting.
+ * The request was refused before it started, so it holds nothing. Trying again
+ * once one of the session's requests has ended can succeed.
+ */
+export class SessionLimitExceededError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly limit: 'maxActiveRequests' | 'maxQueuedRequests'
+  readonly value: number
+  readonly recoverable = true
+
+  constructor(
+    sessionId: string,
+    limit: 'maxActiveRequests' | 'maxQueuedRequests',
+    value: number,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.SESSION_LIMIT_EXCEEDED,
+        [
+          sessionId,
+          limit === 'maxActiveRequests'
+            ? `it has ${value} active request(s), its maxActiveRequests, and may queue none`
+            : `it has ${value} queued request(s), its maxQueuedRequests`
+        ],
+        cause
+      )
+    )
+    this.sessionId = sessionId
+    this.limit = limit
+    this.value = value
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return {
+      sessionId: this.sessionId,
+      limit: this.limit,
+      value: this.value,
+      recoverable: this.recoverable
+    }
+  }
+}
+
 export class OwnerOnlyError extends QvacErrorBase {
   readonly operation: string
   readonly sessionId: string

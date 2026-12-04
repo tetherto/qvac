@@ -4,7 +4,7 @@ import {
   createRequestRegistry as createRegistry,
   type RequestRegistry
 } from '@/runtime/request-registry'
-import { assertSessionOpen } from '@/runtime/session-registry'
+import { assertSessionOpen, getSessionLimits } from '@/runtime/session-registry'
 import type { Logger, LogTransport } from '@/logging/types'
 import type { LogLevel } from '@qvac/logging'
 
@@ -258,7 +258,7 @@ function installDefaultPolicies(r: RequestRegistry): void {
 
 export function getRequestRegistry(): RequestRegistry {
   if (!registry) {
-    registry = createRegistry({ assertSessionOpen })
+    registry = createRegistry({ assertSessionOpen, sessionLimits: getSessionLimits })
     installDefaultPolicies(registry)
   }
   return registry
