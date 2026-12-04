@@ -12,6 +12,7 @@ import {
   extractToolChoice,
   withToolChoice,
   InvalidToolChoiceError,
+  InvalidReasoningEffortError,
   hoistInstructions
 } from '@/serve/extensions/openai/schemas/common'
 import {
@@ -737,6 +738,35 @@ describe('chat reasoning_effort', () => {
   it('leaves the model default in effect for omitted and null effort', () => {
     for (const request of [body, { ...body, reasoning_effort: null }]) {
       assert.equal(toSdkChatArgs(chatCompletionsBody.parse(request)).generationParams, undefined)
+    }
+  })
+
+  it('turns reasoning off for none instead of passing a level', () => {
+    for (const extra of [{}, { reasoning_budget: false }, { reasoning_budget: 0 }]) {
+      const request = chatCompletionsBody.parse({ ...body, ...extra, reasoning_effort: 'none' })
+      assert.deepEqual(toSdkChatArgs(request).generationParams, { reasoningBudget: 0 })
+    }
+  })
+
+  it('rejects none with reasoning turned on', () => {
+    for (const budget of [true, -1]) {
+      const request = chatCompletionsBody.parse({
+        ...body,
+        reasoning_effort: 'none',
+        reasoning_budget: budget
+      })
+      assert.throws(() => toSdkChatArgs(request), InvalidReasoningEffortError)
+    }
+  })
+
+  it('rejects a level with reasoning turned off', () => {
+    for (const budget of [false, 0]) {
+      const request = chatCompletionsBody.parse({
+        ...body,
+        reasoning_effort: 'low',
+        reasoning_budget: budget
+      })
+      assert.throws(() => toSdkChatArgs(request), InvalidReasoningEffortError)
     }
   })
 })

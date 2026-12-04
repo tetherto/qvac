@@ -20,6 +20,10 @@ export const modelObject = z.object({
 
 export const reasoningEffort = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 
+// OpenAI's `none` is not an SDK level: it turns thinking off, which the SDK
+// does with `reasoningBudget: 0`.
+export const requestReasoningEffort = z.enum(['none', ...reasoningEffort.options])
+
 export const responseFormat = z.union([
   z.object({ type: z.literal('text') }),
   z.object({ type: z.literal('json_object') }),
@@ -273,6 +277,13 @@ export class InvalidToolChoiceError extends Error {
   }
 }
 
+export class InvalidReasoningEffortError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidReasoningEffortError'
+  }
+}
+
 const TOOL_CHOICE_MODES = new Set(['auto', 'none', 'required'])
 
 /**
@@ -465,7 +476,7 @@ export function extractResponseFormat(body: Record<string, unknown>): ResponseFo
 export function extractGenerationParams(
   body: Record<string, unknown>,
   altTokenField?: string,
-  effort?: GenerationParams['reasoningEffort'] | null
+  effort?: z.infer<typeof requestReasoningEffort> | null
 ): GenerationParams | undefined {
   const params: GenerationParams = {}
 
@@ -484,11 +495,28 @@ export function extractGenerationParams(
     params.predict = body[altTokenField] as number
   }
 
-  if (typeof effort === 'string') params.reasoningEffort = effort
   if (typeof body['reasoning_budget'] === 'boolean') {
     params.reasoningBudget = body['reasoning_budget'] ? -1 : 0
   } else if (body['reasoning_budget'] === -1 || body['reasoning_budget'] === 0) {
     params.reasoningBudget = body['reasoning_budget']
+  }
+
+  // A request that both turns reasoning off and sets a level would fail in the
+  // add-on, which also cannot say which prompt of a batch set it.
+  if (effort === 'none') {
+    if (params.reasoningBudget === -1) {
+      throw new InvalidReasoningEffortError(
+        '"reasoning_effort" "none" turns reasoning off, but "reasoning_budget" turns it on.'
+      )
+    }
+    params.reasoningBudget = 0
+  } else if (typeof effort === 'string') {
+    if (params.reasoningBudget === 0) {
+      throw new InvalidReasoningEffortError(
+        `"reasoning_effort" ${JSON.stringify(effort)} needs reasoning, but "reasoning_budget" turns it off.`
+      )
+    }
+    params.reasoningEffort = effort
   }
 
   return Object.keys(params).length > 0 ? params : undefined
