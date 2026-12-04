@@ -22,7 +22,10 @@ import {
   ModelReconfiguredError,
   OwnerOnlyError,
   CapabilityNotGrantedError,
-  SessionGrantInvalidError
+  SessionGrantInvalidError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError
 } from '@/utils/errors-server'
 
 export class RPCError extends Error {
@@ -284,6 +287,20 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readStringField(response.typedFields, 'sessionId', ''),
       readStringField(response.typedFields, 'permission', ''),
       readStringField(response.typedFields, 'details', ''),
+      response.cause
+    ),
+  ENDPOINT_PROTOCOL_INCOMPATIBLE: (response) => {
+    const supported = response.typedFields?.['supported']
+    return new EndpointProtocolIncompatibleError(
+      readStringField(response.typedFields, 'offered', 'unknown'),
+      Array.isArray(supported) ? supported.filter((v): v is number => typeof v === 'number') : [],
+      response.cause
+    )
+  },
+  SESSION_TOKEN_REJECTED: (response) => new SessionTokenRejectedError(response.cause),
+  SESSION_ENDPOINT_UNAVAILABLE: (response) =>
+    new SessionEndpointUnavailableError(
+      readStringField(response.typedFields, 'details', response.message),
       response.cause
     )
 }

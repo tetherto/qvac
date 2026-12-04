@@ -123,6 +123,11 @@ export const ERROR_CODES = {
   MODEL_RECONFIGURED: 53624,
   CAPABILITY_NOT_GRANTED: 53625,
   SESSION_GRANT_INVALID: 53626,
+  ENDPOINT_PROTOCOL_INCOMPATIBLE: 53627,
+  SESSION_TOKEN_REJECTED: 53628,
+  SESSION_ENDPOINT_UNAVAILABLE: 53629,
+  ENDPOINT_CONNECTION_LOST: 53630,
+  ENDPOINT_CONNECT_FAILED: 53631,
 
   // System / runtime (53,500-53,699)
   FFMPEG_NOT_AVAILABLE: 53500,
@@ -639,6 +644,29 @@ const errorDefinitions: ErrorCodesMap = {
     name: 'SESSION_GRANT_INVALID',
     message: (sessionId: string, details: string) =>
       `Session "${sessionId}" was not opened: its grant is invalid: ${details}`
+  },
+  [ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE]: {
+    name: 'ENDPOINT_PROTOCOL_INCOMPATIBLE',
+    message: (offered: string, supported: string) =>
+      `Runtime endpoint protocol ${offered} is not supported; this side supports ${supported}`
+  },
+  [ERROR_CODES.SESSION_TOKEN_REJECTED]: {
+    name: 'SESSION_TOKEN_REJECTED',
+    message: 'The session token is unknown, expired or already used'
+  },
+  [ERROR_CODES.SESSION_ENDPOINT_UNAVAILABLE]: {
+    name: 'SESSION_ENDPOINT_UNAVAILABLE',
+    message: (details: string) => `The runtime cannot accept session connections: ${details}`
+  },
+  [ERROR_CODES.ENDPOINT_CONNECTION_LOST]: {
+    name: 'ENDPOINT_CONNECTION_LOST',
+    message: (sessionId: string) =>
+      `The connection of session "${sessionId}" to the runtime ended; the session is gone`
+  },
+  [ERROR_CODES.ENDPOINT_CONNECT_FAILED]: {
+    name: 'ENDPOINT_CONNECT_FAILED',
+    message: (reason: string, details: string) =>
+      `Could not connect to the runtime (${reason}): ${details}`
   },
 
   // System / runtime

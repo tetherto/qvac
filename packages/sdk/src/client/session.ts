@@ -184,6 +184,13 @@ export async function closeSessionRecord(
     }
   }
   assertNotEnded()
+  // A session on another process's runtime ends with its connection: the
+  // runtime closes it when the connection ends.
+  if (record.connection) {
+    endSession(record, 'closed')
+    record.connection.end()
+    return
+  }
   await record.opened
   // The owner's close can end the session during the wait. Sending then
   // would start a new worker only to close a session it never had.
@@ -200,7 +207,7 @@ export async function closeSessionRecord(
   }
 }
 
-function createSessionHandle(
+export function createSessionHandle(
   record: SessionRecord,
   name: string | undefined,
   grant: readonly string[] | undefined

@@ -20,7 +20,13 @@ session management calls (`open_session`, `close_session`) raise
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
+from collections.abc import (
+    AsyncIterable,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Sequence,
+)
 from typing import Any
 
 from ._api import generate_client_request_id
@@ -44,6 +50,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "deleteCache",
         "startRpcServer",
         "stopRpcServer",
+        "mintSessionToken",
         "openSession",
         "closeSession",
     }
@@ -149,9 +156,13 @@ class Session:
         name: str | None,
         on_closed: Callable[[Session], None] | None = None,
         grant: tuple[str, ...] | None = None,
+        disconnect: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._owner = owner
         self._on_closed = on_closed
+        # Set for a session on another process's runtime: it ends with its
+        # connection, and the runtime closes it then.
+        self._disconnect = disconnect
         self.session_id = session_id
         self.name = name
         # The permissions the session was opened with; None when unrestricted.
@@ -177,6 +188,9 @@ class Session:
         self._transport.end("closed")
         if self._on_closed is not None:
             self._on_closed(self)
+        if self._disconnect is not None:
+            await self._disconnect()
+            return
         response = await asyncio.shield(
             self._owner.call({"type": "closeSession", "sessionId": self.session_id})
         )

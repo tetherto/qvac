@@ -127,7 +127,11 @@ export default {
       dependencies: 'auto',
       metroConfig: './metro.config.js',
       qvacConfig: './fixtures/qvac.config.e2e.mobile.json',
-      expoPlugins: [['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]],
+      expoPlugins: [
+        ['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }],
+        // Packs the caller worklet of the shared-runtime tests.
+        'shared-runtime-caller-worklet'
+      ],
       assets: {
         patterns: [
           './assets/audio/**/*',

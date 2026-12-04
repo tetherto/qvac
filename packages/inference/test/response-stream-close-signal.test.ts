@@ -1,16 +1,14 @@
 import test from 'brittle'
-import net from 'node:net'
-import os from 'node:os'
-import path from 'node:path'
+import net from 'bare-net'
 import RPC from 'bare-rpc'
 import type { AbortSignal } from 'bare-abort-controller'
-import { EventEmitter } from 'node:events'
+import EventEmitter from 'bare-events'
 import { AbortController } from 'bare-abort-controller'
 import {
   createResponseStreamLoggingErrors,
   createWorkerRpc,
   signalOnCancelOrStreamClose
-} from '@/server/rpc/rpc-utils'
+} from '@/endpoint/rpc-utils'
 
 interface Opened {
   signal: AbortSignal | null
@@ -20,10 +18,6 @@ interface Opened {
 // A worker RPC session over a socket. `onRequest` handles each request and
 // returns its response stream, if it opened one.
 async function rpcPair(onRequest: (req: RPC.IncomingRequest) => RPC.OutgoingStream | undefined) {
-  const socketPath = path.join(
-    os.tmpdir(),
-    `qvac-response-stream-close-${process.pid}-${Date.now()}.sock`
-  )
   const opened: Opened[] = []
   const sockets: net.Socket[] = []
   const server = net.createServer((socket) => {
@@ -32,8 +26,10 @@ async function rpcPair(onRequest: (req: RPC.IncomingRequest) => RPC.OutgoingStre
       opened.push({ signal: req.signal, responseStream: onRequest(req) })
     })
   })
-  await new Promise<void>((resolve) => server.listen(socketPath, resolve))
-  const clientSocket = net.connect(socketPath)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('No TCP address')
+  const clientSocket = net.createConnection(address.port, '127.0.0.1')
   await new Promise<void>((resolve) => clientSocket.once('connect', () => resolve()))
   const client = new RPC(clientSocket as never, () => {})
   return {
@@ -94,7 +90,7 @@ test('the request signal aborts when the client cancels a request waiting for it
   reply.catch(() => {})
   t.ok(await waitFor(() => pair.opened.length === 1), 'the worker received the request')
   const signal = pair.opened[0]!.signal
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await new Promise<void>((resolve) => setTimeout(() => resolve(), 50))
   t.absent(signal!.aborted, 'nothing aborts it while the client waits')
 
   req.cancel()
@@ -130,7 +126,8 @@ test('a client that disconnects mid-stream closes the response stream without th
 
   const req = pair.client.request(1)
   req.send('{}', 'utf-8')
-  req.createResponseStream({ encoding: 'utf-8' })
+  // Bare destroys the client's own stream with the channel error when its socket goes.
+  req.createResponseStream({ encoding: 'utf-8' }).on('error', () => {})
   t.ok(await waitFor(() => pair.opened.length === 1), 'the worker opened the stream')
   const { signal, responseStream } = pair.opened[0]!
 

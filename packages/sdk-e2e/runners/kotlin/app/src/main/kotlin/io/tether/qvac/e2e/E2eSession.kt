@@ -119,7 +119,7 @@ object E2eSession {
         val calls = Calls(wire, resources, File(app.cacheDir, "e2e-scratch"))
         val interpreter = Interpreter(resources, calls, host.fixtureRoot, ::log, restartWorker = transport::restart)
         log("✅ Worker ready")
-        return Runtime(client, wire, resources, calls, interpreter)
+        return Runtime(client, wire, resources, calls, interpreter, callerProcesses = false)
     }
 
     private fun readAsset(app: Context, path: String): String = app.assets.open(path).bufferedReader().use { it.readText() }

@@ -471,6 +471,44 @@ upstream VLA Zod schema. Unsupported schema constructs fail generation instead
 of silently degrading to an empty DTO. The generated schema namespace is large
 by design; edit the exporter/generator, never generated DTOs.
 
+### Sessions in another process
+
+The process that started the worker mints a descriptor for one session, and
+another process opens that session with it:
+
+```kotlin
+// In the owner process:
+val minted = client.mintSessionToken(
+    MintSessionTokenRequest(grant = listOf("runtime/loadModel", "transcription/transcribe")),
+)
+// Pass minted.descriptor to the other process on a channel only it reads,
+// such as its standard input: the descriptor holds the session's token.
+
+// In the other process, which starts no worker:
+val session = connectSession(descriptor, client = "indexer")
+try {
+    session.heartbeat()
+} finally {
+    session.close()
+}
+```
+
+- A descriptor opens one session, once, within 60 seconds of the mint. A used,
+  expired or unknown one fails with `QvacKnownException.ServerSessionTokenRejected`.
+- The session has the grant the owner chose. A call outside it fails with
+  `ServerCapabilityNotGranted`, and an owner-only operation with `ServerOwnerOnly`.
+- `session.close()` ends the connection, and the runtime closes the session. When
+  the connection ends otherwise, a call in progress fails with
+  `ServerEndpointConnectionLost` and later calls with `QvacSessionClosedException`
+  (reason `disconnected`).
+- Connecting fails with `ServerEndpointConnectFailed` when nothing listens at the
+  address (`reason` `unreachable`), when the handshake takes longer than
+  `timeout` (5 seconds by default; `timeout`), or when the process at the address
+  does not hold the token (`wrong-runtime`).
+- The desktop JVM connects over a Unix domain socket, which needs JDK 16 or newer,
+  or over a named pipe on Windows. On Android the socket file is in the owner
+  app's private storage, so only processes of the same app can connect.
+
 ## Bare-RPC
 
 Both transports speak bare-rpc through Holepunch's

@@ -1,5 +1,12 @@
 /// <reference types="bare" />
 
+import { socketSessionEndpoint } from '@/endpoint/listener'
+import { registerSessionEndpoint } from '@/runtime/session-endpoint'
+
+// The listener serves requests through request dispatch, so dispatch cannot
+// import it; an entry module registers it once every module has loaded.
+registerSessionEndpoint(socketSessionEndpoint)
+
 export { registerRpcServerProvider } from '@/rpc/provider'
 
 // Public API: the operations, engine lifecycle and explicit plugin assembly, and
@@ -67,6 +74,9 @@ export {
   suspend,
   resume,
   state,
+  mintSessionToken,
+  type SessionTokenOptions,
+  type SessionAccess,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
@@ -75,6 +85,15 @@ export {
   VLA_DEFAULT_IMAGE_SIZE,
   type FinetuneHandle
 } from '@/api/index'
+
+// A session on a runtime that another process owns.
+export {
+  connectSession,
+  type ConnectSessionOptions,
+  type EndpointSession,
+  type EndpointDuplex,
+  type EndpointRequestOptions
+} from '@/endpoint/client'
 
 // Engine lifecycle and explicit plugin assembly. No plugins are registered by
 // default: an app assembles the engines it needs via `plugins([...])` or the

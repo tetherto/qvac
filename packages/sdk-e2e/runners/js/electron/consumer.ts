@@ -59,6 +59,7 @@ import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { BatchCompletionExecutor } from '../shared/executors/batch-completion-executor.js'
 import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-executor.js'
 import { SessionExecutor } from '../shared/executors/session-executor.js'
+import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 import { SnapStorageExecutor } from '../shared/executors/node/snap-storage-executor.js'
 import { runSnapRefreshProbe as executeSnapRefreshProbe } from './snap-refresh-probe.js'
@@ -211,6 +212,7 @@ export const executor = createExecutor({
     new ConfigExecutor(),
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
+    new NodeSharedRuntimeExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {

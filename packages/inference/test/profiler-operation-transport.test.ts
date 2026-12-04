@@ -1,15 +1,14 @@
 import test from 'brittle'
 import {
-  sourceTypeSchema,
   buildOperationEvent,
   extractProfilingMeta,
   clearAggregator,
   getAggregates,
   recordEvent,
-  type OperationEvent,
   type ProfilingEvent
-} from '@qvac/inference/surface'
-import { injectProfilingIntoString } from '@/server/rpc/profiling/context'
+} from '@/profiling'
+import { sourceTypeSchema, type OperationEvent } from '@/schemas'
+import { injectProfilingIntoString } from '@/profiling/profiler'
 
 test('sourceType: accepts expected values and rejects unknown', (t) => {
   const expected = ['hyperdrive', 'http', 'registry', 'filesystem']
