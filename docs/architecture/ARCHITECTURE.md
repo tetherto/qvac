@@ -139,6 +139,8 @@ Closing a session cancels and drains its requests, disposes its vector indexes, 
 
 `mintSessionToken({ grant })` gives another process a descriptor: the runtime's address and a token that opens one session, once, within 60 seconds. `connectSession(descriptor)` in that process returns a session handle. The runtime closes a caller's session when its connection ends.
 
+The owner can give a session `limits`: at most `maxActiveRequests` admitted and `maxQueuedRequests` waiting. The request registry enforces them when a request begins, before it does any work, and refuses a request beyond them with `SessionLimitExceededError`. A request held back by its own session's limit lets other sessions' requests pass it on a model's admission lane. `getSessionUsage()` reports each session's queued and active requests and its model leases, with ids, kinds and counts only; memory and compute of a shared model are not divided by session.
+
 ## Plugin Architecture
 
 A `QvacPlugin` defines a canonical model type, addon metadata, a load-config schema, a model factory, and handlers. Plugins can also provide artifact resolution and memory-fit hooks. Handlers declare Zod request and response schemas for unary, streaming, and duplex operations. Direct Bare consumers register the plugins they need. The SDK default entry registers the built-in set, and a custom bundle registers its configured subset.
