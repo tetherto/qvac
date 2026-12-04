@@ -33,11 +33,11 @@ coverage denominator.
 
 ## CI
 
-| Trigger                                                                        | Where                                             | What runs                                                                                                            |
-| ------------------------------------------------------------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| PR changing the CLI                                                            | cli `test:unit` in `pr-checks.yml`                | `tsx` harness typecheck and unit tests (no models, no live servers), via `npm run test:bench-serve-openai-providers` |
-| `benchmarks.yml` dispatch, `packages=cli`                                      | cli `benchmark` `report` configuration            | provider-free coverage JSON + Markdown preview on GitHub-hosted infra                                                |
-| `benchmarks.yml` dispatch, `configs=darwin-arm64-live`, `args=smoke` or `full` | cli `benchmark` `darwin-arm64-live` configuration | live providers on the self-hosted GPU runner, in the `release` environment                                           |
+| Trigger                                                                        | Where                                                   | What runs                                                                                                            |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| PR changing `@qvac/sdk-tools`                                                  | sdk-tools `test:unit` in `sdk-checks.yml`               | `tsx` harness typecheck and unit tests (no models, no live servers), via `npm run test:bench-serve-openai-providers` |
+| `benchmarks.yml` dispatch, `packages=sdk-tools`                                | sdk-tools `benchmark` `report` configuration            | provider-free coverage JSON + Markdown preview on GitHub-hosted infra                                                |
+| `benchmarks.yml` dispatch, `configs=darwin-arm64-live`, `args=smoke` or `full` | sdk-tools `benchmark` `darwin-arm64-live` configuration | live providers on the self-hosted GPU runner, in the `release` environment                                           |
 
 A dispatch runs the commit its ref pointed at when dispatched. The live job
 checks that the checkout is exactly that full 40-character commit SHA before it
@@ -51,11 +51,11 @@ runner-level service rather than a workflow action.
 The `report` configuration does not use models, provider servers, protected
 configuration, environments, or self-hosted runners. It fetches the OpenAI
 specification, compares it with the checked-out QVAC router, and uploads the
-preview as `cli-benchmark-report`. npm dependencies resolve from the version
+preview as `sdk-tools-benchmark-report`. npm dependencies resolve from the version
 ranges in `packages/sdk-tools/package.json`, because this monorepo intentionally does
 not commit package-level npm lockfiles.
 
-The full three-provider sweep is **not** part of the CLI's PR checks. It needs local
+The full three-provider sweep is **not** part of the package's PR checks. It needs local
 LM Studio / Ollama / `qvac-sdk serve` and the shared GGUF on a `qvac-macos*-gpu`
 runner, with the runtime config and environment manifest supplied by `release`
 environment variables (never from the checked-out tree).

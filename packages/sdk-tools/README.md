@@ -646,7 +646,7 @@ trailing `npm install`.
   `sdk-source:workspace` script (builds `packages/sdk` and links it via
   `npm install ../sdk`), so a CLI change can rely on unreleased SDK code without
   a published version or any type cast.
-- PRs into `release-cli-*` test against **both** the in-repo SDK and the
+- PRs into `release-sdk-tools-*` test against **both** the in-repo SDK and the
   `package.json`-pinned **published** SDK. Both must pass: the published leg
   proves the CLI works against the exact SDK version it will ship against. If it
   fails, widen the committed `@qvac/sdk` range to a published version that

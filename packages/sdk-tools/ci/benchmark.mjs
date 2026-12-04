@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// cli's benchmark, main's serve OpenAI provider comparison: `live` sweeps (BENCHMARK_ARGS smoke or full) on the
+// sdk-tools' benchmark, main's serve OpenAI provider comparison: `live` sweeps (BENCHMARK_ARGS smoke or full) on the
 // self-hosted GPU Mac, whose runner-local config and manifest BENCHMARK_CONFIG_PATH and BENCHMARK_ENVIRONMENT_PATH name;
 // `report` writes the provider-free coverage preview. Both install the CLI with npm, as main did.
 
