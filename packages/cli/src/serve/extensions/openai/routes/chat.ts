@@ -312,7 +312,7 @@ async function runBlocking(
       drained = await drainCompletion(result, undefined, undefined, undefined, stopOptions(p))
       total = accumulateUsage(total, drained)
 
-      if (round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopReason === 'stopSequence') break
+      if (round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopStringMatched) break
       const extended = foldToolSearch(
         p.tools,
         turnHistory,
@@ -410,7 +410,7 @@ async function runStreaming(
       total = accumulateUsage(total, drained)
 
       const extended =
-        round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopReason === 'stopSequence'
+        round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopStringMatched
           ? null
           : foldToolSearch(
               p.tools,

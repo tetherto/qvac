@@ -314,6 +314,44 @@ describe('drainCompletion stop sequences', () => {
     assert.equal(r.toolCalls.length, 1)
   })
 
+  it('keeps tool_calls when the model stopped on its own stop sequence', async () => {
+    const r = await drainCompletion(
+      fakeRun({
+        toolCalls: [{ id: 'c1', name: 'fn', arguments: {} }],
+        stopReason: 'stopSequence'
+      })
+    )
+    assert.equal(r.stopStringMatched, false)
+    assert.equal(r.finishReason, 'tool_calls')
+  })
+
+  it('returns the text before a match when the run fails after it', async () => {
+    const cancel = recordCancel()
+    const failure = new Error('context overflow')
+    const final = Promise.reject(failure)
+    final.catch(() => {})
+    const run = fakeRun({ tokens: ['a', 'STOP'], final })
+    const events = run.events
+    async function* failingEvents(): AsyncGenerator<unknown> {
+      for await (const event of events) {
+        yield event
+        if ((event as { type: string }).type === 'contentDelta') {
+          const text = (event as { text: string }).text
+          if (text === 'STOP') throw failure
+        }
+      }
+    }
+    const r = await drainCompletion(
+      { ...run, events: failingEvents() } as unknown as CompletionRun,
+      undefined,
+      undefined,
+      undefined,
+      { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'a')
+    assert.equal(r.finishReason, 'stop')
+  })
+
   it('still reports a client cancellation', async () => {
     const cancel = recordCancel()
     await assert.rejects(

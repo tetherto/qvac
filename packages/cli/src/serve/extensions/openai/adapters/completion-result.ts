@@ -13,9 +13,9 @@ export interface DrainedOpenAICompletion extends DrainedCompletion {
 }
 
 function toOpenAiFinishReason(
-  drained: Pick<DrainedCompletion, 'toolCalls' | 'stopReason'>
+  drained: Pick<DrainedCompletion, 'toolCalls' | 'stopReason' | 'stopStringMatched'>
 ): OpenAiFinishReason {
-  if (drained.stopReason === 'stopSequence') return 'stop'
+  if (drained.stopStringMatched) return 'stop'
   if (drained.toolCalls.length > 0) return 'tool_calls'
   return drained.stopReason === 'length' ? 'length' : 'stop'
 }

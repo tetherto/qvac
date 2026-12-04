@@ -1,17 +1,17 @@
 import type { CompletionRun, CompletionStats, ToolCall, ToolCallError } from '@qvac/sdk'
-import { cancel, InferenceCancelledError } from '@qvac/sdk'
+import { cancel } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
 
 export interface StopSequenceOptions {
   sequences: string[]
-  /** Unit tests only; production uses the SDK's `cancel`. */
+  // Unit tests only; production uses the SDK's `cancel`.
   cancelFn?: (opts: { requestId: string }) => Promise<void>
 }
 
 export interface StopMatcher {
-  /** Returns the text safe to emit now; holds back a tail that may start a stop string. */
+  // Returns the text safe to emit now; holds back a tail that may start a stop string.
   push: (chunk: string) => { text: string; matched: boolean }
-  /** The held-back tail, once the stream ended without a match. */
+  // The held-back tail, once the stream ended without a match.
   flush: () => string
 }
 
@@ -79,6 +79,9 @@ export interface DrainedCompletion {
    * A request `stop` string that matched reports `stopSequence`.
    */
   stopReason: string | undefined
+  // True only when a request `stop` string ended the turn. The SDK also reports
+  // `stopSequence` for a model's load-time stop sequences, which is not this.
+  stopStringMatched: boolean
   /** See `completionTokensFromStats`. */
   completionTokens: number
   /**
@@ -127,51 +130,55 @@ export async function drainCompletion(
     onToken?.(chunk)
   }
 
-  for await (const event of result.events) {
-    if (stopped) {
-      if (event.type === 'completionStats') stats = event.stats
-      continue
-    }
-    if (event.type === 'contentDelta') {
-      if (!matcher) {
-        emitContent(event.text)
+  try {
+    for await (const event of result.events) {
+      if (stopped) {
+        if (event.type === 'completionStats') stats = event.stats
         continue
       }
-      const out = matcher.push(event.text)
-      emitContent(out.text)
-      if (out.matched) {
-        stopped = true
-        const cancelFn = stop?.cancelFn ?? cancel
-        cancelFn({ requestId: result.requestId }).catch(() => {})
-      }
-    } else if (event.type === 'thinkingDelta') {
-      thinking += event.text
-      onThinking?.(event.text)
-    } else if (event.type === 'toolCall') {
-      toolCalls.push(event.call)
-      onToolCall?.(event.call)
-    } else if (event.type === 'toolError') {
-      toolErrors.push(event.error)
-    } else if (event.type === 'completionStats') {
-      stats = event.stats
-    } else if (event.type === 'completionDone') {
-      if ('raw' in event && event.raw) {
-        rawFullText = event.raw.fullText
-      }
-      if (event.stopReason === 'error') {
-        throw new HttpError(502, 'inference_failed', 'Inference failed mid-stream.')
-      }
-      if (event.stopReason !== undefined) {
-        stopReason = event.stopReason
+      if (event.type === 'contentDelta') {
+        if (!matcher) {
+          emitContent(event.text)
+          continue
+        }
+        const out = matcher.push(event.text)
+        emitContent(out.text)
+        if (out.matched) {
+          stopped = true
+          const cancelFn = stop?.cancelFn ?? cancel
+          cancelFn({ requestId: result.requestId }).catch(() => {})
+        }
+      } else if (event.type === 'thinkingDelta') {
+        thinking += event.text
+        onThinking?.(event.text)
+      } else if (event.type === 'toolCall') {
+        toolCalls.push(event.call)
+        onToolCall?.(event.call)
+      } else if (event.type === 'toolError') {
+        toolErrors.push(event.error)
+      } else if (event.type === 'completionStats') {
+        stats = event.stats
+      } else if (event.type === 'completionDone') {
+        if ('raw' in event && event.raw) {
+          rawFullText = event.raw.fullText
+        }
+        if (event.stopReason === 'error') {
+          throw new HttpError(502, 'inference_failed', 'Inference failed mid-stream.')
+        }
+        if (event.stopReason !== undefined) {
+          stopReason = event.stopReason
+        }
       }
     }
+  } catch (err) {
+    // The content is complete once a stop string matched; a failure racing
+    // the cancel (e.g. a context overflow) must not fail the request.
+    if (!stopped) throw err
   }
 
   if (stopped) {
     stopReason = 'stopSequence'
-    await result.final.catch((err: unknown) => {
-      if (!(err instanceof InferenceCancelledError)) throw err
-    })
+    await result.final.catch(() => {})
   } else {
     if (matcher) emitContent(matcher.flush())
     if (stopReason === 'cancelled') {
@@ -186,6 +193,7 @@ export async function drainCompletion(
     toolErrors,
     stats,
     stopReason,
+    stopStringMatched: stopped,
     completionTokens: completionTokensFromStats(text, stats),
     rawFullText
   }
