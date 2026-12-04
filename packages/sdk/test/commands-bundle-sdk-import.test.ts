@@ -35,12 +35,8 @@ import { linkDependency } from './fixtures/link-dependency'
 const SDK_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const HOST = `${process.platform}-${process.arch}`
 
-// The reader of bare-module, Bare's module system, which finds what a module
-// imports and exports.
-const requireFromBareModule = createRequire(
-  createRequire(import.meta.url).resolve('bare-module/package')
-)
-const lexBareModule = requireFromBareModule('bare-module-lexer') as (source: Buffer) => {
+// The reader Bare 1.40 uses to find what a module imports and exports.
+const lexBareModule = createRequire(import.meta.url)('bare-module-lexer') as (source: Buffer) => {
   exports: { name: string }[]
 }
 
@@ -404,7 +400,7 @@ describe('bundleSdk', () => {
     assert.equal(bundleTargetOf(result.bundlePath), 'bare-kit')
   })
 
-  it('keeps the names CommonJS exports readable to Bare in a bundle of ES modules', async (t) => {
+  it('minifies a bundle of ES modules only where Bare reads minified CommonJS exports', async (t) => {
     const { projectRoot, sdkPath, configPath } = fakeBundleSdkProject(t)
     // As bare-crypto exports randomUUID, which @qvac/inference imports by name:
     // after a call on `exports`, which minified runs into the next export.
@@ -436,7 +432,14 @@ describe('bundleSdk', () => {
       const bundle = await readBundle(result.bundlePath)
       const key = Object.keys(bundle.files).find((file) => file.endsWith('/cjs-exports/index.js'))
       assert.ok(key, `${target} bundles cjs-exports`)
-      const names = lexBareModule(bundle.read(key)).exports.map((entry) => entry.name)
+      const source = bundle.read(key)
+      // bare-sidecar runs Bare 1.39, whose reader misses names in minified code.
+      assert.equal(
+        source.toString().includes('exports.fillSync = function'),
+        target === 'bare-sidecar',
+        `${target}: only the desktop bundle stays unminified`
+      )
+      const names = lexBareModule(source).exports.map((entry) => entry.name)
       assert.ok(names.includes('uuid'), `${target}: Bare finds uuid among ${names.join(', ')}`)
     }
   })
