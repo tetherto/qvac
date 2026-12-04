@@ -66,3 +66,29 @@ describe('serve: stop sequences on blocking requests', () => {
     })
   }
 })
+
+describe('serve: stop sequences on a match', () => {
+  it('cuts the text and cancels the run through the cancel seam', { timeout: 15000 }, async (t) => {
+    const app = await createServer(t, {
+      config: CONFIG,
+      loadModelOverride: () => Promise.resolve('mock-model-id')
+    })
+    const cancelled: string[] = []
+    const state = openaiState(app.qvac)
+    state.completionOverride = (() => stubRun('keep this END drop this')) as never
+    state.cancelOverride = ((opts: { requestId: string }) => {
+      cancelled.push(opts.requestId)
+      return Promise.resolve()
+    }) as never
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/completions',
+      headers: JSON_HEADERS,
+      payload: { model: 'test-llm', prompt: 'hi', stop: 'END' }
+    })
+    assert.equal(res.statusCode, 200, res.body)
+    assert.equal(res.json().choices[0].text, 'keep this ')
+    assert.equal(res.json().choices[0].finish_reason, 'stop')
+    assert.deepEqual(cancelled, ['stop-request'])
+  })
+})

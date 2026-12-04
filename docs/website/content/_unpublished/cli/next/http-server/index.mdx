@@ -1941,6 +1941,8 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
 
+`stop` takes a string or an array of strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop`. Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
+
 #### Instructions (`system` and `developer`)
 
 `system` and `developer` messages are merged, in order, into one system message at the start of the conversation, wherever they appear. Many chat templates (e.g. Qwen3.5) reject a `developer` role or a system message after the first turn, and would otherwise render the prompt without the tools. `/v1/responses` treats `instructions` and `developer` input items the same way.
@@ -2012,7 +2014,7 @@ The QVAC plugins for OpenCode and OpenClaw have the host send its session id as 
 
 #### Unsupported parameters
 
-The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logprobs`, `stop`, `top_logprobs`, `logit_bias`.
+The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logprobs`, `top_logprobs`, `logit_bias`.
 
 `stream_options.include_usage` is supported — see [Response: `finish_reason` and token usage](#response-finish_reason-and-token-usage).
 
@@ -2178,7 +2180,7 @@ curl http://localhost:11435/v1/completions \
 **Chat-template caveat.** The prompt is wrapped as a single `{ role: 'user' }` chat turn before being fed to the SDK, so the model's chat template (system prompt, role tags) still runs on every call. Legacy clients that expect raw text-completion semantics (no system prompt, no role formatting around the prompt) will see template-shaped output. Use `/v1/chat/completions` directly if you need explicit control over message structure.
 </Callout>
 
-The same generation parameters as `/v1/chat/completions` are accepted. The following OpenAI fields are accepted and ignored (warning logged): `logprobs`, `echo`, `best_of`, `suffix`, `stop`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
+The same generation parameters as `/v1/chat/completions` are accepted, `stop` included. The following OpenAI fields are accepted and ignored (warning logged): `logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
 
 `choices[].finish_reason` follows the same rules as [Chat](#response-finish_reason-and-token-usage): `stop` for a natural end, `length` when output is truncated by `max_tokens`. Token usage uses the same SDK-stats accounting; for multi-prompt requests, `usage` aggregates `completion_tokens` across every prompt.
 

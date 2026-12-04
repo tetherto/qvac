@@ -4,7 +4,7 @@ import { HttpError } from '@/serve/lib/http-error'
 
 export interface StopSequenceOptions {
   sequences: string[]
-  // Unit tests only; production uses the SDK's `cancel`.
+  // Test seam; production uses the SDK's `cancel`.
   cancelFn?: (opts: { requestId: string }) => Promise<void>
 }
 
@@ -22,11 +22,20 @@ export function createStopMatcher(sequences: string[]): StopMatcher {
   const stops = sequences.filter((s) => s.length > 0)
   let held = ''
 
+  // Compares in place: slicing every candidate prefix is quadratic in a long stop string.
+  function endsWithPrefix(text: string, stop: string, len: number): boolean {
+    const start = text.length - len
+    for (let i = 0; i < len; i++) {
+      if (text.charCodeAt(start + i) !== stop.charCodeAt(i)) return false
+    }
+    return true
+  }
+
   function heldPrefixLength(text: string): number {
     let best = 0
     for (const stop of stops) {
       for (let len = Math.min(stop.length - 1, text.length); len > best; len--) {
-        if (text.endsWith(stop.slice(0, len))) {
+        if (endsWithPrefix(text, stop, len)) {
           best = len
           break
         }

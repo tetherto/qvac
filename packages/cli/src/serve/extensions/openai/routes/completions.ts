@@ -5,6 +5,7 @@ import { HttpError } from '@/serve/lib/http-error'
 import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import {
   drainCompletion,
+  stopOptions,
   type OpenAiFinishReason
 } from '@/serve/extensions/openai/adapters/completion-result'
 import { requireModel } from '@/serve/core/plugins/require-model'
@@ -28,10 +29,6 @@ interface SharedParams {
   modelAlias: string
   generationParams: GenerationParams | undefined
   stopSequences: string[] | undefined
-}
-
-function stopOptions(p: SharedParams): { sequences: string[] } | undefined {
-  return p.stopSequences ? { sequences: p.stopSequences } : undefined
 }
 
 async function runBlockingSingle(
@@ -106,7 +103,7 @@ async function runOne(
     undefined,
     undefined,
     undefined,
-    stopOptions(p)
+    stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
   )
   return {
     public: { text, index, logprobs: null, finish_reason: finishReason },
@@ -151,7 +148,7 @@ async function runStreaming(
     (token) => sendSSE(raw, chunk(token, null)),
     undefined,
     undefined,
-    stopOptions(p)
+    stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
   )
 
   req.server.qvac.logger.info(

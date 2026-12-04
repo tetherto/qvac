@@ -7,6 +7,14 @@ import {
 
 export type OpenAiFinishReason = 'stop' | 'length' | 'tool_calls'
 
+export function stopOptions(
+  sequences: string[] | undefined,
+  cancelFn: StopSequenceOptions['cancelFn']
+): StopSequenceOptions | undefined {
+  if (!sequences) return undefined
+  return cancelFn ? { sequences, cancelFn } : { sequences }
+}
+
 export interface DrainedOpenAICompletion extends DrainedCompletion {
   /** A matched request `stop` string wins, then `tool_calls`, then `length` on truncation, else `stop`. */
   finishReason: OpenAiFinishReason

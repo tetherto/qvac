@@ -13,6 +13,7 @@ import {
 } from '@/serve/core/completion'
 import {
   drainCompletion,
+  stopOptions,
   type DrainedOpenAICompletion,
   type OpenAiFinishReason
 } from '@/serve/extensions/openai/adapters/completion-result'
@@ -272,10 +273,6 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   )
 }
 
-function stopOptions(p: PreparedRequest): { sequences: string[] } | undefined {
-  return p.stopSequences ? { sequences: p.stopSequences } : undefined
-}
-
 async function runBlocking(
   req: FastifyRequest,
   reply: FastifyReply,
@@ -309,7 +306,13 @@ async function runBlocking(
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
       })
       req.bindCancel(result.requestId)
-      drained = await drainCompletion(result, undefined, undefined, undefined, stopOptions(p))
+      drained = await drainCompletion(
+        result,
+        undefined,
+        undefined,
+        undefined,
+        stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
+      )
       total = accumulateUsage(total, drained)
 
       if (round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopStringMatched) break
@@ -405,7 +408,7 @@ async function runStreaming(
         (token) => emit({ content: token }),
         (token) => emit({ reasoning_content: token }),
         undefined,
-        stopOptions(p)
+        stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
       )
       total = accumulateUsage(total, drained)
 
