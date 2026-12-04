@@ -19,6 +19,7 @@ Release Date: 2026-12-04
 - Drop the build from Core ML component names and catalog only the newest build. (see PR [#6068](https://github.com/tetherto/qvac/pull/6068))
 - Ignore backendsDir in model config. (see PR [#6136](https://github.com/tetherto/qvac/pull/6136)) - See [breaking changes](./breaking.md)
 - Base64-encode camelCase initImage bytes in the Python diffusion stream. (see PR [#6150](https://github.com/tetherto/qvac/pull/6150))
+- Move the SDK to bare-stow 0.4.2 and expect the bundle root it produces. (see PR [#6163](https://github.com/tetherto/qvac/pull/6163))
 
 ## 📦 Models
 
