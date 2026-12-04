@@ -5,7 +5,8 @@
       "default-features": false,
       "features": [
         "gpu-backends",
-        "vector-index"
+        "vector-index",
+        "speech"
       ],
       "version>=": "12429.1.0"
     }
