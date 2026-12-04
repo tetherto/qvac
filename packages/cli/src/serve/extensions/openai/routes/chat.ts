@@ -215,9 +215,10 @@ not a per-request count of reused tokens.
 
 **\`stop\`**: a string or an array of strings. Generation ends at the first
 match in \`content\`, the match is cut from the output, and \`finish_reason\` is
-\`stop\`. Matching is case-sensitive and does not look at \`reasoning_content\`.
-When streaming, text that could be the start of a stop string is held back until
-it is ruled out.
+\`stop\` (\`tool_calls\` when the model called a tool before the match).
+Matching is case-sensitive and does not look at \`reasoning_content\`. When
+streaming, text that could be the start of a stop string is held back until it
+is ruled out.
 
 **Reasoning**: models that emit \`<think>\` blocks (e.g. Qwen3.5) have their
 reasoning routed to \`reasoning_content\` (a \`message.reasoning_content\` field

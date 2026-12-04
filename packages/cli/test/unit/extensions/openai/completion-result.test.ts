@@ -296,7 +296,7 @@ describe('drainCompletion stop sequences', () => {
     assert.deepEqual(cancel.calls, [])
   })
 
-  it('reports stop over an earlier tool call', async () => {
+  it('keeps a tool call made before the match', async () => {
     const cancel = recordCancel()
     const r = await drainCompletion(
       fakeRun({
@@ -310,7 +310,8 @@ describe('drainCompletion stop sequences', () => {
       undefined,
       { sequences: ['STOP'], cancelFn: cancel.cancelFn }
     )
-    assert.equal(r.finishReason, 'stop')
+    assert.equal(r.text, 'done ')
+    assert.equal(r.finishReason, 'tool_calls')
     assert.equal(r.toolCalls.length, 1)
   })
 

@@ -16,15 +16,15 @@ export function stopOptions(
 }
 
 export interface DrainedOpenAICompletion extends DrainedCompletion {
-  /** A matched request `stop` string wins, then `tool_calls`, then `length` on truncation, else `stop`. */
+  /** `tool_calls` wins, then `stop` on a matched request stop string, then `length` on truncation, else `stop`. */
   finishReason: OpenAiFinishReason
 }
 
 function toOpenAiFinishReason(
   drained: Pick<DrainedCompletion, 'toolCalls' | 'stopReason' | 'stopStringMatched'>
 ): OpenAiFinishReason {
-  if (drained.stopStringMatched) return 'stop'
   if (drained.toolCalls.length > 0) return 'tool_calls'
+  if (drained.stopStringMatched) return 'stop'
   return drained.stopReason === 'length' ? 'length' : 'stop'
 }
 

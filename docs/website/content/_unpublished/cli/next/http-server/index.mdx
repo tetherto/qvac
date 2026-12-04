@@ -1941,7 +1941,7 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
 
-`stop` takes a string or an array of strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop`. Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
+`stop` takes a string or an array of strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop` (`tool_calls` when the model called a tool before the match). Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
 
 #### Instructions (`system` and `developer`)
 
