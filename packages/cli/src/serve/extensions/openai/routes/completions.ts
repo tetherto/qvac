@@ -180,7 +180,10 @@ each prompt would need its own SSE stream which we don't support.
 as a single \`user\` turn. The SDK chat template still applies, so legacy
 clients expecting raw completion semantics may see template-shaped output.
 
-**\`stop\`**: same as \`/v1/chat/completions\`.
+**\`stop\`**: a string or an array of strings. Generation ends at the first
+match, the match is cut from \`text\`, and \`finish_reason\` is \`stop\`. Matching
+is case-sensitive and runs on the raw output, so a reasoning model's
+\`<think>\` text can match too.
 
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\` (>1),
 \`user\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`.
