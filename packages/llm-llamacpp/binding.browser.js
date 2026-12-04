@@ -51,7 +51,7 @@ function log(line, fallback) {
 }
 
 async function persistPendingCheckpoint(module, handle, job, path) {
-  const persisted = await persistCompletedTree(module, path)
+  const persisted = await persistCompletedTree(module, path, snapshotStores(handle?.engine))
   if (persisted || !hasOpfs()) {
     job?.checkpointPaths.delete(path)
     handle?.checkpointPaths.delete(path)
@@ -112,8 +112,8 @@ function snapshotDirectory(handle) {
 
 // The engine keeps each model's snapshots in a private folder it creates
 // under its snapshot directory with mkdtemp(`qvac_llamacpp_XXXXXX`). They hold
-// conversation state: no request reads or writes there, and a finetune output
-// or checkpoint written around one leaves it out of OPFS.
+// conversation state: no request reads or writes there, and no copy to OPFS
+// of a cache key, finetune output or checkpoint around one takes it along.
 const SNAPSHOT_STORE = /^qvac_llamacpp_[A-Za-z0-9]{6}$/
 
 function snapshotStores(engine) {
@@ -642,7 +642,7 @@ async function persistJobFiles(handle, job) {
   const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
   for (const path of handle.cachePaths) {
     try {
-      await persistTree(module, path)
+      await persistTree(module, path, snapshotStores(handle.engine))
     } catch (error) {
       if (!failed && ownKeys.has(pathParts(path).join('/'))) throw error
       log(
@@ -1059,6 +1059,7 @@ function finetune(handle, params) {
   return serializeHandle(handle, () => {
     try {
       if (admission.cancelled || handle.destroying) return false
+      if (!handle.native) throw new Error('Model is not loaded')
       refuseSnapshotPaths(handle, [...inputs, ...outputs, normalized.checkpointSaveDir])
       handle.checkpointSaveDir = normalized.checkpointSaveDir
       for (const path of [...inputs, ...outputs, normalized.checkpointSaveDir]) {
@@ -1263,7 +1264,9 @@ function destroyInstance(handle) {
             await call(handle, 'qvac_web_flush_caches', ['number'], [native], (module) => {
               for (const path of handle.cachePaths) ensureParentDirectory(module, path)
             })
-            for (const path of handle.cachePaths) await persistTree(engine.module, path)
+            for (const path of handle.cachePaths) {
+              await persistTree(engine.module, path, snapshotStores(engine))
+            }
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
             await call(handle, 'qvac_web_destroy', ['number'], [native])

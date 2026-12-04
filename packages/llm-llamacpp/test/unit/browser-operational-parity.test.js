@@ -223,8 +223,10 @@ async function opfsDirectory(root, path, create = true) {
 }
 
 // A private snapshot folder name, as mkdtemp(`qvac_llamacpp_XXXXXX`) makes it.
+// mkdtemp in the browser engine draws from A-P and a-p.
 function snapshotStoreName(iteration) {
-  return `qvac_llamacpp_Sn${String(iteration).padStart(4, '0')}`
+  const letter = (value) => String.fromCharCode(65 + (value % 16))
+  return `qvac_llamacpp_pane${letter(iteration >> 4)}${letter(iteration)}`
 }
 
 function opfsHasName(directory, prefix) {
@@ -339,19 +341,23 @@ function memoryFs() {
   }
 }
 
-test('tree persistence leaves skipped paths out of OPFS 20x', async (t) => {
+test('tree and checkpoint persistence leave skipped paths out of OPFS 20x', async (t) => {
   const opfs = installOpfsRoot()
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const module = { FS: memoryFs() }
       const skip = (path) => path.split('/').some((name) => name.startsWith('qvac_llamacpp_'))
-      const root = `/skip-tree-${iteration}`
-      module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(iteration))
-      module.FS.set(`${root}/qvac_llamacpp_${iteration}/seq-0.bin`, Uint8Array.of(1))
-      t.ok(await persistTree(module, root, skip), `persisted ${iteration + 1}`)
-      const directory = await opfsDirectory(opfs.root, root, false)
-      t.ok(opfsHasName(directory, 'adapter.gguf'), `output copied ${iteration + 1}`)
-      t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `skips ${iteration + 1}`)
+      for (const [label, persist, root] of [
+        ['tree', persistTree, `/skip-tree-${iteration}`],
+        ['checkpoint', persistCompletedTree, `/skip-checkpoint-${iteration}`]
+      ]) {
+        module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(iteration))
+        module.FS.set(`${root}/${snapshotStoreName(iteration)}/seq-0.bin`, Uint8Array.of(1))
+        t.ok(await persist(module, root, skip), `${label} persisted ${iteration + 1}`)
+        const directory = await opfsDirectory(opfs.root, root, false)
+        t.ok(opfsHasName(directory, 'adapter.gguf'), `${label} output copied ${iteration + 1}`)
+        t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `${label} skips ${iteration + 1}`)
+      }
     }
   } finally {
     opfs.restore()
@@ -4057,6 +4063,97 @@ test('cache keys and finetune paths inside a snapshot folder are refused 20x', a
   }
 })
 
+test('a cache key around a snapshot folder leaves the snapshots out of OPFS 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options)
+    const ccall = module.ccall
+    // As natively, a cache key that is a directory fails the request.
+    module.ccall = function (name, returnType, types, args) {
+      if (name !== 'qvac_web_run') return ccall.call(this, name, returnType, types, args)
+      const error = JSON.stringify({ code: 'INVALID_ARGUMENT', error: 'cache key is a directory' })
+      options.qvacEmit(args[0], args[1], 'Error', error)
+      return 0
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      for (const around of ['base', 'parent']) {
+        const parent = `/around-${around}-${iteration}`
+        const directory = `${parent}/snapshots`
+        const cacheKey = around === 'base' ? directory : parent
+        const owner = binding.createInstance(
+          {},
+          {
+            path: '',
+            projectionPath: '',
+            config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+          },
+          () => {}
+        )
+        const other = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config: {} },
+          () => {}
+        )
+        await binding.activate(owner)
+        await binding.activate(other)
+        const module = owner.engine.module
+        module.FS.set(`${directory}/${snapshotStoreName(iteration)}/seq-0.bin`, Uint8Array.of(1))
+        await binding.runJob(other, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
+        await eventually(() => binding.activeJobs(other) === 0)
+        t.absent(
+          opfsHasName(opfs.root, 'qvac_llamacpp_'),
+          `${around} run terminal ${iteration + 1}`
+        )
+        await binding.saveCache(other, cacheKey).catch(() => {})
+        await binding.destroyInstance(other)
+        t.absent(opfsHasName(opfs.root, 'qvac_llamacpp_'), `${around} unload ${iteration + 1}`)
+        await binding.destroyInstance(owner)
+      }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a checkpoint around a snapshot folder leaves the snapshots out of OPFS 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(completedFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpoints = `/checkpoint-snapshots-${iteration}`
+      // The model keeps its snapshots inside the folder a checkpoint commits.
+      const directory = `${checkpoints}/checkpoint_step_2`
+      const handle = binding.createInstance(
+        {},
+        {
+          path: '',
+          projectionPath: '',
+          config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+        },
+        () => {}
+      )
+      await binding.activate(handle)
+      const module = handle.engine.module
+      module.FS.set(`${directory}/${snapshotStoreName(iteration)}/seq-0.bin`, Uint8Array.of(1))
+      await binding.finetune(handle, {
+        trainDatasetDir: `/checkpoint-snapshots-train-${iteration}.jsonl`,
+        outputParametersDir: `/checkpoint-snapshots-output-${iteration}`,
+        checkpointSaveDir: checkpoints
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      const committed = await opfsDirectory(opfs.root, directory, false)
+      t.ok(opfsHasName(committed, 'state.bin'), `checkpoint committed ${iteration + 1}`)
+      t.absent(opfsHasName(opfs.root, 'qvac_llamacpp_'), `snapshot stays out ${iteration + 1}`)
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('unload frees the files of a model whose native load failed 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest((options) => {
@@ -4071,7 +4168,9 @@ test('unload frees the files of a model whose native load failed 20x', async (t)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       const train = `/failed-load-${iteration}/train.jsonl`
+      const cacheKey = `/failed-load-${iteration}/conv.bin`
       await opfsWrite(opfs.root, train, Uint8Array.of(1, 2, 3))
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(4, 5, 6))
       const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
       await t.exception.all(
         () => binding.activate(handle),
@@ -4079,15 +4178,21 @@ test('unload frees the files of a model whose native load failed 20x', async (t)
         `load fails ${iteration + 1}`
       )
       const module = handle.engine.module
-      await binding
-        .finetune(handle, {
-          trainDatasetDir: train,
-          outputParametersDir: `/failed-load-out-${iteration}`
-        })
-        .catch(() => {})
+      await t.exception.all(
+        () =>
+          binding.finetune(handle, {
+            trainDatasetDir: train,
+            outputParametersDir: `/failed-load-out-${iteration}`
+          }),
+        /Model is not loaded/,
+        `finetune refused ${iteration + 1}`
+      )
+      t.absent(module.FS.exists(train), `refused finetune reads nothing ${iteration + 1}`)
+      await binding.runJob(handle, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
       await eventually(() => binding.activeJobs(handle) === 0)
+      t.ok(module.FS.exists(cacheKey), `run read the cache key ${iteration + 1}`)
       await binding.destroyInstance(handle)
-      t.absent(module.FS.exists(train), `input freed ${iteration + 1}`)
+      t.absent(module.FS.exists(cacheKey), `cache key freed ${iteration + 1}`)
     }
   } finally {
     opfs.restore()

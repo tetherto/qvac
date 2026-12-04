@@ -122,8 +122,9 @@ With `cache_checkpoint_storage: 'disk'`, conversation snapshots go to a
 private `qvac_llamacpp_*` folder under `cache_checkpoint_dir` in the worker's
 memory, never to OPFS, so they are lost on reload. The directory must already
 exist in the worker's memory when the model loads; `/tmp` always does. A cache
-key or finetune path inside that private folder is refused, and a finetune
-output or checkpoint directory around it leaves the snapshots out of OPFS.
+key or finetune path inside that private folder is refused, and copying a
+cache key, finetune output or checkpoint directory around it to OPFS leaves
+the snapshots out.
 
 Exact cache and checkpoint file commits use the browser's cross-context Web
 Locks API when available. Writable cache, output, and checkpoint paths must
