@@ -78,6 +78,16 @@
     # decorated names, where common_ already covers them.
     _ZNK11common_json3getI*;
 
+    # Two functions from the port's vendored helpers that server-context calls
+    # since 12429.0.0: vendor-hash's hash_sha256 (server_tokens) and
+    # cpp-httplib's hosted_at (server_resolve_public_addr). The runtime links
+    # both libraries for common and mtmd but calls neither function, so
+    # exporting them is what keeps them in the module. hash_sha256 is matched
+    # mangled, as a demangled hash_sha256* would also match hash_sha256_hex;
+    # hosted_at below, as its mangled name spells the std namespace, which
+    # Android's libc++ names differently.
+    _Z11hash_sha256PKvm;
+
     # C++-linkage symbols consumed by the addons. Matched against *demangled*
     # names, so the patterns are the source-level names (no _Z mangling).
     # Patterns must stay unquoted: quoting would turn them into literal
@@ -108,6 +118,8 @@
       # libcommon helpers upstream server-context uses (decision addon).
       fs_validate_filename*;
       glob_match*;
+      # cpp-httplib's hosted_at overloads, for the same addon (see above).
+      httplib::hosted_at*;
     };
 
   local:

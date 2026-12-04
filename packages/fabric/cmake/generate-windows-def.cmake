@@ -29,7 +29,12 @@
 #
 # Invoked at build time:
 #   cmake -DNM=<llvm-nm> -DOUTPUT=<def> "-DINPUTS=<lib>|<lib>|..." \
-#         -P generate-windows-def.cmake
+#         ["-DVENDOR_INPUTS=<lib>|..."] -P generate-windows-def.cmake
+#
+# VENDOR_INPUTS are the port's vendored helper archives (vendor-hash,
+# cpp-httplib), scanned only for the two functions upstream server-context
+# calls from them, so the general entries below export nothing else of theirs
+# (cpp-httplib has "string_" functions of its own).
 
 if(NOT NM)
   message(FATAL_ERROR "generate-windows-def.cmake: -DNM=<llvm-nm> is required")
@@ -41,6 +46,7 @@ endif()
 # Inputs are passed pipe-separated because a Windows path never contains '|',
 # whereas ';' would be re-split into separate command arguments.
 string(REPLACE "|" ";" _inputs "${INPUTS}")
+string(REPLACE "|" ";" _vendor_inputs "${VENDOR_INPUTS}")
 
 # Source-level name fragments to export. Keep in sync with symbols.map /
 # exports.txt. Matched as substrings of the decorated symbol name, so they catch
@@ -63,12 +69,20 @@ set(_allow
   "fs_validate_filename" "glob_match")
 string(JOIN "|" _alt ${_allow})
 set(_pattern "(${_alt})")
+# For server-context in @qvac/decision-ggml: vendor-hash's hash_sha256 (not
+# hash_sha256_hex) and cpp-httplib's hosted_at overloads.
+set(_vendor_pattern "(hash_sha256@@|hosted_at@httplib@@)")
 
 set(_names "")
 
-foreach(_input IN LISTS _inputs)
+foreach(_input IN LISTS _inputs _vendor_inputs)
   if(NOT EXISTS "${_input}")
     continue()
+  endif()
+  if(_input IN_LIST _vendor_inputs)
+    set(_input_pattern "${_vendor_pattern}")
+  else()
+    set(_input_pattern "${_pattern}")
   endif()
 
   execute_process(
@@ -96,7 +110,7 @@ foreach(_input IN LISTS _inputs)
     if(NOT _type MATCHES "[TtWw]")
       continue()
     endif()
-    if(NOT _name MATCHES "${_pattern}")
+    if(NOT _name MATCHES "${_input_pattern}")
       continue()
     endif()
     list(APPEND _names "${_name}")

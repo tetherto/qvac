@@ -373,6 +373,17 @@ elseif(WIN32)
     endif()
   endif()
 
+  # The port's vendored helper archives, scanned only for the two functions
+  # the decision addon calls from them (hash_sha256, hosted_at; see
+  # cmake/generate-windows-def.cmake). The runtime links both already, through
+  # mtmd and llama-common, and an EXPORTS entry pulls the member in.
+  set(_fabric_vendor_export_libs "")
+  foreach(_fabric_vendor_lib llama::vendor-hash llama::cpp-httplib)
+    if(TARGET ${_fabric_vendor_lib})
+      list(APPEND _fabric_vendor_export_libs "$<TARGET_FILE:${_fabric_vendor_lib}>")
+    endif()
+  endforeach()
+
   set(_fabric_def "${CMAKE_CURRENT_BINARY_DIR}/qvac-fabric-exports.def")
   add_custom_command(
     OUTPUT "${_fabric_def}"
@@ -380,9 +391,11 @@ elseif(WIN32)
       "-DNM=${FABRIC_NM}"
       "-DOUTPUT=${_fabric_def}"
       "-DINPUTS=$<JOIN:${_fabric_export_libs},|>"
+      "-DVENDOR_INPUTS=$<JOIN:${_fabric_vendor_export_libs},|>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generate-windows-def.cmake"
     DEPENDS
       ${_fabric_export_libs}
+      ${_fabric_vendor_export_libs}
       "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generate-windows-def.cmake"
     VERBATIM
     COMMENT "Generating qvac-fabric Windows export def")
