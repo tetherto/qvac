@@ -271,7 +271,8 @@ export async function removeIdlePartials(): Promise<CleanupOutcome> {
   const held: number[] = []
   try {
     for (const name of listFiles(lockDir)) {
-      if (name === CLEANUP_LOCK_FILE) continue
+      // Download locks only: `loaded/` holds the shared-path marks, not downloads.
+      if (name === CLEANUP_LOCK_FILE || !name.endsWith('.lock')) continue
       const lock = tryLockForRemoval(path.join(lockDir, name), false)
       if (lock === 'held') {
         outcome.skipped.push({ reason: 'downloading' })
