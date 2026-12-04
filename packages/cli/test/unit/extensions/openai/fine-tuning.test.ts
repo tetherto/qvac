@@ -417,7 +417,7 @@ describe('fine-tuning jobs', () => {
     assert.equal(o.loraRank, 8)
     assert.equal(o.loraModules, 'attn_q,attn_v')
     assert.equal(o.assistantLossOnly, true)
-    assert.equal(o.lrMin, 1e-8)
+    assert.equal(o.lrMin, undefined)
     assert.ok(existsSync(o.trainDatasetDir), 'training copy on disk')
     assert.equal(o.validation.type, 'dataset')
     ops.runs[0]!.finish('CANCELLED')
