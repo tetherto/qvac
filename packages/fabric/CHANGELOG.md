@@ -51,6 +51,10 @@
   `common_json_error`'s typeinfo and vtable. As the port defines its
   destructor out of line since 0.35.0, the runtime holds the only copy, so an
   addon catching it matches the type the runtime throws.
+  The Linux post-build check that an addon imports its C++ runtime from
+  ggml-base counts only std, cxxabi and fundamental types' typeinfo and
+  vtables as that runtime, so these classes', which the runtime exports
+  unversioned, pass it.
 - The CMake config records the `qvac-fabric` port the runtime is built from, as
   `QVAC_FABRIC_PORT_VERSION`; an addon that links code from the port itself is
   checked against it when it configures. The runtime reports the same port from
