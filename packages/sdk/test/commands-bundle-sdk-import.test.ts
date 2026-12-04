@@ -374,7 +374,8 @@ describe('bundleSdk', () => {
     assert.match(fs.readFileSync(result.entryPath, 'utf8'), /from "@qvac\/sdk\/worker"/)
     assert.match(fs.readFileSync(path.join(result.outputDir, 'index.js'), 'utf8'), /bare-sidecar/)
     const { main } = await readBundle(result.bundlePath)
-    assert.equal(bundleRoot(main, projectRoot), path.parse(projectRoot).root)
+    // bare-stow brings its runtime along inside the bundle, so no module path climbs out of the project.
+    assert.equal(bundleRoot(main, projectRoot), projectRoot)
   })
 
   it("writes bare-stow's Kotlin module for bare-kit to the given folder", async (t) => {
