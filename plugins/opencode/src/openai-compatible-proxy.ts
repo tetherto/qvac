@@ -250,6 +250,9 @@ async function forwardToUpstream(
   apiKey: string,
   options: ProxyOptions
 ): Promise<void> {
+  // A caller that gave up while queued must not start work: its `close` already
+  // fired, so nothing below would cancel the upstream request.
+  if (res.destroyed) return
   await new Promise<void>((resolve) => {
     let settled = false
     const finish = (): void => {

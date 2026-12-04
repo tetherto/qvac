@@ -666,3 +666,78 @@ test('host does not retry without the projection model once it is stopping', asy
   await assert.rejects(host.whenManaged, /stopped mid-start/)
   assert.equal(attempts, 1)
 })
+
+test('host closes a serve that finishes starting after the host stopped', async () => {
+  let closed = 0
+  let release!: (handle: ManagedServeHandle) => void
+  const host = await startManagedServeHost({
+    config: hostConfig(),
+    logger: quietLogger(),
+    emitHandshake: () => {},
+    startManagedServe: () =>
+      new Promise<ManagedServeHandle>((resolve) => {
+        release = resolve
+      })
+  })
+  await host.stop('test')
+  release({
+    apiKey: SERVE_KEY,
+    baseURL: 'http://127.0.0.1:1/v1',
+    port: 1,
+    pid: process.pid,
+    close: () => {
+      closed++
+      return Promise.resolve()
+    }
+  })
+  await host.whenManaged
+  assert.equal(closed, 1)
+})
+
+test('host starts without the projection model when the serve reports a failed load', async () => {
+  const failedServe = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ id: 'qwen3.5-0.8b', object: 'model', state: 'error' }))
+  })
+  await new Promise<void>((resolve) => failedServe.listen(0, '127.0.0.1', resolve))
+  const addr = failedServe.address()
+  assert.ok(typeof addr === 'object' && addr !== null)
+  let closedFailed = 0
+  const failed: ManagedServeHandle = {
+    apiKey: SERVE_KEY,
+    baseURL: `http://127.0.0.1:${addr.port}/v1`,
+    port: addr.port,
+    pid: process.pid,
+    close: () => {
+      closedFailed++
+      return Promise.resolve()
+    }
+  }
+  const serve = await startRecordingServe()
+  const attempts: (string | undefined)[] = []
+  const handshakes: HostListening[] = []
+
+  const host = await startManagedServeHost({
+    config: hostConfig({ projectionModel: 'MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16' }),
+    logger: quietLogger(),
+    emitHandshake: (payload) => handshakes.push(payload),
+    startManagedServe: (config) => {
+      attempts.push(config.projectionModel)
+      return Promise.resolve(config.projectionModel === undefined ? serve.handle : failed)
+    }
+  })
+  try {
+    await host.whenManaged
+    assert.deepEqual(attempts, ['MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16', undefined])
+    assert.equal(closedFailed, 1)
+
+    const listening = handshakes[0]
+    assert.ok(listening)
+    assert.equal(await postChat(listening.baseURL, listening.proxyToken, [PNG_PART]), 200)
+    assert.match(serve.bodies[0] ?? '', /loaded without image support/)
+  } finally {
+    await host.stop('test')
+    await serve.close()
+    await new Promise<void>((resolve) => failedServe.close(() => resolve()))
+  }
+})

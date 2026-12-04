@@ -53,6 +53,8 @@ export interface RunningManagedServeHost {
   stop: (reason: string) => Promise<void>
 }
 
+const MODEL_STATE_TIMEOUT_MS = 5_000
+
 interface Deferred {
   readonly promise: Promise<void>
   resolve: () => void
@@ -109,6 +111,26 @@ function assertCompatibleHandle(
   }
 }
 
+// serve starts listening even when a preloaded model failed to load, and then
+// answers each request for it with a 503. Its model entry says so; anything
+// else, including a serve that predates the `state` field, counts as loaded.
+async function modelLoadError(
+  managed: ManagedServeHandle,
+  modelId: string
+): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${managed.baseURL}/models/${encodeURIComponent(modelId)}`, {
+      headers: { authorization: `Bearer ${managed.apiKey}` },
+      signal: AbortSignal.timeout(MODEL_STATE_TIMEOUT_MS)
+    })
+    if (!res.ok) return undefined
+    const model = (await res.json()) as { state?: unknown } | null
+    return model?.state === 'error' ? 'serve reports the model in the error state' : undefined
+  } catch {
+    return undefined
+  }
+}
+
 // Bring the authenticated proxy up first and hand OpenCode its credentials as
 // soon as it listens, so a cold model download stays first-request work instead
 // of plugin-startup work. Requests that arrive early queue on `upstreamReady`.
@@ -160,35 +182,54 @@ export async function startManagedServeHost(
   )
   logger.log('first run downloads the model - this can take a while.')
 
-  // Text chat must not depend on the projection model: when the serve cannot
-  // start with it, start once more without it.
-  async function startServe(): Promise<PossiblyIncompatibleHandle> {
+  async function startCompatible(attempt: ManagedServeHostConfig): Promise<ManagedServeHandle> {
+    const managed = await deps.startManagedServe(attempt)
     try {
-      return await deps.startManagedServe(config)
+      assertCompatibleHandle(managed)
     } catch (err) {
-      if (config.projectionModel === undefined || stopping) throw err
-      logger.error(
-        `managed serve did not start (${formatUnknownError(err)}); trying again without ${config.projectionModel}, so without image input. Set \`images: false\` to skip the projection model.`
-      )
-      imageInput = 'unavailable'
-      return await deps.startManagedServe({ ...config, projectionModel: undefined })
+      await managed.close().catch(() => {})
+      throw err
     }
+    return managed
+  }
+
+  // Text chat must not depend on the projection model: when the serve cannot
+  // load the model with it, start once more without it.
+  async function startServe(): Promise<ManagedServeHandle> {
+    if (config.projectionModel === undefined) return await startCompatible(config)
+    let failure: unknown
+    try {
+      const managed = await startCompatible(config)
+      const loadError = await modelLoadError(managed, config.modelId)
+      if (loadError === undefined) return managed
+      await managed.close().catch(() => {})
+      failure = new HostUnavailableError(`${config.modelId} failed to load: ${loadError}`)
+    } catch (err) {
+      if (err instanceof IncompatibleProviderError || err instanceof UntrustedUpstreamError) {
+        throw err
+      }
+      failure = err
+    }
+    if (stopping) throw failure
+    logger.error(
+      `managed serve could not start or load ${config.modelId} with ${config.projectionModel} (${formatUnknownError(failure)}); trying again without it, so without image input. Set \`images: false\` to skip the projection model.`
+    )
+    imageInput = 'unavailable'
+    return await startCompatible({ ...config, projectionModel: undefined })
   }
 
   const whenManaged = (async () => {
-    let managed: PossiblyIncompatibleHandle
+    let managed: ManagedServeHandle
     try {
       managed = await startServe()
     } catch (err) {
       upstreamReady.reject(err)
       throw err
     }
-    try {
-      assertCompatibleHandle(managed)
-    } catch (err) {
+    // `stop` ran while the serve was starting and had nothing to close yet.
+    if (stopping) {
       await managed.close().catch(() => {})
-      upstreamReady.reject(err)
-      throw err
+      return
     }
     live.managed = managed
     upstreamReady.resolve()

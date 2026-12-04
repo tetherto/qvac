@@ -520,6 +520,44 @@ test('proxy times out wedged upstream requests', async () => {
   }
 })
 
+test('proxy does not forward a request whose caller left while it was queued', async () => {
+  let forwarded = 0
+  const upstreamServer = await startServer((_req, res) => {
+    forwarded++
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{}')
+  })
+  let ready!: () => void
+  const whenUpstream = new Promise<void>((resolve) => {
+    ready = resolve
+  })
+  const proxy = await startProxy({
+    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
+    whenUpstream
+  })
+  try {
+    const abandon = new AbortController()
+    const abandoned = fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${PROXY_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [] }),
+      signal: abandon.signal
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    abandon.abort()
+    await assert.rejects(abandoned)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    ready()
+
+    const res = await postJson(proxy.port, '/v1/chat/completions', { messages: [] })
+    assert.equal(res.statusCode, 200)
+    assert.equal(forwarded, 1)
+  } finally {
+    await proxy.close()
+    await upstreamServer.close()
+  }
+})
+
 test('proxy forwards malformed JSON bodies unchanged', async () => {
   let forwarded = ''
   const upstreamServer = await startServer((req, res) => {
