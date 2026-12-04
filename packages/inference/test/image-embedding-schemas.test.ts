@@ -22,7 +22,7 @@ test('MegaLoc loading requires a source and preserves backend options across the
   const options = {
     modelType: ModelType.ggmlImageEmbedding,
     modelSrc: '/tmp/megaloc-f16.gguf',
-    modelConfig: { backend: 'MTL0', threads: 1024, backendsDir: '/tmp/backends' }
+    modelConfig: { backend: 'MTL0', threads: 1024 }
   }
   t.ok(loadModelOptionsBaseSchema.safeParse(options).success)
   const request = loadModelOptionsToRequestSchema.parse(options)
