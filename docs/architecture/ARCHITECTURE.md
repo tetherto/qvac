@@ -51,7 +51,7 @@ The worker bridge adapts the language-neutral RPC contract to the engine's `send
 
 The SDK's `bundleSdk` function reads the plugin list and optional RPC server provider from `qvac.config.{json,js,ts}`. It writes `qvac/worker.entry.mjs`, which imports the selected plugins and calls `startWorker` from `@qvac/sdk/worker`. Bare-stow packages the entry with a launcher and harness for the selected target and host language.
 
-`qvac bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`.
+`qvac-sdk bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`.
 
 | Target | Host and launcher | Native addon packaging |
 |---|---|---|
@@ -157,7 +157,7 @@ Custom plugin packages expose their manifest through a `/plugin` subpath. Built-
 
 A plugin operation inherits the calling session and abort signal. The plugin can pass that context to nested engine operations so cancellation follows the whole request.
 
-`qvac serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/cli/src/serve/extensions/default/routes/plugins.ts).
+`qvac-sdk serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/sdk-tools/src/serve/extensions/default/routes/plugins.ts).
 
 ## Model Loading Flow
 
@@ -177,7 +177,7 @@ Model files are shared by every app on a machine under `<home>/.qvac/models`. Ea
 
 The SDK provides embeddings and a session-owned vector index API. TurboVec runs index operations asynchronously on addon-owned threads. The engine serializes operations on each index and disposes that session's indexes when it closes.
 
-Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac serve --openai` uses that library directly for `/v1/vector_stores`. The CLI owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
+Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac-sdk serve --openai` uses that library directly for `/v1/vector_stores`. `@qvac/sdk-tools` owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
 
 ## Model Registry (Online Catalog)
 

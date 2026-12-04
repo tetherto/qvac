@@ -19,7 +19,7 @@ import {
 } from '../../../../.github/scripts/lib/release-train.mjs'
 
 const require = createRequire(import.meta.url)
-const { getPackageDir, getNpmName } = require(
+const { getPackageDir, getNpmName, getTagPrefixes, getHistoryDirs } = require(
   '../../../../scripts/sdk/package-paths.cjs'
 )
 
@@ -42,31 +42,25 @@ export const STACK = Object.freeze([
     depKey: '@qvac/sdk'
   },
   {
+    // The provider and plugins pin the published @qvac/cli until they move to
+    // @qvac/sdk-tools, so no range here tracks sdk-tools.
     slug: 'ai-sdk-provider',
     role: 'provider',
-    dependsOn: 'sdk-tools',
-    depField: 'peerDependencies',
-    depKey: '@qvac/sdk-tools'
+    dependsOn: null
   },
   {
     slug: 'opencode-plugin',
     role: 'plugin',
     dependsOn: 'ai-sdk-provider',
     depField: 'dependencies',
-    depKey: '@qvac/ai-sdk-provider',
-    alsoDepends: [
-      { dependsOn: 'sdk-tools', depField: 'dependencies', depKey: '@qvac/sdk-tools' }
-    ]
+    depKey: '@qvac/ai-sdk-provider'
   },
   {
     slug: 'openclaw-plugin',
     role: 'plugin',
     dependsOn: 'ai-sdk-provider',
     depField: 'dependencies',
-    depKey: '@qvac/ai-sdk-provider',
-    alsoDepends: [
-      { dependsOn: 'sdk-tools', depField: 'dependencies', depKey: '@qvac/sdk-tools' }
-    ]
+    depKey: '@qvac/ai-sdk-provider'
   }
 ])
 
@@ -173,16 +167,20 @@ function npmView (name, fields) {
   }
 }
 
+// A renamed package falls back to the tags it released under before.
 function latestTag (slug) {
-  const out = git(['tag', '--list', `${slug}-v*`, '--sort=-v:refname'], {
-    allowFail: true
-  })
-  return out ? out.split('\n')[0] : null
+  for (const prefix of getTagPrefixes(slug)) {
+    const out = git(['tag', '--list', `${prefix}-v*`, '--sort=-v:refname'], {
+      allowFail: true
+    })
+    if (out) return out.split('\n')[0]
+  }
+  return null
 }
 
-function outstandingCommits (tag, packageDir, baseRef) {
+function outstandingCommits (tag, packageDirs, baseRef) {
   if (!tag) return { subjects: [], meaningful: [] }
-  const out = git(['log', '--oneline', `${tag}..${baseRef}`, '--', packageDir], {
+  const out = git(['log', '--oneline', `${tag}..${baseRef}`, '--', ...packageDirs], {
     allowFail: true
   })
   if (!out) return { subjects: [], meaningful: [] }
@@ -375,7 +373,7 @@ function inspectPackage (spec, ctx) {
   const localPkg = readPkgAtRef(ctx.root, ctx.baseRef, dir)
   const npmName = getNpmName(spec.slug)
   const tag = latestTag(spec.slug)
-  const commits = outstandingCommits(tag, dir, ctx.baseRef)
+  const commits = outstandingCommits(tag, getHistoryDirs(spec.slug), ctx.baseRef)
 
   let published = null
   if (ctx.npm) {

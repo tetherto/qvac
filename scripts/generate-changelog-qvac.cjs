@@ -18,7 +18,11 @@
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
-const { getPackageDir, getChangelogScanDirs } = require("./sdk/package-paths.cjs");
+const {
+  getPackageDir,
+  getChangelogScanDirs,
+  getTagPrefixes,
+} = require("./sdk/package-paths.cjs");
 
 /**
  * Execute git command
@@ -81,6 +85,15 @@ function getGitHubToken() {
  * @returns {string|null} - e.g., "sdk-v0.8.0" or null
  */
 function getLatestTag(packageName, releaseType = "minor") {
+  // A renamed package falls back to the tags it released under before.
+  for (const prefix of getTagPrefixes(packageName)) {
+    const tag = getLatestTagWithPrefix(prefix, releaseType);
+    if (tag) return tag;
+  }
+  return null;
+}
+
+function getLatestTagWithPrefix(packageName, releaseType) {
   try {
     const tags = git(`tag --list "${packageName}-v*" --sort=-v:refname`);
     if (!tags) return null;

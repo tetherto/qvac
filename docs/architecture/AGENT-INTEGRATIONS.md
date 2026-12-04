@@ -276,7 +276,7 @@ Common examples:
 ### CLI serve
 
 - Route/unit tests for validation, translation, error envelopes, streaming, cancellation, and model routing.
-- Node-based e2e tests for `qvac serve --openai` when changing public HTTP behavior.
+- Node-based e2e tests for `qvac-sdk serve --openai` when changing public HTTP behavior.
 - Update OpenAPI/docs if route behavior changes.
 
 ### AI SDK provider
@@ -303,8 +303,8 @@ Release lower layers before upper layers when a feature spans packages:
 1. `@qvac/inference` — engine changes, released first on the major.minor `@qvac/sdk` will adopt.
 2. `@qvac/sdk` — model constants, inference semantics, parser fixes (its `@qvac/inference` range + `tetherto-qvac-sdk` via `qv-sdk-inference-version`).
 3. `@qvac/sdk-tools` — server routes or serve behavior that depends on SDK changes.
-4. `@qvac/ai-sdk-provider` — managed mode/provider changes that depend on CLI behavior.
-5. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on provider/CLI.
+4. `@qvac/ai-sdk-provider` — managed mode/provider changes. It runs the server from the published `@qvac/cli`, so it does not wait on a `@qvac/sdk-tools` release.
+5. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on the provider.
 6. Docs/models.dev can land alongside the package that makes the behavior real, but avoid documenting unreleased package behavior as current.
 
 If upper packages use caret ranges that already resolve to a lower-layer patch fix, a new upper release may not be needed. Verify with a fresh install, not just lockfile assumptions.

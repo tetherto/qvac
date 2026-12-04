@@ -4,7 +4,7 @@ globs:
   - packages/ai-sdk-provider/**
   - plugins/opencode/**
   - packages/sdk-tools/src/serve/**
-  - packages/sdk-tools/docs/serve-openai.md
+  - packages/sdk-tools/docs/serve/**
   - docs/website/content/docs/cli/http-server/**
   - docs/architecture/AGENT-INTEGRATIONS.md
 alwaysApply: false

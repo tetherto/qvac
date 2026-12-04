@@ -634,7 +634,7 @@ function runR4(pages: Page[], files: ChangedFile[]) {
 
   const folders = new Map<string, ChangedFile[]>();
   for (const file of cliFiles) {
-    const m = file.path.match(/^packages\/cli\/src\/([^/]+)\//);
+    const m = file.path.match(/^packages\/sdk-tools\/src\/([^/]+)\//);
     if (!m) continue;
     const folder = m[1]!;
     if (!folders.has(folder)) folders.set(folder, []);
