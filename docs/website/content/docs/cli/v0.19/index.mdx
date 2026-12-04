@@ -93,7 +93,7 @@ The `qvac bundle sdk` command allows you to select only the plugins you need in 
 
 The `qvac doctor` command validates that the current host can run `@qvac/sdk` and `@qvac/cli` before you hit runtime errors. It prints a human-readable report by default and exits `1` when any required check fails.
 
-<Card href="/sdk/system-requirements" title="System requirements">
+<Card href="/sdk/platform-support" title="System requirements">
   Full host matrix, deploy targets, optional tools, exit codes, and JSON schema.
 </Card>
 
@@ -213,5 +213,14 @@ Run a preflight check of host system requirements.
 
 | Option | Description |
 | --- | --- |
+| `--deep` | Start the installed SDK worker and verify its heartbeat. |
 | `--json` | Emit a machine-readable `DoctorReport` JSON. |
 | `-q, --quiet` | Set the exit code only; suppress human-readable output. |
+| `-v, --verbose` | Print each check's details, including bounded worker stdout/stderr when the deep check fails. |
+| `--offline` | Skip GitHub and npm registry lookups in the `engines.bare` check. |
+
+Run `qvac doctor --deep` from a project where `@qvac/sdk` is installed to check
+worker startup without loading a model. The probe is bounded to 75 seconds and
+closes the worker afterwards. A missing SDK, failed heartbeat, or failed cleanup
+causes exit code `1`; use `--verbose` to inspect failure details. On Windows, a
+failed deep check can leave a Bare worker process running; end it manually.

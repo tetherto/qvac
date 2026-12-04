@@ -256,12 +256,12 @@ runs:
         BARE_LINK: ${{ github.action_path }}/../../../bare-toolchain/node_modules/.bin/bare-link
       run: |
         if [ "$PLATFORM" = "Android" ]; then
-          # The APK builds only arm64-v8a. The android preset also asks for
-          # arm/ia32/x64, which arm64-only platform packages cannot provide.
+          # The APK builds only arm64-v8a; arm64-only platform packages cannot
+          # provide the other Android ABIs.
           targets=(--host android-arm64)
           out=node_modules/react-native-bare-kit/android/src/main/addons
         else
-          targets=(--preset ios)
+          targets=(--host ios-arm64 --host ios-arm64-simulator --host ios-x64-simulator --xcframework)
           out=node_modules/react-native-bare-kit/ios/addons
         fi
         "$BARE_LINK" --version backend/backend.cjs

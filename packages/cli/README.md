@@ -156,7 +156,7 @@ mode exits `0` once every model is judged.
 **What to pass:**
 
 - A language model is judged at the SDK's default context of 1024 tokens unless
-  `ctx_size` is set. `--set ctx_size=0` reports the longest context that fits.
+  `ctxSize` is set. `--set ctxSize=0` reports the longest context that fits.
 - A model made of several parts needs its companion files and engine in its
   config: a TTS model needs `ttsEngine`, a translation model its `engine` and a
   language pair (`from`, `to`). A translation model is judged once downloaded.
@@ -169,16 +169,16 @@ mode exits `0` once every model is judged.
 
 ```bash
 # One model at 8K context
-qvac fit QWEN3_8B_INST_Q4_K_M --set ctx_size=8192
+qvac fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
 
 # Two models loaded together, the larger at the longest context that fits
-qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctx_size=0
+qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
 
 # A translation model with its language pair
 qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 
 # Every SDK model, language models at the longest context that fits, as JSON
-qvac fit --catalog --set llamacpp-completion:ctx_size=0 --json
+qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```
 
 ### `configure`
@@ -240,6 +240,7 @@ qvac bundle sdk [options]
 | `--language <lang>`   | Language of the app that starts the worker: `javascript` (default) or `python`                                     |
 | `--host <host>`       | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native`                  |
 | `--defer <module>`    | Defer a module (repeatable)                                                                                        |
+| `--ios-engine <name>` | Engine for the iOS worker with `react-native`: `javascriptcore` (default) or `v8` (needs an entitlement)           |
 | `--no-install`        | Do not install missing addon platform packages for phone hosts                                                     |
 | `--quiet, -q`         | Minimal output                                                                                                     |
 | `--verbose, -v`       | Detailed output                                                                                                    |
@@ -253,6 +254,11 @@ qvac bundle sdk
 
 # Bundle for React Native and write Bare Kit and the addons into android/ and ios/
 qvac bundle sdk --target react-native
+
+# Run the iOS worker on V8 instead of JavaScriptCore. The app must carry the
+# com.apple.developer.kernel.extended-virtual-addressing entitlement, which free
+# Apple developer accounts cannot sign with.
+qvac bundle sdk --target react-native --ios-engine v8
 
 # Bundle for a Python app, which starts it with Client(worker_path="qvac/worker")
 qvac bundle sdk --language python

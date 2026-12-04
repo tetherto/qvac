@@ -1,6 +1,124 @@
 # Changelog
 
-## [Unreleased]
+## [0.77.0] - 2026-12-04
+
+### Added
+
+- Browser builds take raw media inputs with projection models, and run
+  batch and concurrent inference when loaded with `parallel >= 2`, with
+  per-response cancellation and live batch streaming as in the native addon
+  ([#5907](https://github.com/tetherto/qvac/pull/5907)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- The memory fit, the draft model's included, calls the `b12429` fit API,
+  which takes the model paths as a list (`paths_model`) and reports
+  `hp_ngl_skip`.
+- With `spec-type: 'auto'`, `b12429` detects every DFlash-family draft,
+  DSpark included, as `draft-dflash`, and the draft's head picks the DSpark
+  driver at load; the load logs `draft-dflash`. The draft model path is now
+  set before the default draft length is chosen, so a DSpark draft keeps
+  DSpark's default instead of DFlash's 5.
+- PIC images are rejected with the unknown-dimensions error: the fabric's
+  `stb_image` v2.32 has no PIC decoder. Small PIC images used to load.
+- The browser build compiles the fabric from the `v12429.0.0` tag.
+
+## [0.76.1] - 2026-12-03
+
+### Fixed
+
+- Finetuning no longer aborts the process on its last optimizer step when
+  `lrMin` is left at its default of 0. The cosine and linear schedules ended
+  exactly at `lrMin`, and ggml rejects a learning rate of 0; the decay now
+  stops one step short of `lrMin`, so `lrMin: 1e-8` is no longer needed as a
+  workaround ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+- The finetuning learning-rate schedule spans every optimizer step when
+  `batchSize` is below `contextLength`. It budgeted one step per sample, but
+  training takes `contextLength / batchSize` steps per sample, so the steps
+  past that budget all ran at the last decay step's near-zero rate and the
+  adapter came out mostly untrained
+  ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+
+## [0.76.0] - 2026-12-02
+
+### Added
+
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `FitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.75.0] - 2026-12-01
+
+### Added
+
+- Set `generationParams.reasoning_effort` to choose a named reasoning level
+  for one request on models with compatible chat templates. Leave it out to
+  use the template’s default. An explicit unsupported level returns an error.
+  The separate `reasoning_budget` setting can cap reasoning tokens
+  ([#6052](https://github.com/tetherto/qvac/pull/6052)).
+
+### Documentation
+
+- The README's XDNA NPU note lists the weight types the fused decode layers
+  take, and says that a model outside them loads and decodes on the host CPU,
+  instead of failing at the first decode
+  ([#5640](https://github.com/tetherto/qvac/pull/5640)).
+
+## [0.74.1] - 2026-11-30
+
+### Fixed
+
+- Generated text keeps the special tokens the chat template marks as
+  preserved, with or without tools, as llama-server does. Inkling 2 lost its
+  `<|message_model|>`, `<|content_thinking|>`, `<|content_text|>`,
+  `<|content_invoke_tool_json|>` and `<|end_message|>` markers, so its
+  reasoning, answer and tool calls arrived as one unmarked string. Gemma 4's
+  `<|turn>` now shows too when the model emits it. A preserved
+  end-of-generation token is still not emitted. An assistant message in the
+  history is not split into reasoning and answer when its template's thinking
+  close also ends a user message (Inkling's `<|end_message|>`), so a replayed
+  Inkling answer keeps its text. Pass earlier Inkling turns as `content`,
+  `reasoning_content` and `tool_calls`: raw output sent back as `content`
+  keeps its markers inside the template's own block
+  ([#6055](https://github.com/tetherto/qvac/pull/6055)).
+
+## [0.74.0] - 2026-11-27
 
 ### Fixed
 
@@ -15,6 +133,10 @@
   cells it fills, as the single-prompt path does. They counted its positions,
   so a cold image prompt reported fewer prompt tokens than its cache held
   ([#5986](https://github.com/tetherto/qvac/pull/5986)).
+- On a load with `parallel >= 2`, a job's `ppTPS` reports how quickly its
+  prompt was processed. The measurement excludes queue wait and includes time
+  spent in shared batches that processed the job's prompt
+  ([#5998](https://github.com/tetherto/qvac/pull/5998)).
 
 ## [0.73.1] - 2026-11-27
 

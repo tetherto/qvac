@@ -3,6 +3,7 @@
 #include <atomic>
 #include <deque>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -438,6 +439,8 @@ private:
 
   common_params params_;
   common_chat_templates_ptr tmpls_;
+  qvac_lib_inference_addon_llama::utils::ReasoningEffortLevels
+      reasoningEffortLevels_;
   std::vector<llama_token> antipromptTokens_;
   // Per-request stop strings supplied by the chat template
   // (`common_chat_params::additional_stops`). Refreshed on every
@@ -486,6 +489,10 @@ private:
   // GPT-OSS Harmony: <|call|> is a frame delimiter, not a stop signal
   bool isHarmonyModel_ = false;
   llama_token harmonyCallToken_ = LLAMA_TOKEN_NULL;
+
+  // The request's chat-format markers, rendered as text during generation;
+  // see `rendersTokenAsText`.
+  std::set<llama_token> preservedTokens_;
 
   // Force-opens the reasoning channel in the prompt suffix. The text mirrors
   // the template-specific visible reasoning opener so consumers see balanced

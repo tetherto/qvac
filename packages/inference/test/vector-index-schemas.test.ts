@@ -30,6 +30,14 @@ test('vectorIdWireSchema: rejects the reserved padding id and malformed ids', (t
   t.absent(vectorIdWireSchema.safeParse(Number.MAX_SAFE_INTEGER + 2).success, 'unsafe integer')
 })
 
+test('vectorIndexRequestSchema: allowedIds rejects the reserved padding id', (t) => {
+  const search = { type: 'vectorIndex', operation: 'search', indexId: 'i', queries: [[1]], k: 1 }
+  t.absent(
+    vectorIndexRequestSchema.safeParse({ ...search, allowedIds: [VECTOR_ID_RESERVED] }).success
+  )
+  t.absent(vectorIndexRequestSchema.safeParse({ ...search, allowedIds: ['-1'] }).success)
+})
+
 test('createVectorIndexParamsSchema: defaults storage to turbovec-q4', (t) => {
   const parsed = createVectorIndexParamsSchema.parse({ dim: 16 })
   t.is(parsed.storage, 'turbovec-q4')
@@ -56,6 +64,22 @@ test('vectorIndexRequestSchema: every operation is a member of the global reques
     },
     { type: 'vectorIndex', operation: 'setIvf', indexId: 'i', ivf: null },
     { type: 'vectorIndex', operation: 'search', indexId: 'i', queries: [[1]], k: 1, nProbe: 2 },
+    {
+      type: 'vectorIndex',
+      operation: 'search',
+      indexId: 'i',
+      queries: [[1]],
+      k: 1,
+      allowedIds: ['1', 2]
+    },
+    {
+      type: 'vectorIndex',
+      operation: 'search',
+      indexId: 'i',
+      queries: [[1]],
+      k: 1,
+      allowedIds: []
+    },
     { type: 'vectorIndex', operation: 'dispose', indexId: 'i' }
   ]
   for (const request of requests) {

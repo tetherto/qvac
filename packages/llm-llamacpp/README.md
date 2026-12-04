@@ -90,10 +90,12 @@ process can read and write its `/dev/accel` node; otherwise fabric logs that it 
   (RPC devices do not count). With no GPU it runs on the CPU; it is untested on the NPU.
   `mmproj-use-gpu: false` keeps it on the CPU, and `mmproj-use-gpu: true` on a host with no GPU
   moves it to the NPU.
-- The backend is built around Qwen3.5. A model whose `ssm_out` quantization the fused decode
-  layer does not cover, such as Qwen's own Qwen3.5-0.8B `Q4_K_M` GGUF with `Q8_0` `ssm_out`, fails at
-  the first decode with `unsupported fused weight set` instead of falling back. Requantize
-  `ssm_out` or use another backend.
+- The backend is built around Qwen3.5. Its fused decode layers take `Q4_K` FFN gate and up;
+  `Q4_K`/`Q6_K` FFN down; `Q4_K`/`Q5_K`/`Q6_K` `attn_qkv`, `attn_gate` and `attn_output`; and,
+  with the shipped kernels, `Q5_K`/`Q6_K` `ssm_out`. A model with other types there, such as a
+  Qwen3.5-0.8B `Q4_K_M` with part of its `ssm_out` at `Q8_0`, still loads: fabric logs one
+  warning naming the weight, and by default the decode runs on the host CPU while the prefill
+  keeps the NPU. Requantize those weights to keep the decode on the NPU.
 - Keep flash attention on (the default) and the KV cache at `f16` (the default on XDNA); the
   NPU's attention kernels need both. `poll: 0` (the default) stops the threadpool busy-waiting
   while the NPU works.
@@ -299,7 +301,7 @@ For a model without MTP layers, give an external MTP head as `spec-draft-model` 
 
 `spec-type: 'draft-dspark'` drafts with a DSpark model, given as `spec-draft-model` like a DFlash model (llama-server's `--spec-type draft-dspark -md <model>`). A DSpark model is a DFlash model with a Markov head, which conditions each drafted token on the one before it, and a confidence head; some, such as LiquidAI's LFM2.5 DSpark GGUFs, borrow the model's embeddings and output head. A step drafts up to its block size tokens, and `spec-draft-p-min` sets the confidence head's threshold: the draft stops at the first token below it (0, the default, keeps the whole block). The model is loaded, placed, fitted and run like a DFlash model. A DFlash or DSpark model for another model (another vocabulary or hidden width, or a target layer past the model's last) fails the load, and `assessFit` rejects it, by fabric's header check. With `spec-draft-p-min` above 0 and a DSpark model that has no confidence head, fabric refuses to draft, and the model decodes without speculation, as llama-server does.
 
-`spec-type: 'auto'` reads the type from the `spec-draft-model` header, as llama-server does for `-md` without `--spec-type`, using fabric's own detection: a `dflash` model with a Markov head (`markov_w1.weight`) drafts as `draft-dspark`, one without as `draft-dflash`, and a model whose last block has an MTP projection (`blk.N.nextn.eh_proj.weight`) as `draft-mtp`. The load logs the type it detected, and the draft then runs exactly as with that type given explicitly. The load fails with `InvalidArgument`, and `assessFit` rejects, when it detects none of the three. A Gemma 4 assistant is not detected, as in llama-server: its MTP tensors are named differently, so give it `spec-type: 'draft-mtp'`.
+`spec-type: 'auto'` reads the type from the `spec-draft-model` header, as llama-server does for `-md` without `--spec-type`, using fabric's own detection: a `dflash` model drafts as `draft-dflash`, and a model whose last block has an MTP projection (`blk.N.nextn.eh_proj.weight`) as `draft-mtp`. `draft-dflash` runs any DFlash-family model with the driver its head names, so a model with a Markov head (`markov_w1.weight`) runs as DSpark and keeps DSpark's default draft length. The load logs the type it detected, and the draft then runs exactly as with that type given explicitly. The load fails with `InvalidArgument`, and `assessFit` rejects, when it detects none of the three. A Gemma 4 assistant is not detected, as in llama-server: its MTP tensors are named differently, so give it `spec-type: 'draft-mtp'`.
 
 MTP, DFlash and DSpark work on single prompts, multimodal prompts and continuous batching (`parallel >= 2`), together with `cacheKey` conversations: the draft context's state travels with checkpoints and the RAM tier, and a `cacheKey` file (target state only, like llama-server's slot files) restarts drafting from the next decoded token.
 
@@ -527,6 +529,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // one row per device the model is assigned to, then the host CPU
 fit.devices[0] // { id, name, unified, usedBytes, freeBytes, totalBytes }
 fit.stats // { ctxSize, gpuLayers }
+fit.reason // set when `unknown`, e.g. 'cpu-load'
 ```
 
 Each device row gives the memory the load takes on that device, as `usedBytes`, and the device's free and total memory. `id` is the PCI bus ID when the backend reports one, and the device name otherwise. `unified` is true for memory the host owns: the CPU, an integrated GPU, a GPU that shares the host's memory, Android's OpenCL GPU, and a device that reports no memory of its own, which takes the host's figures. With `load_mode: 'mmap'`, the host row leaves out the mapped weights, which the OS can evict.
@@ -535,7 +538,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 
 `stats` is the load as the fit resolved it. On `fits`, `ctxSize` and `gpuLayers` are the context and GPU layer count the fitter settled on, which can be smaller than the load asked for. On `does-not-fit` they are the ones the load asked for.
 
-`status` is `unknown` for a load the fitter cannot project: one placed on the CPU, one with a LoRA adapter or a multimodal projector, one with `fit` turned off, or one the fitter cannot break down per device, the host CPU included. `devices` is then empty and `stats` is `{}`.
+`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a multimodal projector, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, and `host-device-unavailable` when there is no host CPU row to report. `devices` is then empty and `stats` is `{}`.
 
 The projection reads the model's vocabulary, and llama asserts on a vocabulary it finds inconsistent. An assert aborts the process instead of rejecting, so take the model from a source you trust, or call `assessFit` behind a process boundary.
 

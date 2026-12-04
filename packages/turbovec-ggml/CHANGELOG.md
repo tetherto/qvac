@@ -1,5 +1,74 @@
 # Changelog
 
+## [0.11.0] - 2026-12-04
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- The addon no longer binds `@qvac/fabric` itself at load: `binding.js`
+  loads `@qvac/fabric` first, which provides the vector-index runtime,
+  including the shared vector-index DLL on Windows
+  ([#5882](https://github.com/tetherto/qvac/pull/5882)).
+
+## [0.10.0] - 2026-12-02
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- Exposed the TurboVec features of `@qvac/fabric` 0.33 that the addon did not
+  reach yet:
+  - `threads` constructor option, `setThreads(n)` and a `threads` getter:
+    searches, adds and TurboVec calibration on an index can split their work
+    across up to 256 threads from fabric's shared pool. Results do not depend
+    on the count. The default stays 1.
+  - `sync(path)` saves a TurboVec index incrementally, writing only what
+    changed since its last sync to that path.
+  - `toBytes()` and the static `IdMapIndex.fromBytes()` keep a TurboVec
+    snapshot in memory instead of a file. The bytes are those `write()` puts
+    in the file. The `serializedSize` getter gives their length without
+    serializing.
+  - `ids()` resolves to every live ID as a `BigUint64Array`.
+  - `turbovec-q3` storage (`bitWidth: 3`), TurboVec's 3-bit mode.
+  - `write(path, { durability: 'fast' })` skips the fsyncs on TurboVec
+    storage.
+  - `storage` getter, which tells TurboVec q4 from generic q4, and a `legacy`
+    getter for a TurboVec index loaded from a v3 snapshot.
+
 ## [0.8.1] - 2026-11-27
 
 ### Changed

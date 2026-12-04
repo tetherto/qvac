@@ -34,6 +34,7 @@ if(USE_BERGAMOT)
    list(APPEND TEST_SOURCES
      bergamot_validation_tests.cpp
      batch_bergamot_validation_tests.cpp
+     bergamot_target_prefix_tests.cpp
      ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bergamot.cpp
    )
 endif()

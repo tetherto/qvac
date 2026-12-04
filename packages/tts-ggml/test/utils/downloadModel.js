@@ -957,8 +957,10 @@ async function ensureChatterboxModels(options = {}) {
     console.log('registry path or generate them locally from the upstream tts-cpp')
     console.log('conversion scripts:')
     console.log('')
-    console.log('  git clone git@github.com:tetherto/qvac-fabric-speech.cpp.git')
-    console.log('  cd qvac-fabric-speech.cpp/engines/tts')
+    console.log('  git clone git@github.com:tetherto/qvac-fabric-llm.cpp.git')
+    console.log('  cd qvac-fabric-llm.cpp')
+    console.log('  git checkout <revision from cmake/qvac-addon/speech-source.json>')
+    console.log('  cd engines/speech/tts')
     console.log('  python -m venv .venv && . .venv/bin/activate')
     console.log('  pip install torch numpy gguf safetensors scipy librosa resampy')
     console.log('  python scripts/convert-t3-turbo-to-gguf.py --out chatterbox-t3-turbo.gguf')
@@ -1296,6 +1298,9 @@ const SIZE_COSYVOICE_VOICE = { minSize: 1_000, maxSize: 100_000_000 }
 const SIZE_COSYVOICE_VOCAB = { minSize: 10_000, maxSize: 50_000_000 }
 const SIZE_COSYVOICE_MERGES = { minSize: 10_000, maxSize: 50_000_000 }
 
+const SPEECH_REVISION_HINT =
+  ' Check out the qvac-fabric-llm.cpp revision pinned in cmake/qvac-addon/speech-source.json first.'
+
 const COSYVOICE_FILES = [
   {
     name: 'cosyvoice3-llm-q8_0.gguf',
@@ -1396,8 +1401,9 @@ async function ensureCosyvoiceModel(options = {}) {
   for (const f of COSYVOICE_FILES) console.log(`   ${f.name}  (${f.registryPath})`)
   console.log(
     ' Assemble one offline with ' +
-      'qvac-fabric-speech.cpp/engines/tts/scripts/assemble-cosyvoice3-model.py.'
+      'qvac-fabric-llm.cpp/engines/speech/tts/scripts/assemble-cosyvoice3-model.py.'
   )
+  console.log(SPEECH_REVISION_HINT)
   return { success: false, modelDir: requestedDir, targetDir: requestedDir }
 }
 
@@ -1471,9 +1477,10 @@ async function ensureCosyvoiceCloneModels(options = {}) {
   console.log(` Expected these files under ${requestedDir}:`)
   for (const f of COSYVOICE_CLONE_FILES) console.log(`   ${f.name}  (${f.registryPath})`)
   console.log(
-    ' Convert offline with qvac-fabric-speech.cpp/engines/tts/scripts/' +
+    ' Convert offline with qvac-fabric-llm.cpp/engines/speech/tts/scripts/' +
       'convert-s3tokenizer-v3-to-gguf.py and convert-campplus-to-gguf.py.'
   )
+  console.log(SPEECH_REVISION_HINT)
   return { success: false, modelDir: requestedDir, targetDir: requestedDir }
 }
 

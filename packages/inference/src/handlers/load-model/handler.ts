@@ -5,6 +5,7 @@ import type {
   ReloadConfigRequest
 } from '@/schemas/index'
 import {
+  modelConfigIdentity,
   normalizeModelType,
   PROFILING_KEY,
   OPERATION_EVENT_KEY,
@@ -37,6 +38,7 @@ import {
   PluginNotFoundError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { withoutBackendsDir } from '@/utils/backends-dir'
 import { formatZodError } from '@/utils/zod-error'
 import { getPlugin } from '@/plugins/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
@@ -86,7 +88,8 @@ export async function handleLoadModel(
       throw new PluginNotFoundError(canonicalModelType)
     }
 
-    let resolvedModelConfig = request.modelConfig ?? {}
+    const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
+    let resolvedModelConfig = requestModelConfig ?? {}
 
     const parseResult = plugin.loadConfigSchema.safeParse(resolvedModelConfig)
     if (!parseResult.success) {
@@ -148,10 +151,11 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const configStr = canonicalConfigString(request.modelConfig)
+    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
+    const configStr = canonicalConfigString(identityConfig)
     const modelHashInput = `${request.modelType}:${modelSrc}:${configStr}`
     const modelId = generateShortHash(modelHashInput)
-    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(request.modelConfig))
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
     await recordKvCacheDirId(
       modelId,
       generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)
@@ -332,7 +336,7 @@ async function reloadConfig(request: ReloadConfigRequest): Promise<LoadModelResp
 
   const mergedConfig = {
     ...(currentConfig as Record<string, unknown>),
-    ...(modelConfig as Record<string, unknown>)
+    ...withoutBackendsDir((modelConfig ?? {}) as Record<string, unknown>)
   }
 
   const nativeConfig = transformConfigForReload(storedModelType, mergedConfig)

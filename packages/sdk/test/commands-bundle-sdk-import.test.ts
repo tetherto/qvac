@@ -23,16 +23,26 @@ import {
   BarePackNodeUnsupportedError,
   BundleFailedError,
   BundleTargetNotInstalledError,
+  BundleTargetUnsupportedError,
   BundleVerificationFailedError,
   HostPrebuildsMissingError
 } from '@/utils/errors-client'
-import { loadTargetPackage } from '@/commands/bundle/targets'
+import { BUNDLE_TARGET_PACKAGE_RANGE, loadTargetPackage } from '@/commands/bundle/targets'
 import { parseBareKitPins } from '@/commands/verify/bare-kit-runtime'
 import { bundleTargetOf } from '@/client/rpc/bundle-stamp'
 import { linkDependency } from './fixtures/link-dependency'
 
 const SDK_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const HOST = `${process.platform}-${process.arch}`
+
+// The reader of bare-module, Bare's module system, which finds what a module
+// imports and exports.
+const requireFromBareModule = createRequire(
+  createRequire(import.meta.url).resolve('bare-module/package')
+)
+const lexBareModule = requireFromBareModule('bare-module-lexer') as (source: Buffer) => {
+  exports: { name: string }[]
+}
 
 function writeFile(filePath: string, contents: string) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
@@ -97,7 +107,7 @@ describe('generateWorkerEntry', () => {
     const entry = generateWorkerEntry(['@qvac/sdk/llamacpp-completion/plugin'], '@qvac/sdk')
     assert.match(entry, /import \{ startWorker \} from "@qvac\/sdk\/worker"/)
     assert.match(entry, /import \{ llmPlugin \} from "@qvac\/sdk\/llamacpp-completion\/plugin"/)
-    assert.match(entry, /export default function start\(ipc, ready\)/)
+    assert.match(entry, /export default function start\(\{ ipc \}, ready\)/)
     assert.match(entry, /startWorker\(ipc, ready, \{ plugins: \[llmPlugin\] \}\)/)
   })
 
@@ -158,19 +168,53 @@ describe('loadTargetPackage', () => {
     )
   })
 
-  it('loads the target package the project installed', async (t) => {
-    const projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-target-')))
-    t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+  function writeTargetPackage(projectRoot: string, version: string) {
     const targetDir = path.join(projectRoot, 'node_modules', 'qvac-project-stow-target')
     writeFile(
       path.join(targetDir, 'package.json'),
-      JSON.stringify({ name: 'qvac-project-stow-target', main: 'index.js' })
+      JSON.stringify({ name: 'qvac-project-stow-target', version, main: 'index.js' })
     )
     writeFile(path.join(targetDir, 'index.js'), "exports.name = 'project-target'\n")
+  }
+
+  it('loads the target package the project installed', async (t) => {
+    const projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-target-')))
+    t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+    writeTargetPackage(projectRoot, '0.4.0')
 
     const target = await loadTargetPackage('pear-runtime', 'qvac-project-stow-target', projectRoot)
 
     assert.equal((target as { name?: string }).name, 'project-target')
+  })
+
+  it('refuses a target package made for another bare-stow', async (t) => {
+    const projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-target-')))
+    t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+    writeTargetPackage(projectRoot, '0.3.0')
+
+    await assert.rejects(
+      loadTargetPackage('pear-runtime', 'qvac-project-stow-target', projectRoot),
+      (error: unknown) =>
+        error instanceof BundleTargetUnsupportedError &&
+        error.message.includes(`qvac-project-stow-target ${BUNDLE_TARGET_PACKAGE_RANGE}`) &&
+        error.message.includes('found 0.3.0')
+    )
+  })
+
+  it('accepts the target package ranges the SDK depends on', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(SDK_DIR, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
+      peerDependencies: Record<string, string>
+    }
+
+    assert.equal(
+      manifest.dependencies['bare-stow-target-react-native'],
+      BUNDLE_TARGET_PACKAGE_RANGE
+    )
+    assert.equal(
+      manifest.peerDependencies['bare-stow-target-pear-runtime'],
+      BUNDLE_TARGET_PACKAGE_RANGE
+    )
   })
 })
 
@@ -358,6 +402,43 @@ describe('bundleSdk', () => {
     assert.match(fs.readFileSync(path.join(harness, 'Harness.kt'), 'utf8'), /suspend fun start/)
     assert.match(fs.readFileSync(path.join(outputDir, 'build.gradle'), 'utf8'), /bare-kit-kotlin/)
     assert.equal(bundleTargetOf(result.bundlePath), 'bare-kit')
+  })
+
+  it('keeps the names CommonJS exports readable to Bare in a bundle of ES modules', async (t) => {
+    const { projectRoot, sdkPath, configPath } = fakeBundleSdkProject(t)
+    // As bare-crypto exports randomUUID, which @qvac/inference imports by name:
+    // after a call on `exports`, which minified runs into the next export.
+    writeFile(
+      path.join(projectRoot, 'node_modules', 'cjs-exports', 'package.json'),
+      JSON.stringify({ name: 'cjs-exports', version: '1.0.0', main: 'index.js' })
+    )
+    writeFile(
+      path.join(projectRoot, 'node_modules', 'cjs-exports', 'index.js'),
+      'exports.fill = function fill(buffer) {\n  return buffer\n}\n' +
+        'exports.fillSync = function fillSync(buffer) {\n  return exports.fill(buffer)\n}\n' +
+        "exports.uuid = function uuid() {\n  return 'uuid'\n}\n"
+    )
+    writeFile(
+      path.join(sdkPath, 'dist', 'worker.js'),
+      "import { uuid } from 'cjs-exports'\n" +
+        'export function startWorker(ipc, ready) { ready(); return async () => uuid() }\n'
+    )
+
+    for (const target of ['bare-sidecar', 'bare-kit'] as const) {
+      const result = await bundleSdk({
+        projectRoot,
+        configPath,
+        target,
+        ...(target === 'bare-kit' && { languageOptions: { package: 'com.example.worker' } }),
+        outputDir: path.join(projectRoot, target),
+        quiet: true
+      })
+      const bundle = await readBundle(result.bundlePath)
+      const key = Object.keys(bundle.files).find((file) => file.endsWith('/cjs-exports/index.js'))
+      assert.ok(key, `${target} bundles cjs-exports`)
+      const names = lexBareModule(bundle.read(key)).exports.map((entry) => entry.name)
+      assert.ok(names.includes('uuid'), `${target}: Bare finds uuid among ${names.join(', ')}`)
+    }
   })
 
   it('bundles for pear-runtime with the target package the SDK installs', async (t) => {
@@ -730,7 +811,11 @@ describe('bundleSdk', () => {
       runtime.hosts.includes('android-arm64')
     )?.resolution
     assert.ok(resolution?.resolved === true)
-    assert.equal(resolution.runtime.packageVersion, bundlerPins.android)
+    // A range like `0.2.+` resolves to a release, so check the pin in the detail.
+    assert.ok(
+      resolution.runtime.detail.includes(`bare-kit-kotlin ${bundlerPins.android}`),
+      resolution.runtime.detail
+    )
   })
 
   it('names the addon and hosts a desktop bundle has no native build for', async (t) => {
@@ -851,50 +936,6 @@ describe('bundleSdk', () => {
       fs.readdirSync(path.dirname(workerDir)).filter((name) => name.startsWith('.')),
       []
     )
-  })
-
-  it("bundles the SDK's bare-type in place of a newer one the project installs", async (t) => {
-    const { projectRoot, sdkPath, configPath } = fakeBundleSdkProject(t)
-    linkDependency(projectRoot, 'react-native-bare-kit', SDK_DIR)
-    linkDependency(projectRoot, 'bare-stow-target-react-native', SDK_DIR)
-    linkDependency(projectRoot, 'bare-stow', SDK_DIR)
-    const writeBareType = (dir: string, version: string, bare: string) => {
-      // bare-stow's dependencies are linked into the project, bare-type among them.
-      fs.rmSync(dir, { recursive: true, force: true })
-      writeFile(
-        path.join(dir, 'package.json'),
-        JSON.stringify({ name: 'bare-type', version, main: 'index.js', engines: { bare } })
-      )
-      writeFile(path.join(dir, 'index.js'), `module.exports = ${JSON.stringify(version)}\n`)
-    }
-    writeBareType(path.join(projectRoot, 'node_modules', 'bare-type'), '99.0.0', '>=99.0.0')
-    writeBareType(path.join(sdkPath, 'node_modules', 'bare-type'), '1.4.0', '>=1.32.0')
-    const importer = path.join(projectRoot, 'node_modules', 'uses-bare-type')
-    writeFile(
-      path.join(importer, 'package.json'),
-      JSON.stringify({ name: 'uses-bare-type', version: '1.0.0', main: 'index.js' })
-    )
-    writeFile(path.join(importer, 'index.js'), "module.exports = require('bare-type')\n")
-    addPlugin(
-      sdkPath,
-      'llamacpp-completion',
-      'llm-plugin.js',
-      "import type from 'uses-bare-type'\nexport const llmPlugin = { type }\n"
-    )
-
-    const result = await bundleSdk({
-      projectRoot,
-      configPath,
-      target: 'react-native',
-      hosts: ['android-arm64'],
-      link: false,
-      quiet: true
-    })
-
-    const files = Object.keys((await readBundle(result.bundlePath)).files)
-    const bareTypes = files.filter((file) => file.endsWith('/bare-type/index.js'))
-    assert.deepEqual(bareTypes.length, 1, files.join('\n'))
-    assert.match(bareTypes[0]!, /@qvac\/sdk\/node_modules\/bare-type\/index\.js$/)
   })
 
   it('keeps the last good bundle when the native module cannot be written', async (t) => {

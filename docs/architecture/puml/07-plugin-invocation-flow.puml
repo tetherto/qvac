@@ -1,0 +1,18 @@
+@startuml
+title Plugin Invocation Flow
+
+participant "Client" as Client
+participant "Dispatch" as Dispatch
+participant "Plugin Registry" as PluginReg
+participant "Handler" as Handler
+
+Client -> Dispatch : invokePlugin({ modelId, handler, params })
+Dispatch -> PluginReg : resolve handler
+PluginReg --> Dispatch : handler definition
+Dispatch -> Dispatch : validate input and register request in caller session
+Dispatch -> Handler : execute with session and abort signal
+Handler --> Dispatch : result
+Dispatch -> Dispatch : validate output
+Dispatch --> Client : result
+
+@enduml

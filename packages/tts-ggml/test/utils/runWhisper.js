@@ -15,7 +15,8 @@ function getBaseDir() {
 function loadAsrGgml() {
   // Defer the native addon until WER actually runs. Requiring it at module
   // load would dlopen asr-ggml during TTS tests that only import this helper.
-  return require('@qvac/asr-ggml')
+  const workspaceAsr = !isMobile && os.getEnv('QVAC_TTS_ASR_PACKAGE')
+  return workspaceAsr ? require(path.join(workspaceAsr, 'index.js')) : require('@qvac/asr-ggml')
 }
 
 async function loadWhisper(params = {}) {

@@ -47,6 +47,12 @@ export function baselineVersion(published: string[], own: string): string | unde
   return semver.maxSatisfying(published, `<=${own}`) ?? undefined
 }
 
+/** Keys a request still accepts under a previous name, which the SDK renames before validation. */
+export interface RequestRenames {
+  readonly renames?: Readonly<Record<string, string>>
+  readonly nested?: Readonly<Record<string, RequestRenames>>
+}
+
 function defName(ref: string): string {
   return ref.slice(ref.indexOf('#/$defs/') + '#/$defs/'.length)
 }
@@ -55,9 +61,61 @@ function schemaAt(snapshot: ContractSnapshot, ref: string): unknown {
   return snapshot.schema.$defs[defName(ref)]
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function dereference(node: unknown, defs: Definitions): unknown {
+  let current = node
+  const seen = new Set<string>()
+  while (isRecord(current) && typeof current['$ref'] === 'string') {
+    const ref = current['$ref']
+    if (seen.has(ref)) break
+    seen.add(ref)
+    current = defs[defName(ref)]
+  }
+  return current
+}
+
+/**
+ * The published request schema as the SDK sees it after renaming previous
+ * spellings, so a request that is still accepted under an old key is not
+ * reported as removed.
+ */
+function withRenamedRequestKeys(node: unknown, defs: Definitions, spec: RequestRenames): unknown {
+  const resolved = dereference(node, defs)
+  if (!isRecord(resolved)) return node
+  const result: Record<string, unknown> = { ...resolved }
+  for (const keyword of ['anyOf', 'oneOf', 'allOf']) {
+    const branches = resolved[keyword]
+    if (Array.isArray(branches)) {
+      result[keyword] = branches.map((branch) => withRenamedRequestKeys(branch, defs, spec))
+    }
+  }
+  if (resolved['items'] !== undefined) {
+    result['items'] = withRenamedRequestKeys(resolved['items'], defs, spec)
+  }
+  const properties = resolved['properties']
+  if (isRecord(properties)) {
+    result['properties'] = Object.fromEntries(
+      Object.entries(properties).map(([key, value]) => {
+        const renamed = spec.renames?.[key] ?? key
+        const childSpec = spec.nested?.[renamed]
+        return [renamed, childSpec ? withRenamedRequestKeys(value, defs, childSpec) : value]
+      })
+    )
+  }
+  const required = resolved['required']
+  if (Array.isArray(required)) {
+    result['required'] = required.map((key: string) => spec.renames?.[key] ?? key)
+  }
+  return result
+}
+
 export function findMajorProblems(
   published: ContractSnapshot,
-  current: ContractSnapshot
+  current: ContractSnapshot,
+  requestRenames: Readonly<Record<string, RequestRenames>> = {}
 ): string[] {
   const problems: string[] = []
   const currentMethods = new Map(current.manifest.methods.map((method) => [method.name, method]))
@@ -138,8 +196,10 @@ export function findMajorProblems(
           problems.push(`${key}: ${operation} ${label} was ${oldRef ? 'removed' : 'added'}`)
           continue
         }
+        const renames = label === 'request' ? requestRenames[operation] : undefined
+        const oldSchema = schemaAt(published, oldRef)
         const request = findIncompatibility(
-          schemaAt(published, oldRef),
+          renames ? withRenamedRequestKeys(oldSchema, published.schema.$defs, renames) : oldSchema,
           published.schema.$defs,
           schemaAt(current, nowRef),
           current.schema.$defs,

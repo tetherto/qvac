@@ -72,7 +72,7 @@ Install the CLI globally (this also installs `@qvac/sdk` as a transitive depende
 npm install -g @qvac/cli
 ```
 
-See [Platform support](/sdk/system-requirements#gpu-drivers-and-runtimes) for environment-specific instructions (e.g., Linux Vulkan runtime, Windows GPU drivers).
+See [Platform support](/sdk/platform-support#gpu-drivers-and-runtimes) for environment-specific instructions (e.g., Linux Vulkan runtime, Windows GPU drivers).
 </Step>
 
 <Step>
@@ -95,7 +95,7 @@ qvac configure --yes     # non-interactive: chat + transcription starter
       "my-llm": {
         "model": "QWEN3_600M_INST_Q4",
         "default": true,
-        "config": { "ctx_size": 8192 }
+        "config": { "ctxSize": 8192 }
       }
     }
   }
@@ -144,7 +144,7 @@ Models are declared in `qvac.config.*` under the `serve.models` key. The server 
         "model": "QWEN3_600M_INST_Q4",
         "default": true,
         "preload": true,
-        "config": { "ctx_size": 8192, "tools": true }
+        "config": { "ctxSize": 8192, "tools": true }
       },
       "my-embed": {
         "model": "GTE_LARGE_FP16",
@@ -165,12 +165,13 @@ Models are declared in `qvac.config.*` under the `serve.models` key. The server 
 - **`default`**: when `true`, marks this model as the default for its endpoint category. This does not make the server auto-select the model for requests that omit `model`.
 - **`preload`**: when `true`, the model is loaded into memory on server startup. When `false`, it is loaded lazily on the first request that names it (cold start — that request blocks while the model loads; concurrent first requests share a single load). Defaults to `true` for constant model entries and `false` for explicit `{ src, type }` entries. Use `--model <alias>` to force a lazy model to warm at startup.
 - **`modelFitPolicy`**: what the engine fitter's verdict does to this alias's load: `log`, `refuse`, or `off`. Overrides the engine-level `modelFitPolicy` for this alias only. See [`modelFitPolicy`](/sdk/models/assess-model-fit#modelfitpolicy).
+- **`fallbackSrc`**: an HTTP URL or local file path to load a catalog model from when it cannot be downloaded from the registry. The file is validated against the model checksum before use. It applies to constant entries and to explicit entries whose `src` is a model constant name or a catalogued `registry://` URL, except sharded or multi-file models; set it on the entry, not inside `config`. Same option as [`fallbackSrc` in `loadModel()`](/sdk/reference/api#loadmodel).
 - **`config`**: model config overrides passed to the underlying addon. Same options as [`modelConfig` in `loadModel()`](/sdk/reference/api#loadmodel).
 
 Lazy-load behavior (whether requests may load models on demand, load concurrency, per-load timeout, and cancel-on-disconnect) is tuned under [`serve.load`](/sdk/configuration#loadoptions-serveload), with matching `qvac serve --openai` flags. Set `serve.load.lazy: false` (or `--no-lazy-load`) to require preloaded models and return `503 model_not_loaded` otherwise.
 
 <Callout type="info">
-The default LLM context window is 1,024 tokens and includes both the input and generated output. Set `config.ctx_size` explicitly for longer prompts. A request's `max_tokens` limits only generated tokens, so budget the prompt and requested output together within `ctx_size`.
+The default LLM context window is 1,024 tokens and includes both the input and generated output. Set `config.ctxSize` explicitly for longer prompts. A request's `max_tokens` limits only generated tokens, so budget the prompt and requested output together within `ctxSize`.
 </Callout>
 
 <Callout type="warn">
@@ -341,7 +342,7 @@ which is faster than sending the same prompts one by one.
 
 `model` names a `serve.models` alias whose endpoint category is `chat` and whose
 `config.parallel` is 2 or more. Up to `parallel` prompts decode at once and the rest queue.
-The slots share the alias's `ctx_size`.
+The slots share the alias's `ctxSize`.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -422,7 +423,7 @@ Configure the alias with at least two `parallel` slots:
     "models": {
       "my-llm": {
         "model": "QWEN3_600M_INST_Q4",
-        "config": { "ctx_size": 8192, "parallel": 4 }
+        "config": { "ctxSize": 8192, "parallel": 4 }
       }
     }
   }
@@ -586,7 +587,7 @@ memory each load takes is summed per device and compared against what is free.
 | `models[].modelConfig`| `object`   | No       | Config to assess with, merged over an alias's own config  |
 
 An alias is assessed with the config it would load with. `modelConfig` is merged over it key
-by key, nested objects included, so `{"ctx_size": 32768}` asks about a longer context and an
+by key, nested objects included, so `{"ctxSize": 32768}` asks about a longer context and an
 override inside `contextParams` keeps the alias's other context params. Model sources cannot be given in the request:
 companion sources in `modelConfig` (every `*Src` key, such as `llmModelSrc` or `tokenizerSrc`, and every entry of a `*Srcs` list) must name SDK model constants, so a request
 never makes the server read a path or URL of its choosing.
@@ -617,7 +618,7 @@ the same input.
 ```bash
 curl -sS http://localhost:11435/qvac/v1/models/fit \
   -H "Content-Type: application/json" \
-  -d '{"models":[{"model":"my-llm","modelConfig":{"ctx_size":8192}}]}'
+  -d '{"models":[{"model":"my-llm","modelConfig":{"ctxSize":8192}}]}'
 ```
 
 ```json
@@ -808,7 +809,7 @@ The [binary input](#binary-inputs) errors apply to `image`, plus:
 | 503 | `model_not_loaded` | Model not loaded and lazy loading is disabled |
 
 Configure an OCR model with its languages. The detector model is derived from
-the recognizer; `OCR_DOCTR` selects the language-agnostic DocTR pipeline.
+the recognizer; `OCR_DOCTR_RECOGNIZER` selects the language-agnostic DocTR pipeline.
 
 ```json title="qvac.config.json"
 {
@@ -1029,7 +1030,7 @@ Configure an upscale model with `config.mode: "upscale"`:
     "models": {
       "upscaler": {
         "model": "REALESRGAN_X4PLUS",
-        "config": { "mode": "upscale", "upscaler": { "tile_size": 128 } }
+        "config": { "mode": "upscale", "upscaler": { "tileSize": 128 } }
       }
     }
   }
@@ -1071,7 +1072,7 @@ Ranges and combinations (a `cover-nofsq` task needs `sourceAudio`, `duration` ex
 | `simpleMode`, `rewriteQuery`     | `boolean`          | No       | Let the LM write or rewrite the request                   |
 | `generateLrc`, `computeQualityScore` | `boolean`      | No       | Add `stats.lrc` / `stats.lyricsScore`, `stats.qualityScore` |
 
-The other `audioGen()` fields (`bpm`, `keyscale`, `timesignature`, `vocalLanguage`, `track`,
+The other `audioGen()` fields (`bpm`, `keyScale`, `timeSignature`, `vocalLanguage`, `track`,
 `maxFrames`, `inferenceSteps`, `shift`, `cfgScale`, the `lm*` and `dcw*` controls, ...) are
 accepted under the same names.
 
@@ -1108,7 +1109,7 @@ Runs an ordered pipeline of `flow-edit` and `repaint` operations over `sourceAud
 | `referenceAudio` | file, data URL, id | No       | Timbre reference for every operation                       |
 | `seed`           | `integer`          | No       | Seeds the first operation; each next one uses `seed + index` |
 
-`bpm`, `keyscale`, `timesignature`, `vocalLanguage`, `inferenceSteps`, `shift` and the `dcw*`
+`bpm`, `keyScale`, `timeSignature`, `vocalLanguage`, `inferenceSteps`, `shift` and the `dcw*`
 controls apply to every operation.
 
 Known limitation: the SDK decodes an encoded source to mono, and a loud stereo source can mix
@@ -1168,8 +1169,8 @@ codes, which a generation takes back as `audioCodes`. A client disconnect cancel
     "caption": "A calm lo-fi piano piece with soft keys.",
     "bpm": 72,
     "duration": 30,
-    "keyscale": "A minor",
-    "timesignature": "4/4",
+    "keyScale": "A minor",
+    "timeSignature": "4/4",
     "vocalLanguage": "unknown",
     "audioCodes": [8123, 1022, 517],
     "seed": 1
@@ -1218,7 +1219,7 @@ ACE-Step takes four weights. The alias's `model` is its DiT; `config` names all 
           "lmModelSrc": "AUDIOGEN_ACESTEP_5HZ_LM_0_6B_Q8_0",
           "ditModelSrc": "AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M",
           "vaeModelSrc": "AUDIOGEN_VAE_BF16",
-          "useGPU": true
+          "useGpu": true
         }
       }
     }
@@ -1424,7 +1425,7 @@ Each `images` entry is one of:
   "chunk_size": 50,
   "action_dim": 7,
   "actions": [[0.01, -0.12, 0.33, 0.0, 0.05, -0.02, 1.0], "..."],
-  "stats": { "vision_ms": 41.2, "prefill_total_ms": 63.0, "ode_ms": 120.5, "total_ms": 230.1 }
+  "stats": { "visionMs": 41.2, "prefillTotalMs": 63.0, "odeMs": 120.5, "totalTime": 230.1 }
 }
 ```
 
@@ -1567,7 +1568,7 @@ curl -sSN http://localhost:11435/qvac/v1/bci/transcriptions \
         "model": "BCI_WINDOWED",
         "config": {
           "whisperConfig": { "language": "en", "temperature": 0.0 },
-          "bciConfig": { "day_idx": 1 }
+          "bciConfig": { "dayIdx": 1 }
         }
       }
     }
@@ -1924,14 +1925,14 @@ The following OpenAI parameters are forwarded to the model on each request:
 
 | OpenAI parameter | SDK parameter | Description |
 | --- | --- | --- |
-| `temperature` | `temp` | Sampling temperature |
+| `temperature` | `temperature` | Sampling temperature |
 | `max_tokens` | `predict` | Maximum tokens to generate |
 | `max_completion_tokens` | `predict` | Alias for `max_tokens` |
-| `top_p` | `top_p` | Nucleus sampling threshold |
+| `top_p` | `topP` | Nucleus sampling threshold |
 | `seed` | `seed` | Random seed for deterministic output |
-| `frequency_penalty` | `frequency_penalty` | Penalize frequent tokens |
-| `presence_penalty` | `presence_penalty` | Penalize already-present tokens |
-| `reasoning_budget` | `reasoning_budget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
+| `frequency_penalty` | `frequencyPenalty` | Penalize frequent tokens |
+| `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
+| `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
 
 #### Instructions (`system` and `developer`)
 
@@ -1980,7 +1981,9 @@ On hybrid-thinking models, structured output with a tight `max_tokens` can hit `
 
 #### KV cache across tool calls
 
-Every chat request caches its conversation prefix automatically, so a plain follow-up turn only prefills the new tail. The automatic lookup matches on the message history, and it misses once the history ends in a tool call and its results. An agent loop therefore re-reads the whole prompt on every step unless the request names a cache session.
+Every chat request caches its conversation prefix automatically, so a plain follow-up turn only prefills the new tail. The automatic lookup matches on the message history, and it misses once the history ends in a tool call and its results. Unless cache sharing is on (see below), an agent loop therefore re-reads the whole prompt on every step unless the request names a cache session.
+
+On a loopback bind (the default `127.0.0.1`) with no API key, serve loads LLMs with `cacheShareAcrossKeys: true`, so a request can start from any prompt prefix the model holds, whatever its key. A request that declares `tools` and names no session then runs without the automatic key, and the turn after a tool call reuses what the previous turn left in memory, so agents need no key. That state lives in memory only: it does not survive a restart, and two conversations that alternate on one model can evict each other; name a session for either case. A server bound to another address, or started with `--api-key` or `--api-key-file`, keeps the SDK default, `false`, because there a client could tell from `cached_tokens` or timing whether another client sent the same prompt. If other users on the machine can reach the server, start it with `--api-key`: that keeps sharing off for every model whose `config` does not set `cacheShareAcrossKeys: true`, and stops them from running inference on it. Set `cacheShareAcrossKeys` in a model's `config` to override either default.
 
 To name one, send `X-QVAC-KV-Cache-Key: <stable-session-key>` on every request in a conversation, or put the key in the body as `metadata.qvac_kv_cache_key` or OpenAI's `prompt_cache_key`:
 
@@ -1996,7 +1999,7 @@ curl http://localhost:11435/v1/chat/completions \
 
 Precedence is header, then `metadata.qvac_kv_cache_key`, then `prompt_cache_key`; send the header only once. A key must be a string with at least one non-whitespace character and no more than 512 UTF-8 bytes; anything else returns `400 invalid_kv_cache_key`. Keys are hashed with SHA-256 before filesystem use. Use a separate key per conversation, resend it with the growing history, and serialize turns within a session. A cache holds one conversation, so conversations that share a header or metadata key re-read their whole prompt each time they alternate. A `prompt_cache_key` is combined with the messages up to the first user turn, so a client that sends one key per user, as OpenAI suggests, still gets a cache per conversation; `prompt_cache_key: null` counts as absent. A header or metadata key selects the same session here and on [Responses](#responses). Requests without a key keep the automatic cache.
 
-The QVAC plugins for OpenCode and OpenClaw have the host send its session id as `prompt_cache_key`, so each session gets its own cache. The pi coding agent does the same for a custom provider only when `PI_CACHE_RETENTION=long` is set.
+The QVAC plugins for OpenCode and OpenClaw have the host send its session id as `prompt_cache_key`, so each session gets its own cache. The pi coding agent does the same for a custom provider only when `PI_CACHE_RETENTION=long` is set; it needs no key while cache sharing is on.
 
 `usage.prompt_tokens` counts the whole prompt, and `usage.prompt_tokens_details.cached_tokens` the part of it the cache already held. On a request with a key, `usage.qvac_cache_tokens` reports the SDK's cache occupancy. Named caches are bounded by the same quota and TTL as automatic ones; see [KV cache](#kv-cache).
 
@@ -2084,7 +2087,7 @@ The same generation parameters (`temperature`, `top_p`, `seed`, `max_output_toke
 { "metadata": { "qvac_kv_cache_key": "my-session" } }
 ```
 
-OpenAI's `prompt_cache_key` works as well, so clients that already send one per conversation (Codex does) get a cache without extra configuration. Precedence is header, then `metadata.qvac_kv_cache_key`, then `prompt_cache_key`; send the header only once, since a repeated header is rejected. A supplied key must be a string containing at least one non-whitespace character and no more than 512 UTF-8 bytes, measured before hashing. Invalid keys return `400 invalid_kv_cache_key`. Keys are hashed with SHA-256 before filesystem use; the same exact key selects the same named SDK session in blocking and streaming requests, including tool turns. Use a separate key per conversation, resend it with the growing history (or `previous_response_id`), and serialize turns within a session. A key selects a cache, not stored history. With no key, Responses remains uncached; `store` and `previous_response_id` do not opt in or inherit a key.
+OpenAI's `prompt_cache_key` works as well, so clients that already send one per conversation (Codex does) get a cache without extra configuration. Precedence is header, then `metadata.qvac_kv_cache_key`, then `prompt_cache_key`; send the header only once, since a repeated header is rejected. A supplied key must be a string containing at least one non-whitespace character and no more than 512 UTF-8 bytes, measured before hashing. Invalid keys return `400 invalid_kv_cache_key`. Keys are hashed with SHA-256 before filesystem use; the same exact key selects the same named SDK session in blocking and streaming requests, including tool turns. Use a separate key per conversation, resend it with the growing history (or `previous_response_id`), and serialize turns within a session. A key selects a cache, not stored history. With no key, Responses gets no cache of its own; on a loopback model that shares across keys (see [KV cache across tool calls](#kv-cache-across-tool-calls)) it still reuses the prefix the model holds in memory. `store` and `previous_response_id` do not opt in or inherit a key.
 
 On a request with a key, `usage.qvac_cache_tokens` reports the SDK's `cacheTokens`. This is the SDK's cache occupancy. The reused part of the input is reported separately as `usage.input_tokens_details.cached_tokens`. Streaming includes both in the final response event. Named cache files outlive the volatile Responses store: `store: false` does not disable an explicitly requested cache, and deleting a response does not delete its cache. They are bounded by the same quota and TTL as automatic caches; see [KV cache](#kv-cache).
 
@@ -2351,7 +2354,7 @@ curl http://localhost:11435/v1/audio/transcriptions \
   -F "response_format=text"
 ```
 
-**With prompt** (Whisper uses it as `initial_prompt`):
+**With prompt** (Whisper uses it as `initialPrompt`):
 
 ```bash
 curl http://localhost:11435/v1/audio/transcriptions \
@@ -2716,7 +2719,7 @@ curl http://localhost:11435/v1/images/edits \
   -F "prompt=Place the referenced subjects together in one scene."
 ```
 
-The server passes every reference as SDK `init_images` in upload order. A single file uses `init_image`. Configure the model with its required companion files and prediction settings before sending edits.
+The server passes every reference as SDK `initImages` in upload order. A single file uses `initImage`. Configure the model with its required companion files and prediction settings before sending edits.
 
 <Callout type="warn">
 `mask` / `mask[]` is rejected with `400 mask_not_supported`. The diffusion engine has no mask channel, so masked inpainting cannot be honored — it would silently re-render the entire image.
@@ -2768,7 +2771,7 @@ Defaults: **1 h TTL**, **256 MB** total cap, **256 files** cap, oldest-first evi
 
 ### Vector stores
 
-OpenAI-compatible vector-store endpoints backed by [`@qvac/rag`](https://www.npmjs.com/package/@qvac/rag). Stores keep their data under `serve/vector-stores` next to the SDK `cacheDirectory` (`~/.qvac/serve/vector-stores` by default), so they survive a restart; metadata such as `name` and `expires_after` stays in memory. A store is open in one server at a time: while another server on the same data directory holds it, search, attach and delete return `409 vector_store_in_use`. Stores created with CLI 0.20.x or earlier are not carried over; see [Migrate from the SDK RAG API](/resources/rag-migration).
+OpenAI-compatible vector-store endpoints backed by [`@qvac/rag`](https://www.npmjs.com/package/@qvac/rag). Stores keep their data under `serve/vector-stores` next to the SDK `cacheDirectory` (`~/.qvac/serve/vector-stores` by default), so they survive a restart; metadata such as `name` and `expires_after` stays in memory. A store is open in one server at a time: while another server on the same data directory holds it, search, attach and delete return `409 vector_store_in_use`. Stores created with CLI 0.20.x or earlier are not carried over; see [Migrate from the SDK RAG API](/rag/migration).
 
 #### `GET /v1/vector_stores`
 
@@ -2864,18 +2867,18 @@ Register an alias whose endpoint category is `video`: the virtual SDK type **`sd
         "config": {
           "t5XxlModelSrc": "UMT5_XXL_FP16",
           "vaeModelSrc": "WAN_2_1_COMFYUI_REPACKAGED_VAE",
-          "offload_to_cpu": true
+          "offloadToCpu": true
         }
       },
       "wan-i2v": {
-        "src": "WAN2_1_I2V_14B_Q4_K_M",
+        "src": "WAN2_1_I2V_14B_480P_Q4_K_M",
         "type": "sdcpp-video",
         "preload": true,
         "config": {
           "t5XxlModelSrc": "UMT5_XXL_FP16",
           "vaeModelSrc": "WAN_2_1_COMFYUI_REPACKAGED_VAE",
           "clipVisionModelSrc": "CLIP_VISION_H",
-          "offload_to_cpu": true
+          "offloadToCpu": true
         }
       }
     }
