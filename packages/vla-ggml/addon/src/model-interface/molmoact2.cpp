@@ -332,6 +332,11 @@ struct MolmoAct2ModelInternal {
   ggml_backend_t backend = nullptr;
   ggml_backend_t backend_cpu = nullptr;
   bool has_gpu = false;
+  // F32 accumulation for the text GEMMs, Vulkan only. With F16 weights, the
+  // RADV kernels lose enough per layer that the layer-35 V cache misses the
+  // f16 gate (Radeon 8060S: cos 0.9972, 0.99993 with this, same prefill time).
+  // On CUDA it did not move that number and nearly doubled the text prefill.
+  bool text_prec_f32 = false;
   std::string backend_name = "none";
   std::vector<ggml_backend_buffer_t> bufs_w;
   void* mmap_addr = nullptr;
@@ -978,6 +983,8 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
         m->backend = gb;
         m->has_gpu = true;
         m->backend_name = ggml_backend_name(gb);
+        m->text_prec_f32 = std::string(ggml_backend_reg_name(
+                               ggml_backend_dev_backend_reg(gpu))) == "Vulkan";
       } else if (strictGpu) {
         throw std::runtime_error(
             "MolmoAct2: " +
@@ -1416,14 +1423,17 @@ void runText(
   const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
   std::vector<ggml_tensor*> kOut(h.text_num_layers);
   std::vector<ggml_tensor*> vOut(h.text_num_layers);
+  auto textMulMat = [&m](ggml_context* c, ggml_tensor* a, ggml_tensor* b) {
+    return m.text_prec_f32 ? mulMatF32(c, a, b) : ggml_mul_mat(c, a, b);
+  };
   for (int l = 0; l < h.text_num_layers; ++l) {
     const TextBlockW& w = m.tblocks[l];
     ggml_tensor* cur = rmsNorm(ctx, x, w.attn_norm, eps);
     ggml_tensor* q =
-        ggml_reshape_3d(ctx, ggml_mul_mat(ctx, w.q_w, cur), hd, nh, s);
+        ggml_reshape_3d(ctx, textMulMat(ctx, w.q_w, cur), hd, nh, s);
     ggml_tensor* k =
-        ggml_reshape_3d(ctx, ggml_mul_mat(ctx, w.k_w, cur), hd, nkv, s);
-    ggml_tensor* v = ggml_mul_mat(ctx, w.v_w, cur); // [nkv * hd, s]
+        ggml_reshape_3d(ctx, textMulMat(ctx, w.k_w, cur), hd, nkv, s);
+    ggml_tensor* v = textMulMat(ctx, w.v_w, cur); // [nkv * hd, s]
     q = rmsNorm(ctx, q, w.q_norm, eps);
     k = rmsNorm(ctx, k, w.k_norm, eps);
     q = ggml_rope_ext(
@@ -1464,19 +1474,19 @@ void runText(
         ggml_permute(ctx, ggml_reshape_3d(ctx, v, hd, nkv, s), 1, 2, 0, 3));
     // K/V broadcast over each GQA group inside mul_mat (head i -> kv head
     // i / (nh / nkv)), matching the reference's repeat_interleave.
-    ggml_tensor* kq = ggml_mul_mat(ctx, kp, qp); // [s_k, s_q, nh]
+    ggml_tensor* kq = textMulMat(ctx, kp, qp); // [s_k, s_q, nh]
     kq = ggml_soft_max_ext(ctx, kq, mask, scale, 0.0f);
-    ggml_tensor* o = ggml_mul_mat(ctx, vt, kq); // [hd, s_q, nh]
+    ggml_tensor* o = textMulMat(ctx, vt, kq); // [hd, s_q, nh]
     o = ggml_reshape_2d(
         ctx, ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3)), hd * nh, s);
-    x = ggml_add(ctx, x, ggml_mul_mat(ctx, w.out_w, o));
+    x = ggml_add(ctx, x, textMulMat(ctx, w.out_w, o));
 
     cur = rmsNorm(ctx, x, w.ffn_norm, eps);
     cur = ggml_mul(
         ctx,
-        ggml_silu(ctx, ggml_mul_mat(ctx, w.gate_w, cur)),
-        ggml_mul_mat(ctx, w.up_w, cur));
-    x = ggml_add(ctx, x, ggml_mul_mat(ctx, w.down_w, cur));
+        ggml_silu(ctx, textMulMat(ctx, w.gate_w, cur)),
+        textMulMat(ctx, w.up_w, cur));
+    x = ggml_add(ctx, x, textMulMat(ctx, w.down_w, cur));
     want("llm.blk_" + std::to_string(l) + ".out", x);
   }
   if (in.capture.count("llm.final_norm_out") != 0) {
