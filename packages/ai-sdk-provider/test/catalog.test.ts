@@ -55,6 +55,7 @@ test('findCatalogEntry includes larger agent-friendly model families', () => {
 
 test('findCatalogEntry includes the newer and larger chat models', () => {
   assert.equal(resolveModelConstant('qwen3.8-27b'), 'QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL')
+  assert.equal(resolveModelConstant('qwen4-35b-a3b'), 'QWEN4_35B_A3B_MULTIMODAL_Q4_K_M')
   assert.equal(resolveModelConstant('inkling-2-mini'), 'INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M')
   assert.equal(resolveModelConstant('kat-coder-v2.5-dev'), 'MOE_35B_INST_Q4_K_M')
   assert.equal(

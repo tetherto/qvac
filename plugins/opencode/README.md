@@ -85,6 +85,7 @@ sensitive to model quality than short chatbots are.
 | `gpt-oss-20b`                             | You want a larger local text/code model for more demanding agent work.         | 12 GB download.                                                   |
 | `qwen3.6-27b`, `qwen3.8-27b`              | You want a stronger Qwen model and have the memory for it.                     | About 18 GB each.                                                 |
 | `qwen3.6-35b-a3b`                         | You want the larger Qwen3.6 mixture-of-experts model.                          | Needs more memory than the 27B models.                            |
+| `qwen4-35b-a3b`                           | You want the newest Qwen mixture-of-experts model.                             | 36 GB download. Needs `@qvac/cli` newer than 0.21.0.              |
 | `inkling-2-mini`                          | You want a 26B mixture-of-experts model.                                       | 17 GB download.                                                   |
 | `kat-coder-v2.5-dev`                      | You want a coding fine-tune of Qwen3.6 35B A3B.                                | 21 GB download.                                                   |
 | `ternary-bonsai-2.5-27b`                  | You want a 27B-class model in a ternary build that fits less memory.           | 8 GB download.                                                    |

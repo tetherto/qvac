@@ -38,6 +38,7 @@ export const qvacCatalog: readonly QvacCatalogEntry[] = [
     constant: 'QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD',
     name: 'Qwen3.8 Flash Next'
   },
+  { id: 'qwen4-35b-a3b', constant: 'QWEN4_35B_A3B_MULTIMODAL_Q4_K_M', name: 'Qwen4 35B A3B' },
   { id: 'gpt-oss-20b', constant: 'GPT_OSS_20B_INST_Q4_K_M', name: 'GPT-OSS 20B' },
   { id: 'gpt-oss-120b', constant: 'GPT_OSS_120B_INST_Q4_K_M_SHARD', name: 'GPT-OSS 120B' },
   { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' },
