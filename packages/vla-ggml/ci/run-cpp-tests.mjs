@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs addon-test, then fails when GR00T parity was staged but skipped, a no-op behind a green check.
+// Runs addon-test, then fails when GR00T or MolmoAct2 parity was staged but skipped, a no-op behind a green check.
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -16,8 +16,15 @@ export const MODELS = {
   GROOT_TEST_GGUF: 'groot-libero-q8_vf16.gguf',
   GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
   GROOT_TEST_SWEEP_GGUF: 'groot-multi-q8_vf16.gguf',
-  GROOT_TEST_SWEEP_ACTIVATIONS: 'groot-multi-activations_sweep.safetensors'
+  GROOT_TEST_SWEEP_ACTIVATIONS: 'groot-multi-activations_sweep.safetensors',
+  MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
+  MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
+  MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
 }
+
+// The MolmoAct2 dump-parity suites; their timing cases skip unless MOLMOACT2_TEST_BENCH is set.
+const MOLMOACT2_PARITY = /^\[ {2}SKIPPED \] MolmoAct2(Expert)?Parity\.(?!\w*Timing\b)/
+const MOLMOACT2_END_TO_END = '[       OK ] MolmoAct2ExpertParity.EndToEndInferMatchesReference'
 
 export function check({ log, xml, env }) {
   const errors = []
@@ -30,6 +37,19 @@ export function check({ log, xml, env }) {
   const sweep = log.split('\n').filter((l) => l.includes('[GrootEmbodimentSweep]'))
   if (env.GROOT_TEST_SWEEP_GGUF && !sweep.length) {
     errors.push('GROOT_TEST_SWEEP_GGUF is set but the embodiment sweep produced no rows')
+  }
+  if (env.MOLMOACT2_TEST_GGUF) {
+    const molmoSkipped = log.split('\n').filter((l) => MOLMOACT2_PARITY.test(l))
+    if (molmoSkipped.length) {
+      errors.push(
+        `MolmoAct2 artefacts are staged but parity cases were skipped:\n${molmoSkipped.join('\n')}`
+      )
+    }
+    if (!log.includes(MOLMOACT2_END_TO_END)) {
+      errors.push(
+        'MOLMOACT2_TEST_GGUF is set but the MolmoAct2 end-to-end parity case did not pass'
+      )
+    }
   }
   return { count, sweep, errors }
 }

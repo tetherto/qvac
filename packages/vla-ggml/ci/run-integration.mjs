@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Runs the integration suite as main's vla workflow did, then on the CUDA box checks an explicit Vulkan request.
+// Runs the integration suite as main's vla workflow did, fails when MolmoAct2 parity was staged but skipped, then on the
+// CUDA box checks an explicit Vulkan request.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -16,7 +17,21 @@ export const MODELS = {
   PI05_TEST_ACTIVATIONS: 'pi05-activations.safetensors',
   PI05_TEST_ACTIONS_2CAM: 'pi05-activations-2cam.safetensors',
   GROOT_TEST_GGUF: 'groot-multi-q8_vf16.gguf',
-  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors'
+  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
+  MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
+  MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
+  MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
+}
+
+// molmoact2.test.js prints this after its CPU parity run, which every host does.
+const MOLMOACT2_PARITY_MARKER = '[VLA QUALITY molmoact2/cpu]'
+
+// Fails when the MolmoAct2 artefacts were staged but the parity test never ran.
+export function check({ log, env }) {
+  if (env.MOLMOACT2_TEST_GGUF && !log.includes(MOLMOACT2_PARITY_MARKER)) {
+    return ['MOLMOACT2_TEST_GGUF is set but the MolmoAct2 parity test did not run']
+  }
+  return []
 }
 
 // The suite's performance reports, into the run's step summary; passing or not, as the workflow step did.
@@ -59,6 +74,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   })
   renderPerfSummary()
   if (run.code !== 0) process.exit(run.code)
+  const errors = check({ log: run.log, env })
+  if (errors.length) {
+    for (const e of errors) console.log(`::error::${e}`)
+    process.exit(1)
+  }
   if (backend === 'cuda') {
     execFileSync('bare', ['test/integration/backend-selection.test.js', '--exit'], {
       cwd: PKG,
