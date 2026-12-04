@@ -189,6 +189,25 @@ test('WER asr-ggml binding links in a mobile app: it loads through #host-addon a
   assert.doesNotMatch(binding, /require\.addon\s*\(/)
 })
 
+test('workspace installs link the speech development dependencies across version bumps', () => {
+  const lockfile = fs
+    .readFileSync(path.join(packageRoot, '../../pnpm-lock.yaml'), 'utf8')
+    .replace(/\r\n/g, '\n')
+  for (const [consumer, provider] of [
+    ['asr-ggml', 'decoder-audio'],
+    ['tts-ggml', 'asr-ggml']
+  ]) {
+    const importer = lockfile.split(`\n  packages/${consumer}:\n`)[1]?.split(/\n {0,2}\S/, 1)[0]
+    assert.ok(importer, `missing workspace importer for ${consumer}`)
+    assert.ok(
+      importer.includes(
+        `      '@qvac/${provider}':\n        specifier: workspace:*\n        version: link:../${provider}`
+      ),
+      `${consumer} must link local ${provider} regardless of the registry range`
+    )
+  }
+})
+
 test('bare-subprocess and brittle are development dependencies', () => {
   assert.equal(packageJson.dependencies['bare-subprocess'], undefined)
   assert.equal(packageJson.devDependencies['bare-subprocess'], '^6.2.1')
