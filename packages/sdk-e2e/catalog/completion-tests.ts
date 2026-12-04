@@ -760,8 +760,7 @@ const completionErrorSteps = (dependency: string): Step[] => [
   { assert: { on: '$message', use: 'expectation' } }
 ]
 
-// The `llm` model's chat template has no reasoning_effort levels, so an
-// explicit effort fails before decoding.
+// The `llm` model doesn't support named reasoning effort.
 export const completionReasoningEffortUnsupported = createCompletionTest(
   'completion-reasoning-effort-unsupported',
   {
@@ -773,8 +772,7 @@ export const completionReasoningEffortUnsupported = createCompletionTest(
   { steps: completionErrorSteps('llm') }
 )
 
-// A zero budget turns thinking off, which conflicts with an explicit effort.
-// The addon checks this before the template's levels.
+// A zero budget turns reasoning off, so an explicit effort is rejected.
 export const completionReasoningEffortBudgetZero = createCompletionTest(
   'completion-reasoning-effort-budget-zero',
   {
