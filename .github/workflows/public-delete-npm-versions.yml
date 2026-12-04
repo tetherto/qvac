@@ -47,7 +47,7 @@ jobs:
       packages: write
     steps:
       - name: Setup Node.js
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
           registry-url: "https://npm.pkg.github.com/"
@@ -158,8 +158,9 @@ jobs:
           done
 
       - name: Upload version artifacts
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
+          if-no-files-found: warn
           name: package-versions
           path: |
             ${{ inputs.workdir }}/*_versions_before.json
