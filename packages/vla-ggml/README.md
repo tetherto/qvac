@@ -5,12 +5,13 @@
 
 A vision-language-action (VLA) inference addon for the Bare runtime, running
 [SmolVLA](https://huggingface.co/HuggingFaceVLA/smolvla_libero), Physical
-Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05), and
-NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B) on ggml. Given
+Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05),
+NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B), and Ai2
+[MolmoAct2](https://huggingface.co/allenai/MolmoAct2) on ggml. Given
 camera frames and a natural-language instruction, it produces a chunk of robot
 actions ready to dispatch to a manipulator. The model architecture is selected
 automatically from the GGUF `general.architecture` key, so the same `VlaModel`
-API serves all three.
+API serves all of them.
 
 ## Key Features
 
@@ -47,6 +48,7 @@ per-architecture shape so callers can adapt.
 | **SmolVLA** | `smolvla` (or no key — legacy) | 2 | continuous (`state` Float32Array) | `HuggingFaceVLA/smolvla_libero`, ~1.9 GB |
 | **π₀.₅** | `pi05` | 3 | discrete — encoded as text in the prompt (`state` arg ignored) | `pi05_base.gguf` |
 | **GR00T N1.7** | `groot` | per embodiment (LIBERO 2, DROID 4) | continuous (`state` Float32Array) | `groot-q8_vf16.gguf`, ~3.76 GB |
+| **MolmoAct2** | `molmoact2` | 1 up to the norm tag's count (`franka_droid` 3) | discrete, written into the prompt (`state` arg ignored) | `molmoact2-f16.gguf`, ~10.5 GB |
 
 For π₀.₅ the prompt is **not** just the instruction: following the openpi /
 PaliGemma-VLA convention, the caller builds a templated prompt
@@ -115,6 +117,48 @@ the response first. For the converter (`--embodiments` /
 metadata, and the quantization profiles, see
 [`scripts/README-groot-converter.md`](./scripts/README-groot-converter.md#multi-embodiment).
 
+MolmoAct2 is a SigLIP-class vision tower, a Qwen3-shaped language model and a
+flow-matching action expert. `hparams.architecture` is `'molmoact2'`. One GGUF
+carries several robots as **norm tags** (`franka_droid` is the default), each
+with its own action shape and statistics. Pick one with `config.embodiment` or
+`setEmbodiment`, by tag only:
+
+```js
+new VlaModel({ files, config: { embodiment: 'widowx_bridge' } })
+new VlaModel({ files, config: { embodiment: { tag: 'so100_so101_molmoact2', numCameras: 2 } } })
+await model.setEmbodiment('franka_droid')
+```
+
+A numeric `cat_id`, an unknown tag, or a tag that stores no camera count and
+gets no `numCameras` (`so100_so101_molmoact2` in the base checkpoint) rejects
+with `INVALID_CONFIG`. `hparams.selectedEmbodimentTag` reports the active tag,
+and `chunkSize`, `actionDim` and `numCameras` follow it.
+
+Its inputs:
+
+- `images`: 1 to `hparams.numCameras` patch buffers, each
+  `hparams.imagePatchElems` floats (729 patches of 588). Build one per camera
+  with `preprocessMolmoAct2Image(rgbBytes, width, height)`, which stretches the
+  frame to 378x378 (bilinear, no letterbox), maps it to `[-1, 1]` and cuts it
+  into 14x14 patches, as the checkpoint's image processor does.
+  `imgWidth`/`imgHeight` are `hparams.visionImageSize` (378).
+- `tokens`: the full prompt, tokenised by the caller with the checkpoint's
+  tokenizer; `mask` is the same length and not read. The prompt has one
+  `Image n<im_start><im_patch>x196<im_end>` block per camera, then the chat turn
+  with the task, the setup, the robot state and the control mode. The state is
+  quantile-normalised and written as 256-bin `<state_k>` tokens, so the `state`
+  argument is ignored (pass an empty `Float32Array`). The exact template and the
+  token ids are in
+  [`scripts/README-molmoact2-converter.md`](./scripts/README-molmoact2-converter.md).
+- The number of image blocks in the prompt must equal `images.length`. A
+  mismatch fails the run with `INFERENCE_FAILED` and a message naming both
+  counts; more images than `numCameras` is `INVALID_INPUT`.
+- `noise`: exactly `hparams.chunkSize * hparams.maxActionDim` floats, the start
+  of the flow. The model has no sampler of its own.
+
+`actions` comes back unnormalised, `n_action_steps x actionDim` row-major (15x8
+for `franka_droid`).
+
 ## Installation
 
 ```bash
@@ -179,9 +223,10 @@ runs by passing only the real views. Check `hparams.numCameras` /
 
 | Export | What |
 |---|---|
-| `VlaModel` | Async model wrapper. Constructor takes `{ files, config?, logger?, opts? }`. `config.embodiment` (GR00T only) selects a row from a multi-embodiment GGUF and takes the full `VlaEmbodimentSelector`: a tag string, a numeric `cat_id` (`0..31`), or `{ tag \| catId, numCameras }` where `numCameras` overrides the stored view count (`''` / omitted = GGUF default). Call `await model.load({ backend? })` then `await (await model.run(input)).await()`. `await model.setEmbodiment(selector)` takes the same shape, switches embodiment on a loaded GR00T model and returns the refreshed hparams. |
+| `VlaModel` | Async model wrapper. Constructor takes `{ files, config?, logger?, opts? }`. `config.embodiment` (GR00T, and MolmoAct2 by tag) selects a row from a multi-embodiment GGUF and takes the full `VlaEmbodimentSelector`: a tag string, a numeric `cat_id` (`0..31`), or `{ tag \| catId, numCameras }` where `numCameras` overrides the stored view count (`''` / omitted = GGUF default). Call `await model.load({ backend? })` then `await (await model.run(input)).await()`. `await model.setEmbodiment(selector)` takes the same shape, switches embodiment on a loaded GR00T or MolmoAct2 model and returns the refreshed hparams. |
 | `preprocessImage(pixels, w, h, { size, layout, scale })` | Resize + letterbox + normalize a camera frame to `(3, size, size)` Float32 in `[-1, 1]`. `scale` accepts `1` (already 0..1), `1/255` (input is 0..255), or `'auto'` (default heuristic). |
 | `padState(state, targetDim)` | Zero-pad a robot-state vector to the model's `maxStateDim`. |
+| `preprocessMolmoAct2Image(pixels, w, h)` | Turn one RGB `Uint8Array` frame (`h x w x 3`) into a MolmoAct2 patch buffer: stretch to 378x378, normalize to `[-1, 1]`, patchify to `729 x 588`. |
 Full TypeScript types in [`index.d.ts`](./index.d.ts).
 
 ## Backend Selection

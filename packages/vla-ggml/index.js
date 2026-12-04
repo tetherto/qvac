@@ -36,6 +36,9 @@ const MAX_NUM_CAMERAS = 64;
 // binding would otherwise have to narrow a JS number to int32, and 2**32 narrows
 // to 0 — silently selecting a different embodiment instead of failing.
 const MAX_EMBODIMENT_CAT_ID = 31;
+// `hparams.architecture` of a MolmoAct2 GGUF, the key the native factory
+// dispatches on (model_factory.cpp).
+const MOLMOACT2_ARCH = "molmoact2";
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
 // rewording one there is a visible break rather than a silent change of a
@@ -44,6 +47,9 @@ const NATIVE_ERR_MARKERS = Object.freeze({
     // Embodiment resolution — runs before any weight I/O, so every rejection is
     // about the request, not the file.
     resolve: "grootResolveEmbodiment:",
+    // The same for a MolmoAct2 norm tag: a cat_id, an unknown tag, a camera
+    // count out of range, or a tag with no stored camera count and no override.
+    resolveNormTag: "molmoact2ResolveNormTag:",
     // An embodiment named on an architecture that has none — also a request
     // error, but raised by the factory before any model exists to resolve on.
     archMismatch: "config.embodiment is GR00T-only",
@@ -65,6 +71,7 @@ function classifyNativeLoadError(err) {
         return ERR_CODES.JOB_ALREADY_RUNNING;
     }
     if (message.includes(NATIVE_ERR_MARKERS.resolve) ||
+        message.includes(NATIVE_ERR_MARKERS.resolveNormTag) ||
         message.includes(NATIVE_ERR_MARKERS.archMismatch) ||
         message.includes(NATIVE_ERR_MARKERS.badBackend)) {
         return ERR_CODES.INVALID_CONFIG;
@@ -248,12 +255,55 @@ function validateRunInput(input, hparams) {
             });
         }
     }
+    // MolmoAct2 reports patches + discrete state, so neither the GR00T nor the
+    // pi05 branch below fits it and both step aside. Its prompt already carries
+    // the discretised state, so `state` is not read and has no length rule, and
+    // the prompt length is free (tokenizerMaxLength is 0).
+    const isMolmoAct2 = hparams != null && hparams.architecture === MOLMOACT2_ARCH;
+    if (hparams && isMolmoAct2) {
+        // numCameras is the norm tag's maximum. The prompt has one image block per
+        // camera, and the native prefill rejects a prompt whose block count differs
+        // from images.length; the wrapper cannot see that from token ids alone.
+        const maxCameras = hparams.numCameras;
+        if (typeof maxCameras === "number" &&
+            Number.isInteger(maxCameras) &&
+            input.images.length > maxCameras) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: `molmoact2 takes 1..${maxCameras} patch image buffers (got ${input.images.length})`,
+            });
+        }
+        if (input.tokens.length === 0) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: "molmoact2 requires a non-empty tokens array, the prompt carries the image blocks, the task and the state",
+            });
+        }
+        if (!input.noise || !(input.noise instanceof Float32Array)) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: "molmoact2 requires input.noise (Float32Array), the flow starts from it",
+            });
+        }
+        // Exact, not a minimum: the native side reads chunkSize*maxActionDim floats
+        // and would silently drop the tail of a longer buffer.
+        if (Number.isInteger(hparams.chunkSize) &&
+            Number.isInteger(hparams.maxActionDim)) {
+            const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+            if (input.noise.length !== expectedNoise) {
+                throw new QvacErrorAddonVla({
+                    code: ERR_CODES.INVALID_INPUT,
+                    adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+                });
+            }
+        }
+    }
     // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model
     // that does NOT sample noise internally — GrootModel::infer hard-rejects a
     // null noise. The discrete branch below already enforces this for pi05; do the
     // same for the continuous/patches path so a missing prior surfaces as a clean
     // INVALID_INPUT rather than an opaque INFERENCE_FAILED from the worker.
-    if (hparams && hparams.imageInputMode === "patches") {
+    if (hparams && hparams.imageInputMode === "patches" && !isMolmoAct2) {
         // Fail closed on GR00T's fixed-shape embodiment contract before the noise
         // checks. GrootModel::infer derives the image-placeholder count from
         // nImages and accepts nImages >= 1, so a one-camera input against a
@@ -296,7 +346,7 @@ function validateRunInput(input, hparams) {
             }
         }
     }
-    if (hparams && hparams.stateInputMode === "discrete") {
+    if (hparams && hparams.stateInputMode === "discrete" && !isMolmoAct2) {
         // pi05 takes 1..numCameras images, positionally the leading cameras. A
         // checkpoint fine-tuned with an empty camera slot (openpi's
         // `empty_camera_0`, masked out of attention at train time) is run by
@@ -771,6 +821,9 @@ var VlaModelClass = VlaModel;
     VlaModel.preprocessImage = addonModule.preprocessImage;
     VlaModel.padState = addonModule.padState;
     VlaModel.DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+    VlaModel.preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+    VlaModel.MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+    VlaModel.MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
     VlaModel.QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
     VlaModel.ERR_CODES = errorModule.ERR_CODES;
 })(VlaModel || (VlaModel = {}));
@@ -781,6 +834,9 @@ module.exports.VlaModel = VlaModel;
 module.exports.preprocessImage = addonModule.preprocessImage;
 module.exports.padState = addonModule.padState;
 module.exports.DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+module.exports.preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+module.exports.MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+module.exports.MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
 module.exports.QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
 module.exports.ERR_CODES = errorModule.ERR_CODES;
 module.exports = VlaModel;

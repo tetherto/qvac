@@ -124,6 +124,10 @@ const MAX_NUM_CAMERAS = 64;
 // to 0 — silently selecting a different embodiment instead of failing.
 const MAX_EMBODIMENT_CAT_ID = 31;
 
+// `hparams.architecture` of a MolmoAct2 GGUF, the key the native factory
+// dispatches on (model_factory.cpp).
+const MOLMOACT2_ARCH = "molmoact2";
+
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
 // rewording one there is a visible break rather than a silent change of a
@@ -132,6 +136,9 @@ const NATIVE_ERR_MARKERS = Object.freeze({
   // Embodiment resolution — runs before any weight I/O, so every rejection is
   // about the request, not the file.
   resolve: "grootResolveEmbodiment:",
+  // The same for a MolmoAct2 norm tag: a cat_id, an unknown tag, a camera
+  // count out of range, or a tag with no stored camera count and no override.
+  resolveNormTag: "molmoact2ResolveNormTag:",
   // An embodiment named on an architecture that has none — also a request
   // error, but raised by the factory before any model exists to resolve on.
   archMismatch: "config.embodiment is GR00T-only",
@@ -155,6 +162,7 @@ function classifyNativeLoadError(err: Error) {
   }
   if (
     message.includes(NATIVE_ERR_MARKERS.resolve) ||
+    message.includes(NATIVE_ERR_MARKERS.resolveNormTag) ||
     message.includes(NATIVE_ERR_MARKERS.archMismatch) ||
     message.includes(NATIVE_ERR_MARKERS.badBackend)
   ) {
@@ -362,12 +370,60 @@ function validateRunInput(
     }
   }
 
+  // MolmoAct2 reports patches + discrete state, so neither the GR00T nor the
+  // pi05 branch below fits it and both step aside. Its prompt already carries
+  // the discretised state, so `state` is not read and has no length rule, and
+  // the prompt length is free (tokenizerMaxLength is 0).
+  const isMolmoAct2 = hparams != null && hparams.architecture === MOLMOACT2_ARCH;
+  if (hparams && isMolmoAct2) {
+    // numCameras is the norm tag's maximum. The prompt has one image block per
+    // camera, and the native prefill rejects a prompt whose block count differs
+    // from images.length; the wrapper cannot see that from token ids alone.
+    const maxCameras = hparams.numCameras;
+    if (
+      typeof maxCameras === "number" &&
+      Number.isInteger(maxCameras) &&
+      input.images.length > maxCameras
+    ) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `molmoact2 takes 1..${maxCameras} patch image buffers (got ${input.images.length})`,
+      });
+    }
+    if (input.tokens.length === 0) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: "molmoact2 requires a non-empty tokens array, the prompt carries the image blocks, the task and the state",
+      });
+    }
+    if (!input.noise || !(input.noise instanceof Float32Array)) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: "molmoact2 requires input.noise (Float32Array), the flow starts from it",
+      });
+    }
+    // Exact, not a minimum: the native side reads chunkSize*maxActionDim floats
+    // and would silently drop the tail of a longer buffer.
+    if (
+      Number.isInteger(hparams.chunkSize) &&
+      Number.isInteger(hparams.maxActionDim)
+    ) {
+      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+      if (input.noise.length !== expectedNoise) {
+        throw new QvacErrorAddonVla({
+          code: ERR_CODES.INVALID_INPUT,
+          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+        });
+      }
+    }
+  }
+
   // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model
   // that does NOT sample noise internally — GrootModel::infer hard-rejects a
   // null noise. The discrete branch below already enforces this for pi05; do the
   // same for the continuous/patches path so a missing prior surfaces as a clean
   // INVALID_INPUT rather than an opaque INFERENCE_FAILED from the worker.
-  if (hparams && hparams.imageInputMode === "patches") {
+  if (hparams && hparams.imageInputMode === "patches" && !isMolmoAct2) {
     // Fail closed on GR00T's fixed-shape embodiment contract before the noise
     // checks. GrootModel::infer derives the image-placeholder count from
     // nImages and accepts nImages >= 1, so a one-camera input against a
@@ -419,7 +475,7 @@ function validateRunInput(
     }
   }
 
-  if (hparams && hparams.stateInputMode === "discrete") {
+  if (hparams && hparams.stateInputMode === "discrete" && !isMolmoAct2) {
     // pi05 takes 1..numCameras images, positionally the leading cameras. A
     // checkpoint fine-tuned with an empty camera slot (openpi's
     // `empty_camera_0`, masked out of attention at train time) is run by
@@ -959,15 +1015,18 @@ namespace VlaModel {
   export import preprocessImage = addonModule.preprocessImage;
   export import padState = addonModule.padState;
   export import DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+  export import preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+  export import MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+  export import MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
   export import QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
   export import ERR_CODES = errorModule.ERR_CODES;
 
   export interface VlaHparams {
     /**
      * The GGUF `general.architecture` value the model was loaded as
-     * (`'smolvla'`, `'pi05'`, `'groot'`). Use it to tell models apart where
-     * the input-mode fields are not enough. Optional for back-compat, older
-     * addon builds omit it.
+     * (`'smolvla'`, `'pi05'`, `'groot'`, `'molmoact2'`). Use it to tell models
+     * apart where the input-mode fields are not enough. Optional for
+     * back-compat, older addon builds omit it.
      */
     architecture?: string;
     chunkSize: number;
@@ -1002,9 +1061,10 @@ namespace VlaModel {
      */
     imagePatchElems?: number;
     /**
-     * GR00T only: the embodiment tag resolved at load, so a caller can confirm
-     * which embodiment a default selection picked. Absent for SmolVLA / π₀.₅,
-     * and for a GR00T GGUF that names no embodiment.
+     * GR00T and MolmoAct2: the embodiment tag (for MolmoAct2 the norm tag)
+     * resolved at load, so a caller can confirm which one a default selection
+     * picked. Absent for SmolVLA / π₀.₅, and for a GR00T GGUF that names no
+     * embodiment.
      *
      * Present is not the same as switchable: a single-embodiment GR00T GGUF
      * reports its baked tag here and still rejects every {@link
@@ -1036,6 +1096,10 @@ namespace VlaModel {
    * (`num_cameras` is a data-config property, not a checkpoint tensor), and it
    * also covers a rig whose view count differs from the stored one. Passing both
    * `tag` and `catId` is an error.
+   *
+   * MolmoAct2 selects a norm tag the same way, by tag only: a `catId` is
+   * rejected with `INVALID_CONFIG`. Its `numCameras` is a maximum, and a run
+   * takes `1..numCameras` images.
    */
   export type VlaEmbodimentSelector =
     | string
@@ -1120,6 +1184,9 @@ module.exports.VlaModel = VlaModel;
 module.exports.preprocessImage = addonModule.preprocessImage;
 module.exports.padState = addonModule.padState;
 module.exports.DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+module.exports.preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+module.exports.MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+module.exports.MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
 module.exports.QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
 module.exports.ERR_CODES = errorModule.ERR_CODES;
 /* eslint-enable @typescript-eslint/no-unsafe-member-access */

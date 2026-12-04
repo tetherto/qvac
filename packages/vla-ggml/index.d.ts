@@ -63,14 +63,17 @@ declare namespace VlaModel {
     export import preprocessImage = addonModule.preprocessImage;
     export import padState = addonModule.padState;
     export import DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+    export import preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+    export import MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+    export import MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
     export import QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
     export import ERR_CODES = errorModule.ERR_CODES;
     interface VlaHparams {
         /**
          * The GGUF `general.architecture` value the model was loaded as
-         * (`'smolvla'`, `'pi05'`, `'groot'`). Use it to tell models apart where
-         * the input-mode fields are not enough. Optional for back-compat, older
-         * addon builds omit it.
+         * (`'smolvla'`, `'pi05'`, `'groot'`, `'molmoact2'`). Use it to tell models
+         * apart where the input-mode fields are not enough. Optional for
+         * back-compat, older addon builds omit it.
          */
         architecture?: string;
         chunkSize: number;
@@ -105,9 +108,10 @@ declare namespace VlaModel {
          */
         imagePatchElems?: number;
         /**
-         * GR00T only: the embodiment tag resolved at load, so a caller can confirm
-         * which embodiment a default selection picked. Absent for SmolVLA / π₀.₅,
-         * and for a GR00T GGUF that names no embodiment.
+         * GR00T and MolmoAct2: the embodiment tag (for MolmoAct2 the norm tag)
+         * resolved at load, so a caller can confirm which one a default selection
+         * picked. Absent for SmolVLA / π₀.₅, and for a GR00T GGUF that names no
+         * embodiment.
          *
          * Present is not the same as switchable: a single-embodiment GR00T GGUF
          * reports its baked tag here and still rejects every {@link
@@ -138,6 +142,10 @@ declare namespace VlaModel {
      * (`num_cameras` is a data-config property, not a checkpoint tensor), and it
      * also covers a rig whose view count differs from the stored one. Passing both
      * `tag` and `catId` is an error.
+     *
+     * MolmoAct2 selects a norm tag the same way, by tag only: a `catId` is
+     * rejected with `INVALID_CONFIG`. Its `numCameras` is a maximum, and a run
+     * takes `1..numCameras` images.
      */
     type VlaEmbodimentSelector = string | number | {
         tag?: string;
