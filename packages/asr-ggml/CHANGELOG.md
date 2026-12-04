@@ -12,6 +12,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Changed
+
+- Build the native speech engines from the `v12429.1.0` release tag of
+  `qvac-fabric-llm.cpp`, the fabric release that `@qvac/fabric` `0.36.1`
+  is built from, instead of a commit on a temporary fabric branch.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed
