@@ -145,7 +145,7 @@ placement.
 ## Supported surface
 
 The fitter runs for `llamacpp-completion`, `llamacpp-embedding`,
-`whispercpp-transcription`, `parakeet-transcription`, `moss-transcribe`,
+`llamacpp-rerank`, `whispercpp-transcription`, `parakeet-transcription`, `moss-transcribe`,
 `bci-whispercpp-transcription`, `tts-ggml`, `audiogen-ggml`, `sdcpp-generation`,
 `ggml-ocr`, `nmtcpp-translation`, `ggml-classification`,
 `ggml-image-embedding` and `ggml-stereo-depth`, on every platform the engine's
@@ -158,6 +158,10 @@ What each engine's rows cover:
   the host row leaves out the mapped weights, which the OS can evict. A CPU
   load, a LoRA adapter, a multimodal projector, or `fit` turned off is
   `unknown`.
+- **llama.cpp rerank**: the embedding engine's rows, sized with the rerank
+  load's own context setup. One pass scores the whole batch, so the context is
+  the batch size. A CPU load is `unknown`, and a model the load would refuse,
+  such as an embedding model, throws.
 - **whisper, parakeet, MOSS-Transcribe, BCI and TTS**: the device and the host.
   A CPU load is one host row. Parakeet's Core ML diarizer bundles are host
   memory. The BCI host row includes the embedder, read from `bci-embedder.bin`
