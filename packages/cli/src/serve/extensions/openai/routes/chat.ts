@@ -437,10 +437,8 @@ async function runStreaming(
     if (hasToolCalls) {
       const openaiToolCalls = sdkToolCallsToOpenaiDeltas(toolCalls) ?? []
       sendSSE(raw, chunk({ tool_calls: openaiToolCalls }, null))
-      sendSSE(raw, chunk({}, 'tool_calls'))
-    } else {
-      sendSSE(raw, chunk({}, finishReason))
     }
+    sendSSE(raw, chunk({}, finishReason))
 
     if (includeUsage) {
       const usage = buildUsage({

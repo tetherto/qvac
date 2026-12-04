@@ -8,13 +8,14 @@ import {
 export type OpenAiFinishReason = 'stop' | 'length' | 'tool_calls'
 
 export interface DrainedOpenAICompletion extends DrainedCompletion {
-  /** `tool_calls` wins, then `length` on truncation, else `stop`. */
+  /** A matched request `stop` string wins, then `tool_calls`, then `length` on truncation, else `stop`. */
   finishReason: OpenAiFinishReason
 }
 
 function toOpenAiFinishReason(
   drained: Pick<DrainedCompletion, 'toolCalls' | 'stopReason'>
 ): OpenAiFinishReason {
+  if (drained.stopReason === 'stopSequence') return 'stop'
   if (drained.toolCalls.length > 0) return 'tool_calls'
   return drained.stopReason === 'length' ? 'length' : 'stop'
 }

@@ -44,7 +44,10 @@ export function stripToolSearchCalls<T extends DrainedTurn>(
   return {
     ...drained,
     toolCalls,
-    finishReason: toolCalls.length > 0 ? 'tool_calls' : 'stop'
+    finishReason:
+      toolCalls.length === 0 && drained.finishReason === 'tool_calls'
+        ? 'stop'
+        : drained.finishReason
   }
 }
 

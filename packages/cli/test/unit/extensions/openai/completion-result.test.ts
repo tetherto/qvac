@@ -17,11 +17,17 @@ function fakeRun(opts: {
   stats?: CompletionStats
   stopReason?: string
   final?: Promise<unknown>
+  toolCallsFirst?: boolean
 }): CompletionRun {
   async function* events(): AsyncGenerator<unknown> {
     let seq = 0
+    if (opts.toolCallsFirst) {
+      for (const call of opts.toolCalls ?? []) yield { type: 'toolCall', seq: seq++, call }
+    }
     for (const t of opts.tokens ?? []) yield { type: 'contentDelta', seq: seq++, text: t }
-    for (const call of opts.toolCalls ?? []) yield { type: 'toolCall', seq: seq++, call }
+    if (!opts.toolCallsFirst) {
+      for (const call of opts.toolCalls ?? []) yield { type: 'toolCall', seq: seq++, call }
+    }
     for (const error of opts.toolErrors ?? []) yield { type: 'toolError', seq: seq++, error }
     if (opts.stats !== undefined) yield { type: 'completionStats', seq: seq++, stats: opts.stats }
     yield { type: 'completionDone', seq: seq++, stopReason: opts.stopReason ?? 'eos' }
@@ -288,6 +294,24 @@ describe('drainCompletion stop sequences', () => {
     assert.equal(streamed.join(''), 'abxx')
     assert.equal(r.finishReason, 'length')
     assert.deepEqual(cancel.calls, [])
+  })
+
+  it('reports stop over an earlier tool call', async () => {
+    const cancel = recordCancel()
+    const r = await drainCompletion(
+      fakeRun({
+        toolCalls: [{ id: 'c1', name: 'fn', arguments: {} }],
+        toolCallsFirst: true,
+        tokens: ['done STOP'],
+        stopReason: 'eos'
+      }),
+      undefined,
+      undefined,
+      undefined,
+      { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.finishReason, 'stop')
+    assert.equal(r.toolCalls.length, 1)
   })
 
   it('still reports a client cancellation', async () => {
