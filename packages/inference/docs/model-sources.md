@@ -27,6 +27,16 @@ same file (`MODEL_EXPORT_COMPATIBILITY_ALIASES` in
 `src/models/update-models/codegen.ts`); point an alias at the current name, not
 at another alias.
 
+A registry entry marked deprecated keeps its published constant for
+`DEPRECATION_WINDOW_DAYS` (90) after its `deprecatedAt`
+(`src/models/update-models/deprecation.ts`). The constant still loads the
+deprecated file and carries a `@deprecated` notice that names the constant of
+its `replacedBy` entry and the registry's reason. The first regeneration after
+the window drops it, and the history file lists it as removed. It leaves at
+once when an active entry takes the same name, which is how a name follows its
+file to a new revision. A deprecated entry the catalog never published is not
+added.
+
 A model descriptor's `engine` identifies its canonical plugin, independently of
 which addon package implements it. Multiple plugins can share an addon without
 making their model descriptors interchangeable. Explicit `modelType` selection

@@ -41,8 +41,8 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
   try {
     const result = await Promise.race([
       (async () => {
-        const remoteModels = await collectModels({ showDuplicates })
         const currentModels = loadCurrentModels(OUTPUT_FILE)
+        const remoteModels = await collectModels({ showDuplicates, published: currentModels })
 
         remoteModels.sort(
           (a, b) => a.addon.localeCompare(b.addon) || a.registryPath.localeCompare(b.registryPath)
@@ -129,7 +129,7 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
   console.log('🔄 Fetching models from QVAC Registry...\n')
 
   const currentModels = loadCurrentModels(OUTPUT_FILE)
-  const models = await collectModels({ showDuplicates, noDedup })
+  const models = await collectModels({ showDuplicates, noDedup, published: currentModels })
   const { added, removed } = compareModels(models, currentModels)
 
   models.sort(
