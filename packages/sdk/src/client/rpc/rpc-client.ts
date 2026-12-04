@@ -719,13 +719,18 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
+// A local destroy() aborts before destroying the stream, so the pending read
+// ends and its late rejection is dropped in `untilAborted`, as in `stream()`,
+// instead of reaching `iterateWithLifeSignal` as a worker crash.
 function withLifeSignalDuplex(raw: DuplexReadable): DuplexReadable {
-  const generator = iterateWithLifeSignal(toAsyncGenerator(raw))
+  const destroyed = new AbortController()
+  const generator = iterateWithLifeSignal(untilAborted(toAsyncGenerator(raw), destroyed.signal))
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
     },
     destroy() {
+      destroyed.abort()
       raw.destroy()
     }
   }
