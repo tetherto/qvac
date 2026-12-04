@@ -642,8 +642,11 @@ function(qvac_addon_stage_fabric_for_test test_target fabric_target)
   target_compile_definitions(${test_target} PRIVATE
     GGML_BACKEND_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 
-  # Standalone executables use the default Windows delay loader. The Bare
-  # module helper defines DllMain and must stay on production module targets.
+  if(WIN32)
+    # Standalone executables use the default Windows delay loader. The Bare
+    # module helper defines DllMain and must stay on production module targets.
+    target_link_libraries(${test_target} PRIVATE delayimp)
+  endif()
 
   bare_target(_qvac_host)
   qvac_addon_fabric_layout("${_qvac_host}" "${CMAKE_SOURCE_DIR}"
