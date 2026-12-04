@@ -16,7 +16,21 @@ export const MODELS = {
   PI05_TEST_ACTIVATIONS: 'pi05-activations.safetensors',
   PI05_TEST_ACTIONS_2CAM: 'pi05-activations-2cam.safetensors',
   GROOT_TEST_GGUF: 'groot-multi-q8_vf16.gguf',
-  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors'
+  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
+  DP_TEST_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
+  DP_TEST_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',
+  DP_TEST_ACTIVATIONS: 'diffusion-policy-umi-cup-vitl-activations.safetensors'
+}
+
+// diffusion-policy.test.js prints this per backend only after a parity run.
+const DP_PARITY_MARKER = '[VLA QUALITY diffusion-policy/cpu]'
+
+// Fails when the Diffusion Policy artefacts were staged but the parity test never ran.
+export function check({ log, env }) {
+  if (env.DP_TEST_GGUF && !log.includes(DP_PARITY_MARKER)) {
+    return ['DP_TEST_GGUF is set but the Diffusion Policy parity test did not run']
+  }
+  return []
 }
 
 // The suite's performance reports, into the run's step summary; passing or not, as the workflow step did.
@@ -59,6 +73,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   })
   renderPerfSummary()
   if (run.code !== 0) process.exit(run.code)
+  const errors = check({ log: run.log, env })
+  if (errors.length) {
+    for (const e of errors) console.log(`::error::${e}`)
+    process.exit(1)
+  }
   if (backend === 'cuda') {
     execFileSync('bare', ['test/integration/backend-selection.test.js', '--exit'], {
       cwd: PKG,

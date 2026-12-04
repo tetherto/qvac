@@ -55,6 +55,54 @@
       "dest": "test/groot-oracle/activations_v4.safetensors",
       "targets": ["test:integration", "cpp:tests"],
       "skip": ["darwin-x64"]
+    },
+    "diffusion-policy-umi-cup-vitl-f16.gguf": {
+      "s3Path": "qvac_models_compiled/vla/diffusion-policy-umi-cup-vitl/2026-12-04/diffusion-policy-umi-cup-vitl-f16.gguf",
+      "dest": "test/dp-oracle/gguf/dp-vitl-f16.gguf",
+      "bytes": 763960224,
+      "sha256": "df70e232369b78c18c8e977a074c3fed238298a94aba71ddfb4962a8ff1f8e9e",
+      "targets": ["test:integration", "cpp:tests"],
+      "skip": ["darwin-x64"]
+    },
+    "diffusion-policy-umi-cup-vitl-fixture.safetensors": {
+      "s3Path": "qvac_models_compiled/vla/diffusion-policy-umi-cup-vitl/2026-12-04/fixture.safetensors",
+      "dest": "test/dp-oracle/vitl/fixture.safetensors",
+      "bytes": 603464,
+      "sha256": "c018054750831fda942e2eba8292d00f5c99a6270f39882e4fc3e46517e4616f",
+      "targets": ["test:integration", "cpp:tests"],
+      "skip": ["darwin-x64"]
+    },
+    "diffusion-policy-umi-cup-vitl-activations.safetensors": {
+      "s3Path": "qvac_models_compiled/vla/diffusion-policy-umi-cup-vitl/2026-12-04/activations.safetensors",
+      "dest": "test/dp-oracle/vitl/activations.safetensors",
+      "bytes": 29887588,
+      "sha256": "41c7387e7dad3465b207274bf2008cd0f946ca21acd4d1c66bca9d67f59c8da6",
+      "targets": ["test:integration", "cpp:tests"],
+      "skip": ["darwin-x64"]
+    },
+    "diffusion-policy-vitb-test-f16.gguf": {
+      "s3Path": "qvac_models_compiled/vla/diffusion-policy-vitb-test/2026-12-04/diffusion-policy-vitb-test-f16.gguf",
+      "dest": "test/dp-oracle/gguf/dp-vitb-f16.gguf",
+      "bytes": 343245504,
+      "sha256": "65564956173aa595b59d1c31cc56cd44225a6fe930f904699647126ed64a1c18",
+      "targets": ["cpp:tests"],
+      "skip": ["darwin-x64"]
+    },
+    "diffusion-policy-vitb-test-fixture.safetensors": {
+      "s3Path": "qvac_models_compiled/vla/diffusion-policy-vitb-test/2026-12-04/fixture.safetensors",
+      "dest": "test/dp-oracle/vitb/fixture.safetensors",
+      "bytes": 1205584,
+      "sha256": "58c139e61d25c3a545dbca99d0fde3af5f758ee57fea5b682fcce6eb0584dbf7",
+      "targets": ["cpp:tests"],
+      "skip": ["darwin-x64"]
+    },
+    "diffusion-policy-vitb-test-activations.safetensors": {
+      "s3Path": "qvac_models_compiled/vla/diffusion-policy-vitb-test/2026-12-04/activations.safetensors",
+      "dest": "test/dp-oracle/vitb/activations.safetensors",
+      "bytes": 20826164,
+      "sha256": "678549e1d4f5235eace6df141e0077794fbb48add8d454ee632ae368a3d083f1",
+      "targets": ["cpp:tests"],
+      "skip": ["darwin-x64"]
     }
   }
 }

@@ -21,6 +21,11 @@ async function runBackendSelectionTest (options = {}) { // eslint-disable-line n
   return runIntegrationModule('../integration/backend-selection.test.js', options)
 }
 
+async function runDiffusionPolicyTest (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runDiffusionPolicyTest')) return __FILTERED
+  return runIntegrationModule('../integration/diffusion-policy.test.js', options)
+}
+
 async function runEsmNamedExportsTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runEsmNamedExportsTest')) return __FILTERED
   return runIntegrationModule('../integration/esm-named-exports.test.js', options)

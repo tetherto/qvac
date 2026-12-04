@@ -37,9 +37,10 @@ test('the runner extractor reads the committed integration.auto.cjs', () => {
 test('deferred runners are declared, not silently absent', () => {
   // pi05 mobile coverage is deferred pending a project-owned CDN mirror and is
   // gated on-device by `_skipMobilePi05`. The backend selection smoke test is
-  // specific to the Linux NVIDIA runner.
-  // Recording both keeps "not scheduled" distinguishable from "forgotten".
-  const deferred = ['runPi05Test', 'runBackendSelectionTest']
+  // specific to the Linux NVIDIA runner. Diffusion Policy on device is a
+  // follow-up and its test skips on mobile.
+  // Recording them keeps "not scheduled" distinguishable from "forgotten".
+  const deferred = ['runPi05Test', 'runBackendSelectionTest', 'runDiffusionPolicyTest']
   assert.deepEqual(groups.deferred, deferred)
   for (const platform of platformNames(groups)) {
     const scheduled = Object.values(groups[platform]).flat()
