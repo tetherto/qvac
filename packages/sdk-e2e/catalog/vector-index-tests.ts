@@ -571,6 +571,14 @@ export const vectorIndexSyncUnsupported: TestDefinition = {
   params: { dim: 8, storage: 'q8' } satisfies VectorIndexRejectionParams,
   expectation: { validation: 'throws-error', errorContains: 'InvalidArgument' },
   steps: [
+    { call: { method: 'scratchDirectory', params: {}, as: 'scratch' } },
+    {
+      call: {
+        method: 'producedFile',
+        params: { directory: '$scratch.path', file: 'generic.tvim' },
+        as: 'syncFile'
+      }
+    },
     {
       call: {
         method: 'createVectorIndex',
@@ -582,14 +590,17 @@ export const vectorIndexSyncUnsupported: TestDefinition = {
     {
       callError: {
         method: 'vectorIndexSync',
-        params: { indexId: '$indexId', path: 'vector-index-e2e/generic.tvim' },
+        params: { indexId: '$indexId', path: '$syncFile.path' },
         as: 'error'
       }
     },
     { project: { from: '$error', path: 'message', as: 'message' } },
     { assert: { on: '$message', use: 'expectation' } }
   ],
-  finally: disposeIndex,
+  finally: [
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$indexId?' } } },
+    { call: { method: 'discardScratchDirectory', params: { path: '$scratch.path?' } } }
+  ],
   metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
 }
 

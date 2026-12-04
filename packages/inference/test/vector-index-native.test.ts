@@ -392,9 +392,20 @@ test('vector index: a native IVF build cancelled while it runs finishes', async 
 test('vector index: native threads, storage, sync and fast write round trip', async (t) => {
   const { IdMapIndex } = await import('@qvac/turbovec-ggml')
   clearPlugins()
+  // Keep the native indexes so the test can read back the thread count the
+  // handle does not report.
+  const opened: InstanceType<typeof IdMapIndex>[] = []
   registerProviderPlugin('test-native-vector-index-snapshots', {
-    create: (options) => new IdMapIndex(options),
-    load: (snapshotPath) => IdMapIndex.load(snapshotPath)
+    create: (options) => {
+      const index = new IdMapIndex(options)
+      opened.push(index)
+      return index
+    },
+    load: async (snapshotPath) => {
+      const index = await IdMapIndex.load(snapshotPath)
+      opened.push(index)
+      return index
+    }
   })
   const directory = path.join(os.tmpdir(), `qvac-vector-index-native-sync-${os.pid()}`)
   const syncPath = path.join(directory, 'synced.tvim')
@@ -402,13 +413,19 @@ test('vector index: native threads, storage, sync and fast write round trip', as
   const vector = new Array(8).fill(0.5)
   try {
     const threaded = await createVectorIndex({ dim: 8, storage: 'turbovec-q3', threads: 8 })
+    t.is(opened[0]?.threads, 8, 'create applies the thread count')
     await threaded.add({ ids: ['1', '2'], vectors: [vector, vector] })
     await threaded.sync({ path: syncPath })
+    const fullSync = fs.statSync(syncPath)
     await threaded.remove({ ids: ['1'] })
     await threaded.sync({ path: syncPath })
+    // A whole-file save replaces the file; a sync of only the changes
+    // updates it in place.
+    t.is(fs.statSync(syncPath).ino, fullSync.ino, 'the second sync updates the file in place')
     await threaded.write({ path: fastPath, durability: 'fast' })
 
     const fromSync = await loadVectorIndex({ path: syncPath, threads: 4 })
+    t.is(opened[1]?.threads, 4, 'load applies the thread count')
     t.is(fromSync.storage, 'turbovec-q3', 'load reads the storage from the snapshot')
     t.alike(await fromSync.contains({ ids: ['1', '2'] }), [false, true])
     const fromFast = await loadVectorIndex({ path: fastPath })

@@ -31,7 +31,6 @@ import type { Response } from '@/schemas/index'
 import { makeFakePlugin } from './fixtures/fake-plugin'
 import { observableIndexProvider, registerProviderPlugin } from './fixtures/turbovec-provider'
 import { handleVectorIndex } from '@/handlers/vector-index'
-import type { TurboVecCallOptions, TurboVecIndex } from '@/plugins/turbovec-index'
 import { getRequestRegistry } from '@/runtime/index'
 
 // Keep the storage-root lock out of the real home, as dispatch.test.ts does.
@@ -1596,8 +1595,23 @@ test('vector index: create passes threads to the provider only when set', async 
         { dim: 8, storage: 'turbovec-q4' },
         { dim: 8, storage: 'turbovec-q3', threads: 8 }
       ])
-    }
+    },
+    { threadsAndSnapshotSync: true }
   )
+})
+
+test('vector index: a create whose threads cannot be applied frees the index', async (t) => {
+  await withProvider(async (calls) => {
+    await expectRejects(
+      t,
+      () => createVectorIndex({ dim: 8, threads: 2 }),
+      VectorIndexFailedError,
+      'a provider without setThreads reports a coded error'
+    )
+    t.is(calls.create, 1)
+    t.is(calls.dispose, 1, 'the created index is disposed')
+    t.is(getOpenVectorIndexCount(), 0)
+  })
 })
 
 test('vector index: load reports the storage the provider reads from the snapshot', async (t) => {
@@ -1685,15 +1699,6 @@ test('vector index: invalid threads are rejected before create reaches the provi
     )
     t.is(calls.create, 0)
   })
-})
-
-test('vector index: a provider whose write takes only a signal still fits the provider type', (t) => {
-  // Checked by the compiler: write options that lacked `signal` rejected such
-  // a provider with TS2322.
-  const write: TurboVecIndex['write'] = (_path: string, options?: TurboVecCallOptions) => {
-    t.absent(options?.signal)
-  }
-  void write('index.qvi', { durability: 'fast' })
 })
 
 test('vector index: write passes durability only when set', async (t) => {

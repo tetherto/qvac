@@ -198,14 +198,16 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
   async rejectsSync(params: unknown, expectation: unknown): Promise<TestResult> {
     const p = params as VectorIndexRejectionParams
     const index = await createVectorIndex({ dim: p.dim, storage: p.storage })
+    let directory: SnapshotDirectory | undefined
     try {
-      const message = await rejectionMessage(() =>
-        index.sync({ path: 'vector-index-e2e/generic.tvim' })
-      )
+      directory = await this.createSnapshotDirectory(index.indexId)
+      const syncPath = `${directory.path}/generic.tvim`
+      const message = await rejectionMessage(() => index.sync({ path: syncPath }))
       if (message === undefined) return { passed: false, output: 'Generic storage accepted sync' }
       return ValidationHelpers.validate(message, expectation as Expectation)
     } finally {
       await index.dispose()
+      directory?.remove()
     }
   }
 
