@@ -495,6 +495,15 @@ function activate(handle) {
   // created. Handle-serialized work still waits for it.
   const activation = enqueue(async () => {
     checkLoadFiles(handle.params)
+    // Restoring or clearing pause checkpoints replaces every
+    // pause_checkpoint_step_* folder in memory, so snapshots kept inside one
+    // would be lost.
+    const snapshots = snapshotDirectory(handle)
+    if (snapshots?.split('/').some((part) => part.startsWith('pause_checkpoint_step_'))) {
+      throw new TypeError(
+        'cache_checkpoint_dir must not be inside a pause_checkpoint_step_* folder'
+      )
+    }
     const engine = await loadEngine()
     handle.engine = engine
     // loadEngine() caches a healthy engine across unload/reload cycles. The
@@ -505,7 +514,6 @@ function activate(handle) {
     engine.handles.add(handle)
     // Before the native load: it may register the directory for the engine's
     // lifetime even when a later load step fails.
-    const snapshots = snapshotDirectory(handle)
     if (snapshots) engine.snapshotDirectories.add(snapshots)
     const { module } = engine
     try {

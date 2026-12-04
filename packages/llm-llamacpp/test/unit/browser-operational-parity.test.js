@@ -4185,6 +4185,48 @@ test('finetune on a model whose load crashed the engine reports the terminated e
   }
 })
 
+test('a snapshot directory inside a pause checkpoint folder is refused at load 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(completedFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpoints = `/pause-snapshots-${iteration}`
+      const pause = `${checkpoints}/pause_checkpoint_step_00000001`
+      for (const directory of [pause, `${pause}/snapshots`, `.${pause}/./snapshots`]) {
+        const handle = binding.createInstance(
+          {},
+          {
+            path: '',
+            projectionPath: '',
+            config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+          },
+          () => {}
+        )
+        await t.exception.all(
+          () => binding.activate(handle),
+          /cache_checkpoint_dir must not be inside a pause_checkpoint_step_\* folder/,
+          `${directory} ${iteration + 1}`
+        )
+        await binding.destroyInstance(handle)
+      }
+      // Beside a pause checkpoint folder is allowed.
+      const handle = binding.createInstance(
+        {},
+        {
+          path: '',
+          projectionPath: '',
+          config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: checkpoints }
+        },
+        () => {}
+      )
+      await binding.activate(handle)
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('unload frees the files of a model whose native load failed 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest((options) => {
