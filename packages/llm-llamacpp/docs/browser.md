@@ -98,9 +98,10 @@ share a checkpoint directory, a pause checkpoint already in a worker stays
 there after another page removed it.
 
 As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
-it finds in `checkpointSaveDir`; `cancel()` clears that pause checkpoint so the
-next run starts fresh. Removing it from OPFS directly does not reach a worker
-that already holds it.
+it finds in `checkpointSaveDir`, also after a page reload. `cancel()` after a
+`finetune()` on the same model clears that pause checkpoint so the next run
+starts fresh. Removing it from OPFS directly does not reach a worker that
+already holds it.
 
 ## Cache files
 
