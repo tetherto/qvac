@@ -104,6 +104,26 @@ constexpr int K_MAX_VOCAB = 1 << 22;
 constexpr int K_MAX_CAMERAS = 16;
 constexpr int K_MAX_FLOW_STEPS = 1000;
 
+// PUBLIC ERROR-CODE CONTRACT: the JS wrapper matches this prefix to report
+// INVALID_CONFIG for a rejected embodiment request (see NATIVE_ERR_MARKERS in
+// src/index.ts). Keep it verbatim.
+constexpr const char* K_RESOLVE_WHO = "molmoact2ResolveNormTag:";
+
+// The part of an embodiment request that can be checked without a GGUF.
+void checkEmbodimentRequest(const VlaEmbodimentRequest& request) {
+  if (request.cat_id >= 0) {
+    throw std::invalid_argument(
+        std::string(K_RESOLVE_WHO) +
+        " embodiments are selected by norm tag, not by cat_id");
+  }
+  if (request.num_cameras > K_MAX_CAMERAS) {
+    throw std::invalid_argument(
+        std::string(K_RESOLVE_WHO) + " num_cameras " +
+        std::to_string(request.num_cameras) + " is above the limit of " +
+        std::to_string(K_MAX_CAMERAS));
+  }
+}
+
 double msSince(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(
              std::chrono::steady_clock::now() - t0)
@@ -380,6 +400,9 @@ struct MolmoAct2ModelInternal {
   // on the worker.
   mutable std::mutex tag_mutex;
   size_t active_tag = 0;
+  // Camera limit for the active tag: the tag's own count, or the caller's
+  // override.
+  int active_num_cameras = 0;
 
   PhaseSched sched_vision;
   PhaseSched sched_text;
@@ -609,7 +632,8 @@ void readNormTags(MolmoAct2ModelInternal& m) {
     const bool ok =
         t.action_dim > 0 && t.action_dim <= m.hp.max_action_dim &&
         t.action_horizon > 0 && t.action_horizon <= m.hp.max_action_horizon &&
-        t.n_action_steps > 0 && m.hp.n_obs_steps > 0 &&
+        t.n_action_steps > 0 && m.hp.n_obs_steps > 0 && t.num_cameras >= 0 &&
+        t.num_cameras <= K_MAX_CAMERAS &&
         m.hp.n_obs_steps - 1 + t.n_action_steps <= t.action_horizon &&
         t.action_q01.size() == dim && t.action_q99.size() == dim &&
         t.action_mask.size() == dim;
@@ -953,9 +977,12 @@ bool loadWeights(MolmoAct2ModelInternal& m, const std::string& path) {
 
 std::unique_ptr<MolmoAct2ModelInternal> loadModel(
     const std::string& path, bool forceCpu, const std::string& backendsDir,
-    const std::vector<std::string>& backendOverride) {
+    const std::vector<std::string>& backendOverride,
+    const VlaEmbodimentRequest& embodiment) {
   using vla_backend_selection::StrictGpuFailure;
   using vla_backend_selection::strictGpuRefusal;
+  // A request no MolmoAct2 GGUF can honour fails before the file is opened.
+  checkEmbodimentRequest(embodiment);
   vla_backend_selection::loadBackendsOnce(backendsDir);
   auto m = std::make_unique<MolmoAct2ModelInternal>();
 
@@ -1014,6 +1041,12 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
   readHparams(*m);
   validateHparams(m->hp);
   readNormTags(*m);
+  // Resolved before the weights are read, so an unknown tag does not cost a
+  // multi-GB load.
+  const MolmoAct2NormSelection sel =
+      molmoact2ResolveNormTag(m->norm_tags, m->active_tag, embodiment);
+  m->active_tag = sel.index;
+  m->active_num_cameras = sel.num_cameras;
   bindWeights(*m);
 
   if (!loadWeights(*m, path)) {
@@ -1866,20 +1899,59 @@ void runExpertGraph(
 
 namespace {
 
-void applyNormTag(const MolmoAct2NormTag& tag, VlaHparamsGeneric& hp) {
+void applyNormTag(
+    const MolmoAct2NormTag& tag, int numCameras, VlaHparamsGeneric& hp) {
   hp.chunk_size = tag.action_horizon;
   hp.action_dim = tag.action_dim;
-  hp.num_cameras = tag.num_cameras;
+  hp.num_cameras = numCameras;
   hp.selected_embodiment_tag = tag.tag;
 }
 
 } // namespace
 
+MolmoAct2NormSelection molmoact2ResolveNormTag(
+    const std::vector<MolmoAct2NormTag>& tags, size_t current,
+    const VlaEmbodimentRequest& request) {
+  checkEmbodimentRequest(request);
+  MolmoAct2NormSelection sel;
+  sel.index = current;
+  if (!request.tag.empty()) {
+    const auto it =
+        std::find_if(tags.begin(), tags.end(), [&](const MolmoAct2NormTag& t) {
+          return t.tag == request.tag;
+        });
+    if (it == tags.end()) {
+      throw std::invalid_argument(
+          std::string(K_RESOLVE_WHO) + " unknown norm tag '" + request.tag +
+          "'");
+    }
+    sel.index = static_cast<size_t>(it - tags.begin());
+  }
+  if (sel.index >= tags.size()) {
+    throw std::invalid_argument(
+        std::string(K_RESOLVE_WHO) + " no norm tag is loaded");
+  }
+  const MolmoAct2NormTag& tag = tags[sel.index];
+  sel.num_cameras =
+      request.num_cameras > 0 ? request.num_cameras : tag.num_cameras;
+  // Some tags ship without a camera list (so100_so101_molmoact2 in the base
+  // checkpoint), so the limit has to come from the caller.
+  if (sel.num_cameras <= 0) {
+    throw std::invalid_argument(
+        std::string(K_RESOLVE_WHO) + " norm tag '" + tag.tag +
+        "' stores no camera count, pass numCameras with it");
+  }
+  return sel;
+}
+
 MolmoAct2Model::MolmoAct2Model(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
-    const std::vector<std::string>& backendOverride)
-    : impl_(loadModel(ggufPath, forceCpu, backendsDir, backendOverride)) {
+    const std::vector<std::string>& backendOverride,
+    const VlaEmbodimentRequest& embodiment)
+    : impl_(loadModel(
+          ggufPath, forceCpu, backendsDir, backendOverride, embodiment)) {
   const MolmoAct2Hparams& h = impl_->hp;
+  hparams_.architecture = K_ARCH;
   hparams_.max_action_dim = h.max_action_dim;
   hparams_.vision_image_size = h.vision_image_size;
   hparams_.state_input_mode = VlaHparamsGeneric::StateInputMode::Discrete;
@@ -1888,7 +1960,8 @@ MolmoAct2Model::MolmoAct2Model(
   hparams_.image_input_mode = VlaHparamsGeneric::ImageInputMode::Patches;
   hparams_.image_patch_elems =
       h.vision_num_patches * h.vision_patch_size * h.vision_patch_size * 3;
-  applyNormTag(impl_->norm_tags[impl_->active_tag], hparams_);
+  applyNormTag(
+      impl_->norm_tags[impl_->active_tag], impl_->active_num_cameras, hparams_);
   QLOG_IF(
       Priority::INFO,
       "MolmoAct2: loaded " + impl_->outtype + " weights on '" +
@@ -1965,32 +2038,12 @@ MolmoAct2NormTag MolmoAct2Model::activeNormTag() const {
 }
 
 void MolmoAct2Model::setEmbodiment(const VlaEmbodimentRequest& request) {
-  if (request.cat_id >= 0) {
-    throw std::invalid_argument(
-        "MolmoAct2: embodiments are selected by norm tag, not by id");
-  }
   const std::lock_guard<std::mutex> guard(impl_->tag_mutex);
-  size_t idx = impl_->active_tag;
-  if (!request.tag.empty()) {
-    idx = impl_->norm_tags.size();
-    for (size_t i = 0; i < impl_->norm_tags.size(); ++i) {
-      if (impl_->norm_tags[i].tag == request.tag) {
-        idx = i;
-      }
-    }
-    if (idx == impl_->norm_tags.size()) {
-      throw std::invalid_argument(
-          "MolmoAct2: unknown norm tag '" + request.tag + "'");
-    }
-  }
-  if (request.num_cameras > K_MAX_CAMERAS) {
-    throw std::invalid_argument("MolmoAct2: num_cameras out of range");
-  }
-  impl_->active_tag = idx;
-  applyNormTag(impl_->norm_tags[idx], hparams_);
-  if (request.num_cameras > 0) {
-    hparams_.num_cameras = request.num_cameras;
-  }
+  const MolmoAct2NormSelection sel =
+      molmoact2ResolveNormTag(impl_->norm_tags, impl_->active_tag, request);
+  impl_->active_tag = sel.index;
+  impl_->active_num_cameras = sel.num_cameras;
+  applyNormTag(impl_->norm_tags[sel.index], sel.num_cameras, hparams_);
 }
 
 MolmoAct2ExpertOutput
@@ -2060,6 +2113,12 @@ bool MolmoAct2Model::infer(
       return false;
     }
   }
+  if (nImages > hparams_.num_cameras) {
+    throw std::invalid_argument(
+        "MolmoAct2::infer: got " + std::to_string(nImages) +
+        " images, norm tag '" + hparams_.selected_embodiment_tag +
+        "' takes 1.." + std::to_string(hparams_.num_cameras));
+  }
   try {
     const auto t0 = std::chrono::steady_clock::now();
     const auto perCam = static_cast<size_t>(hparams_.image_patch_elems);
@@ -2094,6 +2153,11 @@ bool MolmoAct2Model::infer(
       timingOut->total_ms = msSince(t0);
     }
     return true;
+  } catch (const std::invalid_argument&) {
+    // The images and the prompt do not fit the model (e.g. two images with a
+    // three-image prompt). Passed on so the caller reads the reason instead of
+    // a bare failed run.
+    throw;
   } catch (const std::exception& e) {
     QLOG_IF(
         Priority::ERROR, std::string("MolmoAct2::infer failed: ") + e.what());

@@ -43,8 +43,11 @@ using molmoact2_test::envOrNull;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertOutput;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
+using qvac_lib_infer_vla_ggml::MolmoAct2NormSelection;
 using qvac_lib_infer_vla_ggml::MolmoAct2NormTag;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
+using qvac_lib_infer_vla_ggml::molmoact2ResolveNormTag;
+using qvac_lib_infer_vla_ggml::VlaEmbodimentRequest;
 using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
 
 constexpr double MIN_COS_F32 = 0.9999;
@@ -131,6 +134,83 @@ TEST(MolmoAct2ExpertHelpers, UnnormalizeClipsScalesAndPassesMaskedDims) {
       qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
           traj.data(), stride, 1, 2, tag),
       std::invalid_argument);
+}
+
+TEST(MolmoAct2ExpertHelpers, ResolveNormTagSelectsByTagOnly) {
+  constexpr int droidCameras = 3;
+  constexpr int bridgeCameras = 1;
+  constexpr int cameraOverride = 2;
+  // Above K_MAX_CAMERAS (16) in molmoact2.cpp.
+  constexpr int tooManyCameras = 17;
+  constexpr size_t droid = 0;
+  constexpr size_t bridge = 1;
+  constexpr size_t noCameraList = 2;
+  std::vector<MolmoAct2NormTag> tags(3);
+  tags[droid].tag = "franka_droid";
+  tags[droid].num_cameras = droidCameras;
+  tags[bridge].tag = "widowx_bridge";
+  tags[bridge].num_cameras = bridgeCameras;
+  // As so100_so101_molmoact2 in the base checkpoint: no camera keys stored.
+  tags[noCameraList].tag = "so100_so101_molmoact2";
+  tags[noCameraList].num_cameras = 0;
+
+  // Nothing named keeps the current tag and its own camera count.
+  MolmoAct2NormSelection sel = molmoact2ResolveNormTag(tags, bridge, {});
+  EXPECT_EQ(sel.index, bridge);
+  EXPECT_EQ(sel.num_cameras, bridgeCameras);
+
+  VlaEmbodimentRequest request;
+  request.tag = "widowx_bridge";
+  sel = molmoact2ResolveNormTag(tags, droid, request);
+  EXPECT_EQ(sel.index, bridge);
+  EXPECT_EQ(sel.num_cameras, bridgeCameras);
+
+  request.num_cameras = cameraOverride;
+  sel = molmoact2ResolveNormTag(tags, droid, request);
+  EXPECT_EQ(sel.index, bridge);
+  EXPECT_EQ(sel.num_cameras, cameraOverride);
+
+  // A camera override alone applies to the current tag.
+  VlaEmbodimentRequest camerasOnly;
+  camerasOnly.num_cameras = cameraOverride;
+  sel = molmoact2ResolveNormTag(tags, droid, camerasOnly);
+  EXPECT_EQ(sel.index, droid);
+  EXPECT_EQ(sel.num_cameras, cameraOverride);
+
+  // A tag without a camera list is selectable only with a camera count.
+  VlaEmbodimentRequest noList;
+  noList.tag = "so100_so101_molmoact2";
+  EXPECT_THROW(
+      (void)molmoact2ResolveNormTag(tags, droid, noList),
+      std::invalid_argument);
+  noList.num_cameras = cameraOverride;
+  sel = molmoact2ResolveNormTag(tags, droid, noList);
+  EXPECT_EQ(sel.index, noCameraList);
+  EXPECT_EQ(sel.num_cameras, cameraOverride);
+  noList.num_cameras = 0;
+
+  // Every refusal carries the prefix index.js maps to INVALID_CONFIG.
+  auto refusal = [&](const VlaEmbodimentRequest& r) -> std::string {
+    try {
+      (void)molmoact2ResolveNormTag(tags, droid, r);
+    } catch (const std::invalid_argument& e) {
+      return e.what();
+    }
+    return "";
+  };
+  VlaEmbodimentRequest unknown;
+  unknown.tag = "no_such_robot";
+  VlaEmbodimentRequest byId;
+  byId.cat_id = 0;
+  VlaEmbodimentRequest tagAndId = request;
+  tagAndId.cat_id = 0;
+  VlaEmbodimentRequest tooMany;
+  tooMany.num_cameras = tooManyCameras;
+  for (const VlaEmbodimentRequest& bad :
+       {unknown, byId, tagAndId, tooMany, noList}) {
+    EXPECT_EQ(refusal(bad).rfind("molmoact2ResolveNormTag:", 0), 0U)
+        << "got '" << refusal(bad) << "'";
+  }
 }
 
 // ── Dump parity ─────────────────────────────────────────────────────────────
@@ -419,6 +499,113 @@ TEST_F(MolmoAct2ExpertParity, EndToEndInferMatchesReference) {
           actions.data(),
           &nActions,
           nullptr));
+}
+
+// infer() with `images` and the reference prompt. True when it refused with
+// std::invalid_argument and left the action buffer untouched.
+bool inferRefusesImages(
+    const std::vector<const float*>& images, const InferArgs& args,
+    std::string& why) {
+  // A value no action takes, to show the buffer was not written.
+  constexpr float untouched = -12345.0f;
+  const auto& hp = suite().model->hparams();
+  std::vector<float> actions(
+      static_cast<size_t>(hp.chunk_size) * hp.action_dim, untouched);
+  int nActions = 0;
+  std::vector<const float*> ptrs = images;
+  try {
+    (void)suite().model->infer(
+        ptrs.data(),
+        static_cast<int>(ptrs.size()),
+        hp.vision_image_size,
+        hp.vision_image_size,
+        nullptr,
+        0,
+        args.tokens.data(),
+        nullptr,
+        static_cast<int>(args.tokens.size()),
+        suite().noise.data(),
+        actions.data(),
+        &nActions,
+        nullptr);
+  } catch (const std::invalid_argument& e) {
+    why = e.what();
+    return nActions == 0 &&
+           std::all_of(actions.begin(), actions.end(), [&](float v) {
+             return v == untouched;
+           });
+  }
+  why = "infer() did not throw";
+  return false;
+}
+
+TEST_F(MolmoAct2ExpertParity, ImageCountMustMatchThePrompt) {
+  const InferArgs args = inferArgs();
+  const auto& hp = suite().model->hparams();
+  const size_t promptImages = args.images.size();
+  // The reference prompt has fewer image blocks than the tag's camera limit,
+  // so one image fewer and one more are both inside 1..num_cameras.
+  ASSERT_GT(promptImages, 1U);
+  ASSERT_LT(promptImages, static_cast<size_t>(hp.num_cameras));
+
+  std::string why;
+  std::vector<const float*> fewer(args.images.begin(), args.images.end() - 1);
+  EXPECT_TRUE(inferRefusesImages(fewer, args, why)) << why;
+  EXPECT_NE(why.find("<im_patch>"), std::string::npos) << why;
+
+  std::vector<const float*> more = args.images;
+  more.push_back(args.images.front());
+  EXPECT_TRUE(inferRefusesImages(more, args, why)) << why;
+  EXPECT_NE(why.find("<im_patch>"), std::string::npos) << why;
+
+  // Above the camera limit is refused whatever the prompt says.
+  VlaEmbodimentRequest limit;
+  limit.num_cameras = static_cast<int>(promptImages) - 1;
+  suite().model->setEmbodiment(limit);
+  EXPECT_EQ(hp.num_cameras, limit.num_cameras);
+  EXPECT_TRUE(inferRefusesImages(args.images, args, why)) << why;
+  EXPECT_NE(why.find("takes 1.."), std::string::npos) << why;
+
+  // Naming the tag again restores its own camera count.
+  const MolmoAct2NormTag tag = suite().model->activeNormTag();
+  VlaEmbodimentRequest restore;
+  restore.tag = tag.tag;
+  suite().model->setEmbodiment(restore);
+  EXPECT_EQ(hp.num_cameras, tag.num_cameras);
+}
+
+TEST_F(MolmoAct2ExpertParity, SetEmbodimentSwitchesTheNormTag) {
+  const MolmoAct2NormTag before = suite().model->activeNormTag();
+  const std::vector<std::string> tags = suite().model->normTags();
+  const auto other =
+      std::find_if(tags.begin(), tags.end(), [&](const std::string& t) {
+        return t != before.tag;
+      });
+  ASSERT_NE(other, tags.end()) << "the GGUF has a single norm tag";
+
+  // A camera count goes with the tag, since not every tag stores one.
+  constexpr int cameraLimit = 2;
+  VlaEmbodimentRequest request;
+  request.tag = *other;
+  request.num_cameras = cameraLimit;
+  suite().model->setEmbodiment(request);
+  const MolmoAct2NormTag after = suite().model->activeNormTag();
+  const auto& hp = suite().model->hparams();
+  EXPECT_EQ(after.tag, *other);
+  EXPECT_EQ(hp.selected_embodiment_tag, *other);
+  EXPECT_EQ(hp.chunk_size, after.action_horizon);
+  EXPECT_EQ(hp.action_dim, after.action_dim);
+  EXPECT_EQ(hp.num_cameras, cameraLimit);
+  request.num_cameras = 0;
+
+  VlaEmbodimentRequest byId;
+  byId.cat_id = 0;
+  EXPECT_THROW(suite().model->setEmbodiment(byId), std::invalid_argument);
+  EXPECT_EQ(suite().model->activeNormTag().tag, *other);
+
+  request.tag = before.tag;
+  suite().model->setEmbodiment(request);
+  EXPECT_EQ(suite().model->activeNormTag().tag, before.tag);
 }
 
 TEST_F(MolmoAct2ExpertParity, InferTiming) {

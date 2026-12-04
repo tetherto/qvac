@@ -202,6 +202,22 @@ std::vector<uint8_t> molmoact2BuildCrossMask(
     const int32_t* tokens, int nTokens, bool enabled,
     const std::vector<int>& maskedIds, int spanStart, int spanEnd);
 
+// The norm tag an embodiment request selects, and the camera limit that goes
+// with it.
+struct MolmoAct2NormSelection {
+  size_t index = 0;
+  int num_cameras = 0;
+};
+
+// Resolves `request` against the GGUF's norm tags. An empty tag keeps
+// `current`; `num_cameras` > 0 overrides the tag's camera count. Throws
+// std::invalid_argument for a `cat_id` (MolmoAct2 has no numeric embodiment
+// id), an unknown tag, an out-of-range camera count, or a tag that stores no
+// camera count when the request gives none.
+MolmoAct2NormSelection molmoact2ResolveNormTag(
+    const std::vector<MolmoAct2NormTag>& tags, size_t current,
+    const VlaEmbodimentRequest& request);
+
 struct MolmoAct2ModelInternal;
 
 class MolmoAct2Model final : public IVlaModel {
@@ -209,7 +225,8 @@ public:
   MolmoAct2Model(
       const std::string& ggufPath, bool forceCpu,
       const std::string& backendsDir,
-      const std::vector<std::string>& backendOverride = {});
+      const std::vector<std::string>& backendOverride = {},
+      const VlaEmbodimentRequest& embodiment = {});
   ~MolmoAct2Model() override;
 
   MolmoAct2Model(const MolmoAct2Model&) = delete;
@@ -226,8 +243,7 @@ public:
   // Norm tags in the GGUF, and the one infer() and runExpert() use.
   std::vector<std::string> normTags() const;
   MolmoAct2NormTag activeNormTag() const;
-  // Selects the norm tag by name; `num_cameras` overrides the tag's camera
-  // count. MolmoAct2 has no numeric embodiment id, so `cat_id` is rejected.
+  // Selects the norm tag as molmoact2ResolveNormTag does.
   void setEmbodiment(const VlaEmbodimentRequest& request) override;
 
   // Vision tower + connector + text prefill. Throws on invalid input or a
@@ -239,11 +255,15 @@ public:
   MolmoAct2ExpertOutput runExpert(const MolmoAct2ExpertInput& input);
 
   // `images` are processor patch buffers, one per camera, each
-  // hparams().image_patch_elems floats in [-1, 1]. `langTokens` is the full
+  // hparams().image_patch_elems floats in [-1, 1]. hparams().num_cameras is a
+  // maximum: 1..num_cameras images are accepted, and the prompt must carry
+  // exactly that many image blocks. `langTokens` is the full
   // prompt (see the converter README), which already carries the discretised
   // state, so `state` and `langMask` are not read. `noise` is required,
   // [chunk_size, max_action_dim]. Writes [n_actions, action_dim] unnormalised
-  // actions.
+  // actions. Returns false on a compute failure and throws
+  // std::invalid_argument when the images and the prompt do not fit the model,
+  // so the caller sees which input was wrong.
   bool infer(
       const float** images, int nImages, int imgWidth, int imgHeight,
       const float* state, int stateDim, const int32_t* langTokens,

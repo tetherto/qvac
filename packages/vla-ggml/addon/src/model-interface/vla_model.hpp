@@ -23,8 +23,9 @@ namespace qvac_lib_infer_vla_ggml {
 // fields that capture the SmolVLA vs π₀.₅ delta (see plan §3).
 struct VlaHparamsGeneric {
   // The GGUF `general.architecture` value the factory dispatched on
-  // ("smolvla", "pi05", "groot"). The two mode enums below cannot tell every
-  // model apart, so the JS validator keys model-specific input rules on this.
+  // ("smolvla", "pi05", "groot", "molmoact2"). The two mode enums below cannot
+  // tell every model apart, so the JS validator keys model-specific input
+  // rules on this.
   std::string architecture;
   int chunk_size = 0;
   int action_dim = 0;
@@ -55,8 +56,9 @@ struct VlaHparamsGeneric {
   // `vision_image_size`, so the patch geometry is constant. The JS validator
   // uses this to reject a mis-sized patch buffer before the native memcpy.
   int image_patch_elems = 0;
-  // GR00T only: the embodiment tag actually resolved at load (lets a caller
-  // confirm which embodiment a '' default selected). Empty for SmolVLA / π₀.₅,
+  // GR00T and MolmoAct2 (its norm tag): the embodiment tag actually resolved
+  // at load (lets a caller confirm which embodiment a '' default selected).
+  // Empty for SmolVLA / π₀.₅,
   // and for a GR00T GGUF that names no embodiment at all. A single-embodiment
   // (v1) GGUF DOES report its baked tag here, so this is not a "can this model
   // switch embodiments" predicate — setEmbodiment() rejects such a model

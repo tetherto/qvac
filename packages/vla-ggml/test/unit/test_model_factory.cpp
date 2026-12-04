@@ -8,10 +8,12 @@
 #include <gtest/gtest.h>
 
 #include "model-interface/model_factory.hpp"
+#include "molmoact2_test_util.hpp"
 #include "utils/BackendSelection.hpp"
 
 using qvac_lib_infer_vla_ggml::createVlaModelFromGguf;
 using qvac_lib_infer_vla_ggml::sniffGgufArchitecture;
+using qvac_lib_infer_vla_ggml::VlaEmbodimentRequest;
 
 namespace {
 
@@ -196,6 +198,127 @@ TEST(VlaModelFactory, RejectsUnknownArchitecture) {
     EXPECT_NE(what.find("not_a_real_arch"), std::string::npos) << what;
   }
   cleanupTempFile(path);
+}
+
+// ─── Embodiment selector per architecture ───────────────────────────────────
+
+namespace {
+
+// index.js maps these substrings to INVALID_CONFIG (NATIVE_ERR_MARKERS).
+constexpr const char* GROOT_ONLY_MARKER = "config.embodiment is GR00T-only";
+constexpr const char* MOLMOACT2_RESOLVE_MARKER = "molmoact2ResolveNormTag:";
+
+// What the factory throws for `arch` given `request`, on a metadata-only GGUF.
+std::string
+loadErrorFor(const char* arch, const VlaEmbodimentRequest& request) {
+  const std::string path = writeTempGguf(arch);
+  if (path.empty()) {
+    return {};
+  }
+  std::string what;
+  try {
+    (void)createVlaModelFromGguf(
+        path, /*forceCpu=*/true, /*backendsDir=*/"", request);
+    ADD_FAILURE() << arch << ": load should have thrown (no tensors)";
+  } catch (const std::exception& e) {
+    what = e.what();
+  }
+  cleanupTempFile(path);
+  return what;
+}
+
+bool contains(const std::string& text, const char* needle) {
+  return text.find(needle) != std::string::npos;
+}
+
+} // namespace
+
+TEST(VlaModelFactory, DispatchesMolmoAct2ArchitectureToMolmoAct2Loader) {
+  // The metadata-only GGUF has none of the molmoact2.* keys, so the loader
+  // stops on the first one it requires.
+  const std::string what = loadErrorFor("molmoact2", {});
+  EXPECT_TRUE(contains(what, "MolmoAct2")) << what;
+}
+
+TEST(VlaModelFactory, EmbodimentStaysGrootOnlyForSingleEmbodimentArchs) {
+  VlaEmbodimentRequest byTag;
+  byTag.tag = "franka_droid";
+  VlaEmbodimentRequest camerasOnly;
+  camerasOnly.num_cameras = 2;
+  for (const char* arch : {"smolvla", "pi05"}) {
+    for (const VlaEmbodimentRequest& request : {byTag, camerasOnly}) {
+      const std::string what = loadErrorFor(arch, request);
+      EXPECT_TRUE(contains(what, GROOT_ONLY_MARKER)) << arch << ": " << what;
+    }
+  }
+}
+
+TEST(VlaModelFactory, MolmoAct2TakesAnEmbodimentTagAtLoad) {
+  // The request gets past the factory guard and into the MolmoAct2 loader,
+  // which then stops on the missing molmoact2.* keys.
+  VlaEmbodimentRequest request;
+  request.tag = "franka_droid";
+  request.num_cameras = 2;
+  const std::string what = loadErrorFor("molmoact2", request);
+  EXPECT_FALSE(contains(what, GROOT_ONLY_MARKER)) << what;
+  EXPECT_FALSE(contains(what, MOLMOACT2_RESOLVE_MARKER)) << what;
+  EXPECT_TRUE(contains(what, "MolmoAct2")) << what;
+}
+
+TEST(VlaModelFactory, MolmoAct2RejectsCatIdAtLoad) {
+  // Refused before the GGUF is read, so a metadata-only file shows it.
+  VlaEmbodimentRequest request;
+  request.cat_id = 0;
+  const std::string what = loadErrorFor("molmoact2", request);
+  EXPECT_TRUE(contains(what, MOLMOACT2_RESOLVE_MARKER)) << what;
+  EXPECT_TRUE(contains(what, "cat_id")) << what;
+}
+
+// The two tests below need a real MolmoAct2 GGUF (MOLMOACT2_TEST_GGUF), since
+// the norm tags live in its metadata.
+
+TEST(VlaModelFactory, MolmoAct2UnknownTagAtLoadIsARequestError) {
+  const char* gguf = molmoact2_test::envOrNull("MOLMOACT2_TEST_GGUF");
+  if (gguf == nullptr) {
+    GTEST_SKIP() << "Set MOLMOACT2_TEST_GGUF to run.";
+  }
+  VlaEmbodimentRequest request;
+  request.tag = "no_such_robot";
+  try {
+    (void)createVlaModelFromGguf(
+        gguf, /*forceCpu=*/true, /*backendsDir=*/"", request);
+    FAIL() << "an unknown norm tag must not load";
+  } catch (const std::exception& e) {
+    const std::string what = e.what();
+    EXPECT_TRUE(contains(what, MOLMOACT2_RESOLVE_MARKER)) << what;
+    EXPECT_TRUE(contains(what, "no_such_robot")) << what;
+  }
+}
+
+TEST(VlaModelFactory, MolmoAct2TagAtLoadSelectsTheNormTag) {
+  const char* gguf = molmoact2_test::envOrNull("MOLMOACT2_TEST_GGUF");
+  if (gguf == nullptr) {
+    GTEST_SKIP() << "Set MOLMOACT2_TEST_GGUF to run.";
+  }
+  // Not the default tag (franka_droid), and a camera limit that is not the
+  // tag's own, so both parts of the request are seen in the hparams.
+  constexpr const char* normTag = "widowx_bridge";
+  constexpr int cameraLimit = 2;
+  VlaEmbodimentRequest request;
+  request.tag = normTag;
+  request.num_cameras = cameraLimit;
+  const bool forceCpu =
+      molmoact2_test::envOrNull("MOLMOACT2_TEST_FORCE_CPU") != nullptr;
+  const auto model = createVlaModelFromGguf(
+      gguf,
+      forceCpu,
+      /*backendsDir=*/"",
+      request,
+      molmoact2_test::backendOverride());
+  ASSERT_NE(model, nullptr);
+  EXPECT_EQ(model->hparams().architecture, "molmoact2");
+  EXPECT_EQ(model->hparams().selected_embodiment_tag, normTag);
+  EXPECT_EQ(model->hparams().num_cameras, cameraLimit);
 }
 
 // ─── Backend override never lands on CPU ────────────────────────────────────
