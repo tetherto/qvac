@@ -837,6 +837,14 @@ export class DeleteCacheFailedError extends QvacErrorBase {
   }
 }
 
+export class CleanupStorageFailedError extends QvacErrorBase {
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(ERROR_CODES.CLEANUP_STORAGE_FAILED, details ? [details] : undefined, cause)
+    )
+  }
+}
+
 export class InvalidDeleteCacheParamsError extends QvacErrorBase {
   constructor(cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.INVALID_DELETE_CACHE_PARAMS, undefined, cause))
@@ -1230,6 +1238,9 @@ export class ModelRegistryModelNotFoundError extends QvacErrorBase {
 }
 
 /**
+ * @deprecated No longer raised: each app has its own registry store. Kept so
+ * callers that check for it still compile.
+ *
  * Another QVAC process had the model registry for longer than this call would
  * wait. `holder` is `legacy` when that process runs an older SDK, which keeps
  * the registry until it exits; `current` when it runs this one and will hand it
