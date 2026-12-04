@@ -29,6 +29,7 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "getLoadedModelInfo",
         "getModelInfo",
         "getRuntimeCapabilities",
+        "getSessionUsage",
         "getSystemResources",
         "heartbeat",
         "loggingStream",

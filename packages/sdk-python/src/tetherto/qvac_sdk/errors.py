@@ -67,6 +67,7 @@ _CODE_SESSION_TOKEN_REJECTED = _CODES["SESSION_TOKEN_REJECTED"]
 _CODE_SESSION_ENDPOINT_UNAVAILABLE = _CODES["SESSION_ENDPOINT_UNAVAILABLE"]
 _CODE_ENDPOINT_CONNECTION_LOST = _CODES["ENDPOINT_CONNECTION_LOST"]
 _CODE_ENDPOINT_CONNECT_FAILED = _CODES["ENDPOINT_CONNECT_FAILED"]
+_CODE_SESSION_LIMIT_EXCEEDED = _CODES["SESSION_LIMIT_EXCEEDED"]
 _CODE_SESSION_INVALIDATED = _CODES["SESSION_INVALIDATED"]
 _CODE_MODEL_HANDLE_INVALIDATED = _CODES["MODEL_HANDLE_INVALIDATED"]
 _CODE_MODEL_SRC_TYPE_MISMATCH = _CODES["MODEL_SRC_TYPE_MISMATCH"]
@@ -739,6 +740,35 @@ class EndpointConnectFailedError(QvacError):
         )
 
 
+class SessionLimitExceededError(QvacError):
+    """A session started a request while it already had as many as its limits
+    allow. `limit` is "maxActiveRequests" or "maxQueuedRequests" and `value`
+    its setting. The request was refused before it started; trying again once
+    one of the session's requests has ended can succeed."""
+
+    recoverable = True
+
+    def __init__(
+        self,
+        session_id: str,
+        limit: str,
+        value: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.session_id = session_id
+        self.limit = limit
+        self.value = value
+        super().__init__(
+            message
+            or f'Session "{session_id}" cannot start another request now: {limit} is {value}',
+            name="SESSION_LIMIT_EXCEEDED",
+            code=_CODE_SESSION_LIMIT_EXCEEDED,
+            cause=cause,
+        )
+
+
 class ModelReconfiguredError(QvacError):
     """A load whose configuration names a model that a reload has since
     reconfigured, from a session that holds no lease on it."""
@@ -1109,6 +1139,17 @@ def _reconstruct_session_endpoint_unavailable(
     )
 
 
+def _reconstruct_session_limit_exceeded(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return SessionLimitExceededError(
+        _str_field(fields, "sessionId"),
+        _str_field(fields, "limit"),
+        _opt_num_field(fields, "value") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 def _reconstruct_model_reconfigured(response: dict[str, Any]) -> QvacError:
     return ModelReconfiguredError(
         _str_field(_typed_fields(response), "modelId"),
@@ -1127,6 +1168,7 @@ _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
     "ENDPOINT_PROTOCOL_INCOMPATIBLE": _reconstruct_endpoint_protocol_incompatible,
     "SESSION_TOKEN_REJECTED": _reconstruct_session_token_rejected,
     "SESSION_ENDPOINT_UNAVAILABLE": _reconstruct_session_endpoint_unavailable,
+    "SESSION_LIMIT_EXCEEDED": _reconstruct_session_limit_exceeded,
     "MODEL_RECONFIGURED": _reconstruct_model_reconfigured,
     "INFERENCE_CANCELLED": _reconstruct_inference_cancelled,
     "REQUEST_ID_CONFLICT": _reconstruct_request_id_conflict,
@@ -1212,6 +1254,7 @@ __all__ = [
     "SessionEndpointUnavailableError",
     "EndpointConnectionLostError",
     "EndpointConnectFailedError",
+    "SessionLimitExceededError",
     "SessionInvalidatedError",
     "ModelHandleInvalidatedError",
     "reconstruct_error",

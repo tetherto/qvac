@@ -26,7 +26,7 @@ import hmac
 import json
 import os
 import sys
-from collections.abc import AsyncIterable, AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -338,15 +338,20 @@ async def mint_session_token(
     *,
     grant: Sequence[str],
     name: str | None = None,
+    limits: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Issues a descriptor that lets one other process of the same user use
-    this runtime as one session, limited to `grant`. Only the owner may call
-    it: pass the client's own transport. The result has `descriptor`,
-    `sessionId`, `runtimeId` and `expiresAt` (Unix time in milliseconds). The
-    descriptor holds the token: hand it over a channel only the caller reads."""
+    this runtime as one session, limited to `grant`. `limits` caps the
+    session's requests: "maxActiveRequests" running at once and
+    "maxQueuedRequests" waiting. Only the owner may call it: pass the client's
+    own transport. The result has `descriptor`, `sessionId`, `runtimeId` and
+    `expiresAt` (Unix time in milliseconds). The descriptor holds the token:
+    hand it over a channel only the caller reads."""
     payload: dict[str, Any] = {"type": "mintSessionToken", "grant": list(grant)}
     if name is not None:
         payload["name"] = name
+    if limits is not None:
+        payload["limits"] = dict(limits)
     response = await transport.call(payload)
     if response.get("type") != "mintSessionToken":
         raise InvalidResponseError("mintSessionToken")

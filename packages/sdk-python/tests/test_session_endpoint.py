@@ -26,7 +26,9 @@ from tetherto.qvac_sdk.errors import (
     EndpointProtocolIncompatibleError,
     OwnerOnlyError,
     SessionInvalidatedError,
+    SessionLimitExceededError,
     SessionTokenRejectedError,
+    reconstruct_error,
 )
 
 TOKEN = bytes(range(32))
@@ -174,10 +176,57 @@ async def test_mint_session_token_sends_the_grant_and_returns_the_reply():
     assert access == reply
 
 
+async def test_mint_session_token_sends_the_limits():
+    owner = _Owner({"type": "mintSessionToken"})
+
+    await ep.mint_session_token(
+        owner, grant=(), limits={"maxActiveRequests": 1, "maxQueuedRequests": 0}
+    )
+
+    assert owner.sent == [
+        {
+            "type": "mintSessionToken",
+            "grant": [],
+            "limits": {"maxActiveRequests": 1, "maxQueuedRequests": 0},
+        }
+    ]
+
+
 async def test_a_session_transport_refuses_a_mint():
     session = Session(_Owner({}), "s-1", None, grant=())
     with pytest.raises(OwnerOnlyError):
         await session.transport.call({"type": "mintSessionToken", "grant": []})
+
+
+async def test_a_session_transport_refuses_the_usage_report():
+    session = Session(_Owner({}), "s-1", None, grant=())
+    with pytest.raises(OwnerOnlyError):
+        await session.transport.call({"type": "getSessionUsage"})
+
+
+def test_a_limit_refusal_is_rebuilt_as_its_own_class():
+    error = reconstruct_error(
+        {
+            "name": "SESSION_LIMIT_EXCEEDED",
+            "code": 53632,
+            "message": 'Session "s-1" cannot start another request now',
+            "typedFields": {
+                "sessionId": "s-1",
+                "limit": "maxQueuedRequests",
+                "value": 4,
+                "recoverable": True,
+            },
+        }
+    )
+
+    assert isinstance(error, SessionLimitExceededError)
+    assert not isinstance(error, CapabilityNotGrantedError)
+    assert (error.session_id, error.limit, error.value) == (
+        "s-1",
+        "maxQueuedRequests",
+        4,
+    )
+    assert error.recoverable is True
 
 
 # ---- A real runtime ------------------------------------------------------

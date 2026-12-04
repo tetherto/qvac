@@ -35,7 +35,7 @@ import json
 import os
 import subprocess
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -301,13 +301,22 @@ class Client:
         return self
 
     async def open_session(
-        self, name: str | None = None, *, grant: Sequence[str] | None = None
+        self,
+        name: str | None = None,
+        *,
+        grant: Sequence[str] | None = None,
+        limits: Mapping[str, int] | None = None,
     ) -> Session:
         """Opens a caller session on this runtime. Pass `session.transport` to
         any wrapper or stub; its calls carry the session id. `grant` limits
-        the session to the listed permissions; see `caller_session.open_session`."""
+        the session to the listed permissions and `limits` caps how many of
+        its requests run and wait at once; see `caller_session.open_session`."""
         session = await open_session(
-            self.transport, name, grant=grant, on_closed=self._sessions.remove
+            self.transport,
+            name,
+            grant=grant,
+            limits=limits,
+            on_closed=self._sessions.remove,
         )
         self._sessions.append(session)
         return session

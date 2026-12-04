@@ -6,7 +6,11 @@ import {
   SessionGrantInvalidError as InferenceSessionGrantInvalidError,
   createErrorResponse
 } from '@qvac/inference/surface'
-import { CapabilityNotGrantedError, SessionGrantInvalidError } from '@/utils/errors-server'
+import {
+  CapabilityNotGrantedError,
+  SessionGrantInvalidError,
+  SessionLimitExceededError
+} from '@/utils/errors-server'
 
 test('reconstructError: CapabilityNotGrantedError keeps its operation, session and permission', (t) => {
   const result = reconstructError(
@@ -51,4 +55,18 @@ test('reconstructError: SessionGrantInvalidError keeps its permission and reason
   t.is(error.details, 'no registered plugin declares it')
   t.ok(error.message.includes('no registered plugin declares it'))
   t.is(error.code, 53626)
+})
+
+test('reconstructError: SessionLimitExceededError keeps its limit and stays apart from grant errors', (t) => {
+  const result = reconstructError(
+    createErrorResponse(new SessionLimitExceededError('s-3', 'maxQueuedRequests', 4))
+  )
+  t.ok(result instanceof SessionLimitExceededError)
+  t.absent(result instanceof CapabilityNotGrantedError, 'a limit refusal is not a grant refusal')
+  const error = result as SessionLimitExceededError
+  t.is(error.sessionId, 's-3')
+  t.is(error.limit, 'maxQueuedRequests')
+  t.is(error.value, 4)
+  t.is(error.recoverable, true)
+  t.is(error.code, 53632)
 })
