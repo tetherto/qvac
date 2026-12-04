@@ -12347,5 +12347,38 @@
     "licenseId": "Apache-2.0",
     "tags": ["tokenizer"],
     "link": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/Qwen4-35B-A3B-Q4_K_M.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct"],
+    "notes": "Use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Q8_0 external MTP draft head for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "35B-A3B",
+    "tags": ["generation", "mtp", "qwen4", "draft"],
+    "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "BF16 vision projector for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct"],
+    "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
   }
 ]
