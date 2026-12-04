@@ -3537,6 +3537,77 @@ test('a failed request keeps its own error when its cache write also fails 20x',
   }
 })
 
+test('a failed finetune keeps its own error when its output write also fails 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_finetune') {
+        module.finetuneCalls++
+        module.FS.set(
+          `${JSON.parse(args[2]).outputParametersDir}/adapter.gguf`,
+          Uint8Array.of(module.finetuneCalls)
+        )
+        module.result = JSON.stringify({ code: 'INVALID_ARGUMENT', error: 'finetune boom' })
+        options.qvacEmit(args[0], args[1], 'Error', module.result)
+        return -1
+      }
+      if (name === 'qvac_web_result') return module.result
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const output = `/failed-finetune-${iteration}`
+      await opfsWrite(opfs.root, `${output}/adapter.gguf`, Uint8Array.of(0))
+      const file = (await opfsDirectory(opfs.root, output, false)).children.get('adapter.gguf')
+      file.failWrite = fsError('QuotaExceededError')
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      const warnings = []
+      binding.setLogger((priority, message) => {
+        if (priority === 1) warnings.push(message)
+      })
+      try {
+        await binding.finetune(handle, {
+          trainDatasetDir: '/failed-finetune-train.jsonl',
+          outputParametersDir: output,
+          checkpointSaveDir: `/failed-finetune-checkpoints-${iteration}`
+        })
+        await eventually(() => binding.activeJobs(handle) === 0)
+      } finally {
+        binding.releaseLogger()
+      }
+      const written = Uint8Array.of(handle.engine.module.finetuneCalls)
+      t.is(errors.length, 1, `one error ${iteration + 1}`)
+      t.ok(/finetune boom/.test(errors[0]?.message), `finetune error kept ${iteration + 1}`)
+      t.ok(
+        warnings.some((message) => message.includes(output)),
+        `failed write logged ${iteration + 1}`
+      )
+      await t.exception.all(
+        () => binding.destroyInstance(handle),
+        /QuotaExceededError/,
+        `unload reports the write ${iteration + 1}`
+      )
+      file.failWrite = null
+      await binding.destroyInstance(handle)
+      t.alike(file.bytes, written, `failed finetune's output persisted ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 function finetuneInputEngine(options) {
   const module = persistenceOrderingEngine(options)
   const ccall = module.ccall

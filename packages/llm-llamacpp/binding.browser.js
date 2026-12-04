@@ -548,7 +548,18 @@ async function persistJobFiles(handle, job) {
     }
   }
   for (const path of job.finetunePaths) {
-    const persisted = await persistTree(module, path)
+    let persisted
+    try {
+      persisted = await persistTree(module, path)
+    } catch (error) {
+      if (!failed) throw error
+      // Still pending: retried at the next finetune and at unload.
+      log(
+        `Finetune output write for ${path} failed and will be retried: ${error?.message ?? error}`,
+        LOG_PRIORITY.WARNING
+      )
+      continue
+    }
     if (persisted || !hasOpfs() || !completed) handle.pendingFinetunePaths.delete(path)
     else {
       handle.pendingFinetunePaths.delete(path)
