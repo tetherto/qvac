@@ -124,22 +124,9 @@ auto WhisperModel::formatCaptionOutput(Transcript& transcript) -> void {
 }
 
 #if defined(__ANDROID__) || defined(__linux__) || defined(_WIN32)
-void ensureBackendsLoaded(const std::string& backendsDir) {
+void ensureBackendsLoaded(const std::string& /*backendsDir*/) {
   static std::once_flag flag;
-  std::call_once(flag, [&]() {
-    if (backendsDir.empty()) {
-      QLOG(
-          qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-          std::string("loading ggml backends from: ") +
-              qvac_fabric_backends_dir());
-      qvac_fabric_load_backends();
-      return;
-    }
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        std::string("loading ggml backends from: ") + backendsDir);
-    ggml_backend_load_all_from_path(backendsDir.c_str());
-  });
+  std::call_once(flag, []() { qvac_fabric_load_backends(); });
 }
 #endif // __ANDROID__ || __linux__ || _WIN32
 

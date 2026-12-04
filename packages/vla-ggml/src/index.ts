@@ -22,6 +22,7 @@ const { QvacErrorAddonVla, ERR_CODES } = errorModule;
 
 interface VlaConfig {
   verbosity?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   embodiment?: VlaModel.VlaEmbodimentSelector;
   [key: string]: unknown;

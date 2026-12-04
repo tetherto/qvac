@@ -96,8 +96,7 @@ New shared blocks introduced by the fabric form (also extract):
   Dynamic-backend builds require matching shared-core metadata; there is no
   fallback to the old Fabric-only layout.
 - **Backend discovery in fabric**: no backends define; the addon calls
-  `qvac_fabric_load_backends()` (or loads an explicit `backendsDir` it was
-  given).
+  `qvac_fabric_load_backends()`. Per-model backend directories are ignored.
 - **Platform-derived `GGML_BACKEND_DL`**.
 - **Test-harness staging**: copy `.bare` and Fabric backends next to the test
   executable, plus sibling Windows core/CRT DLLs; set rpath and the Windows delay-load helper. This is **test-only** — the

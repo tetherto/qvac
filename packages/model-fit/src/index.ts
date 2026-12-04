@@ -17,18 +17,7 @@ export interface FitConfig {
    * different file — or no file — from one launch to the next.
    */
   modelPath: string
-  /**
-   * Directory holding ggml backend shared libraries. When omitted, the ones
-   * @qvac/fabric ships are used: fabric locates them next to its runtime on
-   * every platform, bundled or not.
-   *
-   * Must be an absolute path that resolves to an existing directory; anything
-   * else throws.
-   *
-   * SECURITY: every backend library found here is `dlopen`ed into the calling
-   * process. Pass an application-controlled location only — never a value
-   * derived from remote or user input.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
   /**
    * Desired context size. 0 (default) lets the fitter choose down to nCtxMin;
@@ -314,7 +303,7 @@ function validateRelationships (config: FitConfig): void {
   }
 }
 
-// Validation and backendsDir resolution shared by both entry points.
+// Validation shared by both entry points.
 function prepareFitConfig (config: FitConfig): FitConfig {
   if (config === null || config === undefined || typeof config !== 'object' || Array.isArray(config)) {
     throw new TypeError('model-fit: config object is required')
@@ -339,9 +328,6 @@ function prepareFitConfig (config: FitConfig): FitConfig {
   }
   validateRelationships(config)
 
-  // An explicit backendsDir always wins, including a bad one — it is the
-  // caller's statement of intent and has to fail loudly rather than be
-  // silently replaced by fabric's.
   return config
 }
 
@@ -358,10 +344,8 @@ function prepareFitConfig (config: FitConfig): FitConfig {
  * logger state and is not thread safe, so concurrent callers block instead of
  * running together.
  *
- * Backends must be registered before the fitter can see any device. When
- * `backendsDir` is omitted this package loads the ones @qvac/fabric ships.
- * Every backend library in that directory is `dlopen`ed into this process, so
- * it must be an application-controlled location — never remote or user input.
+ * Backends must be registered before the fitter can see any device. This
+ * package loads the ones Fabric discovers; legacy `backendsDir` is ignored.
  */
 export function fitParams (config: FitConfig): FitResult {
   return binding.paramsFit(prepareFitConfig(config))

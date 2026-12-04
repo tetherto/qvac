@@ -28,7 +28,6 @@ const plan = fitParams({
   nCtx: 4096,        // 0 => let the fitter choose (down to nCtxMin)
   nCtxMin: 4096,     // lower bound when reducing context to save memory
   marginMiB: 1024,   // free headroom to leave on every device
-  backendsDir: '…'   // where the packaged ggml backends live (see below)
   // nBatch, nUbatch, nGpuLayers are optional
 })
 
@@ -110,12 +109,9 @@ registry, so whatever is registered when it runs is its entire view of the
 machine. Registering is the caller's job, exactly as in upstream's
 `tools/fit-params`, which relies on `llama_backend_init()`.
 
-This addon registers backends before every fit. Statically linked backends
-self-register, and when `backendsDir` is omitted the shared-library backends
-`@qvac/fabric` ships are loaded. Pass `backendsDir` only to load a different
-set; it is used as given. It must be absolute and must resolve to an existing
-directory — every library found there is `dlopen`ed into the process, so it has
-to be an application-controlled location, never remote or user input.
+This addon registers the backends Fabric discovers before every fit.
+Statically linked backends self-register. The legacy `backendsDir` option is
+deprecated and ignored.
 
 Registration is never undone. `llama_backend_free()` is not the inverse of
 `llama_backend_init()` — it releases the process-global IQ dequantisation
@@ -175,7 +171,7 @@ needs no reference counting.
 
 ### Argument validation
 
-`modelPath` must be **absolute**, as `backendsDir` must. A relative path
+`modelPath` must be **absolute**. A relative path
 resolves against the process working directory, so the same call could name a
 different file, or no file, from one launch to the next. It is not required to
 exist: a missing model is the documented `ERROR` / `model-unreadable` outcome

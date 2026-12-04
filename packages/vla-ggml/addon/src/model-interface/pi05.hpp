@@ -444,9 +444,8 @@ class Pi05Model final : public IVlaModel {
 public:
   // Throws std::runtime_error if the GGUF is missing required
   // tensors or the architecture key isn't `pi05`. `forceCpu` skips
-  // GPU device selection (always uses the CPU backend); `backendsDir`
-  // is the absolute path to the prebuild directory containing the
-  // ggml backend plugin shared libs (.so/.dylib/.dll).
+  // GPU device selection (always uses the CPU backend). The legacy
+  // `backendsDir` argument is ignored; @qvac/fabric discovers its modules.
   Pi05Model(
       const std::string& ggufPath, bool forceCpu,
       const std::string& backendsDir,

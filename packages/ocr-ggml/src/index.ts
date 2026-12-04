@@ -96,10 +96,7 @@ export interface OcrGgmlParams {
    *   - `< 0`: leave GGML's CPU backend default unchanged
    */
   nThreads?: number;
-  /**
-   * Directory holding ggml backend shared libraries. Default: the ones
-   * @qvac/fabric ships, which it locates itself next to its runtime.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /**
    * Requested ggml backend device. Default: `'cpu'`.
