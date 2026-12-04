@@ -614,17 +614,17 @@ function allocateJobId(handle) {
   throw new Error('No browser job ids are available')
 }
 
+// A request that already failed keeps its own error: a failed write is then
+// logged, and retried at the next terminal or finetune and at unload, which
+// reports it.
+function deferWrite(fails, error, message) {
+  if (fails) throw error
+  log(`${message}: ${error?.message ?? error}`, LOG_PRIORITY.WARNING)
+}
+
 async function persistJobFiles(handle, job) {
   if (handle.failure) return
   const module = usableEngine(handle).module
-  const completed = job.terminals.some(
-    ({ event, data }) =>
-      event === 'JobEnded' && data?.op === 'finetune' && data.status === 'COMPLETED'
-  )
-  const discardPauseCheckpoint = job.finetune && job.discardPauseCheckpoint
-  // A request that already failed keeps its own error: a failed write below is
-  // then logged, and retried at the next terminal or finetune and at unload,
-  // which reports it.
   const failed = Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error')
   // A failed request can still have written its conversation, natively or at
   // unload; native decides that, and a path without a file is skipped.
@@ -633,51 +633,14 @@ async function persistJobFiles(handle, job) {
     handle.hydratedPaths.add(canonicalPersistentPath(path))
   }
   for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
-  for (const path of [...job.checkpointPaths]) {
-    handle.checkpointPaths.add(path)
-    try {
-      await persistPendingCheckpoint(module, handle, job, path)
-    } catch (error) {
-      if (!failed) throw error
-      log(`Checkpoint write for ${path} failed: ${error?.message ?? error}`, LOG_PRIORITY.WARNING)
-    }
-  }
-  // A request can make a previously active conversation write its cache while
-  // the current conversation remains resident. Persist every known writable
-  // key so that switch/eviction output reaches OPFS at this terminal boundary.
-  // Only this request's own keys fail it, unless it already failed: any other
-  // failed write is retried at the next terminal and at unload, which reports it.
-  const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
-  for (const path of handle.cachePaths) {
-    try {
-      await persistTree(module, path, snapshotStores(handle.engine))
-    } catch (error) {
-      if (!failed && ownKeys.has(pathParts(path).join('/'))) throw error
-      log(
-        `Cache write for ${path} failed and will be retried: ${error?.message ?? error}`,
-        LOG_PRIORITY.WARNING
-      )
-    }
-  }
-  for (const path of job.finetunePaths) {
-    let persisted
-    try {
-      persisted = await persistTree(module, path, snapshotStores(handle.engine))
-    } catch (error) {
-      if (!failed) throw error
-      log(
-        `Finetune output write for ${path} failed and will be retried: ${error?.message ?? error}`,
-        LOG_PRIORITY.WARNING
-      )
-      continue
-    }
-    if (persisted || !hasOpfs() || !completed) handle.pendingFinetunePaths.delete(path)
-    else {
-      handle.pendingFinetunePaths.delete(path)
-      throw new Error(`Completed finetune output is unavailable: ${path}`)
-    }
-  }
-  if ((completed || discardPauseCheckpoint) && job.checkpointSaveDir) {
+  await persistJobCheckpoints(handle, module, job, failed)
+  await persistCachePaths(handle, module, job, failed)
+  const completed = job.terminals.some(
+    ({ event, data }) =>
+      event === 'JobEnded' && data?.op === 'finetune' && data.status === 'COMPLETED'
+  )
+  await persistFinetuneOutputs(handle, module, job, failed, completed)
+  if ((completed || (job.finetune && job.discardPauseCheckpoint)) && job.checkpointSaveDir) {
     try {
       await cleanupCheckpointDirectories(
         handle,
@@ -687,11 +650,54 @@ async function persistJobFiles(handle, job) {
       )
     } catch (error) {
       // Still pending: retried before unload, which reports it.
-      if (!failed) throw error
-      log(
-        `Pause checkpoint cleanup in ${job.checkpointSaveDir} failed and will be retried: ${error?.message ?? error}`,
-        LOG_PRIORITY.WARNING
+      deferWrite(
+        !failed,
+        error,
+        `Pause checkpoint cleanup in ${job.checkpointSaveDir} failed and will be retried`
       )
+    }
+  }
+}
+
+async function persistJobCheckpoints(handle, module, job, failed) {
+  for (const path of [...job.checkpointPaths]) {
+    handle.checkpointPaths.add(path)
+    try {
+      await persistPendingCheckpoint(module, handle, job, path)
+    } catch (error) {
+      deferWrite(!failed, error, `Checkpoint write for ${path} failed`)
+    }
+  }
+}
+
+// A request can make a previously active conversation write its cache while
+// the current conversation remains resident. Persist every known writable key
+// so that switch/eviction output reaches OPFS at this terminal boundary. Only
+// this request's own keys fail it.
+async function persistCachePaths(handle, module, job, failed) {
+  const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
+  for (const path of handle.cachePaths) {
+    try {
+      await persistTree(module, path, snapshotStores(handle.engine))
+    } catch (error) {
+      const own = ownKeys.has(pathParts(path).join('/'))
+      deferWrite(!failed && own, error, `Cache write for ${path} failed and will be retried`)
+    }
+  }
+}
+
+async function persistFinetuneOutputs(handle, module, job, failed, completed) {
+  for (const path of job.finetunePaths) {
+    let persisted
+    try {
+      persisted = await persistTree(module, path, snapshotStores(handle.engine))
+    } catch (error) {
+      deferWrite(!failed, error, `Finetune output write for ${path} failed and will be retried`)
+      continue
+    }
+    handle.pendingFinetunePaths.delete(path)
+    if (!persisted && hasOpfs() && completed) {
+      throw new Error(`Completed finetune output is unavailable: ${path}`)
     }
   }
 }
@@ -706,13 +712,23 @@ function forgetCheckpointPaths(handle, root, prefix) {
   }
 }
 
+// Whether a model on this engine already has the current copy of a file in
+// memory, possibly newer than OPFS when its copy there failed: restoring from
+// OPFS would then overwrite it.
+function inMemory(handle, key) {
+  for (const other of handle.engine.handles) {
+    if (other.hydratedPaths.has(key)) return true
+  }
+  return false
+}
+
 async function hydrateJobFiles(handle, prepared) {
   const module = usableEngine(handle).module
   refuseSnapshotPaths(handle, prepared.hydratePaths)
   for (const path of prepared.hydratePaths) {
     holdMemoryPath(handle, path)
     const key = canonicalPersistentPath(path)
-    if (handle.hydratedPaths.has(key)) continue
+    if (inMemory(handle, key)) continue
     if (await hydrateFile(module, path)) handle.hydratedPaths.add(key)
   }
 }
@@ -1174,7 +1190,7 @@ async function assessFit(request) {
 // sees the conversation it saves on top of.
 async function hydrateCacheKey(handle, cacheKey) {
   holdMemoryPath(handle, cacheKey)
-  if (handle.hydratedPaths.has(cacheKey)) return
+  if (inMemory(handle, cacheKey)) return
   if (await hydrateFile(usableEngine(handle).module, cacheKey)) {
     handle.hydratedPaths.add(cacheKey)
   }

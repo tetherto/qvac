@@ -4227,6 +4227,44 @@ test('a snapshot directory inside a pause checkpoint folder is refused at load 2
   }
 })
 
+test('another model never restores an older OPFS copy over an unpersisted cache 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/unpersisted-${iteration}/conv.bin`
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(99))
+      const file = (
+        await opfsDirectory(opfs.root, `/unpersisted-${iteration}`, false)
+      ).children.get('conv.bin')
+      const writer = binding.createInstance({}, { path: '', config: {} }, () => {})
+      const reader = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(writer)
+      await binding.activate(reader)
+      const module = writer.engine.module
+      file.failWrite = fsError('QuotaExceededError')
+      await binding.runJob(writer, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
+      await eventually(() => binding.activeJobs(writer) === 0)
+      const newer = module.FS.bytes(cacheKey)
+      t.unlike(newer, Uint8Array.of(99), `writer has newer state ${iteration + 1}`)
+      t.alike(file.bytes, Uint8Array.of(99), `its copy to OPFS failed ${iteration + 1}`)
+      await binding.runJob(reader, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(reader) === 0)
+      t.alike(module.FS.bytes(cacheKey), newer, `reader keeps the newer state ${iteration + 1}`)
+      await binding.saveCache(reader, cacheKey).catch(() => {})
+      t.alike(module.FS.bytes(cacheKey), newer, `a save keeps the newer state ${iteration + 1}`)
+      file.failWrite = null
+      await binding.destroyInstance(reader)
+      await binding.destroyInstance(writer)
+      t.alike(file.bytes, newer, `unload writes the newer state ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('unload frees the files of a model whose native load failed 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest((options) => {
