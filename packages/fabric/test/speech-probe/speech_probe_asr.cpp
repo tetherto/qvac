@@ -9,14 +9,13 @@
 #define SPEECH_PROBE_EXPORT __attribute__((visibility("default")))
 #endif
 
-extern "C" SPEECH_PROBE_EXPORT const char* speech_probe_whisper() {
+extern "C" SPEECH_PROBE_EXPORT const char* speechProbeWhisper() {
   return whisper_print_system_info();
 }
 
-extern "C" SPEECH_PROBE_EXPORT int
-speech_probe_parakeet(const char* model_path) {
+extern "C" SPEECH_PROBE_EXPORT int speechProbeParakeet(const char* modelPath) {
   parakeet::EngineOptions options;
-  options.model_gguf_path = model_path;
+  options.model_gguf_path = modelPath;
   parakeet::Engine engine(options);
   return engine.is_transcription_model() ? 1 : 0;
 }
