@@ -67,11 +67,12 @@ function recordEnded(modelId: string, record: ModelRecord): void {
 }
 
 /**
- * Marks the start of a native load of `modelId`. A load of a model that is
- * already loaded only adds a lease and changes nothing here.
+ * Marks the start of a load of `modelId`. Tracked even when the model is
+ * already loaded: another session can release the last lease while this load
+ * resolves its files, and this load then creates the model again or fails.
+ * While the model is registered the snapshot reports it `ready`.
  */
 export function markModelLoading(modelId: string, modelType: string): void {
-  if (getModelEntry(modelId)) return
   const current = loading.get(modelId)
   if (current) {
     current.count++

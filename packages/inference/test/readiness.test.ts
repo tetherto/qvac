@@ -9,6 +9,7 @@ import { send, close } from '@/dispatch'
 import { getReadiness, watchReadiness } from '@/api/readiness'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
+import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
 import { CAPABILITY_CONTRACTS, type Readiness } from '@/schemas'
 import { definePlugin, type PluginHandlerDefinition, type QvacPlugin } from '@/schemas/plugin'
 
@@ -173,6 +174,25 @@ test('readiness: unloading the model ends its readiness', async (t) => {
   t.is(model?.reason, 'unloaded')
   t.is(embedding(readiness)?.state, 'registered')
   t.is(embedding(readiness)?.reason, 'unloaded')
+})
+
+test('readiness: a load pending when the loaded model unloads is reported and its failure kept', async (t) => {
+  await setup(t, { fail: false })
+  const { modelId } = await load('pending.bin')
+  markModelLoading(modelId!, MODEL_TYPE)
+  t.is((await getReadiness()).models.find((m) => m.modelId === modelId)?.state, 'ready')
+
+  await send({ type: 'unloadModel', modelId: modelId!, clearStorage: false })
+  t.is(
+    (await getReadiness()).models.find((m) => m.modelId === modelId)?.state,
+    'loading',
+    'the pending load is reported after the last lease is released'
+  )
+
+  markModelLoadSettled(modelId!, new Error('native load failed'))
+  const model = (await getReadiness()).models.find((m) => m.modelId === modelId)
+  t.is(model?.state, 'failed')
+  t.is(model?.reason, 'load-failed')
 })
 
 test('readiness: a suspended runtime reports no ready capability', async (t) => {
