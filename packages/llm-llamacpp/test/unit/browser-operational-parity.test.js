@@ -3794,6 +3794,57 @@ test('browser assessFit hands the engine the mounted asset paths 20x', async (t)
   }
 })
 
+test('browser CPU assessFit checks only the model, as natively 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/fit/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
+  ])
+  const calls = []
+  binding._setEngineFactoryForTest(() => {
+    const engine = fitValidationEngine()
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      calls.push(name)
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
+  try {
+    // Companion files that do not exist yet, as before a download.
+    const config = {
+      device: 'cpu',
+      lora: '/fit/missing-adapter.gguf',
+      spec_draft_model: '/fit/missing-draft.gguf'
+    }
+    for (let iteration = 0; iteration < 20; iteration++) {
+      t.alike(
+        await binding.assessFit({ modelPath: '/fit/model.gguf', config }).catch((error) => error),
+        { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' },
+        `cpu-load without companions ${iteration + 1}`
+      )
+      for (const [request, label] of [
+        [{ modelPath: '/fit/missing-model.gguf', config }, 'missing model still rejects'],
+        [
+          { modelPath: '/fit/model.gguf', config: { ...config, device: 'gpu' } },
+          'a GPU load still needs its adapter'
+        ]
+      ]) {
+        const error = await binding.assessFit(request).then(
+          () => null,
+          (rejection) => rejection
+        )
+        t.is(error?.name, 'NotFoundError', `${label} ${iteration + 1}`)
+      }
+    }
+    t.absent(calls.includes('qvac_web_validate_fit'), 'no GPU load reached the engine')
+  } finally {
+    opfs.restore()
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
 function checkpointListingEngine(options) {
   const module = persistenceOrderingEngine(options)
   const ccall = module.ccall

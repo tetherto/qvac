@@ -1010,6 +1010,12 @@ async function assessFit(request) {
   return enqueue(async () => {
     let primaryError = null
     try {
+      // As natively, a CPU load needs the model to exist and nothing more: it
+      // returns before any companion file (LoRA, draft, projector) is opened.
+      if (request.config?.device === 'cpu') {
+        await mount(engine.module, handle, request.modelPath)
+        return { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' }
+      }
       const files = await mountLoadFiles(
         { path: request.modelPath, projectionPath: '', config: request.config ?? {} },
         (filePath) => mount(engine.module, handle, filePath)
