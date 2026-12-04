@@ -26,3 +26,4 @@ Release Date: 2026-12-04
 ## 🧹 Chores
 
 - Move the SDK to bare-stow 0.4. (see PR [#6120](https://github.com/tetherto/qvac/pull/6120)) - See [breaking changes](./breaking.md)
+- Run SDK and serve finetunes on the default lrMin. (see PR [#6158](https://github.com/tetherto/qvac/pull/6158))
