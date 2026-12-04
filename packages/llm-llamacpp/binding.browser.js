@@ -517,12 +517,11 @@ async function persistJobFiles(handle, job) {
       event === 'JobEnded' && data?.op === 'finetune' && data.status === 'COMPLETED'
   )
   const discardPauseCheckpoint = job.finetune && job.discardPauseCheckpoint
-  const failed = Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error')
-  if (!failed) {
-    for (const path of job.cachePaths) {
-      rememberCachePath(handle, path)
-      handle.hydratedPaths.add(canonicalPersistentPath(path))
-    }
+  // A failed request can still have written its conversation, natively or at
+  // unload; native decides that, and a path without a file is skipped.
+  for (const path of job.cachePaths) {
+    rememberCachePath(handle, path)
+    handle.hydratedPaths.add(canonicalPersistentPath(path))
   }
   for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
   for (const path of [...job.checkpointPaths]) {

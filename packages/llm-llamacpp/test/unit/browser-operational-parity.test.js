@@ -2264,7 +2264,9 @@ test('failed browser jobs do not create durable cache ownership 20x', async (t) 
           await eventually(() => binding.activeJobs(handle) === 0)
           t.alike(events, ['Output', 'Error'], `callback failure terminal ${iteration + 1}`)
         }
-        t.absent(handle.cachePaths.has(path), `failed path not tracked ${iteration + 1}`)
+        // Native decides whether a failed request wrote its conversation, so
+        // unload still checks the path; nothing was written here.
+        t.ok(handle.cachePaths.has(path), `failed path checked at unload ${iteration + 1}`)
         await binding.destroyInstance(handle)
         let directory = null
         try {
@@ -3824,6 +3826,29 @@ test('unload saves the latest turn but never an ephemeral one, even when it fail
           `ephemeral ${ephemeral}, failed ${failed}: ${iteration + 1}`
         )
       }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('unload saves a conversation whose only request failed 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(unloadFlushEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directory = `unload-flush-only-failed-${iteration}`
+      const handle = binding.createInstance({}, { path: '', config: {} }, (_owner, event) => {
+        if (event === 'Output') throw new Error('listener failed')
+      })
+      await binding.activate(handle)
+      await binding.runJob(handle, [
+        { role: 'user', content: 'one', cacheKey: `/${directory}/a.bin` }
+      ])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      await binding.destroyInstance(handle)
+      const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
+      t.alike(saved.bytes, Uint8Array.of(3), `saved: ${iteration + 1}`)
     }
   } finally {
     opfs.restore()

@@ -100,19 +100,23 @@ there after another page removed it.
 As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
 it finds in `checkpointSaveDir`. On WebGPU that resume aborts the engine (see
 below), so after `pause()` start the next run with a new `checkpointSaveDir`,
-or clear the pause checkpoint with `cancel()` before unloading. Removing it from OPFS
-directly does not reach a worker that already holds it.
+or clear the pause checkpoint with `cancel()` before unloading. Removing it
+from OPFS directly does not reach a worker that already holds it.
 
-Non-ephemeral `cacheKey` runs and `saveCache()` also require OPFS because their
+## Cache files
+
+Non-ephemeral `cacheKey` runs and `saveCache()` require OPFS because their
 contract promises durable files. Inference without a cache key, an ephemeral
 cache, and a read-only `baseCacheKey` write no cache files, so they do not
 need OPFS for them. As on native, `unload()` writes the conversations with
 unsaved turns, except ephemeral ones, and logs a failed write; it then copies
-the cache files of completed requests to OPFS, and a failed copy fails the
-unload so that it can be retried. Exact cache and checkpoint file commits use the browser's
-cross-context Web Locks API when available. Writable cache, output, and
-checkpoint paths must not be shared by simultaneous model workers; without Web
-Locks, even file-commit serialization is limited to one worker.
+every cache file of the model to OPFS, and a failed copy fails the unload so
+that it can be retried.
+
+Exact cache and checkpoint file commits use the browser's cross-context Web
+Locks API when available. Writable cache, output, and checkpoint paths must
+not be shared by simultaneous model workers; without Web Locks, even
+file-commit serialization is limited to one worker.
 
 ## Current browser binding scope
 
