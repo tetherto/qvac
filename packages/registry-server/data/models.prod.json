@@ -4329,10 +4329,7 @@
     "licenseId": "openrail++",
     "quantization": "Q4_0",
     "params": "1B",
-    "tags": ["generation", "diffusion"],
-    "deprecated": true,
-    "replacedBy": "https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF/resolve/12ddc22724f6da35f0b6006e459fae66eaf56931/stable-diffusion-v2-1-Q8_0.gguf",
-    "deprecationReason": "Stores the GroupNorm and LayerNorm scales at 4 bits, so images drift from Q8_0; it is also slower than Q8_0 on Adreno OpenCL. Use the Q8_0 file."
+    "tags": ["generation", "diffusion"]
   },
   {
     "source": "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/3144d898d61492f8382ffcabec055733fc5b2a0e/sdxs-512-tinySDdistilled_Q8_0.gguf",
