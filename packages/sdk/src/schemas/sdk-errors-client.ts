@@ -48,6 +48,7 @@ export const SDK_CLIENT_ERROR_CODES = {
   REACT_NATIVE_BARE_KIT_UNSUPPORTED: 50620,
   BUNDLE_FAILED: 50621,
   BUNDLE_TARGET_NOT_INSTALLED: 50622,
+  BUNDLE_TARGET_UNSUPPORTED: 50623,
 
   // Profiler Errors (50,800-50,899)
   PROFILER_INVALID_CAPACITY: 50800
@@ -237,6 +238,17 @@ const clientErrorDefinitions: ErrorCodesMap = {
     name: 'BUNDLE_TARGET_NOT_INSTALLED',
     message: (target: string, packageName: string) =>
       `The ${target} target needs ${packageName}, which the project does not have. Install it and run the bundle again.`
+  },
+  [SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_UNSUPPORTED]: {
+    name: 'BUNDLE_TARGET_UNSUPPORTED',
+    message: (
+      target: string,
+      packageName: string,
+      installedVersion: string,
+      requiredRange: string
+    ) =>
+      `The ${target} target needs ${packageName} ${requiredRange}; found ${installedVersion}. ` +
+      `Upgrade ${packageName} and run the bundle again.`
   },
 
   // Profiler Errors (50,800-50,899)

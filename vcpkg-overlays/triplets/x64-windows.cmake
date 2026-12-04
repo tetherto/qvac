@@ -9,7 +9,7 @@ set(VCPKG_BUILD_TYPE release)
 set(VCPKG_CXX_FLAGS "/wd4709")
 set(VCPKG_C_FLAGS "/wd4709")
 
-# setup-cuda pins the VS 2022 toolset that CUDA supports. Keep vcpkg from
+# The locked Windows toolchain pins the v143 toolset CUDA supports. Keep vcpkg from
 # reselecting the newest installed compiler when it loads vcvars.
 if(DEFINED ENV{QVAC_MSVC_INSTALLATION} AND DEFINED ENV{QVAC_MSVC_VERSION})
   set(VCPKG_VISUAL_STUDIO_PATH "$ENV{QVAC_MSVC_INSTALLATION}")
