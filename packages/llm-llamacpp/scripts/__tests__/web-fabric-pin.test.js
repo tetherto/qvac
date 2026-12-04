@@ -20,10 +20,14 @@ function fabricSourceVersion() {
 }
 
 // Native builds use Fabric through the installed @qvac/fabric; the browser
-// build compiles Fabric from the source pinned in web/source-lock.json, which
-// records the @qvac/fabric release built from that source. Moving this
-// package to another @qvac/fabric then fails here until the pin moves too.
-test('the browser build pins the Fabric release of the installed @qvac/fabric', () => {
+// build compiles the Fabric source pinned in web/source-lock.json.
+// fabric.qvacFabric is the version of the @qvac/fabric package the pin
+// matches, and fabric.version is the Fabric source the browser build uses.
+// A package version alone does not name its source: the workspace package
+// keeps its version while its source moves. Moving this package to another
+// @qvac/fabric, or the workspace package to another source, then fails here
+// until the pin moves too.
+test('the browser build pins the Fabric source of the installed @qvac/fabric', () => {
   const lock = readJson(path.join(packageRoot, 'web/source-lock.json'))
   const installedManifest = require.resolve('@qvac/fabric/package', { paths: [packageRoot] })
   const installed = readJson(installedManifest).version
@@ -35,10 +39,10 @@ test('the browser build pins the Fabric release of the installed @qvac/fabric', 
   assert.equal(
     lock.fabric.qvacFabric,
     installed,
-    `web/source-lock.json pins the Fabric of @qvac/fabric ${lock.fabric.qvacFabric}, but ${installed} is installed. ${update}`
+    `web/source-lock.json matches @qvac/fabric ${lock.fabric.qvacFabric}, but ${installed} is installed. ${update}`
   )
-  // The workspace @qvac/fabric names its Fabric source, so check that too
-  // when it is the installed one.
+  // The workspace @qvac/fabric names its Fabric source in vcpkg.json, so
+  // when it is the installed one, the browser build must use that source.
   if (realpathSync(path.dirname(installedManifest)) === realpathSync(fabricRoot)) {
     assert.equal(
       lock.fabric.version,
