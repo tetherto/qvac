@@ -4265,6 +4265,212 @@ test('another model never restores an older OPFS copy over an unpersisted cache 
   }
 })
 
+test("another model's discard keeps a shared cache in memory and restorable 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      for (const persisted of [true, false]) {
+        const directory = `/shared-discard-${persisted}-${iteration}`
+        const cacheKey = `${directory}/conv.bin`
+        await opfsWrite(opfs.root, cacheKey, Uint8Array.of(99))
+        const file = (await opfsDirectory(opfs.root, directory, false)).children.get('conv.bin')
+        const writer = binding.createInstance({}, { path: '', config: {} }, () => {})
+        const other = binding.createInstance({}, { path: '', config: {} }, () => {})
+        await binding.activate(writer)
+        await binding.activate(other)
+        const module = writer.engine.module
+        if (!persisted) file.failWrite = fsError('QuotaExceededError')
+        await binding.runJob(writer, [
+          { type: 'text', input: 'hi', cacheKey, generationParams: {} }
+        ])
+        await eventually(() => binding.activeJobs(writer) === 0)
+        const newer = module.FS.bytes(cacheKey)
+        await binding.discardCache(other, cacheKey)
+        t.alike(module.FS.bytes(cacheKey), newer, `${persisted} discard keeps it ${iteration + 1}`)
+        await binding.runJob(other, [
+          { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+        ])
+        await eventually(() => binding.activeJobs(other) === 0)
+        t.alike(module.FS.bytes(cacheKey), newer, `${persisted} next run reads it ${iteration + 1}`)
+        file.failWrite = null
+        await binding.destroyInstance(other)
+        await binding.destroyInstance(writer)
+        t.alike(file.bytes, newer, `${persisted} unload writes it ${iteration + 1}`)
+      }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("a model's own discard is followed by a restore from OPFS 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(cacheLifecycleEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/own-discard-${iteration}/conv.bin`
+      const saver = binding.createInstance({}, { path: '', config: {} }, () => {})
+      const other = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(saver)
+      await binding.activate(other)
+      const module = saver.engine.module
+      await binding.saveCache(saver, cacheKey)
+      await binding.discardCache(saver, cacheKey)
+      t.absent(module.FS.exists(cacheKey), `discard frees the memory copy ${iteration + 1}`)
+      await binding.runJob(other, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(other) === 0)
+      t.ok(module.baseHydrated.has(cacheKey), `next run restores it ${iteration + 1}`)
+      await binding.destroyInstance(other)
+      await binding.destroyInstance(saver)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a cache key no request wrote is restored when OPFS has it later 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options)
+    const ccall = module.ccall
+    module.failRuns = true
+    module.ccall = function (name, returnType, types, args) {
+      if (name !== 'qvac_web_run' || !module.failRuns) {
+        return ccall.call(this, name, returnType, types, args)
+      }
+      options.qvacEmit(args[0], args[1], 'Error', JSON.stringify({ error: 'run failed' }))
+      return 0
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/unwritten-${iteration}/conv.bin`
+      const first = binding.createInstance({}, { path: '', config: {} }, () => {})
+      const second = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(first)
+      await binding.activate(second)
+      const module = first.engine.module
+      module.failRuns = true
+      await binding.runJob(first, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
+      await eventually(() => binding.activeJobs(first) === 0)
+      t.absent(module.FS.exists(cacheKey), `nothing written ${iteration + 1}`)
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(42, iteration))
+      module.failRuns = false
+      await binding.runJob(second, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(second) === 0)
+      t.alike(module.FS.bytes(cacheKey), Uint8Array.of(42, iteration), `restored ${iteration + 1}`)
+      await binding.destroyInstance(second)
+      await binding.destroyInstance(first)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a model whose unload failed after freeing its files does not block restores 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const cacheKey = `/half-unloaded-${iteration}/conv.bin`
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(5, iteration))
+      const first = binding.createInstance({}, { path: '', config: {} }, () => {})
+      const second = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(first)
+      await binding.activate(second)
+      const module = first.engine.module
+      await binding.runJob(first, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(first) === 0)
+      first.mounts.push({ mountpoint: `/qvac-files/half-${iteration}`, mounted: true })
+      module.FS.unmount = () => {
+        throw new Error('unmount failed')
+      }
+      await t.exception.all(() => binding.destroyInstance(first), /unmount failed/)
+      t.absent(module.FS.exists(cacheKey), `unload freed the copy ${iteration + 1}`)
+      await binding.runJob(second, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(second) === 0)
+      t.alike(module.FS.bytes(cacheKey), Uint8Array.of(5, iteration), `restored ${iteration + 1}`)
+      module.FS.unmount = () => {}
+      await binding.destroyInstance(first)
+      await binding.destroyInstance(second)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('cache calls before load report that the model is not loaded 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      for (const operation of ['saveCache', 'discardCache']) {
+        await t.exception.all(
+          () => binding[operation](handle, `/not-loaded-${iteration}/conv.bin`),
+          /Model is not loaded/,
+          `${operation} ${iteration + 1}`
+        )
+      }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("cancelJob during a paused finetune's persistence keeps the pause checkpoint 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  const root = opfs.root
+  binding._setEngineFactoryForTest(cancellingFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpointRoot = `/cancel-during-pause-${iteration}`
+      const pause = `${checkpointRoot}/pause_checkpoint_step_1`
+      const output = `/cancel-during-pause-out-${iteration}`
+      await opfsWrite(root, `${pause}/state.bin`, Uint8Array.of(7, iteration))
+      await opfsWrite(root, `${pause}/${CHECKPOINT_COMPLETE_FILE}`, CHECKPOINT_COMPLETE_BYTES)
+      await opfsWrite(root, `${output}/adapter.gguf`, Uint8Array.of(1))
+      const outputFile = (await opfsDirectory(root, output, false)).children.get('adapter.gguf')
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(handle)
+      const id = await binding.finetune(handle, {
+        trainDatasetDir: `/cancel-during-pause-train-${iteration}.jsonl`,
+        outputParametersDir: output,
+        checkpointSaveDir: checkpointRoot
+      })
+      await eventually(() => handle.engine.module.FS.exists(`${pause}/state.bin`))
+      handle.engine.module.FS.set(`${output}/adapter.gguf`, Uint8Array.of(2, iteration))
+      const gate = deferred()
+      outputFile.writeGate = gate.promise
+      const paused = binding.cancel(handle, 1)
+      await eventually(() => outputFile.activeWritables > 0)
+      const cancelled = binding.cancelJob(handle, id)
+      gate.resolve()
+      await paused
+      await cancelled
+      outputFile.writeGate = null
+      const directory = await opfsDirectory(root, checkpointRoot, false)
+      t.ok(
+        directory.children.get('pause_checkpoint_step_1'),
+        `pause checkpoint kept ${iteration + 1}`
+      )
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('unload frees the files of a model whose native load failed 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest((options) => {

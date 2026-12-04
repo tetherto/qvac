@@ -153,6 +153,7 @@ function releaseMemoryPaths(handle, engine) {
   const paths = new Set([...engine.deferredPaths, ...handle.memoryPaths])
   engine.deferredPaths.clear()
   handle.memoryPaths.clear()
+  handle.hydratedPaths.clear()
   for (const path of paths) {
     if (ENGINE_DIRECTORIES.some((directory) => overlapsPath(directory, path))) continue
     if ([...engine.snapshotDirectories].some((directory) => overlapsPath(directory, path))) continue
@@ -179,7 +180,9 @@ function forgetCachePath(handle, path) {
 
 function finishCacheDiscard(handle, module, cacheKey) {
   forgetCachePath(handle, cacheKey)
-  removeMemoryFile(module, cacheKey)
+  // Another model's copy may be newer than OPFS; it stays until that model is
+  // done with it.
+  if (!inMemory(handle, canonicalPersistentPath(cacheKey))) removeMemoryFile(module, cacheKey)
 }
 
 function canonicalPersistentPath(path) {
@@ -626,21 +629,24 @@ async function persistJobFiles(handle, job) {
   if (handle.failure) return
   const module = usableEngine(handle).module
   const failed = Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error')
-  // A failed request can still have written its conversation, natively or at
-  // unload; native decides that, and a path without a file is skipped.
-  for (const path of job.cachePaths) {
-    rememberCachePath(handle, path)
-    handle.hydratedPaths.add(canonicalPersistentPath(path))
-  }
-  for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
-  await persistJobCheckpoints(handle, module, job, failed)
-  await persistCachePaths(handle, module, job, failed)
   const completed = job.terminals.some(
     ({ event, data }) =>
       event === 'JobEnded' && data?.op === 'finetune' && data.status === 'COMPLETED'
   )
+  // Read before the writes below: a cancel that arrives while they run must
+  // not clear the pause checkpoint this run just saved.
+  const discardPauseCheckpoint = job.finetune && job.discardPauseCheckpoint
+  // A failed request can still have written its conversation, natively or at
+  // unload; native decides that, and a path without a file is skipped.
+  for (const path of job.cachePaths) {
+    rememberCachePath(handle, path)
+    if (memfsFileExists(module, path)) handle.hydratedPaths.add(canonicalPersistentPath(path))
+  }
+  for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
+  await persistJobCheckpoints(handle, module, job, failed)
+  await persistCachePaths(handle, module, job, failed)
   await persistFinetuneOutputs(handle, module, job, failed, completed)
-  if ((completed || (job.finetune && job.discardPauseCheckpoint)) && job.checkpointSaveDir) {
+  if ((completed || discardPauseCheckpoint) && job.checkpointSaveDir) {
     try {
       await cleanupCheckpointDirectories(
         handle,
@@ -712,11 +718,19 @@ function forgetCheckpointPaths(handle, root, prefix) {
   }
 }
 
+function memfsFileExists(module, path) {
+  try {
+    return module.FS.isFile(module.FS.stat(path).mode)
+  } catch {
+    return false
+  }
+}
+
 // Whether a model on this engine already has the current copy of a file in
 // memory, possibly newer than OPFS when its copy there failed: restoring from
 // OPFS would then overwrite it.
 function inMemory(handle, key) {
-  for (const other of handle.engine.handles) {
+  for (const other of usableEngine(handle).handles) {
     if (other.hydratedPaths.has(key)) return true
   }
   return false
