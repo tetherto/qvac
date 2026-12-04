@@ -91,6 +91,21 @@ struct MolmoAct2Hparams {
   int flow_num_steps = 0;
   bool flow_mask_action_dim_padding = false;
   int n_obs_steps = 0;
+
+  // Depth reasoning (MolmoAct2-Think). When enabled, prefill() greedily
+  // decodes <depth_start>, the depth codes and <depth_end> after the prompt,
+  // and the expert reads the K/V of the prompt plus those tokens with the
+  // depth positions scaled by a per-layer gate. GGUFs without the
+  // `depth.enabled` key are plain MolmoAct2.
+  bool depth_enabled = false;
+  int text_vocab_size = 0; // lm_head rows
+  int depth_start_token = 0;
+  int depth_end_token = 0;
+  int depth_code_token = 0; // id of depth code 0
+  int depth_num_tokens = 0; // code ids [depth_code_token, + depth_num_tokens)
+  int depth_max_decode_steps = 0;
+  // Context positions holding one of these ids get the depth gate.
+  std::vector<int> depth_gate_token_ids;
 };
 
 // One `molmoact2.norm.<tag>.*` entry: the robot-specific action shape and the
@@ -122,6 +137,8 @@ struct MolmoAct2PrefillInput {
 // What the action expert reads. Layer i's K is post qk-norm and post RoPE,
 // V is the raw projection; both are row-major (n_tokens, kv_dim) with
 // kv_dim = text_num_kv_heads * text_head_dim, heads contiguous in a row.
+// With depth reasoning, n_tokens covers the prompt and the decoded depth
+// tokens, and the depth positions are already gated.
 struct MolmoAct2PrefillOutput {
   int n_tokens = 0;
   int kv_dim = 0;
@@ -130,9 +147,15 @@ struct MolmoAct2PrefillOutput {
   // 1 = the expert may attend to this prefix position (see
   // molmoact2BuildCrossMask).
   std::vector<uint8_t> cross_mask_valid;
+  // Depth reasoning only: every decoded id, <depth_start> through
+  // <depth_end>, and the code of each depth token between them (row-major
+  // over the depth grid).
+  std::vector<int32_t> depth_tokens;
+  std::vector<int32_t> depth_bins;
   std::unordered_map<std::string, std::vector<float>> captures;
   double vision_ms = 0.0;
   double prefill_ms = 0.0;
+  double depth_ms = 0.0;
 };
 
 // Action expert request. The K/V and cross mask come from a prefill; the
@@ -201,6 +224,22 @@ molmoact2BuildPrefillMask(const std::vector<uint8_t>& imageTokenMask);
 std::vector<uint8_t> molmoact2BuildCrossMask(
     const int32_t* tokens, int nTokens, bool enabled,
     const std::vector<int>& maskedIds, int spanStart, int spanEnd);
+
+// The depth codes between the first <depth_start> and the next <depth_end>,
+// as _extract_discrete_token_bins in the reference: ids outside
+// [codeToken, codeToken + numCodeTokens) are skipped.
+std::vector<int32_t> molmoact2DepthBins(
+    const std::vector<int32_t>& tokens, int startToken, int endToken,
+    int codeToken, int numCodeTokens);
+
+// Scales K and V of the depth positions in place, as
+// _apply_depth_gate_to_layer_kv_states: per layer, gate = sigmoid(w . pooled
+// + b), pooled the mean V row over the valid non-depth positions (all valid
+// positions when there are none). `gateWeights` holds kv_dim weights then
+// the bias per layer. Returns the gates.
+std::vector<float> molmoact2ApplyDepthGate(
+    MolmoAct2PrefillOutput& kv, const std::vector<uint8_t>& depthMask,
+    const std::vector<float>& gateWeights);
 
 // The norm tag an embodiment request selects, and the camera limit that goes
 // with it.
