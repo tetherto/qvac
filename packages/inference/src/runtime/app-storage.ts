@@ -325,6 +325,8 @@ export function removeRunDir(runDir: string, appClaimed = false): boolean {
   const lockFile = path.join(runDir, RUN_LOCK_FILE)
   const lock = tryLockFile(lockFile, false, false)
   if (lock === 'held') return false
+  // No lock file yet: a process of an unclaimed app may be taking the folder right now.
+  if (lock === 'unsupported' && !appClaimed) return false
   // Another cleanup may have moved the folder aside and a process taken the name since the open.
   if (typeof lock === 'number' && !isFileAt(lock, lockFile)) {
     unlockAndClose(lock)

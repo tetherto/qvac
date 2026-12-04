@@ -21,6 +21,22 @@ class DefaultAppNameTest {
     }
 
     @Test
+    fun aJarNameWithSpacesIsNamedAfterItsFile() {
+        assertEquals(
+            "My App",
+            JvmBareKitTransport.defaultAppName(null, "My App.jar --port 1") { it == "My App.jar" },
+        )
+    }
+
+    @Test
+    fun aMainClassWithAJarArgumentIsNamedAfterTheClass() {
+        assertEquals(
+            "com.example.Main",
+            JvmBareKitTransport.defaultAppName(null, "com.example.Main input.jar") { false },
+        )
+    }
+
+    @Test
     fun aMainClassIsNamedAfterTheClass() {
         assertEquals("com.example.Main", JvmBareKitTransport.defaultAppName(null, "com.example.Main a b"))
     }

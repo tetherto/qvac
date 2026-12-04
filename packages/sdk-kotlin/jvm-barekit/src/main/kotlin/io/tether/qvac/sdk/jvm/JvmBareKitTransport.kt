@@ -198,17 +198,17 @@ class JvmBareKitTransport private constructor(
         internal fun defaultAppName(
             fromEnv: String? = System.getenv("QVAC_APP_NAME"),
             command: String? = System.getProperty("sun.java.command"),
+            isFile: (String) -> Boolean = { java.io.File(it).isFile },
         ): String? {
             fromEnv?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
             val trimmed = command?.trim().orEmpty()
             val first = trimmed.split(Regex("\\s+")).first()
             if (first.isEmpty()) return null
-            // A jar path may hold spaces, as under `C:\Program Files`; a main class never has a separator.
-            val launched = if (first.contains('/') || first.contains('\\')) {
-                Regex("""^(.*?\.jar)(?=\s|$)""").find(trimmed)?.let { it.groupValues[1] } ?: first
-            } else {
-                first
-            }
+            // A jar path may hold spaces, as under `C:\Program Files` or in `My App.jar`. A main
+            // class never has a separator, and a jar named without one is checked on disk.
+            val jar = Regex("""^(.*?\.jar)(?=\s|$)""").find(trimmed)?.let { it.groupValues[1] }
+            val hasSeparator = first.contains('/') || first.contains('\\')
+            val launched = if (jar != null && (hasSeparator || isFile(jar))) jar else first
             return if (launched.endsWith(".jar")) {
                 launched.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".jar")
             } else {

@@ -113,6 +113,8 @@ export async function cleanupForTerminate(): Promise<void> {
   logger.info('🧹 Pre-terminate cleanup starting...')
   try {
     await runCleanup()
+    // The run folder's lock descriptors outlive the isolate; a next one in this process needs them free.
+    releaseRunSlot()
     logger.info('✅ Pre-terminate cleanup completed')
   } catch (error) {
     logger.error('❌ Error during pre-terminate cleanup:', error)

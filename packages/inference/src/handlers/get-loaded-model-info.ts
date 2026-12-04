@@ -8,6 +8,7 @@ import { getPlugin } from '@/plugins/registry'
 import { detectToolDialect } from '@/utils/tool-integration'
 import { ModelNotFoundError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { sharedPathForLink } from '@/utils/cache/model-links'
 
 const logger = getEngineLogger()
 
@@ -41,7 +42,8 @@ export function handleGetLoadedModelInfo(
     ...(plugin && { displayName: plugin.displayName }),
     ...(plugin && { addonPackage: plugin.addonPackage }),
     ...(entry.local.name && { name: entry.local.name }),
-    ...(entry.local.path && { path: entry.local.path }),
+    // The shared file getModelInfo names, not this app's link to it.
+    ...(entry.local.path && { path: sharedPathForLink(entry.local.path) ?? entry.local.path }),
     ...(handlers.includes('completionStream') && {
       toolDialect: detectToolDialect(modelId)
     }),
