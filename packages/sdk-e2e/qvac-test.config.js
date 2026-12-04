@@ -110,6 +110,8 @@ export default {
         name: 'kotlin-desktop',
         platform: 'desktop-kotlin',
         mode: 'mqtt',
+        // The JVM runs on this machine, so the framework samples it.
+        memory: 'process',
         prepare: {
           interpreter: 'node',
           args: ['runners/kotlin/scripts/desktop.mjs', 'prepare']
