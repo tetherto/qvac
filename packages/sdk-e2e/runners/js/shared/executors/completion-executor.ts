@@ -587,7 +587,7 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       await this.runCompletion(params)
       return {
         passed: false,
-        output: 'Expected the addon to reject generationParams.reasoningEffort'
+        output: 'Expected completion() to reject generationParams.reasoningEffort'
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)

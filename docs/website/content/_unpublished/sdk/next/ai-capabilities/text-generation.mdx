@@ -359,7 +359,7 @@ MCP is available in the JS/TS client only. The integration lives in the client, 
 
 ### Set reasoning effort
 
-Pass `generationParams.reasoningEffort` to select a named reasoning level for one completion. The active llama.cpp chat template determines which levels are available. For example, GPT-OSS supports `low`, `medium`, and `high`. An unsupported level returns an error. Omit the setting to use the model's default.
+Pass `generationParams.reasoningEffort` to choose how much a reasoning model thinks on one completion. Each model supports only some levels, and a level the loaded model doesn't support makes the completion fail. Omit the setting to use the model's default.
 
 ```ts
 const result = await completion({
@@ -369,7 +369,7 @@ const result = await completion({
 })
 ```
 
-Use `generationParams.reasoningBudget` to cap reasoning tokens where supported. An explicit effort requires a nonzero budget. If you prefill a conversation, use the same effort on the follow-up to reuse the rendered prefix.
+Use `generationParams.reasoningBudget` to cap reasoning tokens where supported. A budget of `0` turns reasoning off, so it can't be combined with an effort level.
 
 ### Count tokens before generation
 

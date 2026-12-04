@@ -107,7 +107,7 @@ data class QvacGenerationOptions(
     val reasoningBudget: Long? = null,
     /**
      * Reasoning effort level for this request: "minimal", "low", "medium", "high", "xhigh" or "max".
-     * The model's chat template decides which levels it supports.
+     * Each model supports only some levels.
      */
     val reasoningEffort: String? = null,
 )

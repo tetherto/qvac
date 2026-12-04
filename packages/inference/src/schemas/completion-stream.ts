@@ -100,7 +100,7 @@ export const generationParamsSchema = z
       .enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
       .optional()
       .describe(
-        'Named reasoning effort for this completion. Supported levels depend on the active llama.cpp chat template. Omit to use the template default. The model must have reasoning enabled.'
+        "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
       ),
     toolChoice: z
       .string()
