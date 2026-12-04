@@ -1,0 +1,13 @@
+node_modules/
+.build/
+prebuilds/
+dist/
+*.tgz
+*.wav
+*.onnx
+/qvac/
+__pycache__/
+examples/android/.gradle/
+examples/android/build/
+examples/android/local.properties
+!package-lock.json
