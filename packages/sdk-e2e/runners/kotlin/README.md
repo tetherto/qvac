@@ -51,13 +51,14 @@ npx qvac-test run:local:kotlin-desktop --suite=smoke
   the last build.
 - On Android, `run` reverses the broker port onto the device (`adb reverse`, so the device need not
   share this machine's network), starts the app with the run in intent extras and follows its log
-  (tag `QvacE2E`). `ANDROID_SERIAL` picks the device when several are connected. The app's memory is
-  sampled through adb every 5 s and charted per test in the report; `QVAC_ANDROID_MEM_INTERVAL_MS` sets
-  the period and `QVAC_ANDROID_MEM_DISABLED=1` turns it off.
+  (tag `QvacE2E`). `ANDROID_SERIAL` picks the device when several are connected.
 - On desktop, `run` starts the program with `java` from `JAVA_HOME` (else `PATH`) and the run in its
   environment. Its output is the consumer log, and it exits when the producer completes. A
   `QVAC_CONFIG_PATH` file's keys go over the worker settings, which is how CI points it at the model
   cache. The worker keeps its data under `QVAC_HOME_DIR`, else the home directory.
+- Memory is charted per test in the report. The Android app samples itself every 2 s (the
+  `dumpsys meminfo` series), so Device Farm runs get it too. On desktop the framework samples the
+  RSS of its process tree: two Node launchers plus the JVM with its in-process worker.
 
 ## Build
 

@@ -1,5 +1,9 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createEphemeralFilesStore } from '@/serve/core/stores/ephemeral-files'
 
 describe('createEphemeralFilesStore', () => {
@@ -147,5 +151,53 @@ describe('createEphemeralFilesStore', () => {
     t = 2_000
     store.put({ data: Buffer.alloc(5), fileName: 'b', purpose: 'p' })
     assert.deepEqual(evictions, [{ id: a, reason: 'max_bytes' }])
+  })
+
+  describe('disk files', () => {
+    async function adapterFile(): Promise<string> {
+      const path = join(await mkdtemp(join(tmpdir(), 'qvac-files-')), 'a.gguf')
+      await writeFile(path, 'GGUF')
+      return path
+    }
+
+    it('link registers a disk file that entry and list return but get does not', async () => {
+      const store = createEphemeralFilesStore(() => 1_000)
+      const path = await adapterFile()
+      const id = store.link({ path, bytes: 4, fileName: 'a.gguf', purpose: 'fine-tune-results' })
+      assert.match(id, /^file-[0-9a-f]{24}$/)
+      assert.equal(store.get(id), null)
+      const entry = store.entry(id)
+      assert.equal(entry?.kind, 'disk')
+      assert.equal(entry?.bytes, 4)
+      assert.equal(entry?.expiresAtMs, null)
+      assert.equal(entry?.contentType, 'application/octet-stream')
+      assert.deepEqual(
+        store.list().map((e) => e.id),
+        [id]
+      )
+    })
+
+    it('keeps disk files out of the TTL and caps', async () => {
+      let t = 1_000
+      const store = createEphemeralFilesStore(() => t, { ttlMs: 1_000, maxFiles: 1, maxBytes: 8 })
+      const path = await adapterFile()
+      const disk = store.link({ path, bytes: 1_000, fileName: 'a', purpose: 'fine-tune-results' })
+      store.put({ data: Buffer.alloc(5), fileName: 'b', purpose: 'p' })
+      const mem = store.put({ data: Buffer.alloc(5), fileName: 'c', purpose: 'p' })
+      t = 10_000
+      assert.notEqual(store.entry(disk), null)
+      assert.equal(store.entry(mem), null)
+    })
+
+    it('remove deletes the file on disk', async () => {
+      const store = createEphemeralFilesStore()
+      const path = await adapterFile()
+      const id = store.link({ path, bytes: 4, fileName: 'a', purpose: 'fine-tune-results' })
+      assert.equal(store.remove(id), true)
+      assert.equal(store.entry(id), null)
+      for (let i = 0; i < 100 && existsSync(path); i++) await new Promise((r) => setTimeout(r, 5))
+      assert.equal(existsSync(path), false)
+      assert.equal(store.remove(id), false)
+    })
   })
 })

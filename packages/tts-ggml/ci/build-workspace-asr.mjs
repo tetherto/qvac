@@ -41,7 +41,7 @@ function buildNativeAsr() {
 }
 
 function runBareMake(command, args) {
-  runAsr('npx', ['--no-install', 'bare-make', command, ...args])
+  runAsr('pnpm', ['exec', 'bare-make', command, ...args])
 }
 
 export function stageWorkspaceAsr() {

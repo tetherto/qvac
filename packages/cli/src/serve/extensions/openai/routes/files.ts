@@ -1,14 +1,16 @@
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { HttpError } from '@/serve/lib/http-error'
 import { multipartToBody } from '@/serve/lib/multipart'
 import { filesUploadBody, fileIdParams } from '@/serve/extensions/openai/schemas/files'
-import type { EphemeralFileRecord } from '@/serve/core/stores/ephemeral-files'
+import type { FileEntry } from '@/serve/core/stores/ephemeral-files'
 
-function toOpenAIFile(id: string, record: EphemeralFileRecord): Record<string, unknown> {
+function toOpenAIFile(id: string, record: FileEntry): Record<string, unknown> {
   return {
     object: 'file',
     id,
-    bytes: record.data.length,
+    bytes: record.bytes,
     created_at: Math.floor(record.createdAtMs / 1000),
     filename: record.fileName,
     purpose: record.purpose,
@@ -30,21 +32,27 @@ beyond the request's body limit.
 \`"assistants"\` if omitted.
 `.trim(),
   list: `
-List files currently held in the ephemeral in-memory store. Files removed
-by a vector-store attach or by TTL eviction do not appear.
+List current files: ephemeral uploads and generated outputs, plus fine-tuning
+results (\`purpose: "fine-tune-results"\`). Files removed by a vector-store
+attach, by TTL eviction or by \`DELETE\` do not appear.
 `.trim(),
   getById: `
-Fetch metadata for a single ephemeral file. 404 \`file_not_found\` if the
-file has been attached/evicted or never existed.
+Fetch metadata for a single file. 404 \`file_not_found\` if the file has been
+attached, evicted or deleted, or never existed.
 `.trim(),
   getByIdContent: `
-Stream the raw bytes of an ephemeral file with the stored \`Content-Type\`.
-Used by \`/v1/images/generations\` with \`response_format=url\` to back the
-minted download URLs.
+Stream the raw bytes of a file with the stored \`Content-Type\`. Backs the
+download URLs of \`/v1/images/generations\` with \`response_format=url\`,
+and the LoRA adapter (GGUF) a succeeded fine-tuning job lists in
+\`result_files\`.
 
 **\`Cache-Control\`** is set to \`private, max-age=<remaining-ttl-seconds>\`
 when the file has a TTL, otherwise \`private, no-store\`. Downstream proxies
 will not serve stale bytes after the store has evicted the entry.
+`.trim(),
+  delete: `
+Delete a file. Deleting a fine-tuning result also deletes the adapter from
+the server's disk.
 `.trim()
 }
 
@@ -80,7 +88,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         contentType: fileMeta.mimetype
       })
       ctx.logger.info(`  files upload id=${id} bytes=${fileBuf.length} purpose=${purpose}`)
-      const rec = ctx.files.get(id)
+      const rec = ctx.files.entry(id)
       if (rec === null) {
         throw new HttpError(500, 'internal_error', 'File was uploaded but could not be retrieved.')
       }
@@ -91,12 +99,12 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/v1/files',
     {
-      schema: { tags: ['Files'], summary: 'List ephemeral files', description: descriptions.list }
+      schema: { tags: ['Files'], summary: 'List files', description: descriptions.list }
     },
     // lunte-disable-next-line require-await
     async () => ({
       object: 'list' as const,
-      data: app.qvac.files.list().map(({ id, record }) => toOpenAIFile(id, record)),
+      data: app.qvac.files.list().map(({ id, entry }) => toOpenAIFile(id, entry)),
       has_more: false
     })
   )
@@ -107,14 +115,14 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       schema: {
         params: fileIdParams,
         tags: ['Files'],
-        summary: 'Get an ephemeral file',
+        summary: 'Get a file',
         description: descriptions.getById
       }
     },
     // lunte-disable-next-line require-await
     async (req) => {
       const id = decodeURIComponent(req.params.id)
-      const record = app.qvac.files.get(id)
+      const record = app.qvac.files.entry(id)
       if (record === null) throw new HttpError(404, 'file_not_found', `File "${id}" not found.`)
       return toOpenAIFile(id, record)
     }
@@ -126,25 +134,60 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       schema: {
         params: fileIdParams,
         tags: ['Files'],
-        summary: 'Get raw bytes of an ephemeral file',
+        summary: 'Get raw bytes of a file',
         description: descriptions.getByIdContent
       }
     },
-    // lunte-disable-next-line require-await
     async (req, reply) => {
       const id = decodeURIComponent(req.params.id)
-      const record = app.qvac.files.get(id)
+      const record = app.qvac.files.entry(id)
       if (record === null) throw new HttpError(404, 'file_not_found', `File "${id}" not found.`)
+      if (record.kind === 'disk') {
+        const size = await stat(record.path).then(
+          (s) => (s.isFile() ? s.size : null),
+          () => null
+        )
+        if (size === null) {
+          app.qvac.files.remove(id)
+          throw new HttpError(404, 'file_not_found', `File "${id}" not found.`)
+        }
+        return reply
+          .type(record.contentType)
+          .header('Content-Length', size.toString())
+          .header('Cache-Control', 'private, no-store')
+          .send(createReadStream(record.path))
+      }
       let cacheControl = 'private, no-store'
       if (record.expiresAtMs !== null) {
         const remainingSec = Math.max(0, Math.floor((record.expiresAtMs - Date.now()) / 1000))
         cacheControl = `private, max-age=${remainingSec}`
       }
-      reply
+      return reply
         .type(record.contentType)
         .header('Content-Length', record.data.length.toString())
         .header('Cache-Control', cacheControl)
         .send(record.data)
+    }
+  )
+
+  app.delete(
+    '/v1/files/:id',
+    {
+      schema: {
+        params: fileIdParams,
+        tags: ['Files'],
+        summary: 'Delete a file',
+        description: descriptions.delete
+      }
+    },
+    // lunte-disable-next-line require-await
+    async (req) => {
+      const id = decodeURIComponent(req.params.id)
+      if (!app.qvac.files.remove(id)) {
+        throw new HttpError(404, 'file_not_found', `File "${id}" not found.`)
+      }
+      app.qvac.logger.info(`  files delete id=${id}`)
+      return { id, object: 'file' as const, deleted: true }
     }
   )
 }
