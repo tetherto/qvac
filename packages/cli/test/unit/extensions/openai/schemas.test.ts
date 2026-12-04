@@ -717,6 +717,30 @@ describe('extractGenerationParams (chat semantics)', () => {
   })
 })
 
+describe('chat reasoning_effort', () => {
+  const body = { model: 'llm', messages: [{ role: 'user', content: 'hi' }] }
+
+  it('forwards each named level alongside other generation parameters', () => {
+    for (const effort of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {
+      const request = chatCompletionsBody.parse({
+        ...body,
+        reasoning_effort: effort,
+        temperature: 0
+      })
+      assert.deepEqual(toSdkChatArgs(request).generationParams, {
+        reasoningEffort: effort,
+        temperature: 0
+      })
+    }
+  })
+
+  it('leaves the model default in effect for omitted and null effort', () => {
+    for (const request of [body, { ...body, reasoning_effort: null }]) {
+      assert.equal(toSdkChatArgs(chatCompletionsBody.parse(request)).generationParams, undefined)
+    }
+  })
+})
+
 describe('extractResponseFormat', () => {
   it('returns undefined when response_format is absent', () => {
     assert.equal(extractResponseFormat({}), undefined)

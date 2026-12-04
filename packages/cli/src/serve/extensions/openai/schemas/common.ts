@@ -18,6 +18,8 @@ export const modelObject = z.object({
   owned_by: z.string()
 })
 
+export const reasoningEffort = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
 export const responseFormat = z.union([
   z.object({ type: z.literal('text') }),
   z.object({ type: z.literal('json_object') }),
@@ -165,6 +167,7 @@ export interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: -1 | 0
+  reasoningEffort?: z.infer<typeof reasoningEffort>
   /** `auto` | `none` | `required` | a declared tool's name. */
   toolChoice?: string
   parallelToolCalls?: boolean
@@ -461,7 +464,8 @@ export function extractResponseFormat(body: Record<string, unknown>): ResponseFo
 
 export function extractGenerationParams(
   body: Record<string, unknown>,
-  altTokenField?: string
+  altTokenField?: string,
+  effort?: GenerationParams['reasoningEffort'] | null
 ): GenerationParams | undefined {
   const params: GenerationParams = {}
 
@@ -480,6 +484,7 @@ export function extractGenerationParams(
     params.predict = body[altTokenField] as number
   }
 
+  if (typeof effort === 'string') params.reasoningEffort = effort
   if (typeof body['reasoning_budget'] === 'boolean') {
     params.reasoningBudget = body['reasoning_budget'] ? -1 : 0
   } else if (body['reasoning_budget'] === -1 || body['reasoning_budget'] === 0) {

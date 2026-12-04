@@ -36,6 +36,19 @@ describe('serve: chat completions validation', () => {
     assertStatusAndError(res, 400, 'missing_messages')
   })
 
+  it('rejects unknown reasoning effort before looking up the model', async () => {
+    const res = await server().inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: {
+        model: 'test',
+        messages: [{ role: 'user', content: 'hi' }],
+        reasoning_effort: 'extreme'
+      }
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+  })
+
   it('unknown model returns 404', async () => {
     const res = await server().inject({
       method: 'POST',
@@ -43,6 +56,34 @@ describe('serve: chat completions validation', () => {
       payload: { model: 'nonexistent', messages: [{ role: 'user', content: 'hi' }] }
     })
     assertStatusAndError(res, 404, 'model_not_found')
+  })
+
+  it('reports the model rejecting an otherwise valid effort level', async (t) => {
+    const app = await createServer(t, {
+      extensions: ['openai'],
+      config: {
+        serve: { models: { chat: { src: '/models/chat.gguf', type: 'llamacpp-completion' } } }
+      },
+      loadModelOverride: () => Promise.resolve('sdk-chat-id')
+    })
+    openaiState(app.qvac).completionOverride = (params) => {
+      assert.deepEqual(params.generationParams, { reasoningEffort: 'high' })
+      const error = new Error(
+        'generationParams.reasoning_effort is unsupported by this chat template'
+      )
+      error.name = 'RPCError'
+      throw error
+    }
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: {
+        model: 'chat',
+        messages: [{ role: 'user', content: 'hi' }],
+        reasoning_effort: 'high'
+      }
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
   })
 
   it('returns 429 when an existing chat route exceeds its model queue policy', async (t) => {

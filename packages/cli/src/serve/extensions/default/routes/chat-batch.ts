@@ -46,7 +46,7 @@ between those slots.
 \`/v1/chat/completions\` fields \`messages\`, \`tools\`, \`tool_choice\`,
 \`parallel_tool_calls\`, \`response_format\`, \`temperature\`, \`top_p\`, \`seed\`,
 \`frequency_penalty\`, \`presence_penalty\`, \`max_tokens\` /
-\`max_completion_tokens\` and \`reasoning_budget\`, plus an optional \`id\`.
+\`max_completion_tokens\`, \`reasoning_budget\` and \`reasoning_effort\`, plus an optional \`id\`.
 
 \`results\` comes back in prompt order, one entry per prompt, each with its
 \`id\` (the one given, or one the server assigned), \`index\`, an assistant
@@ -72,6 +72,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               invalid_json: 'Body is not valid JSON',
               missing_model: '`model` is missing',
               invalid_prompts: '`prompts` is missing or empty, or a prompt is malformed',
+              invalid_reasoning_effort: 'The model cannot apply the reasoning effort on a prompt',
               too_many_prompts: `\`prompts\` carries more than ${MAX_BATCH_PROMPTS} entries`,
               duplicate_prompt_id: 'Two prompts share an `id`',
               invalid_request: 'The body carries an unknown top-level field',

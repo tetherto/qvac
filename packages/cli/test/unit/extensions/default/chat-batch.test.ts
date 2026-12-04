@@ -29,7 +29,7 @@ describe('chatBatchBody', () => {
     const result = chatBatchBody.safeParse({
       model: 'llm',
       prompts: [
-        { ...prompt, id: 'a', max_tokens: 16, temperature: 0, seed: 42 },
+        { ...prompt, id: 'a', max_tokens: 16, temperature: 0, seed: 42, reasoning_effort: 'low' },
         { ...prompt, response_format: { type: 'json_object' }, reasoning_budget: false }
       ]
     })

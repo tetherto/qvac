@@ -55,6 +55,17 @@ describe('qvac chat batch: validation', () => {
     assertStatusAndError(res, 400, 'invalid_prompts')
   })
 
+  it('rejects an invalid reasoning effort on any prompt', async () => {
+    const res = await post({
+      model: 'chat-model',
+      prompts: [
+        { ...prompt, reasoning_effort: 'low' },
+        { ...prompt, reasoning_effort: 3 }
+      ]
+    })
+    assertStatusAndError(res, 400, 'invalid_prompts')
+  })
+
   it('an unknown field on a prompt returns invalid_prompts', async () => {
     const res = await post({ model: 'chat-model', prompts: [{ ...prompt, n: 2 }] })
     assertStatusAndError(res, 400, 'invalid_prompts')
