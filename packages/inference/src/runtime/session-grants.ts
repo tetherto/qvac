@@ -83,6 +83,7 @@ const GRANT_RULES = {
   suspend: 'ownerOnly',
   resume: 'ownerOnly',
   deleteCache: 'ownerOnly',
+  cleanupStorage: 'ownerOnly',
   startRpcServer: 'ownerOnly',
   stopRpcServer: 'ownerOnly'
 } as const satisfies Record<RequestType, GrantRule>

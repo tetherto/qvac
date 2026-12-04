@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from '@/schemas/backends-dir'
 import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 
 // === Shared ===
@@ -234,12 +235,7 @@ export const whisperConfigSchema = z.object({
     .optional()
     .describe('No-speech probability above which a segment is treated as silence.'),
   seed: z.number().int().optional().describe('Decoding RNG seed; `-1` picks a random seed.'),
-  backendsDir: z
-    .string()
-    .optional()
-    .describe(
-      'Directory scanned as given for dynamically-loaded ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
-    ),
+  backendsDir: ignoredBackendsDirField,
   vadParams: vadParamsSchema,
   audioFormat: audioFormatSchema
     .optional()
@@ -504,12 +500,7 @@ export const parakeetRuntimeConfigSchema = z.object({
     .describe(
       'Encoder frames of context shared with each neighbouring long-form window. `0` lets the engine choose; `-1` runs the windows without context.'
     ),
-  backendsDir: z
-    .string()
-    .optional()
-    .describe(
-      'Directory scanned as given for dynamically-loaded ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
-    ),
+  backendsDir: ignoredBackendsDirField,
   openclCacheDir: z
     .string()
     .optional()
@@ -604,10 +595,7 @@ export const mossTranscribeConfigSchema = z
       .describe(
         'Native backend selector: `auto` (default), `cpu`, `cuda`, `vulkan`, `metal`, or an exact ggml device name such as `CUDA0`. An explicit selection overrides `useGpu` and the load fails if it is unavailable.'
       ),
-    backendsDir: z
-      .string()
-      .optional()
-      .describe('Directory containing dynamically loaded ggml backend libraries.')
+    backendsDir: ignoredBackendsDirField
   })
   .strict()
 export type MossTranscribeConfig = z.infer<typeof mossTranscribeConfigSchema>
