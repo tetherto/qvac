@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -330,6 +331,57 @@ struct PhaseSched {
   size_t graph_cap = 0;
 };
 
+// Graph context sized for struct space only (no_alloc); the allocator places
+// the data.
+struct GraphCtx {
+  std::vector<uint8_t> mem;
+  ggml_context* ctx = nullptr;
+  explicit GraphCtx(
+      size_t graphSize, size_t tensorSlots = K_GRAPH_TENSOR_SLOTS) {
+    mem.resize(
+        ggml_tensor_overhead() * tensorSlots +
+        ggml_graph_overhead_custom(graphSize, false));
+    ggml_init_params p{mem.size(), mem.data(), true};
+    ctx = ggml_init(p);
+    if (ctx == nullptr) {
+      throw std::runtime_error("MolmoAct2: ggml_init failed");
+    }
+  }
+  ~GraphCtx() { ggml_free(ctx); }
+  GraphCtx(const GraphCtx&) = delete;
+  GraphCtx& operator=(const GraphCtx&) = delete;
+};
+
+// A graph node copied back to the host, optionally a contiguous slice of it.
+struct Readback {
+  std::string name;
+  ggml_tensor* t;
+  size_t offset_elems;
+  size_t n_elems;
+};
+
+// The expert graph of the last infer(), kept with its allocation so the
+// next call with the same shape only rewrites the inputs. Building and
+// allocating the 10-step unrolled graph costs about 35 ms on an M5 Pro, a
+// quarter of the expert phase. Calls that capture stages build their own.
+struct ExpertGraph {
+  std::unique_ptr<GraphCtx> g;
+  ggml_cgraph* gf = nullptr;
+  ggml_tensor* k_in = nullptr;
+  ggml_tensor* v_in = nullptr;
+  ggml_tensor* cross_mask = nullptr;
+  ggml_tensor* time_emb = nullptr;
+  ggml_tensor* one_plus_block = nullptr;
+  ggml_tensor* one_plus_final = nullptr;
+  ggml_tensor* pos = nullptr;
+  ggml_tensor* dim_mask = nullptr;
+  ggml_tensor* x_in = nullptr;
+  std::vector<Readback> rb;
+  int n_tokens = 0;
+  int n_steps = 0;
+  int horizon = 0;
+};
+
 void phaseFree(PhaseSched& s) {
   if (s.sched != nullptr) {
     ggml_backend_sched_free(s.sched);
@@ -357,6 +409,11 @@ struct MolmoAct2ModelInternal {
   // f16 gate (Radeon 8060S: cos 0.9972, 0.99993 with this, same prefill time).
   // On CUDA it did not move that number and nearly doubled the text prefill.
   bool text_prec_f32 = false;
+  // Fused attention in the vision tower, Metal only: 15 ms off the 163 ms
+  // vision phase on an M5 Pro with the stages slightly closer to the
+  // reference. CUDA's kernel rounds K and V to F16, which the ViT
+  // precision fix above exists to avoid, and it was not measured elsewhere.
+  bool vision_flash_attn = false;
   std::string backend_name = "none";
   std::vector<ggml_backend_buffer_t> bufs_w;
   void* mmap_addr = nullptr;
@@ -407,6 +464,8 @@ struct MolmoAct2ModelInternal {
   PhaseSched sched_vision;
   PhaseSched sched_text;
   PhaseSched sched_expert;
+  // Valid only while sched_expert holds its allocation.
+  ExpertGraph expert_graph;
 
   MolmoAct2ModelInternal() = default;
   MolmoAct2ModelInternal(const MolmoAct2ModelInternal&) = delete;
@@ -1010,8 +1069,10 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
         m->backend = gb;
         m->has_gpu = true;
         m->backend_name = ggml_backend_name(gb);
-        m->text_prec_f32 = std::string(ggml_backend_reg_name(
-                               ggml_backend_dev_backend_reg(gpu))) == "Vulkan";
+        const std::string reg =
+            ggml_backend_reg_name(ggml_backend_dev_backend_reg(gpu));
+        m->text_prec_f32 = reg == "Vulkan";
+        m->vision_flash_attn = reg == "MTL";
       } else if (strictGpu) {
         throw std::runtime_error(
             "MolmoAct2: " +
@@ -1120,7 +1181,7 @@ rmsNorm(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w, float eps) {
 // cameras ride the batch dim, so each image only attends to its own patches.
 ggml_tensor* visionBlock(
     ggml_context* ctx, ggml_tensor* x, const VisionBlockW& w,
-    const MolmoAct2Hparams& h) {
+    const MolmoAct2Hparams& h, bool flashAttn) {
   const int hd = h.vision_head_dim;
   const int nh = h.vision_num_heads;
   const int64_t np = x->ne[1];
@@ -1133,41 +1194,35 @@ ggml_tensor* visionBlock(
       ggml_reshape_4d(ctx, linearF32(ctx, cur, w.k_w, w.k_b), hd, nh, np, nc);
   ggml_tensor* v =
       ggml_reshape_4d(ctx, linearF32(ctx, cur, w.v_w, w.v_b), hd, nh, np, nc);
-  q = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3)); // [hd, np, nh, nc]
-  k = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
-  v = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3)); // [np, hd, nh, nc]
-  ggml_tensor* kq = ggml_mul_mat(ctx, k, q);            // [np_k, np_q, nh, nc]
-  kq = ggml_soft_max_ext(
-      ctx, kq, nullptr, 1.0f / std::sqrt(static_cast<float>(hd)), 0.0f);
-  ggml_tensor* o = ggml_mul_mat(ctx, v, kq); // [hd, np_q, nh, nc]
-  o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));
+  const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
+  ggml_tensor* o = nullptr;
+  if (flashAttn) {
+    // [hd, np, nh, nc] views in, [hd, nh, np, nc] out.
+    o = ggml_flash_attn_ext(
+        ctx,
+        ggml_permute(ctx, q, 0, 2, 1, 3),
+        ggml_permute(ctx, k, 0, 2, 1, 3),
+        ggml_permute(ctx, v, 0, 2, 1, 3),
+        nullptr,
+        scale,
+        0.0f,
+        0.0f);
+    ggml_flash_attn_ext_set_prec(o, GGML_PREC_F32);
+  } else {
+    q = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3)); // [hd, np, nh, nc]
+    k = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
+    v = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3)); // [np, hd, nh, nc]
+    ggml_tensor* kq = ggml_mul_mat(ctx, k, q); // [np_k, np_q, nh, nc]
+    kq = ggml_soft_max_ext(ctx, kq, nullptr, scale, 0.0f);
+    o = ggml_mul_mat(ctx, v, kq); // [hd, np_q, nh, nc]
+    o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));
+  }
   o = ggml_reshape_3d(ctx, o, hd * nh, np, nc);
   x = ggml_add(ctx, x, linearF32(ctx, o, w.out_w, w.out_b));
   cur = layerNorm(ctx, x, w.ln2_w, w.ln2_b, h.vision_layer_norm_eps);
   cur = ggml_gelu(ctx, linearF32(ctx, cur, w.up_w, w.up_b));
   return ggml_add(ctx, x, linearF32(ctx, cur, w.down_w, w.down_b));
 }
-
-// Graph context sized for struct space only (no_alloc); the allocator places
-// the data.
-struct GraphCtx {
-  std::vector<uint8_t> mem;
-  ggml_context* ctx = nullptr;
-  explicit GraphCtx(
-      size_t graphSize, size_t tensorSlots = K_GRAPH_TENSOR_SLOTS) {
-    mem.resize(
-        ggml_tensor_overhead() * tensorSlots +
-        ggml_graph_overhead_custom(graphSize, false));
-    ggml_init_params p{mem.size(), mem.data(), true};
-    ctx = ggml_init(p);
-    if (ctx == nullptr) {
-      throw std::runtime_error("MolmoAct2: ggml_init failed");
-    }
-  }
-  ~GraphCtx() { ggml_free(ctx); }
-  GraphCtx(const GraphCtx&) = delete;
-  GraphCtx& operator=(const GraphCtx&) = delete;
-};
 
 void phaseAlloc(PhaseSched& s, MolmoAct2ModelInternal& m, ggml_cgraph* gf) {
   const size_t gsize = ggml_graph_size(gf);
@@ -1207,14 +1262,6 @@ void phaseCompute(PhaseSched& s, MolmoAct2ModelInternal& m, ggml_cgraph* gf) {
     throw std::runtime_error("MolmoAct2: graph compute failed");
   }
 }
-
-// A graph node copied back to the host, optionally a contiguous slice of it.
-struct Readback {
-  std::string name;
-  ggml_tensor* t;
-  size_t offset_elems;
-  size_t n_elems;
-};
 
 void markOut(
     ggml_cgraph* gf, std::vector<Readback>& rb, std::string name,
@@ -1299,7 +1346,7 @@ std::vector<float> runVision(
       h.vision_feature_layers.begin(), h.vision_feature_layers.end());
   std::vector<ggml_tensor*> blockOut(lastLayer + 1, nullptr);
   for (int l = 0; l <= lastLayer; ++l) {
-    x = visionBlock(ctx, x, m.vblocks[l], h);
+    x = visionBlock(ctx, x, m.vblocks[l], h, m.vision_flash_attn);
     blockOut[l] = x;
     wantCam("vit.blk_" + std::to_string(l) + ".out", x);
   }
@@ -1682,32 +1729,24 @@ ggml_tensor* expertBlock(
 // One graph for the whole flow: the context projection and the time
 // conditioning are step-independent, so they are nodes shared by every
 // unrolled step, and the trajectory never leaves the device between steps.
-void runExpertGraph(
-    MolmoAct2ModelInternal& m, const MolmoAct2NormTag& tag,
-    const MolmoAct2ExpertInput& in, int nSteps, MolmoAct2ExpertOutput& out) {
+// Builds into `eg`; the caller allocates it and sets the inputs.
+void buildExpertGraph(
+    MolmoAct2ModelInternal& m, const MolmoAct2ExpertInput& in, int nSteps,
+    int horizon, size_t graphSize, ExpertGraph& eg) {
   const MolmoAct2Hparams& h = m.hp;
-  const MolmoAct2PrefillOutput& pre = *in.prefill;
-  const int s = pre.n_tokens;
+  const int s = in.prefill->n_tokens;
   const int nl = h.expert_num_layers;
   const int ed = h.expert_hidden_size;
   const int hd = h.expert_head_dim;
   const int nh = h.expert_num_heads;
   const int kvd = h.expert_context_kv_dim;
   const int ad = h.max_action_dim;
-  const int horizon = tag.action_horizon;
   const int td = h.expert_timestep_embed_dim;
   const float eps = h.expert_rms_norm_eps;
-
-  const size_t graphSize =
-      K_EXPERT_NODES_FIXED +
-      static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK +
-      static_cast<size_t>(nSteps) *
-          (K_EXPERT_NODES_PER_STEP +
-           static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK_STEP);
-  GraphCtx g(graphSize, graphSize);
-  ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, graphSize, false);
-  std::vector<Readback> rb;
+  ggml_context* ctx = eg.g->ctx;
+  eg.gf = ggml_new_graph_custom(ctx, graphSize, false);
+  ggml_cgraph* gf = eg.gf;
+  std::vector<Readback>& rb = eg.rb;
   auto wanted = [&](const std::string& name) {
     return in.capture.count(name) != 0;
   };
@@ -1814,7 +1853,66 @@ void runExpertGraph(
   }
   markOut(gf, rb, "__trajectory", x);
 
-  phaseAlloc(m.sched_expert, m, gf);
+  eg.k_in = kIn;
+  eg.v_in = vIn;
+  eg.cross_mask = crossMask;
+  eg.time_emb = timeEmb;
+  eg.one_plus_block = onePlusBlock;
+  eg.one_plus_final = onePlusFinal;
+  eg.pos = pos;
+  eg.dim_mask = dimMask;
+  eg.x_in = xIn;
+}
+
+// Runs the flow, reusing the cached graph when the shape matches.
+void runExpertGraph(
+    MolmoAct2ModelInternal& m, const MolmoAct2NormTag& tag,
+    const MolmoAct2ExpertInput& in, int nSteps, MolmoAct2ExpertOutput& out) {
+  const MolmoAct2Hparams& h = m.hp;
+  const MolmoAct2PrefillOutput& pre = *in.prefill;
+  const int s = pre.n_tokens;
+  const int nl = h.expert_num_layers;
+  const int ed = h.expert_hidden_size;
+  const int kvd = h.expert_context_kv_dim;
+  const int ad = h.max_action_dim;
+  const int horizon = tag.action_horizon;
+  const int td = h.expert_timestep_embed_dim;
+
+  const size_t graphSize =
+      K_EXPERT_NODES_FIXED +
+      static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK +
+      static_cast<size_t>(nSteps) *
+          (K_EXPERT_NODES_PER_STEP +
+           static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK_STEP);
+  // A capturing call builds a throwaway graph; either way, a new graph
+  // reallocates sched_expert, so the cached one is dropped.
+  const bool capture = !in.capture.empty();
+  const bool reuse = !capture && m.expert_graph.gf != nullptr &&
+                     m.expert_graph.n_tokens == s &&
+                     m.expert_graph.n_steps == nSteps &&
+                     m.expert_graph.horizon == horizon;
+  ExpertGraph captureGraph;
+  ExpertGraph& eg = capture ? captureGraph : m.expert_graph;
+  if (!reuse) {
+    m.expert_graph = ExpertGraph{};
+    eg.g = std::make_unique<GraphCtx>(graphSize, graphSize);
+    buildExpertGraph(m, in, nSteps, horizon, graphSize, eg);
+    phaseAlloc(m.sched_expert, m, eg.gf);
+    if (!capture) {
+      eg.n_tokens = s;
+      eg.n_steps = nSteps;
+      eg.horizon = horizon;
+    }
+  }
+  ggml_tensor* kIn = eg.k_in;
+  ggml_tensor* vIn = eg.v_in;
+  ggml_tensor* crossMask = eg.cross_mask;
+  ggml_tensor* timeEmb = eg.time_emb;
+  ggml_tensor* onePlusBlock = eg.one_plus_block;
+  ggml_tensor* onePlusFinal = eg.one_plus_final;
+  ggml_tensor* pos = eg.pos;
+  ggml_tensor* dimMask = eg.dim_mask;
+  ggml_tensor* xIn = eg.x_in;
 
   const size_t layerBytes = static_cast<size_t>(s) * kvd * sizeof(float);
   for (int l = 0; l < nl; ++l) {
@@ -1882,9 +1980,9 @@ void runExpertGraph(
   }
   ggml_backend_tensor_set(xIn, xHost.data(), 0, xHost.size() * sizeof(float));
 
-  phaseCompute(m.sched_expert, m, gf);
+  phaseCompute(m.sched_expert, m, eg.gf);
 
-  for (const Readback& r : rb) {
+  for (const Readback& r : eg.rb) {
     if (r.name == "__trajectory") {
       out.trajectory = readF32(r);
     } else {

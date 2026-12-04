@@ -422,6 +422,24 @@ TEST_F(MolmoAct2ExpertParity, FreeRunningChainMatchesReference) {
       out.expert_ms);
 }
 
+// The flow graph is kept across calls with the same shape. A reused graph,
+// and one rebuilt after a capturing call and a different step count have
+// reallocated the scheduler, must give the first call's trajectory exactly.
+TEST_F(MolmoAct2ExpertParity, CachedFlowGraphGivesTheSameTrajectory) {
+  MolmoAct2ExpertInput in;
+  in.prefill = &suite().ref_prefill;
+  in.trajectory = suite().noise.data();
+  const std::vector<float> first = suite().model->runExpert(in).trajectory;
+  EXPECT_EQ(suite().model->runExpert(in).trajectory, first);
+
+  runStep(0, {"flow.step_0.v"});
+  MolmoAct2ExpertInput oneStep = in;
+  oneStep.n_steps = 1;
+  suite().model->runExpert(oneStep);
+
+  EXPECT_EQ(suite().model->runExpert(in).trajectory, first);
+}
+
 namespace {
 
 // infer() arguments rebuilt from the dump's processor outputs.
