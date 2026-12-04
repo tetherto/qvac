@@ -762,7 +762,7 @@ export async function listSharedUnits(
 ): Promise<LinkedUnit[]> {
   let files: string[]
   try {
-    files = await listUnitFiles(modelsDir)
+    files = await listManagedFiles(modelsDir)
   } catch {
     return []
   }
@@ -775,6 +775,32 @@ export async function listSharedUnits(
     units.set(unit, (units.get(unit) ?? 0) + (stats?.size ?? 0))
   }
   return [...units].map(([unit, bytes]) => ({ unit, bytes }))
+}
+
+// Only where the engine keeps models, unit by unit: a folder that cannot be read hides only itself.
+async function listManagedFiles(modelsDir: string): Promise<string[]> {
+  const entries = (await fsPromises.readdir(modelsDir, { withFileTypes: true })) as unknown as Array<{
+    name: string
+    isDirectory(): boolean
+    isFile(): boolean
+  }>
+  const files: string[] = []
+  for (const entry of entries) {
+    if (entry.isFile() && isModelFile(entry.name)) files.push(entry.name)
+    if (!entry.isDirectory() || !FOLDER_UNITS.has(entry.name)) continue
+    let keys: string[]
+    try {
+      keys = (await fsPromises.readdir(path.join(modelsDir, entry.name))) as string[]
+    } catch {
+      continue
+    }
+    for (const key of keys) {
+      try {
+        files.push(...(await listUnitFiles(modelsDir, path.join(entry.name, key))))
+      } catch {}
+    }
+  }
+  return files
 }
 
 /** The shared units under `modelsDir` that this path maps to, for callers given shared paths. */

@@ -334,6 +334,22 @@ test('list: models no app links get their own entry, and can be removed', async 
   t.absent(fs.existsSync(old))
 })
 
+test("list: a user's unreadable folder in the models folder hides no model", async (t) => {
+  useTempHome(t)
+  const old = sharedFile('beside-locked.gguf')
+  const locked = path.join(getConfiguredCacheDir(), `locked-${Date.now()}-${counter++}`)
+  fs.mkdirSync(locked, { recursive: true })
+  fs.chmodSync(locked, 0o000)
+  let unlinked
+  try {
+    unlinked = await listUnlinkedModels(await listAppStorage())
+  } finally {
+    fs.chmodSync(locked, 0o755)
+    fs.rmSync(locked, { recursive: true, force: true })
+  }
+  t.ok(unlinked.some((model) => model.unit === sharedRelPath(old)))
+})
+
 test('removeModel: refuses a model neither linked nor on disk', async (t) => {
   useTempHome(t)
   await t.exception(
