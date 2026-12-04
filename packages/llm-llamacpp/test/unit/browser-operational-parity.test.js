@@ -6,10 +6,12 @@ const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
 const {
   CHECKPOINT_COMPLETE_BYTES,
   CHECKPOINT_COMPLETE_FILE,
-  hydrateFile,
   hydrateCheckpointTree,
+  persistCompletedTree
+} = require('../../browser/checkpoint-files.js')
+const {
+  hydrateFile,
   pathParts,
-  persistCompletedTree,
   persistFile,
   persistTree,
   removeMatchingDirectories
@@ -3672,6 +3674,98 @@ test('unload keeps a file another loaded model on the engine holds 20x', async (
       t.ok(module.FS.exists(cacheKey), `kept for the loaded model ${iteration + 1}`)
       await binding.destroyInstance(second)
       t.absent(module.FS.exists(cacheKey), `freed with the last holder ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("unload never frees the engine's own folders 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(handle)
+      const module = handle.engine.module
+      // Another model's sequence snapshot, which the engine keeps under /tmp.
+      const snapshot = `/tmp/qvac-snapshots-${iteration}/seq-0.bin`
+      module.FS.set(snapshot, Uint8Array.of(1))
+      await binding.finetune(handle, {
+        trainDatasetDir: `/engine-folders-train-${iteration}.jsonl`,
+        outputParametersDir: 'tmp'
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      const cacheKey = `/home/engine-folders-${iteration}.bin`
+      await binding.runJob(
+        handle,
+        [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }],
+        false
+      )
+      await eventually(() => binding.activeJobs(handle) === 0)
+      await binding.destroyInstance(handle)
+      t.ok(module.FS.exists(snapshot), `snapshot under /tmp kept ${iteration + 1}`)
+      t.ok(module.FS.exists(cacheKey), `file under /home kept ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test("unload keeps a path inside or around another loaded model's path 20x", async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      for (const firstOut of ['directory', 'file']) {
+        const root = `/shared-${firstOut}-${iteration}`
+        const cacheKey = `${root}/conv.bin`
+        const directoryHolder = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config: {} },
+          () => {}
+        )
+        const fileHolder = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config: {} },
+          () => {}
+        )
+        await binding.activate(directoryHolder)
+        await binding.activate(fileHolder)
+        const module = directoryHolder.engine.module
+        await binding.finetune(directoryHolder, {
+          trainDatasetDir: `/shared-train-${firstOut}-${iteration}.jsonl`,
+          outputParametersDir: root
+        })
+        await eventually(() => binding.activeJobs(directoryHolder) === 0)
+        await binding.runJob(
+          fileHolder,
+          [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }],
+          false
+        )
+        await eventually(() => binding.activeJobs(fileHolder) === 0)
+        const [first, second] =
+          firstOut === 'directory' ? [directoryHolder, fileHolder] : [fileHolder, directoryHolder]
+        await binding.destroyInstance(first)
+        t.ok(
+          module.FS.exists(cacheKey),
+          `${firstOut} holder out first keeps the file ${iteration + 1}`
+        )
+        t.ok(
+          module.FS.exists(`${root}/adapter.gguf`),
+          `${firstOut} holder out first keeps the folder ${iteration + 1}`
+        )
+        await binding.destroyInstance(second)
+        if (firstOut === 'file') {
+          t.absent(module.FS.exists(root), `last holder frees the folder ${iteration + 1}`)
+        } else {
+          t.absent(module.FS.exists(cacheKey), `last holder frees its file ${iteration + 1}`)
+        }
+      }
     }
   } finally {
     opfs.restore()

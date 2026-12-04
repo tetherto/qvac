@@ -16,14 +16,14 @@ const createEngine = require('./browser/create-engine.js')
 const { validateFitRequest } = require('./browser/fit.js')
 const { checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
 const { mountModelFiles, unmountModelFiles } = require('./browser/model-files.js')
+const { hydrateCheckpointTree, persistCompletedTree } = require('./browser/checkpoint-files.js')
 const {
   hydrateFile,
-  hydrateCheckpointTree,
   hasOpfs,
   pathParts,
-  persistCompletedTree,
   persistFile,
   persistTree,
+  forgetPersistedCopies,
   removeMemfsTree,
   removeMemoryFile,
   removeMatchingDirectories
@@ -91,6 +91,11 @@ function holdMemoryPath(handle, path) {
   handle.memoryPaths.add(canonicalPersistentPath(path))
 }
 
+const MOUNT_ROOT = '/qvac-files'
+// Folders the engine itself uses: freeing one would remove other models'
+// files, such as their sequence snapshots under /tmp.
+const ENGINE_DIRECTORIES = ['/tmp', '/dev', '/proc', '/home', MOUNT_ROOT]
+
 function overlapsPath(a, b) {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 }
@@ -105,8 +110,10 @@ function releaseMemoryPaths(handle, engine) {
   }
   for (const path of handle.memoryPaths) {
     if (kept.some((other) => overlapsPath(other, path))) continue
+    if (ENGINE_DIRECTORIES.some((directory) => overlapsPath(directory, path))) continue
     try {
       removeMemfsTree(engine.module, path)
+      forgetPersistedCopies(engine.module, path)
     } catch (error) {
       log(`Could not free ${path} from memory: ${error?.message ?? error}`, LOG_PRIORITY.WARNING)
     }
@@ -377,7 +384,7 @@ function validateJob(handle, messages, hasMedia) {
 // Mounts one model, including all sibling GGUF shards, read-only and returns
 // the primary file's path inside the engine.
 function mount(module, handle, path) {
-  const mountpoint = `/qvac-files/${++mountCount}`
+  const mountpoint = `${MOUNT_ROOT}/${++mountCount}`
   return mountModelFiles(module, handle.mounts, mountpoint, path)
 }
 
