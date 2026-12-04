@@ -533,8 +533,18 @@ export function claimModelsForCleanup(
   } catch {}
   const lock = tryLockFile(file, false)
   if (lock === 'held') return null
-  if (lock === 'unsupported') return () => {}
+  // Go ahead unlocked only where files cannot be locked at all, never when the lock file cannot be opened.
+  if (lock === 'unsupported') return canOpen(file) ? () => {} : null
   return once(() => unlockAndClose(lock))
+}
+
+function canOpen(file: string): boolean {
+  try {
+    fs.closeSync(fs.openSync(file, 'r+'))
+    return true
+  } catch {
+    return false
+  }
 }
 
 function once(fn: () => void): () => void {

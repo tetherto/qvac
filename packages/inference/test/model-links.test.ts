@@ -287,6 +287,23 @@ test('resolve: cancelled while a cleanup holds the models folder, it rejects as 
   t.ok(error instanceof InferenceCancelledError, String(error))
 })
 
+test('cleanup: a lock file that cannot be opened stops it', (t) => {
+  useTempHome(t)
+  const release = claimModelsForCleanup()
+  t.ok(release, 'taken while nothing resolves')
+  release?.()
+  const lockFile = path.join(getConfiguredCacheDir(), '.locks', 'cleanup.lock')
+  t.ok(fs.existsSync(lockFile))
+  fs.chmodSync(lockFile, 0o000)
+  let claimed
+  try {
+    claimed = claimModelsForCleanup()
+  } finally {
+    fs.chmodSync(lockFile, 0o644)
+  }
+  t.is(claimed, null)
+})
+
 test('deleteCache: a model another app links stays on disk', async (t) => {
   useTempHome(t)
   stubClient(t, { clearBlob: async () => {} })
