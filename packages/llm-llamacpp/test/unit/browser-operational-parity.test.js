@@ -3777,11 +3777,17 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
-      for (const key of ['cache_checkpoint_dir', 'cache-checkpoint-dir']) {
+      for (const [key, spelling] of [
+        ['cache_checkpoint_dir', (directory) => directory],
+        ['cache-checkpoint-dir', (directory) => directory],
+        ['cache_checkpoint_dir', (directory) => `.${directory}`],
+        ['cache_checkpoint_dir', (directory) => `./other/..${directory}/.`],
+        ['cache_checkpoint_dir', (directory) => directory.slice(1)]
+      ]) {
         const directory = `/ckpt-${key}-${iteration}`
         const snapshotOwner = binding.createInstance(
           {},
-          { path: '', projectionPath: '', config: { [key]: directory } },
+          { path: '', projectionPath: '', config: { [key]: spelling(directory) } },
           () => {}
         )
         const other = binding.createInstance(

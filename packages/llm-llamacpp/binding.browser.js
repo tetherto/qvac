@@ -96,16 +96,18 @@ const MOUNT_ROOT = '/qvac-files'
 // mounts: they are never freed.
 const ENGINE_DIRECTORIES = ['/tmp', '/dev', '/proc', '/home', MOUNT_ROOT]
 
-// A loaded model's sequence snapshots live under its cache_checkpoint_dir.
+// A loaded model's sequence snapshots live under its cache_checkpoint_dir,
+// which the engine resolves against its working directory, `/`.
 function snapshotDirectory(handle) {
   const config = handle.params?.config ?? {}
   const directory = config.cache_checkpoint_dir ?? config['cache-checkpoint-dir']
   if (typeof directory !== 'string' || directory === '') return null
-  try {
-    return canonicalPersistentPath(directory)
-  } catch {
-    return null
+  const parts = []
+  for (const part of directory.split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '' && part !== '.') parts.push(part)
   }
+  return `/${parts.join('/')}`
 }
 
 function overlapsPath(a, b) {
