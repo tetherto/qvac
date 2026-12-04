@@ -106,7 +106,10 @@ directly does not reach a worker that already holds it.
 Non-ephemeral `cacheKey` runs and `saveCache()` also require OPFS because their
 contract promises durable files. Inference without a cache key, an ephemeral
 cache, and a read-only `baseCacheKey` write no cache files, so they do not
-need OPFS for them. Exact cache and checkpoint file commits use the browser's
+need OPFS for them. As on native, `unload()` writes the conversations with
+unsaved turns, except ephemeral ones, and logs a failed write; it then copies
+the cache files of completed requests to OPFS, and a failed copy fails the
+unload so that it can be retried. Exact cache and checkpoint file commits use the browser's
 cross-context Web Locks API when available. Writable cache, output, and
 checkpoint paths must not be shared by simultaneous model workers; without Web
 Locks, even file-commit serialization is limited to one worker.

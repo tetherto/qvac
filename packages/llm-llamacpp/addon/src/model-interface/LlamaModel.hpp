@@ -207,6 +207,11 @@ public:
   /// kept for the key.
   void discardCache(const std::string& cacheKey);
 
+  /// Writes what unload writes: every non-ephemeral conversation with unsaved
+  /// turns. A failed write is logged, as at unload. For a host that must
+  /// persist those files before it destroys the model.
+  void flushCachesForUnload();
+
   using CooperativeCacheOutcome = batching::SlotStateCache::SaveOutcome;
   std::future<CooperativeCacheOutcome>
   enqueueCooperativeCache(const std::string& cacheKey, bool discard);

@@ -887,6 +887,15 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_discard_cache(int handle,
   }
 }
 
+EMSCRIPTEN_KEEPALIVE int qvac_web_flush_caches(int handle) {
+  try {
+    instance(handle).flushCachesForUnload();
+    return 0;
+  } catch (const std::exception &error) {
+    return fail(error);
+  }
+}
+
 EMSCRIPTEN_KEEPALIVE double qvac_web_calc_tokens(int handle,
                                                  const char *params) {
   try {

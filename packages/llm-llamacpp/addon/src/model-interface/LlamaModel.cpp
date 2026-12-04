@@ -1518,6 +1518,11 @@ void LlamaModel::discardCache(const std::string& cacheKey) {
   }
 }
 
+void LlamaModel::flushCachesForUnload() {
+  std::unique_lock lock(stateMtx_);
+  flushResidentCaches();
+}
+
 std::future<LlamaModel::CooperativeCacheOutcome>
 LlamaModel::enqueueCooperativeCache(
     const std::string& cacheKey, const bool discard) {

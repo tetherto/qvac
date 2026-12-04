@@ -2530,13 +2530,13 @@ function destroyPersistenceEngine() {
   return {
     FS: memoryFs(),
     destroyCalls: 0,
-    failSave: false,
+    failFlush: false,
     lastError: '{}',
     ccall(name) {
       if (name === 'qvac_web_create') return 1
-      if (name === 'qvac_web_save_cache' && this.failSave) {
-        this.failSave = false
-        this.lastError = JSON.stringify({ code: 'UnableToSaveSessionFile', error: 'save failed' })
+      if (name === 'qvac_web_flush_caches' && this.failFlush) {
+        this.failFlush = false
+        this.lastError = JSON.stringify({ code: 'InvalidArgument', error: 'flush failed' })
         return -1
       }
       if (name === 'qvac_web_destroy') this.destroyCalls++
@@ -2546,7 +2546,7 @@ function destroyPersistenceEngine() {
   }
 }
 
-test('browser unload retries failed native cache materialization 20x', async (t) => {
+test('browser unload retries when the native cache flush fails 20x', async (t) => {
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const root = new DirectoryHandle()
   Object.defineProperty(globalThis, 'navigator', {
@@ -2562,13 +2562,13 @@ test('browser unload retries failed native cache materialization 20x', async (t)
       const module = handle.engine.module
       const destroyCallsBefore = module.destroyCalls
       module.FS.set(path, Uint8Array.of(6, iteration))
-      module.failSave = true
+      module.failFlush = true
       handle.cachePaths.add(path)
 
       await t.exception.all(
         () => binding.destroyInstance(handle),
-        /save failed/,
-        `native save failure surfaced ${iteration + 1}`
+        /flush failed/,
+        `native flush failure surfaced ${iteration + 1}`
       )
       t.is(module.destroyCalls, destroyCallsBefore, `native retained ${iteration + 1}`)
       t.ok(handle.engine, `engine retained ${iteration + 1}`)
@@ -3770,22 +3770,21 @@ function unloadFlushEngine(options) {
       if (name === 'qvac_web_run') {
         const message = JSON.parse(args[2])[0]
         // The first turn of a conversation reaches its file; later turns stay
-        // in memory until a save or an unload flush.
+        // in memory until a save or an unload flush. Native records whether
+        // the conversation is ephemeral when it admits the request.
         if (!this.FS.exists(message.cacheKey)) this.FS.set(message.cacheKey, Uint8Array.of(1))
         current = { cacheKey: message.cacheKey, ephemeral: message.ephemeral === true, dirty: true }
+        options.qvacEmit(args[0], args[1], 'Output', 'token')
         options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
         return Promise.resolve(0)
       }
-      if (name === 'qvac_web_save_cache') {
-        // An explicit save writes the latest turn, ephemeral or not.
-        this.FS.set(args[1], Uint8Array.of(2))
-        if (current?.cacheKey === args[1]) current.dirty = false
-        return 0
-      }
-      if (name === 'qvac_web_destroy') {
-        // Native unload writes conversations with unsaved turns, never
-        // ephemeral ones.
-        if (current?.dirty && !current.ephemeral) this.FS.set(current.cacheKey, Uint8Array.of(3))
+      // Native unload writes conversations with unsaved turns, never
+      // ephemeral ones; destroying runs it again.
+      if (name === 'qvac_web_flush_caches' || name === 'qvac_web_destroy') {
+        if (current?.dirty && !current.ephemeral) {
+          this.FS.set(current.cacheKey, Uint8Array.of(name === 'qvac_web_destroy' ? 4 : 3))
+          current.dirty = false
+        }
         return 0
       }
       if (name === 'qvac_web_result') return '{}'
@@ -3794,26 +3793,35 @@ function unloadFlushEngine(options) {
   }
 }
 
-test('unload saves the latest turn but never an ephemeral one 20x', async (t) => {
+test('unload saves the latest turn but never an ephemeral one, even when it failed 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(unloadFlushEngine)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
-      for (const ephemeral of [true, false]) {
-        const directory = `unload-flush-${ephemeral ? 'ephemeral' : 'kept'}-${iteration}`
+      for (const [ephemeral, failed, expected] of [
+        [false, false, 3],
+        [false, true, 3],
+        [true, false, 1],
+        [true, true, 1]
+      ]) {
+        const directory = `unload-flush-${ephemeral}-${failed}-${iteration}`
         const key = `/${directory}/a.bin`
-        const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+        let failing = false
+        const handle = binding.createInstance({}, { path: '', config: {} }, (_owner, event) => {
+          if (failing && event === 'Output') throw new Error('listener failed')
+        })
         await binding.activate(handle)
         await binding.runJob(handle, [{ role: 'user', content: 'one', cacheKey: key }])
         await eventually(() => binding.activeJobs(handle) === 0)
+        failing = failed
         await binding.runJob(handle, [{ role: 'user', content: 'two', cacheKey: key, ephemeral }])
         await eventually(() => binding.activeJobs(handle) === 0)
         await binding.destroyInstance(handle)
         const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
         t.alike(
           saved.bytes,
-          Uint8Array.of(ephemeral ? 1 : 2),
-          `${ephemeral ? 'ephemeral turn kept out' : 'latest turn saved'} ${iteration + 1}`
+          Uint8Array.of(expected),
+          `ephemeral ${ephemeral}, failed ${failed}: ${iteration + 1}`
         )
       }
     }

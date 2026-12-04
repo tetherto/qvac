@@ -97,7 +97,7 @@ test('browser binding orders legacy inference, cache and unload operations', asy
           'qvac_web_validate',
           'qvac_web_run',
           'qvac_web_save_cache',
-          'qvac_web_save_cache',
+          'qvac_web_flush_caches',
           'qvac_web_destroy'
         ])
       }

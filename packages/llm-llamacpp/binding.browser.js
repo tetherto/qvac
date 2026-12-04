@@ -91,7 +91,6 @@ function forgetCachePath(handle, path) {
   for (const current of handle.cachePaths) {
     if (pathParts(current).join('/') === key) handle.cachePaths.delete(current)
   }
-  handle.ephemeralCacheKeys.delete(key)
   handle.hydratedPaths.delete(`/${key}`)
 }
 
@@ -374,8 +373,6 @@ function createInstance(owner, configurationParams, outputCb) {
     active: 0,
     activeSlots: 0,
     cachePaths: new Set(),
-    // Keys whose latest request was ephemeral; native unload leaves them unsaved.
-    ephemeralCacheKeys: new Set(),
     pendingFinetunePaths: new Set(),
     checkpointPaths: new Set(),
     pendingCheckpointCleanups: new Map(),
@@ -484,7 +481,6 @@ function createJob(
     terminals: [],
     callbackError: null,
     cachePaths,
-    ephemeralPaths: [],
     finetunePaths,
     checkpointPaths: new Set(),
     finetune: finetunePaths.length > 0,
@@ -525,10 +521,8 @@ async function persistJobFiles(handle, job) {
   if (!failed) {
     for (const path of job.cachePaths) {
       rememberCachePath(handle, path)
-      handle.ephemeralCacheKeys.delete(pathParts(path).join('/'))
       handle.hydratedPaths.add(canonicalPersistentPath(path))
     }
-    for (const path of job.ephemeralPaths) handle.ephemeralCacheKeys.add(pathParts(path).join('/'))
   }
   for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
   for (const path of [...job.checkpointPaths]) {
@@ -699,7 +693,6 @@ async function executeLegacyJob(handle, id, job, prepared) {
     if (!job.cancelled) {
       await hydrateJobFiles(handle, prepared)
       job.cachePaths = prepared.cachePaths
-      job.ephemeralPaths = prepared.ephemeralPaths
       await call(
         handle,
         'qvac_web_run',
@@ -795,7 +788,6 @@ function runJob(handle, data, rejectWhenBusy = false) {
       try {
         await hydrateJobFiles(handle, prepared)
         job.cachePaths = prepared.cachePaths
-        job.ephemeralPaths = prepared.ephemeralPaths
         await call(
           handle,
           'qvac_web_submit',
@@ -1109,15 +1101,6 @@ function cacheOperation(handle, cacheKey, discard) {
   })
 }
 
-// Engine status codes read `[ <addon> :: <code> ]`.
-function nothingCached(error) {
-  return (
-    typeof error?.code === 'string' &&
-    error.code.endsWith(':: InvalidArgument ]') &&
-    error.message.startsWith('saveCache: no conversation is cached under ')
-  )
-}
-
 // Queued behind any running job, so the job still emits its terminal event.
 function destroyInstance(handle) {
   handle.destroying = true
@@ -1133,28 +1116,15 @@ function destroyInstance(handle) {
           try {
             await retryCheckpointCleanups(handle, engine.module)
             await persistPendingFinetuneState(handle, engine.module)
-            for (const path of handle.cachePaths) {
-              // As native unload, which skips a conversation whose latest
-              // request was ephemeral.
-              if (handle.ephemeralCacheKeys.has(pathParts(path).join('/'))) continue
-              try {
-                await call(
-                  handle,
-                  'qvac_web_save_cache',
-                  ['number', 'string'],
-                  [native, path],
-                  (module) => ensureParentDirectory(module, path)
-                )
-              } catch (error) {
-                // Native unload skips a key with nothing cached and no file,
-                // such as a first request rolled back by a cancel.
-                if (!nothingCached(error)) throw error
-                continue
-              }
-              await persistTree(engine.module, path)
-            }
-            // Destroying flushes resident caches, reading state back from the
-            // GPU, which can suspend.
+            // Native unload writes the conversations with unsaved turns,
+            // except ephemeral ones. Run it before destroying, so those
+            // files can still be copied to OPFS.
+            await call(handle, 'qvac_web_flush_caches', ['number'], [native], (module) => {
+              for (const path of handle.cachePaths) ensureParentDirectory(module, path)
+            })
+            for (const path of handle.cachePaths) await persistTree(engine.module, path)
+            // Destroying runs the flush again; what it writes now stays in
+            // memory, as a native write that fails at unload is lost.
             await call(handle, 'qvac_web_destroy', ['number'], [native])
           } catch (error) {
             if (!handle.failure) throw error
