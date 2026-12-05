@@ -239,8 +239,8 @@ Mobile apps:
 
 ```json
 {
-  "@qvac/fabric-android-arm64": "0.36.0",
-  "@qvac/fabric-ios": "0.36.0",
+  "@qvac/fabric-android-arm64": "0.36.1",
+  "@qvac/fabric-ios": "0.36.1",
   "@qvac/turbovec-ggml": "^0.11.0"
 }
 ```
