@@ -24,6 +24,7 @@
 // future changes are made, please validate with thorough parity tests and
 // benchmarking before removing these suppressions. NOLINTBEGIN
 
+#include "nmt_beam_search.hpp"
 #include "nmt_loader_parse.hpp"
 
 // NOLINTBEGIN(readability-identifier-naming,modernize-use-using,cppcoreguidelines-macro-to-enum,modernize-macro-to-enum,readability-magic-numbers,cppcoreguidelines-avoid-magic-numbers,readability-uppercase-literal-suffix)
@@ -459,6 +460,12 @@ struct nmt_context {
   void setBeamSize(int64_t beam_size) {
     if (beam_size < 0) {
       throw std::runtime_error("Invalid beam size.");
+    }
+    // Widths 0 and 1 decode greedily; wider beams must fit the beam search
+    // KV cache.
+    if (beam_size > 1 &&
+        nmtBeamKvCells(beam_size, model.hparams.n_decoder_ctx) < 0) {
+      throw std::runtime_error("Beam size too large.");
     }
     model.config.beam_size = beam_size;
   }

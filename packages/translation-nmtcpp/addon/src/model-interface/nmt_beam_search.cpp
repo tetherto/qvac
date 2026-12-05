@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <queue>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -45,18 +47,120 @@ void nmt_set_beam_size(struct nmt_context* ctx, int beam_size) {
   ctx->model.config.beam_size = beam_size;
 }
 
+int64_t nmtBeamKvCells(int64_t beamSize, int64_t nDecoderCtx) {
+  // A beam needs at most one decoder context of cells, and live beams never
+  // exceed beamSize.
+  if (beamSize < 1 || nDecoderCtx < 0) {
+    return -1;
+  }
+  const int64_t n_ctx_pad = GGML_PAD(nDecoderCtx, 256);
+  if (n_ctx_pad > 0 && beamSize > std::numeric_limits<int>::max() / n_ctx_pad) {
+    return -1;
+  }
+  return beamSize * n_ctx_pad;
+}
+
+namespace {
+
+// Joins every started thread when it goes out of scope, so leaving early can
+// never destroy a joinable std::thread.
+struct JoinAll {
+  std::vector<std::thread> threads;
+  JoinAll() = default;
+  JoinAll(const JoinAll&) = delete;
+  JoinAll& operator=(const JoinAll&) = delete;
+  ~JoinAll() {
+    for (auto& thread : threads) {
+      if (thread.joinable()) {
+        thread.join();
+      }
+    }
+  }
+};
+
+// Puts the beam cache in place of the state's self-attention cache, and puts
+// the state's cache back and frees the beam cache on every way out.
+struct BeamCacheSwap {
+  nmt_state& state;
+  nmt_kv_cache& beam_kv;
+  BeamCacheSwap(nmt_state& state_, nmt_kv_cache& beam_kv_)
+      : state(state_), beam_kv(beam_kv_) {
+    std::swap(state.kv_self, beam_kv);
+  }
+  BeamCacheSwap(const BeamCacheSwap&) = delete;
+  BeamCacheSwap& operator=(const BeamCacheSwap&) = delete;
+  ~BeamCacheSwap() {
+    std::swap(state.kv_self, beam_kv);
+    nmtKvCacheFree(beam_kv);
+  }
+};
+
+} // namespace
+
+void nmtRunShares(
+    int nShares, const std::function<void(int)>& share,
+    const NmtShareLauncher& launch) {
+  if (nShares < 1) {
+    return;
+  }
+  std::vector<std::exception_ptr> errors(nShares);
+  auto run = [&](int index) noexcept {
+    try {
+      share(index);
+    } catch (...) {
+      errors[index] = std::current_exception();
+    }
+  };
+
+  {
+    JoinAll workers;
+    int started = 1;
+    try {
+      // Reserved up front so that adding a started thread cannot throw.
+      workers.threads.reserve(nShares - 1);
+      for (; started < nShares; ++started) {
+        std::function<void()> task = [&run, started] { run(started); };
+        workers.threads.push_back(
+            launch ? launch(std::move(task)) : std::thread(std::move(task)));
+      }
+    } catch (...) {
+      // Shares from `started` on have no thread; they run here below.
+    }
+    run(0);
+    for (int index = started; index < nShares; ++index) {
+      run(index);
+    }
+  } // Joins every worker before the errors are read.
+
+  for (auto& error : errors) {
+    if (error) {
+      std::rethrow_exception(error);
+    }
+  }
+}
+
 int nmtDecodeBeamSearch(
     struct nmt_context* ctx, int beamSize,
     int maxTokens) { // NOLINT(readability-identifier-naming)
+  // Checked before anything is allocated.
+  const int64_t n_cells =
+      nmtBeamKvCells(beamSize, ctx->model.hparams.n_decoder_ctx);
+  if (n_cells < 0) {
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
+        "Beam size " + std::to_string(beamSize) +
+            " is too large for the beam search KV cache");
+    return -1;
+  }
+
   const int vocab_size = ctx->model.hparams.n_tgt_vocab;
   nmt_state& state = *ctx->state;
 
   // All beams share one self-attention cache, on the backend the decoder runs
   // on. Each cell records which beams' sequences contain it, so a beam that
   // continues another shares its prefix instead of copying it, and every live
-  // beam is decoded in a single batch per step. A beam needs at most one
-  // decoder context of cells, and live beams never exceed beamSize.
-  const int n_ctx_pad = GGML_PAD(ctx->model.hparams.n_decoder_ctx, 256);
+  // beam is decoded in a single batch per step. nmtKvCacheInit leaves the
+  // cache empty.
   nmt_kv_cache beam_kv;
   if (!nmtKvCacheInit(
           beam_kv,
@@ -64,14 +168,13 @@ int nmtDecodeBeamSearch(
           ctx->itype,
           ctx->model.hparams.n_text_state,
           ctx->model.hparams.n_decoder_layers,
-          beamSize * n_ctx_pad)) {
+          static_cast<int>(n_cells))) {
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
         "Failed to initialize the beam search KV cache");
     return -1;
   }
-  nmtKvCacheClear(beam_kv);
-  std::swap(state.kv_self, beam_kv);
+  const BeamCacheSwap beam_cache_swap(state, beam_kv);
 
   std::vector<beam_candidate> beams;
   beam_candidate initial_beam;
@@ -247,14 +350,7 @@ int nmtDecodeBeamSearch(
         score_beam(live_beams[k]);
       }
     };
-    std::vector<std::thread> workers;
-    for (int worker = 1; worker < n_workers; ++worker) {
-      workers.emplace_back(score_share, worker);
-    }
-    score_share(0);
-    for (auto& worker : workers) {
-      worker.join();
-    }
+    nmtRunShares(n_workers, score_share);
 
     // Store: normalized_score (for comparison), cumulative_score, beam_idx,
     // token_id
@@ -345,9 +441,6 @@ int nmtDecodeBeamSearch(
     ctx->state->n_decode =
         static_cast<int32_t>(best_beam->tokens.size()) - 1; // -1 for BOS
   }
-
-  std::swap(state.kv_self, beam_kv);
-  nmtKvCacheFree(beam_kv);
 
   return 0;
 }

@@ -1,10 +1,19 @@
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <set>
+#include <stdexcept>
+#include <system_error>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "model-interface/nmt.hpp"
+#include "model-interface/nmt_beam_search.hpp"
 #include "model-interface/nmt_state_backend.hpp"
 
 class Nmt : public ::testing::Test {
@@ -321,4 +330,87 @@ TEST(NmtBeamKvCache, MaskKeepsEachBeamToItsOwnHistory) {
       }
     }
   }
+}
+
+TEST(NmtBeamSearch, RunSharesRunsUnstartedSharesHereWhenALaunchFails) {
+  constexpr int kShares = 4;
+  std::array<std::atomic<int>, kShares> runs{};
+  std::atomic<bool> launchFailed{false};
+  int launches = 0;
+
+  // The first worker starts, then starting the second one fails while the
+  // first is still running.
+  const NmtShareLauncher launch = [&](std::function<void()> task) {
+    if (++launches == 2) {
+      launchFailed = true;
+      throw std::system_error(
+          std::make_error_code(std::errc::resource_unavailable_try_again));
+    }
+    return std::thread(std::move(task));
+  };
+  const auto share = [&](int index) {
+    if (index == 1) {
+      while (!launchFailed) {
+        std::this_thread::yield();
+      }
+    }
+    ++runs[index];
+  };
+
+  EXPECT_NO_THROW(nmtRunShares(kShares, share, launch));
+  EXPECT_EQ(launches, 2);
+  for (int index = 0; index < kShares; ++index) {
+    EXPECT_EQ(runs[index], 1) << "share " << index;
+  }
+}
+
+TEST(NmtBeamSearch, RunSharesRethrowsAWorkerErrorAfterJoiningEveryWorker) {
+  constexpr int kShares = 3;
+  std::atomic<bool> slowShareDone{false};
+  const auto share = [&](int index) {
+    if (index == 1) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      slowShareDone = true;
+    }
+    if (index == 2) {
+      throw std::runtime_error("scoring failed");
+    }
+  };
+
+  EXPECT_THROW(nmtRunShares(kShares, share), std::runtime_error);
+  EXPECT_TRUE(slowShareDone);
+}
+
+TEST(NmtBeamSearch, KvCellsRejectWidthsThatOverflowTheCache) {
+  // A 256-token decoder context pads to 256 cells per beam.
+  constexpr int64_t kCtx = 256;
+  constexpr int64_t kMaxBeam = std::numeric_limits<int>::max() / kCtx;
+  EXPECT_EQ(nmtBeamKvCells(kMaxBeam, kCtx), kMaxBeam * kCtx);
+  EXPECT_EQ(nmtBeamKvCells(kMaxBeam + 1, kCtx), -1);
+  EXPECT_EQ(nmtBeamKvCells(std::numeric_limits<int64_t>::max(), kCtx), -1);
+  EXPECT_EQ(nmtBeamKvCells(0, kCtx), -1);
+  // 448 pads to 512.
+  EXPECT_EQ(nmtBeamKvCells(4, 448), 4 * 512);
+}
+
+TEST_F(Nmt, SetBeamSize_RejectsWidthsThatOverflowTheBeamCache) {
+  auto ctx = makeCtx();
+  ctx.model.hparams.n_decoder_ctx = 256;
+  constexpr int64_t kMaxBeam = std::numeric_limits<int>::max() / 256;
+
+  EXPECT_NO_THROW(ctx.setBeamSize(kMaxBeam));
+  EXPECT_EQ(ctx.model.config.beam_size, kMaxBeam);
+  EXPECT_THROW(ctx.setBeamSize(kMaxBeam + 1), std::runtime_error);
+  EXPECT_THROW(
+      ctx.setBeamSize(std::numeric_limits<int64_t>::max()), std::runtime_error);
+  EXPECT_EQ(ctx.model.config.beam_size, kMaxBeam);
+}
+
+TEST_F(Nmt, BeamSearch_RejectsAnOverflowingWidthBeforeAllocating) {
+  auto ctx = makeCtx();
+  ctx.model.hparams.n_decoder_ctx = 256;
+  // No state: decoding would fail if it got as far as allocating.
+  ASSERT_EQ(ctx.state, nullptr);
+  constexpr int kTooWide = std::numeric_limits<int>::max() / 256 + 1;
+  EXPECT_EQ(nmtDecodeBeamSearch(&ctx, kTooWide, 8), -1);
 }

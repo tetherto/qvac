@@ -143,8 +143,19 @@ static int nmt_process_chunk(struct nmt_context* ctx) {
   ctx->state->t_encode_us += t_encode_us;
   ctx->state->n_encode += 1;
 
+  // Checked before the width is narrowed to int or anything is allocated.
+  const int64_t beam_size_config = ctx->model.config.beam_size;
+  if (beam_size_config > 1 &&
+      nmtBeamKvCells(beam_size_config, ctx->model.hparams.n_decoder_ctx) < 0) {
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
+        "Beam size " + std::to_string(beam_size_config) +
+            " is too large for the beam search KV cache");
+    return -1;
+  }
+  const int beam_size = static_cast<int>(beam_size_config);
+
   nmtBatchFree(ctx->state->batch);
-  const int beam_size = ctx->model.config.beam_size;
   // Beam search decodes one batch row per live beam, so the batch needs at
   // least beam_size rows.
   ctx->state->batch = nmtBatchInit(
