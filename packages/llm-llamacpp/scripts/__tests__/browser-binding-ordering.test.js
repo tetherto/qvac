@@ -20,8 +20,12 @@ async function withMockedEngine(config, createModule, testBinding) {
   const enginePath = require.resolve('../../browser/create-engine.js')
   const loadConfigPath = require.resolve('../../browser/load-config.js')
   const persistentFilesPath = require.resolve('../../browser/persistent-files.js')
-  const checkpointFilesPath = require.resolve('../../browser/checkpoint-files.js')
-  const checkpointFilesLoaded = Boolean(require.cache[checkpointFilesPath])
+  // These read persistent-files when first loaded: load them afresh so they
+  // take the stub, and give back the earlier copies afterwards.
+  const readers = ['../../browser/file-lifecycle.js', '../../browser/checkpoint-files.js'].map(
+    (path) => require.resolve(path)
+  )
+  const readerModules = readers.map((path) => require.cache[path])
   const bindingModule = require.cache[bindingPath]
   const createEngine = require(enginePath)
   const loadConfig = require(loadConfigPath)
@@ -39,6 +43,7 @@ async function withMockedEngine(config, createModule, testBinding) {
     persistFile: () => Promise.resolve(true),
     persistTree: () => Promise.resolve(true)
   }
+  for (const path of readers) delete require.cache[path]
   delete require.cache[bindingPath]
   const isolated = require(bindingPath)
 
@@ -50,9 +55,10 @@ async function withMockedEngine(config, createModule, testBinding) {
     require.cache[enginePath].exports = createEngine
     require.cache[loadConfigPath].exports = loadConfig
     require.cache[persistentFilesPath].exports = persistentFiles
-    // First loaded with the binding while persistent-files was stubbed, it
-    // holds the stub; drop it so the next require uses the real module.
-    if (!checkpointFilesLoaded) delete require.cache[checkpointFilesPath]
+    readers.forEach((path, index) => {
+      if (readerModules[index]) require.cache[path] = readerModules[index]
+      else delete require.cache[path]
+    })
   }
 }
 

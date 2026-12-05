@@ -11,22 +11,13 @@
 
 const LOG_PRIORITY = { ERROR: 0, WARNING: 1, INFO: 2, DEBUG: 3 }
 const MEDIA_STAGE_CHUNK_BYTES = 1024 * 1024
-const { ensureMessageCacheDirectories, ensureParentDirectory } = require('./browser/cache-files.js')
+const { ensureMessageCacheDirectories } = require('./browser/cache-files.js')
 const createEngine = require('./browser/create-engine.js')
+const fileLifecycle = require('./browser/file-lifecycle.js')
 const { validateFitRequest } = require('./browser/fit.js')
-const { browserLoadConfig, checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
+const { checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
 const { mountModelFiles, unmountModelFiles } = require('./browser/model-files.js')
-const { hydrateCheckpointTree, persistCompletedTree } = require('./browser/checkpoint-files.js')
-const {
-  hydrateFile,
-  hasOpfs,
-  pathParts,
-  persistFile,
-  persistTree,
-  opfsCanHoldFile,
-  removeMemoryFile,
-  removeMatchingDirectories
-} = require('./browser/persistent-files.js')
+const { hasOpfs, pathParts } = require('./browser/persistent-files.js')
 const retryableModule = require('./browser/retryable-module.js')
 const { prepareRunData } = require('./browser/run-data.js')
 
@@ -49,135 +40,14 @@ function log(line, fallback) {
   if (logCallback && message.trim() !== '') logCallback(priority, message)
 }
 
-async function persistPendingCheckpoint(module, handle, job, path) {
-  const persisted = await persistCompletedTree(module, path, snapshotStores(handle?.engine))
-  if (persisted || !hasOpfs()) {
-    job?.checkpointPaths.delete(path)
-    handle?.checkpointPaths.delete(path)
-    return persisted
-  }
-  job?.checkpointPaths.delete(path)
-  handle?.checkpointPaths.delete(path)
-  throw new Error(`Checkpoint output is unavailable: ${path}`)
-}
-
-async function persistPendingFinetuneState(handle, module) {
-  for (const path of [...handle.checkpointPaths]) {
-    const persisted = await persistPendingCheckpoint(module, handle, null, path)
-    if (!persisted && hasOpfs()) throw new Error(`Pending checkpoint is unavailable: ${path}`)
-  }
-  for (const path of [...handle.pendingFinetunePaths]) {
-    const persisted = await persistTree(module, path, snapshotStores(handle.engine))
-    if (persisted || !hasOpfs()) handle.pendingFinetunePaths.delete(path)
-    else throw new Error(`Pending finetune output is unavailable: ${path}`)
-  }
-}
-
-function checkpointCleanupKey(root, prefix) {
-  return `${pathParts(root).join('/')}|${prefix}`
-}
-
-function rememberCachePath(handle, path) {
-  const key = pathParts(path).join('/')
-  for (const current of handle.cachePaths) {
-    if (pathParts(current).join('/') === key) return current
-  }
-  handle.cachePaths.add(path)
-  return path
-}
-
 const MOUNT_ROOT = '/qvac-files'
-
-// A model's sequence snapshots live under its cache_checkpoint_dir, which the
-// engine resolves against its working directory, `/`.
-function snapshotDirectory(handle) {
-  const config = browserLoadConfig(handle.params?.config)
-  const directory = config.cache_checkpoint_dir ?? config['cache-checkpoint-dir']
-  if (directory === undefined || directory === '') return null
-  const parts = []
-  for (const part of directory.split('/')) {
-    if (part === '..') parts.pop()
-    else if (part !== '' && part !== '.') parts.push(part)
-  }
-  return `/${parts.join('/')}`
-}
-
-// The engine keeps each model's snapshots in a private folder it creates
-// under its snapshot directory with mkdtemp(`qvac_llamacpp_XXXXXX`). They hold
-// conversation state: no request reads or writes there, and no copy to OPFS
-// of a finetune output or checkpoint around one takes it along.
-const SNAPSHOT_STORE = /^qvac_llamacpp_[A-Za-z0-9]{6}$/
-
-function snapshotStores(engine) {
-  return (path) => {
-    const canonical = canonicalPersistentPath(path)
-    for (const directory of engine?.snapshotDirectories ?? []) {
-      const prefix = directory === '/' ? '/' : `${directory}/`
-      if (!canonical.startsWith(prefix)) continue
-      if (SNAPSHOT_STORE.test(canonical.slice(prefix.length).split('/')[0])) return true
-    }
-    return false
-  }
-}
-
-function refuseSnapshotPaths(handle, paths) {
-  const inSnapshotStore = snapshotStores(handle.engine)
-  for (const path of paths) {
-    if (inSnapshotStore(path)) throw new TypeError(`${path} is inside a model's snapshot folder`)
-  }
-}
-
-function memfsCanHoldFile(module, path) {
-  let current = ''
-  for (const part of pathParts(path).slice(0, -1)) {
-    current += `/${part}`
-    if (!memfsPathExists(module, current)) return true
-    if (!module.FS.isDir(module.FS.stat(current).mode)) return false
-  }
-  return !memfsPathExists(module, path) || memfsFileExists(module, path)
-}
-
-// A cache key names one file. Where memory or OPFS cannot hold one, unload
-// could never copy it to OPFS, so the key is refused before it is tracked.
-async function refuseUnwritableCacheKeys(module, paths) {
-  for (const path of paths) {
-    if (!memfsCanHoldFile(module, path) || !(await opfsCanHoldFile(path))) {
-      throw new TypeError(`Cannot keep a cache file at ${canonicalPersistentPath(path)}`)
-    }
-  }
-}
-
-async function persistCacheFile(module, path) {
-  if (memfsFileExists(module, path)) await persistFile(module, path)
-}
-
-function canonicalPersistentPath(path) {
-  return `/${pathParts(path).join('/')}`
-}
-
-async function cleanupCheckpointDirectories(handle, module, root, prefix) {
-  const key = checkpointCleanupKey(root, prefix)
-  handle.pendingCheckpointCleanups.set(key, { root, prefix })
-  await removeMatchingDirectories(module, root, prefix)
-  forgetCheckpointPaths(handle, root, prefix)
-  handle.pendingCheckpointCleanups.delete(key)
-}
-
-async function retryCheckpointCleanups(handle, module) {
-  for (const { root, prefix } of [...handle.pendingCheckpointCleanups.values()]) {
-    await cleanupCheckpointDirectories(handle, module, root, prefix)
-  }
-}
 
 const loadEngine = retryableModule(async () => {
   const engine = {
     module: null,
     handles: new Set(),
     instances: new Map(),
-    snapshotDirectories: new Set(),
-    // Files whose memory copy is current, possibly newer than OPFS when a copy
-    // there failed: OPFS must not be restored over them.
-    hydratedPaths: new Set(),
+    files: fileLifecycle.createEngineFiles(),
     failure: null
   }
   engine.module = await createEngine({
@@ -187,12 +57,9 @@ const loadEngine = retryableModule(async () => {
     qvacCancelled: (handle, jobId) => isCancelled(engine, handle, jobId),
     qvacCancelMode: (handle, jobId) => cancelMode(engine, handle, jobId),
     qvacPersistPath: (native, path) => {
-      pathParts(path)
       const handle = engine.instances.get(native)
       const job = handle?.jobs.get(handle.finetuneJobId)
-      if (job) job.checkpointPaths.add(path)
-      if (handle) handle.checkpointPaths.add(path)
-      return persistPendingCheckpoint(engine.module, handle, job, path)
+      return fileLifecycle.checkpointWritten(engine.module, handle?.files, job?.files, path)
     }
   })
   engines.add(engine)
@@ -437,14 +304,10 @@ function createInstance(owner, configurationParams, outputCb) {
     pendingCacheOperations: 0,
     active: 0,
     activeSlots: 0,
-    cachePaths: new Set(),
-    pendingFinetunePaths: new Set(),
-    checkpointPaths: new Set(),
-    pendingCheckpointCleanups: new Map(),
+    files: fileLifecycle.createModelFiles(),
     cooperative: false,
     finetuneJobId: null,
     pendingFinetuneAdmission: null,
-    checkpointSaveDir: null,
     destroying: false,
     control: Promise.resolve(),
     mounts: [],
@@ -466,21 +329,11 @@ function activate(handle) {
   // created. Handle-serialized work still waits for it.
   const activation = enqueue(async () => {
     checkLoadFiles(handle.params)
-    // Restoring or clearing pause checkpoints replaces every
-    // pause_checkpoint_step_* folder in memory, so snapshots kept inside one
-    // would be lost.
-    const snapshots = snapshotDirectory(handle)
-    if (snapshots?.split('/').some((part) => part.startsWith('pause_checkpoint_step_'))) {
-      throw new TypeError(
-        'cache_checkpoint_dir must not be inside a pause_checkpoint_step_* folder'
-      )
-    }
+    const snapshots = fileLifecycle.checkSnapshotDirectory(handle.params)
     const engine = await loadEngine()
     handle.engine = engine
     engine.handles.add(handle)
-    // Before the native load: it may register the directory for the engine's
-    // lifetime even when a later load step fails.
-    if (snapshots) engine.snapshotDirectories.add(snapshots)
+    fileLifecycle.attachEngine(handle.files, engine.files, snapshots)
     const { module } = engine
     try {
       const files = await mountLoadFiles(handle.params, (filePath) =>
@@ -538,8 +391,8 @@ function createJob(
   id,
   legacy = false,
   reserved = false,
-  cachePaths = [],
-  finetunePaths = []
+  finetunePaths = [],
+  checkpointSaveDir = null
 ) {
   let resolveSettled
   const settled = new Promise((resolve) => {
@@ -551,11 +404,8 @@ function createJob(
     submitted: false,
     terminals: [],
     callbackError: null,
-    cachePaths,
-    finetunePaths,
-    checkpointPaths: new Set(),
+    files: fileLifecycle.createJobFiles(finetunePaths, checkpointSaveDir),
     finetune: finetunePaths.length > 0,
-    checkpointSaveDir: null,
     cancelMode: 0,
     discardPauseCheckpoint: false,
     legacy,
@@ -580,133 +430,22 @@ function allocateJobId(handle) {
   throw new Error('No browser job ids are available')
 }
 
-// A request that already failed keeps its own error: a failed write is then
-// logged, and retried at the next terminal or finetune and at unload, which
-// reports it.
-function deferWrite(fails, error, message) {
-  if (fails) throw error
-  log(`${message}: ${error?.message ?? error}`, LOG_PRIORITY.WARNING)
-}
-
 async function persistJobFiles(handle, job) {
   if (handle.failure) return
-  const { module, hydratedPaths } = usableEngine(handle)
-  const failed = Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error')
-  const completed = job.terminals.some(
-    ({ event, data }) =>
-      event === 'JobEnded' && data?.op === 'finetune' && data.status === 'COMPLETED'
+  const { module } = usableEngine(handle)
+  const outcome = {
+    failed: Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error'),
+    completed: job.terminals.some(
+      ({ event, data }) =>
+        event === 'JobEnded' && data?.op === 'finetune' && data.status === 'COMPLETED'
+    ),
+    // Read before the writes: a cancel that arrives while they run must not
+    // clear the pause checkpoint this run just saved.
+    clearPauseCheckpoint: job.finetune && job.discardPauseCheckpoint
+  }
+  await fileLifecycle.persistJob(module, handle.files, job.files, outcome, (message) =>
+    log(message, LOG_PRIORITY.WARNING)
   )
-  // Read before the writes below: a cancel that arrives while they run must
-  // not clear the pause checkpoint this run just saved.
-  const discardPauseCheckpoint = job.finetune && job.discardPauseCheckpoint
-  // A failed request can still have written its conversation, natively or at
-  // unload; native decides that, and a path without a file is skipped.
-  for (const path of job.cachePaths) {
-    rememberCachePath(handle, path)
-    if (memfsFileExists(module, path)) hydratedPaths.add(canonicalPersistentPath(path))
-  }
-  for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
-  await persistJobCheckpoints(handle, module, job, failed)
-  await persistCachePaths(handle, module, job, failed)
-  await persistFinetuneOutputs(handle, module, job, failed, completed)
-  if ((completed || discardPauseCheckpoint) && job.checkpointSaveDir) {
-    try {
-      await cleanupCheckpointDirectories(
-        handle,
-        module,
-        job.checkpointSaveDir,
-        'pause_checkpoint_step_'
-      )
-    } catch (error) {
-      // Still pending: retried before unload, which reports it.
-      deferWrite(
-        !failed,
-        error,
-        `Pause checkpoint cleanup in ${job.checkpointSaveDir} failed and will be retried`
-      )
-    }
-  }
-}
-
-async function persistJobCheckpoints(handle, module, job, failed) {
-  for (const path of [...job.checkpointPaths]) {
-    handle.checkpointPaths.add(path)
-    try {
-      await persistPendingCheckpoint(module, handle, job, path)
-    } catch (error) {
-      deferWrite(!failed, error, `Checkpoint write for ${path} failed`)
-    }
-  }
-}
-
-// A request can make a previously active conversation write its cache while
-// the current conversation remains resident. Persist every known writable key
-// so that switch/eviction output reaches OPFS at this terminal boundary. Only
-// this request's own keys fail it.
-async function persistCachePaths(handle, module, job, failed) {
-  const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
-  for (const path of handle.cachePaths) {
-    try {
-      await persistCacheFile(module, path)
-    } catch (error) {
-      const own = ownKeys.has(pathParts(path).join('/'))
-      deferWrite(!failed && own, error, `Cache write for ${path} failed and will be retried`)
-    }
-  }
-}
-
-async function persistFinetuneOutputs(handle, module, job, failed, completed) {
-  for (const path of job.finetunePaths) {
-    let persisted
-    try {
-      persisted = await persistTree(module, path, snapshotStores(handle.engine))
-    } catch (error) {
-      deferWrite(!failed, error, `Finetune output write for ${path} failed and will be retried`)
-      continue
-    }
-    handle.pendingFinetunePaths.delete(path)
-    if (!persisted && hasOpfs() && completed) {
-      throw new Error(`Completed finetune output is unavailable: ${path}`)
-    }
-  }
-}
-
-function forgetCheckpointPaths(handle, root, prefix) {
-  const rootKey = `${pathParts(root).join('/')}/`
-  for (const path of handle.checkpointPaths) {
-    const key = pathParts(path).join('/')
-    if (key.startsWith(rootKey) && key.slice(rootKey.length).startsWith(prefix)) {
-      handle.checkpointPaths.delete(path)
-    }
-  }
-}
-
-function memfsPathExists(module, path) {
-  try {
-    module.FS.stat(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function memfsFileExists(module, path) {
-  try {
-    return module.FS.isFile(module.FS.stat(path).mode)
-  } catch {
-    return false
-  }
-}
-
-async function hydrateJobFiles(handle, prepared) {
-  const { module, hydratedPaths } = usableEngine(handle)
-  refuseSnapshotPaths(handle, prepared.hydratePaths)
-  await refuseUnwritableCacheKeys(module, prepared.hydratePaths)
-  for (const path of prepared.hydratePaths) {
-    const key = canonicalPersistentPath(path)
-    if (hydratedPaths.has(key)) continue
-    if (await hydrateFile(module, path)) hydratedPaths.add(key)
-  }
 }
 
 async function prepareFinishedJob(handle, id, fallbackError = null) {
@@ -817,8 +556,7 @@ async function executeLegacyJob(handle, id, job, prepared) {
   await new Promise((resolve) => setTimeout(resolve, 0))
   try {
     if (!job.cancelled) {
-      await hydrateJobFiles(handle, prepared)
-      job.cachePaths = prepared.cachePaths
+      await fileLifecycle.hydrateRun(usableEngine(handle).module, handle.files, job.files, prepared)
       await call(
         handle,
         'qvac_web_run',
@@ -912,8 +650,12 @@ function runJob(handle, data, rejectWhenBusy = false) {
   return serializeHandle(handle, () =>
     enqueue(async () => {
       try {
-        await hydrateJobFiles(handle, prepared)
-        job.cachePaths = prepared.cachePaths
+        await fileLifecycle.hydrateRun(
+          usableEngine(handle).module,
+          handle.files,
+          job.files,
+          prepared
+        )
         await call(
           handle,
           'qvac_web_submit',
@@ -985,16 +727,11 @@ function cancel(handle, savePauseCheckpoint = 0, clearPauseCheckpoints = true) {
   )
   if (pendingFinetune) pending.push(pendingFinetune.settled)
   // Read now: a finetune admitted before the cleanup runs replaces it.
-  const checkpointSaveDir = handle.checkpointSaveDir
+  const checkpointSaveDir = handle.files.checkpointSaveDir
   return Promise.all(pending).then(async () => {
     if (clearPauseCheckpoints && !savePauseCheckpoint && checkpointSaveDir) {
       await enqueue(() =>
-        cleanupCheckpointDirectories(
-          handle,
-          handle.engine?.module,
-          checkpointSaveDir,
-          'pause_checkpoint_step_'
-        )
+        fileLifecycle.clearPauseCheckpoints(handle.engine?.module, handle.files, checkpointSaveDir)
       )
     }
   })
@@ -1039,7 +776,7 @@ function finetune(handle, params) {
     } catch {
       return Promise.reject(new TypeError(`${key} must be a safe persistent path`))
     }
-    normalized[key] = canonicalPersistentPath(normalized[key])
+    normalized[key] = fileLifecycle.canonicalPersistentPath(normalized[key])
   }
   if (!hasOpfs()) {
     return Promise.reject(new Error('Browser finetuning requires OPFS for outputs and checkpoints'))
@@ -1061,28 +798,23 @@ function finetune(handle, params) {
       if (admission.cancelled || handle.destroying) return false
       if (handle.failure) throw handle.failure
       if (!handle.native) throw new Error('Model is not loaded')
-      refuseSnapshotPaths(handle, [...inputs, ...outputs, normalized.checkpointSaveDir])
-      handle.checkpointSaveDir = normalized.checkpointSaveDir
+      fileLifecycle.admitFinetune(
+        handle.files,
+        [...inputs, ...outputs],
+        normalized.checkpointSaveDir
+      )
       const id = allocateJobId(handle)
-      const job = createJob(handle, id, false, false, [], outputs)
-      job.checkpointSaveDir = normalized.checkpointSaveDir
+      const job = createJob(handle, id, false, false, outputs, normalized.checkpointSaveDir)
       handle.finetuneJobId = id
       const execution = enqueue(async () => {
         try {
           await new Promise((resolve) => setTimeout(resolve, 0))
-          const { module, hydratedPaths } = usableEngine(handle)
-          await retryCheckpointCleanups(handle, module)
-          await persistPendingFinetuneState(handle, module)
-          // Restoring checkpoints replaces checkpointSaveDir in memory, so it
-          // runs before the inputs, which may sit inside that directory.
-          await hydrateCheckpointTree(module, normalized.checkpointSaveDir)
-          // An input no longer in OPFS must not fall back to an earlier run's
-          // copy, so the engine sees it missing, as native does.
-          for (const path of inputs) {
-            if (hydratedPaths.has(canonicalPersistentPath(path))) continue
-            if (!(await hydrateFile(module, path))) removeMemoryFile(module, path)
-          }
-          for (const path of outputs) ensureParentDirectory(module, path)
+          await fileLifecycle.prepareFinetune(
+            usableEngine(handle).module,
+            handle.files,
+            job.files,
+            inputs
+          )
           await call(
             handle,
             'qvac_web_finetune',
@@ -1165,42 +897,32 @@ function assessFit(request) {
   })
 }
 
-// Before a save: bring the key's OPFS copy into MEMFS once, so the engine
-// sees the conversation it saves on top of.
-async function hydrateCacheKey(handle, cacheKey) {
-  const { module, hydratedPaths } = usableEngine(handle)
-  await refuseUnwritableCacheKeys(module, [cacheKey])
-  if (hydratedPaths.has(cacheKey)) return
-  if (await hydrateFile(module, cacheKey)) hydratedPaths.add(cacheKey)
-}
-
-// After the engine finished a save or discard of cacheKey. As natively, a
-// discard drops only the model's native state and leaves the cache file.
+// As natively, a discard drops only the model's native state and leaves the
+// cache file.
 async function finishCacheOperation(handle, cacheKey, discard) {
-  if (discard) return
-  const { module, hydratedPaths } = usableEngine(handle)
-  rememberCachePath(handle, cacheKey)
-  await persistFile(module, cacheKey)
-  hydratedPaths.add(cacheKey)
+  if (!discard) await fileLifecycle.cacheSaved(usableEngine(handle).module, handle.files, cacheKey)
 }
 
 function cacheOperation(handle, cacheKey, discard) {
   if (!discard && !hasOpfs()) {
     return Promise.reject(new Error('saveCache requires OPFS in the browser'))
   }
-  cacheKey = canonicalPersistentPath(cacheKey)
+  cacheKey = fileLifecycle.canonicalPersistentPath(cacheKey)
   if (!handle.cooperative) {
     // Straight onto the engine queue, like a single-slot run, so the two keep
     // their call order.
     return enqueue(async () => {
-      refuseSnapshotPaths(handle, [cacheKey])
-      if (!discard) await hydrateCacheKey(handle, cacheKey)
+      await fileLifecycle.prepareCacheOperation(
+        handle.files,
+        cacheKey,
+        discard,
+        () => usableEngine(handle).module
+      )
       await call(
         handle,
         discard ? 'qvac_web_discard_cache' : 'qvac_web_save_cache',
         ['number', 'string'],
-        [handle.native, cacheKey],
-        discard ? undefined : (module) => ensureParentDirectory(module, cacheKey)
+        [handle.native, cacheKey]
       )
       await finishCacheOperation(handle, cacheKey, discard)
     })
@@ -1210,11 +932,12 @@ function cacheOperation(handle, cacheKey, discard) {
     try {
       const operationId = handle.nextCacheOperationId++
       await enqueue(async () => {
-        refuseSnapshotPaths(handle, [cacheKey])
-        if (!discard) {
-          await hydrateCacheKey(handle, cacheKey)
-          ensureParentDirectory(usableEngine(handle).module, cacheKey)
-        }
+        await fileLifecycle.prepareCacheOperation(
+          handle.files,
+          cacheKey,
+          discard,
+          () => usableEngine(handle).module
+        )
         // A cooperative save runs in this call and reads state back from the
         // GPU, which can suspend.
         await call(
@@ -1258,15 +981,12 @@ function destroyInstance(handle) {
         const native = handle.native
         if (native && !handle.failure) {
           try {
-            await retryCheckpointCleanups(handle, engine.module)
-            await persistPendingFinetuneState(handle, engine.module)
             // Native unload writes the conversations with unsaved turns,
             // except ephemeral ones. Run it before destroying, so those
             // files can still be copied to OPFS.
-            await call(handle, 'qvac_web_flush_caches', ['number'], [native], (module) => {
-              for (const path of handle.cachePaths) ensureParentDirectory(module, path)
-            })
-            for (const path of handle.cachePaths) await persistCacheFile(engine.module, path)
+            await fileLifecycle.persistAtUnload(engine.module, handle.files, () =>
+              call(handle, 'qvac_web_flush_caches', ['number'], [native])
+            )
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
             await call(handle, 'qvac_web_destroy', ['number'], [native])
@@ -1292,6 +1012,7 @@ function destroyInstance(handle) {
         // engine and its memory, and let the next load start a fresh one.
         if (engine?.handles.size === 0) retire(engine)
         handle.engine = null
+        fileLifecycle.attachEngine(handle.files, null)
       })
     )
   )

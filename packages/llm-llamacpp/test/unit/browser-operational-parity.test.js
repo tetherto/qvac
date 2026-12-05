@@ -1581,7 +1581,7 @@ test('browser finetune rejects unsafe persistent paths before admission 20x', as
         }
         t.ok(failure instanceof TypeError, `${key} rejected ${iteration + 1}`)
         t.is(binding.activeJobs(handle), 0, `${key} not admitted ${iteration + 1}`)
-        t.is(handle.checkpointSaveDir, null, `${key} has no side effect ${iteration + 1}`)
+        t.is(handle.files.checkpointSaveDir, null, `${key} has no side effect ${iteration + 1}`)
       }
     }
     for (const value of [null, 0, false]) {
@@ -1597,7 +1597,11 @@ test('browser finetune rejects unsafe persistent paths before admission 20x', as
       }
       t.ok(failure instanceof TypeError, `checkpoint type ${String(value)} rejected`)
       t.is(binding.activeJobs(handle), 0, `checkpoint type not admitted ${String(value)}`)
-      t.is(handle.checkpointSaveDir, null, `checkpoint type has no side effect ${String(value)}`)
+      t.is(
+        handle.files.checkpointSaveDir,
+        null,
+        `checkpoint type has no side effect ${String(value)}`
+      )
     }
     await binding.destroyInstance(handle)
   }
@@ -2404,7 +2408,7 @@ test('failed browser jobs that wrote nothing leave no durable cache 20x', async 
         }
         // Native decides whether a failed request wrote its conversation, so
         // unload still checks the path; nothing was written here.
-        t.ok(handle.cachePaths.has(path), `failed path checked at unload ${iteration + 1}`)
+        t.ok(handle.files.cachePaths.has(path), `failed path checked at unload ${iteration + 1}`)
         await binding.destroyInstance(handle)
         let directory = null
         try {
@@ -2435,15 +2439,15 @@ test('failed browser jobs preserve previously tracked durable caches 20x', async
       })
       await binding.activate(handle)
       handle.engine.module.FS.set(path, bytes)
-      handle.cachePaths.add(path)
-      handle.engine.hydratedPaths.add(path)
+      handle.files.cachePaths.add(path)
+      handle.engine.files.hydratedPaths.add(path)
       await binding.runJob(
         handle,
         [{ type: 'text', input: 'prompt', cacheKey: path, generationParams: {} }],
         false
       )
       await eventually(() => binding.activeJobs(handle) === 0)
-      t.ok(handle.cachePaths.has(path), `tracked path retained ${iteration + 1}`)
+      t.ok(handle.files.cachePaths.has(path), `tracked path retained ${iteration + 1}`)
       await binding.destroyInstance(handle)
       const directory = await opfsDirectory(root, directoryPath, false)
       t.alike(
@@ -2683,7 +2687,7 @@ test('browser unload retries when the native cache flush fails 20x', async (t) =
       const destroyCallsBefore = module.destroyCalls
       module.FS.set(path, Uint8Array.of(6, iteration))
       module.failFlush = true
-      handle.cachePaths.add(path)
+      handle.files.cachePaths.add(path)
 
       await t.exception.all(
         () => binding.destroyInstance(handle),
@@ -2745,8 +2749,8 @@ test('unload skips a cache key whose first request committed nothing 20x', async
       await binding.activate(handle)
       const key = `/rolled-back-${iteration}/a.bin`
       await binding.runJob(handle, [{ role: 'user', content: 'hi', cacheKey: key }])
-      await eventually(() => handle.cachePaths.has(key))
-      t.ok(handle.cachePaths.has(key), `key tracked ${iteration + 1}`)
+      await eventually(() => handle.files.cachePaths.has(key))
+      t.ok(handle.files.cachePaths.has(key), `key tracked ${iteration + 1}`)
 
       const destroys = engine.destroyCalls
       await binding.destroyInstance(handle)
@@ -2784,17 +2788,21 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
         const discardCallsBefore = module.discardCalls
         module.FS.set(path, Uint8Array.of(2, iteration))
         // As a run that wrote the key records it.
-        handle.cachePaths.add(path)
-        handle.engine.hydratedPaths.add(path)
+        handle.files.cachePaths.add(path)
+        handle.engine.files.hydratedPaths.add(path)
         await binding.discardCache(handle, path)
         t.is(
           module.discardCalls,
           discardCallsBefore + 1,
           `native discarded ${cooperative} ${iteration + 1}`
         )
-        t.is(handle.cachePaths.size, 1, `unload still copies it ${cooperative} ${iteration + 1}`)
+        t.is(
+          handle.files.cachePaths.size,
+          1,
+          `unload still copies it ${cooperative} ${iteration + 1}`
+        )
         t.ok(
-          handle.engine.hydratedPaths.has(path),
+          handle.engine.files.hydratedPaths.has(path),
           `memory copy still current ${cooperative} ${iteration + 1}`
         )
         t.alike(
@@ -2866,7 +2874,7 @@ test('discard of a directory key leaves its contents, as natively 20x', async (t
         const module = handle.engine.module
         module.FS.set(sentinel, Uint8Array.of(2, iteration))
         await binding.discardCache(handle, path)
-        t.is(handle.cachePaths.size, 0, `not tracked ${cooperative} ${iteration + 1}`)
+        t.is(handle.files.cachePaths.size, 0, `not tracked ${cooperative} ${iteration + 1}`)
         t.alike(
           directory.children.get('sentinel.bin').bytes,
           Uint8Array.of(1, iteration),
@@ -3009,6 +3017,49 @@ test('unload retries finetune output persistence before destroying native state 
         `finetune output retried ${iteration + 1}`
       )
       t.is(module.destroyCalls, destroyCallsBefore + 1, `destroyed once ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('unload fails while a pending finetune output is missing from memory 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const root = opfs.root
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const output = `/missing-finetune-${iteration}`
+      const adapter = `${output}/adapter.gguf`
+      await opfsWrite(root, adapter, Uint8Array.of(0))
+      const directory = await opfsDirectory(root, output, false)
+      const destination = directory.children.get('adapter.gguf')
+      destination.failWrite = fsError('QuotaExceededError')
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(handle)
+      const module = handle.engine.module
+      await binding.finetune(handle, {
+        trainDatasetDir: `/missing-finetune-train-${iteration}.jsonl`,
+        outputParametersDir: output,
+        checkpointSaveDir: `/missing-finetune-checkpoints-${iteration}`
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      destination.failWrite = null
+      const bytes = module.FS.bytes(adapter)
+      module.FS.unlink(adapter)
+      module.FS.rmdir(output)
+      await t.exception(
+        () => binding.destroyInstance(handle),
+        /Pending finetune output is unavailable/,
+        `unload reports it ${iteration + 1}`
+      )
+      module.FS.set(adapter, bytes)
+      await binding.destroyInstance(handle)
+      t.alike(destination.bytes, bytes, `the retry copies it ${iteration + 1}`)
     }
   } finally {
     opfs.restore()
@@ -3183,7 +3234,7 @@ test('browser unload retries persistence before destroying native state 20x', as
       const module = handle.engine.module
       const destroyCallsBefore = module.destroyCalls
       module.FS.set(path, Uint8Array.of(2, iteration))
-      handle.cachePaths.add(path)
+      handle.files.cachePaths.add(path)
 
       let failure = null
       try {
@@ -4034,7 +4085,7 @@ test('a directory cache key is refused and nothing in it is copied or freed 20x'
             /Cannot keep a cache file/,
             `saveCache refused ${label}`
           )
-          t.is(other.cachePaths.size, 0, `not tracked ${label}`)
+          t.is(other.files.cachePaths.size, 0, `not tracked ${label}`)
           await binding.destroyInstance(other)
           t.absent(opfsHasName(opfs.root, 'user.bin'), `user file not copied ${label}`)
           t.absent(opfsHasName(opfs.root, 'qvac_llamacpp_'), `snapshots not copied ${label}`)
@@ -4080,7 +4131,7 @@ test('a cache key that is a directory only in OPFS is refused and unload complet
           /Cannot keep a cache file/,
           `saveCache refused ${label}`
         )
-        t.is(handle.cachePaths.size, 0, `not tracked ${label}`)
+        t.is(handle.files.cachePaths.size, 0, `not tracked ${label}`)
         await binding.destroyInstance(handle)
         t.is(handle.engine, null, `unload completes ${label}`)
         const directory = await opfsDirectory(opfs.root, cacheKey, false)
@@ -4122,7 +4173,7 @@ test('a cache key under a file, in memory or in OPFS, is refused and unload comp
           /Cannot keep a cache file/,
           `saveCache refused ${label}`
         )
-        t.is(handle.cachePaths.size, 0, `not tracked ${label}`)
+        t.is(handle.files.cachePaths.size, 0, `not tracked ${label}`)
         await binding.destroyInstance(handle)
         t.is(handle.engine, null, `unload completes ${label}`)
       }
@@ -4216,7 +4267,7 @@ test('cache persistence copies only the cache file, never a directory at its pat
       const module = handle.engine.module
       await binding.runJob(handle, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
       await eventually(() => binding.activeJobs(handle) === 0)
-      t.is(handle.cachePaths.size, 1, `tracked ${iteration + 1}`)
+      t.is(handle.files.cachePaths.size, 1, `tracked ${iteration + 1}`)
       module.FS.unlink(cacheKey)
       module.FS.set(`${cacheKey}/inside.bin`, Uint8Array.of(iteration))
       await binding.runJob(handle, [{ type: 'text', input: 'hi', generationParams: {} }])
@@ -4634,6 +4685,32 @@ test('cache calls before load report that the model is not loaded 20x', async (t
           `${operation} ${iteration + 1}`
         )
       }
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('cache calls after unload report that the model is not loaded 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directory = `/unloaded-snapshots-${iteration}`
+      const config = { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+      const other = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+      const handle = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+      await binding.activate(other)
+      await binding.activate(handle)
+      await binding.destroyInstance(handle)
+      for (const operation of ['saveCache', 'discardCache']) {
+        await t.exception.all(
+          () => binding[operation](handle, `${directory}/${snapshotStoreName(iteration)}/conv.bin`),
+          /Model is not loaded/,
+          `${operation} ${iteration + 1}`
+        )
+      }
+      await binding.destroyInstance(other)
     }
   } finally {
     opfs.restore()
