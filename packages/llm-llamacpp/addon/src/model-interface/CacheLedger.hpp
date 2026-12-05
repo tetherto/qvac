@@ -167,19 +167,22 @@ struct Checkpoint {
   Ledger ledger;
   llama_pos cacheTokens = 0;
   bool endsAtUserTurn = false;
+  // Taken inside a prompt prefix shared with an earlier request; not written
+  // to cache files.
+  bool sharedPrefix = false;
 };
 using Checkpoints = std::deque<Checkpoint>;
 
 // Appends `checkpoint` and evicts from the oldest end until both limits of
 // `policy` hold: total payload bytes (measured by `bytesOf`) within
-// `maxBytes` when set, then count within `maxCount`. The newest checkpoint
-// `isPinned` accepts is kept on top of `maxCount`, and under `maxBytes` while
-// it fits beside the newest one. A single checkpoint larger than the whole
-// budget is evicted immediately.
-template <typename T, typename BytesOf, typename IsPinned>
-void appendProcessCheckpoint(
+// `maxBytes` when set, then count within `maxCount`. The newest checkpoint of
+// each nonzero `pinClassOf` class is kept on top of `maxCount`, and under
+// `maxBytes` while it fits beside the newest one. A single checkpoint larger
+// than the whole budget is evicted immediately.
+template <typename T, typename BytesOf, typename PinClassOf>
+void appendProcessCheckpointPinnedClasses(
     std::deque<T>& checkpoints, T checkpoint, const CheckpointPolicy& policy,
-    BytesOf bytesOf, IsPinned isPinned) {
+    BytesOf bytesOf, PinClassOf pinClassOf) {
   checkpoints.push_back(std::move(checkpoint));
   if (policy.maxCount == 0) {
     checkpoints.clear();
@@ -193,29 +196,60 @@ void appendProcessCheckpoint(
     return sum;
   };
   while (!checkpoints.empty()) {
-    size_t pinned = checkpoints.size();
+    std::vector<size_t> pinned;
+    std::vector<int> seenClasses;
     for (size_t i = checkpoints.size(); i > 0; --i) {
-      if (isPinned(checkpoints[i - 1])) {
-        pinned = i - 1;
-        break;
+      const int pinClass = pinClassOf(checkpoints[i - 1]);
+      if (pinClass != 0 &&
+          std::find(seenClasses.begin(), seenClasses.end(), pinClass) ==
+              seenClasses.end()) {
+        seenClasses.push_back(pinClass);
+        pinned.push_back(i - 1);
       }
     }
-    const bool pinnedIsExtra = pinned + policy.maxCount < checkpoints.size();
-    const size_t countLimit = policy.maxCount + (pinnedIsExtra ? 1 : 0);
+    size_t extra = 0;
+    for (const size_t index : pinned) {
+      if (index + policy.maxCount < checkpoints.size()) {
+        ++extra;
+      }
+    }
+    const size_t countLimit = policy.maxCount + extra;
     if (checkpoints.size() <= countLimit &&
         (policy.maxBytes == 0 || totalBytes() <= policy.maxBytes)) {
       break;
     }
     // The newest checkpoint is the one the next tool round restores.
-    const bool pairFits =
-        policy.maxBytes == 0 ||
-        bytesOf(checkpoints.front()) + bytesOf(checkpoints.back()) <=
-            policy.maxBytes;
-    const size_t victim =
-        pinned == 0 && checkpoints.size() > 2 && pairFits ? 1 : 0;
+    const auto isProtected = [&](size_t index) {
+      if (std::find(pinned.begin(), pinned.end(), index) == pinned.end()) {
+        return false;
+      }
+      return policy.maxBytes == 0 ||
+             bytesOf(checkpoints[index]) + bytesOf(checkpoints.back()) <=
+                 policy.maxBytes;
+    };
+    size_t victim = 0;
+    while (victim + 1 < checkpoints.size() && checkpoints.size() > 2 &&
+           isProtected(victim)) {
+      ++victim;
+    }
+    if (victim + 1 >= checkpoints.size()) {
+      victim = 0;
+    }
     checkpoints.erase(
         checkpoints.begin() + static_cast<std::ptrdiff_t>(victim));
   }
+}
+
+template <typename T, typename BytesOf, typename IsPinned>
+void appendProcessCheckpoint(
+    std::deque<T>& checkpoints, T checkpoint, const CheckpointPolicy& policy,
+    BytesOf bytesOf, IsPinned isPinned) {
+  appendProcessCheckpointPinnedClasses(
+      checkpoints,
+      std::move(checkpoint),
+      policy,
+      bytesOf,
+      [&isPinned](const T& entry) { return isPinned(entry) ? 1 : 0; });
 }
 
 template <typename T, typename BytesOf>

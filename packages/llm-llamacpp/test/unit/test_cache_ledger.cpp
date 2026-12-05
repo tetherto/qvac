@@ -264,6 +264,53 @@ TEST(CacheLedger, ByteBudgetKeepsTheUserTurnCheckpointWhileThePairFits) {
   EXPECT_EQ(tight.front().id, 2);
 }
 
+namespace {
+struct PinnedCheckpoint {
+  int id = 0;
+  bool endsAtUserTurn = false;
+  bool sharedPrefix = false;
+};
+const auto kPinnedOneByte = [](const PinnedCheckpoint&) { return uint64_t{1}; };
+const auto kPinClassOf = [](const PinnedCheckpoint& c) {
+  if (c.sharedPrefix) {
+    return 2;
+  }
+  return c.endsAtUserTurn ? 1 : 0;
+};
+} // namespace
+
+TEST(CacheLedger, SharedPrefixCheckpointSurvivesLaterUserTurns) {
+  std::deque<PinnedCheckpoint> checkpoints;
+  const cache::CheckpointPolicy policy{};
+  cache::appendProcessCheckpointPinnedClasses(
+      checkpoints,
+      PinnedCheckpoint{1, false, true},
+      policy,
+      kPinnedOneByte,
+      kPinClassOf);
+  for (int id = 2; id <= 4; ++id) {
+    cache::appendProcessCheckpointPinnedClasses(
+        checkpoints,
+        PinnedCheckpoint{id, true, false},
+        policy,
+        kPinnedOneByte,
+        kPinClassOf);
+  }
+  ASSERT_EQ(checkpoints.size(), 2u);
+  EXPECT_EQ(checkpoints.front().id, 1);
+  EXPECT_EQ(checkpoints.back().id, 4);
+
+  cache::appendProcessCheckpointPinnedClasses(
+      checkpoints,
+      PinnedCheckpoint{5, false, true},
+      policy,
+      kPinnedOneByte,
+      kPinClassOf);
+  ASSERT_EQ(checkpoints.size(), 2u) << "a newer shared prefix replaces the old";
+  EXPECT_EQ(checkpoints.front().id, 4);
+  EXPECT_EQ(checkpoints.back().id, 5);
+}
+
 TEST(CacheLedger, ParseCheckpointPolicyDefaultsWhenAbsent) {
   std::unordered_map<std::string, std::string> config{{"ctx_size", "4096"}};
   const cache::CheckpointPolicy policy = cache::parseCheckpointPolicy(config);
