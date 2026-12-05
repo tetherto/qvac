@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { CompletionRun } from '@qvac/sdk'
 import { createServer } from '../helpers/server.js'
 import { openaiState } from '@/serve/extensions/openai/state'
-import { JSON_HEADERS } from '../helpers/http.js'
+import { JSON_HEADERS, collectSSE } from '../helpers/http.js'
 
 const CONFIG = {
   serve: {
@@ -90,5 +90,113 @@ describe('serve: stop sequences on a match', () => {
     assert.equal(res.json().choices[0].text, 'keep this ')
     assert.equal(res.json().choices[0].finish_reason, 'stop')
     assert.deepEqual(cancelled, ['stop-request'])
+  })
+})
+
+function stubRound(text: string, toolCalls: unknown[] = []): CompletionRun {
+  async function* events(): AsyncGenerator<unknown> {
+    let seq = 0
+    yield { type: 'contentDelta', seq: seq++, text }
+    for (const call of toolCalls) yield { type: 'toolCall', seq: seq++, call }
+    yield { type: 'completionDone', seq: seq++, stopReason: 'eos' }
+  }
+  return {
+    requestId: `round-${text}`,
+    events: events(),
+    final: Promise.resolve(undefined)
+  } as unknown as CompletionRun
+}
+
+describe('serve: stop sequences on a streamed chat', () => {
+  const TOOL = {
+    type: 'function',
+    function: { name: 'weather', parameters: { type: 'object', properties: {} } },
+    defer_loading: true
+  }
+
+  async function streamChat(
+    t: Parameters<typeof createServer>[0],
+    rounds: CompletionRun[],
+    extra: Record<string, unknown>
+  ) {
+    const app = await createServer(t, {
+      config: {
+        serve: {
+          models: {
+            'test-llm': {
+              model: 'QWEN3_600M_INST_Q4',
+              preload: false,
+              config: { ctxSize: 2048, tools: true }
+            }
+          }
+        }
+      },
+      loadModelOverride: () => Promise.resolve('mock-model-id')
+    })
+    const cancelled: string[] = []
+    const state = openaiState(app.qvac)
+    let round = 0
+    state.completionOverride = (() => rounds[round++]!) as never
+    state.cancelOverride = ((opts: { requestId: string }) => {
+      cancelled.push(opts.requestId)
+      return Promise.resolve()
+    }) as never
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: JSON_HEADERS,
+      payload: {
+        model: 'test-llm',
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: true,
+        ...extra
+      }
+    })
+    assert.equal(res.statusCode, 200, res.payload)
+    const chunks = collectSSE(res.payload)
+      .map((e) => e.data)
+      .filter((d): d is { choices: Array<Record<string, unknown>> } => typeof d === 'object')
+      .flatMap((d) => d.choices ?? [])
+    const content = chunks
+      .map((c) => (c['delta'] as { content?: string } | undefined)?.content ?? '')
+      .join('')
+    const finish = chunks.map((c) => c['finish_reason']).filter(Boolean)
+    return { content, finish, cancelled, rounds: round }
+  }
+
+  it('emits a held-back tail that never completed a match', { timeout: 15000 }, async (t) => {
+    const r = await streamChat(t, [stubRound('keep EN')], { stop: 'END' })
+    assert.equal(r.content, 'keep EN')
+    assert.deepEqual(r.finish, ['stop'])
+    assert.deepEqual(r.cancelled, [])
+  })
+
+  it('matches a stop string split across tool_search rounds', { timeout: 15000 }, async (t) => {
+    const r = await streamChat(
+      t,
+      [
+        stubRound('a EN', [{ id: 'c1', name: 'tool_search', arguments: { query: 'weather' } }]),
+        stubRound('D b')
+      ],
+      { stop: 'END', tools: [TOOL] }
+    )
+    assert.equal(r.rounds, 2)
+    assert.equal(r.content, 'a ')
+    assert.deepEqual(r.finish, ['stop'])
+    assert.deepEqual(r.cancelled, ['round-D b'])
+  })
+
+  it('carries an unmatched tail into the next round', { timeout: 15000 }, async (t) => {
+    const r = await streamChat(
+      t,
+      [
+        stubRound('a EN', [{ id: 'c1', name: 'tool_search', arguments: { query: 'weather' } }]),
+        stubRound('X b')
+      ],
+      { stop: 'END', tools: [TOOL] }
+    )
+    assert.equal(r.content, 'a ENX b')
+    assert.deepEqual(r.finish, ['stop'])
+    assert.deepEqual(r.cancelled, [])
   })
 })

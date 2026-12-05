@@ -2,6 +2,7 @@ import type { CompletionRun, ToolCall } from '@qvac/sdk'
 import {
   drainCompletion as drainCompletionRun,
   type DrainedCompletion,
+  type StopMatcher,
   type StopSequenceOptions
 } from '@/serve/core/completion'
 
@@ -9,10 +10,11 @@ export type OpenAiFinishReason = 'stop' | 'length' | 'tool_calls'
 
 export function stopOptions(
   sequences: string[] | undefined,
-  cancelFn: StopSequenceOptions['cancelFn']
+  cancelFn: StopSequenceOptions['cancelFn'],
+  matcher?: StopMatcher
 ): StopSequenceOptions | undefined {
   if (!sequences) return undefined
-  return cancelFn ? { sequences, cancelFn } : { sequences }
+  return { sequences, ...(cancelFn ? { cancelFn } : {}), ...(matcher ? { matcher } : {}) }
 }
 
 export interface DrainedOpenAICompletion extends DrainedCompletion {

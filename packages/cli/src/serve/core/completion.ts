@@ -4,6 +4,8 @@ import { HttpError } from '@/serve/lib/http-error'
 
 export interface StopSequenceOptions {
   sequences: string[]
+  // Shared across runs that stream into one response; the caller flushes it at the end.
+  matcher?: StopMatcher
   // Test seam; production uses the SDK's `cancel`.
   cancelFn?: (opts: { requestId: string }) => Promise<void>
 }
@@ -130,7 +132,9 @@ export async function drainCompletion(
   let stats: CompletionStats | undefined
   let stopReason: string | undefined
   let rawFullText: string | undefined
-  const matcher = stop && stop.sequences.length > 0 ? createStopMatcher(stop.sequences) : undefined
+  const matcher =
+    stop?.matcher ??
+    (stop && stop.sequences.length > 0 ? createStopMatcher(stop.sequences) : undefined)
   let stopped = false
 
   function emitContent(chunk: string): void {
@@ -189,7 +193,7 @@ export async function drainCompletion(
     stopReason = 'stopSequence'
     await result.final.catch(() => {})
   } else {
-    if (matcher) emitContent(matcher.flush())
+    if (matcher && !stop?.matcher) emitContent(matcher.flush())
     if (stopReason === 'cancelled') {
       await result.final
     }

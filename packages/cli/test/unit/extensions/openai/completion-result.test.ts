@@ -280,6 +280,32 @@ describe('drainCompletion stop sequences', () => {
     assert.equal(r.finishReason, 'stop')
   })
 
+  it('matches a stop string split across runs that share a matcher', async () => {
+    const cancel = recordCancel()
+    const streamed: string[] = []
+    const matcher = createStopMatcher(['END'])
+    const stop = { sequences: ['END'], matcher, cancelFn: cancel.cancelFn }
+    const first = await drainCompletion(
+      fakeRun({ tokens: ['a EN'], stopReason: 'eos' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      stop
+    )
+    assert.equal(first.stopStringMatched, false)
+    assert.equal(streamed.join(''), 'a ')
+    const second = await drainCompletion(
+      fakeRun({ tokens: ['D b'], stopReason: 'eos' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      stop
+    )
+    assert.equal(second.stopStringMatched, true)
+    assert.equal(streamed.join(''), 'a ')
+    assert.deepEqual(cancel.calls, ['test-request-id'])
+  })
+
   it('keeps the run untouched when no stop string appears', async () => {
     const cancel = recordCancel()
     const streamed: string[] = []

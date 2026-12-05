@@ -8,6 +8,7 @@ import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import {
   accumulateUsage,
   cachedTokensFromStats,
+  createStopMatcher,
   formatToolErrors,
   inputTokensFromStats
 } from '@/serve/core/completion'
@@ -388,9 +389,12 @@ async function runStreaming(
     let turnHistory = history
     let drained
     let total: DrainedOpenAICompletion | undefined
+    function emit(delta: ChatCompletionDelta): void {
+      sendSSE(raw, chunk(delta, null))
+    }
+    // One matcher for the whole stream: a stop string can span two search rounds.
+    const stopMatcher = p.stopSequences ? createStopMatcher(p.stopSequences) : undefined
     for (let round = 0; ; round++) {
-      const emit = (delta: ChatCompletionDelta) => sendSSE(raw, chunk(delta, null))
-
       const result = completionFn({
         modelId: p.sdkModelId,
         history: turnHistory,
@@ -409,7 +413,7 @@ async function runStreaming(
         (token) => emit({ content: token }),
         (token) => emit({ reasoning_content: token }),
         undefined,
-        stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
+        stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride, stopMatcher)
       )
       total = accumulateUsage(total, drained)
 
@@ -425,6 +429,10 @@ async function runStreaming(
       if (!extended) break
       // The search turn loaded definitions; ask again with them in the history.
       turnHistory = extended
+    }
+    if (stopMatcher && !drained.stopStringMatched) {
+      const rest = stopMatcher.flush()
+      if (rest) emit({ content: rest })
     }
 
     const { toolCalls, toolErrors, stats, completionTokens, finishReason } = stripToolSearchCalls(
