@@ -32,12 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model whose output projection is tied to the decoder embeddings gets a
   repacked copy of them (about 34 MB for IndicTrans2 200M q4_0); the
   embeddings stay in place for the token lookup.
-- IndicTrans2 en-indic 200M q4_0, 4 beams, FLORES-200 en->hin on CPU: 2.1x to
-  3.7x faster per sentence across Apple M2, Neoverse-N2, AMD EPYC and Intel
-  Xeon, with BLEU within 0.1 on all 1012 sentences. Greedy decoding is 1.2x
-  to 1.5x faster. On Intel Xeon 6975P the 4-beam gain needs the x86 repack
+- IndicTrans2 en-indic 200M q4_0, 4 beams, FLORES-200 en->hin on CPU: 2.6x to
+  3.6x faster per sentence across Apple M1 and M2, Neoverse-N2, AMD EPYC,
+  Intel Xeon and Windows x64, with BLEU within 0.2. Greedy decoding is 1.2x to
+  1.8x faster. On Intel Xeon 6975P the 4-beam gain needs the x86 repack
   `vzeroupper` fix in `qvac-fabric-llm.cpp`; without it the 4-beam time there
   stays about the same.
+- `setBeamSize` rejects a beam width whose beam search KV cache would not fit,
+  and decoding returns an error for one instead of allocating. Beam scoring
+  threads are always joined, and a scoring error is reported after they finish
+  instead of ending the process.
 
 ### Fixed
 
