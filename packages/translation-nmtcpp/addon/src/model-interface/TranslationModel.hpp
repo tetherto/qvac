@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include "NmtLazyInitializeBackend.hpp"
 #include "nmt.hpp"
@@ -98,6 +99,13 @@ public:
 
   void cancel() const override;
 
+  /**
+   * Splits text into sentences after '.', '!', '?' or the danda (U+0964)
+   * when followed by whitespace. Each sentence keeps its punctuation and has
+   * surrounding whitespace trimmed; empty pieces are dropped.
+   */
+  static std::vector<std::string> splitIntoSentences(const std::string& text);
+
 #ifdef QVAC_TRANSLATION_NMTCPP_TESTING
   [[nodiscard]] const NmtMainGpu& mainGpuForTesting() const { return mainGpu_; }
 
@@ -106,6 +114,10 @@ public:
   }
 
   [[nodiscard]] int gpuDeviceForTesting() const { return gpuDevice_; }
+
+  [[nodiscard]] nmt_context* nmtContextForTesting() const {
+    return nmtCtx_.get();
+  }
 #endif
 
 private:
@@ -116,6 +128,11 @@ private:
   void updateConfig();
 
   std::string processString(const std::string& text);
+
+  // Runs one GGML translation pass. Returns false when the input or output
+  // does not fit the model's encoder or decoder context; throws on any other
+  // failure.
+  bool translateOnce(const std::string& input, std::string& output);
 
   mutable std::mutex mtx_;
 

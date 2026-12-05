@@ -390,3 +390,176 @@ TEST_P(NmtCppModelWrapperTest, ModelApi_Process_EmptyInput_NoThrow) {
   TranslationModel wrapper(getValidModelPath());
   EXPECT_NO_THROW(wrapper.process(make_empty_input()));
 }
+
+// ============================================================================
+// Long input: inputs longer than the encoder context, or whose translation is
+// longer than the decoder context, are translated sentence by sentence instead
+// of coming back empty or with sentences missing.
+// ============================================================================
+
+namespace {
+
+int countDanda(const std::string& text) {
+  const std::string danda = "\xE0\xA5\xA4"; // U+0964
+  int count = 0;
+  for (size_t pos = text.find(danda); pos != std::string::npos;
+       pos = text.find(danda, pos + danda.size())) {
+    ++count;
+  }
+  return count;
+}
+
+// Twelve sentences. All twelve are longer than the encoder context
+// (n_encoder_ctx, 256 tokens); the first ten fit in it, but their translation
+// is longer than the decoder context (n_decoder_ctx, 256 tokens).
+const std::vector<std::string> kSentences = {
+    "The village library opened its doors again last spring after being closed "
+    "for nearly three years because of repairs to the roof.",
+    "Dr. Meera Rao, who has run the library since it was founded, said that "
+    "more than four hundred families signed up during the first month.",
+    "Children now come every afternoon to read comic books, finish their "
+    "homework and borrow picture books for their younger brothers and sisters.",
+    "On weekends the main hall is used for free classes in computers, sewing "
+    "and basic accounting for small shop owners.",
+    "A group of retired teachers volunteers there twice a week to help "
+    "students prepare for their school examinations.",
+    "The library also started a small mobile service that carries books by "
+    "bicycle to farms that are far from the main road.",
+    "Last month the district council promised to pay for new shelves, better "
+    "lighting and a reading corner for people who cannot see well.",
+    "Many parents say that the library has become the safest and quietest "
+    "place in the village for their children to spend time.",
+    "Some older residents visit every morning simply to read the newspapers "
+    "and talk with their friends over a cup of tea.",
+    "The librarian hopes to add a section of books in local languages so that "
+    "more grandparents can read stories to their grandchildren.",
+    "Next year the library plans to hold its first book fair, inviting authors "
+    "and publishers from the nearby towns.",
+    "Everyone involved agrees that a building full of books has changed the "
+    "daily life of the village in ways nobody expected.",
+};
+
+std::string joinSentences(size_t count) {
+  std::string text;
+  for (size_t i = 0; i < count; ++i) {
+    text += (i == 0 ? "" : " ") + kSentences[i];
+  }
+  return text;
+}
+
+std::string translate(TranslationModel& wrapper, const std::string& text) {
+  return std::any_cast<std::string>(
+      wrapper.process(std::string("eng_Latn hin_Deva ") + text));
+}
+
+std::unique_ptr<TranslationModel> loadModel(int64_t beamSize) {
+  auto wrapper = std::make_unique<TranslationModel>(
+      qvac_lib_inference_addon_nmt::test_indic::getValidModelPath());
+  wrapper->setConfig({{"beamsize", beamSize}});
+  wrapper->load();
+  return wrapper;
+}
+
+int64_t totalTokens(const TranslationModel& wrapper) {
+  for (const auto& [name, value] : wrapper.runtimeStats()) {
+    if (name == "totalTokens") {
+      return std::get<int64_t>(value);
+    }
+  }
+  return -1;
+}
+
+} // namespace
+
+TEST(NmtIndicLongInput, SplitIntoSentences) {
+  using Sentences = std::vector<std::string>;
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("One. Two! Three? Four"),
+      (Sentences{"One.", "Two!", "Three?", "Four"}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Dr. Rao met J. K. Singh at 3.5 km. They talked."),
+      (Sentences{"Dr. Rao met J. K. Singh at 3.5 km.", "They talked."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "It costs 5 rupees, e.g. today. done"),
+      (Sentences{"It costs 5 rupees, e.g. today. done"}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xE0\xA4\x95\xE0\xA5\xA4 \xE0\xA4\x96\xE0\xA5\xA4"),
+      (Sentences{"\xE0\xA4\x95\xE0\xA5\xA4", "\xE0\xA4\x96\xE0\xA5\xA4"}));
+  // Double danda, as the preprocessing leaves it after transliteration.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xE0\xA4\x95 \xE0\xA5\xA5 \xE0\xA4\x96 \xE0\xA5\xA4"),
+      (Sentences{"\xE0\xA4\x95 \xE0\xA5\xA5", "\xE0\xA4\x96 \xE0\xA5\xA4"}));
+  // Urdu, Kashmiri and Sindhi: Arabic full stop and question mark.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xDB\x8C\xDB\x81 \xDB\x94 \xDA\xA9\xDB\x8C\xD8\xA7 \xD8\x9F "
+          "\xD8\xAA\xDB\x8C\xD8\xB3\xD8\xB1\xD8\xA7 \xDB\x94"),
+      (Sentences{
+          "\xDB\x8C\xDB\x81 \xDB\x94",
+          "\xDA\xA9\xDB\x8C\xD8\xA7 \xD8\x9F",
+          "\xD8\xAA\xDB\x8C\xD8\xB3\xD8\xB1\xD8\xA7 \xDB\x94"}));
+  // Santali: Ol Chiki mucaad and double mucaad.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xE1\xB1\xB1 \xE1\xB1\xBE \xE1\xB1\xA2 \xE1\xB1\xBF \xE1\xB1\xA0"),
+      (Sentences{
+          "\xE1\xB1\xB1 \xE1\xB1\xBE",
+          "\xE1\xB1\xA2 \xE1\xB1\xBF",
+          "\xE1\xB1\xA0"}));
+  // Manipuri: Meetei Mayek cheikhei.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "\xEA\xAF\x83 \xEA\xAF\xAB \xEA\xAF\x91 \xEA\xAF\xAB"),
+      (Sentences{"\xEA\xAF\x83 \xEA\xAF\xAB", "\xEA\xAF\x91 \xEA\xAF\xAB"}));
+  EXPECT_TRUE(TranslationModel::splitIntoSentences("   ").empty());
+}
+
+class NmtIndicLongInputDecoding : public ::testing::TestWithParam<int64_t> {};
+
+INSTANTIATE_TEST_SUITE_P(
+    BeamAndGreedy, NmtIndicLongInputDecoding, ::testing::Values(4, 1),
+    [](const ::testing::TestParamInfo<int64_t>& info) {
+      return info.param == 1 ? std::string("Greedy")
+                             : "Beam" + std::to_string(info.param);
+    });
+
+// Input longer than the encoder context: translated sentence by sentence.
+TEST_P(NmtIndicLongInputDecoding, InputOverEncoderContextKeepsEverySentence) {
+  auto wrapper = loadModel(GetParam());
+  const std::string output = translate(*wrapper, joinSentences(12));
+  EXPECT_EQ(countDanda(output), 12) << output;
+}
+
+// Input that fits the encoder context but whose translation does not fit the
+// decoder context: one pass reports an incomplete output, and the wrapper
+// falls back to sentence by sentence.
+TEST_P(NmtIndicLongInputDecoding, OutputOverDecoderContextKeepsEverySentence) {
+  auto wrapper = loadModel(GetParam());
+  nmt_context* ctx = wrapper->nmtContextForTesting();
+  const std::string input = "eng_Latn hin_Deva " + joinSentences(10);
+
+  nmtResetState(ctx);
+  ASSERT_EQ(nmt_full(ctx, input.c_str()), 0);
+  ASSERT_LE(
+      ctx->state->text_tokens.size(),
+      static_cast<size_t>(ctx->model.hparams.n_encoder_ctx));
+  EXPECT_FALSE(nmtOutputComplete(ctx));
+
+  const std::string output = translate(*wrapper, joinSentences(10));
+  EXPECT_EQ(countDanda(output), 10) << output;
+}
+
+// The token count covers every pass of a sentence-by-sentence translation,
+// like the timers it is divided by.
+TEST_P(NmtIndicLongInputDecoding, StatsCountEveryPass) {
+  auto wrapper = loadModel(GetParam());
+  wrapper->reset();
+  translate(*wrapper, joinSentences(12));
+  EXPECT_GT(
+      totalTokens(*wrapper),
+      wrapper->nmtContextForTesting()->model.hparams.n_decoder_ctx);
+}
