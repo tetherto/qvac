@@ -127,6 +127,14 @@ roll the request back on a cancel or failure; it is dropped when the request
 commits. Sliding-window models roll back by trimming and take no such
 snapshot.
 
+On hybrid and recurrent models a request that shares at least 256 tokens
+with the memory it found, but finds no checkpoint within them, also keeps a
+checkpoint where the last chat message within that shared prefix starts (after
+its last control token). Requests with the same system prompt and tools but
+different questions then decode only what follows it, from the third one on. The newest such checkpoint is kept on top of
+`cache_checkpoints`, like the newest one ending at a user message, and is not
+written to the `cacheKey` file.
+
 Templates that drop a previous answer's reasoning change the prompt right
 after that answer's header, so the history before it is the longest part the
 next turn shares. The default single checkpoint serves an ordinary next turn

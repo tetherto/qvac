@@ -1884,6 +1884,40 @@ TEST(CacheHistoryCheckpointTest, HybridThinkingChatReusesTheHistory) {
   fs::remove(cacheFile);
 }
 
+// Keyless requests that share only a long system prompt: before shared-prefix
+// checkpoints every one of them re-prefilled it on a hybrid model.
+TEST(CachePrefixCheckpointTest, HybridRequestsReuseASharedSystemPrompt) {
+  const test_common::TestModelPath modelPath = hybridModelPath();
+  if (!modelPath.found()) {
+    GTEST_SKIP() << modelPath.missingMessage();
+  }
+  auto model = loadHybridChatModel(modelPath, nullptr);
+  ASSERT_TRUE(model->isLoaded());
+  auto* text =
+      dynamic_cast<TextLlmContext*>(LlamaModelTestPeer::llmContext(*model));
+  ASSERT_NE(text, nullptr);
+
+  std::string system = "Answer from this parts catalogue.\n";
+  for (int i = 0; i < 60; ++i) {
+    system += "Part " + std::to_string(1000 + i) + " is a bracket rated for " +
+              std::to_string(10 + i) + " kilograms.\n";
+  }
+  const auto ask = [&](const std::string& question) {
+    LlamaModel::Prompt prompt;
+    prompt.input = chatInput({{"system", system}, {"user", question}});
+    return model->processPrompt(prompt);
+  };
+
+  ASSERT_FALSE(ask("Which part is rated for 12 kilograms?").empty());
+  ASSERT_FALSE(ask("Which part is rated for 40 kilograms?").empty());
+  EXPECT_EQ(text->sharedPrefixCheckpointCountForTesting(), 1u);
+
+  ASSERT_FALSE(ask("What is part 1007 rated for?").empty());
+  EXPECT_GE(text->lastCacheReuseForTesting(), 256u)
+      << "the third request re-prefilled the shared system prompt";
+  EXPECT_EQ(text->sharedPrefixCheckpointCountForTesting(), 1u);
+}
+
 namespace {
 
 std::unique_ptr<LlamaModel> loadHybridToolsModel(

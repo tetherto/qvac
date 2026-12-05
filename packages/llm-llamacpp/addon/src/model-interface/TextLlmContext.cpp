@@ -39,6 +39,22 @@ using namespace qvac_lib_inference_addon_llama::utils;
 
 namespace {
 
+// Below this a recurrent-state snapshot costs more than the prefill it saves.
+constexpr size_t MIN_PREFIX_CHECKPOINT_ENTRIES = 256;
+
+// End of the last control token in (from, to], where a chat message starts; 0
+// when there is none.
+size_t lastMessageStart(
+    const llama_vocab* vocab, const std::vector<llama_token>& tokens,
+    size_t from, size_t to) {
+  for (size_t i = to; i > from; --i) {
+    if (llama_vocab_is_control(vocab, tokens[i - 1])) {
+      return i;
+    }
+  }
+  return 0;
+}
+
 bool isFileInitialized(const std::filesystem::path& path) {
   std::error_code errorCode;
   const auto size = std::filesystem::file_size(path, errorCode);
@@ -567,6 +583,11 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
           ? std::optional<llama_pos>(
                 static_cast<llama_pos>(*plan.checkpointAtTextTokens))
           : std::nullopt;
+  const std::optional<llama_pos> prefixCheckpointAt =
+      plan.prefixCheckpointAtTextTokens.has_value()
+          ? std::optional<llama_pos>(
+                static_cast<llama_pos>(*plan.prefixCheckpointAtTextTokens))
+          : std::nullopt;
 
   // Captured AFTER `preparePrefill` so the anchor reflects any position
   // change that preparation made. The scheduler admission takes the same
@@ -654,9 +675,12 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
       return {.ok = false, .cancelled = true, .rollbackOk = rollbackOk};
     }
     textBatch->n_tokens = 0;
-    const llama_pos chunkEnd =
-        checkpointAt.has_value() && tokenIndex < *checkpointAt ? *checkpointAt
-                                                               : nTokens;
+    llama_pos chunkEnd = nTokens;
+    if (prefixCheckpointAt.has_value() && tokenIndex < *prefixCheckpointAt) {
+      chunkEnd = *prefixCheckpointAt;
+    } else if (checkpointAt.has_value() && tokenIndex < *checkpointAt) {
+      chunkEnd = *checkpointAt;
+    }
     // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,bugprone-narrowing-conversions,readability-implicit-bool-conversion,readability-identifier-naming)
     for (; tokenIndex < chunkEnd && textBatch->n_tokens < params_.n_batch;
          tokenIndex++) {
@@ -690,6 +714,9 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
       stopGeneration_.store(true);
     }
     // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,bugprone-narrowing-conversions,readability-implicit-bool-conversion,readability-identifier-naming)
+    if (prefixCheckpointAt.has_value() && tokenIndex == *prefixCheckpointAt) {
+      capturePrefixCheckpoint(nPast_);
+    }
     if (checkpointAt.has_value() && tokenIndex == *checkpointAt) {
       captureHistoryCheckpoint(nPast_);
     }
@@ -764,6 +791,7 @@ PrefillPlan TextLlmContext::preparePrefill(
   };
 
   std::optional<size_t> checkpointAt;
+  std::optional<size_t> prefixCheckpointAt;
   if (cacheReconciliationEnabled_) {
     const size_t fullSize = inputTokens.size();
     // Reconciliation trims or replaces the cached conversation, so a prompt
@@ -805,13 +833,27 @@ PrefillPlan TextLlmContext::preparePrefill(
         historyCheckpointEntries_ = 0;
       }
     }
+    // Only inside what is decoded, and before the end-of-history checkpoint.
+    if (prefixCheckpointEntries_ > 0) {
+      const size_t reused = fullSize - inputTokens.size();
+      const size_t limit =
+          historyCheckpointEntries_ > 0 ? historyCheckpointEntries_ : fullSize;
+      if (prefixCheckpointEntries_ > reused &&
+          prefixCheckpointEntries_ < limit) {
+        prefixCheckpointAt = prefixCheckpointEntries_ - reused;
+      } else {
+        prefixCheckpointEntries_ = 0;
+      }
+    }
   }
 
   throwIfOverflows(nPast_, inputTokens.size());
 
   spec_.setPromptEnd(nPast_ + static_cast<llama_pos>(inputTokens.size()));
   return PrefillPlan{
-      .tokens = std::move(inputTokens), .checkpointAtTextTokens = checkpointAt};
+      .tokens = std::move(inputTokens),
+      .checkpointAtTextTokens = checkpointAt,
+      .prefixCheckpointAtTextTokens = prefixCheckpointAt};
 }
 
 void TextLlmContext::syncPosition(llama_pos currentPos) {
@@ -1484,6 +1526,7 @@ void TextLlmContext::restoreCacheStateTokens(
   residentStateBorrowed_ = false;
   cacheCheckpoints_.clear();
   pendingHistoryCheckpoint_.reset();
+  pendingPrefixCheckpoint_.reset();
 }
 
 void TextLlmContext::clearCacheReconciliationState() {
@@ -1495,6 +1538,8 @@ void TextLlmContext::clearCacheReconciliationState() {
   cacheCheckpoints_.clear();
   pendingHistoryCheckpoint_.reset();
   historyCheckpointEntries_ = 0;
+  pendingPrefixCheckpoint_.reset();
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = false;
   cacheRequestRolledBack_ = false;
 }
@@ -1507,6 +1552,8 @@ void TextLlmContext::beginCacheRequest() {
   discardPendingResidentToken();
   pendingHistoryCheckpoint_.reset();
   historyCheckpointEntries_ = 0;
+  pendingPrefixCheckpoint_.reset();
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = true;
   cacheRequestRolledBack_ = false;
   preRequestNPast_ = nPast_;
@@ -1741,6 +1788,17 @@ std::vector<llama_token> TextLlmContext::reconcilePrompt(
       nPast_ = 0;
       checkpoint = "cold";
     }
+    // Checkpoint the re-decoded shared prefix at a message start, which
+    // prompts that differ inside the next message (other questions) share.
+    if (cacheCheckpointPolicy_.maxCount > 0) {
+      const size_t messageStart =
+          lastMessageStart(modelCtx_.vocab, fullPrompt, reuse, reuseTarget);
+      if (messageStart >= reuse + MIN_PREFIX_CHECKPOINT_ENTRIES) {
+        prefixCheckpointEntries_ = messageStart;
+      } else if (reuseTarget >= reuse + MIN_PREFIX_CHECKPOINT_ENTRIES) {
+        prefixCheckpointEntries_ = reuseTarget;
+      }
+    }
     // The restore (or the clear) replaced the memory the pre-request snapshot
     // describes: the KV cells past the checkpoint are gone, and a partial
     // snapshot holds no KV to bring them back. Roll this request back to the
@@ -1835,15 +1893,35 @@ void TextLlmContext::commitCacheRequest() {
   // checkpoints stop before each answer, so with two kept the older one also
   // serves an edit of the last user message.
   preRequestCacheSnapshot_.clear();
+  // Neither pinned class may push the other out under `cache_checkpoints`.
+  const auto bytesOf = [](const CacheCheckpoint& entry) {
+    return entry.state.bytes();
+  };
+  const auto pinClassOf = [](const CacheCheckpoint& entry) {
+    if (entry.sharedPrefix) {
+      return 2;
+    }
+    return entry.endsAtUserTurn ? 1 : 0;
+  };
+  if (pendingPrefixCheckpoint_.has_value()) {
+    cache::appendProcessCheckpointPinnedClasses(
+        cacheCheckpoints_,
+        std::move(*pendingPrefixCheckpoint_),
+        cacheCheckpointPolicy_,
+        bytesOf,
+        pinClassOf);
+    pendingPrefixCheckpoint_.reset();
+  }
   if (pendingHistoryCheckpoint_.has_value()) {
-    cache::appendProcessCheckpoint(
+    cache::appendProcessCheckpointPinnedClasses(
         cacheCheckpoints_,
         std::move(*pendingHistoryCheckpoint_),
         cacheCheckpointPolicy_,
-        [](const CacheCheckpoint& entry) { return entry.state.bytes(); },
-        [](const CacheCheckpoint& entry) { return entry.endsAtUserTurn; });
+        bytesOf,
+        pinClassOf);
     pendingHistoryCheckpoint_.reset();
   }
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = false;
   cacheRequestRolledBack_ = false;
 }
@@ -1888,10 +1966,45 @@ void TextLlmContext::captureHistoryCheckpoint(llama_pos pos) {
   pendingHistoryCheckpoint_ = std::move(checkpoint);
 }
 
+void TextLlmContext::capturePrefixCheckpoint(llama_pos pos) {
+  if (!needsFullStateSnapshot_ || !cacheRequestActive_ ||
+      prefixCheckpointEntries_ == 0) {
+    return;
+  }
+  cache::Ledger ledger = pendingPromptLedger_;
+  ledger.truncate(prefixCheckpointEntries_);
+  if (ledger.positions() != pos) {
+    QLOG_IF(
+        Priority::WARNING,
+        string_format(
+            "[TextLlm] skipping shared-prefix checkpoint: memory ends at %d, "
+            "prefix at %d\n",
+            pos,
+            ledger.positions()));
+    return;
+  }
+  CacheCheckpoint checkpoint{.ledger = std::move(ledger), .sharedPrefix = true};
+  if (!snapshotSequenceState(
+          modelCtx_.lctx,
+          seqId_,
+          pos,
+          checkpoint.state,
+          cacheCheckpointPolicy_.storage,
+          snapshotScope_,
+          cacheCheckpointPolicy_.directory)) {
+    QLOG_IF(
+        Priority::WARNING,
+        "[TextLlm] failed to capture shared-prefix checkpoint\n");
+    return;
+  }
+  pendingPrefixCheckpoint_ = std::move(checkpoint);
+}
+
 bool TextLlmContext::restorePreRequestCacheState() {
   bool ok = true;
   discardPendingResidentToken();
   pendingHistoryCheckpoint_.reset();
+  pendingPrefixCheckpoint_.reset();
   if (!preRequestCacheSnapshot_.empty()) {
     ok = restoreSequenceState(modelCtx_.lctx, seqId_, preRequestCacheSnapshot_);
   } else {
@@ -2224,6 +2337,8 @@ void TextLlmContext::resetStateKeepingMemory(bool resetStats) {
   preRequestCacheSnapshot_.clear();
   pendingHistoryCheckpoint_.reset();
   historyCheckpointEntries_ = 0;
+  pendingPrefixCheckpoint_.reset();
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = false;
   cacheRequestRolledBack_ = false;
   utf8Buffer_.clear();
