@@ -41,7 +41,9 @@ import {
   unloadModelRequestSchema,
   unloadModelResponseSchema,
   deleteCacheRequestSchema,
-  deleteCacheResponseSchema
+  deleteCacheResponseSchema,
+  cleanupStorageRequestSchema,
+  cleanupStorageResponseSchema
 } from '@/schemas/model-ops'
 import {
   transcribeRequestSchema,
@@ -173,6 +175,7 @@ export const requestSchema = z.union([
   cancelRequestSchema,
   vectorIndexRequestSchema,
   deleteCacheRequestSchema,
+  cleanupStorageRequestSchema,
   getModelInfoRequestSchema,
   getLoadedModelInfoRequestSchema,
   getSystemResourcesRequestSchema,
@@ -231,6 +234,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   errorResponseSchema,
   vectorIndexResponseSchema,
   deleteCacheResponseSchema,
+  cleanupStorageResponseSchema,
   getModelInfoResponseSchema,
   getLoadedModelInfoResponseSchema,
   getSystemResourcesResponseSchema,

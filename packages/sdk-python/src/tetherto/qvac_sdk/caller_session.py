@@ -42,6 +42,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "suspend",
         "resume",
         "deleteCache",
+        "cleanupStorage",
         "startRpcServer",
         "stopRpcServer",
         "openSession",

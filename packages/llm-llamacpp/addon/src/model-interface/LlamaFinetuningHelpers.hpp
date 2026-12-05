@@ -112,8 +112,17 @@ uint32_t parseLoraModules(const std::string& modulesStr);
 
 // Learning rate scheduling functions
 bool parseLrScheduler(const std::string& name, LoraLrScheduleType& outType);
+// Learning rate for the 1-based optimizer step `step` of `state.totalSteps`.
+// Steps outside [1, totalSteps] clamp to the first or last step. Every step
+// gets a rate above zero while lrInit is above zero, even with lrMin = 0.
 float schedulerLrForStep(const LoraLrSchedulerState& state, int64_t step);
 ggml_opt_optimizer_params schedulerOptimizerParams(void* userdata);
+// Optimizer steps a finetune takes, which the LR schedule spans. llama's
+// training loop walks each sample of nCtx tokens in nBatch-token chunks and
+// takes one optimizer step per chunk (micro-batches within a chunk
+// accumulate), so a sample is nCtx / nBatch steps.
+int64_t schedulerTotalOptimizerSteps(
+    int64_t epochs, int64_t trainSamples, int64_t nCtx, int64_t nBatch);
 
 // Checkpoint management functions
 std::filesystem::path

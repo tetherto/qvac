@@ -1394,6 +1394,101 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
+    name: 'INKLING2_MINI_26B_A3B_MULTIMODAL_NVFP4',
+    src: `registry://hf/ggml-org/Inkling-2-Mini-GGUF/resolve/0bdc580634ceac4c4d921f452777bf44228de9af/Inkling-2-Mini-NVFP4.gguf`,
+    registryPath:
+      'ggml-org/Inkling-2-Mini-GGUF/resolve/0bdc580634ceac4c4d921f452777bf44228de9af/Inkling-2-Mini-NVFP4.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 8074226,
+    blobBlockLength: 268982,
+    blobByteOffset: 529142234235,
+    modelId: 'Inkling-2-Mini-NVFP4.gguf',
+    addon: 'llm',
+    expectedSize: 17627963488,
+    sha256Checksum: 'd4fcaf47c7f3efbbe057bcf2e516076b7a517017308284b2032c92851edfbd37',
+    engine: 'llamacpp-completion',
+    quantization: 'nvfp4',
+    params: '26B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
+    name: 'QWEN3_8_27B_MULTIMODAL_NVFP4',
+    src: `registry://hf/ggml-org/Qwen3.8-27B-GGUF/resolve/04022f64f79dd60cc01a1916a0021683f6bf5a06/Qwen3.8-27B-NVFP4.gguf`,
+    registryPath:
+      'ggml-org/Qwen3.8-27B-GGUF/resolve/04022f64f79dd60cc01a1916a0021683f6bf5a06/Qwen3.8-27B-NVFP4.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7784688,
+    blobBlockLength: 289536,
+    blobByteOffset: 510167152091,
+    modelId: 'Qwen3.8-27B-NVFP4.gguf',
+    addon: 'llm',
+    expectedSize: 18974985568,
+    sha256Checksum: 'b999b4cfd61c110b22a48f98d1592cb514bf4d15d65778237ff54ad2a1505299',
+    engine: 'llamacpp-completion',
+    quantization: 'nvfp4',
+    params: '27B',
+    endpointCategory: 'chat'
+  } as const,
+  {
+    name: 'MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16',
+    src: `registry://hf/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf`,
+    registryPath:
+      'ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
+    blobBlockOffset: 7875898,
+    blobBlockLength: 13776,
+    blobByteOffset: 516120554179,
+    modelId: 'mmproj-Qwen4-35B-A3B-BF16.gguf',
+    addon: 'llm',
+    expectedSize: 902822368,
+    sha256Checksum: '1beaf1fe78ba5a6adfbcf3dd58e40997562f015bb1c126253d55fd11f4d186ab',
+    engine: 'llamacpp-completion',
+    quantization: 'bf16',
+    params: '35B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
+    name: 'QWEN4_35B_A3B_MTP_Q8_0',
+    src: `registry://hf/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf`,
+    registryPath:
+      'ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
+    blobBlockOffset: 7845094,
+    blobBlockLength: 30803,
+    blobByteOffset: 514101885187,
+    modelId: 'mtp-Qwen4-35B-A3B-Q8_0.gguf',
+    addon: 'llm',
+    expectedSize: 2018664448,
+    sha256Checksum: '2e991bee633773a690a43043c212d24e92baff78075b1c76254e04e7b45c4f9c',
+    engine: 'llamacpp-completion',
+    quantization: 'q8_0',
+    params: '35B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
+    name: 'QWEN4_35B_A3B_MULTIMODAL_Q4_K_M',
+    src: `registry://hf/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/Qwen4-35B-A3B-Q4_K_M.gguf`,
+    registryPath:
+      'ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/Qwen4-35B-A3B-Q4_K_M.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
+    blobBlockOffset: 7295655,
+    blobBlockLength: 549438,
+    blobByteOffset: 478093910083,
+    modelId: 'Qwen4-35B-A3B-Q4_K_M.gguf',
+    addon: 'llm',
+    expectedSize: 36007915136,
+    sha256Checksum: '064e8f1ca0dd253ca8e6ee0120824aec43c005163654e69f7f770bf640197dea',
+    engine: 'llamacpp-completion',
+    quantization: 'q4_k_m',
+    params: '35B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
     name: 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16',
     src: `registry://hf/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF/resolve/ccd7aae53bcb1997355c2f094959e72b3642ce17/mmproj-SmolVLM2-500M-Video-Instruct-f16.gguf`,
     registryPath:
@@ -17959,6 +18054,1242 @@ export const allModels = [
     endpointCategory: 'translation'
   } as const,
   {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_LEX',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159463,
+    blobBlockLength: 4,
+    blobByteOffset: 469196571426,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 257084,
+    sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7158791,
+    blobBlockLength: 657,
+    blobByteOffset: 469152764352,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: 'd7f4b4c4399f2f5f782cb67bb67a768151a5989f59b23d74af6d77699a01f453',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '3dfbb26a91874f4c',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: 'd7f4b4c4399f2f5f782cb67bb67a768151a5989f59b23d74af6d77699a01f453',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7158791,
+          blobBlockLength: 657,
+          blobByteOffset: 469152764352,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 257084,
+          sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159463,
+          blobBlockLength: 4,
+          blobByteOffset: 469196571426
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800823,
+          sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159449,
+          blobBlockLength: 13,
+          blobByteOffset: 469195770059
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159449,
+    blobBlockLength: 13,
+    blobByteOffset: 469195770059,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800823,
+    sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159965,
+    blobBlockLength: 4,
+    blobByteOffset: 469229208032,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 257084,
+    sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159468,
+    blobBlockLength: 482,
+    blobByteOffset: 469196828894,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: 'aecf161fcae61943dcd16e45444858312b4b41237c9b297b7b381c7644a76e81',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '29adc30d31664443',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: 'aecf161fcae61943dcd16e45444858312b4b41237c9b297b7b381c7644a76e81',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159468,
+          blobBlockLength: 482,
+          blobByteOffset: 469196828894,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 257084,
+          sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159965,
+          blobBlockLength: 4,
+          blobByteOffset: 469229208032
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800823,
+          sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159951,
+          blobBlockLength: 13,
+          blobByteOffset: 469228406665
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159951,
+    blobBlockLength: 13,
+    blobByteOffset: 469228406665,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800823,
+    sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160247,
+    blobBlockLength: 4,
+    blobByteOffset: 469247420670,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 257084,
+    sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7159970,
+    blobBlockLength: 262,
+    blobByteOffset: 469229465500,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: '674ce8775a4f2602b7471d5156ed4edda9b872e372c6cbbf083ba59f931585e3',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '93aa62cdaa09c301',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: '674ce8775a4f2602b7471d5156ed4edda9b872e372c6cbbf083ba59f931585e3',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7159970,
+          blobBlockLength: 262,
+          blobByteOffset: 469229465500,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 257084,
+          sha256Checksum: '6016d2163d82098f2323735969c483bc616e9af9dc2b27fb9147506d22885755',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160247,
+          blobBlockLength: 4,
+          blobByteOffset: 469247420670
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800823,
+          sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160233,
+          blobBlockLength: 13,
+          blobByteOffset: 469246619303
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_EN_XX_TINY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/en-xx/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160233,
+    blobBlockLength: 13,
+    blobByteOffset: 469246619303,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800823,
+    sha256Checksum: 'f7e3068abd436998d3e6793dfa0ef55cd23ebb93d64324d9216e7f8e920d77b2',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_LEX',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160924,
+    blobBlockLength: 4,
+    blobByteOffset: 469291484775,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 256056,
+    sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160252,
+    blobBlockLength: 657,
+    blobByteOffset: 469247678138,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: '5af5212975c4b298ac529b1050b94b6c34e82b5ecbc270477bd322285841cb8f',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: 'e12dd9ab850bc1eb',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: '5af5212975c4b298ac529b1050b94b6c34e82b5ecbc270477bd322285841cb8f',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160252,
+          blobBlockLength: 657,
+          blobByteOffset: 469247678138,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 256056,
+          sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160924,
+          blobBlockLength: 4,
+          blobByteOffset: 469291484775
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800386,
+          sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160910,
+          blobBlockLength: 13,
+          blobByteOffset: 469290683845
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160910,
+    blobBlockLength: 13,
+    blobByteOffset: 469290683845,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800386,
+    sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161426,
+    blobBlockLength: 4,
+    blobByteOffset: 469324119916,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 256056,
+    sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7160929,
+    blobBlockLength: 482,
+    blobByteOffset: 469291741215,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: '913da98d410d0f21a72b5b25c10fb7736c441f5341c8a66c716e3c74d999ba1a',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: 'c6ab0dc17a53de16',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: '913da98d410d0f21a72b5b25c10fb7736c441f5341c8a66c716e3c74d999ba1a',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7160929,
+          blobBlockLength: 482,
+          blobByteOffset: 469291741215,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 256056,
+          sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161426,
+          blobBlockLength: 4,
+          blobByteOffset: 469324119916
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800386,
+          sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161412,
+          blobBlockLength: 13,
+          blobByteOffset: 469323318986
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161412,
+    blobBlockLength: 13,
+    blobByteOffset: 469323318986,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800386,
+    sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161708,
+    blobBlockLength: 4,
+    blobByteOffset: 469342331089,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 256056,
+    sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161431,
+    blobBlockLength: 262,
+    blobByteOffset: 469324376356,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: '446c0cd0110e5cf47abc5d30e188a4b3493b2357dca01eebdbbf76432d9469f8',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '7ff06730fe7dad3d',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: '446c0cd0110e5cf47abc5d30e188a4b3493b2357dca01eebdbbf76432d9469f8',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161431,
+          blobBlockLength: 262,
+          blobByteOffset: 469324376356,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 256056,
+          sha256Checksum: 'd4d029265b3563dd9180cb57591620a777749e5abf528c7630d0102568636bcd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161708,
+          blobBlockLength: 4,
+          blobByteOffset: 469342331089
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 800386,
+          sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161694,
+          blobBlockLength: 13,
+          blobByteOffset: 469341530159
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_AFRINANO_XX_EN_TINY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-AfriNano/resolve/7a793aac03e34b31f53388c22eda26ae108c58e5/xx-en/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161694,
+    blobBlockLength: 13,
+    blobByteOffset: 469341530159,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 800386,
+    sha256Checksum: '32b670fb652a39c843382fa9e4be537c373f7d30479e12332cec158380c0b710',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_LEX',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162385,
+    blobBlockLength: 10,
+    blobByteOffset: 469386398984,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 614636,
+    sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7161713,
+    blobBlockLength: 657,
+    blobByteOffset: 469342587529,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: '45f8472add63cc9e00950b4711afb37ac3c6b2bc81f1daff592ab497a4cbb61d',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: 'eedcc9a4152df09e',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: '45f8472add63cc9e00950b4711afb37ac3c6b2bc81f1daff592ab497a4cbb61d',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7161713,
+          blobBlockLength: 657,
+          blobByteOffset: 469342587529,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 614636,
+          sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162385,
+          blobBlockLength: 10,
+          blobByteOffset: 469386398984
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 805236,
+          sha256Checksum: '167fb634e5e65a0beeef3d1961d6f6d8d2c64b0ac6c6db2017fa4bae63e08239',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162371,
+          blobBlockLength: 13,
+          blobByteOffset: 469385593236
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162371,
+    blobBlockLength: 13,
+    blobByteOffset: 469385593236,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 805236,
+    sha256Checksum: '167fb634e5e65a0beeef3d1961d6f6d8d2c64b0ac6c6db2017fa4bae63e08239',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162893,
+    blobBlockLength: 10,
+    blobByteOffset: 469419397530,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 614636,
+    sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162396,
+    blobBlockLength: 482,
+    blobByteOffset: 469387014004,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: '6532976b0900332294e3e8e9c16ccd19282aeedac23fcbfce73437e64702b2c3',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '3344b7751adf3d4a',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: '6532976b0900332294e3e8e9c16ccd19282aeedac23fcbfce73437e64702b2c3',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162396,
+          blobBlockLength: 482,
+          blobByteOffset: 469387014004,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 614636,
+          sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162893,
+          blobBlockLength: 10,
+          blobByteOffset: 469419397530
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 805243,
+          sha256Checksum: '44d03c7e8fbd64771e7ab88c47199b95634555350e859ac7fdcd9de1390a578a',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162879,
+          blobBlockLength: 13,
+          blobByteOffset: 469418591775
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162879,
+    blobBlockLength: 13,
+    blobByteOffset: 469418591775,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 805243,
+    sha256Checksum: '44d03c7e8fbd64771e7ab88c47199b95634555350e859ac7fdcd9de1390a578a',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163181,
+    blobBlockLength: 10,
+    blobByteOffset: 469437972096,
+    modelId: 'lex.50.50.enxx.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 614636,
+    sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7162904,
+    blobBlockLength: 262,
+    blobByteOffset: 469420012550,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: '646c87844fd9917e929feed627ec7f21b245f7bfded5442b61dc8b4b1b1e68dd',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: 'b9214b7cfd9e43a5',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: '646c87844fd9917e929feed627ec7f21b245f7bfded5442b61dc8b4b1b1e68dd',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7162904,
+          blobBlockLength: 262,
+          blobByteOffset: 469420012550,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/lex.50.50.enxx.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.enxx.s2t.bin',
+          expectedSize: 614636,
+          sha256Checksum: '9e0c8b830ef2ac6eecc56c54c974d81b7610aa1d5b32063a1c27e8d27b6c630c',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163181,
+          blobBlockLength: 10,
+          blobByteOffset: 469437972096
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 805231,
+          sha256Checksum: 'f76ce75a335872f27c812c7d122051f923565b5111adc36f207a15be4cbc9a51',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163167,
+          blobBlockLength: 13,
+          blobByteOffset: 469437166353
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_EN_XX_TINY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/en-xx/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163167,
+    blobBlockLength: 13,
+    blobByteOffset: 469437166353,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 805231,
+    sha256Checksum: 'f76ce75a335872f27c812c7d122051f923565b5111adc36f207a15be4cbc9a51',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_LEX',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163864,
+    blobBlockLength: 13,
+    blobByteOffset: 469482390895,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 840864,
+    sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163192,
+    blobBlockLength: 657,
+    blobByteOffset: 469438587116,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 42993131,
+    sha256Checksum: '50f86c092f4c55055eab7c9052e3c952d38ef601d906d375e6245c0ba129fc2b',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '553df21ce562ef9e',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 42993131,
+          sha256Checksum: '50f86c092f4c55055eab7c9052e3c952d38ef601d906d375e6245c0ba129fc2b',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163192,
+          blobBlockLength: 657,
+          blobByteOffset: 469438587116,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 840864,
+          sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163864,
+          blobBlockLength: 13,
+          blobByteOffset: 469482390895
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 797560,
+          sha256Checksum: '772276ad54e95628b7ded9a835b6a9eaf08e76b8e754bc57b99bf1cd3d99c138',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163850,
+          blobBlockLength: 13,
+          blobByteOffset: 469481592823
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Base/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163850,
+    blobBlockLength: 13,
+    blobByteOffset: 469481592823,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 797560,
+    sha256Checksum: '772276ad54e95628b7ded9a835b6a9eaf08e76b8e754bc57b99bf1cd3d99c138',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '42.68M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164375,
+    blobBlockLength: 13,
+    blobByteOffset: 469515607993,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 840864,
+    sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7163878,
+    blobBlockLength: 482,
+    blobByteOffset: 469483232143,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 31561963,
+    sha256Checksum: 'd47039eec08617973972416ca82f46d6d53bb487a961475d6baf9a80e67fbe35',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '78ffe4d716828702',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 31561963,
+          sha256Checksum: 'd47039eec08617973972416ca82f46d6d53bb487a961475d6baf9a80e67fbe35',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7163878,
+          blobBlockLength: 482,
+          blobByteOffset: 469483232143,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 840864,
+          sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164375,
+          blobBlockLength: 13,
+          blobByteOffset: 469515607993
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 797567,
+          sha256Checksum: '3b776103596574e80910de6cb0f4126f08d00549c7e92dd2eba043909c297932',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164361,
+          blobBlockLength: 13,
+          blobByteOffset: 469514809914
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/BaseMemory/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164361,
+    blobBlockLength: 13,
+    blobByteOffset: 469514809914,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 797567,
+    sha256Checksum: '3b776103596574e80910de6cb0f4126f08d00549c7e92dd2eba043909c297932',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '31.25M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY_LEX',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164666,
+    blobBlockLength: 13,
+    blobByteOffset: 469534401116,
+    modelId: 'lex.50.50.xxen.s2t.bin',
+    addon: 'nmt',
+    expectedSize: 840864,
+    sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/model.intgemm.alphas.bin`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164389,
+    blobBlockLength: 262,
+    blobByteOffset: 469516449241,
+    modelId: 'model.intgemm.alphas.bin',
+    addon: 'nmt',
+    expectedSize: 17141227,
+    sha256Checksum: 'f71fe9824c5652e5915d372c2cbbc01e1a48e05e3028bd0331a13a84be886ff1',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation',
+    companionSet: {
+      setKey: '7ae2f092af4b7f9e',
+      primaryKey: 'modelPath',
+      files: [
+        {
+          key: 'modelPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/model.intgemm.alphas.bin',
+          registrySource: 'hf',
+          targetName: 'model.intgemm.alphas.bin',
+          expectedSize: 17141227,
+          sha256Checksum: 'f71fe9824c5652e5915d372c2cbbc01e1a48e05e3028bd0331a13a84be886ff1',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164389,
+          blobBlockLength: 262,
+          blobByteOffset: 469516449241,
+          primary: true
+        },
+        {
+          key: 'lexPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/lex.50.50.xxen.s2t.bin',
+          registrySource: 'hf',
+          targetName: 'lex.50.50.xxen.s2t.bin',
+          expectedSize: 840864,
+          sha256Checksum: '28d640429f5aa836ab0a527959476e0333dbe02dcac4f8dfe883c277bdeb7e65',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164666,
+          blobBlockLength: 13,
+          blobByteOffset: 469534401116
+        },
+        {
+          key: 'sharedVocabPath',
+          registryPath:
+            'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/vocab.spm',
+          registrySource: 'hf',
+          targetName: 'vocab.spm',
+          expectedSize: 797560,
+          sha256Checksum: 'c40c2a0ea584da6eacc3e643da1255adb156611cdf5932b50b7455594ea6f97b',
+          blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+          blobBlockOffset: 7164652,
+          blobBlockLength: 13,
+          blobByteOffset: 469533603044
+        }
+      ]
+    }
+  } as const,
+  {
+    name: 'TRANSLATEPSY_EURONANO_XX_EN_TINY_VOCAB',
+    src: `registry://hf/qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/vocab.spm`,
+    registryPath:
+      'qvac/TranslatePsy-EuroNano/resolve/3a5e1e4e2f7001ff5cfd79785bef03cf19281b73/xx-en/Tiny/intgemm/vocab.spm',
+    registrySource: 'hf',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 7164652,
+    blobBlockLength: 13,
+    blobByteOffset: 469533603044,
+    modelId: 'vocab.spm',
+    addon: 'nmt',
+    expectedSize: 797560,
+    sha256Checksum: 'c40c2a0ea584da6eacc3e643da1255adb156611cdf5932b50b7455594ea6f97b',
+    engine: 'nmtcpp-translation',
+    quantization: '',
+    params: '16.90M',
+    endpointCategory: 'translation'
+  } as const,
+  {
     name: 'OCR_DOCTR_RECOGNIZER',
     src: `registry://s3/qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/crnn_mobilenet_v3_small.gguf`,
     registryPath: 'qvac_models_compiled/ocr/gguf/doctrf16/2026-05-15/crnn_mobilenet_v3_small.gguf',
@@ -20977,405 +22308,422 @@ export const MOE_35B_INST_Q8_0: ModelConstant<'chat'> = allModels[64]
 export const SALAMANDRATA_2B_INST_Q4: ModelConstant<'chat'> = allModels[65]
 export const SALAMANDRATA_2B_INST_Q8: ModelConstant<'chat'> = allModels[66]
 export const MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[67]
-export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[68]
-export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[69]
-export const SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[70]
-export const SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[71]
-export const SMOLLM2_360M_INST_Q8: ModelConstant<'chat'> = allModels[72]
-export const QWEN3_8_27B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[73]
-export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[74]
-export const LASER_DOLPHIN_2X7B_INST_Q2_K: ModelConstant<'chat'> = allModels[75]
-export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[76]
-export const AFRICAN_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[77]
-export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[78]
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[79]
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[80]
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[81]
-export const OCR_0_6B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[82]
-export const MMPROJ_OCR_0_6B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[83]
-export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[84]
-export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0: ModelConstant<'chat'> = allModels[85]
-export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0: ModelConstant<'chat'> = allModels[86]
-export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0: ModelConstant<'chat'> = allModels[87]
-export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0: ModelConstant<'chat'> = allModels[88]
-export const BITNET_B1_58_3B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[89]
-export const BITNET_0_7B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[90]
-export const BITNET_1B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[91]
-export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[92]
-export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD: ModelConstant<'chat'> = allModels[93]
-export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS: ModelConstant<'chat'> = allModels[94]
-export const GPT_OSS_120B_INST_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[95]
-export const GPT_OSS_120B_INST_Q4_K_M_TENSORS: ModelConstant<'chat'> = allModels[96]
-export const LLAMA_3_2_1B_INST_Q4_0_SHARD: ModelConstant<'chat'> = allModels[97]
-export const LLAMA_3_2_1B_INST_Q4_0_TENSORS: ModelConstant<'chat'> = allModels[98]
-export const MEDGEMMA_4B_IT_Q4_1_SHARD: ModelConstant<'chat'> = allModels[99]
-export const MEDGEMMA_4B_IT_Q4_1_TENSORS: ModelConstant<'chat'> = allModels[100]
-export const MEDGEMMA_4B_IT_Q8_0_SHARD: ModelConstant<'chat'> = allModels[101]
-export const QWEN3_1_7B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[102]
-export const QWEN3_1_7B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[103]
-export const QWEN3_4B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[104]
-export const QWEN3_4B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[105]
-export const QWEN3_4B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[106]
-export const SALAMANDRATA_2B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[107]
-export const SALAMANDRATA_2B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[108]
-export const SALAMANDRATA_2B_INST_Q8_SHARD: ModelConstant<'chat'> = allModels[109]
-export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[110]
-export const BOTPSY_0_8B_TOOL_CALLING_BF16: ModelConstant<'chat'> = allModels[111]
-export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M: ModelConstant<'chat'> = allModels[112]
-export const BOTPSY_0_8B_TOOL_CALLING_Q8_0: ModelConstant<'chat'> = allModels[113]
-export const HEALTHCARE_1_7B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[114]
-export const HEALTHCARE_1_7B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[115]
-export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[116]
-export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[117]
-export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[118]
-export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[119]
-export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[120]
-export const HEALTHCARE_1_7B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[121]
-export const HEALTHCARE_4B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[122]
-export const HEALTHCARE_4B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[123]
-export const HEALTHCARE_4B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[124]
-export const HEALTHCARE_4B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[125]
-export const HEALTHCARE_4B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[126]
-export const HEALTHCARE_4B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[127]
-export const HEALTHCARE_4B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[128]
-export const HEALTHCARE_4B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[129]
-export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[130]
-export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[131]
-export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[132]
-export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[133]
-export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[134]
-export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[135]
+export const INKLING2_MINI_26B_A3B_MULTIMODAL_NVFP4: ModelConstant<'chat'> = allModels[68]
+export const QWEN3_8_27B_MULTIMODAL_NVFP4: ModelConstant<'chat'> = allModels[69]
+export const MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[70]
+export const QWEN4_35B_A3B_MTP_Q8_0: ModelConstant<'chat'> = allModels[71]
+export const QWEN4_35B_A3B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[72]
+export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[73]
+export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[74]
+export const SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[75]
+export const SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[76]
+export const SMOLLM2_360M_INST_Q8: ModelConstant<'chat'> = allModels[77]
+export const QWEN3_8_27B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[78]
+export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[79]
+export const LASER_DOLPHIN_2X7B_INST_Q2_K: ModelConstant<'chat'> = allModels[80]
+export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[81]
+export const AFRICAN_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[82]
+export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[83]
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[84]
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[85]
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[86]
+export const OCR_0_6B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[87]
+export const MMPROJ_OCR_0_6B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[88]
+export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[89]
+export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0: ModelConstant<'chat'> = allModels[90]
+export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0: ModelConstant<'chat'> = allModels[91]
+export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0: ModelConstant<'chat'> = allModels[92]
+export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0: ModelConstant<'chat'> = allModels[93]
+export const BITNET_B1_58_3B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[94]
+export const BITNET_0_7B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[95]
+export const BITNET_1B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[96]
+export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[97]
+export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD: ModelConstant<'chat'> = allModels[98]
+export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS: ModelConstant<'chat'> = allModels[99]
+export const GPT_OSS_120B_INST_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[100]
+export const GPT_OSS_120B_INST_Q4_K_M_TENSORS: ModelConstant<'chat'> = allModels[101]
+export const LLAMA_3_2_1B_INST_Q4_0_SHARD: ModelConstant<'chat'> = allModels[102]
+export const LLAMA_3_2_1B_INST_Q4_0_TENSORS: ModelConstant<'chat'> = allModels[103]
+export const MEDGEMMA_4B_IT_Q4_1_SHARD: ModelConstant<'chat'> = allModels[104]
+export const MEDGEMMA_4B_IT_Q4_1_TENSORS: ModelConstant<'chat'> = allModels[105]
+export const MEDGEMMA_4B_IT_Q8_0_SHARD: ModelConstant<'chat'> = allModels[106]
+export const QWEN3_1_7B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[107]
+export const QWEN3_1_7B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[108]
+export const QWEN3_4B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[109]
+export const QWEN3_4B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[110]
+export const QWEN3_4B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[111]
+export const SALAMANDRATA_2B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[112]
+export const SALAMANDRATA_2B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[113]
+export const SALAMANDRATA_2B_INST_Q8_SHARD: ModelConstant<'chat'> = allModels[114]
+export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[115]
+export const BOTPSY_0_8B_TOOL_CALLING_BF16: ModelConstant<'chat'> = allModels[116]
+export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M: ModelConstant<'chat'> = allModels[117]
+export const BOTPSY_0_8B_TOOL_CALLING_Q8_0: ModelConstant<'chat'> = allModels[118]
+export const HEALTHCARE_1_7B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[119]
+export const HEALTHCARE_1_7B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[120]
+export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[121]
+export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[122]
+export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[123]
+export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[124]
+export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[125]
+export const HEALTHCARE_1_7B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[126]
+export const HEALTHCARE_4B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[127]
+export const HEALTHCARE_4B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[128]
+export const HEALTHCARE_4B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[129]
+export const HEALTHCARE_4B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[130]
+export const HEALTHCARE_4B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[131]
+export const HEALTHCARE_4B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[132]
+export const HEALTHCARE_4B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[133]
+export const HEALTHCARE_4B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[134]
+export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[135]
+export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[136]
+export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[137]
+export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[138]
+export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[139]
+export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[140]
 export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> =
-  allModels[136]
-export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M: ModelConstant<'chat'> = allModels[137]
-export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> = allModels[138]
-export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[139]
-export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M: ModelConstant<'chat'> = allModels[140]
-export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[141]
-export const QWEN3_8B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[142]
-export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[143]
-export const QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[144]
-export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD: ModelConstant<'chat'> = allModels[145]
-export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[146]
-export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[147]
-export const GPT_OSS_20B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[148]
-export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[149]
-export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M: ModelConstant<'chat'> = allModels[150]
-export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[151]
-export const LLAMA_3_2_1B_INST_Q4_0: ModelConstant<'chat'> = allModels[152]
-export const MEDGEMMA_4B_IT_Q4_1: ModelConstant<'chat'> = allModels[153]
-export const MEDGEMMA_4B_IT_Q8_0: ModelConstant<'chat'> = allModels[154]
-export const QWEN3_600M_INST_Q4: ModelConstant<'chat'> = allModels[155]
-export const QWEN3_1_7B_INST_Q4: ModelConstant<'chat'> = allModels[156]
-export const QWEN3_4B_Q4_K_M: ModelConstant<'chat'> = allModels[157]
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[158]
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[159]
-export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[160]
-export const QWEN3_5_0_8B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[161]
-export const QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[162]
-export const QWEN3_5_0_8B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[163]
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[164]
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[165]
-export const QWEN3_5_2B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[166]
-export const QWEN3_5_2B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[167]
-export const QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[168]
-export const QWEN3_5_2B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[169]
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[170]
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[171]
-export const QWEN3_5_4B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[172]
-export const QWEN3_5_4B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[173]
-export const QWEN3_5_4B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[174]
-export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[175]
-export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[176]
-export const QWEN3_5_9B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[177]
-export const QWEN3_5_9B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[178]
-export const QWEN3_5_9B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[179]
-export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[180]
-export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[181]
-export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL: ModelConstant<'chat'> = allModels[182]
-export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[183]
-export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[184]
-export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[185]
-export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[186]
-export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[187]
-export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[188]
-export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL: ModelConstant<'chat'> = allModels[189]
-export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL: ModelConstant<'chat'> = allModels[190]
-export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[191]
+  allModels[141]
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M: ModelConstant<'chat'> = allModels[142]
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> = allModels[143]
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[144]
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M: ModelConstant<'chat'> = allModels[145]
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[146]
+export const QWEN3_8B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[147]
+export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[148]
+export const QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[149]
+export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD: ModelConstant<'chat'> = allModels[150]
+export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[151]
+export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[152]
+export const GPT_OSS_20B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[153]
+export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[154]
+export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M: ModelConstant<'chat'> = allModels[155]
+export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[156]
+export const LLAMA_3_2_1B_INST_Q4_0: ModelConstant<'chat'> = allModels[157]
+export const MEDGEMMA_4B_IT_Q4_1: ModelConstant<'chat'> = allModels[158]
+export const MEDGEMMA_4B_IT_Q8_0: ModelConstant<'chat'> = allModels[159]
+export const QWEN3_600M_INST_Q4: ModelConstant<'chat'> = allModels[160]
+export const QWEN3_1_7B_INST_Q4: ModelConstant<'chat'> = allModels[161]
+export const QWEN3_4B_Q4_K_M: ModelConstant<'chat'> = allModels[162]
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[163]
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[164]
+export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[165]
+export const QWEN3_5_0_8B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[166]
+export const QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[167]
+export const QWEN3_5_0_8B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[168]
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[169]
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[170]
+export const QWEN3_5_2B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[171]
+export const QWEN3_5_2B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[172]
+export const QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[173]
+export const QWEN3_5_2B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[174]
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[175]
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[176]
+export const QWEN3_5_4B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[177]
+export const QWEN3_5_4B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[178]
+export const QWEN3_5_4B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[179]
+export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[180]
+export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[181]
+export const QWEN3_5_9B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[182]
+export const QWEN3_5_9B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[183]
+export const QWEN3_5_9B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[184]
+export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[185]
+export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[186]
+export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL: ModelConstant<'chat'> = allModels[187]
+export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[188]
+export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[189]
+export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[190]
+export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[191]
+export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[192]
+export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[193]
+export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL: ModelConstant<'chat'> = allModels[194]
+export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL: ModelConstant<'chat'> = allModels[195]
+export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[196]
 export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD: ModelConstant<'chat'> =
-  allModels[192]
+  allModels[197]
 export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD: ModelConstant<'chat'> =
-  allModels[193]
-export const MMPROJ_OCR_3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[194]
-export const OCR_3B_MULTIMODAL_Q4_0: ModelConstant<'chat'> = allModels[195]
-export const BERGAMOT_AR_EN: ModelConstant<'translation'> = allModels[198]
-export const BERGAMOT_AZ_EN: ModelConstant<'translation'> = allModels[202]
-export const BERGAMOT_BE_EN: ModelConstant<'translation'> = allModels[206]
-export const BERGAMOT_BG_EN: ModelConstant<'translation'> = allModels[210]
-export const BERGAMOT_BN_EN: ModelConstant<'translation'> = allModels[214]
-export const BERGAMOT_BS_EN: ModelConstant<'translation'> = allModels[218]
-export const BERGAMOT_CA_EN: ModelConstant<'translation'> = allModels[222]
-export const BERGAMOT_CS_EN: ModelConstant<'translation'> = allModels[226]
-export const BERGAMOT_DA_EN: ModelConstant<'translation'> = allModels[230]
-export const BERGAMOT_DE_EN: ModelConstant<'translation'> = allModels[234]
-export const BERGAMOT_EL_EN: ModelConstant<'translation'> = allModels[238]
-export const BERGAMOT_EN_AR: ModelConstant<'translation'> = allModels[242]
-export const BERGAMOT_EN_AZ: ModelConstant<'translation'> = allModels[246]
-export const BERGAMOT_EN_BG: ModelConstant<'translation'> = allModels[250]
-export const BERGAMOT_EN_BN: ModelConstant<'translation'> = allModels[254]
-export const BERGAMOT_EN_BS: ModelConstant<'translation'> = allModels[258]
-export const BERGAMOT_EN_CA: ModelConstant<'translation'> = allModels[262]
-export const BERGAMOT_EN_CS: ModelConstant<'translation'> = allModels[266]
-export const BERGAMOT_EN_DA: ModelConstant<'translation'> = allModels[270]
-export const BERGAMOT_EN_DE: ModelConstant<'translation'> = allModels[274]
-export const BERGAMOT_EN_EL: ModelConstant<'translation'> = allModels[278]
-export const BERGAMOT_EN_ES: ModelConstant<'translation'> = allModels[282]
-export const BERGAMOT_EN_ET: ModelConstant<'translation'> = allModels[286]
-export const BERGAMOT_EN_FA: ModelConstant<'translation'> = allModels[290]
-export const BERGAMOT_EN_FI: ModelConstant<'translation'> = allModels[294]
-export const BERGAMOT_EN_FR: ModelConstant<'translation'> = allModels[298]
-export const BERGAMOT_EN_GU: ModelConstant<'translation'> = allModels[302]
-export const BERGAMOT_EN_HE: ModelConstant<'translation'> = allModels[306]
-export const BERGAMOT_EN_HI: ModelConstant<'translation'> = allModels[310]
-export const BERGAMOT_EN_HR: ModelConstant<'translation'> = allModels[314]
-export const BERGAMOT_EN_HU: ModelConstant<'translation'> = allModels[318]
-export const BERGAMOT_EN_ID: ModelConstant<'translation'> = allModels[322]
-export const BERGAMOT_EN_IS: ModelConstant<'translation'> = allModels[326]
-export const BERGAMOT_EN_IT: ModelConstant<'translation'> = allModels[330]
-export const BERGAMOT_EN_JA: ModelConstant<'translation'> = allModels[334]
-export const BERGAMOT_EN_KN: ModelConstant<'translation'> = allModels[339]
-export const BERGAMOT_EN_KO: ModelConstant<'translation'> = allModels[343]
-export const BERGAMOT_EN_LT: ModelConstant<'translation'> = allModels[348]
-export const BERGAMOT_EN_LV: ModelConstant<'translation'> = allModels[352]
-export const BERGAMOT_EN_ML: ModelConstant<'translation'> = allModels[356]
-export const BERGAMOT_EN_MS: ModelConstant<'translation'> = allModels[360]
-export const BERGAMOT_EN_NB: ModelConstant<'translation'> = allModels[364]
-export const BERGAMOT_EN_NL: ModelConstant<'translation'> = allModels[368]
-export const BERGAMOT_EN_NO: ModelConstant<'translation'> = allModels[372]
-export const BERGAMOT_EN_PL: ModelConstant<'translation'> = allModels[376]
-export const BERGAMOT_EN_PT: ModelConstant<'translation'> = allModels[380]
-export const BERGAMOT_EN_RO: ModelConstant<'translation'> = allModels[384]
-export const BERGAMOT_EN_RU: ModelConstant<'translation'> = allModels[388]
-export const BERGAMOT_EN_SK: ModelConstant<'translation'> = allModels[392]
-export const BERGAMOT_EN_SL: ModelConstant<'translation'> = allModels[396]
-export const BERGAMOT_EN_SQ: ModelConstant<'translation'> = allModels[400]
-export const BERGAMOT_EN_SR: ModelConstant<'translation'> = allModels[404]
-export const BERGAMOT_EN_SV: ModelConstant<'translation'> = allModels[408]
-export const BERGAMOT_EN_TA: ModelConstant<'translation'> = allModels[412]
-export const BERGAMOT_EN_TE: ModelConstant<'translation'> = allModels[416]
-export const BERGAMOT_EN_TH: ModelConstant<'translation'> = allModels[420]
-export const BERGAMOT_EN_TR: ModelConstant<'translation'> = allModels[424]
-export const BERGAMOT_EN_UK: ModelConstant<'translation'> = allModels[428]
-export const BERGAMOT_EN_VI: ModelConstant<'translation'> = allModels[432]
-export const BERGAMOT_EN_ZH: ModelConstant<'translation'> = allModels[436]
-export const BERGAMOT_ES_EN: ModelConstant<'translation'> = allModels[441]
-export const BERGAMOT_ET_EN: ModelConstant<'translation'> = allModels[445]
-export const BERGAMOT_FA_EN: ModelConstant<'translation'> = allModels[449]
-export const BERGAMOT_FI_EN: ModelConstant<'translation'> = allModels[453]
-export const BERGAMOT_FR_EN: ModelConstant<'translation'> = allModels[457]
-export const BERGAMOT_GU_EN: ModelConstant<'translation'> = allModels[461]
-export const BERGAMOT: ModelConstant<'translation'> = allModels[465]
-export const BERGAMOT_HE_EN: ModelConstant<'translation'> = allModels[469]
-export const BERGAMOT_HI_EN: ModelConstant<'translation'> = allModels[473]
-export const BERGAMOT_HR_EN: ModelConstant<'translation'> = allModels[477]
-export const BERGAMOT_HU_EN: ModelConstant<'translation'> = allModels[481]
-export const BERGAMOT_ID_EN: ModelConstant<'translation'> = allModels[485]
-export const BERGAMOT_IS_EN: ModelConstant<'translation'> = allModels[489]
-export const BERGAMOT_IT_EN: ModelConstant<'translation'> = allModels[493]
-export const BERGAMOT_JA_EN: ModelConstant<'translation'> = allModels[497]
-export const BERGAMOT_KN_EN: ModelConstant<'translation'> = allModels[501]
-export const BERGAMOT_KO_EN: ModelConstant<'translation'> = allModels[505]
-export const BERGAMOT_LT_EN: ModelConstant<'translation'> = allModels[509]
-export const BERGAMOT_LV_EN: ModelConstant<'translation'> = allModels[513]
-export const BERGAMOT_ML_EN: ModelConstant<'translation'> = allModels[517]
-export const BERGAMOT_MS_EN: ModelConstant<'translation'> = allModels[521]
-export const BERGAMOT_MT_EN: ModelConstant<'translation'> = allModels[525]
-export const BERGAMOT_NB_EN: ModelConstant<'translation'> = allModels[529]
-export const BERGAMOT_NL_EN: ModelConstant<'translation'> = allModels[533]
-export const BERGAMOT_NN_EN: ModelConstant<'translation'> = allModels[537]
-export const BERGAMOT_NO_EN: ModelConstant<'translation'> = allModels[541]
-export const BERGAMOT_PL_EN: ModelConstant<'translation'> = allModels[545]
-export const BERGAMOT_PT_EN: ModelConstant<'translation'> = allModels[549]
-export const BERGAMOT_RO_EN: ModelConstant<'translation'> = allModels[553]
-export const BERGAMOT_RU_EN: ModelConstant<'translation'> = allModels[557]
-export const BERGAMOT_SK_EN: ModelConstant<'translation'> = allModels[561]
-export const BERGAMOT_SL_EN: ModelConstant<'translation'> = allModels[565]
-export const BERGAMOT_SQ_EN: ModelConstant<'translation'> = allModels[569]
-export const BERGAMOT_SR_EN: ModelConstant<'translation'> = allModels[573]
-export const BERGAMOT_SV_EN: ModelConstant<'translation'> = allModels[577]
-export const BERGAMOT_TA_EN: ModelConstant<'translation'> = allModels[581]
-export const BERGAMOT_TE_EN: ModelConstant<'translation'> = allModels[585]
-export const BERGAMOT_TH_EN: ModelConstant<'translation'> = allModels[589]
-export const BERGAMOT_TR_EN: ModelConstant<'translation'> = allModels[593]
-export const BERGAMOT_UK_EN: ModelConstant<'translation'> = allModels[597]
-export const BERGAMOT_VI_EN: ModelConstant<'translation'> = allModels[601]
-export const BERGAMOT_ZH_EN: ModelConstant<'translation'> = allModels[605]
-export const MARIAN_EN_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[607]
-export const MARIAN_EN_HI_INDIC_200M_F16: ModelConstant<'translation'> = allModels[608]
-export const MARIAN_HI_EN_INDIC_1B_F16: ModelConstant<'translation'> = allModels[609]
-export const MARIAN_HI_EN_INDIC_200M_F16: ModelConstant<'translation'> = allModels[610]
-export const MARIAN_HI_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[611]
-export const MARIAN_HI_HI_INDIC_320M_F16: ModelConstant<'translation'> = allModels[612]
-export const MARIAN_EN_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[613]
-export const MARIAN_EN_HI_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[614]
-export const MARIAN_HI_EN_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[615]
-export const MARIAN_HI_EN_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[616]
-export const MARIAN_HI_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[617]
-export const MARIAN_HI_HI_INDIC_320M_Q4_0: ModelConstant<'translation'> = allModels[618]
-export const OCR_DOCTR_RECOGNIZER: ModelConstant<'ocr'> = allModels[619]
-export const OCR_DOCTR_DETECTOR: ModelConstant<'ocr'> = allModels[620]
-export const OCR_CRAFT: ModelConstant<'ocr'> = allModels[621]
-export const OCR_LATIN: ModelConstant<'ocr'> = allModels[622]
-export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0: ModelConstant<'transcription'> = allModels[623]
-export const PARAKEET_CTC_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[624]
-export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0: ModelConstant<'transcription'> = allModels[625]
-export const PARAKEET_SORTFORMER_4SPK_V1_Q4_0: ModelConstant<'transcription'> = allModels[626]
-export const PARAKEET_CTC_0_6B_F16: ModelConstant<'transcription'> = allModels[627]
-export const PARAKEET_CTC_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[628]
-export const PARAKEET_SORTFORMER_4SPK_V1_F16: ModelConstant<'transcription'> = allModels[629]
-export const PARAKEET_SORTFORMER_4SPK_V2_1_F16: ModelConstant<'transcription'> = allModels[630]
-export const PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0: ModelConstant<'transcription'> = allModels[631]
-export const PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0: ModelConstant<'transcription'> = allModels[632]
-export const PARAKEET_INDIC_CONFORMER_600M_F16: ModelConstant<'transcription'> = allModels[633]
-export const PARAKEET_INDIC_CONFORMER_600M_Q4_0: ModelConstant<'transcription'> = allModels[634]
-export const PARAKEET_INDIC_CONFORMER_600M_Q8_0: ModelConstant<'transcription'> = allModels[635]
-export const PARAKEET_NEMOTRON_0_6B_F16: ModelConstant<'transcription'> = allModels[636]
-export const PARAKEET_NEMOTRON_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[637]
-export const PARAKEET_NEMOTRON_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[638]
-export const PARAKEET_EOU_120M_V1_F16: ModelConstant<'transcription'> = allModels[639]
-export const PARAKEET_EOU_120M_V1_Q4_0: ModelConstant<'transcription'> = allModels[640]
-export const PARAKEET_EOU_120M_V1_Q8_0: ModelConstant<'transcription'> = allModels[641]
-export const PARAKEET_TDT_0_6B_V3_F16: ModelConstant<'transcription'> = allModels[642]
-export const PARAKEET_TDT_0_6B_V3_Q4_0: ModelConstant<'transcription'> = allModels[643]
-export const PARAKEET_TDT_0_6B_V3_Q8_0: ModelConstant<'transcription'> = allModels[644]
-export const PARAKEET_TDT_1_1B_F16: ModelConstant<'transcription'> = allModels[645]
-export const PARAKEET_TDT_1_1B_Q8_0: ModelConstant<'transcription'> = allModels[646]
-export const PARAKEET_UNIFIED_0_6B_F16: ModelConstant<'transcription'> = allModels[647]
-export const PARAKEET_UNIFIED_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[648]
-export const PARAKEET_UNIFIED_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[649]
-export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K: ModelConstant<'transcription'> = allModels[650]
+  allModels[198]
+export const MMPROJ_OCR_3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[199]
+export const OCR_3B_MULTIMODAL_Q4_0: ModelConstant<'chat'> = allModels[200]
+export const BERGAMOT_AR_EN: ModelConstant<'translation'> = allModels[203]
+export const BERGAMOT_AZ_EN: ModelConstant<'translation'> = allModels[207]
+export const BERGAMOT_BE_EN: ModelConstant<'translation'> = allModels[211]
+export const BERGAMOT_BG_EN: ModelConstant<'translation'> = allModels[215]
+export const BERGAMOT_BN_EN: ModelConstant<'translation'> = allModels[219]
+export const BERGAMOT_BS_EN: ModelConstant<'translation'> = allModels[223]
+export const BERGAMOT_CA_EN: ModelConstant<'translation'> = allModels[227]
+export const BERGAMOT_CS_EN: ModelConstant<'translation'> = allModels[231]
+export const BERGAMOT_DA_EN: ModelConstant<'translation'> = allModels[235]
+export const BERGAMOT_DE_EN: ModelConstant<'translation'> = allModels[239]
+export const BERGAMOT_EL_EN: ModelConstant<'translation'> = allModels[243]
+export const BERGAMOT_EN_AR: ModelConstant<'translation'> = allModels[247]
+export const BERGAMOT_EN_AZ: ModelConstant<'translation'> = allModels[251]
+export const BERGAMOT_EN_BG: ModelConstant<'translation'> = allModels[255]
+export const BERGAMOT_EN_BN: ModelConstant<'translation'> = allModels[259]
+export const BERGAMOT_EN_BS: ModelConstant<'translation'> = allModels[263]
+export const BERGAMOT_EN_CA: ModelConstant<'translation'> = allModels[267]
+export const BERGAMOT_EN_CS: ModelConstant<'translation'> = allModels[271]
+export const BERGAMOT_EN_DA: ModelConstant<'translation'> = allModels[275]
+export const BERGAMOT_EN_DE: ModelConstant<'translation'> = allModels[279]
+export const BERGAMOT_EN_EL: ModelConstant<'translation'> = allModels[283]
+export const BERGAMOT_EN_ES: ModelConstant<'translation'> = allModels[287]
+export const BERGAMOT_EN_ET: ModelConstant<'translation'> = allModels[291]
+export const BERGAMOT_EN_FA: ModelConstant<'translation'> = allModels[295]
+export const BERGAMOT_EN_FI: ModelConstant<'translation'> = allModels[299]
+export const BERGAMOT_EN_FR: ModelConstant<'translation'> = allModels[303]
+export const BERGAMOT_EN_GU: ModelConstant<'translation'> = allModels[307]
+export const BERGAMOT_EN_HE: ModelConstant<'translation'> = allModels[311]
+export const BERGAMOT_EN_HI: ModelConstant<'translation'> = allModels[315]
+export const BERGAMOT_EN_HR: ModelConstant<'translation'> = allModels[319]
+export const BERGAMOT_EN_HU: ModelConstant<'translation'> = allModels[323]
+export const BERGAMOT_EN_ID: ModelConstant<'translation'> = allModels[327]
+export const BERGAMOT_EN_IS: ModelConstant<'translation'> = allModels[331]
+export const BERGAMOT_EN_IT: ModelConstant<'translation'> = allModels[335]
+export const BERGAMOT_EN_JA: ModelConstant<'translation'> = allModels[339]
+export const BERGAMOT_EN_KN: ModelConstant<'translation'> = allModels[344]
+export const BERGAMOT_EN_KO: ModelConstant<'translation'> = allModels[348]
+export const BERGAMOT_EN_LT: ModelConstant<'translation'> = allModels[353]
+export const BERGAMOT_EN_LV: ModelConstant<'translation'> = allModels[357]
+export const BERGAMOT_EN_ML: ModelConstant<'translation'> = allModels[361]
+export const BERGAMOT_EN_MS: ModelConstant<'translation'> = allModels[365]
+export const BERGAMOT_EN_NB: ModelConstant<'translation'> = allModels[369]
+export const BERGAMOT_EN_NL: ModelConstant<'translation'> = allModels[373]
+export const BERGAMOT_EN_NO: ModelConstant<'translation'> = allModels[377]
+export const BERGAMOT_EN_PL: ModelConstant<'translation'> = allModels[381]
+export const BERGAMOT_EN_PT: ModelConstant<'translation'> = allModels[385]
+export const BERGAMOT_EN_RO: ModelConstant<'translation'> = allModels[389]
+export const BERGAMOT_EN_RU: ModelConstant<'translation'> = allModels[393]
+export const BERGAMOT_EN_SK: ModelConstant<'translation'> = allModels[397]
+export const BERGAMOT_EN_SL: ModelConstant<'translation'> = allModels[401]
+export const BERGAMOT_EN_SQ: ModelConstant<'translation'> = allModels[405]
+export const BERGAMOT_EN_SR: ModelConstant<'translation'> = allModels[409]
+export const BERGAMOT_EN_SV: ModelConstant<'translation'> = allModels[413]
+export const BERGAMOT_EN_TA: ModelConstant<'translation'> = allModels[417]
+export const BERGAMOT_EN_TE: ModelConstant<'translation'> = allModels[421]
+export const BERGAMOT_EN_TH: ModelConstant<'translation'> = allModels[425]
+export const BERGAMOT_EN_TR: ModelConstant<'translation'> = allModels[429]
+export const BERGAMOT_EN_UK: ModelConstant<'translation'> = allModels[433]
+export const BERGAMOT_EN_VI: ModelConstant<'translation'> = allModels[437]
+export const BERGAMOT_EN_ZH: ModelConstant<'translation'> = allModels[441]
+export const BERGAMOT_ES_EN: ModelConstant<'translation'> = allModels[446]
+export const BERGAMOT_ET_EN: ModelConstant<'translation'> = allModels[450]
+export const BERGAMOT_FA_EN: ModelConstant<'translation'> = allModels[454]
+export const BERGAMOT_FI_EN: ModelConstant<'translation'> = allModels[458]
+export const BERGAMOT_FR_EN: ModelConstant<'translation'> = allModels[462]
+export const BERGAMOT_GU_EN: ModelConstant<'translation'> = allModels[466]
+export const BERGAMOT: ModelConstant<'translation'> = allModels[470]
+export const BERGAMOT_HE_EN: ModelConstant<'translation'> = allModels[474]
+export const BERGAMOT_HI_EN: ModelConstant<'translation'> = allModels[478]
+export const BERGAMOT_HR_EN: ModelConstant<'translation'> = allModels[482]
+export const BERGAMOT_HU_EN: ModelConstant<'translation'> = allModels[486]
+export const BERGAMOT_ID_EN: ModelConstant<'translation'> = allModels[490]
+export const BERGAMOT_IS_EN: ModelConstant<'translation'> = allModels[494]
+export const BERGAMOT_IT_EN: ModelConstant<'translation'> = allModels[498]
+export const BERGAMOT_JA_EN: ModelConstant<'translation'> = allModels[502]
+export const BERGAMOT_KN_EN: ModelConstant<'translation'> = allModels[506]
+export const BERGAMOT_KO_EN: ModelConstant<'translation'> = allModels[510]
+export const BERGAMOT_LT_EN: ModelConstant<'translation'> = allModels[514]
+export const BERGAMOT_LV_EN: ModelConstant<'translation'> = allModels[518]
+export const BERGAMOT_ML_EN: ModelConstant<'translation'> = allModels[522]
+export const BERGAMOT_MS_EN: ModelConstant<'translation'> = allModels[526]
+export const BERGAMOT_MT_EN: ModelConstant<'translation'> = allModels[530]
+export const BERGAMOT_NB_EN: ModelConstant<'translation'> = allModels[534]
+export const BERGAMOT_NL_EN: ModelConstant<'translation'> = allModels[538]
+export const BERGAMOT_NN_EN: ModelConstant<'translation'> = allModels[542]
+export const BERGAMOT_NO_EN: ModelConstant<'translation'> = allModels[546]
+export const BERGAMOT_PL_EN: ModelConstant<'translation'> = allModels[550]
+export const BERGAMOT_PT_EN: ModelConstant<'translation'> = allModels[554]
+export const BERGAMOT_RO_EN: ModelConstant<'translation'> = allModels[558]
+export const BERGAMOT_RU_EN: ModelConstant<'translation'> = allModels[562]
+export const BERGAMOT_SK_EN: ModelConstant<'translation'> = allModels[566]
+export const BERGAMOT_SL_EN: ModelConstant<'translation'> = allModels[570]
+export const BERGAMOT_SQ_EN: ModelConstant<'translation'> = allModels[574]
+export const BERGAMOT_SR_EN: ModelConstant<'translation'> = allModels[578]
+export const BERGAMOT_SV_EN: ModelConstant<'translation'> = allModels[582]
+export const BERGAMOT_TA_EN: ModelConstant<'translation'> = allModels[586]
+export const BERGAMOT_TE_EN: ModelConstant<'translation'> = allModels[590]
+export const BERGAMOT_TH_EN: ModelConstant<'translation'> = allModels[594]
+export const BERGAMOT_TR_EN: ModelConstant<'translation'> = allModels[598]
+export const BERGAMOT_UK_EN: ModelConstant<'translation'> = allModels[602]
+export const BERGAMOT_VI_EN: ModelConstant<'translation'> = allModels[606]
+export const BERGAMOT_ZH_EN: ModelConstant<'translation'> = allModels[610]
+export const MARIAN_EN_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[612]
+export const MARIAN_EN_HI_INDIC_200M_F16: ModelConstant<'translation'> = allModels[613]
+export const MARIAN_HI_EN_INDIC_1B_F16: ModelConstant<'translation'> = allModels[614]
+export const MARIAN_HI_EN_INDIC_200M_F16: ModelConstant<'translation'> = allModels[615]
+export const MARIAN_HI_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[616]
+export const MARIAN_HI_HI_INDIC_320M_F16: ModelConstant<'translation'> = allModels[617]
+export const MARIAN_EN_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[618]
+export const MARIAN_EN_HI_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[619]
+export const MARIAN_HI_EN_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[620]
+export const MARIAN_HI_EN_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[621]
+export const MARIAN_HI_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[622]
+export const MARIAN_HI_HI_INDIC_320M_Q4_0: ModelConstant<'translation'> = allModels[623]
+export const TRANSLATEPSY_AFRINANO_EN_XX_BASE: ModelConstant<'translation'> = allModels[625]
+export const TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY: ModelConstant<'translation'> = allModels[628]
+export const TRANSLATEPSY_AFRINANO_EN_XX_TINY: ModelConstant<'translation'> = allModels[631]
+export const TRANSLATEPSY_AFRINANO_XX_EN_BASE: ModelConstant<'translation'> = allModels[634]
+export const TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY: ModelConstant<'translation'> = allModels[637]
+export const TRANSLATEPSY_AFRINANO_XX_EN_TINY: ModelConstant<'translation'> = allModels[640]
+export const TRANSLATEPSY_EURONANO_EN_XX_BASE: ModelConstant<'translation'> = allModels[643]
+export const TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY: ModelConstant<'translation'> = allModels[646]
+export const TRANSLATEPSY_EURONANO_EN_XX_TINY: ModelConstant<'translation'> = allModels[649]
+export const TRANSLATEPSY_EURONANO_XX_EN_BASE: ModelConstant<'translation'> = allModels[652]
+export const TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY: ModelConstant<'translation'> = allModels[655]
+export const TRANSLATEPSY_EURONANO_XX_EN_TINY: ModelConstant<'translation'> = allModels[658]
+export const OCR_DOCTR_RECOGNIZER: ModelConstant<'ocr'> = allModels[660]
+export const OCR_DOCTR_DETECTOR: ModelConstant<'ocr'> = allModels[661]
+export const OCR_CRAFT: ModelConstant<'ocr'> = allModels[662]
+export const OCR_LATIN: ModelConstant<'ocr'> = allModels[663]
+export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0: ModelConstant<'transcription'> = allModels[664]
+export const PARAKEET_CTC_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[665]
+export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0: ModelConstant<'transcription'> = allModels[666]
+export const PARAKEET_SORTFORMER_4SPK_V1_Q4_0: ModelConstant<'transcription'> = allModels[667]
+export const PARAKEET_CTC_0_6B_F16: ModelConstant<'transcription'> = allModels[668]
+export const PARAKEET_CTC_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[669]
+export const PARAKEET_SORTFORMER_4SPK_V1_F16: ModelConstant<'transcription'> = allModels[670]
+export const PARAKEET_SORTFORMER_4SPK_V2_1_F16: ModelConstant<'transcription'> = allModels[671]
+export const PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0: ModelConstant<'transcription'> = allModels[672]
+export const PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0: ModelConstant<'transcription'> = allModels[673]
+export const PARAKEET_INDIC_CONFORMER_600M_F16: ModelConstant<'transcription'> = allModels[674]
+export const PARAKEET_INDIC_CONFORMER_600M_Q4_0: ModelConstant<'transcription'> = allModels[675]
+export const PARAKEET_INDIC_CONFORMER_600M_Q8_0: ModelConstant<'transcription'> = allModels[676]
+export const PARAKEET_NEMOTRON_0_6B_F16: ModelConstant<'transcription'> = allModels[677]
+export const PARAKEET_NEMOTRON_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[678]
+export const PARAKEET_NEMOTRON_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[679]
+export const PARAKEET_EOU_120M_V1_F16: ModelConstant<'transcription'> = allModels[680]
+export const PARAKEET_EOU_120M_V1_Q4_0: ModelConstant<'transcription'> = allModels[681]
+export const PARAKEET_EOU_120M_V1_Q8_0: ModelConstant<'transcription'> = allModels[682]
+export const PARAKEET_TDT_0_6B_V3_F16: ModelConstant<'transcription'> = allModels[683]
+export const PARAKEET_TDT_0_6B_V3_Q4_0: ModelConstant<'transcription'> = allModels[684]
+export const PARAKEET_TDT_0_6B_V3_Q8_0: ModelConstant<'transcription'> = allModels[685]
+export const PARAKEET_TDT_1_1B_F16: ModelConstant<'transcription'> = allModels[686]
+export const PARAKEET_TDT_1_1B_Q8_0: ModelConstant<'transcription'> = allModels[687]
+export const PARAKEET_UNIFIED_0_6B_F16: ModelConstant<'transcription'> = allModels[688]
+export const PARAKEET_UNIFIED_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[689]
+export const PARAKEET_UNIFIED_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[690]
+export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K: ModelConstant<'transcription'> = allModels[691]
 export const PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S: ModelConstant<'transcription'> =
-  allModels[651]
-export const PARAKEET_MOSAIC_Q4_0_Q8_0: ModelConstant<'transcription'> = allModels[652]
-export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0: ModelConstant<'transcription'> = allModels[653]
+  allModels[692]
+export const PARAKEET_MOSAIC_Q4_0_Q8_0: ModelConstant<'transcription'> = allModels[693]
+export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0: ModelConstant<'transcription'> = allModels[694]
 export const PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0: ModelConstant<'transcription'> =
-  allModels[654]
-export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0: ModelConstant<'transcription'> = allModels[655]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX: ModelConstant<'speech'> = allModels[656]
-export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[657]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[658]
-export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[659]
-export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[660]
-export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[666]
-export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[667]
-export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[668]
-export const TTS_CODEC_ENCODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[669]
-export const TTS_LM_MULTILINGUAL_AUDIO8_FP16: ModelConstant<'speech'> = allModels[670]
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[671]
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0: ModelConstant<'speech'> = allModels[672]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[673]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[674]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[675]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[676]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[677]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[678]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[679]
-export const TTS_S3GEN_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[680]
-export const TTS_S3GEN_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[681]
-export const TTS_S3GEN_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[682]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[683]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[684]
-export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[685]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[686]
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[687]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[688]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[689]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[690]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[691]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[692]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[693]
-export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[694]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[695]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[696]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[697]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16: ModelConstant<'speech'> = allModels[698]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[699]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[700]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[701]
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[702]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[703]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0: ModelConstant<'speech'> = allModels[704]
-export const TTS_ENHANCER_LAVASR_FP16: ModelConstant<'speech'> = allModels[705]
-export const TTS_ENHANCER_LAVASR_FP32: ModelConstant<'speech'> = allModels[706]
-export const TTS_DENOISER_LAVASR_FP16: ModelConstant<'speech'> = allModels[707]
-export const TTS_DENOISER_LAVASR_FP32: ModelConstant<'speech'> = allModels[708]
-export const TTS_CODEC_DECODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[709]
-export const TTS_CODEC_ENCODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[710]
-export const TTS_DELAY_LLM_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[711]
-export const TTS_MOSS_SPEECH_BF16: ModelConstant<'speech'> = allModels[712]
-export const TTS_CODEC_MOSS_SPEECH_F16: ModelConstant<'speech'> = allModels[713]
-export const TTS_MOSS_SPEECH_Q8_0: ModelConstant<'speech'> = allModels[714]
-export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16: ModelConstant<'speech'> = allModels[715]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[716]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[717]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[718]
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[719]
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[720]
-export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[721]
-export const TTS_MINI_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[722]
-export const TTS_MINI_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[723]
-export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[724]
-export const TTS_EN_SUPERTONIC_Q4_0: ModelConstant<'speech'> = allModels[725]
-export const TTS_EN_SUPERTONIC_Q8_0: ModelConstant<'speech'> = allModels[726]
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0: ModelConstant<'speech'> = allModels[727]
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0: ModelConstant<'speech'> = allModels[728]
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP16: ModelConstant<'speech'> = allModels[729]
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP32: ModelConstant<'speech'> = allModels[730]
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0: ModelConstant<'speech'> = allModels[731]
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0: ModelConstant<'speech'> = allModels[732]
-export const WHISPER_BASE_Q8_0: ModelConstant<'transcription'> = allModels[733]
-export const WHISPER_BASE_Q0F16: ModelConstant<'transcription'> = allModels[734]
-export const WHISPER_EN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[735]
-export const WHISPER_EN_BASE_Q0F16: ModelConstant<'transcription'> = allModels[736]
-export const WHISPER_LARGE_V3_TURBO: ModelConstant<'transcription'> = allModels[737]
-export const WHISPER_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[738]
-export const WHISPER_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[739]
-export const WHISPER_EN_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[740]
-export const WHISPER_EN_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[741]
-export const WHISPER_TINY_Q8_0: ModelConstant<'transcription'> = allModels[742]
-export const WHISPER_TINY: ModelConstant<'transcription'> = allModels[743]
-export const WHISPER_EN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[744]
-export const WHISPER_EN_TINY_Q0F16: ModelConstant<'transcription'> = allModels[745]
-export const VAD_SILERO_5_1_2: ModelConstant<'transcription'> = allModels[746]
-export const WHISPER_FRENCH_BASE_F16: ModelConstant<'transcription'> = allModels[747]
-export const WHISPER_FRENCH_BASE_Q8_0: ModelConstant<'transcription'> = allModels[748]
-export const WHISPER_FRENCH_TINY_F16: ModelConstant<'transcription'> = allModels[749]
-export const WHISPER_FRENCH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[750]
-export const WHISPER_GERMAN_BASE_F16: ModelConstant<'transcription'> = allModels[751]
-export const WHISPER_GERMAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[752]
-export const WHISPER_GERMAN_TINY_F16: ModelConstant<'transcription'> = allModels[753]
-export const WHISPER_GERMAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[754]
-export const WHISPER_ITALIAN_BASE_F16: ModelConstant<'transcription'> = allModels[755]
-export const WHISPER_ITALIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[756]
-export const WHISPER_ITALIAN_TINY_F16: ModelConstant<'transcription'> = allModels[757]
-export const WHISPER_ITALIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[758]
-export const WHISPER_JAPANESE_BASE_F16: ModelConstant<'transcription'> = allModels[759]
-export const WHISPER_JAPANESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[760]
-export const WHISPER_JAPANESE_TINY_F16: ModelConstant<'transcription'> = allModels[761]
-export const WHISPER_JAPANESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[762]
-export const WHISPER_NORWEGIAN_TINY: ModelConstant<'transcription'> = allModels[763]
-export const WHISPER_PORTUGUESE_BASE_F16: ModelConstant<'transcription'> = allModels[764]
-export const WHISPER_PORTUGUESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[765]
-export const WHISPER_PORTUGUESE_TINY_F16: ModelConstant<'transcription'> = allModels[766]
-export const WHISPER_PORTUGUESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[767]
-export const WHISPER_RUSSIAN_BASE_F16: ModelConstant<'transcription'> = allModels[768]
-export const WHISPER_RUSSIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[769]
-export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModels[770]
-export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[771]
-export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[772]
-export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[773]
-export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[774]
-export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[775]
+  allModels[695]
+export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0: ModelConstant<'transcription'> = allModels[696]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX: ModelConstant<'speech'> = allModels[697]
+export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[698]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[699]
+export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[700]
+export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[701]
+export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[707]
+export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[708]
+export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[709]
+export const TTS_CODEC_ENCODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[710]
+export const TTS_LM_MULTILINGUAL_AUDIO8_FP16: ModelConstant<'speech'> = allModels[711]
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[712]
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0: ModelConstant<'speech'> = allModels[713]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[714]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[715]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[716]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[717]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[718]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[719]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[720]
+export const TTS_S3GEN_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[721]
+export const TTS_S3GEN_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[722]
+export const TTS_S3GEN_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[723]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[724]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[725]
+export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[726]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[727]
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[728]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[729]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[730]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[731]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[732]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[733]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[734]
+export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[735]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[736]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[737]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[738]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16: ModelConstant<'speech'> = allModels[739]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[740]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[741]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[742]
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[743]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[744]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0: ModelConstant<'speech'> = allModels[745]
+export const TTS_ENHANCER_LAVASR_FP16: ModelConstant<'speech'> = allModels[746]
+export const TTS_ENHANCER_LAVASR_FP32: ModelConstant<'speech'> = allModels[747]
+export const TTS_DENOISER_LAVASR_FP16: ModelConstant<'speech'> = allModels[748]
+export const TTS_DENOISER_LAVASR_FP32: ModelConstant<'speech'> = allModels[749]
+export const TTS_CODEC_DECODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[750]
+export const TTS_CODEC_ENCODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[751]
+export const TTS_DELAY_LLM_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[752]
+export const TTS_MOSS_SPEECH_BF16: ModelConstant<'speech'> = allModels[753]
+export const TTS_CODEC_MOSS_SPEECH_F16: ModelConstant<'speech'> = allModels[754]
+export const TTS_MOSS_SPEECH_Q8_0: ModelConstant<'speech'> = allModels[755]
+export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16: ModelConstant<'speech'> = allModels[756]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[757]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[758]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[759]
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[760]
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[761]
+export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[762]
+export const TTS_MINI_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[763]
+export const TTS_MINI_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[764]
+export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[765]
+export const TTS_EN_SUPERTONIC_Q4_0: ModelConstant<'speech'> = allModels[766]
+export const TTS_EN_SUPERTONIC_Q8_0: ModelConstant<'speech'> = allModels[767]
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0: ModelConstant<'speech'> = allModels[768]
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0: ModelConstant<'speech'> = allModels[769]
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP16: ModelConstant<'speech'> = allModels[770]
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP32: ModelConstant<'speech'> = allModels[771]
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0: ModelConstant<'speech'> = allModels[772]
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0: ModelConstant<'speech'> = allModels[773]
+export const WHISPER_BASE_Q8_0: ModelConstant<'transcription'> = allModels[774]
+export const WHISPER_BASE_Q0F16: ModelConstant<'transcription'> = allModels[775]
+export const WHISPER_EN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[776]
+export const WHISPER_EN_BASE_Q0F16: ModelConstant<'transcription'> = allModels[777]
+export const WHISPER_LARGE_V3_TURBO: ModelConstant<'transcription'> = allModels[778]
+export const WHISPER_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[779]
+export const WHISPER_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[780]
+export const WHISPER_EN_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[781]
+export const WHISPER_EN_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[782]
+export const WHISPER_TINY_Q8_0: ModelConstant<'transcription'> = allModels[783]
+export const WHISPER_TINY: ModelConstant<'transcription'> = allModels[784]
+export const WHISPER_EN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[785]
+export const WHISPER_EN_TINY_Q0F16: ModelConstant<'transcription'> = allModels[786]
+export const VAD_SILERO_5_1_2: ModelConstant<'transcription'> = allModels[787]
+export const WHISPER_FRENCH_BASE_F16: ModelConstant<'transcription'> = allModels[788]
+export const WHISPER_FRENCH_BASE_Q8_0: ModelConstant<'transcription'> = allModels[789]
+export const WHISPER_FRENCH_TINY_F16: ModelConstant<'transcription'> = allModels[790]
+export const WHISPER_FRENCH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[791]
+export const WHISPER_GERMAN_BASE_F16: ModelConstant<'transcription'> = allModels[792]
+export const WHISPER_GERMAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[793]
+export const WHISPER_GERMAN_TINY_F16: ModelConstant<'transcription'> = allModels[794]
+export const WHISPER_GERMAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[795]
+export const WHISPER_ITALIAN_BASE_F16: ModelConstant<'transcription'> = allModels[796]
+export const WHISPER_ITALIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[797]
+export const WHISPER_ITALIAN_TINY_F16: ModelConstant<'transcription'> = allModels[798]
+export const WHISPER_ITALIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[799]
+export const WHISPER_JAPANESE_BASE_F16: ModelConstant<'transcription'> = allModels[800]
+export const WHISPER_JAPANESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[801]
+export const WHISPER_JAPANESE_TINY_F16: ModelConstant<'transcription'> = allModels[802]
+export const WHISPER_JAPANESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[803]
+export const WHISPER_NORWEGIAN_TINY: ModelConstant<'transcription'> = allModels[804]
+export const WHISPER_PORTUGUESE_BASE_F16: ModelConstant<'transcription'> = allModels[805]
+export const WHISPER_PORTUGUESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[806]
+export const WHISPER_PORTUGUESE_TINY_F16: ModelConstant<'transcription'> = allModels[807]
+export const WHISPER_PORTUGUESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[808]
+export const WHISPER_RUSSIAN_BASE_F16: ModelConstant<'transcription'> = allModels[809]
+export const WHISPER_RUSSIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[810]
+export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModels[811]
+export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[812]
+export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[813]
+export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[814]
+export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[815]
+export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[816]
 
 /** @deprecated Use `WAN2_1_I2V_14B_480P_Q4_K_M`. Loads the same model. */
 export const WAN2_1_I2V_14B_Q4_K_M: ModelConstant<'image'> = {
@@ -21391,114 +22739,114 @@ export const WAN2_1_I2V_14B_Q4_K_M_1: ModelConstant<'image'> = {
 
 /** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
 export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = {
-  ...allModels[136],
+  ...allModels[141],
   name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = {
-  ...allModels[137],
+  ...allModels[142],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = {
-  ...allModels[138],
+  ...allModels[143],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
 }
 
 /** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
 export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = {
-  ...allModels[139],
+  ...allModels[144],
   name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1: ModelConstant<'chat'> = {
-  ...allModels[140],
+  ...allModels[145],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = {
-  ...allModels[141],
+  ...allModels[146],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
 }
 
 /** @deprecated Use `OCR_DOCTR_RECOGNIZER`. Loads the same model. */
-export const OCR_DOCTR: ModelConstant<'ocr'> = { ...allModels[619], name: 'OCR_DOCTR' }
+export const OCR_DOCTR: ModelConstant<'ocr'> = { ...allModels[660], name: 'OCR_DOCTR' }
 
 /** @deprecated Use `OCR_DOCTR_DETECTOR`. Loads the same model. */
-export const OCR_DOCTR_1: ModelConstant<'ocr'> = { ...allModels[620], name: 'OCR_DOCTR_1' }
+export const OCR_DOCTR_1: ModelConstant<'ocr'> = { ...allModels[661], name: 'OCR_DOCTR_1' }
 
 /** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`. Loads the same model. */
 export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE: ModelConstant<'speech'> = {
-  ...allModels[689],
+  ...allModels[730],
   name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`. Loads the same model. */
 export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1: ModelConstant<'speech'> = {
-  ...allModels[690],
+  ...allModels[731],
   name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE: ModelConstant<'speech'> = {
-  ...allModels[691],
+  ...allModels[732],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE_1: ModelConstant<'speech'> = {
-  ...allModels[692],
+  ...allModels[733],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE_2: ModelConstant<'speech'> = {
-  ...allModels[693],
+  ...allModels[734],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2'
 }
 
 /** @deprecated Use `WHISPER_TINY_ACFT_Q8_0`. Loads the same model. */
 export const WHISPER_Q8_0: ModelConstant<'transcription'> = {
-  ...allModels[774],
+  ...allModels[815],
   name: 'WHISPER_Q8_0'
 }
 
 /** @deprecated Use `WHISPER_TINY_EN_ACFT_Q8_0`. Loads the same model. */
 export const WHISPER_Q8_0_1: ModelConstant<'transcription'> = {
-  ...allModels[775],
+  ...allModels[816],
   name: 'WHISPER_Q8_0_1'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_1: ModelConstant<'speech'> = {
-  ...allModels[661],
+  ...allModels[702],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_1'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_2: ModelConstant<'speech'> = {
-  ...allModels[662],
+  ...allModels[703],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_2'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_3: ModelConstant<'speech'> = {
-  ...allModels[663],
+  ...allModels[704],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_3'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_4: ModelConstant<'speech'> = {
-  ...allModels[664],
+  ...allModels[705],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_4'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_5: ModelConstant<'speech'> = {
-  ...allModels[665],
+  ...allModels[706],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_5'
 }
