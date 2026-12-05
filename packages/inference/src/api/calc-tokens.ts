@@ -27,8 +27,9 @@ export type CalcTokensClientParams = OmitTools<CalcTokensParams> & {
  * `completion()`.
  * Media content parts are not supported.
  * The count uses every supplied tool and the load-time reasoning setting. A named
- * `generationParams.toolChoice` or `generationParams.reasoningBudget` override on
- * `completion()` can render a different prompt.
+ * `generationParams.toolChoice`, or a `generationParams.reasoningBudget` or
+ * `generationParams.reasoningEffort` override on `completion()`, can render a
+ * different prompt.
  *
  * @param params - Loaded model ID and at least one prompt source: `text` or non-empty `history`.
  * @param options - Dispatch options.

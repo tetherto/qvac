@@ -19,6 +19,7 @@ export function toNativeGenerationParams(
     ...(params?.presencePenalty !== undefined && { presence_penalty: params.presencePenalty }),
     ...(params?.repeatPenalty !== undefined && { repeat_penalty: params.repeatPenalty }),
     ...(params?.reasoningBudget !== undefined && { reasoning_budget: params.reasoningBudget }),
+    ...(params?.reasoningEffort !== undefined && { reasoning_effort: params.reasoningEffort }),
     ...(params?.toolChoice !== undefined && { tool_choice: params.toolChoice }),
     ...(jsonSchema !== undefined && { json_schema: jsonSchema }),
     parallel_tool_calls: params?.parallelToolCalls ?? true

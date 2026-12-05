@@ -26,6 +26,7 @@ interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: number
+  reasoningEffort?: NonNullable<CompletionFnParams['generationParams']>['reasoningEffort']
 }
 
 interface CompletionTestParams {
@@ -57,6 +58,12 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       }
       if (test.testId === 'completion-response-format-with-tools-rejected') {
         return [test.testId, this.responseFormatWithToolsRejected.bind(this)]
+      }
+      if (
+        test.testId === 'completion-reasoning-effort-unsupported' ||
+        test.testId === 'completion-reasoning-effort-budget-zero'
+      ) {
+        return [test.testId, this.reasoningEffortRejected.bind(this)]
       }
       if (test.testId === 'completion-stats') {
         return [test.testId, this.statsVerification.bind(this)]
@@ -563,6 +570,24 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       return {
         passed: false,
         output: 'Expected zod refinement to reject responseFormat + tools combination'
+      }
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error)
+      return ValidationHelpers.validate(errorMsg, expectation)
+    }
+  }
+
+  // Mobile has no step interpreter, so it runs the reasoning effort
+  // rejections here.
+  async reasoningEffortRejected(
+    params: CompletionTestParams,
+    expectation: Expectation
+  ): Promise<TestResult> {
+    try {
+      await this.runCompletion(params)
+      return {
+        passed: false,
+        output: 'Expected completion() to reject generationParams.reasoningEffort'
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)

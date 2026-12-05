@@ -96,6 +96,12 @@ export const generationParamsSchema = z
       .describe(
         "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
       ),
+    reasoningEffort: z
+      .enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .optional()
+      .describe(
+        "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
+      ),
     toolChoice: z
       .string()
       .min(1)

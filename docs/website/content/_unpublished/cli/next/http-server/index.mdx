@@ -352,8 +352,8 @@ The slots share the alias's `ctxSize`.
 
 Each prompt takes these [Chat](#chat) fields: `messages` (required), `tools`, `tool_choice`,
 `parallel_tool_calls`, `response_format`, `temperature`, `top_p`, `seed`,
-`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens` and
-`reasoning_budget`. It may also carry an `id`, unique within the batch. Tools with
+`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens`,
+`reasoning_budget` and `reasoning_effort`. It may also carry an `id`, unique within the batch. Tools with
 `defer_loading` are not supported.
 
 `results` comes back in prompt order. Each entry has its `id` (the one given, or one the
@@ -408,6 +408,7 @@ curl -sS http://localhost:11435/qvac/v1/chat/batch \
 | 400 | `tools_not_enabled` | A prompt has `tools` and the alias lacks `tools` |
 | 400 | `invalid_response_format` | Bad `response_format`, or one combined with `tools` |
 | 400 | `invalid_tool_choice` | `tool_choice` names no declared tool |
+| 400 | `invalid_reasoning_effort` | A prompt's `reasoning_effort` can't be applied: the chat template doesn't support it, Jinja is off, or reasoning is disabled |
 | 400 | `unsupported_image_content` | An image is not a PNG or JPEG data URL, or is on a non-user message |
 | 400 | `invalid_model_type` | Alias is not a `chat` model |
 | 400 | `context_length_exceeded` | The batch does not fit the context window |
@@ -1940,6 +1941,7 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `frequency_penalty` | `frequencyPenalty` | Penalize frequent tokens |
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
+| `reasoning_effort` | `reasoningEffort` | Choose `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. `none` turns reasoning off on chat templates that support it, as `reasoning_budget: false` does. GPT-OSS templates ignore it and still reason. Any other level needs a chat template that supports it and reasoning enabled. `none` with `reasoning_budget: true`, or another level with `reasoning_budget: false`, returns `400 invalid_reasoning_effort`. Omit the field to use the model default. |
 
 #### Instructions (`system` and `developer`)
 
