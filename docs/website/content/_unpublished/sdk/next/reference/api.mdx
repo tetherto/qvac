@@ -257,7 +257,7 @@ complete text. Accepts either a `.bin` file path or a raw neural buffer.
 **Signature**:
 
 ```ts
-function bciTranscribe(params: BciTranscribeClientParams & { metadata: true }, options?: RPCOptions): Promise<{ append: boolean; chunkIndex?: number; endMs: number; eotConfidence?: number; id: number; isEndOfTurn?: boolean; isFinal?: boolean; language?: string; noSpeechProb?: number; speaker?: string; speakerId?: number; speakerSegments?: { endMs: number; speakerId: number; startMs: number }[]; speakerTurnNext?: boolean; startMs: number; startsWord?: boolean; text: string; tokenIds?: number[]; tokens?: { endMs: number; probability: number; startMs: number; text: string }[] }[]> & { requestId: string };
+function bciTranscribe(params: BciTranscribeClientParams & { metadata: true }, options?: RPCOptions): Promise<TranscribeSegment[]> & { requestId: string };
 ```
 
 #### Overload 2
@@ -391,7 +391,7 @@ Custom models may emit different labels sourced from the GGUF metadata.
 **Signature**:
 
 ```ts
-function classify(params: ClassifyClientParams, options?: RPCOptions): Promise<{ confidence: number; label: string }[]> & { requestId: string };
+function classify(params: ClassifyClientParams, options?: RPCOptions): Promise<ClassificationResult[]> & { requestId: string };
 ```
 
 **Example**:
@@ -417,7 +417,7 @@ shared by every app, so a model leaves the disk only once no app links it.
 **Signature**:
 
 ```ts
-function cleanupStorage(params: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: { appName: string; current: boolean; folder: string; lastRunAt?: string; models: { bytes: number; model: string; modelsDir?: string }[]; running: boolean }[]; partials: number; removed: string[]; skipped: { appName?: string; model?: string; reason: "running" | "in-use" | "downloading" }[]; unlinked: { bytes: number; model: string; modelsDir?: string }[] }>;
+function cleanupStorage(params?: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: { appName: string; current: boolean; folder: string; lastRunAt?: string; models: { bytes: number; model: string; modelsDir?: string }[]; running: boolean }[]; partials: number; removed: string[]; skipped: { appName?: string; model?: string; reason: "running" | "in-use" | "downloading" }[]; unlinked: { bytes: number; model: string; modelsDir?: string }[] }>;
 ```
 
 **Throws**:
@@ -542,7 +542,7 @@ Answers typed decision questions about one state or a batch of states.
 **Signature**:
 
 ```ts
-function decide(params: Extract<DecideParams, { state: unknown }>, options?: RPCOptions): Promise<{ answers: z.ZodRecord<z.ZodString, z.ZodDiscriminatedUnion<[z.ZodObject<{ action: z.ZodObject<{ actProbability: z.ZodNumber }, z.core.$strip>; answerConfidence: z.ZodNumber; choice: z.ZodUnion<readonly [(...), (...), (...)]>; confidence: z.ZodNumber; probabilities: z.ZodRecord<z.ZodString, z.ZodNumber>; type: z.ZodLiteral<"choice"> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<{ actProbability: z.ZodNumber }, z.core.$strip>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; legend: z.ZodRecord<z.ZodString, z.ZodString>; probabilities: z.ZodRecord<z.ZodString, z.ZodNumber>; score: z.ZodNumber; type: z.ZodLiteral<"score"> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<{ actProbability: z.ZodNumber }, z.core.$strip>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; noul: z.ZodNumber; type: z.ZodLiteral<"noul"> }, z.core.$strip>], "type">>; model: string; usage: { inputTokens: number; options?: Record<string, { distinct: number; tokensPerOption: number | null; total: number }>; outputTokens: number; stateTokens: number; stateTokensDropped: number; truncated: boolean; truncatedQuestions: string[] } }> & { requestId: string };
+function decide(params: Extract<DecideParams, { state: unknown }>, options?: RPCOptions): Promise<DecisionResult> & { requestId: string };
 ```
 
 **Throws**:
@@ -558,7 +558,7 @@ Answers typed decision questions about one state or a batch of states.
 **Signature**:
 
 ```ts
-function decide(params: Extract<DecideParams, { states: unknown }>, options?: RPCOptions): Promise<{ answers: z.ZodRecord<z.ZodString, z.ZodDiscriminatedUnion<[z.ZodObject<{ action: z.ZodObject<{ actProbability: ... }, z.core.$strip>; answerConfidence: z.ZodNumber; choice: z.ZodUnion<readonly (...)>; confidence: z.ZodNumber; probabilities: z.ZodRecord<z.ZodString, z.ZodNumber>; type: z.ZodLiteral<"choice"> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<{ actProbability: ... }, z.core.$strip>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; legend: z.ZodRecord<z.ZodString, z.ZodString>; probabilities: z.ZodRecord<z.ZodString, z.ZodNumber>; score: z.ZodNumber; type: z.ZodLiteral<"score"> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<{ actProbability: ... }, z.core.$strip>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; noul: z.ZodNumber; type: z.ZodLiteral<"noul"> }, z.core.$strip>], "type">>; model: string; usage: { inputTokens: number; options?: Record<string, { distinct: number; tokensPerOption: number | null; total: number }>; outputTokens: number; stateTokens: number; stateTokensDropped: number; truncated: boolean; truncatedQuestions: string[] } }[]> & { requestId: string };
+function decide(params: Extract<DecideParams, { states: unknown }>, options?: RPCOptions): Promise<DecisionResult[]> & { requestId: string };
 ```
 
 **Throws**:
@@ -574,7 +574,7 @@ Answers typed decision questions about one state or a batch of states.
 **Signature**:
 
 ```ts
-function decide(params: DecideParams, options?: RPCOptions): Promise<{ answers: z.ZodRecord<z.ZodString, z.ZodDiscriminatedUnion<[z.ZodObject<{ action: z.ZodObject<{ actProbability: ... }, z.core.$strip>; answerConfidence: z.ZodNumber; choice: z.ZodUnion<readonly (...)>; confidence: z.ZodNumber; probabilities: z.ZodRecord<z.ZodString, z.ZodNumber>; type: z.ZodLiteral<"choice"> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<{ actProbability: ... }, z.core.$strip>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; legend: z.ZodRecord<z.ZodString, z.ZodString>; probabilities: z.ZodRecord<z.ZodString, z.ZodNumber>; score: z.ZodNumber; type: z.ZodLiteral<"score"> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<{ actProbability: ... }, z.core.$strip>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; noul: z.ZodNumber; type: z.ZodLiteral<"noul"> }, z.core.$strip>], "type">>; model: string; usage: { inputTokens: number; options?: Record<string, { distinct: number; tokensPerOption: number | null; total: number }>; outputTokens: number; stateTokens: number; stateTokensDropped: number; truncated: boolean; truncatedQuestions: string[] } } | { answers: z.ZodRecord<z.ZodString, z.ZodDiscriminatedUnion<[z.ZodObject<{ action: z.ZodObject<(...), (...)>; answerConfidence: z.ZodNumber; choice: z.ZodUnion<(...)>; confidence: z.ZodNumber; probabilities: z.ZodRecord<(...), (...)>; type: z.ZodLiteral<(...)> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<(...), (...)>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; legend: z.ZodRecord<(...), (...)>; probabilities: z.ZodRecord<(...), (...)>; score: z.ZodNumber; type: z.ZodLiteral<(...)> }, z.core.$strip>, z.ZodObject<{ action: z.ZodObject<(...), (...)>; answerConfidence: z.ZodNumber; confidence: z.ZodNumber; noul: z.ZodNumber; type: z.ZodLiteral<(...)> }, z.core.$strip>], "type">>; model: string; usage: { inputTokens: number; options?: Record<string, { distinct: number; tokensPerOption: number | null; total: number }>; outputTokens: number; stateTokens: number; stateTokensDropped: number; truncated: boolean; truncatedQuestions: string[] } }[]> & { requestId: string };
+function decide(params: DecideParams, options?: RPCOptions): Promise<DecisionResponse> & { requestId: string };
 ```
 
 **Throws**:
@@ -762,7 +762,7 @@ Cancel a pending search with its promise.requestId.
 **Signature**:
 
 ```ts
-function discoverRpcServers(options: DiscoverRpcServersOptions, rpcOptions?: RPCOptions): Promise<{ devices: { freeMemory: number; index: number; totalMemory: number }[]; rdmaAvailable: boolean; url: string }[]> & { requestId: string };
+function discoverRpcServers(options: DiscoverRpcServersOptions, rpcOptions?: RPCOptions): Promise<RpcServerCandidate[]> & { requestId: string };
 ```
 
 ---
@@ -1117,7 +1117,7 @@ Invoke a streaming plugin handler.
 **Signature**:
 
 ```ts
-function invokePluginStream(options: InvokePluginOptions<TParams>, rpcOptions?: RPCOptions): AsyncGenerator<TResponse, any, any> & { requestId: string };
+function invokePluginStream(options: InvokePluginOptions<TParams>, rpcOptions?: RPCOptions): AsyncGenerator<TResponse> & { requestId: string };
 ```
 
 **Throws**:
@@ -1398,7 +1398,7 @@ Searches the model registry with optional filters for model type, engine, and qu
 **Signature**:
 
 ```ts
-function modelRegistrySearch(params: ModelRegistrySearchParams, options?: RPCOptions): RegistryQuery<ModelRegistryEntry[]>;
+function modelRegistrySearch(params?: ModelRegistrySearchParams, options?: RPCOptions): RegistryQuery<ModelRegistryEntry[]>;
 ```
 
 **Throws**:
@@ -1450,7 +1450,7 @@ Scores documents by relevance to a query with a reranker model.
 **Signature**:
 
 ```ts
-function rerank(params: RerankParams, options?: RPCOptions): Promise<number[]> & { requestId: string };
+function rerank(params: RerankParams, options?: RPCOptions): Promise<RerankScores> & { requestId: string };
 ```
 
 **Throws**:
@@ -1508,7 +1508,7 @@ Cancel a pending start with its promise.requestId.
 **Signature**:
 
 ```ts
-function startRpcServer(options: StartRpcServerOptions, rpcOptions?: RPCOptions): Promise<{ rdmaCapable: boolean; serverId: string; url: string }> & { requestId: string };
+function startRpcServer(options?: StartRpcServerOptions, rpcOptions?: RPCOptions): Promise<RpcServerInfo> & { requestId: string };
 ```
 
 ---
@@ -2074,7 +2074,7 @@ state tensor (`max_state_dim` = 32 by default).
 **Signature**:
 
 ```ts
-function vlaPadState(state: ArrayLike<number>, targetDim: number): Float32Array;
+function vlaPadState(state: ArrayLike<number>, targetDim?: number): Float32Array;
 ```
 
 **Throws**:
@@ -2096,7 +2096,7 @@ the reference smolvla.cpp behavior.
 **Signature**:
 
 ```ts
-function vlaPreprocessImage(pixels: PixelsInput, width: number, height: number, opts: VlaPreprocessImageOptions): Float32Array;
+function vlaPreprocessImage(pixels: PixelsInput, width: number, height: number, opts?: VlaPreprocessImageOptions): Float32Array;
 ```
 
 **Throws**:
