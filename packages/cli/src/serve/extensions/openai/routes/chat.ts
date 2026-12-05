@@ -8,11 +8,13 @@ import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import {
   accumulateUsage,
   cachedTokensFromStats,
+  createStopMatcher,
   formatToolErrors,
   inputTokensFromStats
 } from '@/serve/core/completion'
 import {
   drainCompletion,
+  stopOptions,
   type DrainedOpenAICompletion,
   type OpenAiFinishReason
 } from '@/serve/extensions/openai/adapters/completion-result'
@@ -210,8 +212,14 @@ request, SDK cache occupancy is reported as \`usage.qvac_cache_tokens\`; this is
 not a per-request count of reused tokens.
 
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\`, \`user\`,
-\`seed\`, \`logprobs\`, \`top_logprobs\`, \`frequency_penalty\`,
-\`presence_penalty\`, \`stop\`.
+\`logprobs\`, \`top_logprobs\`.
+
+**\`stop\`**: a string or an array of strings. Generation ends at the first
+match in \`content\`, the match is cut from the output, and \`finish_reason\` is
+\`stop\` (\`tool_calls\` when the model called a tool before the match).
+Matching is case-sensitive and does not look at \`reasoning_content\`. When
+streaming, text that could be the start of a stop string is held back until it
+is ruled out.
 
 **Reasoning**: models that emit \`<think>\` blocks (e.g. Qwen3.5) have their
 reasoning routed to \`reasoning_content\` (a \`message.reasoning_content\` field
@@ -286,7 +294,8 @@ async function runBlocking(
       const result = completionFn({
         modelId: p.sdkModelId,
         history: turnHistory,
-        stream: false,
+        // Non-streaming runs deliver their events only at the end, too late to stop on a match.
+        stream: p.stopSequences !== undefined,
         captureThinking: true,
         // Auto-cache keys on the conversation prefix so a follow-up turn only
         // prefills the new tail instead of the whole history. The SDK normalizes
@@ -299,10 +308,16 @@ async function runBlocking(
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
       })
       req.bindCancel(result.requestId)
-      drained = await drainCompletion(result)
+      drained = await drainCompletion(
+        result,
+        undefined,
+        undefined,
+        undefined,
+        stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
+      )
       total = accumulateUsage(total, drained)
 
-      if (round >= MAX_TOOL_SEARCH_ROUNDS) break
+      if (round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopStringMatched) break
       const extended = foldToolSearch(
         p.tools,
         turnHistory,
@@ -374,9 +389,12 @@ async function runStreaming(
     let turnHistory = history
     let drained
     let total: DrainedOpenAICompletion | undefined
+    function emit(delta: ChatCompletionDelta): void {
+      sendSSE(raw, chunk(delta, null))
+    }
+    // One matcher for the whole stream: a stop string can span two search rounds.
+    const stopMatcher = p.stopSequences ? createStopMatcher(p.stopSequences) : undefined
     for (let round = 0; ; round++) {
-      const emit = (delta: ChatCompletionDelta) => sendSSE(raw, chunk(delta, null))
-
       const result = completionFn({
         modelId: p.sdkModelId,
         history: turnHistory,
@@ -393,12 +411,14 @@ async function runStreaming(
       drained = await drainCompletion(
         result,
         (token) => emit({ content: token }),
-        (token) => emit({ reasoning_content: token })
+        (token) => emit({ reasoning_content: token }),
+        undefined,
+        stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride, stopMatcher)
       )
       total = accumulateUsage(total, drained)
 
       const extended =
-        round >= MAX_TOOL_SEARCH_ROUNDS
+        round >= MAX_TOOL_SEARCH_ROUNDS || drained.stopStringMatched
           ? null
           : foldToolSearch(
               p.tools,
@@ -409,6 +429,10 @@ async function runStreaming(
       if (!extended) break
       // The search turn loaded definitions; ask again with them in the history.
       turnHistory = extended
+    }
+    if (stopMatcher && !drained.stopStringMatched) {
+      const rest = stopMatcher.flush()
+      if (rest) emit({ content: rest })
     }
 
     const { toolCalls, toolErrors, stats, completionTokens, finishReason } = stripToolSearchCalls(
@@ -425,10 +449,8 @@ async function runStreaming(
     if (hasToolCalls) {
       const openaiToolCalls = sdkToolCallsToOpenaiDeltas(toolCalls) ?? []
       sendSSE(raw, chunk({ tool_calls: openaiToolCalls }, null))
-      sendSSE(raw, chunk({}, 'tool_calls'))
-    } else {
-      sendSSE(raw, chunk({}, finishReason))
     }
+    sendSSE(raw, chunk({}, finishReason))
 
     if (includeUsage) {
       const usage = buildUsage({

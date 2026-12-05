@@ -163,6 +163,14 @@ describe('stripToolSearchCalls', () => {
     assert.equal(stripped.finishReason, 'stop', 'nothing is left for the client to run')
   })
 
+  it('keeps a stop finish reason when a stop string ended the turn', () => {
+    const stripped = stripToolSearchCalls(tools, {
+      toolCalls: [call('tool_search'), call('get_weather')],
+      finishReason: 'stop' as const
+    })
+    assert.equal(stripped.finishReason, 'stop')
+  })
+
   it('keeps the runnable calls when a turn mixes them', () => {
     const stripped = stripToolSearchCalls(tools, {
       toolCalls: [call('tool_search'), call('get_weather')],
@@ -198,6 +206,7 @@ describe('accumulateUsage', () => {
       toolErrors: [],
       stats,
       stopReason: 'eos',
+      stopStringMatched: false,
       completionTokens,
       finishReason: 'stop',
       rawFullText: undefined
