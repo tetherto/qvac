@@ -15,7 +15,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <numeric>
+#include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <ggml-alloc.h>
@@ -31,11 +34,14 @@
 #include "model-interface/ModelFootprint.hpp"
 #include "model-interface/bridgedepth/BridgeDepthGraph.hpp"
 #include "model-interface/bridgedepth/BridgeDepthModel.hpp"
+#include "model-interface/cleanpose/CleanPoseModel.hpp"
+#include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
 
 namespace qcc = classification_ggml;
 namespace bd = classification_ggml::bridgedepth;
+namespace cp = classification_ggml::cleanpose;
 namespace mega = classification_ggml::megaloc;
 
 namespace {
@@ -205,6 +211,90 @@ void checkBridgeDepth(uint32_t width, uint32_t height) {
 }
 
 } // namespace
+
+class CleanPoseFootprintTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    directory_ = std::filesystem::temp_directory_path() /
+                 ("qvac-cleanpose-" + std::to_string(std::random_device{}()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory_));
+  }
+
+  void TearDown() override { std::filesystem::remove_all(directory_); }
+
+  std::filesystem::path directory_;
+};
+
+TEST_F(CleanPoseFootprintTest, BothGgufLayoutsEqualLoadedBuffers) {
+  const auto fixtures = std::filesystem::path(QVAC_TEST_FIXTURES_DIR);
+  const auto legacy = fixtures / "cleanpose-real275-f16.gguf";
+  if (!std::filesystem::exists(legacy) && envOr("CI", "") != "true")
+    GTEST_SKIP() << "CleanPose fixtures are unavailable";
+
+  const auto lean = directory_ / "lean.gguf";
+  {
+    ggml_context* tensors = nullptr;
+    const std::unique_ptr<gguf_context, decltype(&gguf_free)> source(
+        gguf_init_from_file(legacy.string().c_str(), {false, &tensors}),
+        gguf_free);
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> weights(
+        tensors, ggml_free);
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(weights, nullptr);
+    const std::unique_ptr<gguf_context, decltype(&gguf_free)> target(
+        gguf_init_empty(), gguf_free);
+    ASSERT_NE(target, nullptr);
+    gguf_set_kv(target.get(), source.get());
+    for (int64_t i = 0; i < gguf_get_n_tensors(source.get()); ++i) {
+      const auto* name = gguf_get_tensor_name(source.get(), i);
+      if (!std::string_view(name).starts_with("recon.")) {
+        const auto* tensor = ggml_get_tensor(weights.get(), name);
+        ASSERT_NE(tensor, nullptr);
+        gguf_add_tensor(target.get(), tensor);
+      }
+    }
+    ASSERT_EQ(gguf_get_n_tensors(source.get()), 707);
+    ASSERT_EQ(gguf_get_n_tensors(target.get()), 691);
+    ASSERT_TRUE(gguf_write_to_file(target.get(), lean.string().c_str(), false));
+  }
+
+  cp::PoseInput input{
+      std::vector<float>(3 * cp::IMAGE_SIDE * cp::IMAGE_SIDE, 0.1f),
+      std::vector<float>(3 * cp::POINT_COUNT),
+      std::vector<int32_t>(cp::POINT_COUNT),
+      std::vector<int32_t>(12),
+      0};
+  std::iota(input.pixels.begin(), input.pixels.end(), 0);
+  std::iota(input.bankIndices.begin(), input.bankIndices.end(), 0);
+  for (int i = 0; i < cp::POINT_COUNT; ++i) {
+    input.points[3 * i] = static_cast<float>(i % 32) * 0.005f;
+    input.points[3 * i + 1] = static_cast<float>(i / 32) * 0.005f;
+    input.points[3 * i + 2] = 1.0f + static_cast<float>(i % 7) * 0.001f;
+  }
+  cp::PoseOutput reference;
+  for (const auto& modelPath :
+       {legacy, lean, fixtures / "cleanpose-housecat6d-f16.gguf"}) {
+    SCOPED_TRACE(modelPath.string());
+    const auto path = modelPath.string();
+    const auto measured =
+        qcc::measureFootprint(path, backendName(), "", 0, 0, TEST_THREADS);
+    EXPECT_EQ(measured.kind, qcc::ModelKind::CleanPose);
+    cp::CleanPoseModel model({path, "", backendName(), TEST_THREADS});
+    model.load();
+    const auto pose = std::any_cast<cp::PoseOutput>(model.process(input));
+    expectEqual(
+        modelPath.filename().string(), measured, model.allocatedBuffers());
+    if (modelPath == legacy) {
+      reference = pose;
+    } else if (modelPath == lean) {
+      EXPECT_EQ(pose.rotation, reference.rotation);
+      EXPECT_EQ(pose.translation, reference.translation);
+      EXPECT_EQ(pose.size, reference.size);
+      EXPECT_EQ(pose.keypoints, reference.keypoints);
+      EXPECT_EQ(pose.nocs, reference.nocs);
+    }
+  }
+}
 
 TEST(ModelFootprint, MobileNetEqualsLoadedBuffers) {
   const std::string path = mobileNetPath();

@@ -215,7 +215,9 @@ jobs:
           }
           mv "$port/portfile.cmake.new" "$port/portfile.cmake"
           cfg=packages/fabric/vcpkg-configuration.json
-          jq '."overlay-ports" = ((."overlay-ports" // []) + ["./vcpkg-overlays/ports"] | unique)' "$cfg" > "$cfg.tmp"
+          jq --arg nightly ./vcpkg-overlays/ports '
+            ."overlay-ports" = ([$nightly] + ((."overlay-ports" // []) | map(select(. != $nightly))))
+          ' "$cfg" > "$cfg.tmp"
           mv "$cfg.tmp" "$cfg"
           sed -n '1,6p' "$port/portfile.cmake"
       - name: Push the nightly branch
