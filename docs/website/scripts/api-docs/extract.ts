@@ -1788,7 +1788,7 @@ function readFunctionReturnTypesAllOverloads(
  * (`Promise<Foo> & { requestId: string }`). TypeDoc expands the members of an
  * intersection, which prints a Zod-inferred type as its schema's shape.
  */
-function isNamedReturnType(node: ts.TypeNode): boolean {
+export function isNamedReturnType(node: ts.TypeNode): boolean {
   if (ts.isTypeReferenceNode(node)) return ts.isIdentifier(node.typeName);
   if (!ts.isIntersectionTypeNode(node)) return false;
   return (
@@ -2452,7 +2452,7 @@ function buildStructuredType(type: any): StructuredType | undefined {
  * names (e.g., `CancelParams`) in place of TypeDoc's structural inlines
  * without re-running through `formatType`.
  */
-function buildSyntacticSignature(
+export function buildSyntacticSignature(
   name: string,
   parameters: Array<{ name: string; type: string; required: boolean }>,
   returnType: string,
