@@ -46,8 +46,6 @@ const NOT_FOUND = { job_not_found: 'No job with this id' }
 
 const ADAPTER_FILE = 'trained-lora-adapter.gguf'
 const PAUSE_SETTLE_MS = 30_000
-// The addon's default floor of 0 makes the last cosine step run at rate 0, which aborts the worker.
-const MIN_LEARNING_RATE = 1e-8
 
 const descriptions = {
   create: `
@@ -372,7 +370,6 @@ function admitJob(
       checkpointSaveDir: join(dir, 'checkpoints'),
       assistantLossOnly: true,
       loraSeed: seed,
-      lrMin: Math.min(MIN_LEARNING_RATE, body.learning_rate ?? MIN_LEARNING_RATE),
       ...(hyperparameters.n_epochs !== 'auto' && {
         numberOfEpochs: hyperparameters.n_epochs
       }),
