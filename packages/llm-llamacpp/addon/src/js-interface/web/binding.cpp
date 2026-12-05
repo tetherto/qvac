@@ -9,10 +9,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <future>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -24,10 +26,14 @@
 #include <qvac-fabric.h>
 
 #include "handlers/GenerationParamHandlers.hpp"
+#include "model-interface/ImagePixelLimit.hpp"
 #include "model-interface/LlamaModel.hpp"
+#include "model-interface/LoadFitNormalization.hpp"
+#include "model-interface/SpeculativeRuntime.hpp"
 
 using json = nlohmann::json;
 using qvac_lib_inference_addon_llama::GenerationParamSource;
+using qvac_lib_inference_addon_llama::LlamaFinetuningParams;
 
 // The ggml backends are linked statically and register themselves, so there
 // is no backends directory to load from. Bare gets these from @qvac/fabric.
@@ -56,6 +62,22 @@ EM_JS(int, qvac_web_cancelled, (int handle, int jobId), {
   return Module.qvacCancelled(handle, jobId) ? 1 : 0;
 });
 
+EM_JS(int, qvac_web_cancel_mode, (int handle, int jobId), {
+  return Module.qvacCancelMode(handle, jobId) | 0;
+});
+
+EM_ASYNC_JS(
+    int, qvac_web_persist_path, (int handle, const char* path, int pathSize), {
+      try {
+        await Module.qvacPersistPath(
+            handle, UTF8ToString(Number(path), Number(pathSize), true));
+        return 0;
+      } catch (error) {
+        console.error('Failed to persist browser finetune state', error);
+        return -1;
+      }
+    });
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -72,6 +94,7 @@ struct BrowserJob {
   bool batch = false;
 };
 std::unordered_map<int, std::unordered_map<int, BrowserJob>> browserJobs;
+std::unordered_map<int, int> browserFinetuneJobs;
 struct BrowserCacheJob {
   std::string cacheKey;
   bool discard = false;
@@ -81,6 +104,11 @@ std::unordered_map<int, std::unordered_map<int, BrowserCacheJob>>
     browserCacheJobs;
 int nextHandle = 1;
 std::string lastResult = "{}";
+
+bool hasLiveCacheOps(int handle) {
+  const auto jobs = browserCacheJobs.find(handle);
+  return jobs != browserCacheJobs.end() && !jobs->second.empty();
+}
 
 json errorJson(const std::exception& error) {
   json result{{"error", error.what()}};
@@ -265,6 +293,100 @@ void emitError(int handle, int jobId, const std::exception& error) {
       static_cast<int>(payload.size()));
 }
 
+template <typename T>
+void readOptional(const json& source, const char* key, T& field) {
+  if (source.contains(key))
+    field = source.at(key).get<T>();
+}
+
+LlamaFinetuningParams parseFinetuneParams(const json& source) {
+  if (!source.is_object())
+    throw std::invalid_argument("Finetuning parameters must be an object");
+  LlamaFinetuningParams params;
+  params.outputParametersDir =
+      source.at("outputParametersDir").get<std::string>();
+  params.trainDatasetDir = source.at("trainDatasetDir").get<std::string>();
+  readOptional(source, "numberOfEpochs", params.numberOfEpochs);
+  readOptional(source, "learningRate", params.learningRate);
+  readOptional(source, "evalDatasetPath", params.evalDatasetPath);
+  readOptional(source, "contextLength", params.contextLength);
+  readOptional(source, "microBatchSize", params.microBatchSize);
+  readOptional(source, "assistantLossOnly", params.assistantLossOnly);
+  readOptional(source, "checkpointSaveDir", params.checkpointSaveDir);
+  readOptional(source, "loraModules", params.loraModules);
+  readOptional(source, "loraRank", params.loraRank);
+  readOptional(source, "loraAlpha", params.loraAlpha);
+  readOptional(source, "loraInitStd", params.loraInitStd);
+  readOptional(source, "loraSeed", params.loraSeed);
+  readOptional(source, "chatTemplatePath", params.chatTemplatePath);
+  readOptional(source, "checkpointSaveSteps", params.checkpointSaveSteps);
+  readOptional(source, "lrMin", params.lrMin);
+  readOptional(source, "lrScheduler", params.lrScheduler);
+  readOptional(source, "warmupRatio", params.warmupRatio);
+  readOptional(source, "batchSize", params.batchSize);
+  readOptional(source, "weightDecay", params.weightDecay);
+  readOptional(source, "warmupStepsSet", params.warmupStepsSet);
+  readOptional(source, "warmupSteps", params.warmupSteps);
+  readOptional(source, "warmupRatioSet", params.warmupRatioSet);
+  readOptional(source, "validationSplit", params.validationSplit);
+  readOptional(
+      source,
+      "useEvalDatasetForValidation",
+      params.useEvalDatasetForValidation);
+  return params;
+}
+
+json finetuneProgressJson(
+    const llama_finetuning_helpers::FinetuneProgressStats& stats) {
+  return json{
+      {"type", "finetune_progress"},
+      {"stats",
+       {{"is_train", stats.isTrain},
+        {"loss", stats.loss},
+        {"loss_uncertainty", stats.lossUncertainty},
+        {"accuracy", stats.accuracy},
+        {"accuracy_uncertainty", stats.accuracyUncertainty},
+        {"global_steps", stats.globalSteps},
+        {"current_epoch", stats.currentEpoch},
+        {"current_batch", stats.currentBatch},
+        {"total_batches", stats.totalBatches},
+        {"elapsed_ms", stats.elapsedMs},
+        {"eta_ms", stats.etaMs}}}};
+}
+
+json finetuneTerminalJson(const FinetuneTerminalResult& result) {
+  json payload{{"op", result.op}, {"status", result.status}};
+  if (result.stats.has_value()) {
+    const auto& stats = *result.stats;
+    payload["stats"] = {
+        {"train_loss", stats.trainLoss},
+        {"train_loss_uncertainty", stats.trainLossUncertainty},
+        {"val_loss", stats.valLoss},
+        {"val_loss_uncertainty", stats.valLossUncertainty},
+        {"train_accuracy", stats.trainAccuracy},
+        {"train_accuracy_uncertainty", stats.trainAccuracyUncertainty},
+        {"val_accuracy", stats.valAccuracy},
+        {"val_accuracy_uncertainty", stats.valAccuracyUncertainty},
+        {"learning_rate", stats.learningRate},
+        {"global_steps", stats.globalSteps},
+        {"epochs_completed", stats.epochsCompleted}};
+  }
+  return payload;
+}
+
+load_fit_normalization::ConfigMap parseConfig(const char* serialized) {
+  load_fit_normalization::ConfigMap map;
+  const json parsed = json::parse(serialized);
+  if (!parsed.is_object())
+    throw std::invalid_argument("Model config must be an object");
+  for (const auto& [key, value] : parsed.items()) {
+    if (!value.is_string())
+      wrongType(key.c_str(), "string");
+    map[key] = value.get<std::string>();
+  }
+  return map;
+}
+
 } // namespace
 
 extern "C" {
@@ -277,14 +399,7 @@ EMSCRIPTEN_KEEPALIVE const char* qvac_web_result() {
 EMSCRIPTEN_KEEPALIVE int qvac_web_create(
     const char* path, const char* projectionPath, const char* config) {
   try {
-    std::unordered_map<std::string, std::string> map;
-    const json parsed = json::parse(config);
-    for (const auto& [key, value] : parsed.items()) {
-      // Same contract as the Bare binding's config submap.
-      if (!value.is_string())
-        wrongType(key.c_str(), "string");
-      map[key] = value.get<std::string>();
-    }
+    auto map = parseConfig(config);
     auto model = std::make_unique<LlamaModel>(
         std::string(path), std::string(projectionPath), std::move(map));
     const int handle = nextHandle++;
@@ -292,6 +407,58 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_create(
     return handle;
   } catch (const std::exception& error) {
     return fail(error);
+  }
+}
+
+// Returns why the fit is unknown, checked in the native order: 0 device
+// memory unavailable, 1 cpu load, 2 LoRA adapter, 3 projector, 4 fit
+// disabled; or -1 with the error in qvac_web_result().
+EMSCRIPTEN_KEEPALIVE int
+qvac_web_validate_fit(const char* path, const char* config) {
+  try {
+    auto map = parseConfig(config);
+    if (auto device = map.find("device");
+        device != map.end() && device->second == "cpu") {
+      return 1;
+    }
+    static_cast<void>(image_pixel_limit::takeMaxPixels(map));
+    const auto speculativeConfig =
+        qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
+            map);
+    qvac_lib_inference_addon_llama::speculative::requireDraftModelFile(
+        speculativeConfig);
+    ModelMetaData metadata;
+    metadata.parse(path, "llm-llamacpp");
+    auto normalized = load_fit_normalization::normalizeLoadForFit(
+        path,
+        std::move(map),
+        metadata,
+        {},
+        load_fit_normalization::productionDependencies(
+            LlamaModel::llamaLogCallback));
+    qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
+        speculativeConfig, normalized.params);
+    if (!normalized.params.lora_adapters.empty()) {
+      return 2;
+    }
+    if (!normalized.params.mmproj.path.empty()) {
+      return 3;
+    }
+    if (!normalized.params.fit_params) {
+      return 4;
+    }
+    if (const std::string mismatch =
+            common_speculative_draft_mismatch(normalized.params, path);
+        !mismatch.empty()) {
+      throw std::invalid_argument(
+          "the draft model does not match the model: " + mismatch);
+    }
+    return 0;
+  } catch (const std::exception& error) {
+    const qvac_errors::StatusError invalid(
+        qvac_errors::general_error::InvalidArgument,
+        std::string("assessFit: ") + error.what());
+    return fail(invalid);
   }
 }
 
@@ -357,6 +524,12 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stage_media(
 EMSCRIPTEN_KEEPALIVE int
 qvac_web_run(int handle, int jobId, const char* messages) {
   try {
+    if (browserFinetuneJobs.contains(handle) || hasLiveCacheOps(handle)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Inference is unavailable while finetuning or a cache operation is "
+          "active");
+    }
     LlamaModel& model = instance(handle);
     StagedJobMedia media = takeStagedMedia(handle, jobId);
     LlamaModel::Prompt prompt = parsePrompt(
@@ -424,6 +597,12 @@ qvac_web_submit(int handle, int jobId, int isBatch, const char* data) {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
           "Cooperative inference requires a positive job id");
+    }
+    if (browserFinetuneJobs.contains(handle) || hasLiveCacheOps(handle)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Inference is unavailable while finetuning or a cache operation is "
+          "active");
     }
     LlamaModel& model = instance(handle);
     if (!model.supportsBatching()) {
@@ -601,9 +780,99 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_active_slots(int handle) {
   }
 }
 
+EMSCRIPTEN_KEEPALIVE int
+qvac_web_finetune(int handle, int jobId, const char* serializedParams) {
+  try {
+    if (jobId <= 0 || browserFinetuneJobs.contains(handle) ||
+        (browserJobs.contains(handle) && !browserJobs.at(handle).empty()) ||
+        hasLiveCacheOps(handle)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Finetuning requires an idle model and a positive job id");
+    }
+    LlamaModel& model = instance(handle);
+    LlamaModel::Prompt prompt;
+    prompt.finetuningParams =
+        parseFinetuneParams(json::parse(serializedParams));
+    prompt.progressCallback =
+        [handle, jobId, &model](
+            const llama_finetuning_helpers::FinetuneProgressStats& stats) {
+          const std::string payload = finetuneProgressJson(stats).dump();
+          const int listenerStop = qvac_web_emit(
+              handle,
+              jobId,
+              "FinetuneProgress",
+              sizeof("FinetuneProgress") - 1,
+              payload.data(),
+              static_cast<int>(payload.size()));
+          if (listenerStop != 0) {
+            // pause() from a progress listener stops with a checkpoint.
+            model.setFinetuneCancelSavesCheckpoint(
+                qvac_web_cancel_mode(handle, jobId) == 2,
+                {static_cast<uint64_t>(jobId)});
+            model.cancelById(jobId);
+          }
+        };
+    prompt.controlCallback = [handle, jobId, &model] {
+      const int mode = qvac_web_cancel_mode(handle, jobId);
+      if (mode != 0) {
+        model.setFinetuneCancelSavesCheckpoint(
+            mode == 2, {static_cast<uint64_t>(jobId)});
+        model.cancelById(jobId);
+      }
+    };
+    prompt.checkpointCallback = [handle](const std::filesystem::path& path) {
+      const std::string value = path.string();
+      if (qvac_web_persist_path(
+              handle, value.data(), static_cast<int>(value.size())) != 0) {
+        throw std::runtime_error(
+            "Unable to persist finetuning checkpoint to browser storage");
+      }
+    };
+
+    browserFinetuneJobs[handle] = jobId;
+    model.jobStarting(jobId);
+    emscripten_sleep(0);
+    if (const int mode = qvac_web_cancel_mode(handle, jobId); mode != 0) {
+      model.setFinetuneCancelSavesCheckpoint(
+          mode == 2, {static_cast<uint64_t>(jobId)});
+      model.cancelById(jobId);
+    }
+    const std::any output = model.process(std::any(std::move(prompt)), jobId);
+    const auto& result = std::any_cast<const FinetuneTerminalResult&>(output);
+    const std::string terminal = finetuneTerminalJson(result).dump();
+    qvac_web_emit(
+        handle,
+        jobId,
+        "JobEnded",
+        sizeof("JobEnded") - 1,
+        terminal.data(),
+        static_cast<int>(terminal.size()));
+    const std::string stats = statsJson(model.consumeJobStats(jobId)).dump();
+    qvac_web_emit(
+        handle,
+        jobId,
+        "JobEnded",
+        sizeof("JobEnded") - 1,
+        stats.data(),
+        static_cast<int>(stats.size()));
+    browserFinetuneJobs.erase(handle);
+    return 0;
+  } catch (const std::exception& error) {
+    browserFinetuneJobs.erase(handle);
+    emitError(handle, jobId, error);
+    return 0;
+  }
+}
+
 EMSCRIPTEN_KEEPALIVE int qvac_web_cache_request(
     int handle, int operationId, const char* cacheKey, int discard) {
   try {
+    if (browserFinetuneJobs.contains(handle)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Cache operations are unavailable while finetuning");
+    }
     auto& operations = browserCacheJobs[handle];
     if (operationId <= 0 || operations.contains(operationId)) {
       throw qvac_errors::StatusError(
@@ -681,6 +950,15 @@ qvac_web_discard_cache(int handle, const char* cacheKey) {
   }
 }
 
+EMSCRIPTEN_KEEPALIVE int qvac_web_flush_caches(int handle) {
+  try {
+    instance(handle).flushCachesForUnload();
+    return 0;
+  } catch (const std::exception& error) {
+    return fail(error);
+  }
+}
+
 EMSCRIPTEN_KEEPALIVE double
 qvac_web_calc_tokens(int handle, const char* params) {
   try {
@@ -713,8 +991,19 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_destroy(int handle) {
           qvac_errors::general_error::InvalidArgument,
           "Cannot destroy a model with live browser jobs");
     }
+    if (browserFinetuneJobs.contains(handle)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Cannot destroy a model with live browser finetuning");
+    }
+    if (hasLiveCacheOps(handle)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Cannot destroy a model with live browser cache operations");
+    }
     stagedMedia.erase(handle);
     browserJobs.erase(handle);
+    browserFinetuneJobs.erase(handle);
     browserCacheJobs.erase(handle);
     instances.erase(handle);
     return 0;

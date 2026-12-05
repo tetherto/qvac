@@ -1,4 +1,3 @@
-
 export interface LlamaFitRequest {
   /** Absolute path to the GGUF, or to the registry's weightless copy. */
   modelPath: string
@@ -33,8 +32,8 @@ export type LlamaFitStats = { ctxSize: number; gpuLayers: number } | Record<stri
 
 /**
  * Why a load is `unknown`: it runs on the CPU, carries LoRA adapters or a
- * projector, turns fitting off, or the breakdown or host device could not be
- * measured.
+ * projector, turns fitting off, the breakdown or host device could not be
+ * measured, or, in the browser, device memory cannot be read.
  */
 export type LlamaFitUnknownReason =
   | 'cpu-load'
@@ -43,6 +42,7 @@ export type LlamaFitUnknownReason =
   | 'fit-disabled'
   | 'measurement-failed'
   | 'host-device-unavailable'
+  | 'device-memory-unavailable'
 
 export interface LlamaFitResult {
   status: LlamaFitStatus
@@ -71,6 +71,12 @@ interface FitBinding {
  * vocabulary it finds inconsistent. An assert aborts rather than throwing, so
  * a corrupt file ends the process instead of returning a status: take the
  * model from a source you trust, or call this behind a process boundary.
+ *
+ * In the browser the result is always `unknown`: WebGPU does not expose
+ * current free or total device memory. The request is checked first. A CPU
+ * load then returns `cpu-load` without reading the model, as natively; any
+ * other load also validates the complete GGUF metadata and normalized load
+ * configuration.
  */
 export async function assessFit(request: LlamaFitRequest): Promise<LlamaFitResult> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- native binding is resolved lazily from package prebuilds.
