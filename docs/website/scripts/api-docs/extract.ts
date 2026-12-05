@@ -1778,9 +1778,27 @@ function readFunctionReturnTypesAllOverloads(
     }
     if (!returnNode) return null;
     const syntactic = returnNode.getText(sourceFile).trim();
-    const isReference = ts.isTypeReferenceNode(returnNode) && ts.isIdentifier(returnNode.typeName);
-    return { syntactic, isReference };
+    return { syntactic, isReference: isNamedReturnType(returnNode) };
   });
+}
+
+/**
+ * True when a return annotation can be printed as written: a named type
+ * (`Promise<Foo>`), or an intersection of named types and object literals
+ * (`Promise<Foo> & { requestId: string }`). TypeDoc expands the members of an
+ * intersection, which prints a Zod-inferred type as its schema's shape.
+ */
+function isNamedReturnType(node: ts.TypeNode): boolean {
+  if (ts.isTypeReferenceNode(node)) return ts.isIdentifier(node.typeName);
+  if (!ts.isIntersectionTypeNode(node)) return false;
+  return (
+    node.types.some((member) => ts.isTypeReferenceNode(member)) &&
+    node.types.every(
+      (member) =>
+        ts.isTypeLiteralNode(member) ||
+        (ts.isTypeReferenceNode(member) && ts.isIdentifier(member.typeName)),
+    )
+  );
 }
 
 /**
@@ -2443,7 +2461,8 @@ function buildSyntacticSignature(
   const rawParams = (sig.parameters || []) as any[];
   const parts = parameters.map((p, idx) => {
     const raw = rawParams[idx];
-    const optional = raw?.flags?.isOptional ? "?" : "";
+    // A parameter with a default value can be left out, like one marked `?`.
+    const optional = raw?.flags?.isOptional || raw?.defaultValue != null ? "?" : "";
     return `${p.name}${optional}: ${p.type}`;
   });
   return `function ${name}(${parts.join(", ")}): ${returnType};`;
