@@ -2760,11 +2760,15 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
           `native discarded ${cooperative} ${iteration + 1}`
         )
         t.is(handle.cachePaths.size, 0, `unload tracking cleared ${cooperative} ${iteration + 1}`)
-        t.absent(
+        t.ok(
           handle.hydratedPaths.has(path),
-          `hydration tracking cleared ${cooperative} ${iteration + 1}`
+          `memory copy still current ${cooperative} ${iteration + 1}`
         )
-        t.absent(module.FS.exists(path), `MEMFS removed ${cooperative} ${iteration + 1}`)
+        t.alike(
+          module.FS.bytes(path),
+          Uint8Array.of(2, iteration),
+          `memory copy kept, as natively ${cooperative} ${iteration + 1}`
+        )
         t.alike(
           directory.children.get('state.bin').bytes,
           Uint8Array.of(1, iteration),
@@ -4304,27 +4308,81 @@ test("another model's discard keeps a shared cache in memory and restorable 20x"
   }
 })
 
-test("a model's own discard is followed by a restore from OPFS 20x", async (t) => {
+test("a model's own discard keeps the cache file for its queued run 20x", async (t) => {
   const opfs = installOpfsRoot()
-  binding._setEngineFactoryForTest(cacheLifecycleEngine)
+  let seen = []
+  binding._setEngineFactoryForTest((options) => {
+    const module = persistenceOrderingEngine(options, true)
+    const ccall = module.ccall
+    const pending = new Map()
+    module.stepping = false
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_submit') pending.set(args[0], JSON.parse(args[3]))
+      // Holds the queued run until the test lets the engine step.
+      if (name === 'qvac_web_step' && !module.stepping) return 0
+      if (name === 'qvac_web_step' && pending.has(args[0])) {
+        for (const message of pending.get(args[0])) {
+          if (message.baseCacheKey) seen.push(module.FS.exists(message.baseCacheKey))
+        }
+        pending.delete(args[0])
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
+      seen = []
       const cacheKey = `/own-discard-${iteration}/conv.bin`
-      const saver = binding.createInstance({}, { path: '', config: {} }, () => {})
-      const other = binding.createInstance({}, { path: '', config: {} }, () => {})
-      await binding.activate(saver)
-      await binding.activate(other)
-      const module = saver.engine.module
-      await binding.saveCache(saver, cacheKey)
-      await binding.discardCache(saver, cacheKey)
-      t.absent(module.FS.exists(cacheKey), `discard frees the memory copy ${iteration + 1}`)
-      await binding.runJob(other, [
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(9))
+      const handle = binding.createInstance({}, { path: '', config: { parallel: 2 } }, () => {})
+      await binding.activate(handle)
+      const module = handle.engine.module
+      module.stepping = false
+      await binding.runJob(handle, [
         { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
       ])
-      await eventually(() => binding.activeJobs(other) === 0)
-      t.ok(module.baseHydrated.has(cacheKey), `next run restores it ${iteration + 1}`)
-      await binding.destroyInstance(other)
-      await binding.destroyInstance(saver)
+      await binding.discardCache(handle, cacheKey)
+      module.stepping = true
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.alike(seen, [true], `queued run reads the cache ${iteration + 1}`)
+      await binding.destroyInstance(handle)
+      t.absent(module.FS.exists(cacheKey), `unload frees the memory copy ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('after its own discard a model reads its newer cache, not an older OPFS copy 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const directory = `/own-discard-newer-${iteration}`
+      const cacheKey = `${directory}/conv.bin`
+      await opfsWrite(opfs.root, cacheKey, Uint8Array.of(99))
+      const file = (await opfsDirectory(opfs.root, directory, false)).children.get('conv.bin')
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(handle)
+      const module = handle.engine.module
+      file.failWrite = fsError('QuotaExceededError')
+      await binding.runJob(handle, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      const newer = module.FS.bytes(cacheKey)
+      await binding.discardCache(handle, cacheKey)
+      await binding.runJob(handle, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.alike(module.FS.bytes(cacheKey), newer, `newer cache read ${iteration + 1}`)
+      file.failWrite = null
+      await binding.destroyInstance(handle)
+      t.alike(
+        file.bytes,
+        Uint8Array.of(99),
+        `discarded key is not written at unload ${iteration + 1}`
+      )
     }
   } finally {
     opfs.restore()

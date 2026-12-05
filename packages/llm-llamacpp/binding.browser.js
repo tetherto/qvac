@@ -170,19 +170,17 @@ function releaseMemoryPaths(handle, engine) {
   }
 }
 
-function forgetCachePath(handle, path) {
-  const key = pathParts(path).join('/')
+// As natively, a discard drops only this model's state: unload no longer
+// writes the key, and the cache file stays in memory for later runs until
+// unload frees it.
+function finishCacheDiscard(handle, module, cacheKey) {
+  const key = pathParts(cacheKey).join('/')
   for (const current of handle.cachePaths) {
     if (pathParts(current).join('/') === key) handle.cachePaths.delete(current)
   }
-  handle.hydratedPaths.delete(`/${key}`)
-}
-
-function finishCacheDiscard(handle, module, cacheKey) {
-  forgetCachePath(handle, cacheKey)
-  // Another model's copy may be newer than OPFS; it stays until that model is
-  // done with it.
-  if (!inMemory(handle, canonicalPersistentPath(cacheKey))) removeMemoryFile(module, cacheKey)
+  if (!memfsFileExists(module, cacheKey) && memfsPathExists(module, cacheKey)) {
+    throw new Error(`Expected a file at ${canonicalPersistentPath(cacheKey)}`)
+  }
 }
 
 function canonicalPersistentPath(path) {
@@ -718,6 +716,15 @@ function forgetCheckpointPaths(handle, root, prefix) {
   }
 }
 
+function memfsPathExists(module, path) {
+  try {
+    module.FS.stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function memfsFileExists(module, path) {
   try {
     return module.FS.isFile(module.FS.stat(path).mode)
@@ -742,8 +749,8 @@ async function hydrateJobFiles(handle, prepared) {
   for (const path of prepared.hydratePaths) {
     holdMemoryPath(handle, path)
     const key = canonicalPersistentPath(path)
-    // Using another model's copy claims it too, so that model's discard keeps it.
-    if (inMemory(handle, key) || (await hydrateFile(module, path))) handle.hydratedPaths.add(key)
+    if (inMemory(handle, key)) continue
+    if (await hydrateFile(module, path)) handle.hydratedPaths.add(key)
   }
 }
 
