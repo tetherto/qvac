@@ -1,6 +1,6 @@
 {
   "repository": "tetherto/qvac-fabric-llm.cpp",
-  "revision": "cbba0e2effc8fe3efef2c42187a0f3ed145c7511",
-  "sha512": "7bebb4000e90f6437f9f7748eb098763cad483b582bdbe1b76de45fac5f2a5e503b072c72a1c24d026c36ed4adce08a2da753148f81a3f57973d371c2e06be65",
+  "revision": "bec0a654b7dcc1e6121bd9c68bdecff2ba22e138",
+  "sha512": "8f91ba4b92c57270d1479e19a822b03b9bd14757567c0e146581337846b2f5a47815325eb0b1363710f6041f55ea0d017bbfe1b69804c3a16b07d9b9e3550dbc",
   "path": "engines/speech"
 }
