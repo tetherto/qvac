@@ -28,7 +28,7 @@ Every step is mandatory. Do **not** ask the user whether to do `CHANGELOG_LLM.md
 
 If the user doesn't specify, ask which SDK pod package they want to generate a changelog for.
 
-Package slugs match git tags (`sdk`, `inference`, `cli`, `ai-sdk-provider`, `opencode-plugin`, `openclaw-plugin`, …). Directory resolution (including `plugins/*`) is in `scripts/sdk/package-paths.cjs`.
+Package slugs match git tags (`sdk`, `inference`, `sdk-tools`, `ai-sdk-provider`, `opencode-plugin`, `openclaw-plugin`, …). Directory resolution (including `plugins/*`) is in `scripts/sdk/package-paths.cjs`, along with the `cli` tags and `packages/cli` history that `sdk-tools` falls back to until it has a tag of its own.
 
 **On a release train** (`qv-release-train`), run this once per train package;
 the changelogs land on the one train branch. Step 7 differs
@@ -58,7 +58,7 @@ of that same set. A patch on either side is one release of its own.
 
 **Working branch (when cutting from a release line):** use
 `chore/<pkg>-<x.y.z>-changelog` (e.g. `chore/sdk-0.17.0-changelog`). Do **not**
-name the head `release-*`: the cli / ai-sdk-provider / plugin publish
+name the head `release-*`: the sdk-tools / ai-sdk-provider / plugin publish
 workflows trigger on push to `release-*` and publish to npm. The release cut itself must be
 three-part `release-<pkg>-x.y.z`. Full rules live in
 `qv-sdk-pr-create` → "Release PR branch naming".
@@ -102,7 +102,7 @@ git log --first-parent --format='%s' <prev-lockstep-.0-backmerge>..<patch-backme
 # keep subjects whose merge diff touches packages/inference or packages/sdk
 ```
 
-- **Standalone** (cli, plugins, anything not lockstep): omit the flags. The
+- **Standalone** (sdk-tools, plugins, anything not lockstep): omit the flags. The
   generator auto-detects (minor → previous `.0`, patch → highest tag).
   Cutting a patch behind current needs `--base-version` passed explicitly. A
   previous `.0` still includes main-only work in the patch window; drop PR

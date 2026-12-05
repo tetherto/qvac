@@ -35,7 +35,6 @@
 - name: SDK pod
   patterns:
     - "packages/ai-sdk-provider/**"
-    - "packages/cli/**"
     - "packages/error/**"
     - "packages/inference/**"
     - "packages/logging/**"
@@ -44,6 +43,7 @@
     - "packages/sdk-e2e/**"
     - "packages/sdk-kotlin/**"
     - "packages/sdk-python/**"
+    - "packages/sdk-tools/**"
     - "packages/test-suite/**"
   checks:
     - { workflow: sdk-checks.yml, job: "select / *" }

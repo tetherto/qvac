@@ -76,7 +76,7 @@ is its own:
 - **Cleanup.** `cleanupStorage()` lists every app with the models it links and
   when it last ran. It can remove one app's links, KV caches and stores, a model for every
   app, or partial downloads nobody is writing. A running app is skipped unless
-  `force` is set, and a loaded model always stays. `qvac storage` wraps it.
+  `force` is set, and a loaded model always stays. `qvac-sdk storage` (from `@qvac/sdk-tools`) wraps it.
   Every process holds a shared lock, `models/.locks/cleanup.lock`, while it
   resolves a model, since a downloaded file has no link until it is linked; the
   cleanup needs that lock exclusively and skips with `downloading` otherwise.

@@ -16,26 +16,14 @@
       "options": {
         "cwd": "packages/ai-sdk-provider",
         "command": "pnpm run typecheck"
-      },
-      "dependsOn": [
-        {
-          "projects": ["@qvac/cli"],
-          "target": "build"
-        }
-      ]
+      }
     },
     "build": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/ai-sdk-provider",
         "command": "pnpm run build"
-      },
-      "dependsOn": [
-        {
-          "projects": ["@qvac/cli"],
-          "target": "build"
-        }
-      ]
+      }
     },
     "test:unit": {
       "executor": "nx:run-commands",
