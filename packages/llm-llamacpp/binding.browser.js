@@ -23,8 +23,7 @@ const {
   pathParts,
   persistFile,
   persistTree,
-  forgetPersistedCopies,
-  removeMemfsTree,
+  opfsCanHoldFile,
   removeMemoryFile,
   removeMatchingDirectories
 } = require('./browser/persistent-files.js')
@@ -87,14 +86,7 @@ function rememberCachePath(handle, path) {
   return path
 }
 
-function holdMemoryPath(handle, path) {
-  handle.memoryPaths.add(canonicalPersistentPath(path))
-}
-
 const MOUNT_ROOT = '/qvac-files'
-// Folders Emscripten and the engine set up for every model, and the model
-// mounts: they are never freed.
-const ENGINE_DIRECTORIES = ['/tmp', '/dev', '/proc', '/home', MOUNT_ROOT]
 
 // A model's sequence snapshots live under its cache_checkpoint_dir, which the
 // engine resolves against its working directory, `/`.
@@ -113,7 +105,7 @@ function snapshotDirectory(handle) {
 // The engine keeps each model's snapshots in a private folder it creates
 // under its snapshot directory with mkdtemp(`qvac_llamacpp_XXXXXX`). They hold
 // conversation state: no request reads or writes there, and no copy to OPFS
-// of a cache key, finetune output or checkpoint around one takes it along.
+// of a finetune output or checkpoint around one takes it along.
 const SNAPSHOT_STORE = /^qvac_llamacpp_[A-Za-z0-9]{6}$/
 
 function snapshotStores(engine) {
@@ -135,48 +127,28 @@ function refuseSnapshotPaths(handle, paths) {
   }
 }
 
-function overlapsPath(a, b) {
-  return a === '/' || b === '/' || a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+function memfsCanHoldFile(module, path) {
+  let current = ''
+  for (const part of pathParts(path).slice(0, -1)) {
+    current += `/${part}`
+    if (!memfsPathExists(module, current)) return true
+    if (!module.FS.isDir(module.FS.stat(current).mode)) return false
+  }
+  return !memfsPathExists(module, path) || memfsFileExists(module, path)
 }
 
-// After a successful unload, everything this model wrote is in OPFS, so its
-// MEMFS copies only cost memory in an engine that later loads reuse. A path
-// that overlaps a snapshot directory of any model the engine loaded stays:
-// the engine keeps using those directories for its lifetime and cannot
-// recreate them. A path another loaded model also holds is freed when the
-// last of them unloads.
-function releaseMemoryPaths(handle, engine) {
-  const held = []
-  for (const other of engine.handles) {
-    if (other !== handle) held.push(...other.memoryPaths)
-  }
-  const paths = new Set([...engine.deferredPaths, ...handle.memoryPaths])
-  engine.deferredPaths.clear()
-  handle.memoryPaths.clear()
-  handle.hydratedPaths.clear()
+// A cache key names one file. Where memory or OPFS cannot hold one, unload
+// could never copy it to OPFS, so the key is refused before it is tracked.
+async function refuseUnwritableCacheKeys(module, paths) {
   for (const path of paths) {
-    if (ENGINE_DIRECTORIES.some((directory) => overlapsPath(directory, path))) continue
-    if ([...engine.snapshotDirectories].some((directory) => overlapsPath(directory, path))) continue
-    if (held.some((other) => overlapsPath(other, path))) {
-      engine.deferredPaths.add(path)
-      continue
-    }
-    try {
-      removeMemfsTree(engine.module, path)
-      forgetPersistedCopies(engine.module, path)
-    } catch (error) {
-      log(`Could not free ${path} from memory: ${error?.message ?? error}`, LOG_PRIORITY.WARNING)
+    if (!memfsCanHoldFile(module, path) || !(await opfsCanHoldFile(path))) {
+      throw new TypeError(`Cannot keep a cache file at ${canonicalPersistentPath(path)}`)
     }
   }
 }
 
-// As natively, a discard drops only the model's native state and leaves the
-// cache file alone: later runs read it, and unload copies it to OPFS and frees
-// it like any other.
-function finishCacheDiscard(handle, module, cacheKey) {
-  if (!memfsFileExists(module, cacheKey) && memfsPathExists(module, cacheKey)) {
-    throw new Error(`Expected a file at ${canonicalPersistentPath(cacheKey)}`)
-  }
+async function persistCacheFile(module, path) {
+  if (memfsFileExists(module, path)) await persistFile(module, path)
 }
 
 function canonicalPersistentPath(path) {
@@ -203,7 +175,9 @@ const loadEngine = retryableModule(async () => {
     handles: new Set(),
     instances: new Map(),
     snapshotDirectories: new Set(),
-    deferredPaths: new Set(),
+    // Files whose memory copy is current, possibly newer than OPFS when a copy
+    // there failed: OPFS must not be restored over them.
+    hydratedPaths: new Set(),
     failure: null
   }
   engine.module = await createEngine({
@@ -222,8 +196,10 @@ const loadEngine = retryableModule(async () => {
     }
   })
   engines.add(engine)
+  currentEngine = engine
   return engine
 })
+let currentEngine = null
 
 function enqueue(task) {
   queuedCalls++
@@ -370,12 +346,14 @@ function poison(engine, error) {
     for (const handle of engine.handles) handle.failure = engine.failure
     engine.instances.clear()
   }
-  if (engine.handles.size === 0) engines.delete(engine)
-  loadEngine.reset()
+  retire(engine)
 }
 
 function retire(engine) {
-  loadEngine.reset()
+  if (currentEngine === engine) {
+    currentEngine = null
+    loadEngine.reset()
+  }
   if (engine.handles.size === 0) engines.delete(engine)
 }
 
@@ -463,10 +441,6 @@ function createInstance(owner, configurationParams, outputCb) {
     pendingFinetunePaths: new Set(),
     checkpointPaths: new Set(),
     pendingCheckpointCleanups: new Map(),
-    hydratedPaths: new Set(),
-    // MEMFS paths this model brought in from OPFS or wrote for it; unload frees
-    // them once they are in OPFS.
-    memoryPaths: new Set(),
     cooperative: false,
     finetuneJobId: null,
     pendingFinetuneAdmission: null,
@@ -503,11 +477,6 @@ function activate(handle) {
     }
     const engine = await loadEngine()
     handle.engine = engine
-    // loadEngine() caches a healthy engine across unload/reload cycles. The
-    // last unload removes an idle engine from the pump's registry, so make
-    // every activation register the cached engine again before it can admit
-    // cooperative work.
-    engines.add(engine)
     engine.handles.add(handle)
     // Before the native load: it may register the directory for the engine's
     // lifetime even when a later load step fails.
@@ -621,7 +590,7 @@ function deferWrite(fails, error, message) {
 
 async function persistJobFiles(handle, job) {
   if (handle.failure) return
-  const module = usableEngine(handle).module
+  const { module, hydratedPaths } = usableEngine(handle)
   const failed = Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error')
   const completed = job.terminals.some(
     ({ event, data }) =>
@@ -634,7 +603,7 @@ async function persistJobFiles(handle, job) {
   // unload; native decides that, and a path without a file is skipped.
   for (const path of job.cachePaths) {
     rememberCachePath(handle, path)
-    if (memfsFileExists(module, path)) handle.hydratedPaths.add(canonicalPersistentPath(path))
+    if (memfsFileExists(module, path)) hydratedPaths.add(canonicalPersistentPath(path))
   }
   for (const path of job.finetunePaths) handle.pendingFinetunePaths.add(path)
   await persistJobCheckpoints(handle, module, job, failed)
@@ -678,7 +647,7 @@ async function persistCachePaths(handle, module, job, failed) {
   const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
   for (const path of handle.cachePaths) {
     try {
-      await persistTree(module, path, snapshotStores(handle.engine))
+      await persistCacheFile(module, path)
     } catch (error) {
       const own = ownKeys.has(pathParts(path).join('/'))
       deferWrite(!failed && own, error, `Cache write for ${path} failed and will be retried`)
@@ -729,24 +698,14 @@ function memfsFileExists(module, path) {
   }
 }
 
-// Whether a model on this engine already has the current copy of a file in
-// memory, possibly newer than OPFS when its copy there failed: restoring from
-// OPFS would then overwrite it.
-function inMemory(handle, key) {
-  for (const other of usableEngine(handle).handles) {
-    if (other.hydratedPaths.has(key)) return true
-  }
-  return false
-}
-
 async function hydrateJobFiles(handle, prepared) {
-  const module = usableEngine(handle).module
+  const { module, hydratedPaths } = usableEngine(handle)
   refuseSnapshotPaths(handle, prepared.hydratePaths)
+  await refuseUnwritableCacheKeys(module, prepared.hydratePaths)
   for (const path of prepared.hydratePaths) {
-    holdMemoryPath(handle, path)
     const key = canonicalPersistentPath(path)
-    if (inMemory(handle, key)) continue
-    if (await hydrateFile(module, path)) handle.hydratedPaths.add(key)
+    if (hydratedPaths.has(key)) continue
+    if (await hydrateFile(module, path)) hydratedPaths.add(key)
   }
 }
 
@@ -1104,9 +1063,6 @@ function finetune(handle, params) {
       if (!handle.native) throw new Error('Model is not loaded')
       refuseSnapshotPaths(handle, [...inputs, ...outputs, normalized.checkpointSaveDir])
       handle.checkpointSaveDir = normalized.checkpointSaveDir
-      for (const path of [...inputs, ...outputs, normalized.checkpointSaveDir]) {
-        holdMemoryPath(handle, path)
-      }
       const id = allocateJobId(handle)
       const job = createJob(handle, id, false, false, [], outputs)
       job.checkpointSaveDir = normalized.checkpointSaveDir
@@ -1114,7 +1070,7 @@ function finetune(handle, params) {
       const execution = enqueue(async () => {
         try {
           await new Promise((resolve) => setTimeout(resolve, 0))
-          const module = usableEngine(handle).module
+          const { module, hydratedPaths } = usableEngine(handle)
           await retryCheckpointCleanups(handle, module)
           await persistPendingFinetuneState(handle, module)
           // Restoring checkpoints replaces checkpointSaveDir in memory, so it
@@ -1123,7 +1079,7 @@ function finetune(handle, params) {
           // An input no longer in OPFS must not fall back to an earlier run's
           // copy, so the engine sees it missing, as native does.
           for (const path of inputs) {
-            if (inMemory(handle, canonicalPersistentPath(path))) continue
+            if (hydratedPaths.has(canonicalPersistentPath(path))) continue
             if (!(await hydrateFile(module, path))) removeMemoryFile(module, path)
           }
           for (const path of outputs) ensureParentDirectory(module, path)
@@ -1164,13 +1120,16 @@ const FIT_UNKNOWN_REASONS = [
   'fit-disabled'
 ]
 
-async function assessFit(request) {
-  validateFitRequest(request)
-  const engine = await loadEngine()
-  const mounts = []
-  const handle = { engine, failure: null, mounts }
+function assessFit(request) {
+  try {
+    validateFitRequest(request)
+  } catch (error) {
+    return Promise.reject(error)
+  }
   return enqueue(async () => {
-    if (engine.failure) throw engine.failure
+    const engine = await loadEngine()
+    const mounts = []
+    const handle = { engine, failure: null, mounts }
     let primaryError = null
     try {
       // As natively, a CPU load needs the model to exist and nothing more: it
@@ -1196,6 +1155,8 @@ async function assessFit(request) {
     } finally {
       try {
         unmountModelFiles(engine.module, mounts)
+        // As the last unload does, release an engine no model uses.
+        if (engine.handles.size === 0) retire(engine)
       } catch (error) {
         retire(engine)
         if (!primaryError) throw error
@@ -1207,22 +1168,20 @@ async function assessFit(request) {
 // Before a save: bring the key's OPFS copy into MEMFS once, so the engine
 // sees the conversation it saves on top of.
 async function hydrateCacheKey(handle, cacheKey) {
-  holdMemoryPath(handle, cacheKey)
-  if (inMemory(handle, cacheKey)) return
-  if (await hydrateFile(usableEngine(handle).module, cacheKey)) {
-    handle.hydratedPaths.add(cacheKey)
-  }
+  const { module, hydratedPaths } = usableEngine(handle)
+  await refuseUnwritableCacheKeys(module, [cacheKey])
+  if (hydratedPaths.has(cacheKey)) return
+  if (await hydrateFile(module, cacheKey)) hydratedPaths.add(cacheKey)
 }
 
-// After the engine finished a save or discard of cacheKey.
+// After the engine finished a save or discard of cacheKey. As natively, a
+// discard drops only the model's native state and leaves the cache file.
 async function finishCacheOperation(handle, cacheKey, discard) {
-  if (discard) {
-    await finishCacheDiscard(handle, usableEngine(handle).module, cacheKey)
-    return
-  }
+  if (discard) return
+  const { module, hydratedPaths } = usableEngine(handle)
   rememberCachePath(handle, cacheKey)
-  await persistFile(usableEngine(handle).module, cacheKey)
-  handle.hydratedPaths.add(cacheKey)
+  await persistFile(module, cacheKey)
+  hydratedPaths.add(cacheKey)
 }
 
 function cacheOperation(handle, cacheKey, discard) {
@@ -1307,19 +1266,14 @@ function destroyInstance(handle) {
             await call(handle, 'qvac_web_flush_caches', ['number'], [native], (module) => {
               for (const path of handle.cachePaths) ensureParentDirectory(module, path)
             })
-            for (const path of handle.cachePaths) {
-              await persistTree(engine.module, path, snapshotStores(engine))
-            }
+            for (const path of handle.cachePaths) await persistCacheFile(engine.module, path)
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
             await call(handle, 'qvac_web_destroy', ['number'], [native])
-            releaseMemoryPaths(handle, engine)
           } catch (error) {
             if (!handle.failure) throw error
           }
         }
-        // A model whose native load failed may still have hydrated files.
-        if (!native && engine && !engine.failure) releaseMemoryPaths(handle, engine)
         handle.native = 0
         engine?.instances.delete(native)
         let cleanupError = null
@@ -1334,7 +1288,9 @@ function destroyInstance(handle) {
         }
         if (cleanupError) throw cleanupError
         engine?.handles.delete(handle)
-        if (engine?.handles.size === 0) engines.delete(engine)
+        // Every durable file the last model wrote is in OPFS: release the
+        // engine and its memory, and let the next load start a fresh one.
+        if (engine?.handles.size === 0) retire(engine)
         handle.engine = null
       })
     )
@@ -1374,6 +1330,7 @@ module.exports = {
   },
   _setEngineFactoryForTest: (factory) => {
     createEngine.setFactory(factory)
+    currentEngine = null
     loadEngine.reset()
   }
 }

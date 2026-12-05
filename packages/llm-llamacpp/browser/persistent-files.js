@@ -52,6 +52,30 @@ async function parentDirectory(path, create) {
   return { directory, name }
 }
 
+// Whether OPFS can hold a file at path: no directory is there and no folder on
+// the way is a file.
+async function opfsCanHoldFile(path) {
+  if (!hasOpfs()) return true
+  const parts = pathParts(path)
+  const name = parts.pop()
+  if (name === undefined) return false
+  let directory = await navigator.storage.getDirectory()
+  try {
+    for (const part of parts) directory = await directory.getDirectoryHandle(part)
+  } catch (error) {
+    if (error?.name === 'NotFoundError') return true
+    if (error?.name === 'TypeMismatchError') return false
+    throw error
+  }
+  try {
+    await directory.getDirectoryHandle(name)
+    return false
+  } catch (error) {
+    if (error?.name === 'NotFoundError' || error?.name === 'TypeMismatchError') return true
+    throw error
+  }
+}
+
 async function opfsFile(path) {
   pathParts(path)
   const mounted = globalThis[Symbol.for('qvac.browser.mountedFiles')]?.get(path)
@@ -134,16 +158,6 @@ function rememberCopy(module, path, stat, file) {
     copies.set(key, { source, size: file.size, lastModified: file.lastModified })
   } else {
     copies.delete(key)
-  }
-}
-
-// Drops the copy records of path and everything under it, once freed.
-function forgetPersistedCopies(module, path) {
-  const copies = persistedCopies.get(module)
-  if (!copies) return
-  const key = pathParts(path).join('/')
-  for (const copied of copies.keys()) {
-    if (copied === key || copied.startsWith(`${key}/`)) copies.delete(copied)
   }
 }
 
@@ -345,17 +359,16 @@ async function removeMatchingDirectories(module, path, prefix) {
 module.exports = {
   canonicalMemfsPath,
   copyMemfsFile,
-  forgetPersistedCopies,
   hasOpfs,
   hydrateFile,
   hydrateSource,
+  opfsCanHoldFile,
   parentDirectory,
   pathParts,
   persistFile,
   persistTree,
   removeMatchingDirectories,
   removeMemfsMatchingDirectories,
-  removeMemfsTree,
   removeMemoryFile,
   serializePath
 }

@@ -886,7 +886,8 @@ test('healthy unload retains failed filesystem cleanup for retry', async (t) => 
     await isolated.destroyInstance(recovered)
     t.is(recovered.engine, null, `recovered iteration ${iteration + 1}`)
   }
-  t.is(loads, 1)
+  // Each last unload releases the engine; the failed one kept it for the retry.
+  t.is(loads, 40)
 })
 
 test('ordinary destroy failures retain native resources and remain retryable', async (t) => {
@@ -931,7 +932,8 @@ test('ordinary destroy failures retain native resources and remain retryable', a
     await isolated.destroyInstance(recovered)
     t.is(recovered.engine, null, `recovered iteration ${iteration + 1}`)
   }
-  t.is(loads, 1)
+  // Each last unload releases the engine; the failed one kept it for the retry.
+  t.is(loads, 40)
 })
 
 test('fatal destroy failures poison only their engine generation', async (t) => {
@@ -1001,27 +1003,40 @@ test('poisoned engines suppress unsafe filesystem cleanup errors', async (t) => 
   }
 })
 
-test('assessFit queued behind a fatal engine error reports the terminated engine 20x', async (t) => {
+test('assessFit queued behind a fatal engine error runs on a fresh engine 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     const fitCalls = []
-    const isolated = isolatedBinding(() => ({
-      FS: {},
-      ccall(name) {
-        if (name === 'qvac_web_create') return 1
-        if (name === 'qvac_web_run') throw new WebAssembly.RuntimeError('aborted')
-        if (name === 'qvac_web_validate_fit') fitCalls.push(name)
-        return 0
+    let loads = 0
+    const isolated = isolatedBinding(() => {
+      const engine = loads++
+      return {
+        FS: {
+          filesystems: { WORKERFS: { stream_ops: { read() {} } } },
+          mkdirTree() {},
+          mount() {},
+          unmount() {},
+          rmdir() {}
+        },
+        ccall(name) {
+          if (name === 'qvac_web_create') return 1
+          if (name === 'qvac_web_run') throw new WebAssembly.RuntimeError('aborted')
+          if (name === 'qvac_web_validate_fit') fitCalls.push(engine)
+          if (name === 'qvac_web_result') return '{}'
+          return 0
+        }
       }
-    }))
+    })
     const handle = isolated.createInstance({}, {}, () => {})
     await isolated.activate(handle)
     const run = isolated.runJob(handle, [{ type: 'text', input: '[]' }])
-    await t.exception.all(
-      () => isolated.assessFit({ modelPath: '/models/model.gguf' }),
-      /engine terminated/,
-      `iteration ${iteration + 1}`
-    )
-    t.is(fitCalls.length, 0, `fit never reaches the dead engine ${iteration + 1}`)
+    const key = Symbol.for('qvac.browser.mountedFiles')
+    const previous = globalThis[key]
+    globalThis[key] = new Map([['/models/model.gguf', { name: 'model.gguf', size: 0 }]])
+    const fit = await isolated.assessFit({ modelPath: '/models/model.gguf' }).finally(() => {
+      globalThis[key] = previous
+    })
+    t.is(fit.status, 'unknown', `fit answered ${iteration + 1}`)
+    t.alike(fitCalls, [1], `fit never reaches the dead engine ${iteration + 1}`)
     await run.catch(() => {})
     await isolated.destroyInstance(handle)
   }
