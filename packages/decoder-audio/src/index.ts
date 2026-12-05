@@ -27,7 +27,7 @@ export interface SupportedAudioFormats {
 }
 
 export interface FFmpegDecoderConfig {
-  /** Index of the stream to decode (default: 0) */
+  /** Index of the stream to decode (default: the input's best audio stream) */
   streamIndex?: number;
   /** Input audio bitrate (default: 192000) */
   inputBitrate?: number;
@@ -157,7 +157,8 @@ export interface RuntimeStats {
 
 /** Constructor arguments after defaults have been applied. */
 interface ResolvedConfig {
-  streamIndex: number;
+  /** Unset means the input's best audio stream, chosen when a run opens it. */
+  streamIndex: number | undefined;
   inputBitrate: number;
   audioFormat: AudioFormatName;
   sampleRate: number;
@@ -206,12 +207,12 @@ class FFmpegDecoder {
   constructor({
     config = {},
     logger = null,
-    streamIndex = 0,
+    streamIndex,
     inputBitrate = 192000,
     audioFormat = "s16le",
   }: FFmpegDecoderConstructorParams = {}) {
     this.config = {
-      streamIndex: config.streamIndex || streamIndex,
+      streamIndex: config.streamIndex ?? streamIndex,
       inputBitrate: config.inputBitrate || inputBitrate,
       audioFormat: config.audioFormat || audioFormat,
       sampleRate: config.sampleRate || 16000,
@@ -473,6 +474,7 @@ class FFmpegDecoder {
     raw: ffmpeg.Frame,
     decoder: ffmpeg.CodecContext,
     resampler: ffmpeg.Resampler,
+    streamIndex: number,
     run: DecoderRun,
   ): Promise<void> {
     while (format.readFrame(packet)) {
@@ -480,6 +482,10 @@ class FFmpegDecoder {
         if (run.cancelled) {
           throw new QvacErrorDecoderAudio({ code: ERR_CODES.JOB_CANCELLED });
         }
+        // Containers interleave every stream's packets: cover art in an MP3 or
+        // M4A, the video track of an MP4 or WebM. Only the decoded stream's
+        // packets go to its decoder.
+        if (packet.streamIndex !== streamIndex) continue;
         decoder.sendPacket(packet);
         await this._processFrame(decoder, raw, resampler, run);
       } finally {
@@ -546,7 +552,7 @@ class FFmpegDecoder {
         );
       }
 
-      await this._processPacket(format, packet, raw, decoder, resampler, run);
+      await this._processPacket(format, packet, raw, decoder, resampler, stream.index, run);
 
       const output = new ffmpegRuntime.Frame();
       try {
@@ -667,7 +673,12 @@ class FFmpegDecoder {
       format = new ffmpegRuntime.InputFormatContext(io);
       this.logger.debug("[FFmpegDecoder] InputFormatContext created");
 
-      const streamIndex = this.config.streamIndex || 0;
+      const streamIndex =
+        this.config.streamIndex ??
+        format.getBestStreamIndex(ffmpegRuntime.constants.mediaTypes.AUDIO);
+      if (streamIndex < 0) {
+        throw new QvacErrorDecoderAudio({ code: ERR_CODES.NO_AUDIO_STREAM });
+      }
       const stream = format.streams[streamIndex] as ffmpeg.Stream | undefined;
       if (stream === undefined) {
         throw new QvacErrorDecoderAudio({

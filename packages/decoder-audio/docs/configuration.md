@@ -28,7 +28,7 @@ The limit counts the decoded PCM bytes of one `run()`. When the next chunk would
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `streamIndex` | number | `0` | Index of the stream to decode. An index the input does not have fails the run with `STREAM_INDEX_OUT_OF_BOUNDS` (code 11011). |
+| `streamIndex` | number | best audio stream | Index of the stream to decode. Unset, the run decodes the input's best audio stream, so the audio of a video or of an MP3 or M4A with cover art is found wherever it sits; an input without one fails with `NO_AUDIO_STREAM` (code 11014). An index the input does not have fails the run with `STREAM_INDEX_OUT_OF_BOUNDS` (code 11011). Packets of other streams are skipped either way. |
 | `inputBitrate` | number | `192000` | Input audio bitrate, in bits per second. It sizes FFmpeg's read buffer: four seconds of input at that bitrate, capped at 1 MiB. |
 
 ## Constructor fallbacks and logger
