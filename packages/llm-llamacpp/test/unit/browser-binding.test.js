@@ -1396,10 +1396,10 @@ test('a run or cache discard made right after activate() waits for the model 20x
       const handle = isolated.createInstance({}, { config: { parallel } }, () => {})
       const activated = isolated.activate(handle)
       const admission = isolated.runJob(handle, [{ type: 'text', input: '[]' }], false)
-      const saved = parallel === 1 ? isolated.discardCache(handle, '/cache/state.bin') : null
+      const discarded = parallel === 1 ? isolated.discardCache(handle, '/cache/state.bin') : null
       await activated
       t.ok((await admission).accepted, `parallel ${parallel} run admitted ${iteration + 1}`)
-      await saved
+      await discarded
       while (isolated.activeJobs(handle) !== 0) await delay()
       const run = parallel === 1 ? 'qvac_web_run' : 'qvac_web_submit'
       t.alike(

@@ -170,14 +170,10 @@ function releaseMemoryPaths(handle, engine) {
   }
 }
 
-// As natively, a discard drops only this model's state: unload no longer
-// writes the key, and the cache file stays in memory for later runs until
-// unload frees it.
+// As natively, a discard drops only the model's native state and leaves the
+// cache file alone: later runs read it, and unload copies it to OPFS and frees
+// it like any other.
 function finishCacheDiscard(handle, module, cacheKey) {
-  const key = pathParts(cacheKey).join('/')
-  for (const current of handle.cachePaths) {
-    if (pathParts(current).join('/') === key) handle.cachePaths.delete(current)
-  }
   if (!memfsFileExists(module, cacheKey) && memfsPathExists(module, cacheKey)) {
     throw new Error(`Expected a file at ${canonicalPersistentPath(cacheKey)}`)
   }

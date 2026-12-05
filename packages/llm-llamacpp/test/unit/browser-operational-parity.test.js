@@ -2244,9 +2244,7 @@ function idleCooperativeCacheEngine(options) {
           if (operation.complete) continue
           operation.complete = true
           module.order.push(operation.discard ? 'discard' : 'save')
-          if (operation.discard && module.FS.exists(operation.path)) {
-            module.FS.unlink(operation.path)
-          } else module.FS.set(operation.path, Uint8Array.of(5))
+          if (!operation.discard) module.FS.set(operation.path, Uint8Array.of(5))
         }
         for (const [handle, id] of inferenceJobs) {
           module.order.push('run')
@@ -2751,7 +2749,9 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
         const module = handle.engine.module
         const discardCallsBefore = module.discardCalls
         module.FS.set(path, Uint8Array.of(2, iteration))
-        handle.cachePaths.add(path.slice(1))
+        // As a run that wrote the key records it.
+        handle.cachePaths.add(path)
+        handle.memoryPaths.add(path)
         handle.hydratedPaths.add(path)
         await binding.discardCache(handle, path)
         t.is(
@@ -2759,7 +2759,7 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
           discardCallsBefore + 1,
           `native discarded ${cooperative} ${iteration + 1}`
         )
-        t.is(handle.cachePaths.size, 0, `unload tracking cleared ${cooperative} ${iteration + 1}`)
+        t.is(handle.cachePaths.size, 1, `unload still copies it ${cooperative} ${iteration + 1}`)
         t.ok(
           handle.hydratedPaths.has(path),
           `memory copy still current ${cooperative} ${iteration + 1}`
@@ -2775,7 +2775,11 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
           `durable cache preserved ${iteration + 1}`
         )
         await binding.destroyInstance(handle)
-        t.ok(directory.children.get('state.bin'), `unload leaves durable cache ${iteration + 1}`)
+        t.alike(
+          directory.children.get('state.bin').bytes,
+          Uint8Array.of(2, iteration),
+          `unload copies the kept file, as the native disk keeps it ${iteration + 1}`
+        )
 
         const reloaded = binding.createInstance(
           {},
@@ -2796,9 +2800,10 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
           false
         )
         await eventually(() => binding.activeJobs(reloaded) === 0)
-        t.ok(
-          reloaded.engine.module.FS.exists(path),
-          `reload can hydrate durable cache ${cooperative} ${iteration + 1}`
+        t.alike(
+          reloaded.engine.module.FS.bytes(path),
+          Uint8Array.of(2, iteration),
+          `reload reads it from OPFS ${cooperative} ${iteration + 1}`
         )
         await binding.destroyInstance(reloaded)
       }
@@ -4378,11 +4383,7 @@ test('after its own discard a model reads its newer cache, not an older OPFS cop
       t.alike(module.FS.bytes(cacheKey), newer, `newer cache read ${iteration + 1}`)
       file.failWrite = null
       await binding.destroyInstance(handle)
-      t.alike(
-        file.bytes,
-        Uint8Array.of(99),
-        `discarded key is not written at unload ${iteration + 1}`
-      )
+      t.alike(file.bytes, newer, `unload copies the kept file ${iteration + 1}`)
     }
   } finally {
     opfs.restore()
