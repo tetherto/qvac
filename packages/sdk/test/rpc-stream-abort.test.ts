@@ -29,6 +29,11 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 
 type LogResponse = Response & { message: string }
 
+function describeOutcome(value: unknown): string {
+  if (value instanceof Error) return `${value.name}: ${value.message}`
+  return JSON.stringify(value)
+}
+
 // The fixture reports stream open/close on this probe stream.
 const probeController = new AbortController()
 let probe: AsyncGenerator<Response> | undefined
@@ -171,6 +176,51 @@ for (const profiled of [false, true]) {
 
     t.is(await nextReport(), 'closed:duplex', 'the worker sees the session closed')
     t.alike(uncaught, [], 'no uncaught error')
+  })
+
+  test(`destroying a duplex session mid-read ends that session only (profiling=${profiled})`, async function (t) {
+    t.timeout(30_000)
+    const { duplex } = await load()
+    const { getWorkerLifeSignal } = await import('#rpc')
+    const options = { profiling: { enabled: profiled } }
+
+    const destroyed = await duplex({ type: 'loggingStream', id: 'duplex' }, options)
+    t.is(await nextReport(), 'opened:duplex', 'the worker holds the first session open')
+    const other = await duplex({ type: 'loggingStream', id: 'duplex' }, options)
+    t.is(await nextReport(), 'opened:duplex', 'the worker holds the second session open')
+    const lifeSignal = getWorkerLifeSignal()
+
+    // Each session first receives the echo of its own request.
+    const responses = destroyed.responseStream[Symbol.asyncIterator]()
+    const otherResponses = other.responseStream[Symbol.asyncIterator]()
+    await within(responses.next(), 2000, 'no echo on the first session')
+    await within(otherResponses.next(), 2000, 'no echo on the second session')
+
+    const read = responses.next()
+    const otherRead = otherResponses.next()
+    // What a TTS or transcribe session's destroy() does.
+    destroyed.requestStream.destroy()
+    destroyed.responseStream.destroy()
+
+    const result = await within(
+      read.catch((error: unknown) => error),
+      2000,
+      'the destroyed read did not end'
+    )
+    t.ok(
+      !(result instanceof Error) && (result as IteratorResult<unknown>).done,
+      `the destroyed read ends without an error; got ${describeOutcome(result)}`
+    )
+    t.is(await nextReport(), 'closed:duplex', 'the worker sees the destroyed session closed')
+
+    other.requestStream.write(Buffer.from('still open'))
+    const echoed = await within(otherRead, 2000, 'the other session got no reply')
+    t.ok(String(echoed.value).includes('still open'), 'the other session still works')
+    t.is(getWorkerLifeSignal(), lifeSignal, 'the worker is the same one')
+    t.absent(lifeSignal?.aborted, 'the worker is not stopped')
+
+    other.responseStream.destroy()
+    t.is(await nextReport(), 'closed:duplex', 'the worker sees the other session closed')
   })
 
   for (const afterFirst of [false, true]) {

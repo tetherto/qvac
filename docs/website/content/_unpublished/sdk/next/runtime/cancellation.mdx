@@ -28,7 +28,7 @@ MegaLoc calls through [`embed()`](/sdk/reference/api#embed) or [`embedBatch()`](
 
 **Broad cancel by `modelId`** additionally covers NMT `translate()`, `textToSpeech()`, `ocr()`, and `upscale()`. These accept `cancel({ modelId })`, and `ocr()` and `upscale()` also `cancel({ requestId })`, but their addons cannot interrupt mid-decode — the in-flight call stops yielding when `signal.aborted` flips on the next yield point, and the C++ work runs to completion in the background.
 
-**Duplex sessions** — `transcribeStream(...)` and `textToSpeechStream(...)` use `.destroy()` on the returned session.
+**Duplex sessions** — `transcribeStream(...)` and `textToSpeechStream(...)` use `.destroy()` on the returned session. A `for await` loop still reading the session ends without an error; other calls and sessions are not affected.
 
 **Finetune** — keeps its own cancel surface: `finetune({ operation: "cancel", ... })`. See [Fine-tuning](/sdk/ai-capabilities/fine-tuning).
 </Callout>
