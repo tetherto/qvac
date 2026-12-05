@@ -7,7 +7,7 @@ PR: [#6092](https://github.com/tetherto/qvac/pull/6092)
 `qvac serve --openai` serves OpenAI's `/v1/fine_tuning/jobs` routes: create, list, retrieve, `cancel`, `pause`, `resume` and `events`. Every job route is admin-only and answers `403 admin_disabled` unless the server starts with `--enable-admin`.
 
 ```bash
-qvac serve --enable-admin
+qvac serve --openai --enable-admin
 curl -sS localhost:11435/v1/files -F purpose=fine-tune -F file=@train.jsonl
 curl -sS localhost:11435/v1/fine_tuning/jobs -H 'Content-Type: application/json' \
   -d '{"model":"my-llm","training_file":"file-abc","method":{"type":"supervised"}}'

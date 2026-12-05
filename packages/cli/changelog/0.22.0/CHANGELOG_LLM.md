@@ -142,7 +142,7 @@ Engines load the backends the runtime locates. Remove the key to stop the warnin
 `qvac serve --openai` now serves OpenAI's fine-tuning routes for LoRA fine-tuning of a chat model: `POST` and `GET /v1/fine_tuning/jobs`, `GET /v1/fine_tuning/jobs/{id}`, and `cancel`, `pause`, `resume` and `events` under a job. Every job route is admin-only and answers `403 admin_disabled` unless the server starts with `--enable-admin` or `"enableAdmin": true` under `serve`.
 
 ```bash
-qvac serve --enable-admin
+qvac serve --openai --enable-admin
 
 # 1. Upload chat-format JSONL: one {"messages": [...]} per line, with at least one assistant message
 curl -sS localhost:11435/v1/files -F purpose=fine-tune -F file=@train.jsonl
