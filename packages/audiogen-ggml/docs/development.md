@@ -30,6 +30,15 @@ npm run test:cpp          # build and run the C++ tests (audiogen_ggml_tests)
 npm run lint              # prettier, lunte, eslint and type checks
 ```
 
+The CI model manifest provisions only ACE-Step, because the QVAC registry has
+no MiniMax-Music3 files. The MiniMax generation tests run where
+`AUDIOGEN_TEST_MINIMAX_MODELS_DIR` names an LM and synthesis GGUF pair, and
+otherwise skip. They render on the CPU, on the GPU unless `NO_GPU=true`, and,
+on macOS, through Core ML when `AUDIOGEN_TEST_MINIMAX_COREML_PROFILE_DIR` names
+the compiled profile that matches the pair. Set
+`AUDIOGEN_TEST_MINIMAX_REQUIRED=1` to fail instead of skipping when no pair is
+provisioned.
+
 ## Continuous integration
 
 The C++ tests run through the CI contract's `cpp:build` and `cpp:tests` targets

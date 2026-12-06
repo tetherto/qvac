@@ -13,6 +13,7 @@
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
 #include "model-interface/AudioGenProgress.hpp"
+#include "model-interface/EngineCancellation.hpp"
 #include "model-interface/minimax/MinimaxConfig.hpp"
 
 namespace tts_cpp::minimax {
@@ -72,7 +73,7 @@ private:
   std::mutex operationMutex_;
   mutable std::mutex engineMutex_;
   std::shared_ptr<tts_cpp::minimax::Engine> engine_;
-  mutable std::atomic_bool cancelRequested_{false};
+  mutable EngineCancellation cancellation_;
   std::function<void(const AudioGenProgress&)> progressSink_;
   double totalTimeMs_ = 0.0;
   double audioDurationMs_ = 0.0;

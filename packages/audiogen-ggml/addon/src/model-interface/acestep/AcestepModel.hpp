@@ -15,6 +15,7 @@
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
 #include "model-interface/AudioGenProgress.hpp"
+#include "model-interface/EngineCancellation.hpp"
 #include "model-interface/acestep/AcestepConfig.hpp"
 
 namespace tts_cpp::acestep {
@@ -199,7 +200,7 @@ private:
   mutable std::mutex engineMu_;
   std::shared_ptr<tts_cpp::acestep::Engine> engine_;
 
-  mutable std::atomic_bool cancelRequested_{false};
+  mutable EngineCancellation cancellation_;
 
   std::function<void(const AudioGenProgress&)> progressSink_;
 

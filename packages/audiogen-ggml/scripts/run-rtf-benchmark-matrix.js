@@ -5,11 +5,15 @@
 // QVAC_AUDIOGEN_GGML_BENCHMARK_MATRIX_JSON. The entry schema and the
 // partial-failure contract are documented in benchmarks/RTF-BENCHMARKS.md.
 
+const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
+const { npmCommand } = require('./npm-cli')
+const { buildArtifactFileName, sanitizeTag } = require('../test/utils/benchmark-report')
 
 const ENV_PREFIX = 'QVAC_AUDIOGEN_GGML_BENCHMARK'
 const BENCHMARK_SCRIPT = 'test:benchmark:rtf'
+const ARTIFACT_PREFIX = 'rtf-benchmark'
 
 const DEFAULT_DIT_VARIANT = 'turbo-q4'
 
@@ -49,10 +53,6 @@ function envKey(suffix) {
   return `${ENV_PREFIX}_${suffix}`
 }
 
-function getNpmCommand() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm'
-}
-
 function getEntryTimeoutMs() {
   const parsed = Number.parseInt(process.env[envKey('ENTRY_TIMEOUT_MS')] || '', 10)
   if (Number.isFinite(parsed) && parsed > 0) return parsed
@@ -60,15 +60,13 @@ function getEntryTimeoutMs() {
 }
 
 function getSpawnOptions(pkgDir, env) {
-  const options = {
+  return {
     cwd: pkgDir,
     env,
     stdio: 'inherit',
     timeout: getEntryTimeoutMs(),
     killSignal: 'SIGTERM'
   }
-  if (process.platform === 'win32') options.shell = true
-  return options
 }
 
 function parseMatrixConfig() {
@@ -162,20 +160,49 @@ function assertEntrySucceeded(result, env, index, elapsedMs) {
   }
 }
 
-function runEntry(pkgDir, entry, index, matrixLen) {
+// The file test/utils/benchmark-runner.js writes for this entry.
+function resultPathFor(pkgDir, env, platformArch = `${process.platform}-${process.arch}`) {
+  const settings = {
+    ditVariant: env[envKey('DIT_VARIANT')].toLowerCase(),
+    useGPU: env[envKey('USE_GPU')] === 'true',
+    label: sanitizeTag(env[envKey('LABEL')])
+  }
+  return path.join(
+    pkgDir,
+    'benchmarks',
+    'results',
+    buildArtifactFileName(ARTIFACT_PREFIX, platformArch, settings)
+  )
+}
+
+function assertEntryWroteResult(resultPath, env, index) {
+  if (fs.existsSync(resultPath)) return
+  throw new Error(
+    `Benchmark entry ${index + 1} (${env[envKey('LABEL')]}) passed but wrote no ` +
+      `result file at ${resultPath}`
+  )
+}
+
+function runEntry(pkgDir, entry, index, matrixLen, spawn) {
   const env = buildEnv(entry, index)
   logEntryHeader(env, index, matrixLen)
 
+  // A result left by an earlier sweep must not pass for this one's.
+  const resultPath = resultPathFor(pkgDir, env)
+  fs.rmSync(resultPath, { force: true })
+
   const startedAt = Date.now()
-  const result = spawnSync(getNpmCommand(), ['run', BENCHMARK_SCRIPT], getSpawnOptions(pkgDir, env))
+  const [command, args] = npmCommand(['run', BENCHMARK_SCRIPT])
+  const result = spawn(command, args, getSpawnOptions(pkgDir, env))
   assertEntrySucceeded(result, env, index, Date.now() - startedAt)
+  assertEntryWroteResult(resultPath, env, index)
 }
 
-function runMatrix(pkgDir, matrix) {
+function runMatrix(pkgDir, matrix, { spawn = spawnSync } = {}) {
   const failures = []
   for (let i = 0; i < matrix.length; i++) {
     try {
-      runEntry(pkgDir, matrix[i], i, matrix.length)
+      runEntry(pkgDir, matrix[i], i, matrix.length, spawn)
     } catch (err) {
       console.error(`\n[matrix-runner] entry ${i + 1} failed: ${err.message}\n`)
       failures.push({ index: i + 1, entry: matrix[i], message: err.message })
@@ -194,14 +221,17 @@ function reportFailures(matrixLen, failures) {
   }
 }
 
-function main() {
-  const pkgDir = path.resolve(__dirname, '..')
+// Every entry runs, so the passing entries' results are on disk for the
+// artifact upload, and any failed entry then fails the sweep.
+function main({ pkgDir = path.resolve(__dirname, '..'), spawn = spawnSync } = {}) {
   const matrix = parseMatrixConfig()
-  reportFailures(matrix.length, runMatrix(pkgDir, matrix))
+  const failures = runMatrix(pkgDir, matrix, { spawn })
+  reportFailures(matrix.length, failures)
+  return failures.length === 0 ? 0 : 1
 }
 
 if (require.main === module) {
-  main()
+  process.exitCode = main()
 }
 
 module.exports = {
@@ -211,5 +241,8 @@ module.exports = {
   normalizeBoolean,
   buildLabel,
   buildEnv,
-  getEntryTimeoutMs
+  getEntryTimeoutMs,
+  resultPathFor,
+  runMatrix,
+  main
 }

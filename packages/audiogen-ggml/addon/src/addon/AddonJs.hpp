@@ -244,7 +244,8 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
     modelInput.timesignature = *value;
   // The keys shared by generation and edit runs are range-checked before the
   // cast; the remaining generation-only keys keep the lenient
-  // readOptionalAcestepNumber + cast (a non-number is ignored).
+  // readOptionalAcestepNumber (a non-number is ignored), and a number is still
+  // range-checked: a double outside the target type is an undefined cast.
   if (auto value = readOptionalAcestepNumber(jobObject, env, "seed"))
     modelInput.seed = checkedSafeInteger(*value, "seed");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "bpm"))
@@ -253,15 +254,15 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
           readOptionalBoolean(jobObject, env, "augmentCaptionWithMetadata"))
     modelInput.augmentCaptionWithMetadata = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "duration"))
-    modelInput.duration = static_cast<float>(*value);
+    modelInput.duration = checkedFloat32(*value, "duration");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTemperature"))
-    modelInput.lmTemperature = static_cast<float>(*value);
+    modelInput.lmTemperature = checkedFloat32(*value, "lmTemperature");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopP"))
-    modelInput.lmTopP = static_cast<float>(*value);
+    modelInput.lmTopP = checkedFloat32(*value, "lmTopP");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopK"))
-    modelInput.lmTopK = static_cast<int>(*value);
+    modelInput.lmTopK = checkedInt32(*value, "lmTopK");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmCfgScale"))
-    modelInput.lmCfgScale = static_cast<float>(*value);
+    modelInput.lmCfgScale = checkedFloat32(*value, "lmCfgScale");
   if (auto value = readOptionalBoolean(jobObject, env, "lmPhase1"))
     modelInput.lmPhase1 = *value;
   if (auto value = readOptionalBoolean(jobObject, env, "simpleMode"))
@@ -298,13 +299,15 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
   if (auto value = readOptionalString(jobObject, env, "track"))
     modelInput.track = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "guidanceScale"))
-    modelInput.guidanceScale = static_cast<float>(*value);
+    modelInput.guidanceScale = checkedFloat32(*value, "guidanceScale");
   if (auto value =
           readOptionalAcestepNumber(jobObject, env, "audioCoverStrength"))
-    modelInput.audioCoverStrength = static_cast<float>(*value);
+    modelInput.audioCoverStrength =
+        checkedFloat32(*value, "audioCoverStrength");
   if (auto value =
           readOptionalAcestepNumber(jobObject, env, "coverNoiseStrength"))
-    modelInput.coverNoiseStrength = static_cast<float>(*value);
+    modelInput.coverNoiseStrength =
+        checkedFloat32(*value, "coverNoiseStrength");
   if (auto value = readOptionalNumber(jobObject, env, "inferenceSteps"))
     modelInput.inferenceSteps = checkedInferenceSteps(*value);
   if (auto value = readOptionalNumber(jobObject, env, "shift"))
@@ -732,7 +735,7 @@ public:
 
   void readInt(const char* name, int& out) {
     if (auto value = count(name)) {
-      out = static_cast<int>(*value);
+      out = checkedInt32(*value, qualified(name).c_str());
     }
   }
 
@@ -744,13 +747,14 @@ public:
 
   void readFloat(const char* name, float& out) {
     if (auto value = count(name)) {
-      out = static_cast<float>(*value);
+      out = checkedFloat32(*value, qualified(name).c_str());
     }
   }
 
   void readBytes(const char* name, uint64_t& out) {
     if (auto value = count(name)) {
-      out = static_cast<uint64_t>(*value);
+      out = static_cast<uint64_t>(
+          checkedSafeInteger(*value, qualified(name).c_str()));
     }
   }
 
@@ -761,6 +765,10 @@ public:
   }
 
 private:
+  static std::string qualified(const char* name) {
+    return std::string("assessFit: ") + name;
+  }
+
   js_env_t* env_;
   js::Object request_;
 };

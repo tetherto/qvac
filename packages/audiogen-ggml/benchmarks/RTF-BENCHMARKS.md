@@ -78,10 +78,14 @@ QVAC_AUDIOGEN_GGML_BENCHMARK_MATRIX_JSON='[
 ```
 
 The matrix runner keeps going when an entry fails, so one bad backend does not
-cost you the rest of the sweep. Failures are collected and reported, and the
-process still exits 0 so partial artifacts reach the aggregator; a sweep that
-produced nothing at all is caught by the workflow's verification step. With no
-matrix set, a single `turbo-q4` CPU entry runs.
+cost you the rest of the sweep. Every entry is required: once all of them have
+run, the runner reports the failures and exits 1 if there were any. An entry
+fails when its benchmark fails or when it wrote no result file of its own; the
+runner deletes that file before the entry starts, so a result left by an
+earlier sweep cannot stand in for it. The results of the entries that passed
+stay in `benchmarks/results`, and the workflow uploads them even when the step
+fails, so partial results still reach the aggregator. With no matrix set, a
+single `turbo-q4` CPU entry runs.
 
 Every field of an entry is optional except `useGPU`:
 
@@ -89,7 +93,7 @@ Every field of an entry is optional except `useGPU`:
 |---|---|---|
 | `ditVariant` | `turbo-q4` | `turbo-q4` / `turbo-q8` / `sft`. |
 | `useGPU` | `false` | Request the platform GPU backend. |
-| `backendHint` | derived | `cpu` / `metal` / `vulkan` / `opencl`. |
+| `backendHint` | derived | `cpu` / `metal` / `vulkan` / `cuda` / `opencl`. With `useGPU`, selects that backend's first device; see `BACKEND` below. |
 | `deviceLabel`, `runnerLabel`, `label` | inherited from the environment | Report labels. |
 | `numWarmup`, `numRuns`, `durationS` | matrix-wide env defaults | Per-entry overrides. |
 | `inferenceSteps`, `shift` | engine default | `0` also means engine default. |
@@ -114,7 +118,7 @@ All are optional; every one is read by both the desktop and the on-device lane.
 |---|---|---|
 | `DIT_VARIANT` | `turbo-q4` | `turbo-q4` / `turbo-q8` / `sft`. |
 | `USE_GPU` | `false` | Request the platform GPU backend. |
-| `BACKEND` | derived | Label hint only. The backend the engine actually used is read back from the run stats. |
+| `BACKEND` | derived | With `USE_GPU`, the GPU backend to load: `metal`, `vulkan`, `cuda` and `opencl` select `MTL0`, `Vulkan0`, `CUDA0` and the OpenCL device, and the load fails when it is missing. Every run must then report that backend. Unset, the engine picks a GPU itself. |
 | `DEVICE` / `RUNNER` | empty | Labels carried into the report. |
 | `LABEL` | empty | Tag appended to the artifact filename. |
 | `WARMUP_RUNS` | `1` | Unmeasured renders before the measured ones. |
@@ -133,6 +137,14 @@ test reports success unless all of the following hold:
 - every requested measured run completed;
 - the mean RTF is finite and positive;
 - every run rendered audio samples;
+- every run's audio carries energy: peak above 0.1 and RMS above 0.005, the
+  floors of the GPU smoke test (the addon normalizes a real render to a peak
+  near 0.9);
+- every run rendered 50-150% of the requested `DURATION_S` (the LM quantizes
+  the request into whole audio codes, so a render lands near the request
+  rather than on it);
+- every run reports the backend its row asked for: the CPU without `USE_GPU`,
+  the `BACKEND` hint with it, or any GPU when the hint is unset;
 - peak RSS is positive and at least the average RSS;
 - the mean RTF is within `RTF_UPPER_BOUND`, when that is set.
 
@@ -140,12 +152,16 @@ A failure throws with every unmet condition listed at once.
 
 ## Requested vs. observed backend
 
-`BACKEND` and `USE_GPU` describe what was *asked for*. The engine can fall back
-to CPU when a GPU backend is unavailable, so the reported backend and execution
-provider are always taken from the backend that actually executed, read back
-from the run stats. The request is preserved alongside it as
-`requested_backend` / `requested_execution_provider`, and the requested backend
-is only used as the reported one when no run reported a backend at all. A GPU
+`BACKEND` and `USE_GPU` describe what was *asked for*. A GPU row with a
+`BACKEND` hint loads that backend's device explicitly, so it cannot land on
+another GPU backend (CUDA on a host that also has Vulkan, say) or fall back to
+the CPU. A GPU row without a hint leaves the choice to the engine, which falls
+back to the CPU when no GPU backend initializes. Either way, result validation
+fails a run whose observed backend does not match the request.
+
+The reported backend and execution provider are always taken from the backend
+that actually executed, read back from the run stats. The request is preserved
+alongside it as `requested_backend` / `requested_execution_provider`. A GPU
 row in the findings table therefore always reflects real GPU work.
 
 The matrix runner additionally honours `MATRIX_JSON` (the sweep) and
