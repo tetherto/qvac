@@ -12,7 +12,8 @@ const {
   opfsDirectory,
   opfsHasName,
   opfsWrite,
-  snapshotStoreName
+  snapshotStoreName,
+  writeCommittedCheckpoint
 } = require('../mocks/browser-opfs.js')
 
 test('immediate unload waits for deferred browser activation 20x', async (t) => {
@@ -326,6 +327,11 @@ test('a fatal engine error in file work outside a native call retires the engine
     ['cache save hydration', false],
     ['cache save hydration', true],
     ['cache save copy', false],
+    ['cache path probe', false],
+    ['hydration cleanup', false],
+    ['hydration close', false],
+    ['copy close', false],
+    ['run file probe', false],
     ['another key copy', false],
     ['finetune preparation', false],
     ['cancel cleanup', false],
@@ -344,10 +350,15 @@ test('a fatal engine error in file work outside a native call retires the engine
       )
       await binding.activate(handle)
       const module = handle.engine.module
-      const trap = (name, path) => {
+      // `once` fails only the first matching call, as a transient fault would.
+      const trap = (name, path, once = false) => {
         const original = module.FS[name]
-        module.FS[name] = (target, ...rest) =>
-          target === path ? aborted() : original(target, ...rest)
+        let armed = true
+        module.FS[name] = (target, ...rest) => {
+          if (target !== path || !armed) return original(target, ...rest)
+          if (once) armed = false
+          return aborted()
+        }
       }
       if (work === 'run hydration' || work === 'cache save hydration') {
         // Hydration creates the folder of a key that has an OPFS copy.
@@ -356,6 +367,43 @@ test('a fatal engine error in file work outside a native call retires the engine
       } else if (work === 'run terminal copy' || work === 'cache save copy') {
         trap('open', key)
         if (work === 'cache save copy') module.FS.set(key, Uint8Array.of(2))
+      } else if (work === 'hydration cleanup' || work === 'hydration close') {
+        // An ordinary write failure, then a fatal error in its cleanup.
+        await opfsWrite(opfs.root, key, Uint8Array.of(1))
+        const write = module.FS.write
+        module.FS.write = (stream, ...rest) => {
+          if (stream.path === key) throw new Error('disk full')
+          return write(stream, ...rest)
+        }
+        if (work === 'hydration cleanup') trap('unlink', key)
+        else {
+          const close = module.FS.close
+          module.FS.close = (stream) => (stream.path === key ? aborted() : close(stream))
+        }
+      } else if (work === 'copy close') {
+        // An OPFS quota failure while copying, then a fatal close of the source.
+        await opfsWrite(opfs.root, key, Uint8Array.of(1))
+        const destination = await opfsDirectory(opfs.root, directory, false)
+        destination.children.get('conv.bin').failWrite = fsError('QuotaExceededError')
+        const ccall = module.ccall
+        module.ccall = (name, ...rest) => {
+          const result = ccall(name, ...rest)
+          if (name === 'qvac_web_run') {
+            const close = module.FS.close
+            module.FS.close = (stream) => (stream.path === key ? aborted() : close(stream))
+          }
+          return result
+        }
+      } else if (work === 'cache path probe') {
+        trap('stat', directory, true)
+      } else if (work === 'run file probe') {
+        // The probe after the native run is the first stat of the key it wrote.
+        const ccall = module.ccall
+        module.ccall = (name, ...rest) => {
+          const result = ccall(name, ...rest)
+          if (name === 'qvac_web_run') trap('stat', key, true)
+          return result
+        }
       } else if (work === 'another key copy') {
         // A failed copy of another key is only logged, unless it is fatal.
         const other = `${directory}/other.bin`
@@ -366,11 +414,16 @@ test('a fatal engine error in file work outside a native call retires the engine
         module.FS.set(other, Uint8Array.of(3))
         trap('open', other)
       }
-      if (work.startsWith('run') || work === 'another key copy') {
+      if (
+        work.startsWith('run') ||
+        work.startsWith('hydration') ||
+        work === 'copy close' ||
+        work === 'another key copy'
+      ) {
         await binding
           .runJob(handle, [{ type: 'text', input: 'hi', cacheKey: key, generationParams: {} }])
           .catch(() => {})
-      } else if (work.startsWith('cache save')) {
+      } else if (work.startsWith('cache save') || work === 'cache path probe') {
         await binding.saveCache(handle, key).catch(() => {})
       } else if (work === 'finetune preparation') {
         trap('mkdirTree', directory)
@@ -399,9 +452,57 @@ test('a fatal engine error in file work outside a native call retires the engine
         t.is(unloadError, null, `${label}: unload completes`)
       }
       t.ok(handle.failure, `${label} retires the engine`)
-      if (work !== 'unload pending write') await binding.destroyInstance(handle)
+      // Asserted above; a regression that keeps the engine fails this row there,
+      // not by an unload rejection aborting the file.
+      if (work !== 'unload pending write') await binding.destroyInstance(handle).catch(() => {})
       t.ok(await nextEngineIsFresh(module), `${label}: the next load is fresh`)
     }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('cancel after the engine was retired still clears the pause checkpoint from OPFS', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    const checkpoints = '/retired-cancel'
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(handle)
+    const module = handle.engine.module
+    await binding.finetune(handle, {
+      trainDatasetDir: '/retired-cancel-train.jsonl',
+      outputParametersDir: '/retired-cancel-out',
+      checkpointSaveDir: checkpoints
+    })
+    await eventually(() => binding.activeJobs(handle) === 0)
+    await writeCommittedCheckpoint(opfs.root, `${checkpoints}/pause_checkpoint_step_1`, {
+      'state.bin': Uint8Array.of(1)
+    })
+    // Retire the engine, and make its filesystem fail as a dead one would.
+    module.FS.mkdirTree = () => {
+      throw new WebAssembly.RuntimeError('aborted')
+    }
+    await binding.saveCache(handle, '/retired-cancel-key/conv.bin').catch(() => {})
+    t.ok(handle.failure, 'engine retired')
+    module.FS.readdir = () => {
+      throw new WebAssembly.RuntimeError('aborted')
+    }
+    const cancelError = await binding.cancel(handle, 0).then(
+      () => null,
+      (error) => error
+    )
+    t.is(cancelError, null, 'cancel completes')
+    const directory = await opfsDirectory(opfs.root, checkpoints, false)
+    t.absent(
+      directory.children.get('pause_checkpoint_step_1'),
+      'pause checkpoint cleared from OPFS'
+    )
+    await binding.destroyInstance(handle)
   } finally {
     opfs.restore()
   }
@@ -410,8 +511,7 @@ test('a fatal engine error in file work outside a native call retires the engine
 test('a fatal error copying a checkpoint during finetuning retires the engine', async (t) => {
   const opfs = installOpfsRoot()
   const checkpoint = '/fatal-checkpoint/checkpoint_step_1'
-  // As the web glue does, a failed copy reaches native as -1, not as the error;
-  // the copy retried at the run's end retires the engine.
+  // As the web glue does, a failed copy reaches native as -1, not as the error.
   binding._setEngineFactoryForTest((options) => {
     const module = {
       FS: memoryFs(),
@@ -432,9 +532,14 @@ test('a fatal error copying a checkpoint during finetuning retires the engine', 
         return 0
       }
     }
+    // Only the first copy fails: the copy retried at the run's end succeeds.
     const stat = module.FS.stat
+    let failed = false
     module.FS.stat = (path) => {
-      if (path === checkpoint) throw new WebAssembly.RuntimeError('aborted')
+      if (path === checkpoint && !failed) {
+        failed = true
+        throw new WebAssembly.RuntimeError('aborted')
+      }
       return stat(path)
     }
     return module

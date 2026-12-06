@@ -58,12 +58,14 @@ const loadEngine = retryableModule(async () => {
     qvacPersistPath: (native, path) => {
       const handle = engine.instances.get(native)
       const job = handle?.jobs.get(handle.finetuneJobId)
-      return fileLifecycle
-        .checkpointWritten(engine.module, handle?.files, job?.files, path)
-        .catch((error) => {
-          log(`Checkpoint copy to OPFS failed: ${error?.message ?? error}`, LOG_PRIORITY.ERROR)
-          throw error
-        })
+      // The web glue turns a rejection into a plain failure, so a fatal error
+      // retires the engine here even when the copy later succeeds on retry.
+      return withEngine(engine, (module) =>
+        fileLifecycle.checkpointWritten(module, handle?.files, job?.files, path)
+      ).catch((error) => {
+        log(`Checkpoint copy to OPFS failed: ${error?.message ?? error}`, LOG_PRIORITY.ERROR)
+        throw error
+      })
     }
   })
   engines.add(engine)
@@ -737,8 +739,9 @@ function cancelAll(handle, savePauseCheckpoint, clearPauseCheckpoints) {
   const checkpointSaveDir = handle.files.checkpointSaveDir
   return Promise.all(pending).then(async () => {
     if (clearPauseCheckpoints && !savePauseCheckpoint && checkpointSaveDir) {
+      // A retired engine's memory is gone: clear OPFS without it.
       await enqueue(() =>
-        withEngine(handle.engine, (module) =>
+        withEngine(handle.engine?.failure ? null : handle.engine, (module) =>
           fileLifecycle.clearPauseCheckpoints(module, handle.files, checkpointSaveDir)
         )
       )

@@ -9,6 +9,10 @@ const pathWrites = new Map()
 // source and OPFS destination are both unchanged is skipped.
 const persistedCopies = new WeakMap()
 
+function isFatalWasmError(error) {
+  return error instanceof WebAssembly.RuntimeError || error?.name === 'RuntimeError'
+}
+
 function hasOpfs() {
   return typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function'
 }
@@ -111,7 +115,10 @@ async function hydrateSource(module, path, source) {
     if (target) {
       try {
         module.FS.unlink(path)
-      } catch {}
+      } catch (cleanup) {
+        // A dead engine outranks the failure that started the cleanup.
+        if (isFatalWasmError(cleanup)) failure = cleanup
+      }
     }
     try {
       await stream.cancel(error)
@@ -120,7 +127,7 @@ async function hydrateSource(module, path, source) {
     try {
       if (target) module.FS.close(target)
     } catch (error) {
-      if (!failure) failure = error
+      if (!failure || isFatalWasmError(error)) failure = error
     } finally {
       try {
         stream.releaseLock()
@@ -215,7 +222,7 @@ async function copyMemfsFile(module, sourcePath, size, openDestination, onCopyFa
     try {
       module.FS.close(source)
     } catch (error) {
-      if (!failure) failure = error
+      if (!failure || isFatalWasmError(error)) failure = error
     }
   }
   if (failure) throw failure
@@ -359,6 +366,7 @@ module.exports = {
   hasOpfs,
   hydrateFile,
   hydrateSource,
+  isFatalWasmError,
   opfsCanHoldFile,
   parentDirectory,
   pathParts,

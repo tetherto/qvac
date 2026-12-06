@@ -14,6 +14,7 @@ const { browserLoadConfig } = require('./load-config.js')
 const {
   hasOpfs,
   hydrateFile,
+  isFatalWasmError,
   opfsCanHoldFile,
   pathParts,
   persistFile,
@@ -102,11 +103,13 @@ function refuseSnapshotPaths(files, paths) {
   }
 }
 
+// A missing path reads as false; a fatal engine error still reaches the binding.
 function memfsPathExists(module, path) {
   try {
     module.FS.stat(path)
     return true
-  } catch {
+  } catch (error) {
+    if (isFatalWasmError(error)) throw error
     return false
   }
 }
@@ -114,7 +117,8 @@ function memfsPathExists(module, path) {
 function memfsFileExists(module, path) {
   try {
     return module.FS.isFile(module.FS.stat(path).mode)
-  } catch {
+  } catch (error) {
+    if (isFatalWasmError(error)) throw error
     return false
   }
 }
@@ -250,13 +254,8 @@ async function prepareFinetune(module, files, job, inputs) {
 
 // A request that already failed keeps its own error: a failed write is then
 // logged, and retried at the next terminal or finetune and at unload, which
-// reports it.
-function isFatalWasmError(error) {
-  return error instanceof WebAssembly.RuntimeError || error?.name === 'RuntimeError'
-}
-
-// A fatal engine error is never deferred: the binding retires the engine, and a
-// request that had already failed then reports the dead engine instead.
+// reports it. A fatal engine error is never deferred: the binding retires the
+// engine, and that request then reports the dead engine instead.
 function deferWrite(warn, fails, error, message) {
   if (fails || isFatalWasmError(error)) throw error
   warn(`${message}: ${error?.message ?? error}`)
