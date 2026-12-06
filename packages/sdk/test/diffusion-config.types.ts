@@ -49,8 +49,36 @@ acceptConfig({
 })
 // @ts-expect-error a Core ML sidecar uses the shared model-source type
 acceptConfig({ coremlUnetModelSrc: true })
+acceptConfig({
+  mode: 'diffusion',
+  prediction: 'flux2_flow',
+  llmModelSrc: '/models/Qwen3-4B-Q4_K_M.gguf',
+  taesdModelSrc: '/models/taef2.safetensors',
+  coremlDiffusionModelSrc:
+    'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512',
+  coremlTextEncoderModelSrc: { src: '/models/qwen3_te_512' },
+  coremlTaeDecoderModelSrc:
+    'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/taef2_decoder_512.mlmodelc'
+})
+// @ts-expect-error a Core ML sidecar uses the shared model-source type
+acceptConfig({ coremlTextEncoderModelSrc: 1 })
 
 function acceptGeneration(_params: import('@qvac/inference/surface').DiffusionClientParams) {}
+
+acceptGeneration({
+  modelId: 'flux2-coreml',
+  prompt: 'Make it a watercolor.',
+  initImage: new Uint8Array([137, 80, 78, 71]),
+  initImageMode: 'initial',
+  strength: 0.6
+})
+// @ts-expect-error initImageMode is 'initial' or 'reference'
+acceptGeneration({
+  modelId: 'm',
+  prompt: 'p',
+  initImage: new Uint8Array(),
+  initImageMode: 'sdedit'
+})
 
 acceptGeneration({
   modelId: 'qwen-turbo',

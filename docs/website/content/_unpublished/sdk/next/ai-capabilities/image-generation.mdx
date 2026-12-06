@@ -22,13 +22,24 @@ Image generation supports CUDA with two exceptions to the [general CUDA rules](/
 
 ### Core ML on macOS and iOS
 
-On macOS and iOS, SD 1.x and 2.x models, SDXS included, can run their UNet and their tiny-autoencoder decoder as Apple Core ML sidecars. Core ML places each sidecar on the Neural Engine, GPU or CPU; text encoding and sampling stay on the diffusion engine. Pass compiled `.mlmodelc` directories in `modelConfig`:
+On macOS and iOS, FLUX.2 [klein] 4B and SD 1.x, 2.x and SDXL models, SDXS included, can run parts of their pipeline as Apple Core ML sidecars. Core ML places each sidecar on the Neural Engine, GPU or CPU; sampling stays on the diffusion engine. Pass compiled `.mlmodelc` directories, or folders of `.mlmodelc` chunks, in `modelConfig`:
 
-- `coremlUnetModelSrc`: the UNet. The GGUF still supplies the text encoder and VAE, and its own UNet weights are not loaded.
+- `coremlDiffusionModelSrc`: the denoiser, which is the FLUX.2 transformer or the SD UNet. The GGUF still supplies the model's metadata, text encoder and VAE, and its own denoiser weights are not loaded. `coremlUnetModelSrc` is an alias; pass only one of the two.
+- `coremlTextEncoderModelSrc`: FLUX.2's Qwen3 text encoder. It needs `llmModelSrc`, whose GGUF then only tokenizes the prompt.
 - `coremlTaeDecoderModelSrc`: the tiny-autoencoder decoder. It needs a tiny autoencoder: SDXS has one built in; other models need `taesdModelSrc`.
-- `taesdModelSrc`: TAESD weights (`taesd.safetensors`). They replace the full VAE for every encode and decode. This one is not Core ML and works on every platform.
+- `taesdModelSrc`: tiny-autoencoder weights (`taesd.safetensors`, TAESDXL for SDXL, or [TAEF2](https://huggingface.co/madebyollin/taef2) `taef2.safetensors` for FLUX.2). They replace the full VAE for every decode. This one is not Core ML and works on every platform.
 
-A sidecar source is the path of a local `.mlmodelc` directory or the `registry://` address of one. The SDK downloads every file of a registry bundle, verifies it and keeps the directory layout. HTTP and `pear://` sources are refused because they fetch a single file. QVAC provides no model constants for the sidecars yet.
+A sidecar source is the path of a local directory or the `registry://` address of one. The SDK downloads every file of a registry bundle or chunk folder, verifies it and keeps the directory layout. HTTP and `pear://` sources are refused because they fetch a single file. QVAC provides no model constants for the sidecars yet. The registry publishes FLUX.2 [klein] 4B sidecars under `registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/`:
+
+| Sidecar | Folder | Sizes |
+| --- | --- | --- |
+| Denoiser | `klein4b_512` | 512×512 |
+| Denoiser, multifunction | `klein4b_mf` | 512×512, 768×768, 1024×1024 |
+| Qwen3 text encoder | `qwen3_te_512` | any |
+| TAEF2 decoder | `taef2_decoder_512.mlmodelc` | 512×512 |
+| TAEF2 decoder, multifunction | `taef2_decoder_mf.mlmodelc` | 512×512, 768×768, 1024×1024 |
+
+To prefetch or delete a chunk folder with `downloadAsset()` or `deleteCache()`, end its address with `/`. In `modelConfig` the SDK adds the slash for you.
 
 The following example runs SD 2.1 with the SD 2.1-base UNet and the TAESD decoder on Core ML:
 
@@ -65,12 +76,57 @@ try {
 }
 ```
 
+The following example runs FLUX.2 [klein] 4B with its denoiser and text encoder on Core ML:
+
+```js
+import {
+  diffusion,
+  loadModel,
+  unloadModel,
+  FLUX_2_KLEIN_4B_Q4_0,
+  FLUX_2_KLEIN_4B_VAE,
+  QWEN3_4B_Q4_K_M,
+} from "@qvac/sdk";
+
+const sidecars = "registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/";
+
+const modelId = await loadModel({
+  modelSrc: FLUX_2_KLEIN_4B_Q4_0,
+  modelType: "diffusion",
+  modelConfig: {
+    prediction: "flux2_flow",
+    llmModelSrc: QWEN3_4B_Q4_K_M,
+    vaeModelSrc: FLUX_2_KLEIN_4B_VAE,
+    coremlDiffusionModelSrc: `${sidecars}klein4b_512`,
+    coremlTextEncoderModelSrc: `${sidecars}qwen3_te_512`,
+  },
+});
+
+try {
+  const { outputs } = diffusion({
+    modelId,
+    prompt: "a red fox in a snowy forest",
+    width: 512,
+    height: 512,
+    steps: 4,
+    cfgScale: 1,
+  });
+  const [png] = await outputs;
+} finally {
+  await unloadModel({ modelId });
+}
+```
+
+To decode on Core ML as well, set `taesdModelSrc` to the TAEF2 weights and `coremlTaeDecoderModelSrc` to the `taef2_decoder_512.mlmodelc` bundle in the same folder.
+
 - **Prediction type:** the SDK does not choose one for you, because it belongs to the UNet export rather than to the GGUF. Set `prediction: "eps"` when you pair the SD 2.1-base sidecar with SD 2.1, whose own UNet uses v-prediction. An export that records its prediction type needs no setting; for SD 2.x, an export that records none fails to load until you set it.
-- **Fixed shapes:** an export fixes the image size, the batch and the 77-token prompt length. Generate at the size the sidecar was exported for (512×512 for the SDXS and SD 2.1-base sidecars); longer prompts fail.
-- **Unsupported with a Core ML UNet:** `diffusion({ lora })` is refused, and so is circular padding. With the Core ML decoder, tiled decoding and image encoding use the engine's tiny autoencoder.
-- **Platforms:** `loadModel()` refuses the two Core ML sources on Linux, Windows and Android before it downloads anything. `taesdModelSrc` works everywhere.
+- **Fixed shapes:** an export fixes the image sizes it accepts; the SD exports also fix the batch and the 77-token prompt length. Generate at a size the sidecars were exported for (512×512 for the SDXS, SD 2.1-base and `klein4b_512` sidecars); other sizes and longer SD prompts fail.
+- **Image editing with FLUX.2:** the registry's FLUX.2 denoisers are text-to-image exports. Pass `initImageMode: "initial"` with `initImage` to edit an image with them: the image is noised by `strength` and denoised. Reference editing, the FLUX.2 default for `initImage`, needs a denoiser exported for one reference image at the output size.
+- **Unsupported with a Core ML denoiser:** `diffusion({ lora })` is refused, and so is circular padding. With the Core ML decoder, tiled decoding and image encoding use the engine's tiny autoencoder.
+- **Platforms:** `loadModel()` refuses the Core ML sources on Linux, Windows and Android before it downloads anything. `taesdModelSrc` works everywhere.
 - **First load:** the first load on a device compiles each sidecar for its hardware, which can take several seconds. Core ML caches the result, so later loads are fast.
-- **Compute units:** `SD_COREML_COMPUTE_UNITS` selects the devices Core ML may use: `cpu_ne` (default), `all`, `cpu_gpu` or `cpu`. It is read from the environment of the process that runs the SDK worker each time a model loads, and applies to every Core ML load in that process. On desktop the worker inherits the environment of the process that starts it. It selects eligible devices and does not guarantee Neural Engine execution.
+- **Compute units:** `SD_COREML_COMPUTE_UNITS` selects the devices Core ML may use: `cpu_ne` (default), `all`, `cpu_gpu` or `cpu`. On macOS 15 or later, the FLUX.2 denoisers default to CPU and GPU at 1024×1024 and above. The variable is read from the environment of the process that runs the SDK worker each time a model loads, and applies to every Core ML load in that process. On desktop the worker inherits the environment of the process that starts it. It selects eligible devices and does not guarantee Neural Engine execution.
+- **Memory:** with both the FLUX.2 denoiser and text encoder on Core ML, iOS loads each only while it runs. Set `SD_COREML_LOAD_ON_DEMAND=1` for the same on macOS, at about 0.5 s more per image, or `0` to keep both loaded.
 - **Fit checks:** [`assessModelFit()`](/sdk/models/assess-model-fit) and the check `loadModel()` runs before loading report `unknown` for a load with Core ML sidecars, because Core ML sizes them itself. The load still runs.
 
 ## Functions

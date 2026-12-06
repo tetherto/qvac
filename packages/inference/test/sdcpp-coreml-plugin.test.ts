@@ -1,10 +1,14 @@
 import test from 'brittle'
 import os from 'bare-os'
 import type { DiffusionFitRequest } from '@qvac/diffusion-cpp'
-import { sdcppConfigSchema } from '@/schemas'
+import { diffusionRequestSchema, sdcppConfigSchema } from '@/schemas'
 import { sdcppFitRequest } from '@/plugins/builtin/sdcpp-generation/fit'
 import { imageFilesFor } from '@/plugins/builtin/sdcpp-generation/load-files'
-import { diffusion, markCoremlUnetModel } from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
+import {
+  diffusion,
+  markCoremlDiffusionModel
+} from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
+import { coremlSidecarSource } from '@/plugins/builtin/sdcpp-generation/coreml'
 import { registerModel, unregisterModel } from '@/runtime/model-registry'
 import { ModelLoadFailedError, PluginRequestValidationFailedError } from '@/errors'
 
@@ -14,6 +18,15 @@ const BUNDLE_ROOT = 'registry://s3/qvac_models_compiled/ggml/stable-diffusion/20
 const UNET = `${BUNDLE_ROOT}sd21base_unet_p6.mlmodelc`
 const TAE_DECODER = '/models/taesd_decoder.mlmodelc'
 const TAESD = `${BUNDLE_ROOT}taesd.safetensors`
+
+const FLUX2 =
+  'registry://hf/unsloth/FLUX.2-klein-4B-GGUF/resolve/8342a6a97b2d18acae5d62124735c39ba23060e2/flux-2-klein-4b-Q4_0.gguf'
+const QWEN3 = '/models/Qwen3-4B-Q4_K_M.gguf'
+const FLUX_ROOT = 'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/'
+const FLUX_DENOISER = `${FLUX_ROOT}klein4b_512`
+const FLUX_TEXT_ENCODER = `${FLUX_ROOT}qwen3_te_512/`
+const TAEF2_DECODER = `${FLUX_ROOT}taef2_decoder_512.mlmodelc`
+const TAEF2 = '/models/taef2.safetensors'
 
 type DiffusionDebugModel = { _files?: Record<string, string | undefined> }
 
@@ -45,6 +58,104 @@ test('sdcppConfigSchema: accepts the tiny autoencoder and Core ML sidecar source
     coremlTaeDecoderModelSrc: { src: TAE_DECODER, name: 'taesd decoder' }
   })
   t.is(result.success, true)
+  t.is(
+    sdcppConfigSchema.safeParse({
+      prediction: 'flux2_flow',
+      llmModelSrc: QWEN3,
+      taesdModelSrc: TAEF2,
+      coremlDiffusionModelSrc: FLUX_DENOISER,
+      coremlTextEncoderModelSrc: FLUX_TEXT_ENCODER,
+      coremlTaeDecoderModelSrc: TAEF2_DECODER
+    }).success,
+    true
+  )
+})
+
+test('coremlSidecarSource: a registry folder gets the trailing slash that marks a directory', (t) => {
+  t.is(coremlSidecarSource(FLUX_DENOISER), `${FLUX_DENOISER}/`)
+  t.is(coremlSidecarSource(FLUX_TEXT_ENCODER), FLUX_TEXT_ENCODER, 'an existing slash is kept')
+  t.alike(
+    coremlSidecarSource({ src: FLUX_DENOISER, name: 'FLUX.2 denoiser' }),
+    { src: `${FLUX_DENOISER}/`, name: 'FLUX.2 denoiser' },
+    'a descriptor keeps its other fields'
+  )
+  for (const unchanged of [
+    TAEF2_DECODER,
+    `${BUNDLE_ROOT}taesd.safetensors`,
+    '/models/klein4b_512',
+    'https://example.com/klein4b_512'
+  ]) {
+    t.is(coremlSidecarSource(unchanged), unchanged, unchanged)
+  }
+})
+
+test('sdcpp plugin resolveConfig: resolves the FLUX.2 Core ML sidecars as directories', async (t) => {
+  const diffusionPlugin = await plugin()
+  for (const platform of ['darwin', 'ios'] as const) {
+    const { ctx, resolved } = resolveContext(platform)
+    const result = await diffusionPlugin.resolveConfig!(
+      {
+        mode: 'diffusion',
+        prediction: 'flux2_flow',
+        llmModelSrc: QWEN3,
+        taesdModelSrc: TAEF2,
+        coremlDiffusionModelSrc: FLUX_DENOISER,
+        coremlTextEncoderModelSrc: FLUX_TEXT_ENCODER,
+        coremlTaeDecoderModelSrc: TAEF2_DECODER
+      },
+      { ...ctx, modelSrc: FLUX2 }
+    )
+
+    t.alike(result.artifacts, {
+      llmModelPath: '/cache/Qwen3-4B-Q4_K_M.gguf',
+      taesdModelPath: '/cache/taef2.safetensors',
+      coremlDiffusionModelPath: '/cache/klein4b_512',
+      coremlTextEncoderModelPath: '/cache/qwen3_te_512',
+      coremlTaeDecoderModelPath: '/cache/taef2_decoder_512.mlmodelc'
+    })
+    t.alike(
+      resolved,
+      [QWEN3, TAEF2, `${FLUX_DENOISER}/`, FLUX_TEXT_ENCODER, TAEF2_DECODER],
+      `${platform}: the folders resolve with their trailing slash`
+    )
+    for (const key of ['coremlDiffusionModelSrc', 'coremlTextEncoderModelSrc']) {
+      t.absent(key in result.config, `${platform}: ${key} stays out of the engine config`)
+    }
+  }
+})
+
+test('sdcpp plugin resolveConfig: refuses both names of the Core ML denoiser', async (t) => {
+  const diffusionPlugin = await plugin()
+  const { ctx, resolved } = resolveContext('darwin')
+  const error = await diffusionPlugin.resolveConfig!(
+    { mode: 'diffusion', coremlDiffusionModelSrc: UNET, coremlUnetModelSrc: UNET },
+    ctx
+  ).then(
+    () => undefined,
+    (err: unknown) => err
+  )
+  t.ok(error instanceof ModelLoadFailedError)
+  t.ok(/coremlUnetModelSrc is an alias of modelConfig.coremlDiffusionModelSrc/.test(String(error)))
+  t.is(resolved.length, 0, 'nothing is downloaded')
+})
+
+test('sdcpp plugin resolveConfig: the Core ML text encoder needs the Qwen3 GGUF', async (t) => {
+  const diffusionPlugin = await plugin()
+  const { ctx, resolved } = resolveContext('darwin')
+  const error = await diffusionPlugin.resolveConfig!(
+    {
+      mode: 'diffusion',
+      coremlDiffusionModelSrc: FLUX_DENOISER,
+      coremlTextEncoderModelSrc: FLUX_TEXT_ENCODER
+    },
+    { ...ctx, modelSrc: FLUX2 }
+  ).then(
+    () => undefined,
+    (err: unknown) => err
+  )
+  t.ok(error instanceof ModelLoadFailedError)
+  t.ok(/coremlTextEncoderModelSrc requires modelConfig.llmModelSrc/.test(String(error)))
+  t.is(resolved.length, 0, 'nothing is downloaded')
 })
 
 test('sdcpp plugin resolveConfig: resolves the sidecars on Apple and strips the sources', async (t) => {
@@ -87,10 +198,15 @@ test('sdcpp plugin resolveConfig: leaves prediction to the caller with a Core ML
 test('sdcpp plugin resolveConfig: refuses Core ML sidecars off Apple before any download', async (t) => {
   const diffusionPlugin = await plugin()
   for (const platform of ['linux', 'win32', 'android'] as const) {
-    for (const key of ['coremlUnetModelSrc', 'coremlTaeDecoderModelSrc'] as const) {
+    for (const key of [
+      'coremlDiffusionModelSrc',
+      'coremlUnetModelSrc',
+      'coremlTextEncoderModelSrc',
+      'coremlTaeDecoderModelSrc'
+    ] as const) {
       const { ctx, resolved } = resolveContext(platform)
       const error = await diffusionPlugin.resolveConfig!(
-        { mode: 'diffusion', taesdModelSrc: TAESD, [key]: UNET },
+        { mode: 'diffusion', llmModelSrc: QWEN3, taesdModelSrc: TAESD, [key]: UNET },
         ctx
       ).then(
         () => undefined,
@@ -120,7 +236,13 @@ test('sdcpp plugin resolveConfig: the tiny autoencoder alone loads on any platfo
 test('sdcpp plugin resolveConfig: refuses the image-only sources in other modes', async (t) => {
   const diffusionPlugin = await plugin()
   for (const mode of ['video', 'upscale', 'world'] as const) {
-    for (const key of ['taesdModelSrc', 'coremlUnetModelSrc', 'coremlTaeDecoderModelSrc']) {
+    for (const key of [
+      'taesdModelSrc',
+      'coremlDiffusionModelSrc',
+      'coremlUnetModelSrc',
+      'coremlTextEncoderModelSrc',
+      'coremlTaeDecoderModelSrc'
+    ]) {
       const { ctx, resolved } = resolveContext('darwin')
       const error = await diffusionPlugin.resolveConfig!(
         { mode, [key]: key === 'taesdModelSrc' ? TAESD : UNET },
@@ -153,21 +275,29 @@ test('sdcpp plugin resolveConfig: a Core ML sidecar source must be able to deliv
       /bundle directory.*not a file/
     ]
   ] as const
-  for (const [src, message] of refused) {
-    const { ctx, resolved } = resolveContext('darwin')
-    const error = await diffusionPlugin.resolveConfig!(
-      { mode: 'diffusion', coremlUnetModelSrc: src },
-      ctx
-    ).then(
-      () => undefined,
-      (err: unknown) => err
-    )
-    t.ok(error instanceof ModelLoadFailedError, JSON.stringify(src))
-    t.ok(message.test((error as Error).message), `${JSON.stringify(src)}: ${String(error)}`)
-    t.is(resolved.length, 0, 'nothing is downloaded')
+  for (const key of ['coremlDiffusionModelSrc', 'coremlUnetModelSrc'] as const) {
+    for (const [src, message] of refused) {
+      const { ctx, resolved } = resolveContext('darwin')
+      const error = await diffusionPlugin.resolveConfig!(
+        { mode: 'diffusion', [key]: src },
+        ctx
+      ).then(
+        () => undefined,
+        (err: unknown) => err
+      )
+      t.ok(error instanceof ModelLoadFailedError, `${key} ${JSON.stringify(src)}`)
+      t.ok(message.test((error as Error).message), `${JSON.stringify(src)}: ${String(error)}`)
+      t.is(resolved.length, 0, 'nothing is downloaded')
+    }
   }
 
-  for (const src of [`${BUNDLE_ROOT}sdxs_unet_fp16.mlmodelc/`, '/models/unet.mlpackage', 'unet']) {
+  for (const src of [
+    `${BUNDLE_ROOT}sdxs_unet_fp16.mlmodelc/`,
+    'registry://s3/qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6',
+    '/models/unet.mlpackage',
+    '/models/sdxl_unet_p6',
+    'unet'
+  ]) {
     const { ctx } = resolveContext('darwin')
     const result = await diffusionPlugin.resolveConfig!(
       { mode: 'diffusion', coremlUnetModelSrc: src },
@@ -175,6 +305,26 @@ test('sdcpp plugin resolveConfig: a Core ML sidecar source must be able to deliv
     )
     t.ok(result.artifacts?.coremlUnetModelPath, `${src} resolves`)
   }
+})
+
+test('imageFilesFor: hands the FLUX.2 denoiser and text encoder sidecars to the addon', (t) => {
+  t.alike(
+    imageFilesFor('/models/flux2.gguf', {
+      llmModelPath: '/models/qwen3.gguf',
+      taesdModelPath: '/models/taef2.safetensors',
+      coremlDiffusionModelPath: '/models/klein4b_512',
+      coremlTextEncoderModelPath: '/models/qwen3_te_512',
+      coremlTaeDecoderModelPath: '/models/taef2_decoder_512.mlmodelc'
+    }),
+    {
+      model: '/models/flux2.gguf',
+      llm: '/models/qwen3.gguf',
+      taesd: '/models/taef2.safetensors',
+      coremlDiffusion: '/models/klein4b_512',
+      coremlTextEncoder: '/models/qwen3_te_512',
+      coremlTaeDecoder: '/models/taef2_decoder_512.mlmodelc'
+    }
+  )
 })
 
 test('imageFilesFor: hands the sidecars and tiny autoencoder to the addon', (t) => {
@@ -196,6 +346,8 @@ test('imageFilesFor: hands the sidecars and tiny autoencoder to the addon', (t) 
 test('sdcppFitRequest: a Core ML load is unknown without asking the fitter', (t) => {
   for (const artifacts of [
     { coremlUnetModelPath: '/models/unet.mlmodelc' },
+    { coremlDiffusionModelPath: '/models/klein4b_512' },
+    { coremlTextEncoderModelPath: '/models/qwen3_te_512', llmModelPath: '/models/qwen3.gguf' },
     { coremlTaeDecoderModelPath: '/models/decoder.mlmodelc', taesdModelPath: '/models/taesd' }
   ]) {
     const plan = sdcppFitRequest({
@@ -242,39 +394,112 @@ test('sdcpp plugin createModel: wires the sidecars into the addon on Apple', asy
   t.is(files['taesd'], '/tmp/taesd.safetensors')
   t.is(files['coremlUnet'], '/tmp/sd21base_unet_p6.mlmodelc')
   t.is(files['coremlTaeDecoder'], '/tmp/taesd_decoder.mlmodelc')
+
+  const flux = diffusionPlugin.createModel({
+    modelId: 'flux2-coreml-test',
+    modelPath: '/tmp/flux-2-klein-4b-Q4_0.gguf',
+    modelConfig: { mode: 'diffusion', prediction: 'flux2_flow' },
+    artifacts: {
+      llmModelPath: '/tmp/Qwen3-4B-Q4_K_M.gguf',
+      coremlDiffusionModelPath: '/tmp/klein4b_512',
+      coremlTextEncoderModelPath: '/tmp/qwen3_te_512'
+    }
+  })
+  const fluxFiles = (flux.model as unknown as DiffusionDebugModel)._files ?? {}
+  t.is(fluxFiles['coremlDiffusion'], '/tmp/klein4b_512')
+  t.is(fluxFiles['coremlTextEncoder'], '/tmp/qwen3_te_512')
+  t.absent(fluxFiles['coremlUnet'])
 })
 
-test('diffusion: a Core ML UNet model refuses a LoRA before the native call', async (t) => {
-  const modelId = 'diffusion-coreml-lora'
-  let runs = 0
+function fakeImageModel() {
+  const runs: Record<string, unknown>[] = []
   const model = {
     cancel: async () => {},
-    run: async () => {
-      runs++
+    run: async (params: Record<string, unknown>) => {
+      runs.push(params)
       return { iterate: async function* () {}, await: async () => {} }
     }
   }
-  markCoremlUnetModel(model as never)
+  return { model, runs }
+}
+
+test('diffusion: a Core ML denoiser model refuses a LoRA before the native call', async (t) => {
+  for (const key of ['coremlDiffusionModelSrc', 'coremlUnetModelSrc'] as const) {
+    const modelId = `diffusion-coreml-lora-${key}`
+    const { model, runs } = fakeImageModel()
+    markCoremlDiffusionModel(model as never, key)
+    registerModel(modelId, {
+      model: model as never,
+      path: '/models/sd21.gguf',
+      config: {},
+      modelType: 'sdcpp-generation'
+    })
+    try {
+      const stream = diffusion({ modelId, prompt: 'A fox.', lora: '/models/style.safetensors' })
+      const error = await stream.next().then(
+        () => undefined,
+        (err: unknown) => err
+      )
+      t.ok(error instanceof PluginRequestValidationFailedError)
+      t.ok(
+        new RegExp(`lora is not supported with a Core ML denoiser \\(modelConfig\\.${key}\\)`).test(
+          (error as Error).message
+        ),
+        `${key}: names the key that loaded it`
+      )
+      t.is(runs.length, 0, 'the request never reaches the engine')
+
+      const plain = diffusion({ modelId, prompt: 'A fox.' })
+      while (!(await plain.next()).done);
+      t.is(runs.length, 1, 'a request without a LoRA runs')
+    } finally {
+      unregisterModel(modelId)
+    }
+  }
+})
+
+test('diffusion: initImageMode reaches the engine as init_image_mode', async (t) => {
+  const modelId = 'diffusion-init-image-mode'
+  const { model, runs } = fakeImageModel()
   registerModel(modelId, {
     model: model as never,
-    path: '/models/sd21.gguf',
+    path: '/models/flux2.gguf',
     config: {},
     modelType: 'sdcpp-generation'
   })
   try {
-    const stream = diffusion({ modelId, prompt: 'A fox.', lora: '/models/style.safetensors' })
-    const error = await stream.next().then(
-      () => undefined,
-      (err: unknown) => err
+    const initImage = 'iVBORw0KGgo='
+    for (const initImageMode of ['initial', 'reference', undefined] as const) {
+      const stream = diffusion({
+        modelId,
+        prompt: 'Make it a watercolor.',
+        initImage,
+        ...(initImageMode && { initImageMode })
+      })
+      while (!(await stream.next()).done);
+    }
+    t.alike(
+      runs.map((params) => params['init_image_mode']),
+      ['initial', 'reference', undefined]
     )
-    t.ok(error instanceof PluginRequestValidationFailedError)
-    t.ok(/lora is not supported with a Core ML UNet/.test((error as Error).message))
-    t.is(runs, 0, 'the request never reaches the engine')
-
-    const plain = diffusion({ modelId, prompt: 'A fox.' })
-    while (!(await plain.next()).done);
-    t.is(runs, 1, 'a request without a LoRA runs')
   } finally {
     unregisterModel(modelId)
   }
+})
+
+test('diffusionRequestSchema: initImageMode needs one initImage', (t) => {
+  const base = { modelId: 'm', prompt: 'p' }
+  t.ok(
+    diffusionRequestSchema.safeParse({ ...base, initImage: 'aGk=', initImageMode: 'initial' })
+      .success
+  )
+  t.absent(diffusionRequestSchema.safeParse({ ...base, initImageMode: 'initial' }).success)
+  t.absent(
+    diffusionRequestSchema.safeParse({ ...base, initImages: ['aGk='], initImageMode: 'reference' })
+      .success
+  )
+  t.absent(
+    diffusionRequestSchema.safeParse({ ...base, initImage: 'aGk=', initImageMode: 'sdedit' })
+      .success
+  )
 })

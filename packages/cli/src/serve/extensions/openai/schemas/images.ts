@@ -29,6 +29,7 @@ export const imagesEditsBody = z
     response_format: z.string().optional(),
     n: z.union([z.string(), z.number()]).optional(),
     strength: z.union([z.string(), z.number()]).optional(),
+    init_image_mode: z.string().optional(),
     stream: z.union([z.string(), z.boolean()]).optional()
   })
   .passthrough()
@@ -82,6 +83,13 @@ export class InvalidImageStrengthError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'InvalidImageStrengthError'
+  }
+}
+
+export class InvalidImageInitModeError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidImageInitModeError'
   }
 }
 
@@ -253,6 +261,21 @@ export function extractImageEditParams(
       throw new InvalidImageStrengthError(`"strength" must be in [0, 1] (got ${strengthRaw}).`)
     }
     params.strength = strengthRaw
+  }
+
+  const initImageMode = body['init_image_mode']
+  if (initImageMode !== undefined && initImageMode !== null) {
+    if (initImageMode !== 'initial' && initImageMode !== 'reference') {
+      throw new InvalidImageInitModeError(
+        `"init_image_mode" must be "initial" or "reference" (got ${JSON.stringify(initImageMode)}).`
+      )
+    }
+    if (params.initImage === undefined) {
+      throw new InvalidImageInitModeError(
+        '"init_image_mode" applies to a single input image; send one "image" file.'
+      )
+    }
+    params.initImageMode = initImageMode
   }
 
   return params

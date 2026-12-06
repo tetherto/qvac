@@ -59,7 +59,13 @@ export function imageFilesFor(modelPath: string, artifacts: Artifacts): Diffusio
     ...(artifacts?.['projectionModelPath'] && { llmVision: artifacts['projectionModelPath'] }),
     ...(artifacts?.['vaeModelPath'] && { vae: artifacts['vaeModelPath'] }),
     ...(artifacts?.['taesdModelPath'] && { taesd: artifacts['taesdModelPath'] }),
+    ...(artifacts?.['coremlDiffusionModelPath'] && {
+      coremlDiffusion: artifacts['coremlDiffusionModelPath']
+    }),
     ...(artifacts?.['coremlUnetModelPath'] && { coremlUnet: artifacts['coremlUnetModelPath'] }),
+    ...(artifacts?.['coremlTextEncoderModelPath'] && {
+      coremlTextEncoder: artifacts['coremlTextEncoderModelPath']
+    }),
     ...(artifacts?.['coremlTaeDecoderModelPath'] && {
       coremlTaeDecoder: artifacts['coremlTaeDecoderModelPath']
     }),
@@ -188,7 +194,9 @@ export function videoConfigFor(config: SdcppConfig): SdConfig {
     audioVaeModelSrc,
     embeddingsConnectorsModelSrc,
     taesdModelSrc,
+    coremlDiffusionModelSrc,
     coremlUnetModelSrc,
+    coremlTextEncoderModelSrc,
     coremlTaeDecoderModelSrc,
     upscaler,
     mode,

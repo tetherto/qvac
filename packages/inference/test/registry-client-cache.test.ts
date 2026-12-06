@@ -245,6 +245,59 @@ test('deleteCache({ modelSrc }): an unfinished Core ML bundle download clears th
   t.alike(blockOffsets(cleared), [0, 1, 2], 'cleared the blocks kept for resume')
 })
 
+// A FLUX.2-style folder of chunk bundles, addressed with its trailing slash.
+const FOLDER_PATH = 'test/coreml/2026-12-03/klein4b_512'
+const FOLDER_COMPONENTS = [
+  'chunk1.mlmodelc/coremldata.bin',
+  'chunk1.mlmodelc/weights/weight.bin',
+  'chunk2.mlmodelc/coremldata.bin',
+  'chunk2.mlmodelc/weights/weight.bin'
+]
+const folderListing = FOLDER_COMPONENTS.map((component, index) => ({
+  path: `${FOLDER_PATH}/${component}`,
+  source: 's3',
+  blobBinding: {
+    ...binding,
+    blockOffset: index,
+    byteLength: componentBytes(component).length,
+    sha256: crypto.createHash('sha-256').update(componentBytes(component)).digest('hex')
+  }
+}))
+
+test('deleteCache({ modelSrc }): a downloaded folder of Core ML chunks leaves no files, listing or blocks', async (t) => {
+  const cleared: unknown[] = []
+  stubClient(t, {
+    findModels: async () => folderListing,
+    getModel: async () => null,
+    downloadBlob: async (blob: { blockOffset: number }, opts: { outputFile: string }) => {
+      fs.writeFileSync(opts.outputFile, componentBytes(FOLDER_COMPONENTS[blob.blockOffset]!))
+    },
+    clearBlob: async (blob: unknown) => {
+      cleared.push(blob)
+    }
+  })
+
+  const folderDir = await downloadModelFromRegistry(`${FOLDER_PATH}/`, 's3')
+  t.is(folderDir, getCoremlBundleDir(getCoremlBundle('s3', `${FOLDER_PATH}/`)!))
+  t.is(path.basename(folderDir), 'klein4b_512', 'the loader returns the folder')
+  for (const component of FOLDER_COMPONENTS) {
+    t.is(
+      fs.readFileSync(path.join(folderDir, component), 'utf8'),
+      componentBytes(component),
+      `${component} was staged in its chunk`
+    )
+  }
+
+  const response = await handleDeleteCache({
+    type: 'deleteCache',
+    modelSrc: `registry://s3/${FOLDER_PATH}/`
+  })
+
+  t.is(response.success, true)
+  t.absent(fs.existsSync(path.dirname(folderDir)), 'the folder and its saved listing are gone')
+  t.alike(blockOffsets(cleared), [0, 1, 2, 3], 'cleared every chunk block')
+})
+
 test('deleteCache({ modelSrc }): rejects a source that is not registry://', async (t) => {
   const response = await handleDeleteCache({
     type: 'deleteCache',

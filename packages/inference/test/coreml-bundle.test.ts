@@ -13,9 +13,10 @@ import {
   readCachedCoremlBundleSet,
   writeCachedCoremlBundleSet
 } from '@/handlers/load-model/coreml-bundle'
-import { coremlBundleNameOf } from '@/utils/cache/layout'
+import { coremlBundleNameOf, coremlDirectoryOf } from '@/utils/cache/layout'
 
 const ROOT = 'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/'
+const FLUX_ROOT = 'qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/'
 const SD_COMPONENTS = [
   'analytics/coremldata.bin',
   'coremldata.bin',
@@ -90,12 +91,33 @@ test('Core ML bundle: a source names a bundle only by its .mlmodelc directory', 
   t.absent(coremlBundleNameOf('/models/unet.mlpackage'))
 })
 
+test('Core ML bundle: a folder of chunk bundles is named by its trailing slash', (t) => {
+  t.alike(coremlDirectoryOf(`${FLUX_ROOT}klein4b_512/`), { name: 'klein4b_512', kind: 'folder' })
+  t.alike(coremlDirectoryOf('/models/sdxl_unet_p6//'), { name: 'sdxl_unet_p6', kind: 'folder' })
+  t.alike(coremlDirectoryOf(`${ROOT}sdxs_unet_fp16.mlmodelc/`), {
+    name: 'sdxs_unet_fp16.mlmodelc',
+    kind: 'bundle'
+  })
+  t.absent(coremlDirectoryOf(`${FLUX_ROOT}klein4b_512`), 'without the slash it may be a file')
+  t.absent(coremlDirectoryOf(`${ROOT}taesd.safetensors`))
+  t.absent(coremlDirectoryOf('/'))
+
+  t.alike(getCoremlBundle('s3', `${FLUX_ROOT}klein4b_512/`), {
+    registrySource: 's3',
+    bundlePath: `${FLUX_ROOT}klein4b_512`,
+    bundleName: 'klein4b_512',
+    kind: 'folder'
+  })
+  t.absent(getCoremlBundle('s3', `${FLUX_ROOT}klein4b_512`))
+})
+
 test('Core ML bundle: registry paths name the bundle directory without its trailing slash', (t) => {
   const bundle = getCoremlBundle('s3', `${ROOT}sd21base_unet_p6.mlmodelc/`)
   t.alike(bundle, {
     registrySource: 's3',
     bundlePath: `${ROOT}sd21base_unet_p6.mlmodelc`,
-    bundleName: 'sd21base_unet_p6.mlmodelc'
+    bundleName: 'sd21base_unet_p6.mlmodelc',
+    kind: 'bundle'
   })
   t.is(
     getCoremlBundleSetKey(bundle!),
@@ -217,6 +239,99 @@ test('Core ML bundle: a staged bundle is found again without the registry', asyn
     await readCachedCoremlBundleSet(bundle, cacheDir),
     'a record for another layout is ignored'
   )
+})
+
+function chunkEntries(folderPath: string, chunks: number, source = 's3'): QVACModelEntry[] {
+  const list: QVACModelEntry[] = []
+  for (let chunk = 1; chunk <= chunks; chunk++) {
+    list.push(...entries(`${folderPath}/chunk${chunk}.mlmodelc`, CHUNK_COMPONENTS, source))
+  }
+  return list
+}
+
+test('Core ML bundle: a folder stages every chunk under the folder name', async (t) => {
+  const folder = getCoremlBundle('s3', `${FLUX_ROOT}klein4b_512/`)!
+  const set = await findRegistryCoremlBundleSet(
+    client([
+      ...chunkEntries(folder.bundlePath, 5),
+      // Neighbours: a folder sharing the prefix, and the other denoiser.
+      ...chunkEntries(`${FLUX_ROOT}klein4b_512_old`, 1),
+      ...chunkEntries(`${FLUX_ROOT}klein4b_mf`, 5)
+    ]),
+    folder
+  )
+
+  t.ok(set)
+  t.is(set!.setKey, getCoremlBundleSetKey(folder))
+  t.is(set!.primaryKey, 'chunk1.mlmodelc/coremldata.bin', 'the first chunk opens the folder')
+  t.is(set!.files.length, 5 * CHUNK_COMPONENTS.length)
+  t.ok(set!.files.every((file) => /^klein4b_512\/chunk[1-5]\.mlmodelc\//.test(file.targetName)))
+  t.is(set!.files.filter((file) => file.primary).length, 1)
+  t.is(
+    getCoremlBundleDir(folder, '/cache/models'),
+    path.join('/cache/models', 'sets', getCoremlBundleSetKey(folder), 'klein4b_512')
+  )
+})
+
+test('Core ML bundle: a folder needs whole chunks and nothing else', async (t) => {
+  const folder = getCoremlBundle('s3', `${FLUX_ROOT}qwen3_te_512/`)!
+  const whole = chunkEntries(folder.bundlePath, 4)
+  t.ok(await findRegistryCoremlBundleSet(client(whole), folder))
+
+  const rootless = whole.filter(
+    (entry) => entry.path !== `${folder.bundlePath}/chunk3.mlmodelc/coremldata.bin`
+  )
+  t.absent(await findRegistryCoremlBundleSet(client(rootless), folder), 'a chunk lacks its root')
+  t.absent(await findRegistryCoremlBundleSet(client([]), folder))
+
+  // A date directory holds whole models in subfolders, not chunks.
+  const date = getCoremlBundle('s3', FLUX_ROOT)!
+  t.is(date.kind, 'folder')
+  t.absent(
+    await findRegistryCoremlBundleSet(
+      client([
+        ...chunkEntries(`${FLUX_ROOT}klein4b_512`, 5),
+        ...entries(`${FLUX_ROOT}taef2_decoder_512.mlmodelc`, CHUNK_COMPONENTS)
+      ]),
+      date
+    ),
+    'a folder holding anything but .mlmodelc chunks is refused'
+  )
+})
+
+test('Core ML bundle: the catalog lists the SDXL chunk folder', (t) => {
+  const folder = getCoremlBundle(
+    's3',
+    'qvac_models_compiled/ggml/stable-diffusion/2026-11-23/sdxl_unet_p6/'
+  )!
+  const set = findCatalogCoremlBundleSet(folder)
+  t.ok(set, 'the published catalog carries the chunks')
+  t.is(set!.primaryKey, 'sdxl_unet_p6_chunk1.mlmodelc/coremldata.bin')
+  t.alike(
+    [...new Set(set!.files.map((file) => file.key.split('/')[0]))],
+    ['sdxl_unet_p6_chunk1.mlmodelc', 'sdxl_unet_p6_chunk2.mlmodelc']
+  )
+})
+
+test('Core ML bundle: a staged folder is found again without the registry', async (t) => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coreml-folder-'))
+  t.teardown(() => fs.rmSync(cacheDir, { recursive: true, force: true }))
+  const folder = getCoremlBundle('s3', `${FLUX_ROOT}klein4b_mf/`)!
+  const set = await findRegistryCoremlBundleSet(client(chunkEntries(folder.bundlePath, 5)), folder)
+
+  await writeCachedCoremlBundleSet(set!, cacheDir)
+  t.alike(await readCachedCoremlBundleSet(folder, cacheDir), set)
+
+  const rootless = {
+    ...set!,
+    files: set!.files.filter((file) => file.key !== 'chunk5.mlmodelc/coremldata.bin')
+  }
+  await writeCachedCoremlBundleSet(rootless, cacheDir)
+  t.absent(await readCachedCoremlBundleSet(folder, cacheDir), 'a chunk without its root is refused')
+
+  const wrongPrimary = { ...set!, primaryKey: 'chunk2.mlmodelc/coremldata.bin' }
+  await writeCachedCoremlBundleSet(wrongPrimary, cacheDir)
+  t.absent(await readCachedCoremlBundleSet(folder, cacheDir), 'the first chunk is the primary')
 })
 
 test('Core ML bundle: the loader returns the bundle directory inside its set', (t) => {

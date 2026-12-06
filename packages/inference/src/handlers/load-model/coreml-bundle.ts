@@ -6,7 +6,7 @@ import type { ModelProgressUpdate } from '@/schemas/index'
 import { models, type RegistryItem } from '@/models/registry/models'
 import { generateShortHash } from '@/utils/formatting'
 import { getModelsCacheDir } from '@/utils/cache/paths'
-import { coremlBundleNameOf } from '@/utils/cache/layout'
+import { coremlDirectoryOf } from '@/utils/cache/layout'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry-companion-set'
 import type { DownloadHooks } from '@/handlers/load-model/types'
@@ -18,6 +18,8 @@ import { getEngineLogger } from '@/logging/index'
 // The registry publishes a bundle as its component files under that
 // directory; they are staged into a companion-set directory that keeps the
 // bundle's name and layout, and the loader returns the bundle directory.
+// A folder of chunk bundles (`<folder>/<chunk>.mlmodelc/…`) is staged the same
+// way, and the loader returns the folder.
 
 type CompanionSet = NonNullable<RegistryItem['companionSet']>
 type CompanionSetFile = CompanionSet['files'][number]
@@ -26,12 +28,15 @@ export type CoremlBundle = {
   registrySource: string
   /** The bundle directory's registry path, without a trailing slash. */
   bundlePath: string
-  /** The directory's own name, ending in `.mlmodelc`. */
+  /** The directory's own name: ending in `.mlmodelc` for a bundle. */
   bundleName: string
+  /** One `.mlmodelc` bundle, or a folder whose entries are all `.mlmodelc` bundles. */
+  kind: 'bundle' | 'folder'
 }
 
 const CACHE_METADATA_NAME = '.coreml-bundle.json'
 const ROOT_COMPONENT = 'coremldata.bin'
+const CHUNK_PATTERN = /^([^/]+\.mlmodelc)\/(.+)$/
 const logger = getEngineLogger()
 
 const cachedFileSchema = z.object({
@@ -53,14 +58,22 @@ const cachedSetSchema = z.object({
   files: z.array(cachedFileSchema).min(1)
 })
 
-/** The Core ML bundle a registry path names, or `undefined` for any other file. */
+/**
+ * The Core ML bundle a registry path names, or `undefined` for any other file:
+ * a `.mlmodelc` directory, or a folder of them written with a trailing slash.
+ */
 export function getCoremlBundle(
   registrySource: string,
   registryPath: string
 ): CoremlBundle | undefined {
-  const bundleName = coremlBundleNameOf(registryPath)
-  if (bundleName === undefined) return undefined
-  return { registrySource, bundlePath: registryPath.replace(/\/+$/, ''), bundleName }
+  const directory = coremlDirectoryOf(registryPath)
+  if (directory === undefined) return undefined
+  return {
+    registrySource,
+    bundlePath: registryPath.replace(/\/+$/, ''),
+    bundleName: directory.name,
+    kind: directory.kind
+  }
 }
 
 export function getCoremlBundleSetKey(bundle: CoremlBundle): string {
@@ -87,21 +100,49 @@ function componentOf(bundle: CoremlBundle, registryPath: string): string | undef
 type BundleFile = Omit<CompanionSetFile, 'key' | 'targetName'> & { component: string }
 
 /**
- * The set that stages these files as the bundle, or `undefined` unless the
- * bundle's root `coremldata.bin` is among them: without it Core ML cannot open
- * the bundle, so a listing that lacks it is a partial one.
+ * The component Core ML opens the staged directory by, or `undefined` when
+ * these components do not make a whole one: a bundle needs its root
+ * `coremldata.bin`, and a folder needs every entry to sit in a `.mlmodelc`
+ * chunk that has its own. A listing that fails this is a partial one, or a
+ * folder of something else (a date directory holding several models).
+ */
+function primaryComponentOf(
+  bundle: Pick<CoremlBundle, 'kind'>,
+  components: readonly string[]
+): string | undefined {
+  if (bundle.kind === 'bundle') {
+    return components.includes(ROOT_COMPONENT) ? ROOT_COMPONENT : undefined
+  }
+  const chunks = new Set<string>()
+  for (const component of components) {
+    const chunk = CHUNK_PATTERN.exec(component)?.[1]
+    if (chunk === undefined) return undefined
+    chunks.add(chunk)
+  }
+  const roots = [...chunks].sort().map((chunk) => `${chunk}/${ROOT_COMPONENT}`)
+  if (roots.length === 0 || !roots.every((root) => components.includes(root))) return undefined
+  return roots[0]
+}
+
+/**
+ * The set that stages these files as the bundle or folder, or `undefined`
+ * when they do not make a whole one (see `primaryComponentOf`).
  */
 function createBundleSet(bundle: CoremlBundle, files: BundleFile[]): CompanionSet | undefined {
-  if (!files.some((file) => file.component === ROOT_COMPONENT)) return undefined
+  const primaryKey = primaryComponentOf(
+    bundle,
+    files.map((file) => file.component)
+  )
+  if (primaryKey === undefined) return undefined
   const sorted = [...files].sort((a, b) => (a.component < b.component ? -1 : 1))
   return {
     setKey: getCoremlBundleSetKey(bundle),
-    primaryKey: ROOT_COMPONENT,
+    primaryKey,
     files: sorted.map(({ component, ...file }) => ({
       ...file,
       key: component,
       targetName: `${bundle.bundleName}/${component}`,
-      primary: component === ROOT_COMPONENT
+      primary: component === primaryKey
     }))
   }
 }
@@ -184,8 +225,11 @@ export async function readCachedCoremlBundleSet(
     const set = parsed.data
     const valid =
       set.setKey === getCoremlBundleSetKey(bundle) &&
-      set.primaryKey === ROOT_COMPONENT &&
-      set.files.some((file) => file.key === ROOT_COMPONENT) &&
+      set.primaryKey ===
+        primaryComponentOf(
+          bundle,
+          set.files.map((file) => file.key)
+        ) &&
       set.files.every((file) => {
         const component = componentOf(bundle, file.registryPath)
         return (
@@ -221,12 +265,11 @@ export interface DownloadCoremlBundleOptions {
 }
 
 /**
- * Stages a registry Core ML bundle in the models cache and returns its
- * directory. The catalog's listing is used first, then the one saved by an
- * earlier download, then the live registry's.
+ * Stages a registry Core ML bundle, or folder of chunk bundles, in the models
+ * cache and returns its directory. The catalog's listing is used first, then
+ * the one saved by an earlier download, then the live registry's.
  *
- * @throws {ModelNotFoundError} When no source lists the bundle's root
- *   `coremldata.bin`.
+ * @throws {ModelNotFoundError} When no source lists a whole bundle or folder.
  */
 export async function downloadCoremlBundleFromRegistry(
   options: DownloadCoremlBundleOptions
@@ -236,8 +279,12 @@ export async function downloadCoremlBundleFromRegistry(
   const set = catalogSet ?? (await readCachedCoremlBundleSet(bundle)) ?? (await findInRegistry())
   if (!set) {
     throw new ModelNotFoundError(
-      `registry://${bundle.registrySource}/${bundle.bundlePath} (no compiled Core ML bundle ` +
-        'with a root coremldata.bin is published there)'
+      bundle.kind === 'bundle'
+        ? `registry://${bundle.registrySource}/${bundle.bundlePath} (no compiled Core ML bundle ` +
+            'with a root coremldata.bin is published there)'
+        : `registry://${bundle.registrySource}/${bundle.bundlePath}/ (no folder of compiled ` +
+            'Core ML bundles is published there: every entry must sit in a <name>.mlmodelc ' +
+            'chunk with its root coremldata.bin)'
     )
   }
 

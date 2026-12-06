@@ -105,20 +105,33 @@ encoder-less GGUF whose encoder and decoder bundles the loader stages beside it 
 macOS and iOS; on any other platform that load is refused before the download.
 
 Image diffusion (`sdcpp-generation`, `mode: 'diffusion'`) takes optional Apple
-Core ML sidecars for SD 1.x/2.x models, SDXS included: `coremlUnetModelSrc` (the
-UNet) and `coremlTaeDecoderModelSrc` (the tiny-autoencoder decoder), plus
-`taesdModelSrc` (TAESD weights that replace the full VAE on every platform). The
-plugin resolves them into the `coremlUnetModelPath`, `coremlTaeDecoderModelPath`
-and `taesdModelPath` artifacts, which become the addon's `files.coremlUnet`,
-`files.coremlTaeDecoder` and `files.taesd`. A sidecar source is a local
-`.mlmodelc` directory or a `registry://` address of one: the registry loader
-stages every component under the bundle directory, from the catalog's listing,
-the listing saved by an earlier download, or the live registry's, and returns the
-directory. HTTP and `pear://` sidecar sources, the sidecars off macOS and iOS,
-and all three sources outside image diffusion are refused before any download.
-The plugin never sets `prediction`, which belongs to the UNet export (`'eps'` for
-the SD 2.1-base sidecar on SD 2.1). A diffusion request with a `lora` is refused
-on a Core ML UNet, and a load with either sidecar gets an `unknown` fit verdict
-without running the fitter. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
-`cpu_gpu`, `cpu`) is a process-wide environment variable the engine reads at load
-time; it has no per-load config field.
+Core ML sidecars: `coremlDiffusionModelSrc` (the denoiser: the FLUX.2 [klein] 4B
+transformer, or the SD 1.x/2.x, SDXS or SDXL UNet; `coremlUnetModelSrc` is its
+alias, and giving both is refused), `coremlTextEncoderModelSrc` (FLUX.2's Qwen3
+text encoder) and `coremlTaeDecoderModelSrc` (the tiny-autoencoder decoder), plus
+`taesdModelSrc` (TAESD or TAEF2 weights that replace the full VAE on every
+platform). The plugin resolves them into the `coremlDiffusionModelPath`,
+`coremlUnetModelPath`, `coremlTextEncoderModelPath`, `coremlTaeDecoderModelPath`
+and `taesdModelPath` artifacts, which become the addon's `files.coremlDiffusion`,
+`files.coremlUnet`, `files.coremlTextEncoder`, `files.coremlTaeDecoder` and
+`files.taesd`. A sidecar source is a local `.mlmodelc` directory or folder of
+`.mlmodelc` chunks, or the `registry://` address of one. The registry loader
+treats an address ending in `.mlmodelc` as a bundle and one ending in `/` as a
+folder whose entries must all be `<chunk>.mlmodelc/…` bundles with their root
+`coremldata.bin`; the plugin adds that slash to a sidecar address whose last
+segment has no extension, so `…/klein4b_512` names the folder. The loader stages
+every component with its layout, from the catalog's listing, the listing saved
+by an earlier download, or the live registry's, and returns the directory;
+`deleteCache` takes the same spelling. HTTP and `pear://` sidecar sources, the
+sidecars off macOS and iOS, a Core ML text encoder without `llmModelSrc` (whose
+GGUF still tokenizes the prompt), and all these sources outside image diffusion
+are refused before any download. The plugin never sets `prediction`, which
+belongs to the UNet export (`'eps'` for the SD 2.1-base sidecar on SD 2.1). A
+diffusion request with a `lora` is refused on a Core ML denoiser, and a load with
+any sidecar gets an `unknown` fit verdict without running the fitter. A FLUX.2
+text-to-image export edits with `initImageMode: 'initial'` (SDEdit); reference
+editing needs a reference export. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
+`cpu_gpu`, `cpu`) and `SD_COREML_LOAD_ON_DEMAND` (`1` loads the FLUX.2 denoiser
+and text encoder only while each runs; the default on iOS) are process-wide
+environment variables the engine reads at load time; neither has a per-load
+config field.
