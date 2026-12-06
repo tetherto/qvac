@@ -20,12 +20,14 @@ hash values):
       endif()
     endif()
 
-CUDA and XDNA share ggml-base-libstdcxx, a PIC static archive compiled
-against libstdc++. The final CUDA module links its runtime statically; XDNA
-links it dynamically to match XRT. Both use the same CMake configure.
-
-No NPU is required to compile. The XDNA module and its kernel artifacts must
-be installed together. Hosts without XRT skip the optional module.
+Dynamic backend builds use shared ggml-base, ggml registry and vector-index
+libraries with QVAC ABI-1 filenames. llama and its helpers remain static.
+Linux ggml-base embeds and exports libc++ under QVAC_GGML_BASE_ABI_1;
+libc++ clients import it, CUDA keeps private static libstdc++, and XDNA
+keeps shared libstdc++/XRT. The port validates the installed imports and
+retains Windows DLLs/import libraries even under a static triplet.
+Ship the core libraries and matching backends together. CPU-only non-DL
+and Apple builds retain their existing static linkage.
 
 qvac-fabric[cuda-backend] compiles flash attention for ggml's default K/V cache
 type pairs plus q8_0-q4_0, f16-q8_0, f16-q4_0 and q4_1-q4_1; other pairs run
