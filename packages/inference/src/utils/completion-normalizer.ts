@@ -54,7 +54,7 @@ const ROLE_SUFFIX = 'assistant'
 export const MAX_TOOL_FRAME_CHARS = 1_048_576
 
 // Always-stripped protocol markers emitted by the model's chat template.
-// The capture-gated `<think>` convention lives separately (BUILTIN_THINKING).
+// The `<think>` convention lives separately (BUILTIN_THINKING).
 type DialectSpec = {
   // Tool-call frames — parsed via `parseToolCalls(_, dialect)`.
   toolFrames: readonly FrameSpec[]
@@ -155,10 +155,8 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
   }
 }
 
-// Capture-gated reasoning marker — the generic `<think>...</think>`
-// convention used by reasoning-tuned models. When the gate is off the
-// markers pass through into `contentDelta` unchanged (preserves the
-// pre-dialect behavior).
+// The generic `<think>...</think>` convention used by reasoning-tuned models.
+// Registered when the plugin reports `thinkingFraming: 'thinkTags'`.
 const BUILTIN_THINKING: FrameSpec = { open: '<think>', close: '</think>' }
 
 type FrameKind = 'tool' | 'thinking' | 'content'
@@ -265,10 +263,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
   const toolsEnabled = config.tools.length > 0 && config.capabilities.toolCalling !== 'none'
   const useToolFraming = toolsEnabled && config.capabilities.toolCalling === 'textParse'
-  // Register `<think>` only when both capability + capture opt in.
-  // Dialect protocol markers always register; capture only gates emission.
-  const useBuiltinThinkTags =
-    config.captureThinking && config.capabilities.thinkingFraming === 'thinkTags'
+  // `<think>` registers whenever the plugin frames thinking, so reasoning is
+  // stripped from `contentDelta` even when the caller did not ask for it.
+  // Capture only gates emission.
+  const useBuiltinThinkTags = config.capabilities.thinkingFraming === 'thinkTags'
 
   const dialect: Dialect = config.toolDialect ?? 'hermes'
   const dialectSpec = DIALECT_SPECS[dialect]
@@ -338,9 +336,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     pushContent(events, normalized)
   }
 
-  // Capture-gated: thinking frames may register even when `captureThinking`
-  // is false (e.g. harmony's analysis channel, to strip markers from
-  // `contentDelta`) — drop the inner here instead of buffering it.
+  // Thinking frames register even when `captureThinking` is false, to keep
+  // reasoning out of `contentDelta`. The text is still kept here because a turn
+  // that stops inside a prompt-opened `<think>` promotes it to the answer.
   function emitThinking(events: CompletionEvent[], text: string) {
     let normalized = text
     if (trimThinkingStart) {
@@ -356,8 +354,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     }
     const out = pendingThinkingWhitespace + body
     pendingThinkingWhitespace = normalized.slice(body.length)
+    thinkingParts.push(out)
     if (config.captureThinking) {
-      thinkingParts.push(out)
       events.push({ type: 'thinkingDelta', seq: nextSeq(), text: out })
     }
   }
@@ -1066,7 +1064,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return {
       rawText,
       contentText: contentParts.join(''),
-      thinkingText: thinkingParts.length > 0 ? thinkingParts.join('') : undefined
+      thinkingText:
+        config.captureThinking && thinkingParts.length > 0 ? thinkingParts.join('') : undefined
     }
   }
 
