@@ -588,7 +588,8 @@ test('a fatal error copying a checkpoint during finetuning retires the engine', 
       },
       resultReads: 0
     }
-    // Only the first copy fails: the copy retried at the run's end succeeds.
+    // Only the first copy fails, as a transient fault would: the engine must be
+    // retired then, not left for a later retry to succeed on.
     const stat = module.FS.stat
     let failed = false
     module.FS.stat = (path) => {
