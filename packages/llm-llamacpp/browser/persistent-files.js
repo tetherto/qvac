@@ -1,5 +1,8 @@
 'use strict'
 
+const { ensureParentDirectory } = require('./cache-files.js')
+const { MOUNTED_FILES_KEY } = require('./model-files.js')
+
 const COPY_CHUNK_BYTES = 1024 * 1024
 const pathWrites = new Map()
 // Per engine module: what each OPFS path last received, so a copy whose MEMFS
@@ -58,7 +61,6 @@ async function opfsCanHoldFile(path) {
   if (!hasOpfs()) return true
   const parts = pathParts(path)
   const name = parts.pop()
-  if (name === undefined) return false
   let directory = await navigator.storage.getDirectory()
   try {
     for (const part of parts) directory = await directory.getDirectoryHandle(part)
@@ -78,7 +80,7 @@ async function opfsCanHoldFile(path) {
 
 async function opfsFile(path) {
   pathParts(path)
-  const mounted = globalThis[Symbol.for('qvac.browser.mountedFiles')]?.get(path)
+  const mounted = globalThis[MOUNTED_FILES_KEY]?.get(path)
   if (mounted) return mounted
   if (!hasOpfs()) return null
   try {
@@ -90,13 +92,8 @@ async function opfsFile(path) {
   }
 }
 
-function ensureMemfsParent(module, path) {
-  const slash = path.lastIndexOf('/')
-  if (slash > 0) module.FS.mkdirTree(path.slice(0, slash))
-}
-
 async function hydrateSource(module, path, source) {
-  ensureMemfsParent(module, path)
+  ensureParentDirectory(module, path)
   const stream = source.stream().getReader()
   let target = null
   let failure = null
@@ -176,7 +173,7 @@ async function copyIsCurrent(module, path, stat) {
 }
 
 async function hydrateFile(module, path) {
-  const mounted = globalThis[Symbol.for('qvac.browser.mountedFiles')]?.has(path)
+  const mounted = globalThis[MOUNTED_FILES_KEY]?.has(path)
   const source = await opfsFile(path)
   if (!source) return false
   await hydrateSource(module, path, source)

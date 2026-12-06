@@ -16,11 +16,7 @@ exports.assessFit = assessFit;
  * a corrupt file ends the process instead of returning a status: take the
  * model from a source you trust, or call this behind a process boundary.
  *
- * In the browser the result is always `unknown`: WebGPU does not expose
- * current free or total device memory. The request is checked first. A CPU
- * load then returns `cpu-load` without reading the model, as natively; any
- * other load also validates the complete GGUF metadata and normalized load
- * configuration.
+ * In the browser the result is always `unknown`; see docs/browser.md.
  */
 async function assessFit(request) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- native binding is resolved lazily from package prebuilds.

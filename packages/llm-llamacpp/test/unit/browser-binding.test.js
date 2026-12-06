@@ -843,10 +843,9 @@ test('browser engine creation receives the mounted load asset paths', async (t) 
 })
 
 test('healthy unload retains failed filesystem cleanup for retry', async (t) => {
-  let loads = 0
+  const engines = new Set()
   let failUnmount = false
   const isolated = isolatedBinding(() => {
-    loads++
     return {
       FS: {
         unmount: () => {
@@ -868,6 +867,8 @@ test('healthy unload retains failed filesystem cleanup for retry', async (t) => 
   for (let iteration = 0; iteration < 20; iteration++) {
     const failed = isolated.createInstance({}, {}, () => {})
     await isolated.activate(failed)
+    t.absent(engines.has(failed.engine.module), `fresh engine iteration ${iteration + 1}`)
+    engines.add(failed.engine.module)
     failed.mounts.push(`/qvac-files/${iteration}`)
     failUnmount = true
     await t.exception.all(() => isolated.destroyInstance(failed), /unmount failed/)
@@ -883,18 +884,18 @@ test('healthy unload retains failed filesystem cleanup for retry', async (t) => 
 
     const recovered = isolated.createInstance({}, {}, () => {})
     await isolated.activate(recovered)
+    // The retry released the engine, so the next load gets a fresh one.
+    t.absent(engines.has(recovered.engine.module), `fresh engine after retry ${iteration + 1}`)
+    engines.add(recovered.engine.module)
     await isolated.destroyInstance(recovered)
     t.is(recovered.engine, null, `recovered iteration ${iteration + 1}`)
   }
-  // Each last unload releases the engine; the failed one kept it for the retry.
-  t.is(loads, 40)
 })
 
 test('ordinary destroy failures retain native resources and remain retryable', async (t) => {
   let failDestroy = false
-  let loads = 0
+  const engines = new Set()
   const isolated = isolatedBinding(() => {
-    loads++
     return {
       FS: { unmount: () => {}, rmdir: () => {} },
       ccall(name) {
@@ -912,6 +913,8 @@ test('ordinary destroy failures retain native resources and remain retryable', a
   for (let iteration = 0; iteration < 20; iteration++) {
     const failed = isolated.createInstance({}, {}, () => {})
     await isolated.activate(failed)
+    t.absent(engines.has(failed.engine.module), `fresh engine iteration ${iteration + 1}`)
+    engines.add(failed.engine.module)
     failed.mounts.push(`/qvac-files/${iteration}`)
     failDestroy = true
     await t.exception.all(() => isolated.destroyInstance(failed), /destroy failed/)
@@ -929,11 +932,12 @@ test('ordinary destroy failures retain native resources and remain retryable', a
 
     const recovered = isolated.createInstance({}, {}, () => {})
     await isolated.activate(recovered)
+    // The retry released the engine, so the next load gets a fresh one.
+    t.absent(engines.has(recovered.engine.module), `fresh engine after retry ${iteration + 1}`)
+    engines.add(recovered.engine.module)
     await isolated.destroyInstance(recovered)
     t.is(recovered.engine, null, `recovered iteration ${iteration + 1}`)
   }
-  // Each last unload releases the engine; the failed one kept it for the retry.
-  t.is(loads, 40)
 })
 
 test('fatal destroy failures poison only their engine generation', async (t) => {
@@ -1000,45 +1004,6 @@ test('poisoned engines suppress unsafe filesystem cleanup errors', async (t) => 
     while (isolated.activeJobs(handle) !== 0) await delay()
     await isolated.destroyInstance(handle)
     t.is(handle.engine, null, `iteration ${iteration + 1}`)
-  }
-})
-
-test('assessFit queued behind a fatal engine error runs on a fresh engine 20x', async (t) => {
-  for (let iteration = 0; iteration < 20; iteration++) {
-    const fitCalls = []
-    let loads = 0
-    const isolated = isolatedBinding(() => {
-      const engine = loads++
-      return {
-        FS: {
-          filesystems: { WORKERFS: { stream_ops: { read() {} } } },
-          mkdirTree() {},
-          mount() {},
-          unmount() {},
-          rmdir() {}
-        },
-        ccall(name) {
-          if (name === 'qvac_web_create') return 1
-          if (name === 'qvac_web_run') throw new WebAssembly.RuntimeError('aborted')
-          if (name === 'qvac_web_validate_fit') fitCalls.push(engine)
-          if (name === 'qvac_web_result') return '{}'
-          return 0
-        }
-      }
-    })
-    const handle = isolated.createInstance({}, {}, () => {})
-    await isolated.activate(handle)
-    const run = isolated.runJob(handle, [{ type: 'text', input: '[]' }])
-    const key = Symbol.for('qvac.browser.mountedFiles')
-    const previous = globalThis[key]
-    globalThis[key] = new Map([['/models/model.gguf', { name: 'model.gguf', size: 0 }]])
-    const fit = await isolated.assessFit({ modelPath: '/models/model.gguf' }).finally(() => {
-      globalThis[key] = previous
-    })
-    t.is(fit.status, 'unknown', `fit answered ${iteration + 1}`)
-    t.alike(fitCalls, [1], `fit never reaches the dead engine ${iteration + 1}`)
-    await run.catch(() => {})
-    await isolated.destroyInstance(handle)
   }
 })
 

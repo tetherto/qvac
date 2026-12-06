@@ -19,14 +19,9 @@ function fabricSourceVersion() {
   return fabric['version>='].replace(/#\d+$/, '')
 }
 
-// Native builds use Fabric through the installed @qvac/fabric; the browser
-// build compiles the Fabric source pinned in web/source-lock.json.
-// fabric.qvacFabric is the version of the @qvac/fabric package the pin
-// matches, and fabric.version is the Fabric source the browser build uses.
-// A package version alone does not name its source: the workspace package
-// keeps its version while its source moves. Moving this package to another
-// @qvac/fabric, or the workspace package to another source, then fails here
-// until the pin moves too.
+// Native builds use the installed @qvac/fabric; the browser build compiles the
+// Fabric source pinned in web/source-lock.json. The workspace package keeps its
+// version while its source moves, so its source is checked too.
 test('the browser build pins the Fabric source of the installed @qvac/fabric', () => {
   const lock = readJson(path.join(packageRoot, 'web/source-lock.json'))
   const installedManifest = require.resolve('@qvac/fabric/package', { paths: [packageRoot] })

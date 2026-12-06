@@ -12,11 +12,9 @@ change in the other. Read `docs/browser.md` before touching the browser path.
   list in `web/CMakeLists.txt`, or the browser engine cannot call it.
 - New load-config keys that take a file path: add them to `FILE_KEYS` in
   `browser/load-config.js`, so the browser build mounts the file.
-- `@qvac/fabric` bumps: point the Fabric entry in `web/source-lock.json`
-  (version, commit, url, sha256 and `qvacFabric`) at the Fabric release the
-  newly installed `@qvac/fabric` is built from, and run the web build script.
-  `scripts/__tests__/web-fabric-pin.test.js` fails until the entry names the
-  installed `@qvac/fabric`.
+- `@qvac/fabric` bumps: point the Fabric entry in `web/source-lock.json` at
+  the Fabric release the newly installed `@qvac/fabric` is built from, and run
+  the web build script. `scripts/__tests__/web-fabric-pin.test.js` checks it.
 - Browser behaviour changes: cover them in the `test/unit/browser-*.test.js`
   files and update `docs/browser.md` in place.
 - Run the lint and unit-test scripts in `package.json`. For browser C++

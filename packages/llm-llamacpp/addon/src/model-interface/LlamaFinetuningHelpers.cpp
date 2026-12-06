@@ -19,9 +19,6 @@
 #include <common/common.h>
 #include <common/log.h>
 #include <ggml-opt.h>
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
 
 #include "../utils/LoggingMacros.hpp"
 
@@ -357,6 +354,10 @@ void saveCheckpoint(ggml_opt_context_t optCtx, TrainingCheckpointState& state) {
   meta.globalStep = state.globalStep;
   meta.currentStep = state.scheduler ? state.scheduler->currentStep : 0;
   writeCheckpointMetadata(stepDir / "metadata.txt", meta);
+
+  if (state.checkpointCallback) {
+    state.checkpointCallback(stepDir);
+  }
 }
 
 bool parseCheckpointMetadata(
@@ -544,9 +545,6 @@ void optEpochCallback(
     bool train, ggml_opt_context_t optCtx, ggml_opt_dataset_t dataset,
     ggml_opt_result_t result, int64_t ibatch, int64_t ibatchMax,
     int64_t tStartUs, TrainingCheckpointState* checkpointState) {
-#ifdef __EMSCRIPTEN__
-  emscripten_sleep(0);
-#endif
   if (checkpointState != nullptr && checkpointState->controlCallback) {
     checkpointState->controlCallback();
   }
@@ -654,10 +652,6 @@ void optEpochCallback(
   }
 
   saveCheckpoint(optCtx, *state);
-  if (state->checkpointCallback) {
-    state->checkpointCallback(
-        checkpointStepDirectory(*state, state->globalStep));
-  }
 }
 
 void optEpochCallbackWrapper(

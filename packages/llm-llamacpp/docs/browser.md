@@ -90,6 +90,13 @@ NUL characters are rejected. Outputs and completed checkpoints are persisted
 in OPFS, so finetuning requires OPFS support. A dataset or chat template
 removed from OPFS is missing for the next run, as on native.
 
+A checkpoint is copied to OPFS as a whole: its files go to a new
+`.qvac-data-*` folder inside the step folder, and a `.qvac-complete` file
+written last names that folder. A copy that fails part-way leaves the previous
+one in use, and only complete pause checkpoints are restored. To read a
+checkpoint's files from OPFS, look in the folder `.qvac-complete` names, for
+example `checkpoints/checkpoint_step_00000002/.qvac-data-<id>/`.
+
 Without `checkpointSaveDir`, checkpoints go to `checkpoints` in the OPFS root,
 the browser equivalent of the native `./checkpoints`. Every page of the origin
 shares that directory, so a run can pick up or remove another run's pause
@@ -100,26 +107,33 @@ worker stays there after another page removed it.
 As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
 it finds in `checkpointSaveDir`, also after a page reload. `cancel()` after a
 `finetune()` on the same model clears that pause checkpoint so the next run
-starts fresh. Removing it from OPFS directly does not reach the worker while
-any model there is loaded.
+starts fresh, and `cancelJob()` leaves it in place. Unlike native, which logs a
+failed removal, `cancel()` rejects when the pause checkpoint cannot be removed
+from OPFS, and the removal is retried before the next `finetune()` and at
+`unload()`, so that run cannot resume from it. Removing it from OPFS directly
+does not reach the worker while any model there is loaded.
 
 ## Cache files
 
 Non-ephemeral `cacheKey` runs and `saveCache()` require OPFS because their
 contract promises durable files. Inference without a cache key, an ephemeral
 cache, and a read-only `baseCacheKey` write no cache files, so they do not
-need OPFS for them. As on native, `unload()` writes the conversations with
-unsaved turns, except ephemeral ones, and logs a failed write; it then copies
-to OPFS the cache file of every key the model used, and a failed copy fails
-the unload so that it can be retried. A cache key must name a file; one that
-names a directory or sits under a file, in the worker's memory or in OPFS, is
-refused (natively such a request runs without its cache). As natively,
-`discardCache()` drops the model's state for a key and leaves the cache file
-for later runs. Files stay in the worker's memory while any model there is
-loaded, so a cache file removed from OPFS meanwhile still reaches later runs
-in that worker. Once the last model has unloaded, the worker releases its
-engine and that memory, and the next load starts a fresh engine that reads its
-files from OPFS.
+need OPFS.
+
+As on native, `unload()` writes the conversations with unsaved turns, except
+ephemeral ones, and logs a failed write. It then copies to OPFS the cache file
+of every key the model used; a failed copy fails the unload so that it can be
+retried. As natively, `discardCache()` drops the model's state for a key and
+leaves the cache file for later runs.
+
+A cache key must name a file. One that names a directory or sits under a file,
+in the worker's memory or in OPFS, is refused; natively such a request runs
+without its cache.
+
+Files stay in the worker's memory while any model there is loaded, so a cache
+file removed from OPFS meanwhile still reaches later runs in that worker. Once
+the last model has unloaded, the worker releases its engine and that memory,
+and the next load starts a fresh engine that reads its files from OPFS.
 
 With `cache_checkpoint_storage: 'disk'`, conversation snapshots go to a
 private `qvac_llamacpp_*` folder under `cache_checkpoint_dir` in the worker's
@@ -131,10 +145,10 @@ checkpoint replaces. A cache key or finetune path inside that
 private folder is refused, and copying a finetune output or checkpoint
 directory around it to OPFS leaves the snapshots out.
 
-Exact cache and checkpoint file commits use the browser's cross-context Web
-Locks API when available. Writable cache, output, and checkpoint paths must
-not be shared by simultaneous model workers; without Web Locks, even
-file-commit serialization is limited to one worker.
+Copies of one cache, output or checkpoint path to OPFS take a Web Lock, so
+workers of the same origin do not interleave them. Writable cache, output and
+checkpoint paths must still not be shared by simultaneous model workers.
+Without Web Locks, copies are ordered only within one worker.
 
 ## Current browser binding scope
 

@@ -1,15 +1,6 @@
 'use strict'
 
-const { checkLoadFiles } = require('./load-config.js')
-
-function optionalFinite(request, key) {
-  const value = request[key]
-  if (value === undefined) return
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new TypeError(`assessFit: ${key} must be a non-negative finite number`)
-  }
-}
-
+// The request's shape, checked before anything else as native parses it.
 function validateFitRequest(request) {
   if (!request || typeof request !== 'object') {
     throw new TypeError('assessFit: request must be an object')
@@ -25,9 +16,24 @@ function validateFitRequest(request) {
       throw new TypeError(`assessFit: config.${key} must be a string`)
     }
   }
-  optionalFinite(request, 'minCtxSize')
-  optionalFinite(request, 'marginBytes')
-  checkLoadFiles({ path: request.modelPath, projectionPath: '', config: request.config })
+  for (const key of ['minCtxSize', 'marginBytes']) {
+    if (request[key] !== undefined && typeof request[key] !== 'number') {
+      throw new TypeError(`assessFit: ${key} must be a number`)
+    }
+  }
 }
 
-module.exports = { validateFitRequest }
+// As natively, the budget is checked only for a load the fit would project.
+function validateFitBudget(request) {
+  for (const [key, unit] of [
+    ['minCtxSize', 'count'],
+    ['marginBytes', 'byte count']
+  ]) {
+    const value = request[key]
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+      throw new TypeError(`assessFit: ${key} must be a non-negative ${unit}`)
+    }
+  }
+}
+
+module.exports = { validateFitBudget, validateFitRequest }

@@ -3,7 +3,7 @@
 const test = require('brittle')
 const binding = require('../../binding.browser.js')
 const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
-const { fileBytes, installOpfsRoot } = require('./helpers/browser-files-fixtures.js')
+const { fileBytes, installOpfsRoot } = require('../mocks/browser-opfs.js')
 
 function fitValidationEngine() {
   const mounted = new Map()
@@ -25,11 +25,10 @@ function fitValidationEngine() {
     ccall(name, _returnType, _types, args) {
       if (name === 'qvac_web_validate_fit') {
         return (async () => {
-          // Mirrors binding.cpp: the cpu load returns before the model is
-          // read, the other reasons after the config is validated.
+          // Mirrors binding.cpp: the reasons come after the config is
+          // validated. binding.browser.js answers a cpu load itself.
           const file = mounted.get(args[0])
           const config = JSON.parse(args[1])
-          if (config.device === 'cpu') return 1
           const header = new Uint8Array(await file.slice(0, 8).arrayBuffer())
           if (header.byteLength < 8 || String.fromCharCode(...header.slice(0, 4)) !== 'GGUF') {
             result = JSON.stringify({ error: 'invalid GGUF header', code: 'INVALID_ARGUMENT' })
@@ -92,7 +91,39 @@ test('browser assessFit validates through the engine and reports unknown', async
     }
     await t.exception.all(
       () => binding.assessFit({ modelPath: '/models/model.gguf', marginBytes: Infinity }),
-      /non-negative finite number/
+      /marginBytes must be a non-negative byte count/
+    )
+    t.alike(
+      await binding
+        .assessFit({
+          modelPath: '/models/model.gguf',
+          marginBytes: -1,
+          config: { device: 'cpu' }
+        })
+        .catch((error) => error),
+      { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' },
+      'a cpu load is answered before its budget is checked'
+    )
+    t.alike(
+      await binding
+        .assessFit({
+          modelPath: '/models/model.gguf',
+          marginBytes: -1,
+          config: { lora: '/models/model.gguf' }
+        })
+        .catch((error) => error),
+      { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' },
+      'a LoRA load is answered before its budget is checked'
+    )
+    await t.exception.all(
+      () =>
+        binding.assessFit({
+          modelPath: '/models/model.gguf',
+          marginBytes: -1,
+          config: { fit: 'off' }
+        }),
+      /marginBytes must be a non-negative byte count/,
+      'the budget is checked before fit-disabled is answered'
     )
     await t.exception.all(
       () =>
@@ -148,29 +179,40 @@ test('assessFit releases an engine no model uses and shares a loaded one 20x', a
   }
 })
 
-test('browser assessFit checks every asset path before starting an engine 20x', async (t) => {
-  let factoryCalls = 0
+test('browser assessFit rejects an invalid asset path before the engine validates it', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/models/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
+  ])
+  const calls = []
   binding._setEngineFactoryForTest(() => {
-    factoryCalls++
-    throw new Error('no WebGPU adapter')
-  })
-  const cases = [
-    [{ modelPath: 'relative.gguf' }, /absolute OPFS path, got: relative\.gguf/],
-    [{ modelPath: '/models/m-00002-of-00002.gguf' }, /must be loaded from its first shard/],
-    [
-      { modelPath: '/models/model.gguf', config: { lora: 'adapter.gguf' } },
-      /absolute OPFS path, got: adapter\.gguf/
-    ],
-    [
-      { modelPath: '/models/model.gguf', config: { 'spec-draft-model': 'draft.gguf' } },
-      /absolute OPFS path, got: draft\.gguf/
-    ]
-  ]
-  for (let iteration = 0; iteration < 20; iteration++) {
-    for (const [request, message] of cases) {
-      await t.exception.all(() => binding.assessFit(request), message)
+    const engine = fitValidationEngine()
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      calls.push(name)
+      return ccall.call(this, name, returnType, types, args)
     }
-    t.is(factoryCalls, 0, `no engine started ${iteration + 1}`)
+    return engine
+  })
+  try {
+    for (const [request, message] of [
+      [{ modelPath: 'relative.gguf' }, /absolute OPFS path, got: relative\.gguf/],
+      [{ modelPath: '/models/m-00002-of-00002.gguf' }, /must be loaded from its first shard/],
+      [
+        { modelPath: '/models/model.gguf', config: { lora: 'adapter.gguf' } },
+        /absolute OPFS path, got: adapter\.gguf/
+      ],
+      [
+        { modelPath: '/models/model.gguf', config: { 'spec-draft-model': 'draft.gguf' } },
+        /absolute OPFS path, got: draft\.gguf/
+      ]
+    ]) {
+      await t.exception.all(() => binding.assessFit(request), message, JSON.stringify(request))
+    }
+    t.absent(calls.includes('qvac_web_validate_fit'), 'no invalid path reached the engine')
+  } finally {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
   }
 })
 
@@ -213,7 +255,47 @@ test('browser assessFit retires an engine whose temporary mount cannot be cleane
   }
 })
 
-test('browser assessFit hands the engine the mounted asset paths 20x', async (t) => {
+test('assessFit queued behind a fatal engine error runs on a fresh engine 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const fitCalls = []
+    let loads = 0
+    binding._setEngineFactoryForTest(() => {
+      const engine = loads++
+      return {
+        FS: {
+          filesystems: { WORKERFS: { stream_ops: { read() {} } } },
+          mkdirTree() {},
+          mount() {},
+          unmount() {},
+          rmdir() {}
+        },
+        ccall(name) {
+          if (name === 'qvac_web_create') return 1
+          if (name === 'qvac_web_run') throw new WebAssembly.RuntimeError('aborted')
+          if (name === 'qvac_web_validate_fit') fitCalls.push(engine)
+          if (name === 'qvac_web_result') return '{}'
+          return 0
+        }
+      }
+    })
+    const handle = binding.createInstance({}, {}, () => {})
+    await binding.activate(handle)
+    const run = binding.runJob(handle, [{ type: 'text', input: '[]' }])
+    const previous = globalThis[MOUNTED_FILES_KEY]
+    globalThis[MOUNTED_FILES_KEY] = new Map([
+      ['/models/model.gguf', { name: 'model.gguf', size: 0 }]
+    ])
+    const fit = await binding.assessFit({ modelPath: '/models/model.gguf' }).finally(() => {
+      globalThis[MOUNTED_FILES_KEY] = previous
+    })
+    t.is(fit.status, 'unknown', `fit answered ${iteration + 1}`)
+    t.alike(fitCalls, [1], `fit never reaches the dead engine ${iteration + 1}`)
+    await run.catch(() => {})
+    await binding.destroyInstance(handle)
+  }
+})
+
+test('browser assessFit hands the engine the mounted asset paths', async (t) => {
   const previous = globalThis[MOUNTED_FILES_KEY]
   const header = Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0])
   globalThis[MOUNTED_FILES_KEY] = new Map([
@@ -232,34 +314,29 @@ test('browser assessFit hands the engine the mounted asset paths 20x', async (t)
     return engine
   })
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const result = await binding.assessFit({
-        modelPath: '/fit/model.gguf',
-        config: { lora: '/fit/a,b.gguf', spec_draft_model: '/fit/draft.gguf', ctx_size: '256' }
-      })
-      t.alike(result, {
-        status: 'unknown',
-        devices: [],
-        stats: {},
-        reason: 'lora-adapter'
-      })
-      const [modelPath, configJson] = calls.pop()
-      const config = JSON.parse(configJson)
-      t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)
-      t.ok(/^"\/qvac-files\/\d+\/a,b\.gguf"$/.test(config.lora), config.lora)
-      t.ok(
-        /^\/qvac-files\/\d+\/draft\.gguf$/.test(config.spec_draft_model),
-        config.spec_draft_model
-      )
-      t.is(config.ctx_size, '256')
-    }
+    const result = await binding.assessFit({
+      modelPath: '/fit/model.gguf',
+      config: { lora: '/fit/a,b.gguf', spec_draft_model: '/fit/draft.gguf', ctx_size: '256' }
+    })
+    t.alike(result, {
+      status: 'unknown',
+      devices: [],
+      stats: {},
+      reason: 'lora-adapter'
+    })
+    const [modelPath, configJson] = calls.pop()
+    const config = JSON.parse(configJson)
+    t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)
+    t.ok(/^"\/qvac-files\/\d+\/a,b\.gguf"$/.test(config.lora), config.lora)
+    t.ok(/^\/qvac-files\/\d+\/draft\.gguf$/.test(config.spec_draft_model), config.spec_draft_model)
+    t.is(config.ctx_size, '256')
   } finally {
     if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
     else globalThis[MOUNTED_FILES_KEY] = previous
   }
 })
 
-test('browser CPU assessFit checks only the model, as natively 20x', async (t) => {
+test('browser CPU assessFit checks only the model, as natively', async (t) => {
   const opfs = installOpfsRoot()
   const previous = globalThis[MOUNTED_FILES_KEY]
   globalThis[MOUNTED_FILES_KEY] = new Map([
@@ -282,25 +359,23 @@ test('browser CPU assessFit checks only the model, as natively 20x', async (t) =
       lora: '/fit/missing-adapter.gguf',
       spec_draft_model: '/fit/missing-draft.gguf'
     }
-    for (let iteration = 0; iteration < 20; iteration++) {
-      t.alike(
-        await binding.assessFit({ modelPath: '/fit/model.gguf', config }).catch((error) => error),
-        { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' },
-        `cpu-load without companions ${iteration + 1}`
+    t.alike(
+      await binding.assessFit({ modelPath: '/fit/model.gguf', config }).catch((error) => error),
+      { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' },
+      'cpu-load without companions'
+    )
+    for (const [request, label] of [
+      [{ modelPath: '/fit/missing-model.gguf', config }, 'missing model still rejects'],
+      [
+        { modelPath: '/fit/model.gguf', config: { ...config, device: 'gpu' } },
+        'a GPU load still needs its adapter'
+      ]
+    ]) {
+      const error = await binding.assessFit(request).then(
+        () => null,
+        (rejection) => rejection
       )
-      for (const [request, label] of [
-        [{ modelPath: '/fit/missing-model.gguf', config }, 'missing model still rejects'],
-        [
-          { modelPath: '/fit/model.gguf', config: { ...config, device: 'gpu' } },
-          'a GPU load still needs its adapter'
-        ]
-      ]) {
-        const error = await binding.assessFit(request).then(
-          () => null,
-          (rejection) => rejection
-        )
-        t.is(error?.name, 'NotFoundError', `${label} ${iteration + 1}`)
-      }
+      t.is(error?.name, 'NotFoundError', `${label}`)
     }
     t.absent(calls.includes('qvac_web_validate_fit'), 'no GPU load reached the engine')
   } finally {

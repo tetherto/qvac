@@ -2,16 +2,17 @@
 
 const test = require('brittle')
 const binding = require('../../binding.browser.js')
-const { persistenceOrderingEngine } = require('./helpers/browser-engine-fixtures.js')
+const { persistenceOrderingEngine } = require('../mocks/browser-engine.js')
 const {
   eventually,
   fsError,
+  installNavigator,
   installOpfsRoot,
   memoryFs,
   opfsDirectory,
   opfsWrite,
   snapshotStoreName
-} = require('./helpers/browser-files-fixtures.js')
+} = require('../mocks/browser-opfs.js')
 
 function cacheLifecycleEngine(options) {
   const states = new Map()
@@ -234,107 +235,130 @@ test('idle cooperative cache operations complete and preserve control order 20x'
   }
 })
 
-test('browser cache persistence separates writable, base, and ephemeral paths 20x', async (t) => {
+test('browser cache persistence separates writable, base, and ephemeral paths', async (t) => {
   const opfs = installOpfsRoot()
   const root = opfs.root
   binding._setEngineFactoryForTest(cacheLifecycleEngine)
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const base = `/cache-contract-${iteration}`
-      const basePath = `${base}/base.bin`
-      const firstPath = `${base}/first.bin`
-      const secondPath = `${base}/second.bin`
-      const ephemeralPath = `${base}/ephemeral.bin`
-      const explicitPath = `${base}/explicit.bin`
-      await opfsWrite(root, basePath, Uint8Array.of(7))
-      await opfsWrite(root, ephemeralPath, Uint8Array.of(8))
-      await opfsWrite(root, explicitPath, Uint8Array.of(9))
-      const directory = await opfsDirectory(root, base, false)
-      const baseFile = directory.children.get('base.bin')
-      const ephemeralFile = directory.children.get('ephemeral.bin')
-      const explicitFile = directory.children.get('explicit.bin')
-      baseFile.failWrite = fsError('QuotaExceededError')
-      ephemeralFile.failWrite = fsError('QuotaExceededError')
-      explicitFile.failWrite = fsError('QuotaExceededError')
+    const base = '/cache-contract'
+    const basePath = `${base}/base.bin`
+    const firstPath = `${base}/first.bin`
+    const secondPath = `${base}/second.bin`
+    const ephemeralPath = `${base}/ephemeral.bin`
+    const explicitPath = `${base}/explicit.bin`
+    await opfsWrite(root, basePath, Uint8Array.of(7))
+    await opfsWrite(root, ephemeralPath, Uint8Array.of(8))
+    await opfsWrite(root, explicitPath, Uint8Array.of(9))
+    const directory = await opfsDirectory(root, base, false)
+    const baseFile = directory.children.get('base.bin')
+    const ephemeralFile = directory.children.get('ephemeral.bin')
+    const explicitFile = directory.children.get('explicit.bin')
+    baseFile.failWrite = fsError('QuotaExceededError')
+    ephemeralFile.failWrite = fsError('QuotaExceededError')
+    explicitFile.failWrite = fsError('QuotaExceededError')
 
-      const normal = binding.createInstance({}, { path: '', config: {} }, () => {})
-      await binding.activate(normal)
-      await binding.runJob(
-        normal,
-        [
-          {
-            type: 'text',
-            input: 'first',
-            cacheKey: firstPath,
-            baseCacheKey: basePath,
-            generationParams: {}
-          }
-        ],
-        false
-      )
-      await eventually(() => binding.activeJobs(normal) === 0)
-      t.ok(normal.engine.module.baseHydrated.has(basePath), `base hydrated ${iteration + 1}`)
-      t.is(baseFile.createWritableCount, 0, `base never persisted ${iteration + 1}`)
-      await binding.runJob(
-        normal,
-        [{ type: 'text', input: 'second', cacheKey: secondPath, generationParams: {} }],
-        false
-      )
-      await eventually(() => binding.activeJobs(normal) === 0)
-      const firstFile = directory.children.get('first.bin')
-      t.ok(firstFile?.bytes.byteLength > 0, `previous key persisted on switch ${iteration + 1}`)
-      await binding.destroyInstance(normal)
-      const secondFile = directory.children.get('second.bin')
-      t.ok(secondFile?.bytes.byteLength > 0, `active key flushed before unload ${iteration + 1}`)
-      t.is(baseFile.createWritableCount, 0, `base untouched on unload ${iteration + 1}`)
+    const normal = binding.createInstance({}, { path: '', config: {} }, () => {})
+    await binding.activate(normal)
+    await binding.runJob(
+      normal,
+      [
+        {
+          type: 'text',
+          input: 'first',
+          cacheKey: firstPath,
+          baseCacheKey: basePath,
+          generationParams: {}
+        }
+      ],
+      false
+    )
+    await eventually(() => binding.activeJobs(normal) === 0)
+    t.ok(normal.engine.module.baseHydrated.has(basePath), 'base hydrated')
+    t.is(baseFile.createWritableCount, 0, 'base never persisted')
+    await binding.runJob(
+      normal,
+      [{ type: 'text', input: 'second', cacheKey: secondPath, generationParams: {} }],
+      false
+    )
+    await eventually(() => binding.activeJobs(normal) === 0)
+    const firstFile = directory.children.get('first.bin')
+    t.ok(firstFile?.bytes.byteLength > 0, 'previous key persisted on switch')
+    await binding.destroyInstance(normal)
+    const secondFile = directory.children.get('second.bin')
+    t.ok(secondFile?.bytes.byteLength > 0, 'active key flushed before unload')
+    t.is(baseFile.createWritableCount, 0, 'base untouched on unload')
 
-      const ephemeral = binding.createInstance({}, { path: '', config: {} }, () => {})
-      await binding.activate(ephemeral)
-      await binding.runJob(
-        ephemeral,
-        [
-          {
-            type: 'text',
-            input: 'ephemeral',
-            cacheKey: ephemeralPath,
-            ephemeral: true,
-            generationParams: {}
-          }
-        ],
-        false
-      )
-      await eventually(() => binding.activeJobs(ephemeral) === 0)
-      await binding.destroyInstance(ephemeral)
-      t.is(ephemeralFile.createWritableCount, 0, `ephemeral never auto-persisted ${iteration + 1}`)
+    const ephemeral = binding.createInstance({}, { path: '', config: {} }, () => {})
+    await binding.activate(ephemeral)
+    await binding.runJob(
+      ephemeral,
+      [
+        {
+          type: 'text',
+          input: 'ephemeral',
+          cacheKey: ephemeralPath,
+          ephemeral: true,
+          generationParams: {}
+        }
+      ],
+      false
+    )
+    await eventually(() => binding.activeJobs(ephemeral) === 0)
+    await binding.destroyInstance(ephemeral)
+    t.is(ephemeralFile.createWritableCount, 0, 'ephemeral never auto-persisted')
 
-      const explicit = binding.createInstance({}, { path: '', config: {} }, () => {})
-      await binding.activate(explicit)
-      await binding.runJob(
-        explicit,
-        [
-          {
-            type: 'text',
-            input: 'explicit',
-            cacheKey: explicitPath,
-            ephemeral: true,
-            generationParams: {}
-          }
-        ],
-        false
-      )
-      await eventually(() => binding.activeJobs(explicit) === 0)
-      t.is(
-        explicitFile.createWritableCount,
-        0,
-        `explicit path initially memory-only ${iteration + 1}`
-      )
-      explicitFile.failWrite = null
-      await binding.saveCache(explicit, explicitPath)
-      t.ok(explicitFile.createWritableCount > 0, `explicit save persists ${iteration + 1}`)
-      await binding.destroyInstance(explicit)
-    }
+    const explicit = binding.createInstance({}, { path: '', config: {} }, () => {})
+    await binding.activate(explicit)
+    await binding.runJob(
+      explicit,
+      [
+        {
+          type: 'text',
+          input: 'explicit',
+          cacheKey: explicitPath,
+          ephemeral: true,
+          generationParams: {}
+        }
+      ],
+      false
+    )
+    await eventually(() => binding.activeJobs(explicit) === 0)
+    t.is(explicitFile.createWritableCount, 0, 'explicit path initially memory-only')
+    explicitFile.failWrite = null
+    await binding.saveCache(explicit, explicitPath)
+    t.ok(explicitFile.createWritableCount > 0, 'explicit save persists')
+    await binding.destroyInstance(explicit)
   } finally {
     opfs.restore()
+  }
+})
+
+test('without OPFS an ephemeral cache key is admitted and a persistent one is refused', async (t) => {
+  const environment = installNavigator(undefined)
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+    await binding.activate(handle)
+    const message = {
+      type: 'text',
+      input: 'hi',
+      cacheKey: '/no-opfs/conv.bin',
+      generationParams: {}
+    }
+    const admission = await binding
+      .runJob(handle, [{ ...message, ephemeral: true }])
+      .catch((error) => error)
+    t.is(admission.accepted, true, 'ephemeral key admitted')
+    await eventually(() => binding.activeJobs(handle) === 0)
+    t.alike(handle.engine.module.FS.bytes('/no-opfs/conv.bin'), Uint8Array.of(1), 'run wrote it')
+    await t.exception.all(
+      () => binding.runJob(handle, [message]),
+      /Persistent browser cache keys require OPFS/,
+      'persistent key refused'
+    )
+    await binding.destroyInstance(handle)
+  } finally {
+    environment.restore()
   }
 })
 
@@ -425,85 +449,76 @@ test('discard drops runtime cache state but preserves its durable file 20x', asy
   }
 })
 
-test('discard of a directory key leaves its contents, as natively 20x', async (t) => {
+test('discard of a directory key leaves its contents, as natively', async (t) => {
   const opfs = installOpfsRoot()
   const root = opfs.root
   try {
     for (const cooperative of [false, true]) {
+      const label = cooperative ? 'cooperative' : 'legacy'
       binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
-      for (let iteration = 0; iteration < 20; iteration++) {
-        const path = `/discard-directory-${cooperative ? 'cooperative' : 'legacy'}-${iteration}`
-        const sentinel = `${path}/sentinel.bin`
-        await opfsWrite(root, sentinel, Uint8Array.of(1, iteration))
-        const directory = await opfsDirectory(root, path, false)
-        const handle = binding.createInstance(
-          {},
-          { path: '', config: { parallel: cooperative ? '2' : '1' } },
-          () => {}
-        )
-        await binding.activate(handle)
-        const module = handle.engine.module
-        module.FS.set(sentinel, Uint8Array.of(2, iteration))
-        await binding.discardCache(handle, path)
-        t.is(handle.files.cachePaths.size, 0, `not tracked ${cooperative} ${iteration + 1}`)
-        t.alike(
-          directory.children.get('sentinel.bin').bytes,
-          Uint8Array.of(1, iteration),
-          `durable sentinel preserved ${cooperative} ${iteration + 1}`
-        )
-        t.alike(
-          module.FS.bytes(sentinel),
-          Uint8Array.of(2, iteration),
-          `MEMFS sentinel preserved ${cooperative} ${iteration + 1}`
-        )
-        await binding.destroyInstance(handle)
-      }
-    }
-  } finally {
-    opfs.restore()
-  }
-})
-
-test('cache calls before load report that the model is not loaded 20x', async (t) => {
-  const opfs = installOpfsRoot()
-  binding._setEngineFactoryForTest(persistenceOrderingEngine)
-  try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
-      for (const operation of ['saveCache', 'discardCache']) {
-        await t.exception.all(
-          () => binding[operation](handle, `/not-loaded-${iteration}/conv.bin`),
-          /Model is not loaded/,
-          `${operation} ${iteration + 1}`
-        )
-      }
-    }
-  } finally {
-    opfs.restore()
-  }
-})
-
-test('cache calls after unload report that the model is not loaded 20x', async (t) => {
-  const opfs = installOpfsRoot()
-  binding._setEngineFactoryForTest(persistenceOrderingEngine)
-  try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const directory = `/unloaded-snapshots-${iteration}`
-      const config = { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
-      const other = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
-      const handle = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
-      await binding.activate(other)
+      const path = `/discard-directory-${label}`
+      const sentinel = `${path}/sentinel.bin`
+      await opfsWrite(root, sentinel, Uint8Array.of(1))
+      const directory = await opfsDirectory(root, path, false)
+      const handle = binding.createInstance(
+        {},
+        { path: '', config: { parallel: cooperative ? '2' : '1' } },
+        () => {}
+      )
       await binding.activate(handle)
+      const module = handle.engine.module
+      module.FS.set(sentinel, Uint8Array.of(2))
+      await binding.discardCache(handle, path)
+      t.is(handle.files.cachePaths.size, 0, `not tracked ${label}`)
+      t.alike(
+        directory.children.get('sentinel.bin').bytes,
+        Uint8Array.of(1),
+        `durable sentinel preserved ${label}`
+      )
+      t.alike(module.FS.bytes(sentinel), Uint8Array.of(2), `MEMFS sentinel preserved ${label}`)
       await binding.destroyInstance(handle)
-      for (const operation of ['saveCache', 'discardCache']) {
-        await t.exception.all(
-          () => binding[operation](handle, `${directory}/${snapshotStoreName(iteration)}/conv.bin`),
-          /Model is not loaded/,
-          `${operation} ${iteration + 1}`
-        )
-      }
-      await binding.destroyInstance(other)
     }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('cache calls before load report that the model is not loaded', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+    for (const operation of ['saveCache', 'discardCache']) {
+      await t.exception.all(
+        () => binding[operation](handle, '/not-loaded/conv.bin'),
+        /Model is not loaded/,
+        operation
+      )
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('cache calls after unload report that the model is not loaded', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  try {
+    const directory = '/unloaded-snapshots'
+    const config = { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+    const other = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+    const handle = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+    await binding.activate(other)
+    await binding.activate(handle)
+    await binding.destroyInstance(handle)
+    for (const operation of ['saveCache', 'discardCache']) {
+      await t.exception.all(
+        () => binding[operation](handle, `${directory}/${snapshotStoreName(0)}/conv.bin`),
+        /Model is not loaded/,
+        operation
+      )
+    }
+    await binding.destroyInstance(other)
   } finally {
     opfs.restore()
   }

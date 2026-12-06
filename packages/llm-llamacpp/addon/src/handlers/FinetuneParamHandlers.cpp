@@ -1,139 +1,156 @@
 #include "handlers/FinetuneParamHandlers.hpp"
 
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
 
 namespace qvac_lib_inference_addon_llama {
 
-template <typename JsT, typename ReadT, typename FieldT>
+// Integers are read as the Bare binding always read them: as an int64, a
+// non-finite number as 0 and one out of range saturated, then narrowed to the
+// field, so -1 still reaches an unsigned field as its maximum.
+static int64_t toInt64(double value) {
+  if (!std::isfinite(value))
+    return 0;
+  if (value <= static_cast<double>(std::numeric_limits<int64_t>::min()))
+    return std::numeric_limits<int64_t>::min();
+  if (value >= static_cast<double>(std::numeric_limits<int64_t>::max()))
+    return std::numeric_limits<int64_t>::max();
+  return static_cast<int64_t>(value);
+}
+
+template <typename FieldT>
 static void
-readOpt(js_env_t* env, js::Object& obj, const char* key, FieldT& field) {
-  auto value = obj.getOptionalPropertyAs<JsT, ReadT>(env, key);
-  if (value.has_value()) {
-    if constexpr (std::is_same_v<FieldT, std::string>) {
-      field = std::move(*value);
-    } else {
-      field = static_cast<FieldT>(*value);
-    }
-  }
+readNumber(const GenerationParamSource& src, const char* key, FieldT& field) {
+  const std::optional<double> value = src.number(key);
+  if (!value.has_value())
+    return;
+  if constexpr (std::is_integral_v<FieldT>)
+    field = static_cast<FieldT>(toInt64(*value));
+  else
+    field = static_cast<FieldT>(*value);
+}
+
+static void readString(
+    const GenerationParamSource& src, const char* key, std::string& field) {
+  if (std::optional<std::string> value = src.string(key); value.has_value())
+    field = std::move(*value);
+}
+
+static void
+readBoolean(const GenerationParamSource& src, const char* key, bool& field) {
+  if (const std::optional<bool> value = src.boolean(key); value.has_value())
+    field = *value;
 }
 
 const FinetuneParamHandlerList FINETUNE_PARAM_HANDLERS = {
     {"numberOfEpochs",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(
-           env, obj, "numberOfEpochs", p.numberOfEpochs);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "numberOfEpochs", p.numberOfEpochs);
      }},
     {"learningRate",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(env, obj, "learningRate", p.learningRate);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "learningRate", p.learningRate);
      }},
     {"evalDatasetPath",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::String, std::string>(
-           env, obj, "evalDatasetPath", p.evalDatasetPath);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readString(src, "evalDatasetPath", p.evalDatasetPath);
      }},
     {"contextLength",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(env, obj, "contextLength", p.contextLength);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "contextLength", p.contextLength);
      }},
     {"microBatchSize",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(
-           env, obj, "microBatchSize", p.microBatchSize);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "microBatchSize", p.microBatchSize);
      }},
     {"assistantLossOnly",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Boolean, bool>(
-           env, obj, "assistantLossOnly", p.assistantLossOnly);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readBoolean(src, "assistantLossOnly", p.assistantLossOnly);
      }},
     {"checkpointSaveDir",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::String, std::string>(
-           env, obj, "checkpointSaveDir", p.checkpointSaveDir);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readString(src, "checkpointSaveDir", p.checkpointSaveDir);
      }},
     {"loraModules",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::String, std::string>(env, obj, "loraModules", p.loraModules);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readString(src, "loraModules", p.loraModules);
      }},
     {"loraRank",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int32_t>(env, obj, "loraRank", p.loraRank);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "loraRank", p.loraRank);
      }},
     {"loraAlpha",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(env, obj, "loraAlpha", p.loraAlpha);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "loraAlpha", p.loraAlpha);
      }},
     {"loraInitStd",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(env, obj, "loraInitStd", p.loraInitStd);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "loraInitStd", p.loraInitStd);
      }},
     {"loraSeed",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(env, obj, "loraSeed", p.loraSeed);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "loraSeed", p.loraSeed);
      }},
     {"chatTemplatePath",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::String, std::string>(
-           env, obj, "chatTemplatePath", p.chatTemplatePath);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readString(src, "chatTemplatePath", p.chatTemplatePath);
      }},
     {"checkpointSaveSteps",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(
-           env, obj, "checkpointSaveSteps", p.checkpointSaveSteps);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "checkpointSaveSteps", p.checkpointSaveSteps);
      }},
     {"lrMin",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(env, obj, "lrMin", p.lrMin);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "lrMin", p.lrMin);
      }},
     {"lrScheduler",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::String, std::string>(env, obj, "lrScheduler", p.lrScheduler);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readString(src, "lrScheduler", p.lrScheduler);
      }},
     {"warmupRatio",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(env, obj, "warmupRatio", p.warmupRatio);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "warmupRatio", p.warmupRatio);
      }},
     {"batchSize",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(env, obj, "batchSize", p.batchSize);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "batchSize", p.batchSize);
      }},
     {"weightDecay",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(env, obj, "weightDecay", p.weightDecay);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "weightDecay", p.weightDecay);
      }},
     {"warmupStepsSet",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Boolean, bool>(env, obj, "warmupStepsSet", p.warmupStepsSet);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readBoolean(src, "warmupStepsSet", p.warmupStepsSet);
      }},
     {"warmupSteps",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, int64_t>(env, obj, "warmupSteps", p.warmupSteps);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "warmupSteps", p.warmupSteps);
      }},
     {"warmupRatioSet",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Boolean, bool>(env, obj, "warmupRatioSet", p.warmupRatioSet);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readBoolean(src, "warmupRatioSet", p.warmupRatioSet);
      }},
     {"validationSplit",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Number, double>(
-           env, obj, "validationSplit", p.validationSplit);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readNumber(src, "validationSplit", p.validationSplit);
      }},
     {"useEvalDatasetForValidation",
-     [](js_env_t* env, js::Object& obj, LlamaFinetuningParams& p) {
-       readOpt<js::Boolean, bool>(
-           env,
-           obj,
-           "useEvalDatasetForValidation",
-           p.useEvalDatasetForValidation);
+     [](const GenerationParamSource& src, LlamaFinetuningParams& p) {
+       readBoolean(
+           src, "useEvalDatasetForValidation", p.useEvalDatasetForValidation);
      }},
 };
 
 void applyFinetuneParamHandlers(
-    js_env_t* env, js::Object& obj, LlamaFinetuningParams& params) {
+    const GenerationParamSource& source, LlamaFinetuningParams& params) {
   for (const auto& [key, handler] : FINETUNE_PARAM_HANDLERS) {
-    handler(env, obj, params);
+    handler(source, params);
   }
 }
 

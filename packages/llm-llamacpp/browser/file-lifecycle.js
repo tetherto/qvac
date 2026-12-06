@@ -5,7 +5,11 @@
 // current, and when files move between OPFS and memory. The binding calls these
 // around its native calls and keeps scheduling and job settlement to itself.
 const { ensureParentDirectory } = require('./cache-files.js')
-const { hydrateCheckpointTree, persistCompletedTree } = require('./checkpoint-files.js')
+const {
+  PAUSE_CHECKPOINT_PREFIX,
+  hydrateCheckpointTree,
+  persistCompletedTree
+} = require('./checkpoint-files.js')
 const { browserLoadConfig } = require('./load-config.js')
 const {
   hasOpfs,
@@ -18,7 +22,6 @@ const {
   removeMemoryFile
 } = require('./persistent-files.js')
 
-const PAUSE_CHECKPOINT_PREFIX = 'pause_checkpoint_step_'
 // The engine keeps each model's snapshots in a private folder it creates
 // under its snapshot directory with mkdtemp(`qvac_llamacpp_XXXXXX`). They hold
 // conversation state: no request reads or writes there, and no copy to OPFS
@@ -136,10 +139,11 @@ async function refuseUnwritableCacheKeys(module, paths) {
   }
 }
 
+// Paths reaching this module are canonical: run data, cache keys and finetune
+// paths are normalized where the binding receives them.
 async function hydrateOnce(module, files, path) {
-  const key = canonicalPersistentPath(path)
-  if (files.engine.hydratedPaths.has(key)) return
-  if (await hydrateFile(module, path)) files.engine.hydratedPaths.add(key)
+  if (files.engine.hydratedPaths.has(path)) return
+  if (await hydrateFile(module, path)) files.engine.hydratedPaths.add(path)
 }
 
 // Before a run: bring its cache keys' OPFS copies into memory, then track them.
@@ -163,16 +167,8 @@ async function prepareCacheOperation(files, cacheKey, discard, engineModule) {
   return () => ensureParentDirectory(module, cacheKey)
 }
 
-function rememberCachePath(files, path) {
-  const key = pathParts(path).join('/')
-  for (const current of files.cachePaths) {
-    if (pathParts(current).join('/') === key) return
-  }
-  files.cachePaths.add(path)
-}
-
 async function cacheSaved(module, files, cacheKey) {
-  rememberCachePath(files, cacheKey)
+  files.cachePaths.add(cacheKey)
   await persistFile(module, cacheKey)
   files.engine.hydratedPaths.add(cacheKey)
 }
@@ -193,14 +189,12 @@ async function persistCheckpoint(module, files, job, path) {
 function checkpointWritten(module, files, job, path) {
   pathParts(path)
   job?.checkpointPaths.add(path)
-  files?.checkpointPaths.add(path)
   return persistCheckpoint(module, files, job, path)
 }
 
 async function persistPendingFinetuneState(module, files) {
   for (const path of [...files.checkpointPaths]) {
-    const persisted = await persistCheckpoint(module, files, null, path)
-    if (!persisted && hasOpfs()) throw new Error(`Pending checkpoint is unavailable: ${path}`)
+    await persistCheckpoint(module, files, null, path)
   }
   for (const path of [...files.pendingFinetunePaths]) {
     const persisted = await persistTree(module, path, snapshotStores(files.engine))
@@ -248,7 +242,7 @@ async function prepareFinetune(module, files, job, inputs) {
   // An input no longer in OPFS must not fall back to an earlier run's copy, so
   // the engine sees it missing, as native does.
   for (const path of inputs) {
-    if (files.engine.hydratedPaths.has(canonicalPersistentPath(path))) continue
+    if (files.engine.hydratedPaths.has(path)) continue
     if (!(await hydrateFile(module, path))) removeMemoryFile(module, path)
   }
   for (const path of job.finetunePaths) ensureParentDirectory(module, path)
@@ -268,8 +262,8 @@ async function persistJob(module, files, job, outcome, warn) {
   // A failed request can still have written its conversation, natively or at
   // unload; native decides that, and a path without a file is skipped.
   for (const path of job.cachePaths) {
-    rememberCachePath(files, path)
-    if (memfsFileExists(module, path)) files.engine.hydratedPaths.add(canonicalPersistentPath(path))
+    files.cachePaths.add(path)
+    if (memfsFileExists(module, path)) files.engine.hydratedPaths.add(path)
   }
   for (const path of job.finetunePaths) files.pendingFinetunePaths.add(path)
   for (const path of [...job.checkpointPaths]) {
@@ -284,12 +278,12 @@ async function persistJob(module, files, job, outcome, warn) {
   // the current conversation remains resident. Persist every known writable
   // key so that switch/eviction output reaches OPFS at this terminal boundary.
   // Only this request's own keys fail it.
-  const ownKeys = new Set(job.cachePaths.map((path) => pathParts(path).join('/')))
+  const ownKeys = new Set(job.cachePaths)
   for (const path of files.cachePaths) {
     try {
       await persistCacheFile(module, path)
     } catch (error) {
-      const own = ownKeys.has(pathParts(path).join('/'))
+      const own = ownKeys.has(path)
       deferWrite(warn, !failed && own, error, `Cache write for ${path} failed and will be retried`)
     }
   }

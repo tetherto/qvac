@@ -1,9 +1,6 @@
 'use strict'
 
-const {
-  CHECKPOINT_COMPLETE_BYTES,
-  CHECKPOINT_COMPLETE_FILE
-} = require('../../../browser/checkpoint-files.js')
+const { CHECKPOINT_COMPLETE_FILE } = require('../../browser/checkpoint-files.js')
 
 let fakeClock = 0
 
@@ -60,8 +57,8 @@ function deferred() {
   return { promise, resolve }
 }
 
-async function eventually(predicate) {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function eventually(predicate, attempts = 100) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (predicate()) return
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
@@ -203,15 +200,32 @@ async function opfsWrite(root, path, bytes) {
   directory.children.set(name, new FileHandle(name, bytes))
 }
 
+// A completion marker: QVAC, version 2, then the generation folder's name.
+function checkpointMarkerBytes(generation) {
+  return Uint8Array.from([81, 86, 65, 67, 2, ...Array.from(generation, (c) => c.charCodeAt(0))])
+}
+
+// Writes a committed checkpoint as persistCompletedTree leaves it: the files
+// under <step>/.qvac-data-<name>/ and a <step>/.qvac-complete naming them.
+async function writeCommittedCheckpoint(root, stepPath, files, generation = '.qvac-data-fixture') {
+  for (const [name, bytes] of Object.entries(files)) {
+    await opfsWrite(root, `${stepPath}/${generation}/${name}`, bytes)
+  }
+  await opfsWrite(
+    root,
+    `${stepPath}/${CHECKPOINT_COMPLETE_FILE}`,
+    checkpointMarkerBytes(generation)
+  )
+  return generation
+}
+
+// The generation a checkpoint directory's marker names, or null.
 function committedDirectory(directory) {
-  const marker = directory.children.get(CHECKPOINT_COMPLETE_FILE)
+  const marker = directory?.children.get(CHECKPOINT_COMPLETE_FILE)
   if (!marker) return null
   const bytes = marker.bytes
-  if (
-    bytes.byteLength === CHECKPOINT_COMPLETE_BYTES.byteLength &&
-    bytes.every((value, index) => value === CHECKPOINT_COMPLETE_BYTES[index])
-  ) {
-    return directory
+  if (bytes.byteLength <= 5 || ![81, 86, 65, 67, 2].every((value, i) => value === bytes[i])) {
+    return null
   }
   const generation = String.fromCharCode(...bytes.subarray(5))
   return directory.children.get(generation) ?? null
@@ -316,6 +330,7 @@ function installOpfsRoot() {
 module.exports = {
   DirectoryHandle,
   FileHandle,
+  checkpointMarkerBytes,
   committedDirectory,
   deferred,
   eventually,
@@ -327,5 +342,6 @@ module.exports = {
   opfsDirectory,
   opfsHasName,
   opfsWrite,
-  snapshotStoreName
+  snapshotStoreName,
+  writeCommittedCheckpoint
 }

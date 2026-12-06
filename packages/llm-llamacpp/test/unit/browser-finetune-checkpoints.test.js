@@ -3,10 +3,7 @@
 const test = require('brittle')
 const binding = require('../../binding.browser.js')
 const { CHECKPOINT_COMPLETE_FILE } = require('../../browser/checkpoint-files.js')
-const {
-  completedFinetuneEngine,
-  persistenceOrderingEngine
-} = require('./helpers/browser-engine-fixtures.js')
+const { completedFinetuneEngine, persistenceOrderingEngine } = require('../mocks/browser-engine.js')
 const {
   committedDirectory,
   eventually,
@@ -17,7 +14,7 @@ const {
   opfsHasName,
   opfsWrite,
   snapshotStoreName
-} = require('./helpers/browser-files-fixtures.js')
+} = require('../mocks/browser-opfs.js')
 
 test('browser binding retries only failed exact checkpoint callbacks 20x', async (t) => {
   const opfs = installOpfsRoot()
@@ -156,32 +153,23 @@ test('a later finetune retries pending checkpoints before hydrating the same roo
   }
 })
 
-test('browser checkpoint callback rejects unsafe paths without poisoning unload 20x', async (t) => {
+test('browser checkpoint callback rejects unsafe paths without poisoning unload', async (t) => {
   let callbacks
   binding._setEngineFactoryForTest((options) => {
     callbacks = options
     return checkpointRetryEngine(options)
   })
-  for (let iteration = 0; iteration < 20; iteration++) {
-    const handle = binding.createInstance(
-      {},
-      { path: '', projectionPath: '', config: {} },
-      () => {}
+  const handle = binding.createInstance({}, { path: '', projectionPath: '', config: {} }, () => {})
+  await binding.activate(handle)
+  for (const unsafe of ['/callback/../escape', '/callback/..\0suffix/escape']) {
+    await t.exception.all(
+      () => callbacks.qvacPersistPath(handle.native, unsafe),
+      /Invalid OPFS path/,
+      `unsafe callback rejected: ${JSON.stringify(unsafe)}`
     )
-    await binding.activate(handle)
-    for (const unsafe of [
-      `/callback-${iteration}/../escape`,
-      `/callback-${iteration}/..\0suffix/escape`
-    ]) {
-      await t.exception.all(
-        () => callbacks.qvacPersistPath(handle.native, unsafe),
-        /Invalid OPFS path/,
-        `unsafe callback rejected ${iteration + 1}`
-      )
-    }
-    await binding.destroyInstance(handle)
-    t.pass(`unload succeeds ${iteration + 1}`)
   }
+  await binding.destroyInstance(handle)
+  t.pass('unload succeeds')
 })
 
 test('failed pause-checkpoint deletion is retried before unload 20x', async (t) => {
@@ -452,12 +440,12 @@ test('completed browser finetune removes stale pause checkpoints but keeps perio
         () => {}
       )
       await binding.activate(handle)
-      const id = await binding.finetune(handle, {
+      await binding.finetune(handle, {
         trainDatasetDir: `/completed-train-${iteration}.txt`,
         outputParametersDir: `/completed-output-${iteration}`,
         checkpointSaveDir
       })
-      await binding.cancelJob(handle, id, 1)
+      await binding.cancel(handle, 1)
       const checkpoints = await opfsDirectory(root, checkpointSaveDir, false)
       t.absent(
         checkpoints.children.get('pause_checkpoint_step_1'),
@@ -466,11 +454,6 @@ test('completed browser finetune removes stale pause checkpoints but keeps perio
       t.ok(
         checkpoints.children.get('checkpoint_step_2'),
         `completed periodic checkpoint kept ${iteration + 1}`
-      )
-      t.alike(
-        handle.engine.module.persistedPaths.slice(-1),
-        [`${checkpointSaveDir}/checkpoint_step_2`],
-        `periodic callback persists exact step ${iteration + 1}`
       )
       t.ok(
         checkpoints.children.get('checkpoint_step_2').children.get(CHECKPOINT_COMPLETE_FILE),

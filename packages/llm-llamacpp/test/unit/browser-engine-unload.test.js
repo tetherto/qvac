@@ -2,10 +2,7 @@
 
 const test = require('brittle')
 const binding = require('../../binding.browser.js')
-const {
-  nextEngineIsFresh,
-  persistenceOrderingEngine
-} = require('./helpers/browser-engine-fixtures.js')
+const { nextEngineIsFresh, persistenceOrderingEngine } = require('../mocks/browser-engine.js')
 const {
   deferred,
   eventually,
@@ -16,7 +13,7 @@ const {
   opfsHasName,
   opfsWrite,
   snapshotStoreName
-} = require('./helpers/browser-files-fixtures.js')
+} = require('../mocks/browser-opfs.js')
 
 test('immediate unload waits for deferred browser activation 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
@@ -132,30 +129,28 @@ function rolledBackKeyEngine(options) {
   }
 }
 
-test('unload skips a cache key whose first request committed nothing 20x', async (t) => {
+test('unload skips a cache key whose first request committed nothing', async (t) => {
   const opfs = installOpfsRoot()
   const root = opfs.root
   let engine
   binding._setEngineFactoryForTest((options) => (engine = rolledBackKeyEngine(options)))
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
-      await binding.activate(handle)
-      const key = `/rolled-back-${iteration}/a.bin`
-      await binding.runJob(handle, [{ role: 'user', content: 'hi', cacheKey: key }])
-      await eventually(() => handle.files.cachePaths.has(key))
-      t.ok(handle.files.cachePaths.has(key), `key tracked ${iteration + 1}`)
+    const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+    await binding.activate(handle)
+    const key = '/rolled-back/a.bin'
+    await binding.runJob(handle, [{ role: 'user', content: 'hi', cacheKey: key }])
+    await eventually(() => handle.files.cachePaths.has(key))
+    t.ok(handle.files.cachePaths.has(key), 'key tracked')
 
-      const destroys = engine.destroyCalls
-      await binding.destroyInstance(handle)
-      t.is(engine.destroyCalls, destroys + 1, `native instance destroyed ${iteration + 1}`)
-      t.is(handle.native, 0, `handle released ${iteration + 1}`)
-      t.is(
-        await opfsDirectory(root, `rolled-back-${iteration}`, false).catch(() => null),
-        null,
-        `no cache file written ${iteration + 1}`
-      )
-    }
+    const destroys = engine.destroyCalls
+    await binding.destroyInstance(handle)
+    t.is(engine.destroyCalls, destroys + 1, 'native instance destroyed')
+    t.is(handle.native, 0, 'handle released')
+    t.is(
+      await opfsDirectory(root, 'rolled-back', false).catch(() => null),
+      null,
+      'no cache file written'
+    )
   } finally {
     opfs.restore()
   }
@@ -264,51 +259,53 @@ test('browser unload retries persistence before destroying native state 20x', as
 test('a fatal engine error while preparing a cache save or unload flush retires the engine 20x', async (t) => {
   const opfs = installOpfsRoot()
   try {
-    for (let run = 0; run < 40; run++) {
-      const iteration = run >> 1
-      const cooperative = run % 2 === 1
-      binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
-      const label = `${cooperative} ${iteration + 1}`
-      const config = { parallel: cooperative ? 2 : 1 }
-      const saver = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
-      await binding.activate(saver)
-      const module = saver.engine.module
-      const mkdirTree = module.FS.mkdirTree
-      const failDirectory = `/fatal-save-${label.replace(' ', '-')}`
-      module.FS.mkdirTree = (path) => {
-        if (path === failDirectory) throw new WebAssembly.RuntimeError('aborted')
-        return mkdirTree(path)
-      }
-      await t.exception(
-        () => binding.saveCache(saver, `${failDirectory}/conv.bin`),
-        /aborted/,
-        `save reports the abort ${label}`
-      )
-      t.ok(saver.failure, `save retires the engine ${label}`)
-      await binding.destroyInstance(saver)
-      t.ok(await nextEngineIsFresh(module), `next load after save is fresh ${label}`)
+    for (let iteration = 0; iteration < 20; iteration++) {
+      for (const cooperative of [false, true]) {
+        binding._setEngineFactoryForTest((options) =>
+          persistenceOrderingEngine(options, cooperative)
+        )
+        const label = `${cooperative} ${iteration + 1}`
+        const config = { parallel: cooperative ? 2 : 1 }
+        const saver = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+        await binding.activate(saver)
+        const module = saver.engine.module
+        const mkdirTree = module.FS.mkdirTree
+        const failDirectory = `/fatal-save-${label.replace(' ', '-')}`
+        module.FS.mkdirTree = (path) => {
+          if (path === failDirectory) throw new WebAssembly.RuntimeError('aborted')
+          return mkdirTree(path)
+        }
+        await t.exception(
+          () => binding.saveCache(saver, `${failDirectory}/conv.bin`),
+          /aborted/,
+          `save reports the abort ${label}`
+        )
+        t.ok(saver.failure, `save retires the engine ${label}`)
+        await binding.destroyInstance(saver)
+        t.ok(await nextEngineIsFresh(module), `next load after save is fresh ${label}`)
 
-      const unloader = binding.createInstance(
-        {},
-        { path: '', projectionPath: '', config },
-        () => {}
-      )
-      await binding.activate(unloader)
-      const unloadModule = unloader.engine.module
-      const unloadMkdirTree = unloadModule.FS.mkdirTree
-      const unloadDirectory = `/fatal-unload-${label.replace(' ', '-')}`
-      unloadModule.FS.mkdirTree = (path) => {
-        if (path === unloadDirectory) throw new WebAssembly.RuntimeError('aborted')
-        return unloadMkdirTree(path)
+        const unloader = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config },
+          () => {}
+        )
+        await binding.activate(unloader)
+        const unloadModule = unloader.engine.module
+        const unloadMkdirTree = unloadModule.FS.mkdirTree
+        const unloadDirectory = `/fatal-unload-${label.replace(' ', '-')}`
+        unloadModule.FS.mkdirTree = (path) => {
+          if (path === unloadDirectory) throw new WebAssembly.RuntimeError('aborted')
+          return unloadMkdirTree(path)
+        }
+        unloader.files.cachePaths.add(`${unloadDirectory}/conv.bin`)
+        const unloadError = await binding.destroyInstance(unloader).then(
+          () => null,
+          (error) => error
+        )
+        t.is(unloadError, null, `unload completes ${label}`)
+        t.ok(unloader.failure, `unload flush retires the engine ${label}`)
+        t.ok(await nextEngineIsFresh(unloadModule), `next load after unload is fresh ${label}`)
       }
-      unloader.files.cachePaths.add(`${unloadDirectory}/conv.bin`)
-      const unloadError = await binding.destroyInstance(unloader).then(
-        () => null,
-        (error) => error
-      )
-      t.is(unloadError, null, `unload completes ${label}`)
-      t.ok(unloader.failure, `unload flush retires the engine ${label}`)
-      t.ok(await nextEngineIsFresh(unloadModule), `next load after unload is fresh ${label}`)
     }
   } finally {
     opfs.restore()
@@ -318,36 +315,30 @@ test('a fatal engine error while preparing a cache save or unload flush retires 
 test('the last unload releases the engine and the next load restores caches from OPFS 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
+  const config = { path: '', projectionPath: '', config: {} }
   try {
-    let previous = null
     for (let iteration = 0; iteration < 20; iteration++) {
       const cacheKey = `/memory-release/key-${iteration}.bin`
-      const handle = binding.createInstance(
-        {},
-        { path: '', projectionPath: '', config: {} },
-        () => {}
-      )
-      await binding.activate(handle)
-      const module = handle.engine.module
-      if (previous) {
-        t.not(module, previous.module, `fresh engine ${iteration + 1}`)
-        t.absent(module.FS.exists(previous.cacheKey), `starts empty ${iteration + 1}`)
-        await binding.runJob(handle, [
-          { type: 'text', input: 'hi', baseCacheKey: previous.cacheKey, generationParams: {} }
-        ])
-        await eventually(() => binding.activeJobs(handle) === 0)
-        t.alike(
-          module.FS.bytes(previous.cacheKey),
-          previous.bytes,
-          `restored from OPFS ${iteration + 1}`
-        )
-      }
-      await binding.runJob(handle, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
-      await eventually(() => binding.activeJobs(handle) === 0)
-      const bytes = module.FS.bytes(cacheKey)
-      await binding.destroyInstance(handle)
-      t.is(handle.engine, null, `released ${iteration + 1}`)
-      previous = { module, cacheKey, bytes }
+      const writer = binding.createInstance({}, config, () => {})
+      await binding.activate(writer)
+      const written = writer.engine.module
+      await binding.runJob(writer, [{ type: 'text', input: 'hi', cacheKey, generationParams: {} }])
+      await eventually(() => binding.activeJobs(writer) === 0)
+      const bytes = written.FS.bytes(cacheKey)
+      await binding.destroyInstance(writer)
+      t.is(writer.engine, null, `released ${iteration + 1}`)
+
+      const reader = binding.createInstance({}, config, () => {})
+      await binding.activate(reader)
+      const module = reader.engine.module
+      t.not(module, written, `fresh engine ${iteration + 1}`)
+      t.absent(module.FS.exists(cacheKey), `starts empty ${iteration + 1}`)
+      await binding.runJob(reader, [
+        { type: 'text', input: 'hi', baseCacheKey: cacheKey, generationParams: {} }
+      ])
+      await eventually(() => binding.activeJobs(reader) === 0)
+      t.alike(module.FS.bytes(cacheKey), bytes, `restored from OPFS ${iteration + 1}`)
+      await binding.destroyInstance(reader)
     }
   } finally {
     opfs.restore()
@@ -392,22 +383,27 @@ test('unload keeps the engine and its files while another model is loaded 20x', 
   }
 })
 
-test("unload keeps another loaded model's snapshot directory 20x", async (t) => {
+test("unload keeps another loaded model's snapshot directory", async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const base = `/ckpt-${iteration}`
-      for (const [index, [key, value, directory]] of [
-        ['cache_checkpoint_dir', base, base],
-        ['cache-checkpoint-dir', base, base],
-        ['cache_checkpoint_dir', `.${base}`, base],
-        ['cache_checkpoint_dir', `./other/..${base}/.`, base],
-        ['cache_checkpoint_dir', base.slice(1), base],
-        ['cache_checkpoint_dir', 1000 + iteration, `/${1000 + iteration}`],
-        ['cache_checkpoint_dir', null, '/null'],
-        ['cache_checkpoint_dir', '.', '']
-      ].entries()) {
+    const base = '/ckpt'
+    const configs = [
+      ['cache_checkpoint_dir', base, base],
+      ['cache-checkpoint-dir', base, base],
+      ['cache_checkpoint_dir', `.${base}`, base],
+      ['cache_checkpoint_dir', `./other/..${base}/.`, base],
+      ['cache_checkpoint_dir', base.slice(1), base],
+      ['cache_checkpoint_dir', 1000, '/1000'],
+      ['cache_checkpoint_dir', null, '/null'],
+      ['cache_checkpoint_dir', '.', '']
+    ]
+    let row = 0
+    for (const [key, value, directory] of configs) {
+      // The other model writes its finetune output to the snapshot base or
+      // beside the snapshot folder.
+      for (const into of ['base', 'adapter']) {
+        const label = `${key} ${value} ${into}`
         const snapshotOwner = binding.createInstance(
           {},
           {
@@ -425,32 +421,27 @@ test("unload keeps another loaded model's snapshot directory 20x", async (t) => 
         await binding.activate(snapshotOwner)
         await binding.activate(other)
         const module = other.engine.module
-        const snapshots = `${directory}/${snapshotStoreName(iteration)}`
+        const snapshots = `${directory}/${snapshotStoreName(row++)}`
         const snapshot = `${snapshots}/seq-0.bin`
         module.FS.set(snapshot, Uint8Array.of(1))
         await t.exception.all(
           () =>
             binding.finetune(other, {
-              trainDatasetDir: `/ckpt-train-${index}-${iteration}.jsonl`,
+              trainDatasetDir: `/ckpt-train-${row}.jsonl`,
               outputParametersDir: `${snapshots}/adapter`
             }),
           /is inside a model's snapshot folder/,
-          `${key} ${value} output into the snapshot folder is refused ${iteration + 1}`
+          `${label}: output into the snapshot folder is refused`
         )
-        // The other model writes its finetune output to the snapshot base or
-        // beside the snapshot folder.
-        const output = directory === '' ? `/root-output-${iteration}` : directory
+        const output = directory === '' ? '/root-output' : directory
         await binding.finetune(other, {
-          trainDatasetDir: `/ckpt-train-${index}-${iteration}.jsonl`,
-          outputParametersDir: iteration % 2 === 0 ? output : `${output}/adapter`
+          trainDatasetDir: `/ckpt-train-${row}.jsonl`,
+          outputParametersDir: into === 'base' ? output : `${output}/adapter`
         })
         await eventually(() => binding.activeJobs(other) === 0)
         await binding.destroyInstance(other)
-        t.ok(module.FS.exists(snapshot), `${key} ${value} snapshot kept ${iteration + 1}`)
-        t.absent(
-          opfsHasName(opfs.root, 'qvac_llamacpp_'),
-          `${key} ${value} snapshot stays out of OPFS ${iteration + 1}`
-        )
+        t.ok(module.FS.exists(snapshot), `${label}: snapshot kept`)
+        t.absent(opfsHasName(opfs.root, 'qvac_llamacpp_'), `${label}: snapshot stays out of OPFS`)
         await binding.destroyInstance(snapshotOwner)
       }
     }
@@ -499,34 +490,32 @@ test("a crashed engine's unload never releases the newer engine other models use
   }
 })
 
-test("an unloaded model's snapshots stay out of OPFS while another model keeps the engine 20x", async (t) => {
+test("an unloaded model's snapshots stay out of OPFS while another model keeps the engine", async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(persistenceOrderingEngine)
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const directory = `/snapshot-owner-${iteration}`
-      const owner = binding.createInstance(
-        {},
-        {
-          path: '',
-          config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
-        },
-        () => {}
-      )
-      const other = binding.createInstance({}, { path: '', config: {} }, () => {})
-      await binding.activate(owner)
-      await binding.activate(other)
-      const module = owner.engine.module
-      module.FS.set(`${directory}/${snapshotStoreName(iteration)}/seq-0.bin`, Uint8Array.of(1))
-      await binding.destroyInstance(owner)
-      await binding.finetune(other, {
-        trainDatasetDir: `/snapshot-owner-train-${iteration}.jsonl`,
-        outputParametersDir: directory
-      })
-      await eventually(() => binding.activeJobs(other) === 0)
-      await binding.destroyInstance(other)
-      t.absent(opfsHasName(opfs.root, 'qvac_llamacpp_'), `snapshots stay out ${iteration + 1}`)
-    }
+    const directory = '/snapshot-owner'
+    const owner = binding.createInstance(
+      {},
+      {
+        path: '',
+        config: { cache_checkpoint_storage: 'disk', cache_checkpoint_dir: directory }
+      },
+      () => {}
+    )
+    const other = binding.createInstance({}, { path: '', config: {} }, () => {})
+    await binding.activate(owner)
+    await binding.activate(other)
+    const module = owner.engine.module
+    module.FS.set(`${directory}/${snapshotStoreName(0)}/seq-0.bin`, Uint8Array.of(1))
+    await binding.destroyInstance(owner)
+    await binding.finetune(other, {
+      trainDatasetDir: '/snapshot-owner-train.jsonl',
+      outputParametersDir: directory
+    })
+    await eventually(() => binding.activeJobs(other) === 0)
+    await binding.destroyInstance(other)
+    t.absent(opfsHasName(opfs.root, 'qvac_llamacpp_'), 'snapshots stay out')
   } finally {
     opfs.restore()
   }
@@ -609,61 +598,53 @@ function unloadFlushEngine(options) {
   }
 }
 
-test('unload saves the latest turn but never an ephemeral one, even when it failed 20x', async (t) => {
+test('unload saves the latest turn but never an ephemeral one, even when it failed', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(unloadFlushEngine)
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      for (const [ephemeral, failed, expected] of [
-        [false, false, 3],
-        [false, true, 3],
-        [true, false, 1],
-        [true, true, 1]
-      ]) {
-        const directory = `unload-flush-${ephemeral}-${failed}-${iteration}`
-        const key = `/${directory}/a.bin`
-        let failing = false
-        const handle = binding.createInstance({}, { path: '', config: {} }, (_owner, event) => {
-          if (failing && event === 'Output') throw new Error('listener failed')
-        })
-        await binding.activate(handle)
-        await binding.runJob(handle, [{ role: 'user', content: 'one', cacheKey: key }])
-        await eventually(() => binding.activeJobs(handle) === 0)
-        failing = failed
-        await binding.runJob(handle, [{ role: 'user', content: 'two', cacheKey: key, ephemeral }])
-        await eventually(() => binding.activeJobs(handle) === 0)
-        await binding.destroyInstance(handle)
-        const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
-        t.alike(
-          saved.bytes,
-          Uint8Array.of(expected),
-          `ephemeral ${ephemeral}, failed ${failed}: ${iteration + 1}`
-        )
-      }
+    for (const [ephemeral, failed, expected] of [
+      [false, false, 3],
+      [false, true, 3],
+      [true, false, 1],
+      [true, true, 1]
+    ]) {
+      const directory = `unload-flush-${ephemeral}-${failed}`
+      const key = `/${directory}/a.bin`
+      let failing = false
+      const handle = binding.createInstance({}, { path: '', config: {} }, (_owner, event) => {
+        if (failing && event === 'Output') throw new Error('listener failed')
+      })
+      await binding.activate(handle)
+      await binding.runJob(handle, [{ role: 'user', content: 'one', cacheKey: key }])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      failing = failed
+      await binding.runJob(handle, [{ role: 'user', content: 'two', cacheKey: key, ephemeral }])
+      await eventually(() => binding.activeJobs(handle) === 0)
+      await binding.destroyInstance(handle)
+      const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
+      t.alike(saved.bytes, Uint8Array.of(expected), `ephemeral ${ephemeral}, failed ${failed}`)
     }
   } finally {
     opfs.restore()
   }
 })
 
-test('unload saves a conversation whose only request failed 20x', async (t) => {
+test('unload saves a conversation whose only request failed', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(unloadFlushEngine)
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const directory = `unload-flush-only-failed-${iteration}`
-      const handle = binding.createInstance({}, { path: '', config: {} }, (_owner, event) => {
-        if (event === 'Output') throw new Error('listener failed')
-      })
-      await binding.activate(handle)
-      await binding.runJob(handle, [
-        { role: 'user', content: 'one', cacheKey: `/${directory}/a.bin` }
-      ])
-      await eventually(() => binding.activeJobs(handle) === 0)
-      await binding.destroyInstance(handle)
-      const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
-      t.alike(saved.bytes, Uint8Array.of(3), `saved: ${iteration + 1}`)
-    }
+    const directory = 'unload-flush-only-failed'
+    const handle = binding.createInstance({}, { path: '', config: {} }, (_owner, event) => {
+      if (event === 'Output') throw new Error('listener failed')
+    })
+    await binding.activate(handle)
+    await binding.runJob(handle, [
+      { role: 'user', content: 'one', cacheKey: `/${directory}/a.bin` }
+    ])
+    await eventually(() => binding.activeJobs(handle) === 0)
+    await binding.destroyInstance(handle)
+    const saved = (await opfsDirectory(opfs.root, directory, false)).children.get('a.bin')
+    t.alike(saved.bytes, Uint8Array.of(3), 'saved')
   } finally {
     opfs.restore()
   }

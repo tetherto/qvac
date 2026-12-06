@@ -1,20 +1,23 @@
 'use strict'
 
-const binding = require('../../../binding.browser.js')
-const { memoryFs } = require('./browser-files-fixtures.js')
+const binding = require('../../binding.browser.js')
+const { memoryFs } = require('./browser-opfs.js')
 
 function finetuneEngine(options) {
-  return {
+  const module = {
     FS: memoryFs(),
+    finetuneParams: [],
+    // The cancel mode each stopped run saw: 2 saves a pause checkpoint.
+    cancelModes: [],
     ccall(name, _returnType, _types, args) {
       if (name === 'qvac_web_create') return 1
       if (name === 'qvac_web_finetune') {
-        const params = JSON.parse(args[2])
-        if (params.learningRate === null) throw new TypeError('learningRate must be a number')
+        module.finetuneParams.push(JSON.parse(args[2]))
         return new Promise((resolve) => {
           const poll = () => {
             const mode = options.qvacCancelMode(args[0], args[1])
             if (mode === 0) return setTimeout(poll, 0)
+            module.cancelModes.push(mode)
             options.qvacEmit(
               args[0],
               args[1],
@@ -37,12 +40,12 @@ function finetuneEngine(options) {
       return 0
     }
   }
+  return module
 }
 
 function completedFinetuneEngine(options) {
   const module = {
     FS: memoryFs(),
-    persistedPaths: [],
     ccall(name, _returnType, _types, args) {
       if (name === 'qvac_web_create') return 1
       if (name === 'qvac_web_finetune') {
@@ -57,7 +60,6 @@ function completedFinetuneEngine(options) {
           Uint8Array.of(4, 5, 6)
         )
         const periodic = `${params.checkpointSaveDir}/checkpoint_step_2`
-        module.persistedPaths.push(periodic)
         return options.qvacPersistPath(args[0], periodic).then(() => {
           module.FS.unlink(`${params.checkpointSaveDir}/pause_checkpoint_step_1/state.bin`)
           module.FS.rmdir(`${params.checkpointSaveDir}/pause_checkpoint_step_1`)

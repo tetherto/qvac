@@ -14,12 +14,12 @@ const MEDIA_STAGE_CHUNK_BYTES = 1024 * 1024
 const { ensureMessageCacheDirectories } = require('./browser/cache-files.js')
 const createEngine = require('./browser/create-engine.js')
 const fileLifecycle = require('./browser/file-lifecycle.js')
-const { validateFitRequest } = require('./browser/fit.js')
+const { validateFitBudget, validateFitRequest } = require('./browser/fit.js')
 const { checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
 const { mountModelFiles, unmountModelFiles } = require('./browser/model-files.js')
 const { hasOpfs, pathParts } = require('./browser/persistent-files.js')
 const retryableModule = require('./browser/retryable-module.js')
-const { prepareRunData } = require('./browser/run-data.js')
+const { prepareRunData, stringify } = require('./browser/run-data.js')
 
 let logCallback = null
 // The engine runs one call at a time (Asyncify allows a single suspended
@@ -40,8 +40,6 @@ function log(line, fallback) {
   if (logCallback && message.trim() !== '') logCallback(priority, message)
 }
 
-const MOUNT_ROOT = '/qvac-files'
-
 const loadEngine = retryableModule(async () => {
   const engine = {
     module: null,
@@ -59,7 +57,12 @@ const loadEngine = retryableModule(async () => {
     qvacPersistPath: (native, path) => {
       const handle = engine.instances.get(native)
       const job = handle?.jobs.get(handle.finetuneJobId)
-      return fileLifecycle.checkpointWritten(engine.module, handle?.files, job?.files, path)
+      return fileLifecycle
+        .checkpointWritten(engine.module, handle?.files, job?.files, path)
+        .catch((error) => {
+          log(`Checkpoint copy to OPFS failed: ${error?.message ?? error}`, LOG_PRIORITY.ERROR)
+          throw error
+        })
     }
   })
   engines.add(engine)
@@ -80,15 +83,6 @@ function serializeHandle(handle, task) {
   const result = handle.control.then(task)
   handle.control = result.catch(() => {})
   return result
-}
-
-function stringifyFinite(value) {
-  return JSON.stringify(value, (key, item) => {
-    if (typeof item === 'number' && !Number.isFinite(item)) {
-      throw new TypeError(`${key || 'value'} must be a finite number`)
-    }
-    return item
-  })
 }
 
 function emit(engine, handle, jobId, event, payload) {
@@ -281,7 +275,7 @@ function validateJob(handle, messages, hasMedia) {
 // Mounts one model, including all sibling GGUF shards, read-only and returns
 // the primary file's path inside the engine.
 function mount(module, handle, path) {
-  const mountpoint = `${MOUNT_ROOT}/${++mountCount}`
+  const mountpoint = `/qvac-files/${++mountCount}`
   return mountModelFiles(module, handle.mounts, mountpoint, path)
 }
 
@@ -682,13 +676,7 @@ function runJob(handle, data, rejectWhenBusy = false) {
   )
 }
 
-async function cancelJob(
-  handle,
-  id,
-  savePauseCheckpoint = 0,
-  discardPauseCheckpoint = !savePauseCheckpoint
-) {
-  if (id === undefined || id === null) return cancel(handle)
+async function stopJob(handle, id, savePauseCheckpoint, discardPauseCheckpoint) {
   const job = handle.jobs.get(id)
   if (!job) return
   job.cancelled = true
@@ -713,7 +701,20 @@ async function cancelJob(
   await job.settled
 }
 
-function cancel(handle, savePauseCheckpoint = 0, clearPauseCheckpoints = true) {
+// As natively, stopping one job neither saves nor removes a pause checkpoint,
+// and without an id every job is stopped that way.
+function cancelJob(handle, id) {
+  if (id === undefined || id === null) return cancelAll(handle, 0, false)
+  return stopJob(handle, id, 0, false)
+}
+
+function cancel(handle, savePauseCheckpoint = 1) {
+  return cancelAll(handle, savePauseCheckpoint, true)
+}
+
+// Unload, and cancelJob without an id, stop every job without clearing pause
+// checkpoints.
+function cancelAll(handle, savePauseCheckpoint, clearPauseCheckpoints) {
   for (const pending of handle.pendingAdmissions) {
     pending.cancelled = true
     releaseAdmission(handle, pending)
@@ -722,9 +723,7 @@ function cancel(handle, savePauseCheckpoint = 0, clearPauseCheckpoints = true) {
   if (pendingFinetune) pendingFinetune.cancelled = true
   const ids = [...handle.jobs.keys()]
   const discardPauseCheckpoint = clearPauseCheckpoints && !savePauseCheckpoint
-  const pending = ids.map((id) =>
-    cancelJob(handle, id, savePauseCheckpoint, discardPauseCheckpoint)
-  )
+  const pending = ids.map((id) => stopJob(handle, id, savePauseCheckpoint, discardPauseCheckpoint))
   if (pendingFinetune) pending.push(pendingFinetune.settled)
   // Read now: a finetune admitted before the cleanup runs replaces it.
   const checkpointSaveDir = handle.files.checkpointSaveDir
@@ -738,15 +737,6 @@ function cancel(handle, savePauseCheckpoint = 0, clearPauseCheckpoints = true) {
 }
 
 function finetune(handle, params) {
-  if (
-    handle.destroying ||
-    handle.finetuneJobId !== null ||
-    handle.pendingFinetuneAdmission ||
-    handle.active > 0 ||
-    handle.pendingAdmissions.size > 0
-  ) {
-    return Promise.resolve(false)
-  }
   if (!params || typeof params !== 'object') {
     return Promise.reject(new TypeError('Finetuning parameters are required'))
   }
@@ -777,6 +767,17 @@ function finetune(handle, params) {
       return Promise.reject(new TypeError(`${key} must be a safe persistent path`))
     }
     normalized[key] = fileLifecycle.canonicalPersistentPath(normalized[key])
+  }
+  // As natively, an invalid parameter checked here is refused even when the
+  // model is busy. Numeric options are type-checked later, by the engine.
+  if (
+    handle.destroying ||
+    handle.finetuneJobId !== null ||
+    handle.pendingFinetuneAdmission ||
+    handle.active > 0 ||
+    handle.pendingAdmissions.size > 0
+  ) {
+    return Promise.resolve(false)
   }
   if (!hasOpfs()) {
     return Promise.reject(new Error('Browser finetuning requires OPFS for outputs and checkpoints'))
@@ -819,7 +820,7 @@ function finetune(handle, params) {
             handle,
             'qvac_web_finetune',
             ['number', 'number', 'string'],
-            [handle.native, id, stringifyFinite(normalized)]
+            [handle.native, id, stringify(normalized)]
           )
         } catch (error) {
           if (!job.ended) {
@@ -874,13 +875,17 @@ function assessFit(request) {
         { path: request.modelPath, projectionPath: '', config: request.config ?? {} },
         (filePath) => mount(engine.module, handle, filePath)
       )
-      const reason = await call(
-        handle,
-        'qvac_web_validate_fit',
-        ['string', 'string'],
-        [files.modelPath, JSON.stringify(files.config)]
-      )
-      return { status: 'unknown', devices: [], stats: {}, reason: FIT_UNKNOWN_REASONS[reason] }
+      const reason =
+        FIT_UNKNOWN_REASONS[
+          await call(
+            handle,
+            'qvac_web_validate_fit',
+            ['string', 'string'],
+            [files.modelPath, JSON.stringify(files.config)]
+          )
+        ]
+      if (reason !== 'lora-adapter' && reason !== 'projector') validateFitBudget(request)
+      return { status: 'unknown', devices: [], stats: {}, reason }
     } catch (error) {
       primaryError = error
       throw error
@@ -973,7 +978,7 @@ function cacheOperation(handle, cacheKey, discard) {
 // Queued behind any running job, so the job still emits its terminal event.
 function destroyInstance(handle) {
   handle.destroying = true
-  return cancel(handle, 0, false).then(() =>
+  return cancelAll(handle, 0, false).then(() =>
     serializeHandle(handle, () =>
       enqueue(async () => {
         // Read the resources only after earlier queued work has settled. In

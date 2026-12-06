@@ -14,27 +14,20 @@ const {
 } = require('./persistent-files.js')
 
 const CHECKPOINT_COMPLETE_FILE = '.qvac-complete'
-const CHECKPOINT_COMPLETE_BYTES = Uint8Array.of(81, 86, 65, 67, 1)
 const CHECKPOINT_GENERATION_PREFIX = '.qvac-data-'
 const CHECKPOINT_GENERATION_VERSION = Uint8Array.of(81, 86, 65, 67, 2)
 let nextCheckpointGeneration = 1
 
-async function hydrateDirectory(module, directory, root, skipInternal = false) {
+async function hydrateDirectory(module, directory, root) {
   module.FS.mkdirTree(root)
   for await (const [name, entry] of directory.entries()) {
-    if (
-      skipInternal &&
-      (name === CHECKPOINT_COMPLETE_FILE || name.startsWith(CHECKPOINT_GENERATION_PREFIX))
-    ) {
-      continue
-    }
     const child = `${root}/${name}`
     if (entry.kind === 'directory') await hydrateDirectory(module, entry, child)
     else await hydrateSource(module, child, await entry.getFile())
   }
 }
 
-async function writeCompletionFile(path, bytes = CHECKPOINT_COMPLETE_BYTES) {
+async function writeCompletionFile(path, bytes) {
   const { directory, name } = await parentDirectory(path, true)
   let destination
   let destinationExisted = true
@@ -157,12 +150,6 @@ async function completionGeneration(directory) {
     const file = await handle.getFile()
     const bytes = new Uint8Array(await file.arrayBuffer())
     if (
-      bytes.byteLength === CHECKPOINT_COMPLETE_BYTES.byteLength &&
-      bytes.every((value, index) => value === CHECKPOINT_COMPLETE_BYTES[index])
-    ) {
-      return ''
-    }
-    if (
       bytes.byteLength <= CHECKPOINT_GENERATION_VERSION.byteLength ||
       !CHECKPOINT_GENERATION_VERSION.every((value, index) => value === bytes[index])
     ) {
@@ -213,15 +200,14 @@ async function hydrateCheckpointTree(module, root) {
   removeMemfsMatchingDirectories(module, root, PAUSE_CHECKPOINT_PREFIX)
   module.FS.mkdirTree(root)
   for (const { name, entry, generation } of completed) {
-    const source = generation === '' ? entry : await entry.getDirectoryHandle(generation)
-    await hydrateDirectory(module, source, `${root}/${name}`, generation === '')
+    await hydrateDirectory(module, await entry.getDirectoryHandle(generation), `${root}/${name}`)
   }
   return true
 }
 
 module.exports = {
-  CHECKPOINT_COMPLETE_BYTES,
   CHECKPOINT_COMPLETE_FILE,
+  PAUSE_CHECKPOINT_PREFIX,
   hydrateCheckpointTree,
   persistCompletedTree
 }

@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -25,15 +26,17 @@
 #include <nlohmann/json.hpp>
 #include <qvac-fabric.h>
 
+#include "handlers/FinetuneParamHandlers.hpp"
 #include "handlers/GenerationParamHandlers.hpp"
-#include "model-interface/ImagePixelLimit.hpp"
+#include "model-interface/FitLoadParams.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/LoadFitNormalization.hpp"
-#include "model-interface/SpeculativeRuntime.hpp"
 
 using json = nlohmann::json;
+using qvac_lib_inference_addon_llama::applyFinetuneParamHandlers;
 using qvac_lib_inference_addon_llama::GenerationParamSource;
 using qvac_lib_inference_addon_llama::LlamaFinetuningParams;
+using qvac_lib_inference_addon_llama::normalizeFitLoad;
 
 // The ggml backends are linked statically and register themselves, so there
 // is no backends directory to load from. Bare gets these from @qvac/fabric.
@@ -72,8 +75,7 @@ EM_ASYNC_JS(
         await Module.qvacPersistPath(
             handle, UTF8ToString(Number(path), Number(pathSize), true));
         return 0;
-      } catch (error) {
-        console.error('Failed to persist browser finetune state', error);
+      } catch {
         return -1;
       }
     });
@@ -94,7 +96,7 @@ struct BrowserJob {
   bool batch = false;
 };
 std::unordered_map<int, std::unordered_map<int, BrowserJob>> browserJobs;
-std::unordered_map<int, int> browserFinetuneJobs;
+std::unordered_set<int> browserFinetuneJobs;
 struct BrowserCacheJob {
   std::string cacheKey;
   bool discard = false;
@@ -293,46 +295,20 @@ void emitError(int handle, int jobId, const std::exception& error) {
       static_cast<int>(payload.size()));
 }
 
-template <typename T>
-void readOptional(const json& source, const char* key, T& field) {
-  if (source.contains(key))
-    field = source.at(key).get<T>();
-}
-
 LlamaFinetuningParams parseFinetuneParams(const json& source) {
   if (!source.is_object())
-    throw std::invalid_argument("Finetuning parameters must be an object");
+    wrongType("params", "object");
+  const GenerationParamSource lookup = jsonSource(source);
+  const auto required = [&lookup](const char* key) {
+    std::optional<std::string> value = lookup.string(key);
+    if (!value.has_value())
+      wrongType(key, "string");
+    return std::move(*value);
+  };
   LlamaFinetuningParams params;
-  params.outputParametersDir =
-      source.at("outputParametersDir").get<std::string>();
-  params.trainDatasetDir = source.at("trainDatasetDir").get<std::string>();
-  readOptional(source, "numberOfEpochs", params.numberOfEpochs);
-  readOptional(source, "learningRate", params.learningRate);
-  readOptional(source, "evalDatasetPath", params.evalDatasetPath);
-  readOptional(source, "contextLength", params.contextLength);
-  readOptional(source, "microBatchSize", params.microBatchSize);
-  readOptional(source, "assistantLossOnly", params.assistantLossOnly);
-  readOptional(source, "checkpointSaveDir", params.checkpointSaveDir);
-  readOptional(source, "loraModules", params.loraModules);
-  readOptional(source, "loraRank", params.loraRank);
-  readOptional(source, "loraAlpha", params.loraAlpha);
-  readOptional(source, "loraInitStd", params.loraInitStd);
-  readOptional(source, "loraSeed", params.loraSeed);
-  readOptional(source, "chatTemplatePath", params.chatTemplatePath);
-  readOptional(source, "checkpointSaveSteps", params.checkpointSaveSteps);
-  readOptional(source, "lrMin", params.lrMin);
-  readOptional(source, "lrScheduler", params.lrScheduler);
-  readOptional(source, "warmupRatio", params.warmupRatio);
-  readOptional(source, "batchSize", params.batchSize);
-  readOptional(source, "weightDecay", params.weightDecay);
-  readOptional(source, "warmupStepsSet", params.warmupStepsSet);
-  readOptional(source, "warmupSteps", params.warmupSteps);
-  readOptional(source, "warmupRatioSet", params.warmupRatioSet);
-  readOptional(source, "validationSplit", params.validationSplit);
-  readOptional(
-      source,
-      "useEvalDatasetForValidation",
-      params.useEvalDatasetForValidation);
+  params.outputParametersDir = required("outputParametersDir");
+  params.trainDatasetDir = required("trainDatasetDir");
+  applyFinetuneParamHandlers(lookup, params);
   return params;
 }
 
@@ -411,44 +387,29 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_create(
 }
 
 // Returns why the fit is unknown, checked in the native order: 0 device
-// memory unavailable, 1 cpu load, 2 LoRA adapter, 3 projector, 4 fit
-// disabled; or -1 with the error in qvac_web_result().
+// memory unavailable, 2 LoRA adapter, 3 projector, 4 fit disabled; or -1 with
+// the error in qvac_web_result(). binding.browser.js answers a cpu load (1)
+// before calling this.
 EMSCRIPTEN_KEEPALIVE int
 qvac_web_validate_fit(const char* path, const char* config) {
   try {
-    auto map = parseConfig(config);
-    if (auto device = map.find("device");
-        device != map.end() && device->second == "cpu") {
-      return 1;
-    }
-    static_cast<void>(image_pixel_limit::takeMaxPixels(map));
-    const auto speculativeConfig =
-        qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
-            map);
-    qvac_lib_inference_addon_llama::speculative::requireDraftModelFile(
-        speculativeConfig);
-    ModelMetaData metadata;
-    metadata.parse(path, "llm-llamacpp");
-    auto normalized = load_fit_normalization::normalizeLoadForFit(
-        path,
-        std::move(map),
-        metadata,
-        {},
-        load_fit_normalization::productionDependencies(
-            LlamaModel::llamaLogCallback));
-    qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
-        speculativeConfig, normalized.params);
-    if (!normalized.params.lora_adapters.empty()) {
+    const common_params params = normalizeFitLoad(path, parseConfig(config));
+    if (!params.lora_adapters.empty()) {
       return 2;
     }
-    if (!normalized.params.mmproj.path.empty()) {
+    if (!params.mmproj.path.empty()) {
       return 3;
     }
-    if (!normalized.params.fit_params) {
+    if (params.tensor_buft_overrides.size() >
+        llama_max_tensor_buft_overrides()) {
+      throw std::invalid_argument(
+          "the load sets more tensor buffer overrides than llama accepts");
+    }
+    if (!params.fit_params) {
       return 4;
     }
     if (const std::string mismatch =
-            common_speculative_draft_mismatch(normalized.params, path);
+            common_speculative_draft_mismatch(params, path);
         !mismatch.empty()) {
       throw std::invalid_argument(
           "the draft model does not match the model: " + mismatch);
@@ -524,11 +485,10 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stage_media(
 EMSCRIPTEN_KEEPALIVE int
 qvac_web_run(int handle, int jobId, const char* messages) {
   try {
-    if (browserFinetuneJobs.contains(handle) || hasLiveCacheOps(handle)) {
+    if (browserFinetuneJobs.contains(handle)) {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
-          "Inference is unavailable while finetuning or a cache operation is "
-          "active");
+          "Inference is unavailable while finetuning");
     }
     LlamaModel& model = instance(handle);
     StagedJobMedia media = takeStagedMedia(handle, jobId);
@@ -598,11 +558,10 @@ qvac_web_submit(int handle, int jobId, int isBatch, const char* data) {
           qvac_errors::general_error::InvalidArgument,
           "Cooperative inference requires a positive job id");
     }
-    if (browserFinetuneJobs.contains(handle) || hasLiveCacheOps(handle)) {
+    if (browserFinetuneJobs.contains(handle)) {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
-          "Inference is unavailable while finetuning or a cache operation is "
-          "active");
+          "Inference is unavailable while finetuning");
     }
     LlamaModel& model = instance(handle);
     if (!model.supportsBatching()) {
@@ -782,6 +741,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_active_slots(int handle) {
 
 EMSCRIPTEN_KEEPALIVE int
 qvac_web_finetune(int handle, int jobId, const char* serializedParams) {
+  bool registered = false;
   try {
     if (jobId <= 0 || browserFinetuneJobs.contains(handle) ||
         (browserJobs.contains(handle) && !browserJobs.at(handle).empty()) ||
@@ -794,32 +754,35 @@ qvac_web_finetune(int handle, int jobId, const char* serializedParams) {
     LlamaModel::Prompt prompt;
     prompt.finetuningParams =
         parseFinetuneParams(json::parse(serializedParams));
+    // Cancel mode 2 (pause) stops with a checkpoint.
+    const auto stop = [jobId, &model](int mode) {
+      model.setFinetuneCancelSavesCheckpoint(
+          mode == 2, {static_cast<uint64_t>(jobId)});
+      model.cancelById(jobId);
+    };
+    const auto stopIfCancelled = [handle, jobId, stop] {
+      if (const int mode = qvac_web_cancel_mode(handle, jobId); mode != 0)
+        stop(mode);
+    };
     prompt.progressCallback =
-        [handle, jobId, &model](
+        [handle, jobId, stop](
             const llama_finetuning_helpers::FinetuneProgressStats& stats) {
           const std::string payload = finetuneProgressJson(stats).dump();
-          const int listenerStop = qvac_web_emit(
-              handle,
-              jobId,
-              "FinetuneProgress",
-              sizeof("FinetuneProgress") - 1,
-              payload.data(),
-              static_cast<int>(payload.size()));
-          if (listenerStop != 0) {
-            // pause() from a progress listener stops with a checkpoint.
-            model.setFinetuneCancelSavesCheckpoint(
-                qvac_web_cancel_mode(handle, jobId) == 2,
-                {static_cast<uint64_t>(jobId)});
-            model.cancelById(jobId);
+          if (qvac_web_emit(
+                  handle,
+                  jobId,
+                  "FinetuneProgress",
+                  sizeof("FinetuneProgress") - 1,
+                  payload.data(),
+                  static_cast<int>(payload.size())) != 0) {
+            stop(qvac_web_cancel_mode(handle, jobId));
           }
         };
-    prompt.controlCallback = [handle, jobId, &model] {
-      const int mode = qvac_web_cancel_mode(handle, jobId);
-      if (mode != 0) {
-        model.setFinetuneCancelSavesCheckpoint(
-            mode == 2, {static_cast<uint64_t>(jobId)});
-        model.cancelById(jobId);
-      }
+    // Runs before each batch: hand the event loop back so a cancel or pause
+    // posted to the worker is seen.
+    prompt.controlCallback = [stopIfCancelled] {
+      emscripten_sleep(0);
+      stopIfCancelled();
     };
     prompt.checkpointCallback = [handle](const std::filesystem::path& path) {
       const std::string value = path.string();
@@ -830,14 +793,10 @@ qvac_web_finetune(int handle, int jobId, const char* serializedParams) {
       }
     };
 
-    browserFinetuneJobs[handle] = jobId;
+    registered = browserFinetuneJobs.insert(handle).second;
     model.jobStarting(jobId);
     emscripten_sleep(0);
-    if (const int mode = qvac_web_cancel_mode(handle, jobId); mode != 0) {
-      model.setFinetuneCancelSavesCheckpoint(
-          mode == 2, {static_cast<uint64_t>(jobId)});
-      model.cancelById(jobId);
-    }
+    stopIfCancelled();
     const std::any output = model.process(std::any(std::move(prompt)), jobId);
     const auto& result = std::any_cast<const FinetuneTerminalResult&>(output);
     const std::string terminal = finetuneTerminalJson(result).dump();
@@ -859,9 +818,10 @@ qvac_web_finetune(int handle, int jobId, const char* serializedParams) {
     browserFinetuneJobs.erase(handle);
     return 0;
   } catch (const std::exception& error) {
-    browserFinetuneJobs.erase(handle);
+    if (registered)
+      browserFinetuneJobs.erase(handle);
     emitError(handle, jobId, error);
-    return 0;
+    return fail(error);
   }
 }
 
@@ -1003,7 +963,6 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_destroy(int handle) {
     }
     stagedMedia.erase(handle);
     browserJobs.erase(handle);
-    browserFinetuneJobs.erase(handle);
     browserCacheJobs.erase(handle);
     instances.erase(handle);
     return 0;

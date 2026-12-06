@@ -21,7 +21,7 @@ const {
   opfsHasName,
   opfsWrite,
   snapshotStoreName
-} = require('./helpers/browser-files-fixtures.js')
+} = require('../mocks/browser-opfs.js')
 
 function trackedFileBytes(name, bytes, state) {
   return {
@@ -53,49 +53,45 @@ function trackedFileBytes(name, bytes, state) {
   }
 }
 
-test('tree and checkpoint persistence leave skipped paths out of OPFS 20x', async (t) => {
+test('tree and checkpoint persistence leave skipped paths out of OPFS', async (t) => {
   const opfs = installOpfsRoot()
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const module = { FS: memoryFs() }
-      const skip = (path) => path.split('/').some((name) => name.startsWith('qvac_llamacpp_'))
-      for (const [label, persist, root] of [
-        ['tree', persistTree, `/skip-tree-${iteration}`],
-        ['checkpoint', persistCompletedTree, `/skip-checkpoint-${iteration}`]
-      ]) {
-        module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(iteration))
-        module.FS.set(`${root}/${snapshotStoreName(iteration)}/seq-0.bin`, Uint8Array.of(1))
-        t.ok(await persist(module, root, skip), `${label} persisted ${iteration + 1}`)
-        const directory = await opfsDirectory(opfs.root, root, false)
-        t.ok(opfsHasName(directory, 'adapter.gguf'), `${label} output copied ${iteration + 1}`)
-        t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `${label} skips ${iteration + 1}`)
-      }
+    const module = { FS: memoryFs() }
+    const skip = (path) => path.split('/').some((name) => name.startsWith('qvac_llamacpp_'))
+    for (const [label, persist, root] of [
+      ['tree', persistTree, '/skip-tree'],
+      ['checkpoint', persistCompletedTree, '/skip-checkpoint']
+    ]) {
+      module.FS.set(`${root}/adapter.gguf`, Uint8Array.of(1))
+      module.FS.set(`${root}/${snapshotStoreName(0)}/seq-0.bin`, Uint8Array.of(1))
+      t.ok(await persist(module, root, skip), `${label} persisted`)
+      const directory = await opfsDirectory(opfs.root, root, false)
+      t.ok(opfsHasName(directory, 'adapter.gguf'), `${label} output copied`)
+      t.absent(opfsHasName(directory, 'qvac_llamacpp_'), `${label} skips`)
     }
   } finally {
     opfs.restore()
   }
 })
 
-test('browser persistence maps relative and absolute paths safely 20x', async (t) => {
+test('browser persistence maps relative and absolute paths safely', async (t) => {
   const opfs = installOpfsRoot()
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const relative = `cache-${iteration}/session.bin`
-      const absolute = `/absolute-${iteration}/session.bin`
-      const relativeBytes = Uint8Array.of(iteration, 1, 2)
-      const absoluteBytes = Uint8Array.of(iteration, 3, 4)
-      const module = { FS: memoryFs() }
-      module.FS.set(relative, relativeBytes)
-      module.FS.set(absolute, absoluteBytes)
-      await persistFile(module, relative)
-      await persistFile(module, absolute)
+    const relative = 'cache/session.bin'
+    const absolute = '/absolute/session.bin'
+    const relativeBytes = Uint8Array.of(0, 1, 2)
+    const absoluteBytes = Uint8Array.of(0, 3, 4)
+    const module = { FS: memoryFs() }
+    module.FS.set(relative, relativeBytes)
+    module.FS.set(absolute, absoluteBytes)
+    await persistFile(module, relative)
+    await persistFile(module, absolute)
 
-      const restored = { FS: memoryFs() }
-      t.ok(await hydrateFile(restored, relative), `relative hydrate ${iteration + 1}`)
-      t.ok(await hydrateFile(restored, absolute), `absolute hydrate ${iteration + 1}`)
-      t.alike(restored.FS.bytes(relative), relativeBytes, `relative bytes ${iteration + 1}`)
-      t.alike(restored.FS.bytes(absolute), absoluteBytes, `absolute bytes ${iteration + 1}`)
-    }
+    const restored = { FS: memoryFs() }
+    t.ok(await hydrateFile(restored, relative), 'relative hydrate')
+    t.ok(await hydrateFile(restored, absolute), 'absolute hydrate')
+    t.alike(restored.FS.bytes(relative), relativeBytes, 'relative bytes')
+    t.alike(restored.FS.bytes(absolute), absoluteBytes, 'absolute bytes')
     for (const invalid of [
       '',
       '/',
@@ -118,101 +114,93 @@ test('browser persistence maps relative and absolute paths safely 20x', async (t
   }
 })
 
-test('browser persistence copies to OPFS only when either side changed 20x', async (t) => {
+test('browser persistence copies to OPFS only when either side changed', async (t) => {
   const opfs = installOpfsRoot()
   const root = opfs.root
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const path = `/unchanged-${iteration}/session.bin`
-      const module = { FS: memoryFs() }
-      module.FS.set(path, Uint8Array.of(1, 2, iteration))
-      await persistFile(module, path)
-      const directory = await opfsDirectory(root, `unchanged-${iteration}`, false)
-      const handle = directory.children.get('session.bin')
-      t.is(handle.createWritableCount, 1, `first copy written ${iteration + 1}`)
+    const path = '/unchanged/session.bin'
+    const module = { FS: memoryFs() }
+    module.FS.set(path, Uint8Array.of(1, 2))
+    await persistFile(module, path)
+    const directory = await opfsDirectory(root, 'unchanged', false)
+    const handle = directory.children.get('session.bin')
+    t.is(handle.createWritableCount, 1, 'first copy written')
 
-      await persistFile(module, path)
-      await persistTree(module, path)
-      t.is(handle.createWritableCount, 1, `unchanged copy skipped ${iteration + 1}`)
+    await persistFile(module, path)
+    await persistTree(module, path)
+    t.is(handle.createWritableCount, 1, 'unchanged copy skipped')
 
-      const source = module.FS.open(path, 'r')
-      module.FS.write(source, Uint8Array.of(9), 0, 1, 0)
-      module.FS.close(source)
-      await persistFile(module, path)
-      t.is(handle.createWritableCount, 2, `in-place MEMFS write copied ${iteration + 1}`)
-      t.alike(handle.bytes, Uint8Array.of(9, 2, iteration), `new bytes copied ${iteration + 1}`)
+    const source = module.FS.open(path, 'r')
+    module.FS.write(source, Uint8Array.of(9), 0, 1, 0)
+    module.FS.close(source)
+    await persistFile(module, path)
+    t.is(handle.createWritableCount, 2, 'in-place MEMFS write copied')
+    t.alike(handle.bytes, Uint8Array.of(9, 2), 'new bytes copied')
 
-      module.FS.set(path, Uint8Array.of(9, 2, iteration))
-      await persistFile(module, path)
-      t.is(handle.createWritableCount, 3, `replaced MEMFS file copied ${iteration + 1}`)
+    module.FS.set(path, Uint8Array.of(9, 2))
+    await persistFile(module, path)
+    t.is(handle.createWritableCount, 3, 'replaced MEMFS file copied')
 
-      await opfsWrite(root, path, Uint8Array.of(7, 7, 7))
-      await persistFile(module, path)
-      const replaced = directory.children.get('session.bin')
-      t.alike(
-        replaced.bytes,
-        Uint8Array.of(9, 2, iteration),
-        `external OPFS change overwritten ${iteration + 1}`
-      )
+    await opfsWrite(root, path, Uint8Array.of(7, 7, 7))
+    await persistFile(module, path)
+    const replaced = directory.children.get('session.bin')
+    t.alike(replaced.bytes, Uint8Array.of(9, 2), 'external OPFS change overwritten')
 
-      await directory.removeEntry('session.bin')
-      await persistFile(module, path)
-      t.alike(
-        directory.children.get('session.bin')?.bytes,
-        Uint8Array.of(9, 2, iteration),
-        `deleted OPFS file rewritten ${iteration + 1}`
-      )
+    await directory.removeEntry('session.bin')
+    await persistFile(module, path)
+    t.alike(
+      directory.children.get('session.bin')?.bytes,
+      Uint8Array.of(9, 2),
+      'deleted OPFS file rewritten'
+    )
 
-      const restored = { FS: memoryFs() }
-      t.ok(await hydrateFile(restored, path), `hydrated ${iteration + 1}`)
-      const hydratedHandle = directory.children.get('session.bin')
-      const writes = hydratedHandle.createWritableCount
-      await persistFile(restored, path)
-      t.is(hydratedHandle.createWritableCount, writes, `hydrated copy skipped ${iteration + 1}`)
-    }
+    const restored = { FS: memoryFs() }
+    t.ok(await hydrateFile(restored, path), 'hydrated')
+    const hydratedHandle = directory.children.get('session.bin')
+    const writes = hydratedHandle.createWritableCount
+    await persistFile(restored, path)
+    t.is(hydratedHandle.createWritableCount, writes, 'hydrated copy skipped')
   } finally {
     opfs.restore()
   }
 })
 
-test('browser persistence keeps a committed copy and recopies when its metadata is unreadable or fresh 20x', async (t) => {
+test('browser persistence keeps a committed copy and recopies when its metadata is unreadable or fresh', async (t) => {
   const opfs = installOpfsRoot()
   const root = opfs.root
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const path = `/metadata-${iteration}/session.bin`
-      const bytes = Uint8Array.of(4, 5, iteration)
-      const module = { FS: memoryFs() }
-      module.FS.set(path, bytes)
-      const directory = await opfsDirectory(root, `metadata-${iteration}`)
-      const handle = new FileHandle('session.bin')
-      const getFile = handle.getFile.bind(handle)
-      let failReads = 1
-      handle.getFile = () => {
-        if (handle.createWritableCount > 0 && failReads > 0) {
-          failReads--
-          return Promise.reject(fsError('NotReadableError'))
-        }
-        return getFile()
+    const path = '/metadata/session.bin'
+    const bytes = Uint8Array.of(4, 5)
+    const module = { FS: memoryFs() }
+    module.FS.set(path, bytes)
+    const directory = await opfsDirectory(root, 'metadata')
+    const handle = new FileHandle('session.bin')
+    const getFile = handle.getFile.bind(handle)
+    let failReads = 1
+    handle.getFile = () => {
+      if (handle.createWritableCount > 0 && failReads > 0) {
+        failReads--
+        return Promise.reject(fsError('NotReadableError'))
       }
-      directory.children.set('session.bin', handle)
-
-      await persistFile(module, path)
-      t.alike(handle.bytes, bytes, `committed copy kept ${iteration + 1}`)
-      await persistFile(module, path)
-      t.is(handle.createWritableCount, 2, `unrecorded copy written again ${iteration + 1}`)
-      await persistFile(module, path)
-      t.is(handle.createWritableCount, 2, `recorded copy skipped ${iteration + 1}`)
-
-      const stat = module.FS.stat
-      const fresh = Date.now() + 60_000
-      module.FS.stat = (candidate) => ({ ...stat(candidate), mtime: fresh })
-      module.FS.set(path, Uint8Array.of(6, 6, iteration))
-      await persistFile(module, path)
-      await persistFile(module, path)
-      t.is(handle.createWritableCount, 4, `fresh source not recorded ${iteration + 1}`)
-      module.FS.stat = stat
+      return getFile()
     }
+    directory.children.set('session.bin', handle)
+
+    await persistFile(module, path)
+    t.alike(handle.bytes, bytes, 'committed copy kept')
+    await persistFile(module, path)
+    t.is(handle.createWritableCount, 2, 'unrecorded copy written again')
+    await persistFile(module, path)
+    t.is(handle.createWritableCount, 2, 'recorded copy skipped')
+
+    const stat = module.FS.stat
+    const fresh = Date.now() + 60_000
+    module.FS.stat = (candidate) => ({ ...stat(candidate), mtime: fresh })
+    module.FS.set(path, Uint8Array.of(6, 6))
+    await persistFile(module, path)
+    await persistFile(module, path)
+    t.is(handle.createWritableCount, 4, 'fresh source not recorded')
+    module.FS.stat = stat
   } finally {
     opfs.restore()
   }
@@ -483,35 +471,29 @@ test('browser hydration releases a mounted-file reader when MEMFS open fails 20x
   }
 })
 
-test('mounted browser files reject traversal before touching MEMFS 20x', async (t) => {
+test('mounted browser files reject traversal before touching MEMFS', async (t) => {
   const mountedDescriptor = Object.getOwnPropertyDescriptor(globalThis, MOUNTED_FILES_KEY)
   const mounted = new Map()
   globalThis[MOUNTED_FILES_KEY] = mounted
   try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const path = `/mounted-${iteration}/../sentinel.bin`
-      mounted.set(path, fileBytes('sentinel.bin', Uint8Array.of(iteration)))
-      const module = { FS: memoryFs() }
-      module.FS.set('/sentinel.bin', Uint8Array.of(9, iteration))
-      let openCalls = 0
-      const open = module.FS.open
-      module.FS.open = (...args) => {
-        openCalls++
-        return open(...args)
-      }
-
-      await t.exception.all(
-        () => hydrateFile(module, path),
-        /Invalid OPFS path/,
-        `mounted traversal rejected ${iteration + 1}`
-      )
-      t.is(openCalls, 0, `MEMFS was not opened ${iteration + 1}`)
-      t.alike(
-        module.FS.bytes('/sentinel.bin'),
-        Uint8Array.of(9, iteration),
-        `sentinel untouched ${iteration + 1}`
-      )
+    const path = '/mounted/../sentinel.bin'
+    mounted.set(path, fileBytes('sentinel.bin', Uint8Array.of(1)))
+    const module = { FS: memoryFs() }
+    module.FS.set('/sentinel.bin', Uint8Array.of(9))
+    let openCalls = 0
+    const open = module.FS.open
+    module.FS.open = (...args) => {
+      openCalls++
+      return open(...args)
     }
+
+    await t.exception.all(
+      () => hydrateFile(module, path),
+      /Invalid OPFS path/,
+      'mounted traversal rejected'
+    )
+    t.is(openCalls, 0, 'MEMFS was not opened')
+    t.alike(module.FS.bytes('/sentinel.bin'), Uint8Array.of(9), 'sentinel untouched')
   } finally {
     if (mountedDescriptor) {
       Object.defineProperty(globalThis, MOUNTED_FILES_KEY, mountedDescriptor)

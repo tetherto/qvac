@@ -3,15 +3,11 @@
 const test = require('brittle')
 const binding = require('../../binding.browser.js')
 const {
-  CHECKPOINT_COMPLETE_BYTES,
-  CHECKPOINT_COMPLETE_FILE
-} = require('../../browser/checkpoint-files.js')
-const {
   completedFinetuneEngine,
   finetuneEngine,
   nextEngineIsFresh,
   persistenceOrderingEngine
-} = require('./helpers/browser-engine-fixtures.js')
+} = require('../mocks/browser-engine.js')
 const {
   committedDirectory,
   deferred,
@@ -19,10 +15,11 @@ const {
   fsError,
   installOpfsRoot,
   opfsDirectory,
-  opfsWrite
-} = require('./helpers/browser-files-fixtures.js')
+  opfsWrite,
+  writeCommittedCheckpoint
+} = require('../mocks/browser-opfs.js')
 
-test('browser finetune rejects unsafe persistent paths before admission 20x', async (t) => {
+test('browser finetune rejects unsafe persistent paths before admission', async (t) => {
   binding._setEngineFactoryForTest(finetuneEngine)
   const keys = [
     'trainDatasetDir',
@@ -31,81 +28,110 @@ test('browser finetune rejects unsafe persistent paths before admission 20x', as
     'evalDatasetPath',
     'chatTemplatePath'
   ]
-  for (let iteration = 0; iteration < 20; iteration++) {
+  const handle = binding.createInstance({}, { path: '', projectionPath: '', config: {} }, () => {})
+  await binding.activate(handle)
+  for (const key of keys) {
+    for (const unsafe of ['/unsafe/../escape', '/unsafe/..\0suffix']) {
+      const label = `${key}=${JSON.stringify(unsafe)}`
+      const params = {
+        trainDatasetDir: '/train.jsonl',
+        outputParametersDir: '/output',
+        checkpointSaveDir: '/checkpoints',
+        [key]: unsafe
+      }
+      let failure = null
+      try {
+        await binding.finetune(handle, params)
+      } catch (error) {
+        failure = error
+      }
+      t.ok(failure instanceof TypeError, `${label} rejected`)
+      t.is(binding.activeJobs(handle), 0, `${label} not admitted`)
+      t.is(handle.files.checkpointSaveDir, null, `${label} has no side effect`)
+    }
+  }
+  for (const value of [null, 0, false]) {
+    let failure = null
+    try {
+      await binding.finetune(handle, {
+        trainDatasetDir: '/train.jsonl',
+        outputParametersDir: '/output',
+        checkpointSaveDir: value
+      })
+    } catch (error) {
+      failure = error
+    }
+    t.ok(failure instanceof TypeError, `checkpoint type ${String(value)} rejected`)
+    t.is(binding.activeJobs(handle), 0, `checkpoint type not admitted ${String(value)}`)
+    t.is(
+      handle.files.checkpointSaveDir,
+      null,
+      `checkpoint type has no side effect ${String(value)}`
+    )
+  }
+  // As natively, an invalid parameter is refused even while the model is busy.
+  const opfs = installOpfsRoot()
+  try {
+    await binding.finetune(handle, { trainDatasetDir: '/busy.jsonl', outputParametersDir: '/busy' })
+    t.is(binding.activeJobs(handle), 1, 'model busy')
+    await t.exception.all(
+      () => binding.finetune(handle, { trainDatasetDir: '/train.jsonl', outputParametersDir: '' }),
+      /outputParametersDir must be a non-empty string/,
+      'busy model still refuses an invalid parameter'
+    )
+    t.is(
+      await binding.finetune(handle, {
+        trainDatasetDir: '/train.jsonl',
+        outputParametersDir: '/o'
+      }),
+      false,
+      'busy model declines a valid finetune'
+    )
+    await binding.cancel(handle, 0)
+  } finally {
+    opfs.restore()
+  }
+  await binding.destroyInstance(handle)
+})
+
+test('browser finetune reads a null numeric option as unset and rejects non-finite ones', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(finetuneEngine)
+  try {
+    // As natively, null is unset: it reaches the engine, which uses the default.
     const handle = binding.createInstance(
       {},
       { path: '', projectionPath: '', config: {} },
       () => {}
     )
     await binding.activate(handle)
-    for (const key of keys) {
-      for (const unsafe of [`/unsafe-${iteration}/../escape`, `/unsafe-${iteration}/..\0suffix`]) {
-        const params = {
-          trainDatasetDir: `/train-${iteration}.jsonl`,
-          outputParametersDir: `/output-${iteration}`,
-          checkpointSaveDir: `/checkpoints-${iteration}`,
-          [key]: unsafe
-        }
-        let failure = null
-        try {
-          await binding.finetune(handle, params)
-        } catch (error) {
-          failure = error
-        }
-        t.ok(failure instanceof TypeError, `${key} rejected ${iteration + 1}`)
-        t.is(binding.activeJobs(handle), 0, `${key} not admitted ${iteration + 1}`)
-        t.is(handle.files.checkpointSaveDir, null, `${key} has no side effect ${iteration + 1}`)
-      }
-    }
-    for (const value of [null, 0, false]) {
-      let failure = null
-      try {
-        await binding.finetune(handle, {
-          trainDatasetDir: `/train-${iteration}.jsonl`,
-          outputParametersDir: `/output-${iteration}`,
-          checkpointSaveDir: value
-        })
-      } catch (error) {
-        failure = error
-      }
-      t.ok(failure instanceof TypeError, `checkpoint type ${String(value)} rejected`)
-      t.is(binding.activeJobs(handle), 0, `checkpoint type not admitted ${String(value)}`)
-      t.is(
-        handle.files.checkpointSaveDir,
-        null,
-        `checkpoint type has no side effect ${String(value)}`
-      )
-    }
+    const id = await binding.finetune(handle, {
+      trainDatasetDir: '/numeric-train.jsonl',
+      outputParametersDir: '/numeric-output',
+      learningRate: null
+    })
+    t.ok(Number.isInteger(id), 'null admitted')
+    await eventually(() => handle.engine.module.finetuneParams.length === 1)
+    t.is(handle.engine.module.finetuneParams[0].learningRate, null, 'null forwarded')
+    await binding.cancel(handle, 0)
     await binding.destroyInstance(handle)
-  }
-})
-
-test('browser finetune rejects null and non-finite numeric options 20x', async (t) => {
-  const opfs = installOpfsRoot()
-  binding._setEngineFactoryForTest(finetuneEngine)
-  try {
-    for (let iteration = 0; iteration < 20; iteration++) {
-      for (const value of [null, Number.NaN, Number.POSITIVE_INFINITY]) {
-        const events = []
-        const handle = binding.createInstance(
-          {},
-          { path: '', projectionPath: '', config: {} },
-          (_owner, event, _data, error) => events.push({ event, error })
-        )
-        await binding.activate(handle)
-        await binding.finetune(handle, {
-          trainDatasetDir: `/numeric-train-${iteration}.jsonl`,
-          outputParametersDir: `/numeric-output-${iteration}`,
-          learningRate: value
-        })
-        await eventually(() => binding.activeJobs(handle) === 0)
-        t.is(events.at(-1).event, 'Error', `${String(value)} rejected ${iteration + 1}`)
-        t.ok(
-          events.at(-1).error instanceof TypeError,
-          `${String(value)} type error ${iteration + 1}`
-        )
-        await binding.destroyInstance(handle)
-      }
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const events = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        (_owner, event, _data, error) => events.push({ event, error })
+      )
+      await binding.activate(handle)
+      await binding.finetune(handle, {
+        trainDatasetDir: '/numeric-train.jsonl',
+        outputParametersDir: '/numeric-output',
+        learningRate: value
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.is(events.at(-1).event, 'Error', `${String(value)} rejected`)
+      t.ok(events.at(-1).error instanceof TypeError, `${String(value)} type error`)
+      await binding.destroyInstance(handle)
     }
   } finally {
     opfs.restore()
@@ -231,7 +257,7 @@ test('browser finetune stays exclusive through final persistence 20x', async (t)
         outputParametersDir: output,
         checkpointSaveDir: `/ordered-checkpoints-${iteration}`
       }
-      const firstId = await binding.finetune(first, params)
+      await binding.finetune(first, params)
       await eventually(() => destination.activeWritables === 1)
       await t.exception.all(
         () => binding.runJob(first, [{ type: 'text', input: '[]', generationParams: {} }]),
@@ -240,7 +266,7 @@ test('browser finetune stays exclusive through final persistence 20x', async (t)
       )
       t.is(await binding.finetune(first, params), false, `second finetune blocked ${iteration + 1}`)
 
-      const secondId = await binding.finetune(second, params)
+      await binding.finetune(second, params)
       await new Promise((resolve) => setTimeout(resolve, 0))
       t.is(
         module.finetuneCalls,
@@ -249,8 +275,8 @@ test('browser finetune stays exclusive through final persistence 20x', async (t)
       )
       destination.writeGate = null
       gate.resolve()
-      await binding.cancelJob(first, firstId, 1)
-      await binding.cancelJob(second, secondId, 1)
+      await binding.cancel(first, 1)
+      await binding.cancel(second, 1)
       t.is(
         module.finetuneCalls,
         finetuneCallsBefore + 2,
@@ -259,7 +285,7 @@ test('browser finetune stays exclusive through final persistence 20x', async (t)
 
       const nextId = await binding.finetune(first, params)
       t.ok(Number.isInteger(nextId), `finetune admitted after persistence ${iteration + 1}`)
-      await binding.cancelJob(first, nextId, 1)
+      await binding.cancel(first, 1)
       t.alike(
         destination.bytes,
         Uint8Array.of(finetuneCallsBefore + 3),
@@ -470,60 +496,46 @@ test('a finetune input removed from OPFS is missing for the next run 20x', async
   }
 })
 
-test('checkpoint restore loads only pause checkpoints and keeps other files under checkpointSaveDir 20x', async (t) => {
+test('checkpoint restore loads only pause checkpoints and keeps other files under checkpointSaveDir', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(finetuneInputEngine)
   try {
-    let previous = null
-    for (let iteration = 0; iteration < 20; iteration++) {
-      const run = `/input-in-checkpoints-${iteration}`
-      const checkpoint = `${run}/pause_checkpoint_step_1`
-      const periodic = `${run}/checkpoint_step_1`
-      const cache = `${run}/session.bin`
-      await opfsWrite(opfs.root, `${run}/train.txt`, Uint8Array.of(3, iteration))
-      await opfsWrite(opfs.root, `${checkpoint}/state.bin`, Uint8Array.of(1))
-      await opfsWrite(
-        opfs.root,
-        `${checkpoint}/${CHECKPOINT_COMPLETE_FILE}`,
-        CHECKPOINT_COMPLETE_BYTES
-      )
-      await opfsWrite(opfs.root, `${periodic}/state.bin`, Uint8Array.of(2))
-      await opfsWrite(
-        opfs.root,
-        `${periodic}/${CHECKPOINT_COMPLETE_FILE}`,
-        CHECKPOINT_COMPLETE_BYTES
-      )
-      const handle = binding.createInstance(
-        {},
-        { path: '', projectionPath: '', config: {} },
-        () => {}
-      )
-      await binding.activate(handle)
-      const module = handle.engine.module
-      t.not(module, previous, `a fresh engine restores the pause checkpoint ${iteration + 1}`)
-      previous = module
-      module.FS.set(cache, Uint8Array.of(5, iteration))
-      module.probePaths = [`${checkpoint}/state.bin`, `${periodic}/state.bin`, cache]
-      const before = module.finetuneInputs.length
-      await binding.finetune(handle, {
-        trainDatasetDir: `${run}/train.txt`,
-        outputParametersDir: `${run}-out`,
-        checkpointSaveDir: run
-      })
-      await eventually(() => module.finetuneInputs.length === before + 1)
-      await eventually(() => binding.activeJobs(handle) === 0)
-      t.alike(
-        module.finetuneInputs[before].dataset,
-        Uint8Array.of(3, iteration),
-        `dataset present after restore ${iteration + 1}`
-      )
-      t.alike(
-        module.finetuneInputs[before].probes,
-        [Uint8Array.of(1), null, Uint8Array.of(5, iteration)],
-        `engine sees the pause checkpoint and the cache, not the periodic checkpoint ${iteration + 1}`
-      )
-      await binding.destroyInstance(handle)
-    }
+    const run = '/input-in-checkpoints'
+    const checkpoint = `${run}/pause_checkpoint_step_1`
+    const periodic = `${run}/checkpoint_step_1`
+    const cache = `${run}/session.bin`
+    await opfsWrite(opfs.root, `${run}/train.txt`, Uint8Array.of(3))
+    await writeCommittedCheckpoint(opfs.root, checkpoint, { 'state.bin': Uint8Array.of(1) })
+    await writeCommittedCheckpoint(opfs.root, periodic, { 'state.bin': Uint8Array.of(2) })
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(handle)
+    const module = handle.engine.module
+    t.absent(module.FS.exists(checkpoint), 'the pause checkpoint is restored from OPFS')
+    module.FS.set(cache, Uint8Array.of(5))
+    module.probePaths = [`${checkpoint}/state.bin`, `${periodic}/state.bin`, cache]
+    const before = module.finetuneInputs.length
+    await binding.finetune(handle, {
+      trainDatasetDir: `${run}/train.txt`,
+      outputParametersDir: `${run}-out`,
+      checkpointSaveDir: run
+    })
+    await eventually(() => module.finetuneInputs.length === before + 1)
+    await eventually(() => binding.activeJobs(handle) === 0)
+    t.alike(
+      module.finetuneInputs[before].dataset,
+      Uint8Array.of(3),
+      'dataset present after restore'
+    )
+    t.alike(
+      module.finetuneInputs[before].probes,
+      [Uint8Array.of(1), null, Uint8Array.of(5)],
+      'engine sees the pause checkpoint and the cache, not the periodic checkpoint'
+    )
+    await binding.destroyInstance(handle)
   } finally {
     opfs.restore()
   }

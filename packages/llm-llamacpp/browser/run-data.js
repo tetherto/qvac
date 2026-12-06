@@ -135,4 +135,4 @@ function stringify(value) {
   })
 }
 
-module.exports = { prepareRunData }
+module.exports = { prepareRunData, stringify }
