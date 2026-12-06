@@ -244,6 +244,8 @@ async function call(handle, name, types, args, prepare) {
   try {
     if (prepare) prepare(module)
     const status = await module.ccall(name, 'number', types, args, { async: true })
+    // Retired while this call was suspended: its result is gone with the engine.
+    if (engine.failure) throw engine.failure
     return check(module, status)
   } catch (error) {
     if (isFatalWasmError(error)) poison(engine, error)

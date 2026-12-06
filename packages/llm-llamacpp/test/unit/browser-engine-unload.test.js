@@ -580,9 +580,13 @@ test('a fatal error copying a checkpoint during finetuning retires the engine', 
             }
           )
         }
-        if (name === 'qvac_web_result') return '{}'
+        if (name === 'qvac_web_result') {
+          module.resultReads++
+          return '{}'
+        }
         return 0
-      }
+      },
+      resultReads: 0
     }
     // Only the first copy fails: the copy retried at the run's end succeeds.
     const stat = module.FS.stat
@@ -611,6 +615,7 @@ test('a fatal error copying a checkpoint during finetuning retires the engine', 
     })
     await eventually(() => binding.activeJobs(handle) === 0)
     t.ok(handle.failure, 'the engine is retired')
+    t.is(module.resultReads, 0, 'the retired engine is not asked for a result')
     await binding.destroyInstance(handle)
     t.ok(await nextEngineIsFresh(module), 'the next load is fresh')
   } finally {

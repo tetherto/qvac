@@ -128,6 +128,81 @@ test('a fatal error while unmounting retires the engine', async (t) => {
   }
 })
 
+test('a fatal error in mount cleanup is not hidden by the failure before it', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  const mounted = new Map()
+  globalThis[MOUNTED_FILES_KEY] = mounted
+  binding._setEngineFactoryForTest(fitValidationEngine)
+  const gguf = Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0])
+  try {
+    mounted.set('/models/model.gguf', fileBytes('model.gguf', gguf))
+    mounted.set('/models/projector.gguf', fileBytes('projector.gguf', gguf))
+
+    // A failed mount, then a fatal removal of its folder.
+    const peer = binding.createInstance({}, { path: '', projectionPath: '', config: {} }, () => {})
+    await binding.activate(peer)
+    peer.engine.module.FS.mount = () => {
+      throw new Error('mount failed')
+    }
+    peer.engine.module.FS.rmdir = () => {
+      throw new WebAssembly.RuntimeError('aborted')
+    }
+    await t.exception(
+      () => binding.assessFit({ modelPath: '/models/model.gguf' }),
+      /aborted/,
+      'assessFit reports the abort'
+    )
+    t.ok(peer.failure, 'the peer model sees the engine retired')
+    await binding.destroyInstance(peer)
+
+    // A failed unmount, then a fatal one.
+    const model = binding.createInstance(
+      {},
+      { path: '/models/model.gguf', projectionPath: '/models/projector.gguf', config: {} },
+      () => {}
+    )
+    await binding.activate(model)
+    let unmounts = 0
+    model.engine.module.FS.unmount = () => {
+      unmounts++
+      if (unmounts === 1) throw new Error('unmount failed')
+      throw new WebAssembly.RuntimeError('aborted')
+    }
+    const unloadError = await binding.destroyInstance(model).then(
+      () => null,
+      (error) => error
+    )
+    t.is(unmounts, 2, 'both mounts were unmounted')
+    t.is(unloadError, null, 'unload completes')
+    t.ok(model.failure, 'unload retires the engine')
+
+    // A failed unmount, then a fatal removal of the next mount's folder.
+    const other = binding.createInstance(
+      {},
+      { path: '/models/model.gguf', projectionPath: '/models/projector.gguf', config: {} },
+      () => {}
+    )
+    await binding.activate(other)
+    let failedUnmount = false
+    other.engine.module.FS.unmount = () => {
+      if (failedUnmount) return
+      failedUnmount = true
+      throw new Error('unmount failed')
+    }
+    other.engine.module.FS.rmdir = () => {
+      throw new WebAssembly.RuntimeError('aborted')
+    }
+    const otherError = await binding.destroyInstance(other).then(
+      () => null,
+      (error) => error
+    )
+    t.is(otherError, null, 'unload after a fatal removal completes')
+    t.ok(other.failure, 'a fatal removal retires the engine')
+  } finally {
+    globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
 test('browser assessFit validates through the engine and reports unknown', async (t) => {
   const previous = globalThis[MOUNTED_FILES_KEY]
   const mounted = new Map()

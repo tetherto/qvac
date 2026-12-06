@@ -1,6 +1,7 @@
 'use strict'
 
 const { ensureParentDirectory } = require('./cache-files.js')
+const { isFatalWasmError } = require('./fatal-error.js')
 const { MOUNTED_FILES_KEY } = require('./model-files.js')
 
 const COPY_CHUNK_BYTES = 1024 * 1024
@@ -8,10 +9,6 @@ const pathWrites = new Map()
 // Per engine module: what each OPFS path last received, so a copy whose MEMFS
 // source and OPFS destination are both unchanged is skipped.
 const persistedCopies = new WeakMap()
-
-function isFatalWasmError(error) {
-  return error instanceof WebAssembly.RuntimeError || error?.name === 'RuntimeError'
-}
 
 function hasOpfs() {
   return typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function'
