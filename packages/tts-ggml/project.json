@@ -290,6 +290,14 @@
           "ci": {
             "runner": "linux_ubuntu2204_x64"
           }
+        },
+        "win32-x64": {
+          "commands": [
+            "pnpm run test:cpp:build"
+          ],
+          "ci": {
+            "runner": "win_2025_x64"
+          }
         }
       },
       "dependsOn": [
@@ -327,6 +335,14 @@
         "linux-x64": {
           "ci": {
             "runner": "linux_ubuntu2204_x64"
+          }
+        },
+        "win32-x64": {
+          "commands": [
+            "cd build && tts_ggml_tests.exe --gtest_filter=-*RealGguf* --gtest_output=xml:cpp-test-results.xml"
+          ],
+          "ci": {
+            "runner": "win_2025_x64"
           }
         }
       },
