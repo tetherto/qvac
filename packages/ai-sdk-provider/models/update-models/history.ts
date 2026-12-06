@@ -1,6 +1,5 @@
 import fs from 'fs'
 
-import { generateExportName } from './naming.ts'
 import type { CurrentModel, ProcessedModel } from './types.ts'
 import { getCommitHash } from './utils.ts'
 
@@ -54,20 +53,68 @@ export function compareModels(
   return { added, removed }
 }
 
-export function assignNames(models: ProcessedModel[]): (ProcessedModel & { name: string })[] {
-  const usedNames = new Set<string>()
-  return models.map((m) => ({
-    ...m,
-    name: generateExportName({
-      path: m.registryPath,
-      engine: m.engine,
-      name: m.modelName,
-      quantization: m.quantization,
-      params: m.params,
-      tags: m.tags,
-      usedNames
-    })
-  }))
+type NamedModel = ProcessedModel & { name: string }
+
+// Picks the added entries out of the named catalog, so history lists them
+// under the names the generated file gives them.
+export function assignNames(named: NamedModel[], added: ProcessedModel[]): NamedModel[] {
+  const key = (m: ProcessedModel) => `${m.registrySource}:${m.registryPath}`
+  const addedKeys = new Set(added.map(key))
+  return named.filter((m) => addedKeys.has(key(m)))
+}
+
+// The names the catalog exports as model constants, without the compatibility
+// aliases (those copy an `allModels` entry under their old name).
+export function loadPublishedNames(outputFile: string): Set<string> {
+  if (!fs.existsSync(outputFile)) return new Set()
+  const content = fs.readFileSync(outputFile, 'utf-8')
+  return new Set(
+    [...content.matchAll(/^export const (\w+): ModelConstant<[^>]+> =\s*allModels\[/gm)].map(
+      (m) => m[1]!
+    )
+  )
+}
+
+// A published name must keep loading the same model, and a model must keep
+// its published name. A name may follow its file to a new revision or storage
+// location, which keeps the filename, but it must never pass to a different
+// file. A file that stays in the catalog under a new name must keep its old
+// one as a compatibility alias of the new name: names can change when another
+// file joins or leaves a clash, and that must not drop a constant apps use.
+export function assertNamesKeepTheirFiles(
+  named: NamedModel[],
+  current: CurrentModel[],
+  published: ReadonlySet<string>,
+  aliases: Readonly<Record<string, string>>
+): void {
+  const previous = new Map(current.map((m) => [m.name, m.registryPath]))
+  const nameByPath = new Map(named.map((m) => [m.registryPath, m.name]))
+  const filename = (registryPath: string) => registryPath.split('/').pop()
+
+  const moved = named.flatMap((m) => {
+    const before = previous.get(m.name)
+    if (before === undefined || filename(before) === filename(m.registryPath)) return []
+    return [`${m.name}: ${before} -> ${m.registryPath}`]
+  })
+  const dropped = current.flatMap(({ name, registryPath }) => {
+    const now = nameByPath.get(registryPath)
+    if (!published.has(name) || now === undefined || now === name || aliases[name] === now) {
+      return []
+    }
+    return [`${name}: renamed to ${now}`]
+  })
+
+  const problems = [
+    ...(moved.length > 0 ? [`Published names would load a different file:`, ...moved] : []),
+    ...(dropped.length > 0 ? [`Published names would disappear:`, ...dropped] : [])
+  ]
+  if (problems.length > 0) {
+    throw new Error(
+      `${problems.join('\n  ')}\n` +
+        'Keep each name on its file: give the new file another name, or keep the old name ' +
+        'as an alias of the new one in update-models/codegen.ts.'
+    )
+  }
 }
 
 export function separateUpdates(

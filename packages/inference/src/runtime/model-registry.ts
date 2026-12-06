@@ -3,6 +3,7 @@ import type { CanonicalModelType, ModelFitProbe, ToolDialect } from '@/schemas/i
 import { getEngineLogger } from '@/logging/index'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { canonicalConfigString } from '@/utils/formatting'
+import { releaseModelFileHolds } from '@/runtime/model-file-holds'
 
 const logger = getEngineLogger()
 
@@ -246,6 +247,7 @@ export async function unloadAllModels(): Promise<void> {
       )
     }
     modelRegistry.delete(modelId)
+    releaseModelFileHolds(modelId)
   }
 
   logger.info(`Unloaded ${modelIds.length} models`)

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from '@/schemas/backends-dir'
 import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 
 // === BCI (whisper.cpp) engine config ===
@@ -103,12 +104,7 @@ export const bciConfigSchema = z.object({
   bciConfig: bciSessionConfigSchema,
   contextParams: bciContextParamsSchema,
   miscConfig: bciMiscConfigSchema,
-  backendsDir: z
-    .string()
-    .optional()
-    .describe(
-      'Directory scanned as given for the ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships. The first load or fit check in a process decides; later values are ignored.'
-    ),
+  backendsDir: ignoredBackendsDirField,
   embedderModelSrc: modelSrcInputSchema
     .optional()
     .describe('BCI embedder model source (neural-signal embedder weights).')

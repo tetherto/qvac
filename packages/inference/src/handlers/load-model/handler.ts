@@ -13,7 +13,8 @@ import {
 } from '@/schemas/index'
 import { loadModel } from '@/plugins/ops/load-model'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
-import { createResolveSession } from '@/handlers/load-model/resolve-session'
+import { createResolveSession, type ResolveSession } from '@/handlers/load-model/resolve-session'
+import { attachModelFileHolds } from '@/runtime/model-file-holds'
 import { nowMs, generateProfileId } from '@/profiling/clock'
 import { getModelEntry, updateModelConfig } from '@/runtime/model-registry'
 import {
@@ -33,11 +34,11 @@ import {
   ModelTypeMismatchError,
   ModelNotFoundError,
   ModelLoadFailedError,
-  ModelRegistryBusyError,
   PluginLoadConfigValidationFailedError,
   PluginNotFoundError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { withoutBackendsDir } from '@/utils/backends-dir'
 import { formatZodError } from '@/utils/zod-error'
 import { getPlugin } from '@/plugins/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
@@ -81,13 +82,16 @@ export async function handleLoadModel(
   const log = withRequestContext(getEngineLogger(), ctx)
   log.debug(`loadModel start modelSrc=${String(modelSrc ?? '')}`)
 
+  // Releases the file marks of a load that fails.
+  let resolveSession: ResolveSession | undefined
   try {
     const plugin = getPlugin(canonicalModelType)
     if (!plugin) {
       throw new PluginNotFoundError(canonicalModelType)
     }
 
-    let resolvedModelConfig = request.modelConfig ?? {}
+    const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
+    let resolvedModelConfig = requestModelConfig ?? {}
 
     const parseResult = plugin.loadConfigSchema.safeParse(resolvedModelConfig)
     if (!parseResult.success) {
@@ -113,6 +117,7 @@ export async function handleLoadModel(
       },
       security: { requireHttpChecksum, requireSecureTransport }
     })
+    resolveSession = session
 
     const primaryResolve = session.resolvePrimaryModelPath(modelSrc, fallbackSrc)
 
@@ -149,7 +154,7 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const identityConfig = modelConfigIdentity(canonicalModelType, request.modelConfig)
+    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
     const configStr = canonicalConfigString(identityConfig)
     const modelHashInput = `${request.modelType}:${modelSrc}:${configStr}`
     const modelId = generateShortHash(modelHashInput)
@@ -198,6 +203,8 @@ export async function handleLoadModel(
         sessionId
       }
     )
+    // Held while the model is loaded, so a removal from any process of this app skips it.
+    if (getModelEntry(modelId)) attachModelFileHolds(modelId, session.takeFileHolds())
 
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
@@ -255,14 +262,14 @@ export async function handleLoadModel(
       throw error
     }
     if (error instanceof ModelReconfiguredError) throw error
-    // Typed so callers can tell another process has the registry.
-    if (error instanceof ModelRegistryBusyError) throw error
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
+  } finally {
+    resolveSession?.releaseFileHolds()
   }
 }
 
@@ -334,7 +341,7 @@ async function reloadConfig(request: ReloadConfigRequest): Promise<LoadModelResp
 
   const mergedConfig = {
     ...(currentConfig as Record<string, unknown>),
-    ...(modelConfig as Record<string, unknown>)
+    ...withoutBackendsDir((modelConfig ?? {}) as Record<string, unknown>)
   }
 
   const nativeConfig = transformConfigForReload(storedModelType, mergedConfig)

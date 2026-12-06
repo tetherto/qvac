@@ -353,7 +353,7 @@ async function stowBundle(options: StowBundleOptions): Promise<string> {
       pathToFileURL(outputDir).href,
       stowOptions
     )) {
-      if (artifact.base !== undefined) bundlePath = fileURLToPath(artifact.url.href)
+      if (artifact.type === 'bundle') bundlePath = fileURLToPath(artifact.url.href)
     }
   } catch (error) {
     throw new BundleFailedError(entryPath, describeMissingAddonBuild(error, hosts) ?? error)
