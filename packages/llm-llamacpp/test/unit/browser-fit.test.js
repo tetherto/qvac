@@ -1,0 +1,311 @@
+'use strict'
+
+const test = require('brittle')
+const binding = require('../../binding.browser.js')
+const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
+const { fileBytes, installOpfsRoot } = require('./helpers/browser-files-fixtures.js')
+
+function fitValidationEngine() {
+  const mounted = new Map()
+  let result = '{}'
+  return {
+    FS: {
+      filesystems: { WORKERFS: { stream_ops: { read() {} } } },
+      mkdirTree() {},
+      mount(_type, { files }, mountpoint) {
+        for (const file of files) mounted.set(`${mountpoint}/${file.name}`, file)
+      },
+      unmount(mountpoint) {
+        for (const path of mounted.keys()) {
+          if (path.startsWith(`${mountpoint}/`)) mounted.delete(path)
+        }
+      },
+      rmdir() {}
+    },
+    ccall(name, _returnType, _types, args) {
+      if (name === 'qvac_web_validate_fit') {
+        return (async () => {
+          // Mirrors binding.cpp: the cpu load returns before the model is
+          // read, the other reasons after the config is validated.
+          const file = mounted.get(args[0])
+          const config = JSON.parse(args[1])
+          if (config.device === 'cpu') return 1
+          const header = new Uint8Array(await file.slice(0, 8).arrayBuffer())
+          if (header.byteLength < 8 || String.fromCharCode(...header.slice(0, 4)) !== 'GGUF') {
+            result = JSON.stringify({ error: 'invalid GGUF header', code: 'INVALID_ARGUMENT' })
+            return -1
+          }
+          if (config.ctx_size === 'not-a-number') {
+            result = JSON.stringify({ error: 'invalid ctx_size', code: 'INVALID_ARGUMENT' })
+            return -1
+          }
+          if (config.lora) return 2
+          if (config.fit === 'off') return 4
+          return 0
+        })()
+      }
+      if (name === 'qvac_web_result') return result
+      return 0
+    }
+  }
+}
+
+test('browser assessFit validates through the engine and reports unknown', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  const mounted = new Map()
+  globalThis[MOUNTED_FILES_KEY] = mounted
+  binding._setEngineFactoryForTest(fitValidationEngine)
+  try {
+    mounted.set(
+      '/models/model.gguf',
+      fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))
+    )
+    const result = await binding.assessFit({
+      modelPath: '/models/model.gguf',
+      config: { ctx_size: '256' }
+    })
+    t.alike(result, {
+      status: 'unknown',
+      devices: [],
+      stats: {},
+      reason: 'device-memory-unavailable'
+    })
+
+    for (const [config, reason] of [
+      [{ device: 'cpu' }, 'cpu-load'],
+      [{ lora: '/models/model.gguf' }, 'lora-adapter'],
+      [{ fit: 'off' }, 'fit-disabled']
+    ]) {
+      t.alike(
+        await binding.assessFit({ modelPath: '/models/model.gguf', config }),
+        { status: 'unknown', devices: [], stats: {}, reason },
+        reason
+      )
+    }
+
+    for (const bytes of [Uint8Array.of(71, 71, 85, 70), Uint8Array.of(66, 65, 68, 33)]) {
+      mounted.set('/models/bad.gguf', fileBytes('bad.gguf', bytes))
+      await t.exception.all(
+        () => binding.assessFit({ modelPath: '/models/bad.gguf' }),
+        /invalid GGUF header/
+      )
+    }
+    await t.exception.all(
+      () => binding.assessFit({ modelPath: '/models/model.gguf', marginBytes: Infinity }),
+      /non-negative finite number/
+    )
+    await t.exception.all(
+      () =>
+        binding.assessFit({
+          modelPath: '/models/model.gguf',
+          config: { ctx_size: 'not-a-number' }
+        }),
+      /invalid ctx_size/
+    )
+    for (const value of [256, null, true]) {
+      await t.exception.all(
+        () => binding.assessFit({ modelPath: '/models/model.gguf', config: { ctx_size: value } }),
+        /config.ctx_size must be a string/
+      )
+    }
+  } finally {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
+test('assessFit releases an engine no model uses and shares a loaded one 20x', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/models/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
+  ])
+  let loads = 0
+  binding._setEngineFactoryForTest((options) => {
+    loads++
+    const module = fitValidationEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, ...rest) {
+      if (name === 'qvac_web_create') return 1
+      return ccall.call(this, name, ...rest)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      loads = 0
+      await binding.assessFit({ modelPath: '/models/model.gguf' })
+      await binding.assessFit({ modelPath: '/models/model.gguf' })
+      t.is(loads, 2, `each idle fit had its own engine ${iteration + 1}`)
+      const handle = binding.createInstance({}, { path: '', config: {} }, () => {})
+      await binding.activate(handle)
+      await binding.assessFit({ modelPath: '/models/model.gguf' })
+      t.is(loads, 3, `a fit beside a loaded model shares its engine ${iteration + 1}`)
+      t.ok(handle.engine, `the model keeps it ${iteration + 1}`)
+      await binding.destroyInstance(handle)
+    }
+  } finally {
+    globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
+test('browser assessFit checks every asset path before starting an engine 20x', async (t) => {
+  let factoryCalls = 0
+  binding._setEngineFactoryForTest(() => {
+    factoryCalls++
+    throw new Error('no WebGPU adapter')
+  })
+  const cases = [
+    [{ modelPath: 'relative.gguf' }, /absolute OPFS path, got: relative\.gguf/],
+    [{ modelPath: '/models/m-00002-of-00002.gguf' }, /must be loaded from its first shard/],
+    [
+      { modelPath: '/models/model.gguf', config: { lora: 'adapter.gguf' } },
+      /absolute OPFS path, got: adapter\.gguf/
+    ],
+    [
+      { modelPath: '/models/model.gguf', config: { 'spec-draft-model': 'draft.gguf' } },
+      /absolute OPFS path, got: draft\.gguf/
+    ]
+  ]
+  for (let iteration = 0; iteration < 20; iteration++) {
+    for (const [request, message] of cases) {
+      await t.exception.all(() => binding.assessFit(request), message)
+    }
+    t.is(factoryCalls, 0, `no engine started ${iteration + 1}`)
+  }
+})
+
+test('browser assessFit retires an engine whose temporary mount cannot be cleaned 20x', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  const mounted = new Map()
+  globalThis[MOUNTED_FILES_KEY] = mounted
+  mounted.set(
+    '/models/model.gguf',
+    fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))
+  )
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      let factoryCalls = 0
+      binding._setEngineFactoryForTest(() => {
+        factoryCalls++
+        const engine = fitValidationEngine()
+        if (factoryCalls === 1) {
+          engine.FS.unmount = () => {
+            throw new Error('injected unmount failure')
+          }
+        }
+        return engine
+      })
+      await t.exception.all(
+        () => binding.assessFit({ modelPath: '/models/model.gguf' }),
+        /injected unmount failure/,
+        `cleanup failure surfaced ${iteration + 1}`
+      )
+      t.alike(
+        await binding.assessFit({ modelPath: '/models/model.gguf' }),
+        { status: 'unknown', devices: [], stats: {}, reason: 'device-memory-unavailable' },
+        `fresh engine succeeds ${iteration + 1}`
+      )
+      t.is(factoryCalls, 2, `failed engine retired ${iteration + 1}`)
+    }
+  } finally {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
+test('browser assessFit hands the engine the mounted asset paths 20x', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  const header = Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0])
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/fit/model.gguf', fileBytes('model.gguf', header)],
+    ['/fit/a,b.gguf', fileBytes('a,b.gguf', header)],
+    ['/fit/draft.gguf', fileBytes('draft.gguf', header)]
+  ])
+  const calls = []
+  binding._setEngineFactoryForTest(() => {
+    const engine = fitValidationEngine()
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_validate_fit') calls.push(args)
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const result = await binding.assessFit({
+        modelPath: '/fit/model.gguf',
+        config: { lora: '/fit/a,b.gguf', spec_draft_model: '/fit/draft.gguf', ctx_size: '256' }
+      })
+      t.alike(result, {
+        status: 'unknown',
+        devices: [],
+        stats: {},
+        reason: 'lora-adapter'
+      })
+      const [modelPath, configJson] = calls.pop()
+      const config = JSON.parse(configJson)
+      t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)
+      t.ok(/^"\/qvac-files\/\d+\/a,b\.gguf"$/.test(config.lora), config.lora)
+      t.ok(
+        /^\/qvac-files\/\d+\/draft\.gguf$/.test(config.spec_draft_model),
+        config.spec_draft_model
+      )
+      t.is(config.ctx_size, '256')
+    }
+  } finally {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
+test('browser CPU assessFit checks only the model, as natively 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/fit/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
+  ])
+  const calls = []
+  binding._setEngineFactoryForTest(() => {
+    const engine = fitValidationEngine()
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      calls.push(name)
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
+  try {
+    // Companion files that do not exist yet, as before a download.
+    const config = {
+      device: 'cpu',
+      lora: '/fit/missing-adapter.gguf',
+      spec_draft_model: '/fit/missing-draft.gguf'
+    }
+    for (let iteration = 0; iteration < 20; iteration++) {
+      t.alike(
+        await binding.assessFit({ modelPath: '/fit/model.gguf', config }).catch((error) => error),
+        { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' },
+        `cpu-load without companions ${iteration + 1}`
+      )
+      for (const [request, label] of [
+        [{ modelPath: '/fit/missing-model.gguf', config }, 'missing model still rejects'],
+        [
+          { modelPath: '/fit/model.gguf', config: { ...config, device: 'gpu' } },
+          'a GPU load still needs its adapter'
+        ]
+      ]) {
+        const error = await binding.assessFit(request).then(
+          () => null,
+          (rejection) => rejection
+        )
+        t.is(error?.name, 'NotFoundError', `${label} ${iteration + 1}`)
+      }
+    }
+    t.absent(calls.includes('qvac_web_validate_fit'), 'no GPU load reached the engine')
+  } finally {
+    opfs.restore()
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
