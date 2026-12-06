@@ -53,7 +53,7 @@ runs:
         echo "Collected timestamps for $(jq 'length' "$BRANCH_TIMESTAMPS_FILE") branch(es)"
 
     - name: Run branch cleanup
-      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # 8.0.0
+      uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       env:
         ACTION_PATH: ${{ github.action_path }}
         BRANCH_TIMESTAMPS_FILE: ${{ runner.temp }}/branch-timestamps.json
