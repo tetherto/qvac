@@ -313,154 +313,206 @@ test('a fatal engine error while preparing a cache save or unload flush retires 
   }
 })
 
-test('a fatal engine error in file work outside a native call retires the engine', async (t) => {
-  const opfs = installOpfsRoot()
-  const aborted = () => {
-    throw new WebAssembly.RuntimeError('aborted')
+function aborted() {
+  throw new WebAssembly.RuntimeError('aborted')
+}
+
+// Fault injection on one engine module's filesystem.
+function faults(module) {
+  return {
+    // Fails calls on path; with once, only the first, as a transient fault would.
+    trap(name, path, once = false) {
+      const original = module.FS[name]
+      let armed = true
+      module.FS[name] = (target, ...rest) => {
+        if (target !== path || !armed) return original(target, ...rest)
+        if (once) armed = false
+        return aborted()
+      }
+    },
+    // Fails calls on a stream opened for path.
+    trapStream(name, path, fail = aborted) {
+      const original = module.FS[name]
+      module.FS[name] = (stream, ...rest) =>
+        stream.path === path ? fail() : original(stream, ...rest)
+    },
+    // Arms a fault once the native run has written its files.
+    afterRun(arm) {
+      const ccall = module.ccall
+      module.ccall = (name, ...rest) => {
+        const result = ccall(name, ...rest)
+        if (name === 'qvac_web_run') arm()
+        return result
+      }
+    }
   }
-  // Each row traps one engine filesystem call on a path only its step uses.
-  const cases = [
-    ['run hydration', false],
-    ['run hydration', true],
-    ['run terminal copy', false],
-    ['run terminal copy', true],
-    ['cache save hydration', false],
-    ['cache save hydration', true],
-    ['cache save copy', false],
-    ['cache path probe', false],
-    ['hydration cleanup', false],
-    ['hydration close', false],
-    ['copy close', false],
-    ['run file probe', false],
-    ['another key copy', false],
-    ['finetune preparation', false],
-    ['cancel cleanup', false],
-    ['unload pending write', false]
-  ]
-  try {
-    for (const [work, cooperative] of cases) {
-      const label = `${work} ${cooperative}`
-      const directory = `/fatal-${work.replaceAll(' ', '-')}-${cooperative}`
-      const key = `${directory}/conv.bin`
-      binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
-      const handle = binding.createInstance(
-        {},
-        { path: '', projectionPath: '', config: { parallel: cooperative ? 2 : 1 } },
-        () => {}
-      )
-      await binding.activate(handle)
-      const module = handle.engine.module
-      // `once` fails only the first matching call, as a transient fault would.
-      const trap = (name, path, once = false) => {
-        const original = module.FS[name]
-        let armed = true
-        module.FS[name] = (target, ...rest) => {
-          if (target !== path || !armed) return original(target, ...rest)
-          if (once) armed = false
-          return aborted()
-        }
-      }
-      if (work === 'run hydration' || work === 'cache save hydration') {
-        // Hydration creates the folder of a key that has an OPFS copy.
-        await opfsWrite(opfs.root, key, Uint8Array.of(1))
-        trap('mkdirTree', directory)
-      } else if (work === 'run terminal copy' || work === 'cache save copy') {
-        trap('open', key)
-        if (work === 'cache save copy') module.FS.set(key, Uint8Array.of(2))
-      } else if (work === 'hydration cleanup' || work === 'hydration close') {
-        // An ordinary write failure, then a fatal error in its cleanup.
-        await opfsWrite(opfs.root, key, Uint8Array.of(1))
-        const write = module.FS.write
-        module.FS.write = (stream, ...rest) => {
-          if (stream.path === key) throw new Error('disk full')
-          return write(stream, ...rest)
-        }
-        if (work === 'hydration cleanup') trap('unlink', key)
-        else {
-          const close = module.FS.close
-          module.FS.close = (stream) => (stream.path === key ? aborted() : close(stream))
-        }
-      } else if (work === 'copy close') {
-        // An OPFS quota failure while copying, then a fatal close of the source.
-        await opfsWrite(opfs.root, key, Uint8Array.of(1))
-        const destination = await opfsDirectory(opfs.root, directory, false)
-        destination.children.get('conv.bin').failWrite = fsError('QuotaExceededError')
-        const ccall = module.ccall
-        module.ccall = (name, ...rest) => {
-          const result = ccall(name, ...rest)
-          if (name === 'qvac_web_run') {
-            const close = module.FS.close
-            module.FS.close = (stream) => (stream.path === key ? aborted() : close(stream))
-          }
-          return result
-        }
-      } else if (work === 'cache path probe') {
-        trap('stat', directory, true)
-      } else if (work === 'run file probe') {
-        // The probe after the native run is the first stat of the key it wrote.
-        const ccall = module.ccall
-        module.ccall = (name, ...rest) => {
-          const result = ccall(name, ...rest)
-          if (name === 'qvac_web_run') trap('stat', key, true)
-          return result
-        }
-      } else if (work === 'another key copy') {
-        // A failed copy of another key is only logged, unless it is fatal.
-        const other = `${directory}/other.bin`
-        await binding.runJob(handle, [
-          { type: 'text', input: 'hi', cacheKey: other, generationParams: {} }
-        ])
-        await eventually(() => binding.activeJobs(handle) === 0)
-        module.FS.set(other, Uint8Array.of(3))
-        trap('open', other)
-      }
-      if (
-        work.startsWith('run') ||
-        work.startsWith('hydration') ||
-        work === 'copy close' ||
-        work === 'another key copy'
-      ) {
-        await binding
-          .runJob(handle, [{ type: 'text', input: 'hi', cacheKey: key, generationParams: {} }])
-          .catch(() => {})
-      } else if (work.startsWith('cache save') || work === 'cache path probe') {
-        await binding.saveCache(handle, key).catch(() => {})
-      } else if (work === 'finetune preparation') {
-        trap('mkdirTree', directory)
-        await binding.finetune(handle, {
-          trainDatasetDir: '/fatal-train.jsonl',
-          outputParametersDir: `${directory}/out`
-        })
-      } else if (work === 'cancel cleanup') {
-        await binding.finetune(handle, {
-          trainDatasetDir: '/fatal-cancel-train.jsonl',
-          outputParametersDir: `${directory}/out`,
-          checkpointSaveDir: directory
-        })
-        await eventually(() => binding.activeJobs(handle) === 0)
-        trap('readdir', directory)
-        await binding.cancel(handle, 0).catch(() => {})
-      }
+}
+
+function runWithKey({ handle, key }) {
+  return binding
+    .runJob(handle, [{ type: 'text', input: 'hi', cacheKey: key, generationParams: {} }])
+    .catch(() => {})
+}
+
+function saveKey({ handle, key }) {
+  return binding.saveCache(handle, key).catch(() => {})
+}
+
+function diskFull() {
+  throw new Error('disk full')
+}
+
+// Each scenario fails one engine filesystem call that the binding makes outside
+// a native call; the engine must be retired either way.
+const fatalFileWork = [
+  {
+    name: 'run hydration',
+    modes: [false, true],
+    async fault({ opfs, fault, key, directory }) {
+      await opfsWrite(opfs.root, key, Uint8Array.of(1))
+      fault.trap('mkdirTree', directory)
+    },
+    act: runWithKey
+  },
+  {
+    name: 'a run terminal copy',
+    modes: [false, true],
+    fault: ({ fault, key }) => fault.trap('open', key),
+    act: runWithKey
+  },
+  {
+    name: 'the probe after a run',
+    fault: ({ fault, key }) => fault.afterRun(() => fault.trap('stat', key, true)),
+    act: runWithKey
+  },
+  {
+    name: "another key's terminal copy",
+    async fault({ handle, module, fault, directory }) {
+      const other = `${directory}/other.bin`
+      await runWithKey({ handle, key: other })
       await eventually(() => binding.activeJobs(handle) === 0)
-      if (work === 'unload pending write') {
-        handle.files.pendingFinetunePaths.add(directory)
-        trap('stat', directory)
-        const unloadError = await binding.destroyInstance(handle).then(
+      module.FS.set(other, Uint8Array.of(3))
+      fault.trap('open', other)
+    },
+    act: runWithKey
+  },
+  {
+    name: 'the unlink after a failed hydration write',
+    async fault({ opfs, fault, key }) {
+      await opfsWrite(opfs.root, key, Uint8Array.of(1))
+      fault.trapStream('write', key, diskFull)
+      fault.trap('unlink', key)
+    },
+    act: runWithKey
+  },
+  {
+    name: 'the close after a failed hydration write',
+    async fault({ opfs, fault, key }) {
+      await opfsWrite(opfs.root, key, Uint8Array.of(1))
+      fault.trapStream('write', key, diskFull)
+      fault.trapStream('close', key)
+    },
+    act: runWithKey
+  },
+  {
+    name: 'the close after a failed OPFS copy',
+    async fault({ opfs, fault, key, directory }) {
+      await opfsWrite(opfs.root, key, Uint8Array.of(1))
+      const destination = await opfsDirectory(opfs.root, directory, false)
+      destination.children.get('conv.bin').failWrite = fsError('QuotaExceededError')
+      fault.afterRun(() => fault.trapStream('close', key))
+    },
+    act: runWithKey
+  },
+  {
+    name: 'cache save hydration',
+    modes: [false, true],
+    async fault({ opfs, fault, key, directory }) {
+      await opfsWrite(opfs.root, key, Uint8Array.of(1))
+      fault.trap('mkdirTree', directory)
+    },
+    act: saveKey
+  },
+  {
+    name: 'a cache save copy',
+    fault({ module, fault, key }) {
+      fault.trap('open', key)
+      module.FS.set(key, Uint8Array.of(2))
+    },
+    act: saveKey
+  },
+  {
+    name: "a cache key's path probe",
+    fault: ({ fault, directory }) => fault.trap('stat', directory, true),
+    act: saveKey
+  },
+  {
+    name: 'finetune preparation',
+    fault: ({ fault, directory }) => fault.trap('mkdirTree', directory),
+    act: ({ handle, directory }) =>
+      binding.finetune(handle, {
+        trainDatasetDir: '/fatal-train.jsonl',
+        outputParametersDir: `${directory}/out`
+      })
+  },
+  {
+    name: 'pause checkpoint cleanup at cancel',
+    async fault({ handle, fault, directory }) {
+      await binding.finetune(handle, {
+        trainDatasetDir: '/fatal-cancel-train.jsonl',
+        outputParametersDir: `${directory}/out`,
+        checkpointSaveDir: directory
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      fault.trap('readdir', directory)
+    },
+    act: ({ handle }) => binding.cancel(handle, 0).catch(() => {})
+  },
+  {
+    name: 'a pending write at unload',
+    unloads: true,
+    fault({ handle, fault, directory }) {
+      handle.files.pendingFinetunePaths.add(directory)
+      fault.trap('stat', directory)
+    },
+    act: ({ handle }) => binding.destroyInstance(handle)
+  }
+]
+
+for (const [index, scenario] of fatalFileWork.entries()) {
+  for (const cooperative of scenario.modes ?? [false]) {
+    const mode = cooperative ? ' (parallel)' : ''
+    test(`a fatal engine error in ${scenario.name}${mode} retires the engine`, async (t) => {
+      const opfs = installOpfsRoot()
+      binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
+      try {
+        const handle = binding.createInstance(
+          {},
+          { path: '', projectionPath: '', config: { parallel: cooperative ? 2 : 1 } },
+          () => {}
+        )
+        await binding.activate(handle)
+        const module = handle.engine.module
+        const directory = `/fatal-${index}-${cooperative}`
+        const scene = { opfs, handle, module, fault: faults(module), directory }
+        scene.key = `${directory}/conv.bin`
+        await scenario.fault(scene)
+        const outcome = await scenario.act(scene).then(
           () => null,
           (error) => error
         )
-        t.is(unloadError, null, `${label}: unload completes`)
+        if (scenario.unloads) t.is(outcome, null, 'the unload completes')
+        await eventually(() => binding.activeJobs(handle) === 0)
+        t.ok(handle.failure, 'the engine is retired')
+        // A regression fails above, not by an unload rejection aborting the file.
+        if (!scenario.unloads) await binding.destroyInstance(handle).catch(() => {})
+        t.ok(await nextEngineIsFresh(module), 'the next load is fresh')
+      } finally {
+        opfs.restore()
       }
-      t.ok(handle.failure, `${label} retires the engine`)
-      // Asserted above; a regression that keeps the engine fails this row there,
-      // not by an unload rejection aborting the file.
-      if (work !== 'unload pending write') await binding.destroyInstance(handle).catch(() => {})
-      t.ok(await nextEngineIsFresh(module), `${label}: the next load is fresh`)
-    }
-  } finally {
-    opfs.restore()
+    })
   }
-})
+}
 
 test('cancel after the engine was retired still clears the pause checkpoint from OPFS', async (t) => {
   const opfs = installOpfsRoot()
