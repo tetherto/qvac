@@ -39,7 +39,6 @@ add_bare_module(inference-addon-llama EXPORTS)
 include(${PROJECT_SOURCE_DIR}/cmake/engine-sources.cmake)
 set(ADDON_SOURCES
   ${LLM_ENGINE_SOURCES}
-  ${PROJECT_SOURCE_DIR}/addon/src/handlers/FinetuneParamHandlers.cpp
 )
 
 target_sources(

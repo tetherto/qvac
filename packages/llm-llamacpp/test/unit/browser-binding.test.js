@@ -41,7 +41,12 @@ function cooperativeEngine(options) {
   let nextHandle = 1
   const handles = new Map()
   return {
-    FS: { mkdirTree() {} },
+    FS: {
+      mkdirTree() {},
+      stat() {
+        throw Object.assign(new Error('missing'), { errno: 44 })
+      }
+    },
     ccall(name, _returnType, _types, args) {
       if (name === 'qvac_web_create') {
         const handle = nextHandle++
@@ -677,7 +682,7 @@ test('cooperative cache operation does not wait for an unrelated live job', asyn
     const handle = isolated.createInstance({}, { config: { parallel: 2 } }, () => {})
     await isolated.activate(handle)
     await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
-    await isolated.saveCache(handle, `/cache/unrelated-${iteration}.bin`)
+    await isolated.discardCache(handle, `/cache/unrelated-${iteration}.bin`)
     t.is(isolated.activeJobs(handle), 1, `job still live, iteration ${iteration + 1}`)
     while (isolated.activeJobs(handle) !== 0) await delay()
     await isolated.destroyInstance(handle)
@@ -780,13 +785,17 @@ test('invalid browser load config does not load an engine', async (t) => {
 })
 
 test('browser engine creation receives the mounted load asset paths', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
   globalThis[MOUNTED_FILES_KEY] = new Map([
     ['/m/model.gguf', { name: 'model.gguf' }],
     ['/m/mmproj.gguf', { name: 'mmproj.gguf' }],
     ['/m/a,b.gguf', { name: 'a,b.gguf' }],
     ['/m/draft.gguf', { name: 'draft.gguf' }]
   ])
-  t.teardown(() => delete globalThis[MOUNTED_FILES_KEY])
+  t.teardown(() => {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  })
   const created = []
   const isolated = isolatedBinding(() => ({
     FS: {
@@ -815,23 +824,28 @@ test('browser engine creation receives the mounted load asset paths', async (t) 
       },
       () => {}
     )
-    await isolated.activate(handle)
-    const [modelPath, projectionPath, configJson] = created.pop()
-    const config = JSON.parse(configJson)
-    t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)
-    t.ok(/^\/qvac-files\/\d+\/mmproj\.gguf$/.test(projectionPath), projectionPath)
-    t.ok(/^"\/qvac-files\/\d+\/a,b\.gguf"$/.test(config.lora), config.lora)
-    t.ok(/^\/qvac-files\/\d+\/draft\.gguf$/.test(config.spec_draft_model), config.spec_draft_model)
-    t.is(config.parallel, '2')
-    await isolated.destroyInstance(handle)
+    try {
+      await isolated.activate(handle)
+      const [modelPath, projectionPath, configJson] = created.pop()
+      const config = JSON.parse(configJson)
+      t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)
+      t.ok(/^\/qvac-files\/\d+\/mmproj\.gguf$/.test(projectionPath), projectionPath)
+      t.ok(/^"\/qvac-files\/\d+\/a,b\.gguf"$/.test(config.lora), config.lora)
+      t.ok(
+        /^\/qvac-files\/\d+\/draft\.gguf$/.test(config.spec_draft_model),
+        config.spec_draft_model
+      )
+      t.is(config.parallel, '2')
+    } finally {
+      await isolated.destroyInstance(handle)
+    }
   }
 })
 
 test('healthy unload retains failed filesystem cleanup for retry', async (t) => {
-  let loads = 0
+  const engines = new Set()
   let failUnmount = false
   const isolated = isolatedBinding(() => {
-    loads++
     return {
       FS: {
         unmount: () => {
@@ -853,6 +867,8 @@ test('healthy unload retains failed filesystem cleanup for retry', async (t) => 
   for (let iteration = 0; iteration < 20; iteration++) {
     const failed = isolated.createInstance({}, {}, () => {})
     await isolated.activate(failed)
+    t.absent(engines.has(failed.engine.module), `fresh engine iteration ${iteration + 1}`)
+    engines.add(failed.engine.module)
     failed.mounts.push(`/qvac-files/${iteration}`)
     failUnmount = true
     await t.exception.all(() => isolated.destroyInstance(failed), /unmount failed/)
@@ -868,17 +884,18 @@ test('healthy unload retains failed filesystem cleanup for retry', async (t) => 
 
     const recovered = isolated.createInstance({}, {}, () => {})
     await isolated.activate(recovered)
+    // The retry released the engine, so the next load gets a fresh one.
+    t.absent(engines.has(recovered.engine.module), `fresh engine after retry ${iteration + 1}`)
+    engines.add(recovered.engine.module)
     await isolated.destroyInstance(recovered)
     t.is(recovered.engine, null, `recovered iteration ${iteration + 1}`)
   }
-  t.is(loads, 1)
 })
 
 test('ordinary destroy failures retain native resources and remain retryable', async (t) => {
   let failDestroy = false
-  let loads = 0
+  const engines = new Set()
   const isolated = isolatedBinding(() => {
-    loads++
     return {
       FS: { unmount: () => {}, rmdir: () => {} },
       ccall(name) {
@@ -896,6 +913,8 @@ test('ordinary destroy failures retain native resources and remain retryable', a
   for (let iteration = 0; iteration < 20; iteration++) {
     const failed = isolated.createInstance({}, {}, () => {})
     await isolated.activate(failed)
+    t.absent(engines.has(failed.engine.module), `fresh engine iteration ${iteration + 1}`)
+    engines.add(failed.engine.module)
     failed.mounts.push(`/qvac-files/${iteration}`)
     failDestroy = true
     await t.exception.all(() => isolated.destroyInstance(failed), /destroy failed/)
@@ -913,10 +932,12 @@ test('ordinary destroy failures retain native resources and remain retryable', a
 
     const recovered = isolated.createInstance({}, {}, () => {})
     await isolated.activate(recovered)
+    // The retry released the engine, so the next load gets a fresh one.
+    t.absent(engines.has(recovered.engine.module), `fresh engine after retry ${iteration + 1}`)
+    engines.add(recovered.engine.module)
     await isolated.destroyInstance(recovered)
     t.is(recovered.engine, null, `recovered iteration ${iteration + 1}`)
   }
-  t.is(loads, 1)
 })
 
 test('fatal destroy failures poison only their engine generation', async (t) => {
@@ -1065,7 +1086,14 @@ test('browser calcTokens fails fast while the engine queue is busy', async (t) =
 // suspend on every call to the named export.
 function suspendingEngine(suspending, log) {
   return () => ({
-    FS: { mkdirTree() {}, unmount: () => log.push('unmount'), rmdir() {} },
+    FS: {
+      mkdirTree() {},
+      unmount: () => log.push('unmount'),
+      rmdir() {},
+      stat() {
+        throw Object.assign(new Error('missing'), { errno: 44 })
+      }
+    },
     ccall(name) {
       if (name === 'qvac_web_create') return 1
       if (name === 'qvac_web_result') return '{}'
@@ -1138,13 +1166,13 @@ test('a model still unloads after another model crashes their shared engine 20x'
   }
 })
 
-test('cooperative saveCache waits for a cache request that suspends 20x', async (t) => {
+test('cooperative cache operations wait for a cache request that suspends 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     const log = []
     const isolated = isolatedBinding(suspendingEngine('qvac_web_cache_request', log))
     const handle = isolated.createInstance({}, { config: { parallel: 2 } }, () => {})
     await isolated.activate(handle)
-    await isolated.saveCache(handle, `/cache/suspend-${iteration}.bin`)
+    await isolated.discardCache(handle, `/cache/suspend-${iteration}.bin`)
     t.alike(
       log,
       ['qvac_web_cache_request started', 'qvac_web_cache_request finished', 'poll'],
@@ -1277,43 +1305,6 @@ test('cooperative cancel survives an engine cancel that suspends 20x', async (t)
   }
 })
 
-test('browser binding keeps a cache save behind runs started before it 20x', async (t) => {
-  const calls = []
-  const isolated = isolatedBinding((options) => ({
-    FS: { mkdirTree() {} },
-    ccall(name, _returnType, _types, args) {
-      if (name === 'qvac_web_create') return 1
-      if (name === 'qvac_web_run') {
-        calls.push(JSON.parse(args[2])[0].input)
-        return (async () => {
-          await delay()
-          options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
-          return 0
-        })()
-      }
-      if (name === 'qvac_web_save_cache') calls.push('save')
-      if (name === 'qvac_web_result') return '{}'
-      return 0
-    }
-  }))
-  const handle = isolated.createInstance({}, {}, () => {})
-  await isolated.activate(handle)
-
-  for (let iteration = 0; iteration < 20; iteration++) {
-    await isolated.runJob(handle, [{ type: 'text', input: 'run1' }])
-    const second = isolated.runJob(handle, [{ type: 'text', input: 'run2' }])
-    const saved = isolated.saveCache(handle, '/cache/state.bin')
-    await second
-    await saved
-    t.alike(
-      calls.slice(iteration * 3, iteration * 3 + 3),
-      ['run1', 'run2', 'save'],
-      `iteration ${iteration + 1}`
-    )
-  }
-  await isolated.destroyInstance(handle)
-})
-
 test('a cancelled admission stops counting as busy before the engine reaches it 20x', async (t) => {
   let gate = null
   const isolated = isolatedBinding((options) => {
@@ -1359,7 +1350,7 @@ test('a cancelled admission stops counting as busy before the engine reaches it 
   await isolated.destroyInstance(other)
 })
 
-test('a run or save made right after activate() waits for the model 20x', async (t) => {
+test('a run or cache discard made right after activate() waits for the model 20x', async (t) => {
   const calls = []
   const isolated = isolatedBinding((options) => {
     const engine = cooperativeEngine(options)
@@ -1374,7 +1365,7 @@ test('a run or save made right after activate() waits for the model 20x', async 
         options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
         return 0
       }
-      if (name === 'qvac_web_submit' || name === 'qvac_web_save_cache') calls.push(name)
+      if (name === 'qvac_web_submit' || name === 'qvac_web_discard_cache') calls.push(name)
       return ccall.call(this, name, returnType, types, args)
     }
     return engine
@@ -1385,16 +1376,16 @@ test('a run or save made right after activate() waits for the model 20x', async 
       const handle = isolated.createInstance({}, { config: { parallel } }, () => {})
       const activated = isolated.activate(handle)
       const admission = isolated.runJob(handle, [{ type: 'text', input: '[]' }], false)
-      const saved = parallel === 1 ? isolated.saveCache(handle, '/cache/state.bin') : null
+      const discarded = parallel === 1 ? isolated.discardCache(handle, '/cache/state.bin') : null
       await activated
       t.ok((await admission).accepted, `parallel ${parallel} run admitted ${iteration + 1}`)
-      await saved
+      await discarded
       while (isolated.activeJobs(handle) !== 0) await delay()
       const run = parallel === 1 ? 'qvac_web_run' : 'qvac_web_submit'
       t.alike(
         calls.slice(0, parallel === 1 ? 4 : 3),
         parallel === 1
-          ? ['qvac_web_create', 'qvac_web_activate', run, 'qvac_web_save_cache']
+          ? ['qvac_web_create', 'qvac_web_activate', run, 'qvac_web_discard_cache']
           : ['qvac_web_create', 'qvac_web_activate', run],
         `parallel ${parallel} order ${iteration + 1}`
       )

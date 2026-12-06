@@ -15,6 +15,8 @@ exports.assessFit = assessFit;
  * vocabulary it finds inconsistent. An assert aborts rather than throwing, so
  * a corrupt file ends the process instead of returning a status: take the
  * model from a source you trust, or call this behind a process boundary.
+ *
+ * In the browser the result is always `unknown`; see docs/browser.md.
  */
 async function assessFit(request) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- native binding is resolved lazily from package prebuilds.

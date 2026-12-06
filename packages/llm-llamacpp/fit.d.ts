@@ -31,10 +31,10 @@ export type LlamaFitStats = {
 } | Record<string, never>;
 /**
  * Why a load is `unknown`: it runs on the CPU, carries LoRA adapters or a
- * projector, turns fitting off, or the breakdown or host device could not be
- * measured.
+ * projector, turns fitting off, the breakdown or host device could not be
+ * measured, or, in the browser, device memory cannot be read.
  */
-export type LlamaFitUnknownReason = 'cpu-load' | 'lora-adapter' | 'projector' | 'fit-disabled' | 'measurement-failed' | 'host-device-unavailable';
+export type LlamaFitUnknownReason = 'cpu-load' | 'lora-adapter' | 'projector' | 'fit-disabled' | 'measurement-failed' | 'host-device-unavailable' | 'device-memory-unavailable';
 export interface LlamaFitResult {
     status: LlamaFitStatus;
     /** One row per device the model is assigned to, then the host CPU. Empty when `unknown`. */
@@ -57,5 +57,7 @@ export interface LlamaFitResult {
  * vocabulary it finds inconsistent. An assert aborts rather than throwing, so
  * a corrupt file ends the process instead of returning a status: take the
  * model from a source you trust, or call this behind a process boundary.
+ *
+ * In the browser the result is always `unknown`; see docs/browser.md.
  */
 export declare function assessFit(request: LlamaFitRequest): Promise<LlamaFitResult>;
