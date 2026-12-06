@@ -20,9 +20,7 @@ class OcrLazyInitializeBackend {
 public:
   // Initialize GGML backends lazily. Called once per process regardless of how
   // many Pipeline objects exist.
-  // @param backendsDir  Directory of ggml backend modules overriding the ones
-  //                     @qvac/fabric ships; empty loads fabric's
-  //                     (qvac_fabric_load_backends()).
+  // @param backendsDir  Legacy argument, ignored; Fabric discovers modules.
   // @return true on first initialization, false if already initialized.
   static bool initialize(const std::string& backendsDir = "");
 
@@ -36,7 +34,6 @@ public:
 private:
   static std::mutex g_initMutex;
   static bool g_initialized;
-  static std::string g_recordedBackendsDir;
   static int g_refCount;
 };
 

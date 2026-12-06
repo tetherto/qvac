@@ -301,8 +301,8 @@ js_value_t* exports(js_env_t* env, js_value_t* exports) {
 Nothing to do in JS. Fabric locates its backends natively, relative to its own
 runtime, in installed, `bare-pack`ed and `bare-link`ed layouts alike (see the
 README's *Backend discovery*). Do not compute a backends directory in JS and do
-not default one: a user-supplied `backendsDir`, if the addon accepts one, is
-passed through untouched and loaded as given.
+not default one. Legacy per-model `backendsDir` values are ignored; backend
+module discovery belongs to Fabric.
 
 For diagnostics, `require('@qvac/fabric').backendsDir()` returns the directory
 of the primary backends. On Linux x64, `loadBackends()` also loads the registered
@@ -335,11 +335,7 @@ Load the backends through fabric:
 ```cpp
 #include <qvac-fabric.h>
 
-if (!backendsDir.empty()) {
-  ggml_backend_load_all_from_path(backendsDir.c_str()); // caller's override, as given
-} else {
-  qvac_fabric_load_backends(); // once per process; safe to call from every addon
-}
+qvac_fabric_load_backends(); // once per process; safe to call from every addon
 ```
 
 On **Linux, Android, and Windows** this loads fabric's backend shared
@@ -373,7 +369,7 @@ bare-pack --host <host> --linked index.js > /dev/null   # bundles without errors
 | 2 | `vcpkg.json` | `qvac-fabric` is **not** listed; `vk-profiling` feature removed; addon-specific deps remain |
 | 3 | `CMakeLists.txt` | `qvac_addon_use_fabric()`, or `find_package(qvac-fabric ...)` + `qvac_addon_fabric_layout()`; `qvac-fabric::headers`; no runtime or backend install |
 | 4 | `binding.js`, exports function | `require('@qvac/fabric')` **before** `require.addon()`, literal specifiers only; no backends path in JS; the exports function calls `qvacAddonBindFabric()` and throws if it fails |
-| 5 | Backends | native code calls `qvac_fabric_load_backends()` unless the caller passed `backendsDir` |
+| 5 | Backends | native code calls `qvac_fabric_load_backends()`; per-model directories are ignored |
 | 6 | Build | `npm run build` succeeds; `readelf -d` shows `NEEDED qvac__fabric-<host>@0.bare`; consumer `.bare` is small (no embedded ggml/llama); `bare-pack` succeeds |
 
 ---

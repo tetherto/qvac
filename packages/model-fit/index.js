@@ -76,7 +76,7 @@ function validateRelationships(config) {
         throw new RangeError('model-fit: config.mainGpu -1 requires config.nGpuLayers 0 and config.splitMode NONE');
     }
 }
-// Validation and backendsDir resolution shared by both entry points.
+// Validation shared by both entry points.
 function prepareFitConfig(config) {
     if (config === null || config === undefined || typeof config !== 'object' || Array.isArray(config)) {
         throw new TypeError('model-fit: config object is required');
@@ -100,9 +100,6 @@ function prepareFitConfig(config) {
         throw new TypeError('model-fit: config.swaFull must be a boolean when provided');
     }
     validateRelationships(config);
-    // An explicit backendsDir always wins, including a bad one — it is the
-    // caller's statement of intent and has to fail loudly rather than be
-    // silently replaced by fabric's.
     return config;
 }
 /**
@@ -118,10 +115,8 @@ function prepareFitConfig(config) {
  * logger state and is not thread safe, so concurrent callers block instead of
  * running together.
  *
- * Backends must be registered before the fitter can see any device. When
- * `backendsDir` is omitted this package loads the ones @qvac/fabric ships.
- * Every backend library in that directory is `dlopen`ed into this process, so
- * it must be an application-controlled location — never remote or user input.
+ * Backends must be registered before the fitter can see any device. This
+ * package loads the ones Fabric discovers; legacy `backendsDir` is ignored.
  */
 function fitParams(config) {
     return binding.paramsFit(prepareFitConfig(config));

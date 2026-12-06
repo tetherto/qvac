@@ -42,6 +42,7 @@ export interface OcrGgmlConfigurationParams {
   pathDetector: string;
   pathRecognizer: string;
   langList: string[];
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   [key: string]: unknown;
 }

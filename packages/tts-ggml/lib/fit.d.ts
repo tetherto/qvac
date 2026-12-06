@@ -10,6 +10,7 @@ interface TtsFitCommon {
     /** All layers or none, when `nGpuLayers` is unset. */
     useGPU?: boolean;
     vulkanDevice?: number;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /** Free memory that must remain for the projection to count as fitting. Defaults to 256 MiB. */
     marginBytes?: number;

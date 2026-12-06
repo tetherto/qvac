@@ -682,17 +682,11 @@ test('fitParams rejects a non-string backendsDir', async function (t) {
   )
 })
 
-// Everything found in backendsDir is dlopen'd into this process, so the path is
-// checked before it gets there rather than being handed over as given.
-test('fitParams rejects a backendsDir it will not dlopen from', async function (t) {
-  await t.exception.all(
-    () => fitParams({ modelPath: UNREACHABLE_MODEL, backendsDir: 'relative/backends' }),
-    /backendsDir must be an absolute path/
-  )
-  await t.exception.all(
-    () => fitParams({ modelPath: UNREACHABLE_MODEL, backendsDir: UNREACHABLE_BACKENDS_DIR }),
-    /backendsDir is not an existing directory/
-  )
+test('fitParams ignores legacy backend directories', function (t) {
+  for (const backendsDir of ['relative/backends', UNREACHABLE_BACKENDS_DIR]) {
+    const result = fitParams({ modelPath: UNREACHABLE_MODEL, backendsDir })
+    t.is(result.reason, 'model-unreadable')
+  }
 })
 
 // The fitter ignores main_gpu entirely, so a bad placement used to surface only
@@ -796,14 +790,10 @@ test('fitParamsAsync rejects invalid config before any native work', async funct
     fitParamsAsync({ modelPath: UNREACHABLE_MODEL, nCtx: 'big' }),
     /nCtx must be a safe integer/
   )
-  await t.exception.all(
-    fitParamsAsync({ modelPath: UNREACHABLE_MODEL, backendsDir: 'relative/backends' }),
-    /backendsDir must be an absolute path/
-  )
-  await t.exception.all(
-    fitParamsAsync({ modelPath: UNREACHABLE_MODEL, backendsDir: UNREACHABLE_BACKENDS_DIR }),
-    /backendsDir is not an existing directory/
-  )
+  for (const backendsDir of ['relative/backends', UNREACHABLE_BACKENDS_DIR]) {
+    const result = await fitParamsAsync({ modelPath: UNREACHABLE_MODEL, backendsDir })
+    t.is(result.reason, 'model-unreadable')
+  }
 })
 
 test('fitParamsAsync resolves the verdict fitParams returns', async function (t) {

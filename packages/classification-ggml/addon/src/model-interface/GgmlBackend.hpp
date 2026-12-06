@@ -14,7 +14,7 @@ namespace classification_ggml {
 
 // Held around backend registration and device lookup. Device init and memory
 // queries run outside it, they can be slow and do not touch the registry.
-// ggml's backend registry has no lock of its own, and a backendsDir load
+// ggml's backend registry has no lock of its own, and backend discovery
 // appends to it while another thread may be iterating it. It covers this
 // addon's callers only.
 std::mutex& backendRegistryMutex();
@@ -27,7 +27,7 @@ public:
 
   // `backend` is an exact ggml device name (CPU, CUDA0, Vulkan0, MTL0 or
   // Metal0); empty picks a GPU, then an integrated GPU, then the CPU.
-  // `backendsDir` overrides where dynamic backends are loaded from. `who`
+  // Legacy `backendsDir` is ignored; Fabric discovers the modules. `who`
   // prefixes error messages.
   GgmlBackends(
       const std::string& backend, const std::string& backendsDir, int threads,
