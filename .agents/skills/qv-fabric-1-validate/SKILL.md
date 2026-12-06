@@ -24,7 +24,7 @@ tag exists, and what is validated is a registry PR's new recipe for it.
 
 | Who | How |
 |---|---|
-| the **vcpkg roster** (`packages/fabric` today) | `overlay-ports` in its `vcpkg-configuration.json` → its build compiles `qvac-fabric` from the overlay's pinned ref |
+| the **vcpkg roster** (`packages/fabric` and its native boundary tests, `packages/fabric/test/native`, today) | `overlay-ports` in the `vcpkg-configuration.json` beside each manifest → its build compiles `qvac-fabric` from the overlay's pinned ref |
 | every **npm consumer** of `@qvac/fabric` | `pr-build-test.yml` builds `fabric` as a provider in the same run and links its prebuild into each consumer's build (`link:platform`); mobile installs the `prebuilds-fabric` bundle |
 
 Derive both rosters as `/qv-fabric-rollout` shows. Overlay only the vcpkg roster: an `overlay-ports` key in a
@@ -206,18 +206,23 @@ the overlay path below would be wrong.
 
 ## Step 3 — Point the vcpkg roster at it
 
-In each `packages/<pkg>/vcpkg-configuration.json` of the vcpkg roster, add:
+In the `vcpkg-configuration.json` beside each vcpkg roster manifest, add the overlay path relative to that
+file's directory:
 
 ```json
 "overlay-ports": ["../../vcpkg-overlays/ports"]
 ```
+
+That is the path for `packages/fabric/vcpkg-configuration.json`. The native boundary tests'
+`packages/fabric/test/native/vcpkg-configuration.json` needs `"../../../../vcpkg-overlays/ports"`. Without
+it, fabric's `cpp:build` and `cpp:tests` test the registry's `qvac-fabric` instead of the overlay.
 
 Change nothing else: no baseline, no `version>=`. The overlay bypasses version resolution, so only the
 overlay's own version matters. A wrong path errors nowhere — Step 6 checks that the overlay was used.
 
 ## Step 4 — Assert the diff
 
-Stage the change (`git -C <wt> add vcpkg-overlays/ports/qvac-fabric packages/<pkg>/vcpkg-configuration.json`),
+Stage the change (`git -C <wt> add vcpkg-overlays/ports/qvac-fabric` plus each Step 3 `vcpkg-configuration.json`),
 then `git -C <wt> diff --cached --stat origin/main` must show exactly `<v> + <p>` files: `<v>` configs from
 Step 3 and `<p>` port files from Step 2. An unstaged `git diff` leaves out the new port files, which are
 untracked. State the expected number, then compare. More means something was swept in; fewer means a file
@@ -321,6 +326,9 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
   `--registry-pr`) resolved from the overlay (not `Restored … from the binary cache` for an older
   version). A `providers / reuse fabric <config>` job has no build line: follow it to the run it reused
   and check the line there;
+- each `cpp-tests / fabric <config>` log shows the boundary tests' own install,
+  `qvac-fabric[…]:boundary-x64-<os>@<VERSION> -- …/vcpkg-overlays/ports/qvac-fabric`. It builds from
+  `packages/fabric/test/native`, not from the provider's prebuild;
 - each consumer's build log shows the same run's `prebuild-fabric-<config>` downloaded and linked. A
   `build / reuse <pkg> <config>` job instead downloads `prebuild-cache-<pkg>-<config>-<hash>` from another
   run: check that run is on the same branch with the same overlay `REF` (an earlier commit is fine when
