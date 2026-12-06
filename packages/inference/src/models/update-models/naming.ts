@@ -1,6 +1,6 @@
 import { getAddonFromEngine } from '../../surface'
 import type { ModelRegistryEngine } from '../../surface'
-import { COREML_BUNDLE_COMPONENT_RE } from './companions'
+import { parseCoremlComponentPath } from './coreml-builds'
 import { detectShardedModel } from './shards'
 import type { ExportNameInput } from './types'
 
@@ -18,17 +18,37 @@ export function cleanPart(p: string): string {
     .replace(/[^A-Z0-9]+/g, '_')
 }
 
-// Generates a unique export constant name for a model based on its
-// registry metadata, engine type, tags, and filename.
-export function generateExportName({
+export interface BaseExportName {
+  name: string
+  // True for a name built from the whole registry path (Core ML bundle
+  // components, Bergamot metadata). Paths are unique, so a clash between two
+  // of these means the path rule itself is wrong.
+  fromPath: boolean
+}
+
+// Generates a model's export name and claims it in `usedNames`. A name that
+// is already taken is an error rather than a numbered variant: the order the
+// registry lists files in must never decide which file a name loads.
+export function generateExportName(input: ExportNameInput): string {
+  const { name, fromPath } = baseExportName(input)
+  if (input.usedNames.has(name)) {
+    const kind = fromPath ? 'Catalog component' : 'Model export'
+    throw new Error(`${kind} name collision: ${name} for ${input.path} is already taken`)
+  }
+  input.usedNames.add(name)
+  return name
+}
+
+// Names a model from its own registry metadata, engine type, tags and
+// filename, without looking at any other catalog entry.
+export function baseExportName({
   path: registryPath,
   engine,
   name: modelName,
   quantization,
   params,
-  tags,
-  usedNames
-}: ExportNameInput): string {
+  tags
+}: Omit<ExportNameInput, 'usedNames'>): BaseExportName {
   let addon = getAddonFromEngine(engine)
 
   // Override addon classification when tags clearly indicate a different type.
@@ -38,13 +58,7 @@ export function generateExportName({
   }
 
   const componentName = getStableComponentName(addon, registryPath)
-  if (componentName) {
-    if (usedNames.has(componentName)) {
-      throw new Error(`Catalog component name collision: ${componentName} for ${registryPath}`)
-    }
-    usedNames.add(componentName)
-    return componentName
-  }
+  if (componentName) return { name: componentName, fromPath: true }
 
   let exportName = ''
 
@@ -93,7 +107,72 @@ export function generateExportName({
     exportName = `${exportName}_SHARD`
   }
 
-  return resolveCollision(exportName, quantization, usedNames)
+  return { name: exportName || 'UNKNOWN_MODEL', fromPath: false }
+}
+
+// Adds the registry tags that set a file apart from the others it would share
+// a name with: tags not every one of them carries (`480p` / `720p`, `flash` /
+// `base`, `recognizer` / `detector`). Tags the name already spells are
+// skipped. The tags go ahead of a trailing quantization, so a model's
+// quantizations keep reading as one family.
+export function addDistinguishingTags(
+  name: string,
+  quantization: string,
+  tags: readonly string[],
+  othersTags: readonly (readonly string[])[]
+): string {
+  const nameTokens = name.split('_')
+  const added: string[] = []
+  for (const tag of tags) {
+    if (othersTags.every((other) => other.includes(tag))) continue
+    for (const token of cleanPart(tag).split('_')) {
+      if (token && !nameTokens.includes(token) && !added.includes(token)) added.push(token)
+    }
+  }
+  if (added.length === 0) return name
+
+  const quant = cleanPart(quantization)
+  if (quant && name.endsWith(`_${quant}`)) {
+    return `${name.slice(0, -quant.length - 1)}_${added.join('_')}_${quant}`
+  }
+  return `${name}_${added.join('_')}`
+}
+
+// Adds the filename tokens a name leaves out, for files whose tags do not tell
+// them apart (`WHISPER_TINY_ACFT_Q8_0` / `WHISPER_TINY_EN_ACFT_Q8_0`). Each
+// missing token goes after the filename token before it that the name already
+// has, keeping the filename's order; tokens with none before them go ahead of
+// the first one after them, or at the end. Only the file's own name is read.
+export function addFilenameTokens(name: string, registryPath: string): string {
+  const filename = decodeURIComponent(registryPath.split('/').pop() || registryPath)
+  const fileTokens = cleanPart(filename.replace(/\.\w+$/, ''))
+    .split('_')
+    .filter(Boolean)
+  const nameTokens = name.split('_')
+  const tokens = [...nameTokens]
+  const leading: string[] = []
+  const added = new Set<string>()
+  let cursor = -1
+
+  for (const token of fileTokens) {
+    const at = tokens.indexOf(token, cursor + 1)
+    if (at >= 0 && !added.has(token)) {
+      tokens.splice(at, 0, ...leading)
+      cursor = at + leading.length
+      leading.length = 0
+      continue
+    }
+    if (nameTokens.includes(token) || added.has(token)) continue
+    added.add(token)
+    if (cursor < 0) {
+      leading.push(token)
+    } else {
+      cursor += 1
+      tokens.splice(cursor, 0, token)
+    }
+  }
+
+  return [...tokens, ...leading].join('_')
 }
 
 function getStableComponentName(addon: string, registryPath: string): string {
@@ -103,30 +182,20 @@ function getStableComponentName(addon: string, registryPath: string): string {
     return pack ? normalizeComponentName(`${pack[1]}_METADATA`) : ''
   }
 
-  if (addon !== 'diffusion' && addon !== 'parakeet' && addon !== 'audiogen') return ''
-  const bundle = COREML_BUNDLE_COMPONENT_RE.exec(registryPath)
+  // The catalog keeps one build per Core ML bundle (see coreml-builds.ts), so
+  // the name leaves out the storage prefix and the build. Use the raw path
+  // because S3 keys can contain '%'.
+  const bundle = parseCoremlComponentPath(registryPath)
   if (!bundle) return ''
 
-  const [, stem, kind, component] = bundle
-  // Preserve the existing TranscribePsy EU component names.
-  if (
-    addon === 'parakeet' &&
-    kind?.toLowerCase() === 'mlmodelc' &&
-    /^transcribepsy-250m-eu-(?:decoder|encoder-shared)$/i.test(stem!)
-  ) {
-    return normalizeComponentName(`parakeet_${stem}_${component}`)
-  }
-
-  // A date or pinned revision distinguishes builds without tying their names
-  // to the storage prefix. Use the raw path because S3 keys can contain '%'.
-  const parent = `/${registryPath.slice(0, bundle.index)}`
-  const versionedPrefix =
-    parent.match(/^.*\/(\d{4}-\d{2}-\d{2}(?:\/.*)?)$/)?.[1] ??
-    parent.match(/\/(resolve\/[^/]+(?:\/.*)?)$/)?.[1]
-  const prefix = addon === 'diffusion' ? '' : addon
-  return normalizeComponentName(
-    [prefix, versionedPrefix, stem, kind, component].filter(Boolean).join('/')
+  const { subdirs, stem, kind, component } = bundle
+  // The addon leads so families stay apart and no name starts with a digit.
+  // A leading part the bundle name already starts with is not repeated.
+  const stemName = `${normalizeComponentName(stem)}_`
+  const qualifiers = [addon, ...subdirs].filter(
+    (part) => !stemName.startsWith(`${normalizeComponentName(part)}_`)
   )
+  return normalizeComponentName([...qualifiers, stem, kind, component].join('/'))
 }
 
 function normalizeComponentName(path: string): string {
@@ -134,39 +203,6 @@ function normalizeComponentName(path: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
-}
-
-// Resolves name collisions by appending quantization or a sequential counter.
-function resolveCollision(
-  exportName: string,
-  quantization: string,
-  usedNames: Set<string>
-): string {
-  let finalName = exportName || 'UNKNOWN_MODEL'
-
-  if (usedNames.has(finalName) && quantization) {
-    const cleanedQuant = cleanPart(quantization)
-    // Only append quantization if it's not already at the end of the name
-    if (cleanedQuant && !exportName.endsWith(cleanedQuant)) {
-      const withQuant = `${exportName}_${cleanedQuant}`
-      if (!usedNames.has(withQuant)) {
-        finalName = withQuant
-      }
-    }
-  }
-
-  let counter = 1
-  while (usedNames.has(finalName)) {
-    finalName = `${exportName}_${counter++}`
-  }
-  if (counter > 1) {
-    console.warn(
-      `⚠️  Name collision: ${exportName} → ${finalName} (positional counter; the source entries need distinguishing tags)`
-    )
-  }
-
-  usedNames.add(finalName)
-  return finalName
 }
 
 // --- Per-addon naming strategies ---

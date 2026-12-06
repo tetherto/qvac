@@ -43,6 +43,7 @@ At the moment, the OpenAI-compatible extension supports the following QVAC AI ca
 * RAG — via [Files](#files) (`/v1/files`) and [Vector stores](#vector-stores) (`/v1/vector_stores`).
 * [Image generation](#images) — via `/v1/images/generations` and `/v1/images/edits`.
 * [Video generation](#videos) — via `/v1/videos`.
+* [Fine-tuning](#fine-tuning) — via `/v1/fine_tuning/jobs`: LoRA adapters for a chat model, behind `--enable-admin`.
 * Transcription — via [Audio](#audio) (`/v1/audio/transcriptions`).
 * Text-to-speech — via [Audio](#audio) (`/v1/audio/speech`).
 * Translation (audio-to-English only) — via [Audio](#audio) (`/v1/audio/translations`, Whisper translate task).
@@ -165,6 +166,7 @@ Models are declared in `qvac.config.*` under the `serve.models` key. The server 
 - **`default`**: when `true`, marks this model as the default for its endpoint category. This does not make the server auto-select the model for requests that omit `model`.
 - **`preload`**: when `true`, the model is loaded into memory on server startup. When `false`, it is loaded lazily on the first request that names it (cold start — that request blocks while the model loads; concurrent first requests share a single load). Defaults to `true` for constant model entries and `false` for explicit `{ src, type }` entries. Use `--model <alias>` to force a lazy model to warm at startup.
 - **`modelFitPolicy`**: what the engine fitter's verdict does to this alias's load: `log`, `refuse`, or `off`. Overrides the engine-level `modelFitPolicy` for this alias only. See [`modelFitPolicy`](/sdk/models/assess-model-fit#modelfitpolicy).
+- **`fallbackSrc`**: an HTTP URL or local file path to load a catalog model from when it cannot be downloaded from the registry. The file is validated against the model checksum before use. It applies to constant entries and to explicit entries whose `src` is a model constant name or a catalogued `registry://` URL, except sharded or multi-file models; set it on the entry, not inside `config`. Same option as [`fallbackSrc` in `loadModel()`](/sdk/reference/api#loadmodel).
 - **`config`**: model config overrides passed to the underlying addon. Same options as [`modelConfig` in `loadModel()`](/sdk/reference/api#loadmodel).
 
 Lazy-load behavior (whether requests may load models on demand, load concurrency, per-load timeout, and cancel-on-disconnect) is tuned under [`serve.load`](/sdk/configuration#loadoptions-serveload), with matching `qvac serve --openai` flags. Set `serve.load.lazy: false` (or `--no-lazy-load`) to require preloaded models and return `503 model_not_loaded` otherwise.
@@ -237,7 +239,7 @@ Relevant options are summarized below; run `qvac serve --help` for the exact gen
 | `--cors-origin <origin>` | Add a trusted CORS origin (repeatable; no wildcard) |
 | `--allowed-host <host>` | Accept this `Host` header besides loopback, IP addresses and the bind host (repeatable) |
 | `--allow-any-host` | Accept any `Host` header (turns off DNS-rebinding protection) |
-| `--enable-admin` | Allow the admin-only routes (runtime suspend/resume, plugin invoke); needs a key off loopback |
+| `--enable-admin` | Allow the admin-only routes (runtime suspend/resume, plugin invoke, fine-tuning jobs); needs a key off loopback |
 | `--public-base-url <url>` | Externally reachable origin required for image `response_format=url` |
 | `--docs` | Mount Swagger UI at `/docs` and add same-port loopback CORS origins (requires a fixed `--port`) |
 | `--ready-fd <fd>` | Write `QVAC_SERVE_READY {"port":…,"pid":…}` to this inherited descriptor once listening |
@@ -297,7 +299,7 @@ Uploads are capped at 100 MB per file and 10 files per request.
 
 ### KV cache
 
-Chat requests automatically cache each conversation's prefix under `~/.qvac/kv-cache`, so a follow-up turn only prefills the new tail. Chat completions and [Responses](#responses) can also opt into named sessions, which keep the cache across tool calls; see [KV cache across tool calls](#kv-cache-across-tool-calls). Legacy completions run uncached. Automatic and named caches grow on the order of hundreds of megabytes per conversation, but are **bounded** — you do not need to write a sweeper of your own.
+Chat requests automatically cache each conversation's prefix under `~/.qvac/apps/<app>/kv-cache`, so a follow-up turn only prefills the new tail. Chat completions and [Responses](#responses) can also opt into named sessions, which keep the cache across tool calls; see [KV cache across tool calls](#kv-cache-across-tool-calls). Legacy completions run uncached. Automatic and named caches grow on the order of hundreds of megabytes per conversation, but are **bounded** — you do not need to write a sweeper of your own.
 
 | Bound | Value |
 | --- | --- |
@@ -328,7 +330,7 @@ Response:
 A failed delete returns `500 kv_cache_reclaim_failed`.
 
 <Callout type="info">
-**Scope is the host, not this server.** `~/.qvac/kv-cache` is shared by every QVAC process running under the same home directory, so this reclaims another local process's automatic caches too. That is the same scope the automatic sweep already acts on. Nothing in a cache path identifies the process that wrote it, because cache identity is content-derived, so per-server scoping is not available.
+**Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV cache, `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every `qvac` process under the same home directory. This reclaims their automatic caches too, the same scope the automatic sweep acts on. Other apps keep their own caches.
 </Callout>
 
 This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore under the deprecated `qvac serve openai`, which implies it.
@@ -808,7 +810,7 @@ The [binary input](#binary-inputs) errors apply to `image`, plus:
 | 503 | `model_not_loaded` | Model not loaded and lazy loading is disabled |
 
 Configure an OCR model with its languages. The detector model is derived from
-the recognizer; `OCR_DOCTR` selects the language-agnostic DocTR pipeline.
+the recognizer; `OCR_DOCTR_RECOGNIZER` selects the language-agnostic DocTR pipeline.
 
 ```json title="qvac.config.json"
 {
@@ -911,10 +913,8 @@ entry is listed.
 Entries are registry models, not `serve.models` aliases. To call one, add an
 alias whose `src` is `registry://<registrySource>/<registryPath>`. The first
 request after start-up connects to the registry over P2P and can take several
-seconds. Only one process on a machine can use the registry at a time. While
-another QVAC process is using it, a request waits up to a minute, then returns
-`503 registry_busy`. When that process runs the same SDK, the response carries
-`Retry-After`. Disconnecting stops the wait.
+seconds. The server keeps its own registry store, so it never waits on another
+QVAC process. Disconnecting cancels the request.
 
 ```bash
 curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&limit=1"
@@ -951,7 +951,7 @@ curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&
 | 400 | `invalid_limit` | `limit` is not a positive integer |
 | 400 | `invalid_offset` | `offset` is not a non-negative integer |
 | 502 | `registry_query_failed` | The registry could not be reached or queried |
-| 503 | `registry_busy` | Another QVAC process kept the registry |
+| 503 | `registry_busy` | Deprecated; no longer returned |
 
 ### `GET /qvac/v1/registry/models/lookup`
 
@@ -970,7 +970,7 @@ curl -sS -G http://localhost:11435/qvac/v1/registry/models/lookup \
 | 400 | `invalid_registry_path` | `registryPath` is missing or empty |
 | 404 | `model_not_found` | No registry entry has this source and path |
 | 502 | `registry_query_failed` | The registry could not be reached or queried |
-| 503 | `registry_busy` | Another QVAC process kept the registry |
+| 503 | `registry_busy` | Deprecated; no longer returned |
 
 ### `POST /qvac/v1/images/upscale`
 
@@ -1685,6 +1685,7 @@ Served by the `--openai` extension. All endpoints follow the [OpenAI API](https:
 | | `GET` | [`/v1/files`](#get-v1files) |
 | | `GET` | [`/v1/files/:id`](#get-v1filesid) |
 | | `GET` | [`/v1/files/:id/content`](#get-v1filesidcontent) |
+| | `DELETE` | [`/v1/files/:id`](#delete-v1filesid) |
 | [Vector stores](#vector-stores) | `GET` | [`/v1/vector_stores`](#get-v1vector_stores) |
 | | `POST` | [`/v1/vector_stores`](#post-v1vector_stores) |
 | | `GET` | [`/v1/vector_stores/:id`](#get-v1vector_storesid) |
@@ -1697,6 +1698,13 @@ Served by the `--openai` extension. All endpoints follow the [OpenAI API](https:
 | | `GET` | [`/v1/videos/:id`](#get-v1videosid) |
 | | `GET` | [`/v1/videos/:id/content`](#get-v1videosidcontent) |
 | | `DELETE` | [`/v1/videos/:id`](#delete-v1videosid) |
+| [Fine-tuning](#fine-tuning) | `POST` | [`/v1/fine_tuning/jobs`](#post-v1fine_tuningjobs) |
+| | `GET` | [`/v1/fine_tuning/jobs`](#get-v1fine_tuningjobs) |
+| | `GET` | [`/v1/fine_tuning/jobs/:id`](#get-v1fine_tuningjobsid) |
+| | `POST` | [`/v1/fine_tuning/jobs/:id/cancel`](#pause-resume-and-cancel) |
+| | `POST` | [`/v1/fine_tuning/jobs/:id/pause`](#pause-resume-and-cancel) |
+| | `POST` | [`/v1/fine_tuning/jobs/:id/resume`](#pause-resume-and-cancel) |
+| | `GET` | [`/v1/fine_tuning/jobs/:id/events`](#get-v1fine_tuningjobsidevents) |
 
 <Callout type="info">
 All multipart endpoints (`/v1/audio/*`, `/v1/images/edits`, `/v1/files`) cap the request body at **100 MB**.
@@ -2726,7 +2734,7 @@ The server passes every reference as SDK `initImages` in upload order. A single 
 
 ### Files
 
-The `/v1/files` endpoints expose an **in-memory** ephemeral file store used as the backing storage for image `url` responses and for vector-store ingestion. There is no disk or P2P persistence; entries are evicted by TTL or capacity.
+The `/v1/files` endpoints expose an **in-memory** ephemeral file store used as the backing storage for image `url` responses and for vector-store ingestion. There is no P2P persistence; entries are evicted by TTL or capacity. The exception is a [fine-tuning](#fine-tuning) result (`purpose: "fine-tune-results"`): its bytes stay on disk in the job's temp directory, outside the TTL and caps, until the file is deleted or the job is evicted.
 
 #### `POST /v1/files`
 
@@ -2754,7 +2762,7 @@ Response:
 
 #### `GET /v1/files`
 
-List files currently held in memory.
+List current files, including fine-tuning results.
 
 #### `GET /v1/files/:id`
 
@@ -2762,7 +2770,11 @@ Retrieve file metadata.
 
 #### `GET /v1/files/:id/content`
 
-Return the raw bytes with the stored `Content-Type` (used by image `response_format=url`).
+Return the raw bytes with the stored `Content-Type` (used by image `response_format=url` and to download fine-tuning adapters).
+
+#### `DELETE /v1/files/:id`
+
+Delete a file. Returns `{ "id", "object": "file", "deleted": true }`. Deleting a fine-tuning result also deletes the adapter from disk.
 
 #### Eviction
 
@@ -2870,7 +2882,7 @@ Register an alias whose endpoint category is `video`: the virtual SDK type **`sd
         }
       },
       "wan-i2v": {
-        "src": "WAN2_1_I2V_14B_Q4_K_M",
+        "src": "WAN2_1_I2V_14B_480P_Q4_K_M",
         "type": "sdcpp-video",
         "preload": true,
         "config": {
@@ -3061,6 +3073,133 @@ Abort the job (if still `queued` / `in_progress`) and drop its rendered assets.
 | 502 | `transcode_failed` | ffmpeg failed or timed out (retry with `?format=avi`). |
 | 503 | `transcode_unavailable` | `?format=mp4` requested but ffmpeg is not on the server's `PATH`. |
 | 503 | `model_not_ready` | Model not loaded yet. |
+
+### Fine-tuning
+
+OpenAI-compatible LoRA fine-tuning backed by the SDK's `finetune()`. **Admin-only:** every route answers `403 admin_disabled` unless the server starts with `--enable-admin`. Creating a job returns at once with `status: "queued"`; training runs in the background. The trained LoRA adapter is a GGUF file the job lists in `result_files`; download it through [`/v1/files`](#files).
+
+Only supervised fine-tuning of `chat` (llama.cpp) models is supported. Datasets come from [`POST /v1/files`](#post-v1files), never from paths on the server.
+
+```bash
+qvac serve --openai --enable-admin
+```
+
+#### Dataset
+
+Chat-format JSONL, one example per line, each with at least one assistant message — the format OpenAI uses for supervised fine-tuning:
+
+```json
+{"messages":[{"role":"user","content":"Capital of Japan?"},{"role":"assistant","content":"Tokyo."}]}
+```
+
+Upload it with `purpose=fine-tune`:
+
+```bash
+curl http://localhost:11435/v1/files -F purpose=fine-tune -F file=@train.jsonl
+```
+
+The server checks every line when the job is created and copies the bytes into the job, so the upload may expire while training runs.
+
+#### `POST /v1/fine_tuning/jobs`
+
+```bash
+curl http://localhost:11435/v1/fine_tuning/jobs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "my-llm",
+    "training_file": "file-abc123",
+    "validation_file": "file-def456",
+    "method": { "type": "supervised", "supervised": { "hyperparameters": { "n_epochs": 2 } } },
+    "learning_rate": 0.0001,
+    "lora_modules": "attn_q,attn_k,attn_v,attn_o"
+  }'
+```
+
+| Field | Notes |
+| --- | --- |
+| `model` | A `chat` alias from `serve.models`. Loaded on demand like any other route. |
+| `training_file` | File id uploaded with `purpose: "fine-tune"`. |
+| `validation_file` | Optional; same format. Without it no validation runs. |
+| `method` | `type` must be `supervised`. `supervised.hyperparameters` wins over the legacy top-level `hyperparameters`. |
+| `hyperparameters.n_epochs` | Integer or `"auto"` (the SDK default). |
+| `hyperparameters.batch_size` | Only `"auto"`: the trainer batches by tokens per sequence, not by examples. |
+| `hyperparameters.learning_rate_multiplier` | Only `"auto"`: there is no base rate to multiply. Use `learning_rate`. |
+| `seed` | LoRA initialization seed; random when omitted, reported on the job. |
+| `suffix`, `metadata` | Echoed on the job. |
+| `learning_rate` | QVAC extension. Absolute learning rate. |
+| `lora_rank` / `lora_alpha` | QVAC extension. LoRA rank and scaling. |
+| `lora_modules` | QVAC extension. Comma-separated modules to train. |
+| `context_length` | QVAC extension. Training sequence length in tokens. |
+
+The response is a `fine_tuning.job` object. `fine_tuned_model` stays `null`: the adapter is not registered as a model. Once the job succeeds, `result_files` holds the adapter's file id.
+
+One job per model at a time: a second job on a model that already has a queued, running or paused job answers `409 model_busy`. Jobs on different models run side by side. Training holds the model exclusively, so chat requests on the same alias wait until the job finishes or pauses.
+
+#### `GET /v1/fine_tuning/jobs/:id`
+
+`status` moves `queued` → `running` → `succeeded` / `failed` / `cancelled`. A job waiting for the model stays `queued` until training takes its first step. `estimated_finish` follows the trainer's ETA while running. A failed job carries `error: { code: "fine_tuning_failed", message }`.
+
+#### `GET /v1/fine_tuning/jobs`
+
+List jobs, newest first. Cursor pagination via `after` and `limit` (default `20`, max `100`).
+
+#### `GET /v1/fine_tuning/jobs/:id/events`
+
+Status changes (`type: "message"`) and one `type: "metrics"` event per training step, newest first, paged with `after` / `limit`. Metrics carry `data.step`, `data.epoch` and either `train_loss` / `train_mean_token_accuracy` or `valid_loss` / `valid_mean_token_accuracy`. The last 1000 events per job are kept.
+
+#### Pause, resume and cancel
+
+- `POST /v1/fine_tuning/jobs/:id/pause` stops a `running` job at a checkpoint and answers once the trainer has stopped (`status: "paused"`), or after 30 s with the job still `running`.
+- `POST /v1/fine_tuning/jobs/:id/resume` continues a `paused` job from its checkpoint, loading the model again if it was unloaded. After a pause that ran past 30 s, the job can show `paused` before the pause call finishes; resume then answers `409 job_pausing`, so retry shortly.
+- `POST /v1/fine_tuning/jobs/:id/cancel` stops a `queued`, `running` or `paused` job and deletes its checkpoints. A cancelled job cannot resume.
+
+#### Download the adapter
+
+A `succeeded` job lists the adapter in `result_files`, as a file with `purpose: "fine-tune-results"`. Download it with [`GET /v1/files/:id/content`](#get-v1filesidcontent):
+
+```bash
+FILE_ID=$(curl -s http://localhost:11435/v1/fine_tuning/jobs/ftjob-abc123 | jq -r '.result_files[0]')
+curl http://localhost:11435/v1/files/$FILE_ID/content --output adapter.gguf
+```
+
+Apply it by declaring a model with `config.lora` set to the file:
+
+```json
+{
+  "serve": {
+    "models": {
+      "my-llm-tuned": { "model": "QWEN3_600M_INST_Q4", "config": { "lora": "/abs/path/adapter.gguf" } }
+    }
+  }
+}
+```
+
+Jobs, checkpoints and adapters live in memory and a temp directory, so a restart loses them; download the adapter once the job succeeds. The store keeps 256 jobs. A new job drops the oldest finished job whose run has settled and deletes its result file. If every job is queued, running, paused or still stopping, create returns `429 too_many_jobs`; cancel a job first. `DELETE /v1/files/:id` on the result file deletes the adapter.
+
+Where this differs from OpenAI's API: the QVAC extension fields, `batch_size` fixed at `"auto"`, the admin opt-in, and a job's output being a local LoRA adapter file rather than a hosted `fine_tuned_model`.
+
+#### Errors
+
+| HTTP | `error.code` | When |
+| --- | --- | --- |
+| 400 | `missing_model` / `missing_training_file` | Required field absent. |
+| 400 | `invalid_model_type` | Alias is not a `chat` model. |
+| 400 | `invalid_file_purpose` | The dataset was not uploaded with `purpose: "fine-tune"`. |
+| 400 | `invalid_training_file` / `invalid_validation_file` | A line is not a chat example; the message names the line. |
+| 400 | `unsupported_method` | `method.type` is `dpo` or `reinforcement`. |
+| 400 | `unsupported_parameter` | Numeric `learning_rate_multiplier` or `batch_size`, or non-empty `integrations`. |
+| 403 | `admin_disabled` | Server started without `--enable-admin`. |
+| 403 | `origin_not_allowed` | Browser request from an origin outside the CORS allowlist. |
+| 404 | `model_not_found` | `model` is not declared under `serve.models`. |
+| 404 | `file_not_found` | Unknown or expired dataset file id. |
+| 404 | `job_not_found` | Unknown job id. |
+| 409 | `model_busy` | The model already has a queued, running or paused job. |
+| 409 | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action. |
+| 409 | `job_pausing` | The job's pause call has not finished yet; retry the resume shortly. |
+| 429 | `too_many_jobs` | The store holds 256 jobs and none has finished; cancel one first. |
+| 500 | `pause_failed` | The SDK could not pause the job. |
+| 503 | `runtime_suspended` | The runtime is suspended. |
+| 503 | `model_not_loaded` / `model_load_failed` / `model_load_timeout` | The model could not be loaded. |
 
 ### Request cancellation
 

@@ -175,39 +175,55 @@ float schedulerLrForStep(const LoraLrSchedulerState& state, int64_t step) {
     return std::max(state.lrInit, 0.0f);
   }
 
-  const int64_t clampedStep = std::clamp<int64_t>(step, 0, state.totalSteps);
+  const int64_t clampedStep = std::clamp<int64_t>(step, 1, state.totalSteps);
   const int64_t warmupSteps =
       std::clamp<int64_t>(state.warmupSteps, 0, state.totalSteps);
+  const double lrInit = state.lrInit;
+  const double lrMin = state.lrMin;
 
-  if (warmupSteps > 0 && clampedStep < warmupSteps) {
-    const float warmupProgress =
-        static_cast<float>(clampedStep) / static_cast<float>(warmupSteps);
-    return std::max(state.lrInit * warmupProgress, 0.0f);
+  // Warmup steps 1..warmupSteps ramp up to lrInit, never starting at zero.
+  if (clampedStep <= warmupSteps) {
+    const double warmupProgress =
+        static_cast<double>(clampedStep) / static_cast<double>(warmupSteps);
+    return static_cast<float>(std::max(lrInit * warmupProgress, 0.0));
   }
 
-  const int64_t adjustedStep = clampedStep - warmupSteps;
-  int64_t remainingSteps = state.totalSteps - warmupSteps;
-  if (remainingSteps <= 0) {
-    remainingSteps = 1;
-  }
+  // The decay counts its steps from 0, so its first step runs at lrInit and
+  // its last step stays above lrMin: ggml-opt aborts on a rate of 0, which
+  // the default lrMin of 0 would otherwise reach on the final step. The
+  // weight is computed from the remaining fraction in double, because
+  // cos(pi * progress) in float rounds to -1 for long runs.
+  const int64_t decaySteps = state.totalSteps - warmupSteps;
+  const int64_t decayIndex = clampedStep - warmupSteps - 1;
+  const double remaining = static_cast<double>(decaySteps - decayIndex) /
+                           static_cast<double>(decaySteps);
 
-  const float progress = std::min<float>(
-      static_cast<float>(adjustedStep) / static_cast<float>(remainingSteps),
-      1.0f);
-
+  double weight = 1.0;
   switch (state.schedule) {
   case LoraLrScheduleType::Constant:
     return std::max(state.lrInit, 0.0f);
   case LoraLrScheduleType::Cosine: {
-    constexpr float kPi = 3.14159265358979323846f;
-    const float cosine = 0.5f * (1.0f + std::cos(progress * kPi));
-    return std::max(state.lrMin + (state.lrInit - state.lrMin) * cosine, 0.0f);
+    // 0.5 * (1 + cos(pi * progress)) == sin^2(pi * remaining / 2)
+    constexpr double kHalfPi = 1.57079632679489661923;
+    const double s = std::sin(kHalfPi * remaining);
+    weight = s * s;
+    break;
   }
   case LoraLrScheduleType::Linear:
-    return std::max(
-        state.lrInit + (state.lrMin - state.lrInit) * progress, 0.0f);
+    weight = remaining;
+    break;
   }
-  return std::max(state.lrInit, 0.0f);
+  return static_cast<float>(std::max(lrMin + (lrInit - lrMin) * weight, 0.0));
+}
+
+int64_t schedulerTotalOptimizerSteps(
+    int64_t epochs, int64_t trainSamples, int64_t nCtx, int64_t nBatch) {
+  // llama clamps n_batch to the context the same way.
+  const int64_t batchTokens =
+      std::clamp<int64_t>(nBatch, int64_t{1}, std::max<int64_t>(nCtx, 1));
+  const int64_t stepsPerSample =
+      std::max<int64_t>(int64_t{1}, nCtx / batchTokens);
+  return std::max<int64_t>(int64_t{1}, epochs * trainSamples * stepsPerSample);
 }
 
 ggml_opt_optimizer_params schedulerOptimizerParams(void* userdata) {

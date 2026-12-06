@@ -210,8 +210,18 @@ async function findPackagedConfig(): Promise<string | undefined> {
  * 2. Packaged Electron app (via process.resourcesPath)
  * 3. Config file in project root (qvac.config.ts, qvac.config.js, qvac.config.json)
  * 4. SDK defaults
+ *
+ * `appName` defaults to `QVAC_APP_NAME`, then the app's package name.
  */
 export async function resolveConfig(): Promise<QvacConfig | undefined> {
+  const config = await resolveConfigFile()
+  if (config?.appName !== undefined) return config
+  const appName = await defaultAppName()
+  if (appName === undefined) return config
+  return { ...config, appName }
+}
+
+async function resolveConfigFile(): Promise<QvacConfig | undefined> {
   const configPath = process.env['QVAC_CONFIG_PATH']
 
   if (configPath) {
@@ -245,4 +255,41 @@ export async function resolveConfig(): Promise<QvacConfig | undefined> {
 
   logger.info('ℹ️ No config file found, using SDK defaults')
   return undefined
+}
+
+/**
+ * The name this app's storage goes under when the config sets none: a tool's
+ * own `QVAC_APP_NAME`, a packaged Electron app's package name, or the package
+ * name of the project the app starts in.
+ */
+export async function defaultAppName(): Promise<string | undefined> {
+  const fromEnv = process.env['QVAC_APP_NAME']?.trim()
+  if (fromEnv) return fromEnv
+
+  const resourcesPath = getResourcesPath()
+  const candidates = resourcesPath
+    ? [
+        path.join(resourcesPath, 'app.asar', 'package.json'),
+        path.join(resourcesPath, 'app', 'package.json')
+      ]
+    : []
+  const projectRoot = await findProjectRoot()
+  if (projectRoot) candidates.push(path.join(projectRoot, 'package.json'))
+
+  for (const candidate of candidates) {
+    const name = await readPackageName(candidate)
+    if (name) return name
+  }
+  return undefined
+}
+
+async function readPackageName(packageJsonPath: string): Promise<string | undefined> {
+  try {
+    const parsed = JSON.parse(await readFile(packageJsonPath)) as { name?: unknown }
+    return typeof parsed.name === 'string' && parsed.name.trim() !== ''
+      ? parsed.name.trim()
+      : undefined
+  } catch {
+    return undefined
+  }
 }
