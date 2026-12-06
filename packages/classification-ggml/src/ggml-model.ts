@@ -8,6 +8,7 @@ import {
   mapAddonEvent,
   type ClassificationBinding,
   type ImageEmbeddingJob,
+  type PoseJob,
   type StereoDepthJob,
 } from "./addon";
 import type { ImageClassifierLogger } from "./index";
@@ -59,7 +60,7 @@ export abstract class GgmlModel {
   /** `name` starts every error message; `modelType` selects the native model. */
   protected constructor(
     private readonly name: string,
-    private readonly modelType: "megaloc" | "bridgedepth",
+    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose",
     options: GgmlModelOptions,
   ) {
     if (!options || typeof options.modelPath !== "string" || !options.modelPath) {
@@ -118,7 +119,7 @@ export abstract class GgmlModel {
    * for an output of the wrong shape, which rejects with `invalidMessage`.
    */
   protected runJob<T>(
-    input: ImageEmbeddingJob | StereoDepthJob,
+    input: ImageEmbeddingJob | StereoDepthJob | PoseJob,
     jobName: string,
     extract: (collected: unknown) => T | null,
     invalidMessage: string,
