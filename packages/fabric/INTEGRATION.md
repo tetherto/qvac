@@ -378,15 +378,37 @@ bare-pack --host <host> --linked index.js > /dev/null   # bundles without errors
 
 ---
 
+## Windows CRT ownership
+
+Fabric and its shared ggml core use `/MD` in Release and `/MDd` in Debug.
+Consumer addons and their static dependencies must use the same CRT selection
+when passing C++ objects or allocation ownership across DLL boundaries. The
+shared Windows vcpkg triplets select dynamic CRT linkage; call
+`qvac_addon_project_setup()` after `project()` to apply the matching addon
+setting, overriding bare-make's static CRT default. Builds outside that helper
+can call `qvac_use_windows_shared_crt()` after including
+`cmake/qvac-addon/windows-runtime.cmake`.
+
+Fabric stages redistributable Release runtime DLLs beside its Windows `.bare`
+entry point. Shared addon helpers link the core import libraries directly and
+stage core and CRT DLLs beside native test executables. The platform-package slicer declares sibling DLLs as Bare bundle
+assets so bundles preserve the shared core and CRT beside the addon. Load
+Fabric before the consumer addon as described above. Windows
+provides the UCRT; Debug runtimes are development-only and are not packaged.
+When adopting this layout, update to the corresponding published Fabric version
+and rebuild the consumer. Do not mix old `/MT` Fabric packages with new `/MD`
+consumers for cross-DLL C++ ownership.
+
 ## Fabric-stack PRs (parallel `qvac-fabric` development)
 
 When developing `qvac-fabric` on a test branch in `qvac-fabric-llm.cpp`, open a qvac PR
 that includes:
 
-1. A vcpkg overlay port at `vcpkg-overlays/ports/qvac-fabric/` pointing at that branch
-   or SHA, plus the `vcpkg-configuration.json` edit that registers that directory as an
-   overlay for each package meant to build against it. The port on its own changes no
-   build; registering it is what swaps the registry version for the branch under test.
+1. A vcpkg overlay port at `vcpkg-overlays/ports/qvac-fabric/` pinned to that branch's
+   commit. Register the directory in `VCPKG_OVERLAY_PORTS` before `project()` in
+   each consuming CMake build, and pass `--overlay-ports` to direct vcpkg commands
+   such as native boundary tests. The port on its own changes no build. Keep
+   registry baselines unchanged.
 2. Updates to `packages/fabric` (and any direct vcpkg consumers that need coordinated
    bumps).
 3. Optional consumer addon changes that call new fabric APIs.
@@ -394,9 +416,8 @@ that includes:
 CI runs automatically on PR open/sync:
 
 - **Direct vcpkg consumers** — every package whose `vcpkg.json` still lists the
-  `qvac-fabric` port — pick up the overlay at compile time when the PR updates
-  that package's `vcpkg-configuration.json` (covered by the existing
-  `packages/<pkg>/**` path filters).
+  `qvac-fabric` port — pick up the overlay when their CMake build registers
+  `VCPKG_OVERLAY_PORTS` (covered by the existing `packages/<pkg>/**` path filters).
 - **`packages/fabric`** is a provider on the CI contract: a run that builds any
   package depending on its `link:platform` builds fabric first, once per
   configuration, and uploads `prebuild-fabric-<configuration>`.

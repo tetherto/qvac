@@ -71,8 +71,8 @@ endif()
 # (qvac__fabric-<host>@0.bare), and the npm prebuild of it is not ASan-instrumented, so
 # nothing fabric does internally is checked and its long-lived runtime globals
 # plus its dlopen'd ggml backends look like leaks at exit. A fully ASan-clean
-# link would need an ASan-instrumented fabric (QVAC_FABRIC_ASAN=1), which the
-# npm prebuild does not ship. So we keep ASan for its heap-overflow /
+# link would need an instrumented Fabric/shared core, which is currently
+# unsupported (QVAC_FABRIC_ASAN=1 fails configuration). So we keep ASan for its heap-overflow /
 # use-after-free value on the addon's own code and require the runner to relax
 # the checks the module boundary provokes:
 #   ASAN_OPTIONS=alloc_dealloc_mismatch=0:detect_leaks=0
@@ -81,7 +81,7 @@ endif()
 # initializes before the fabric module loads.
 #
 # On Linux operator new/delete are no longer duplicated across the boundary:
-# fabric exports them and this binary links -nostdlib++ (see
+# ggml-base exports them and this binary links -nostdlib++ (see
 # qvac_addon_import_fabric_cxx_runtime), so ASan's operators — defined in this
 # executable, which the dynamic loader searches first — serve both sides.
 # alloc_dealloc_mismatch stays relaxed as a backstop for the other platforms and

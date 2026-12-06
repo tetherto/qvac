@@ -40,6 +40,8 @@ const scheduleTypeSchema = z.enum([
   'bong_tangent'
 ])
 
+const imageScheduleTypeSchema = z.enum([...scheduleTypeSchema.options, 'flux'])
+
 const videoScheduleTypeSchema = z.enum([...scheduleTypeSchema.options, 'ltx2'])
 
 const customSigmasSchema = z
@@ -327,21 +329,24 @@ export const sdcppConfigSchema = z.object({
     .optional()
     .describe(
       'LLM text encoder model — required for FLUX.2 [klein] (Qwen3), ' +
-        'FLUX.3 Image Klein, Qwen-Image-2.1 and Ideogram 4 (Qwen3-VL), MOSS-Image (Qwen3.5), ' +
+        'FLUX.3 Image Klein, Qwen-Image-2.1, Fibo 2.0 Edit Turbo and Ideogram 4 (Qwen3-VL), ' +
+        'MOSS-Image (Qwen3.5), ' +
         'LTX-2 video (Gemma), ' +
         'and MiniMax-H3 (H3-specific Qwen3-VL).'
     ),
   projectionModelSrc: modelSrcInputSchema
     .optional()
     .describe(
-      'Vision projector for the LLM encoder. Required for Qwen-Image-2.1 ' +
-        'reference editing with its GGUF Qwen3-VL encoder; optional for text-to-image. ' +
+      'Vision projector for the LLM encoder. Required for Qwen-Image-2.1 and ' +
+        'Fibo 2.0 Edit Turbo reference editing with the matching GGUF Qwen3-VL encoder; ' +
+        'optional for Qwen-Image-2.1 text-to-image. ' +
         'Requires llmModelSrc and diffusion mode.'
     ),
   vaeModelSrc: modelSrcInputSchema
     .optional()
     .describe(
       'VAE decoder model, required for Qwen-Image-2.1, FLUX.2 [klein], FLUX.3 Image Klein, ' +
+        'Fibo 2.0 Edit Turbo, ' +
         'Ideogram 4, MOSS-Image, ' +
         'LTX-2 video, and MiniMax-H3 video; optional for SDXL.'
     ),
@@ -825,7 +830,7 @@ export const diffusionRequestSchema = z
     samplingMethod: samplingMethodSchema
       .optional()
       .describe('Sampling algorithm used by the diffusion scheduler.'),
-    scheduler: scheduleTypeSchema
+    scheduler: imageScheduleTypeSchema
       .optional()
       .describe('Noise schedule to apply when sampling. Overridden by customSigmas when supplied.'),
     customSigmas: customSigmasSchema
@@ -891,9 +896,10 @@ export const diffusionRequestSchema = z
       .optional()
       .describe(
         'Ordered base64-encoded PNG/JPEG references for models with reference editing, ' +
-          'including FLUX.2, FLUX.3 and Qwen-Image-2.1. Native model detection validates support. ' +
-          'FLUX.3 and Qwen-Image-2.1 do not need FLUX.2 @imageN tags or a prediction override; ' +
-          'Qwen-Image-2.1 requires projectionModelSrc and preserves alpha. ' +
+          'including FLUX.2, FLUX.3, Qwen-Image-2.1 and Fibo 2.0 Edit Turbo. ' +
+          'Native model detection validates support. ' +
+          'FLUX.3, Qwen-Image-2.1 and Fibo do not need FLUX.2 @imageN tags or a prediction override; ' +
+          'Qwen-Image-2.1 and Fibo require projectionModelSrc, and Qwen-Image-2.1 preserves alpha. ' +
           'Mutually exclusive with initImage.'
       ),
     increaseRefIndex: z
@@ -933,7 +939,7 @@ export const diffusionRequestSchema = z
       .optional()
       .describe(
         'img2img denoising strength for SD/SDXL SDEdit. ' +
-          'Does not control reference-editing strength for FLUX.2, FLUX.3 or Qwen-Image-2.1; ' +
+          'Does not control reference-editing strength for FLUX.2, FLUX.3, Qwen-Image-2.1 or Fibo; ' +
           'these models start the target from noise.'
       ),
     upscale: z

@@ -2,11 +2,13 @@ import { createVectorIndex, embed, loadVectorIndex, type VectorIndex } from '@qv
 import { ValidationHelpers, type TestResult, type Expectation } from '@qvac/test-suite'
 import { AbstractModelExecutor } from './abstract-model-executor.js'
 import {
+  vectorIndexFilteredSearch,
   vectorIndexIvfProbeWithoutIvf,
   vectorIndexIvfSearch,
   vectorIndexIvfStale,
   vectorIndexStagedSearchUnsupported,
   vectorIndexTests,
+  type VectorIndexFilteredParams,
   type VectorIndexIvfParams,
   type VectorIndexParams,
   type VectorIndexRejectionParams
@@ -37,14 +39,17 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
     [vectorIndexStagedSearchUnsupported, this.rejectsStagedSearch.bind(this)],
     [vectorIndexIvfSearch, this.ivfSearch.bind(this)],
     [vectorIndexIvfStale, this.ivfStale.bind(this)],
-    [vectorIndexIvfProbeWithoutIvf, this.ivfProbeWithoutIvf.bind(this)]
+    [vectorIndexIvfProbeWithoutIvf, this.ivfProbeWithoutIvf.bind(this)],
+    [vectorIndexFilteredSearch, this.filteredSearch.bind(this)]
   ])
 
   protected handlers = Object.fromEntries(
     vectorIndexTests.map((test) => [test.testId, this.special.get(test) ?? this.generic.bind(this)])
   ) as never
 
-  private async openFixedIndex(p: VectorIndexIvfParams): Promise<VectorIndex> {
+  private async openFixedIndex(
+    p: Pick<VectorIndexIvfParams, 'dim' | 'ids' | 'vectors'>
+  ): Promise<VectorIndex> {
     const index = await createVectorIndex({ dim: p.dim })
     try {
       await index.add({ ids: p.ids, vectors: p.vectors })
@@ -94,6 +99,25 @@ export class VectorIndexExecutor extends AbstractModelExecutor<typeof vectorInde
         return { passed: false, output: 'search accepted nProbe while IVF was off' }
       }
       return ValidationHelpers.validate(message, expectation as Expectation)
+    } finally {
+      await index.dispose()
+    }
+  }
+
+  async filteredSearch(params: unknown, expectation: unknown): Promise<TestResult> {
+    const p = params as VectorIndexFilteredParams
+    const index = await this.openFixedIndex(p)
+    try {
+      const hits = await index.search({ query: p.query, k: p.k, allowedIds: p.allowedIds })
+      if (!hits.every((hit) => p.allowedIds.includes(hit.id))) {
+        return {
+          passed: false,
+          output: `filtered search returned ${hits.map((h) => h.id).join(',')}`
+        }
+      }
+      const empty = await index.search({ query: p.query, k: p.k, allowedIds: [] })
+      const output = `hits:${hits.length} best:${hits[0]?.id ?? 'none'} empty-hits:${empty.length}`
+      return ValidationHelpers.validate(output, expectation as Expectation)
     } finally {
       await index.dispose()
     }

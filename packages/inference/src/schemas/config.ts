@@ -117,6 +117,16 @@ export const qvacConfigSchema = z.object({
   cacheDirectory: directoryPath.optional(),
 
   /**
+   * Names this app's storage. Model files are shared by every app, and each app
+   * keeps links to the models it uses under this name, with its KV caches and
+   * registry stores. A model is removed from disk only when no app links to it.
+   * Apps with the same name share one set of links. The SDK defaults it to the
+   * package name on Node and Electron, the entry script on Python and the jar or
+   * main class on desktop Kotlin. Defaults to `default` otherwise.
+   */
+  appName: z.string().min(1).max(214).optional(),
+
+  /**
    * Array of Hyperswarm relay public keys (hex strings) for improved P2P connectivity.
    * Blind relays help with NAT traversal and firewall bypassing.
    */
