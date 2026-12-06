@@ -220,9 +220,11 @@ await response
   .await()
 ```
 
-ASR streaming segments also carry `tokenIds`, `isFinal`, `chunkIndex` and
-`eotConfidence`; diarization streaming segments carry `isFinal` and
-`chunkIndex`. Empty final markers are delivered, so use `isFinal` rather
+ASR streaming segments also carry `id`, `tokenIds`, `isFinal`, `chunkIndex`
+and `eotConfidence`; diarization streaming segments carry `isFinal` and
+`chunkIndex`. `id` numbers the segments of one streaming session from 0, one
+per emitted segment, partials included; a new session starts again at 0.
+Empty final markers are delivered, so use `isFinal` rather
 than non-empty text to detect native finality. VAD events include the native
 `chunkIndex` (`-1` when unavailable). Confidence is the native model value;
 it may be `0` when there is no EOU confidence for a segment. Plain batch ASR

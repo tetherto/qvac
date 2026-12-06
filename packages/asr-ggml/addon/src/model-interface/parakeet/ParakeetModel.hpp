@@ -447,6 +447,8 @@ private:
   // flushed into output_ at the end of each process() call.
   std::mutex streaming_mutex_;
   std::vector<Transcript> pending_streaming_segments_;
+  // Guarded by streaming_mutex_.
+  size_t nextStreamingSegmentId_ = 0;
 
   VadEventCallback onVadEvent_;
   EndOfTurnCallback onEndOfTurn_;
