@@ -72,11 +72,11 @@ acceptGeneration({
   initImageMode: 'initial',
   strength: 0.6
 })
-// @ts-expect-error initImageMode is 'initial' or 'reference'
 acceptGeneration({
   modelId: 'm',
   prompt: 'p',
   initImage: new Uint8Array(),
+  // @ts-expect-error initImageMode is 'initial' or 'reference'
   initImageMode: 'sdedit'
 })
 
