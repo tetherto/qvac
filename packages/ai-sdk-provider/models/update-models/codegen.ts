@@ -1,7 +1,7 @@
 import { isCoremlBundleComponent } from './companions.ts'
 import { getEndpointCategoryFromAddon, type EndpointCategory } from './schemas.ts'
 import { addDistinguishingTags, addFilenameTokens, baseExportName } from './naming.ts'
-import type { ProcessedModel } from './types.ts'
+import type { DeprecationNotice, ProcessedModel } from './types.ts'
 
 // Published names that were renamed, each mapped to the constant for the file
 // it loaded before the rename. Generated as deprecated exports. No catalog
@@ -54,17 +54,45 @@ interface NamedEntry {
  */
 export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & { name: string })[] {
   const named = new Map<ProcessedModel, NamedEntry>()
-  const exported = models.filter((m) => !m.isCompanionOnly)
+  const retained = models.filter(isRetainedDeprecated)
+  const exported = models.filter((m) => !m.isCompanionOnly && !isRetainedDeprecated(m))
 
   nameTier(exported, new Set(), named)
+  keepRetainedNames(retained, named)
   nameTier(
     models.filter((m) => m.isCompanionOnly),
-    new Set(exported.map((m) => named.get(m)!.name)),
+    new Set([...exported, ...retained].map((m) => named.get(m)!.name)),
     named
   )
 
   assertDistinctNames(models, named)
   return models.map((m) => ({ ...m, name: named.get(m)!.name }))
+}
+
+function isRetainedDeprecated(model: ProcessedModel): boolean {
+  return model.deprecation !== undefined && model.name !== undefined
+}
+
+function keepRetainedNames(
+  retained: ProcessedModel[],
+  named: Map<ProcessedModel, NamedEntry>
+): void {
+  for (const model of retained) {
+    named.set(model, { name: model.name!, fromPath: false })
+  }
+}
+
+function docText(value: string): string {
+  return value.replace(/\*\//g, '* /').replace(/\s+/g, ' ').trim()
+}
+
+export function deprecationDoc(notice: DeprecationNotice | undefined): string {
+  if (!notice) return ''
+  const instead = notice.replacement
+    ? `Use \`${notice.replacement}\`.`
+    : 'Deprecated in the model registry.'
+  const reason = notice.reason ? ` ${docText(notice.reason)}` : ''
+  return `/** @deprecated ${instead}${reason} */\n`
 }
 
 function nameTier(
@@ -234,7 +262,7 @@ function generateFileContentWithNames(
   const exports = exported
     .map((m) => {
       const i = modelsWithNames.indexOf(m)
-      return `export const ${m.name}: ModelConstant<"${m.endpointCategory}"> = allModels[${i}];`
+      return `${deprecationDoc(m.deprecation)}export const ${m.name}: ModelConstant<"${m.endpointCategory}"> = allModels[${i}];`
     })
     .join('\n')
 
