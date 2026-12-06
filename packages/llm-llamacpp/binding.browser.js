@@ -14,6 +14,7 @@ const MEDIA_STAGE_CHUNK_BYTES = 1024 * 1024
 const { ensureMessageCacheDirectories } = require('./browser/cache-files.js')
 const createEngine = require('./browser/create-engine.js')
 const fileLifecycle = require('./browser/file-lifecycle.js')
+const { isFatalWasmError } = fileLifecycle
 const { validateFitBudget, validateFitRequest } = require('./browser/fit.js')
 const { checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
 const { mountModelFiles, unmountModelFiles } = require('./browser/model-files.js')
@@ -218,8 +219,15 @@ function retire(engine) {
   if (engine.handles.size === 0) engines.delete(engine)
 }
 
-function isFatalWasmError(error) {
-  return error instanceof WebAssembly.RuntimeError || error?.name === 'RuntimeError'
+// Engine filesystem work done outside a native call. A fatal WebAssembly
+// error there retires the engine, as one inside call() does.
+async function withEngine(engine, work) {
+  try {
+    return await work(engine?.module)
+  } catch (error) {
+    if (engine && isFatalWasmError(error)) poison(engine, error)
+    throw error
+  }
 }
 
 function usableEngine(handle) {
@@ -426,7 +434,6 @@ function allocateJobId(handle) {
 
 async function persistJobFiles(handle, job) {
   if (handle.failure) return
-  const { module } = usableEngine(handle)
   const outcome = {
     failed: Boolean(job.callbackError) || job.terminals.some(({ event }) => event === 'Error'),
     completed: job.terminals.some(
@@ -437,8 +444,10 @@ async function persistJobFiles(handle, job) {
     // clear the pause checkpoint this run just saved.
     clearPauseCheckpoint: job.finetune && job.discardPauseCheckpoint
   }
-  await fileLifecycle.persistJob(module, handle.files, job.files, outcome, (message) =>
-    log(message, LOG_PRIORITY.WARNING)
+  await withEngine(usableEngine(handle), (module) =>
+    fileLifecycle.persistJob(module, handle.files, job.files, outcome, (message) =>
+      log(message, LOG_PRIORITY.WARNING)
+    )
   )
 }
 
@@ -550,7 +559,9 @@ async function executeLegacyJob(handle, id, job, prepared) {
   await new Promise((resolve) => setTimeout(resolve, 0))
   try {
     if (!job.cancelled) {
-      await fileLifecycle.hydrateRun(usableEngine(handle).module, handle.files, job.files, prepared)
+      await withEngine(usableEngine(handle), (module) =>
+        fileLifecycle.hydrateRun(module, handle.files, job.files, prepared)
+      )
       await call(
         handle,
         'qvac_web_run',
@@ -644,11 +655,8 @@ function runJob(handle, data, rejectWhenBusy = false) {
   return serializeHandle(handle, () =>
     enqueue(async () => {
       try {
-        await fileLifecycle.hydrateRun(
-          usableEngine(handle).module,
-          handle.files,
-          job.files,
-          prepared
+        await withEngine(usableEngine(handle), (module) =>
+          fileLifecycle.hydrateRun(module, handle.files, job.files, prepared)
         )
         await call(
           handle,
@@ -730,7 +738,9 @@ function cancelAll(handle, savePauseCheckpoint, clearPauseCheckpoints) {
   return Promise.all(pending).then(async () => {
     if (clearPauseCheckpoints && !savePauseCheckpoint && checkpointSaveDir) {
       await enqueue(() =>
-        fileLifecycle.clearPauseCheckpoints(handle.engine?.module, handle.files, checkpointSaveDir)
+        withEngine(handle.engine, (module) =>
+          fileLifecycle.clearPauseCheckpoints(module, handle.files, checkpointSaveDir)
+        )
       )
     }
   })
@@ -810,11 +820,8 @@ function finetune(handle, params) {
       const execution = enqueue(async () => {
         try {
           await new Promise((resolve) => setTimeout(resolve, 0))
-          await fileLifecycle.prepareFinetune(
-            usableEngine(handle).module,
-            handle.files,
-            job.files,
-            inputs
+          await withEngine(usableEngine(handle), (module) =>
+            fileLifecycle.prepareFinetune(module, handle.files, job.files, inputs)
           )
           await call(
             handle,
@@ -888,6 +895,8 @@ function assessFit(request) {
       return { status: 'unknown', devices: [], stats: {}, reason }
     } catch (error) {
       primaryError = error
+      // A fatal error while mounting retires the engine for every model.
+      if (isFatalWasmError(error)) poison(engine, error)
       throw error
     } finally {
       try {
@@ -895,7 +904,8 @@ function assessFit(request) {
         // As the last unload does, release an engine no model uses.
         if (engine.handles.size === 0) retire(engine)
       } catch (error) {
-        retire(engine)
+        if (isFatalWasmError(error)) poison(engine, error)
+        else retire(engine)
         if (!primaryError) throw error
       }
     }
@@ -905,7 +915,10 @@ function assessFit(request) {
 // As natively, a discard drops only the model's native state and leaves the
 // cache file.
 async function finishCacheOperation(handle, cacheKey, discard) {
-  if (!discard) await fileLifecycle.cacheSaved(usableEngine(handle).module, handle.files, cacheKey)
+  if (discard) return
+  await withEngine(usableEngine(handle), (module) =>
+    fileLifecycle.cacheSaved(module, handle.files, cacheKey)
+  )
 }
 
 function cacheOperation(handle, cacheKey, discard) {
@@ -917,11 +930,13 @@ function cacheOperation(handle, cacheKey, discard) {
     // Straight onto the engine queue, like a single-slot run, so the two keep
     // their call order.
     return enqueue(async () => {
-      const prepare = await fileLifecycle.prepareCacheOperation(
-        handle.files,
-        cacheKey,
-        discard,
-        () => usableEngine(handle).module
+      const prepare = await withEngine(handle.engine, () =>
+        fileLifecycle.prepareCacheOperation(
+          handle.files,
+          cacheKey,
+          discard,
+          () => usableEngine(handle).module
+        )
       )
       await call(
         handle,
@@ -938,11 +953,13 @@ function cacheOperation(handle, cacheKey, discard) {
     try {
       const operationId = handle.nextCacheOperationId++
       await enqueue(async () => {
-        const prepare = await fileLifecycle.prepareCacheOperation(
-          handle.files,
-          cacheKey,
-          discard,
-          () => usableEngine(handle).module
+        const prepare = await withEngine(handle.engine, () =>
+          fileLifecycle.prepareCacheOperation(
+            handle.files,
+            cacheKey,
+            discard,
+            () => usableEngine(handle).module
+          )
         )
         // A cooperative save runs in this call and reads state back from the
         // GPU, which can suspend.
@@ -991,8 +1008,10 @@ function destroyInstance(handle) {
             // Native unload writes the conversations with unsaved turns,
             // except ephemeral ones. Run it before destroying, so those
             // files can still be copied to OPFS.
-            await fileLifecycle.persistAtUnload(engine.module, handle.files, (prepare) =>
-              call(handle, 'qvac_web_flush_caches', ['number'], [native], prepare)
+            await withEngine(engine, (module) =>
+              fileLifecycle.persistAtUnload(module, handle.files, (prepare) =>
+                call(handle, 'qvac_web_flush_caches', ['number'], [native], prepare)
+              )
             )
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
@@ -1009,6 +1028,7 @@ function destroyInstance(handle) {
           try {
             unmountModelFiles(module, handle.mounts)
           } catch (error) {
+            if (isFatalWasmError(error)) poison(engine, error)
             if (!handle.failure) cleanupError = error
             if (handle.failure) handle.mounts.length = 0
           }

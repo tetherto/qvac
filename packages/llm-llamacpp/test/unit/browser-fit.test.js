@@ -49,6 +49,85 @@ function fitValidationEngine() {
   }
 }
 
+test('a fatal error while assessFit mounts retires the engine for loaded models', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  const mounted = new Map()
+  globalThis[MOUNTED_FILES_KEY] = mounted
+  binding._setEngineFactoryForTest(fitValidationEngine)
+  try {
+    mounted.set(
+      '/models/model.gguf',
+      fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))
+    )
+    const loaded = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(loaded)
+    loaded.engine.module.FS.mount = () => {
+      throw new WebAssembly.RuntimeError('aborted')
+    }
+    await t.exception(
+      () => binding.assessFit({ modelPath: '/models/model.gguf' }),
+      /aborted/,
+      'assessFit reports the abort'
+    )
+    t.ok(loaded.failure, 'the loaded model sees the engine retired')
+    await binding.destroyInstance(loaded)
+  } finally {
+    globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
+test('a fatal error while unmounting retires the engine', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  const mounted = new Map()
+  globalThis[MOUNTED_FILES_KEY] = mounted
+  binding._setEngineFactoryForTest(fitValidationEngine)
+  const abort = () => {
+    throw new WebAssembly.RuntimeError('aborted')
+  }
+  try {
+    mounted.set(
+      '/models/model.gguf',
+      fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))
+    )
+    // After assessFit: the loaded model sees the engine retired.
+    const loaded = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(loaded)
+    loaded.engine.module.FS.unmount = abort
+    await t.exception(
+      () => binding.assessFit({ modelPath: '/models/model.gguf' }),
+      /aborted/,
+      'assessFit reports the abort'
+    )
+    t.ok(loaded.failure, 'assessFit unmount retires the engine')
+    await binding.destroyInstance(loaded)
+
+    // At unload: the unload completes on the retired engine.
+    const model = binding.createInstance(
+      {},
+      { path: '/models/model.gguf', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(model)
+    model.engine.module.FS.unmount = abort
+    const unloadError = await binding.destroyInstance(model).then(
+      () => null,
+      (error) => error
+    )
+    t.is(unloadError, null, 'unload completes')
+    t.ok(model.failure, 'unload unmount retires the engine')
+  } finally {
+    globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
 test('browser assessFit validates through the engine and reports unknown', async (t) => {
   const previous = globalThis[MOUNTED_FILES_KEY]
   const mounted = new Map()

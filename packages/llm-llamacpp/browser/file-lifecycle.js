@@ -251,8 +251,14 @@ async function prepareFinetune(module, files, job, inputs) {
 // A request that already failed keeps its own error: a failed write is then
 // logged, and retried at the next terminal or finetune and at unload, which
 // reports it.
+function isFatalWasmError(error) {
+  return error instanceof WebAssembly.RuntimeError || error?.name === 'RuntimeError'
+}
+
+// A fatal engine error is never deferred: the binding retires the engine, and a
+// request that had already failed then reports the dead engine instead.
 function deferWrite(warn, fails, error, message) {
-  if (fails) throw error
+  if (fails || isFatalWasmError(error)) throw error
   warn(`${message}: ${error?.message ?? error}`)
 }
 
@@ -342,6 +348,7 @@ module.exports = {
   createJobFiles,
   createModelFiles,
   hydrateRun,
+  isFatalWasmError,
   persistAtUnload,
   persistJob,
   prepareCacheOperation,

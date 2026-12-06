@@ -312,6 +312,155 @@ test('a fatal engine error while preparing a cache save or unload flush retires 
   }
 })
 
+test('a fatal engine error in file work outside a native call retires the engine', async (t) => {
+  const opfs = installOpfsRoot()
+  const aborted = () => {
+    throw new WebAssembly.RuntimeError('aborted')
+  }
+  // Each row traps one engine filesystem call on a path only its step uses.
+  const cases = [
+    ['run hydration', false],
+    ['run hydration', true],
+    ['run terminal copy', false],
+    ['run terminal copy', true],
+    ['cache save hydration', false],
+    ['cache save hydration', true],
+    ['cache save copy', false],
+    ['another key copy', false],
+    ['finetune preparation', false],
+    ['cancel cleanup', false],
+    ['unload pending write', false]
+  ]
+  try {
+    for (const [work, cooperative] of cases) {
+      const label = `${work} ${cooperative}`
+      const directory = `/fatal-${work.replaceAll(' ', '-')}-${cooperative}`
+      const key = `${directory}/conv.bin`
+      binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: { parallel: cooperative ? 2 : 1 } },
+        () => {}
+      )
+      await binding.activate(handle)
+      const module = handle.engine.module
+      const trap = (name, path) => {
+        const original = module.FS[name]
+        module.FS[name] = (target, ...rest) =>
+          target === path ? aborted() : original(target, ...rest)
+      }
+      if (work === 'run hydration' || work === 'cache save hydration') {
+        // Hydration creates the folder of a key that has an OPFS copy.
+        await opfsWrite(opfs.root, key, Uint8Array.of(1))
+        trap('mkdirTree', directory)
+      } else if (work === 'run terminal copy' || work === 'cache save copy') {
+        trap('open', key)
+        if (work === 'cache save copy') module.FS.set(key, Uint8Array.of(2))
+      } else if (work === 'another key copy') {
+        // A failed copy of another key is only logged, unless it is fatal.
+        const other = `${directory}/other.bin`
+        await binding.runJob(handle, [
+          { type: 'text', input: 'hi', cacheKey: other, generationParams: {} }
+        ])
+        await eventually(() => binding.activeJobs(handle) === 0)
+        module.FS.set(other, Uint8Array.of(3))
+        trap('open', other)
+      }
+      if (work.startsWith('run') || work === 'another key copy') {
+        await binding
+          .runJob(handle, [{ type: 'text', input: 'hi', cacheKey: key, generationParams: {} }])
+          .catch(() => {})
+      } else if (work.startsWith('cache save')) {
+        await binding.saveCache(handle, key).catch(() => {})
+      } else if (work === 'finetune preparation') {
+        trap('mkdirTree', directory)
+        await binding.finetune(handle, {
+          trainDatasetDir: '/fatal-train.jsonl',
+          outputParametersDir: `${directory}/out`
+        })
+      } else if (work === 'cancel cleanup') {
+        await binding.finetune(handle, {
+          trainDatasetDir: '/fatal-cancel-train.jsonl',
+          outputParametersDir: `${directory}/out`,
+          checkpointSaveDir: directory
+        })
+        await eventually(() => binding.activeJobs(handle) === 0)
+        trap('readdir', directory)
+        await binding.cancel(handle, 0).catch(() => {})
+      }
+      await eventually(() => binding.activeJobs(handle) === 0)
+      if (work === 'unload pending write') {
+        handle.files.pendingFinetunePaths.add(directory)
+        trap('stat', directory)
+        const unloadError = await binding.destroyInstance(handle).then(
+          () => null,
+          (error) => error
+        )
+        t.is(unloadError, null, `${label}: unload completes`)
+      }
+      t.ok(handle.failure, `${label} retires the engine`)
+      if (work !== 'unload pending write') await binding.destroyInstance(handle)
+      t.ok(await nextEngineIsFresh(module), `${label}: the next load is fresh`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a fatal error copying a checkpoint during finetuning retires the engine', async (t) => {
+  const opfs = installOpfsRoot()
+  const checkpoint = '/fatal-checkpoint/checkpoint_step_1'
+  // As the web glue does, a failed copy reaches native as -1, not as the error;
+  // the copy retried at the run's end retires the engine.
+  binding._setEngineFactoryForTest((options) => {
+    const module = {
+      FS: memoryFs(),
+      ccall(name, _returnType, _types, args) {
+        if (name === 'qvac_web_create') return 1
+        if (name === 'qvac_web_finetune') {
+          module.FS.set(`${checkpoint}/state.bin`, Uint8Array.of(1))
+          return options.qvacPersistPath(args[0], checkpoint).then(
+            () => 0,
+            () => {
+              const error = JSON.stringify({ error: 'Unable to persist the checkpoint' })
+              options.qvacEmit(args[0], args[1], 'Error', error)
+              return -1
+            }
+          )
+        }
+        if (name === 'qvac_web_result') return '{}'
+        return 0
+      }
+    }
+    const stat = module.FS.stat
+    module.FS.stat = (path) => {
+      if (path === checkpoint) throw new WebAssembly.RuntimeError('aborted')
+      return stat(path)
+    }
+    return module
+  })
+  try {
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(handle)
+    const module = handle.engine.module
+    await binding.finetune(handle, {
+      trainDatasetDir: '/fatal-checkpoint-train.jsonl',
+      outputParametersDir: '/fatal-checkpoint-out',
+      checkpointSaveDir: '/fatal-checkpoint'
+    })
+    await eventually(() => binding.activeJobs(handle) === 0)
+    t.ok(handle.failure, 'the engine is retired')
+    await binding.destroyInstance(handle)
+    t.ok(await nextEngineIsFresh(module), 'the next load is fresh')
+  } finally {
+    opfs.restore()
+  }
+})
+
 test('the last unload releases the engine and the next load restores caches from OPFS 20x', async (t) => {
   const opfs = installOpfsRoot()
   binding._setEngineFactoryForTest(persistenceOrderingEngine)

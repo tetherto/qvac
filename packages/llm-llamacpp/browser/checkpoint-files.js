@@ -76,14 +76,6 @@ function checkpointMarkerBytes(generation) {
   return bytes
 }
 
-async function persistFileToDirectory(module, sourcePath, directory, name) {
-  const stat = module.FS.stat(sourcePath)
-  if (!module.FS.isFile(stat.mode)) throw new Error(`Expected a file at ${sourcePath}`)
-  await copyMemfsFile(module, sourcePath, stat.size, () =>
-    directory.getFileHandle(name, { create: true })
-  )
-}
-
 async function persistTreeToDirectory(module, sourceRoot, destination, skip) {
   for (const name of module.FS.readdir(sourceRoot)) {
     if (name === '.' || name === '..') continue
@@ -94,7 +86,9 @@ async function persistTreeToDirectory(module, sourceRoot, destination, skip) {
       const child = await destination.getDirectoryHandle(name, { create: true })
       await persistTreeToDirectory(module, sourcePath, child, skip)
     } else if (module.FS.isFile(stat.mode)) {
-      await persistFileToDirectory(module, sourcePath, destination, name)
+      await copyMemfsFile(module, sourcePath, stat.size, () =>
+        destination.getFileHandle(name, { create: true })
+      )
     } else {
       throw new Error(`Unsupported file type at ${sourcePath}`)
     }
