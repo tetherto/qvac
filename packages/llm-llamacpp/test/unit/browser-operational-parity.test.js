@@ -549,7 +549,6 @@ test('browser persistence keeps a committed copy and recopies when its metadata 
 })
 
 test('browser persistence uses canonical cross-context Web Locks 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const root = new DirectoryHandle()
   const tails = new Map()
   const requested = []
@@ -567,9 +566,9 @@ test('browser persistence uses canonical cross-context Web Locks 20x', async (t)
       return result
     }
   }
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { locks, storage: { getDirectory: () => Promise.resolve(root) } }
+  const environment = installNavigator({
+    locks,
+    storage: { getDirectory: () => Promise.resolve(root) }
   })
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
@@ -593,8 +592,7 @@ test('browser persistence uses canonical cross-context Web Locks 20x', async (t)
       t.alike(file.bytes, Uint8Array.of(3, iteration), `last writer committed ${iteration + 1}`)
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    environment.restore()
   }
 })
 
@@ -1054,8 +1052,7 @@ test('browser checkpoint markers cannot survive incomplete commits 20x', async (
 })
 
 test('browser checkpoint persistence is optional without OPFS 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  delete globalThis.navigator
+  const environment = installNavigator(undefined)
   try {
     for (let iteration = 0; iteration < 20; iteration++) {
       t.is(
@@ -1065,7 +1062,7 @@ test('browser checkpoint persistence is optional without OPFS 20x', async (t) =>
       )
     }
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
+    environment.restore()
   }
 })
 
@@ -3420,11 +3417,9 @@ test('completed browser finetune removes stale pause checkpoints but keeps perio
 })
 
 test('a failed cooperative step leaves a queued finetune to finish once 20x', async (t) => {
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => new Promise((r) => setTimeout(() => r(root), 3)) } }
+  const environment = installNavigator({
+    storage: { getDirectory: () => new Promise((r) => setTimeout(() => r(root), 3)) }
   })
   let overlaps = 0
   let handleRef = null
@@ -3514,25 +3509,29 @@ test('a failed cooperative step leaves a queued finetune to finish once 20x', as
     }
     t.ok(overlaps > 0, 'a step failed while the finetune was live')
   } finally {
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
-    else delete globalThis.navigator
+    environment.restore()
   }
 })
 
-function installOpfsRoot() {
+// Replaces globalThis.navigator (removes it for undefined) until restore().
+function installNavigator(value) {
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const root = new DirectoryHandle()
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { storage: { getDirectory: () => Promise.resolve(root) } }
-  })
+  if (value === undefined) delete globalThis.navigator
+  else Object.defineProperty(globalThis, 'navigator', { configurable: true, value })
   return {
-    root,
     restore() {
       if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
       else delete globalThis.navigator
     }
   }
+}
+
+function installOpfsRoot() {
+  const root = new DirectoryHandle()
+  const environment = installNavigator({
+    storage: { getDirectory: () => Promise.resolve(root) }
+  })
+  return { root, restore: environment.restore }
 }
 
 test('a failed write for another cache key fails only its own requests 20x', async (t) => {
@@ -3743,6 +3742,60 @@ async function nextEngineIsFresh(module) {
   await binding.destroyInstance(handle)
   return fresh
 }
+
+test('a fatal engine error while preparing a cache save or unload flush retires the engine 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  try {
+    for (let run = 0; run < 40; run++) {
+      const iteration = run >> 1
+      const cooperative = run % 2 === 1
+      binding._setEngineFactoryForTest((options) => persistenceOrderingEngine(options, cooperative))
+      const label = `${cooperative} ${iteration + 1}`
+      const config = { parallel: cooperative ? 2 : 1 }
+      const saver = binding.createInstance({}, { path: '', projectionPath: '', config }, () => {})
+      await binding.activate(saver)
+      const module = saver.engine.module
+      const mkdirTree = module.FS.mkdirTree
+      const failDirectory = `/fatal-save-${label.replace(' ', '-')}`
+      module.FS.mkdirTree = (path) => {
+        if (path === failDirectory) throw new WebAssembly.RuntimeError('aborted')
+        return mkdirTree(path)
+      }
+      await t.exception(
+        () => binding.saveCache(saver, `${failDirectory}/conv.bin`),
+        /aborted/,
+        `save reports the abort ${label}`
+      )
+      t.ok(saver.failure, `save retires the engine ${label}`)
+      await binding.destroyInstance(saver)
+      t.ok(await nextEngineIsFresh(module), `next load after save is fresh ${label}`)
+
+      const unloader = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config },
+        () => {}
+      )
+      await binding.activate(unloader)
+      const unloadModule = unloader.engine.module
+      const unloadMkdirTree = unloadModule.FS.mkdirTree
+      const unloadDirectory = `/fatal-unload-${label.replace(' ', '-')}`
+      unloadModule.FS.mkdirTree = (path) => {
+        if (path === unloadDirectory) throw new WebAssembly.RuntimeError('aborted')
+        return unloadMkdirTree(path)
+      }
+      unloader.files.cachePaths.add(`${unloadDirectory}/conv.bin`)
+      const unloadError = await binding.destroyInstance(unloader).then(
+        () => null,
+        (error) => error
+      )
+      t.is(unloadError, null, `unload completes ${label}`)
+      t.ok(unloader.failure, `unload flush retires the engine ${label}`)
+      t.ok(await nextEngineIsFresh(unloadModule), `next load after unload is fresh ${label}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
 
 test('the last unload releases the engine and the next load restores caches from OPFS 20x', async (t) => {
   const opfs = installOpfsRoot()

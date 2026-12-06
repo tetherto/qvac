@@ -153,13 +153,14 @@ async function hydrateRun(module, files, job, prepared) {
 // Before a save or discard. A save brings the key's OPFS copy into memory
 // once, so the engine sees the conversation it saves on top of. engineModule is
 // a getter: an unusable engine is reported only after the snapshot refusal.
+// Returns what to run on the engine just before the native save, if anything.
 async function prepareCacheOperation(files, cacheKey, discard, engineModule) {
   refuseSnapshotPaths(files, [cacheKey])
   if (discard) return
   const module = engineModule()
   await refuseUnwritableCacheKeys(module, [cacheKey])
   await hydrateOnce(module, files, cacheKey)
-  ensureParentDirectory(module, cacheKey)
+  return () => ensureParentDirectory(module, cacheKey)
 }
 
 function rememberCachePath(files, path) {
@@ -325,11 +326,13 @@ async function persistJob(module, files, job, outcome, warn) {
 }
 
 // At unload: finish pending writes, let flush write the conversations native
-// writes at unload, then copy the cache files to OPFS.
+// writes at unload, then copy the cache files to OPFS. flush runs the prepare
+// callback it is given on the engine just before the native flush.
 async function persistAtUnload(module, files, flush) {
   await retryPendingWrites(module, files)
-  for (const path of files.cachePaths) ensureParentDirectory(module, path)
-  await flush()
+  await flush(() => {
+    for (const path of files.cachePaths) ensureParentDirectory(module, path)
+  })
   for (const path of files.cachePaths) await persistCacheFile(module, path)
 }
 

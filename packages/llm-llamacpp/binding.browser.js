@@ -912,7 +912,7 @@ function cacheOperation(handle, cacheKey, discard) {
     // Straight onto the engine queue, like a single-slot run, so the two keep
     // their call order.
     return enqueue(async () => {
-      await fileLifecycle.prepareCacheOperation(
+      const prepare = await fileLifecycle.prepareCacheOperation(
         handle.files,
         cacheKey,
         discard,
@@ -922,7 +922,8 @@ function cacheOperation(handle, cacheKey, discard) {
         handle,
         discard ? 'qvac_web_discard_cache' : 'qvac_web_save_cache',
         ['number', 'string'],
-        [handle.native, cacheKey]
+        [handle.native, cacheKey],
+        prepare
       )
       await finishCacheOperation(handle, cacheKey, discard)
     })
@@ -932,7 +933,7 @@ function cacheOperation(handle, cacheKey, discard) {
     try {
       const operationId = handle.nextCacheOperationId++
       await enqueue(async () => {
-        await fileLifecycle.prepareCacheOperation(
+        const prepare = await fileLifecycle.prepareCacheOperation(
           handle.files,
           cacheKey,
           discard,
@@ -944,7 +945,8 @@ function cacheOperation(handle, cacheKey, discard) {
           handle,
           'qvac_web_cache_request',
           ['number', 'number', 'string', 'number'],
-          [handle.native, operationId, cacheKey, discard ? 1 : 0]
+          [handle.native, operationId, cacheKey, discard ? 1 : 0],
+          prepare
         )
       })
       schedulePump()
@@ -984,8 +986,8 @@ function destroyInstance(handle) {
             // Native unload writes the conversations with unsaved turns,
             // except ephemeral ones. Run it before destroying, so those
             // files can still be copied to OPFS.
-            await fileLifecycle.persistAtUnload(engine.module, handle.files, () =>
-              call(handle, 'qvac_web_flush_caches', ['number'], [native])
+            await fileLifecycle.persistAtUnload(engine.module, handle.files, (prepare) =>
+              call(handle, 'qvac_web_flush_caches', ['number'], [native], prepare)
             )
             // Destroying runs the flush again; what it writes now is not
             // copied, as a native write that fails at unload is lost.
