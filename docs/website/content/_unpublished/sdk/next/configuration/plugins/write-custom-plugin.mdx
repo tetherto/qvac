@@ -174,3 +174,7 @@ Then reference the plugin by package name.
 - If your plugin requires model files, `createModel` consumes a resolved `modelPath`.
 - Handler requests and responses are JSON-serializable.
 - Worker/plugin code is Bare-compatible and statically importable.
+
+### Example with a native speech provider
+
+The [Piper ONNX example](https://github.com/tetherto/qvac/tree/main/packages/sdk/examples/tts/piper-onnx) implements the speech capability as an optional package. It demonstrates separate client and worker entrypoints, a resolved model and configuration file, and a cancellable native runner. Its Linux and Android examples supply the voice and phonemes locally.

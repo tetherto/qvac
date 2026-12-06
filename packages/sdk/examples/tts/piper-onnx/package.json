@@ -1,0 +1,65 @@
+{
+  "name": "qvac-tts-piper",
+  "version": "0.1.0",
+  "description": "Optional QVAC speech provider for single-speaker Piper VITS ONNX graphs.",
+  "type": "module",
+  "addon": true,
+  "license": "(Apache-2.0 AND MIT)",
+  "exports": {
+    ".": "./src/client.js",
+    "./plugin": "./src/plugin.js",
+    "./package": "./package.json"
+  },
+  "files": [
+    "src",
+    "binding.cjs",
+    "CMakeLists.txt",
+    "native",
+    "scripts/*.py",
+    "scripts/*.mjs",
+    "scripts/android-native-notices.json",
+    "examples/speak.mjs",
+    "examples/node/*.mjs",
+    "examples/node/qvac.config.json",
+    "examples/android/*.gradle",
+    "examples/android/src/main/**",
+    "prebuilds",
+    "README.md",
+    "LICENSING.md",
+    "licenses",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build:native": "python3 scripts/build-native.py linux-x64"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "bare-crypto": "1.16.1",
+    "bare-fs": "4.8.8",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@qvac/sdk": "0.17.1 || 0.25.2"
+  },
+  "devDependencies": {
+    "@qvac/inference": "0.25.2",
+    "@qvac/sdk": "0.25.2",
+    "bare-bundle": "1.12.0",
+    "bare-headers": "1.39.0",
+    "bare-link": "4.5.0",
+    "bare-pack": "3.4.0",
+    "bare-runtime": "1.39.0",
+    "cmake-bare": "1.14.1",
+    "onnx-proto": "8.0.1"
+  },
+  "overrides": {
+    "zod": "$zod",
+    "onnx-proto": {
+      "protobufjs": "7.6.6"
+    }
+  }
+}
