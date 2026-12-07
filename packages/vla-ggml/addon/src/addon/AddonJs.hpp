@@ -465,8 +465,9 @@ JSCATCH
 // the prompt), and GR00T (continuous state, pre-patchified images ->
 // imageInputMode "patches"). `imagePatchElems` is the exact per-camera patch
 // buffer length the patches-path validator checks against (0 on pixel models).
-// `architecture` is the GGUF `general.architecture` value, for rules the two
-// mode enums cannot express.
+// `architecture` is the name the factory dispatched on, for rules the two mode
+// enums cannot express. It is not always the raw GGUF `general.architecture`
+// key: a legacy SmolVLA GGUF without the key still reports "smolvla".
 inline js_value_t* getVlaHparams(js_env_t* env, js_callback_info_t* info) try {
   using namespace qvac_lib_inference_addon_cpp;
 
