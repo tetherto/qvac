@@ -9,7 +9,7 @@
       "features": [
         {
           "name": "coreml-ffn",
-          "platform": "ios"
+          "platform": "(osx & arm64) | ios"
         },
         {
           "name": "cuda-backend",
