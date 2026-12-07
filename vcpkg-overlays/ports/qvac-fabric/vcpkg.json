@@ -1,6 +1,6 @@
 {
   "name": "qvac-fabric",
-  "version": "12429.0.0-cleanpose-review",
+  "version": "12429.1.0-cleanpose-review",
   "description": "LLM inference in C/C++",
   "homepage": "https://github.com/tetherto/qvac-fabric-llm.cpp",
   "license": "MIT",
