@@ -612,6 +612,166 @@ test('cooperative listener failure cancels only its job and releases it', async 
   }
 })
 
+test('a cooperative cancel that traps after a listener failure reports the retired engine 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const terminals = []
+    const isolated = isolatedBinding((options) => ({
+      FS: { mkdirTree() {} },
+      ccall(name, _returnType, _types, args) {
+        if (name === 'qvac_web_create') return 1
+        if (name === 'qvac_web_result') return '{}'
+        if (name === 'qvac_web_submit') {
+          // Emitted before the job's events are released, so the listener
+          // failure is replayed and has to cancel the job explicitly.
+          options.qvacEmit(args[0], args[1], 'BatchOutput', JSON.stringify({ id: 'first' }))
+        }
+        if (name === 'qvac_web_cancel_job') throw new WebAssembly.RuntimeError('unreachable')
+        // The job runs until it is cancelled.
+        if (name === 'qvac_web_step' || name === 'qvac_web_active_slots') return 1
+        return 0
+      }
+    }))
+    const handle = isolated.createInstance(
+      {},
+      { config: { parallel: 2 } },
+      (_owner, event, _data, error) => {
+        if (event === 'BatchOutput') throw new Error('listener failed')
+        terminals.push({ event, error })
+      }
+    )
+    await isolated.activate(handle)
+    await isolated.runJob(handle, [{ id: 'first', messages: [{ type: 'text', input: '[]' }] }])
+    while (isolated.activeJobs(handle) !== 0) await delay()
+
+    t.ok(handle.failure, `engine retired, iteration ${iteration + 1}`)
+    t.is(terminals.length, 1, `one terminal, iteration ${iteration + 1}`)
+    t.is(terminals[0].event, 'Error', `terminal type, iteration ${iteration + 1}`)
+    t.is(terminals[0].error, handle.failure, `engine failure reported, iteration ${iteration + 1}`)
+    await isolated.destroyInstance(handle)
+  }
+})
+
+test('a cooperative step that traps after its job ended reports the retired engine over a listener failure 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const terminals = []
+    const isolated = isolatedBinding((options) => {
+      let stepped = false
+      return {
+        FS: { mkdirTree() {} },
+        ccall(name, _returnType, _types, args) {
+          if (name === 'qvac_web_create') return 1
+          if (name === 'qvac_web_result') return '{}'
+          if (name === 'qvac_web_step') {
+            // The handle's first job has id 1.
+            stepped = true
+            options.qvacEmit(args[0], 1, 'BatchOutput', JSON.stringify({ id: 'first' }))
+            options.qvacEmit(args[0], 1, 'JobEnded', '{}')
+          }
+          // The job ended in the step; the engine traps right after it.
+          if (name === 'qvac_web_active_slots' && stepped) {
+            throw new WebAssembly.RuntimeError('unreachable')
+          }
+          return 0
+        }
+      }
+    })
+    const handle = isolated.createInstance(
+      {},
+      { config: { parallel: 2 } },
+      (_owner, event, _data, error) => {
+        if (event === 'BatchOutput') throw new Error('listener failed')
+        terminals.push({ event, error })
+      }
+    )
+    await isolated.activate(handle)
+    await isolated.runJob(handle, [{ id: 'first', messages: [{ type: 'text', input: '[]' }] }])
+    while (isolated.activeJobs(handle) !== 0) await delay()
+
+    t.ok(handle.failure, `engine retired, iteration ${iteration + 1}`)
+    t.is(terminals.length, 1, `one terminal, iteration ${iteration + 1}`)
+    t.is(terminals[0].event, 'Error', `terminal type, iteration ${iteration + 1}`)
+    t.is(terminals[0].error, handle.failure, `engine failure reported, iteration ${iteration + 1}`)
+    await isolated.destroyInstance(handle)
+  }
+})
+
+test('a run that ends and then traps reports the retired engine, not success 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const events = []
+    const isolated = isolatedBinding(
+      fakeEngine((emit, args) => {
+        emit(args[0], args[1], 'Output', 'token')
+        emit(args[0], args[1], 'JobEnded', '{}')
+        return Promise.reject(new WebAssembly.RuntimeError('unreachable'))
+      })
+    )
+    const handle = isolated.createInstance({}, { config: {} }, (_owner, event, _data, error) => {
+      events.push({ event, error })
+    })
+    await isolated.activate(handle)
+    await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
+    while (isolated.activeJobs(handle) !== 0) await delay()
+
+    t.ok(handle.failure, `engine retired, iteration ${iteration + 1}`)
+    t.alike(
+      events.map(({ event }) => event),
+      ['Output', 'Error'],
+      `no success terminal, iteration ${iteration + 1}`
+    )
+    t.is(events[1].error, handle.failure, `engine failure reported, iteration ${iteration + 1}`)
+    await isolated.destroyInstance(handle)
+  }
+})
+
+test('a retirement decided before held output is replayed still wins over the listener 20x', async (t) => {
+  for (const throws of [true, false]) {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const events = []
+      const isolated = isolatedBinding((options) => ({
+        FS: { mkdirTree() {} },
+        ccall(name, _returnType, _types, args) {
+          if (name === 'qvac_web_create') return 1
+          if (name === 'qvac_web_result') return '{}'
+          if (name === 'qvac_web_submit') {
+            // Emitted before admission is handed back, so both wait for the
+            // replay; the first pump step then traps before it runs.
+            options.qvacEmit(args[0], args[1], 'BatchOutput', JSON.stringify({ id: 'first' }))
+            options.qvacEmit(args[0], args[1], 'JobEnded', '{}')
+          }
+          if (name === 'qvac_web_active_slots') return 1
+          if (name === 'qvac_web_step') throw new WebAssembly.RuntimeError('unreachable')
+          return 0
+        }
+      }))
+      const handle = isolated.createInstance(
+        {},
+        { config: { parallel: 2 } },
+        (_owner, event, _data, error) => {
+          events.push({ event, error })
+          if (throws && event === 'BatchOutput') throw new Error('listener failed')
+        }
+      )
+      await isolated.activate(handle)
+      await isolated.runJob(handle, [{ id: 'first', messages: [{ type: 'text', input: '[]' }] }])
+      while (isolated.activeJobs(handle) !== 0) await delay()
+
+      const label = `${throws ? 'throwing' : 'quiet'} listener, iteration ${iteration + 1}`
+      t.ok(handle.failure, `engine retired, ${label}`)
+      t.alike(
+        events.map(({ event }) => event),
+        ['BatchOutput', 'Error'],
+        `output replayed before the terminal, ${label}`
+      )
+      const { error } = events[1]
+      t.ok(
+        error === handle.failure || error instanceof WebAssembly.RuntimeError,
+        `engine failure reported, ${label}`
+      )
+      await isolated.destroyInstance(handle)
+    }
+  }
+})
+
 test('a failed cooperative step does not end a job still waiting to submit', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     const live = new Map()
