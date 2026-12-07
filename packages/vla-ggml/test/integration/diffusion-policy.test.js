@@ -117,7 +117,7 @@ function loadSafetensors(file) {
         throw new Error(`safetensors: '${name}' is ${rec.dtype}, expected F32`)
       }
       const slice = buf.subarray(blobStart + rec.data_offsets[0], blobStart + rec.data_offsets[1])
-      return new Float32Array(slice.buffer, slice.byteOffset, slice.byteLength / 4)
+      return new Float32Array(slice.buffer, slice.byteOffset, slice.byteLength / Float32Array.BYTES_PER_ELEMENT)
     }
   }
 }

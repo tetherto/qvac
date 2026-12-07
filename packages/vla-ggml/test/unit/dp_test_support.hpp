@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -53,8 +54,21 @@ inline const auto ALL_CASES = testing::Values(
     Case{"vitb", "f32", false}, Case{"vitb", "f32", true},
     Case{"vitb", "f16", false}, Case{"vitb", "f16", true});
 
+// A dump tensor of the wrong length fails the test instead of being read out
+// of bounds; the returned value then fails any gate as well.
+inline bool sameSize(const std::vector<float>& a, const std::vector<float>& b) {
+  if (a.size() == b.size()) {
+    return true;
+  }
+  ADD_FAILURE() << "size mismatch: " << a.size() << " vs " << b.size();
+  return false;
+}
+
 inline double
 cosineSim(const std::vector<float>& a, const std::vector<float>& b) {
+  if (!sameSize(a, b)) {
+    return 0.0;
+  }
   double dot = 0.0;
   double na = 0.0;
   double nb = 0.0;
@@ -69,6 +83,9 @@ cosineSim(const std::vector<float>& a, const std::vector<float>& b) {
 
 inline double
 maxAbsDiff(const std::vector<float>& a, const std::vector<float>& b) {
+  if (!sameSize(a, b)) {
+    return std::numeric_limits<double>::infinity();
+  }
   double m = 0.0;
   for (size_t i = 0; i < a.size(); ++i) {
     m = std::max(m, std::fabs(double(a[i]) - double(b[i])));
