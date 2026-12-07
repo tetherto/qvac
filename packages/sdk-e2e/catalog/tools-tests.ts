@@ -307,6 +307,28 @@ export const toolsSimpleFunctionGemma4 = createToolsTest(
   { toolDialect: 'gemma4', resourceKey: 'tools-gemma4' }
 )
 
+// No `toolDialect`: detection picks pythonic, and the call must be made.
+export const toolsSimpleFunctionPythonic = createToolsTest(
+  'tools-simple-function-pythonic',
+  "What's the weather in Paris right now?",
+  [
+    {
+      type: 'function',
+      name: 'get_weather',
+      description: 'Get the current weather for a city',
+      parameters: {
+        type: 'object',
+        properties: { city: { type: 'string', description: 'City name' } },
+        required: ['city']
+      }
+    }
+  ],
+  {
+    resourceKey: 'tools-pythonic',
+    expectedToolCall: { name: 'get_weather', argKeys: ['city'] }
+  }
+)
+
 const PROJECT_NAME_TOOL = {
   type: 'function' as const,
   name: 'get_project_name',
@@ -379,5 +401,6 @@ export const toolsTests = [
   toolsResultNextTurn,
   toolsSimpleFunctionQwen35,
   toolsSimpleFunctionGemma4,
+  toolsSimpleFunctionPythonic,
   ...additionalToolsTests
 ]
