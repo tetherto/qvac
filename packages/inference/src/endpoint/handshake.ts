@@ -1,4 +1,4 @@
-import type RPC from 'bare-rpc'
+import RPC from 'bare-rpc'
 import {
   EndpointConnectFailedError,
   EndpointProtocolIncompatibleError,
@@ -116,4 +116,60 @@ export async function handshakeAsCaller(
   )
   const prove = proveResponseSchema.parse(await call(rpc, { type: ENDPOINT_PROVE, proof }))
   return { sessionId: prove.sessionId, grant: prove.grant, runtimeId: hello.runtimeId }
+}
+
+export interface CallerConnection<Socket> {
+  socket: Socket
+  rpc: RPC
+  session: ConnectedSession
+}
+
+export interface OpenCallerConnectionOptions<Socket> {
+  /** Opens the host's socket to the descriptor's address. */
+  openSocket: (address: string) => Promise<Socket>
+  crypto: EndpointCrypto
+  timeoutMs: number
+  client?: string | undefined
+}
+
+/**
+ * Opens the socket and runs the handshake within `timeoutMs`. When the time
+ * runs out or the handshake fails, the socket is destroyed, including one that
+ * opens after the time ran out: that one is destroyed before the handshake, so
+ * it opens no session and leaves the token unused.
+ */
+export async function openCallerConnection<Socket extends { destroy(): void }>(
+  descriptor: SessionDescriptor,
+  options: OpenCallerConnectionOptions<Socket>
+): Promise<CallerConnection<Socket>> {
+  const { openSocket, crypto, timeoutMs, client } = options
+  let abandoned = false
+  let socket: Socket | undefined
+  const attempt = (async (): Promise<CallerConnection<Socket>> => {
+    const opened = await openSocket(descriptor.address)
+    if (abandoned) {
+      opened.destroy()
+      throw new EndpointConnectFailedError('timeout', 'the socket opened after the time limit')
+    }
+    socket = opened
+    // Node and Bare sockets are both duplex streams as bare-rpc reads them; only their types differ.
+    const rpc = new RPC(opened as never, () => {})
+    const session = await handshakeAsCaller(rpc, descriptor, crypto, client)
+    return { socket: opened, rpc, session }
+  })()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new EndpointConnectFailedError('timeout', `no session within ${timeoutMs} ms`))
+    }, timeoutMs)
+  })
+  try {
+    return await Promise.race([attempt, timeout])
+  } catch (error) {
+    abandoned = true
+    socket?.destroy()
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
 }

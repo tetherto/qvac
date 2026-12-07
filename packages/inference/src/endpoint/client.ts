@@ -1,11 +1,10 @@
 import Pipe from 'bare-pipe'
-import RPC from 'bare-rpc'
 import { EndpointConnectFailedError, EndpointConnectionLostError } from '@/errors/index'
 import type { ErrorResponse } from '@/schemas/error'
 import type { AbortSignalLike } from '@/schemas/abort-signal'
 import { responseSchema, type Request, type Response } from '@/schemas/index'
 import { bareEndpointCrypto } from '@/endpoint/bare-crypto'
-import { handshakeAsCaller } from '@/endpoint/handshake'
+import { openCallerConnection, type CallerConnection } from '@/endpoint/handshake'
 import { ENDPOINT_CONNECT_TIMEOUT_MS, parseSessionDescriptor } from '@/endpoint/protocol'
 
 export interface ConnectSessionOptions {
@@ -114,56 +113,6 @@ function connectPipe(address: string): Promise<Pipe> {
   })
 }
 
-interface Connection {
-  pipe: Pipe
-  rpc: RPC
-  session: Awaited<ReturnType<typeof handshakeAsCaller>>
-}
-
-/**
- * Opens the socket and runs the handshake within `timeoutMs`. When the time
- * runs out or the handshake fails, the socket is destroyed, including one that
- * opens after the time ran out: that one is destroyed before the handshake, so
- * it opens no session and leaves the token unused.
- */
-async function openConnection(
-  parsed: ReturnType<typeof parseSessionDescriptor>,
-  timeoutMs: number,
-  client: string | undefined
-): Promise<Connection> {
-  let abandoned = false
-  let pipe: Pipe | undefined
-  const abandon = () => {
-    abandoned = true
-    pipe?.destroy()
-  }
-  const attempt = (async (): Promise<Connection> => {
-    const opened = await connectPipe(parsed.address)
-    if (abandoned) {
-      opened.destroy()
-      throw new EndpointConnectFailedError('timeout', 'the socket opened after the time limit')
-    }
-    pipe = opened
-    const rpc = new RPC(opened, () => {})
-    const session = await handshakeAsCaller(rpc, parsed, bareEndpointCrypto, client)
-    return { pipe: opened, rpc, session }
-  })()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new EndpointConnectFailedError('timeout', `no session within ${timeoutMs} ms`))
-    }, timeoutMs)
-  })
-  try {
-    return await Promise.race([attempt, timeout])
-  } catch (error) {
-    abandon()
-    throw error
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /**
  * Connects to a runtime that another process owns and opens the session its
  * owner minted the descriptor for, without starting a runtime here. For Bare
@@ -182,16 +131,17 @@ export async function connectSession(
   options: ConnectSessionOptions = {}
 ): Promise<EndpointSession> {
   const parsed = parseSessionDescriptor(descriptor)
-  const connection = await openConnection(
-    parsed,
-    options.timeoutMs ?? ENDPOINT_CONNECT_TIMEOUT_MS,
-    options.client
-  )
+  const connection = await openCallerConnection(parsed, {
+    openSocket: connectPipe,
+    crypto: bareEndpointCrypto,
+    timeoutMs: options.timeoutMs ?? ENDPOINT_CONNECT_TIMEOUT_MS,
+    client: options.client
+  })
   return sessionOn(connection)
 }
 
 /** The session handle over an open connection; the session ends with the connection. */
-function sessionOn({ pipe: connection, rpc, session }: Connection): EndpointSession {
+function sessionOn({ socket: connection, rpc, session }: CallerConnection<Pipe>): EndpointSession {
   let ended = false
   const closed = new Promise<void>((resolve) => {
     connection.once('close', () => {

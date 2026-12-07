@@ -1,8 +1,6 @@
-import RPC from 'bare-rpc'
 import {
   ENDPOINT_CONNECT_TIMEOUT_MS,
-  EndpointConnectFailedError,
-  handshakeAsCaller,
+  openCallerConnection,
   parseSessionDescriptor
 } from '@qvac/inference/surface'
 import { endpointCrypto, openEndpointSocket } from '#rpc'
@@ -17,56 +15,6 @@ export interface ConnectSessionOptions {
    * (reason `timeout`) after this many milliseconds. Default 5000.
    */
   timeoutMs?: number
-}
-
-type EndpointSocket = Awaited<ReturnType<typeof openEndpointSocket>>
-
-interface Connection {
-  socket: EndpointSocket
-  rpc: RPC
-  session: Awaited<ReturnType<typeof handshakeAsCaller>>
-}
-
-/**
- * Opens the socket and runs the handshake within `timeoutMs`. When the time
- * runs out or the handshake fails, the socket is destroyed, including one that
- * opens after the time ran out: that one is destroyed before the handshake, so
- * it opens no session and leaves the token unused.
- */
-async function openConnection(
-  parsed: ReturnType<typeof parseSessionDescriptor>,
-  timeoutMs: number,
-  client: string | undefined
-): Promise<Connection> {
-  let abandoned = false
-  let socket: EndpointSocket | undefined
-  const attempt = (async (): Promise<Connection> => {
-    const opened = await openEndpointSocket(parsed.address)
-    if (abandoned) {
-      opened.destroy()
-      throw new EndpointConnectFailedError('timeout', 'the socket opened after the time limit')
-    }
-    socket = opened
-    // A Node socket is a duplex stream as bare-rpc reads it; only its type differs.
-    const rpc = new RPC(opened as never, () => {})
-    const session = await handshakeAsCaller(rpc, parsed, endpointCrypto, client)
-    return { socket: opened, rpc, session }
-  })()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new EndpointConnectFailedError('timeout', `no session within ${timeoutMs} ms`))
-    }, timeoutMs)
-  })
-  try {
-    return await Promise.race([attempt, timeout])
-  } catch (error) {
-    abandoned = true
-    socket?.destroy()
-    throw error
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /**
@@ -108,7 +56,12 @@ export async function connectSession(
     socket: connection,
     rpc,
     session
-  } = await openConnection(parsed, options.timeoutMs ?? ENDPOINT_CONNECT_TIMEOUT_MS, options.client)
+  } = await openCallerConnection(parsed, {
+    openSocket: openEndpointSocket,
+    crypto: endpointCrypto,
+    timeoutMs: options.timeoutMs ?? ENDPOINT_CONNECT_TIMEOUT_MS,
+    client: options.client
+  })
   const record = createSessionRecord(session.sessionId, Promise.resolve(), {
     rpc,
     end: () => connection.end()

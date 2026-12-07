@@ -285,7 +285,13 @@ export {
   type SessionDescriptor,
   type EndpointCrypto
 } from '@/endpoint/protocol'
-export { handshakeAsCaller, type ConnectedSession } from '@/endpoint/handshake'
+export {
+  handshakeAsCaller,
+  openCallerConnection,
+  type CallerConnection,
+  type ConnectedSession,
+  type OpenCallerConnectionOptions
+} from '@/endpoint/handshake'
 
 // Logging
 export { getLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
