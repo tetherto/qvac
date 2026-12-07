@@ -92,9 +92,9 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
   const bool takesEmbodiment = arch == "groot" || arch == "molmoact2";
   if (!takesEmbodiment && (!embodiment.unset() || embodiment.num_cameras > 0)) {
     throw std::runtime_error(
-        "createVlaModelFromGguf: config.embodiment is GR00T-only, but this "
-        "GGUF is '" +
-        arch + "' — check the model file");
+        "createVlaModelFromGguf: config.embodiment is GR00T-only (accepted "
+        "by GR00T or MolmoAct2 GGUFs), but this GGUF is '" +
+        arch + "': check the model file");
   }
 
   if (arch == "smolvla") {
