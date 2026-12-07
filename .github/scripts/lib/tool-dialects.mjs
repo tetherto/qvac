@@ -338,11 +338,14 @@ export function formatReport(results, scope) {
   const count = (level) => results.filter((r) => r.level === level).length
   // Labels and template tags come from the pull request: one line per row, so
   // nothing can start a workflow command, and tags show as text, not HTML.
-  const oneLine = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ')
-  // Inside a code span only the pipe needs escaping; elsewhere backslashes and tags do too.
-  const code = (text) => `\`${oneLine(text).replace(/\|/g, '\\|')}\``
-  const cell = (text) =>
-    oneLine(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/</g, '&lt;')
+  const escape = (text) =>
+    String(text ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\\/g, '\\\\')
+      .replace(/\|/g, '\\|')
+  // A code span shows `<` as is; elsewhere it would open an HTML tag.
+  const code = (text) => `\`${escape(text)}\``
+  const cell = (text) => escape(text).replace(/</g, '&lt;')
   const row = (r) => {
     const dialect = r.match ? `${r.match.dialect} (${r.match.source})` : ''
     return `| ${LEVEL_ICON[r.level]} | ${code(r.model.label)} | ${cell(r.architecture)} | ${dialect} | ${cell(r.reason)} |`
