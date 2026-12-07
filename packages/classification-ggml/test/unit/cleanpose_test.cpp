@@ -61,9 +61,9 @@ TEST(CleanPoseTest, InterpolationUsesTheFirstThreeEquidistantPoints) {
   std::array<float, 2> result{};
   ggml_backend_tensor_get(out, result.data(), 0, sizeof(result));
   EXPECT_FLOAT_EQ(result[0], (values[1] + values[16] + values[32]) / 3.0f);
-  // Squared distances 1, 4 and 4 give weights 1, 1/4 and 1/4.
+  // Distances 1, 2 and 2 give weights 1, 1/2 and 1/2.
   EXPECT_FLOAT_EQ(
-      result[1], (values[48] + 0.25f * (values[1] + values[16])) / 1.5f);
+      result[1], (values[48] + 0.5f * (values[1] + values[16])) / 2.0f);
 }
 
 TEST(CleanPoseTest, AllocatedBuffersRequiresLoadedModel) {
