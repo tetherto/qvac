@@ -71,6 +71,17 @@ def parse_session_descriptor(text: str) -> SessionDescriptor:
     if version != str(ENDPOINT_PROTOCOL_VERSION):
         offered = version if version.isdigit() and len(version) <= 4 else "unknown"
         raise EndpointProtocolIncompatibleError(offered, [ENDPOINT_PROTOCOL_VERSION])
+    parsed = _read_descriptor_body(body)
+    # Raised outside the `except` that caught the parse failure: inside it the
+    # error's `__context__` would keep that failure, whose text can hold the token.
+    if parsed is None:
+        raise EndpointProtocolIncompatibleError(
+            "unreadable", [ENDPOINT_PROTOCOL_VERSION]
+        )
+    return parsed
+
+
+def _read_descriptor_body(body: str) -> SessionDescriptor | None:
     try:
         fields = json.loads(bytes.fromhex(body).decode("utf-8"))
         address, token, runtime_id = (
@@ -78,14 +89,12 @@ def parse_session_descriptor(text: str) -> SessionDescriptor:
             bytes.fromhex(fields["token"]),
             fields["runtimeId"],
         )
-        if not (isinstance(address, str) and address and isinstance(runtime_id, str)):
-            raise ValueError
-        if len(token) != 32:
-            raise ValueError
     except Exception:
-        raise EndpointProtocolIncompatibleError(
-            "unreadable", [ENDPOINT_PROTOCOL_VERSION]
-        ) from None
+        return None
+    if not (isinstance(address, str) and address and isinstance(runtime_id, str)):
+        return None
+    if len(token) != 32:
+        return None
     return SessionDescriptor(address, token, runtime_id)
 
 
@@ -111,7 +120,18 @@ def compute_proof(
 
 
 async def _handshake_call(rpc: bare_rpc.RPC, body: dict[str, Any]) -> dict[str, Any]:
-    data = await rpc.request(command=0, data=json.dumps(body).encode("utf-8"))
+    try:
+        data = await rpc.request(command=0, data=json.dumps(body).encode("utf-8"))
+    except bare_rpc.RPCRemoteError:
+        raise
+    except (bare_rpc.RPCError, OSError, ConnectionError) as err:
+        # The runtime closes a connection beyond its connection limit on
+        # accept. The token stays unused, so a later connect can redeem it.
+        raise EndpointConnectFailedError(
+            "unreachable",
+            "the runtime closed the connection during the handshake",
+            cause=err,
+        ) from err
     reply = json.loads(data.decode("utf-8"))
     if isinstance(reply, dict) and reply.get("type") == "error":
         raise reconstruct_error(reply)

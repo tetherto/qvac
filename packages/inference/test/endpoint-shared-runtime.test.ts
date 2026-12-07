@@ -443,6 +443,28 @@ test('connecting fails within the time limit when the handshake does not finish'
   }
 })
 
+test('a connection the runtime closes on accept fails as unreachable', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-'))
+  const address = path.join(dir, 'full')
+  // Closes every connection as it accepts it, as the listener does past its connection limit.
+  const server = Pipe.createServer((pipe) => {
+    pipe.on('error', () => {})
+    pipe.destroy()
+  })
+  await new Promise<void>((resolve) => server.listen(address, () => resolve()))
+  t.teardown(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  const descriptor = encodeSessionDescriptor({ address, token: 'ab'.repeat(32), runtimeId: 'r' })
+  const error = (await connectSession(descriptor, { timeoutMs: 2000 }).catch(
+    (caught: unknown) => caught
+  )) as { code?: number; reason?: string }
+  t.is(error.code, ERROR_CODES.ENDPOINT_CONNECT_FAILED, 'an EndpointConnectFailedError')
+  t.is(error.reason, 'unreachable')
+})
+
 test('a socket that opens after the time limit sends no handshake', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-'))
   const address = path.join(dir, 'late')

@@ -72,6 +72,12 @@ def test_the_descriptor_of_the_inference_test_parses():
         (f"qvac-session-{TOKEN.hex()}:00", "unknown"),
         ("qvac-session-1:zz", "unreadable"),
         (f"qvac-session-1:{TOKEN.hex()}", "unreadable"),
+        # JSON cut off after the token: the parse error's text quotes it.
+        (
+            "qvac-session-1:"
+            + f'{{"address":"/a","token":"{TOKEN.hex()}"'.encode().hex(),
+            "unreadable",
+        ),
     ],
 )
 def test_text_that_is_not_a_descriptor_is_refused_without_echoing_it(
@@ -83,6 +89,7 @@ def test_text_that_is_not_a_descriptor_is_refused_without_echoing_it(
     shown = f"{info.value} {info.value!r}"
     assert TOKEN.hex() not in shown
     assert info.value.__cause__ is None
+    assert info.value.__context__ is None
 
 
 @pytest.fixture
@@ -128,6 +135,26 @@ async def test_a_runtime_that_does_not_answer_fails_at_the_time_limit(
     finally:
         for writer in accepted:
             writer.close()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_a_runtime_that_closes_the_connection_on_accept_fails_as_unreachable(
+    socket_path: str,
+):
+    if not hasattr(asyncio, "start_unix_server"):
+        pytest.skip("asyncio cannot serve a Unix socket on this platform")
+
+    async def full(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        # As the runtime's listener does past its connection limit.
+        writer.close()
+
+    server = await asyncio.start_unix_server(full, socket_path)
+    try:
+        with pytest.raises(EndpointConnectFailedError) as info:
+            await asyncio.wait_for(ep.connect_session(_descriptor(socket_path)), 5)
+        assert info.value.reason == "unreachable"
+    finally:
         server.close()
         await server.wait_closed()
 

@@ -53,9 +53,20 @@ function handshakeError(response: ErrorResponse): Error {
 }
 
 async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknown> {
-  const req = rpc.request(0)
-  req.send(JSON.stringify(body), 'utf-8')
-  const reply = await req.reply('utf-8')
+  let reply: unknown
+  try {
+    const req = rpc.request(0)
+    req.send(JSON.stringify(body), 'utf-8')
+    reply = await req.reply('utf-8')
+  } catch (cause) {
+    // The runtime closes a connection beyond its connection limit on accept.
+    // The token stays unused, so a later connect can still redeem it.
+    throw new EndpointConnectFailedError(
+      'unreachable',
+      'the runtime closed the connection during the handshake',
+      cause
+    )
+  }
   const data = JSON.parse(String(reply)) as { type?: unknown }
   if (data.type === 'error') throw handshakeError(data as ErrorResponse)
   return data

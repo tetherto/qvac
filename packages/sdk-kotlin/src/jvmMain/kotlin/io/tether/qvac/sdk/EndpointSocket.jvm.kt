@@ -10,8 +10,8 @@ import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -22,10 +22,15 @@ import kotlinx.coroutines.withContext
 internal actual suspend fun openEndpointSocket(address: String): EndpointSocket {
     if (address.startsWith(WINDOWS_PIPE_PREFIX)) {
         // Opening a named pipe does not wait: it fails at once when every
-        // instance is busy. Not cancellable: the result of a cancelled
-        // `withContext` is dropped, which would leave a pipe that had just
-        // opened with no one to close it.
-        return withContext(Dispatchers.IO + NonCancellable) { NamedPipeSocket.open(address) }
+        // instance is busy. A `withContext` cancelled while the open runs
+        // drops its result, so a pipe that opened by then is closed here.
+        var opened: NamedPipeSocket? = null
+        try {
+            return withContext(Dispatchers.IO) { NamedPipeSocket.open(address).also { opened = it } }
+        } catch (error: CancellationException) {
+            opened?.close()
+            throw error
+        }
     }
     val jdk = Runtime.version().feature()
     if (jdk < UNIX_SOCKET_JDK) {

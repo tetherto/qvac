@@ -45,7 +45,14 @@ export interface ServedCallerConnection {
 
 type Phase =
   | { name: 'hello' }
-  | { name: 'prove'; tokenId: string; key: Uint8Array; callerNonce: string; runtimeNonce: string }
+  | {
+      name: 'prove'
+      tokenId: string
+      key: Uint8Array
+      callerNonce: string
+      runtimeNonce: string
+      client: string | undefined
+    }
   | { name: 'open'; sessionId: string }
 
 /**
@@ -104,7 +111,8 @@ export function serveCallerConnection(
           tokenId: hello.tokenId,
           key,
           callerNonce: hello.nonce,
-          runtimeNonce
+          runtimeNonce,
+          client: hello.client
         }
         const response: HelloResponse = {
           type: ENDPOINT_HELLO,
@@ -130,8 +138,10 @@ export function serveCallerConnection(
       }
       const session = redeemSessionToken(phase.tokenId)
       clearTimeout(handshakeTimer)
+      // Quoted: the caller chooses the label, so it cannot add lines to the log.
+      const client = phase.client === undefined ? '' : ` for client ${JSON.stringify(phase.client)}`
       phase = { name: 'open', sessionId: session.id }
-      logger.info(`Caller connection opened session ${session.id}`)
+      logger.info(`Caller connection opened session ${session.id}${client}`)
       const response: ProveResponse = {
         type: ENDPOINT_PROVE,
         sessionId: session.id,
