@@ -1,0 +1,96 @@
+{
+  "scope": "Opt-in shared llama-server execution-boundary proof of concept",
+  "provenance": {
+    "qvacBase": "8764429a18d300a2274bdd4fb6e61e6ecb74b547",
+    "qvacBranch": "poc/llama-server-shared-lib",
+    "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
+    "fabricBranch": "poc/llama-server-service",
+    "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
+    "fabricCommit": "4dbc42a92c63070a769379787017437a2f9bc4ed",
+    "fabricPortVersion": "12429.1.0",
+    "fabricArchiveSha512": "7cd01ca2ba6496f353b0b9ce9d76da6ac817a7c8784e4f318ac347758f7b367af677a3fd0f26f1d873aa98a23c3e7dcd713bcd5693030d968703397da5da4638"
+  },
+  "platform": {
+    "target": "linux-x64",
+    "execution": "CPU",
+    "packagedBackend": "Auto-selected optimized CPU backend (alderlake)",
+    "nativeConformanceBackend": "Generic CPU backend, GGML_NATIVE=OFF",
+    "packaging": "Private CPU fixture; production Linux CUDA slicing unchanged"
+  },
+  "checks": [
+    {
+      "name": "Native C ABI model-backed conformance",
+      "result": "pass",
+      "models": [
+        "stories260K.gguf (FP32)",
+        "Qwen3-1.7B-Q4_0.gguf",
+        "Qwen3-0.6B-UD-IQ1_S, three GGUF shards"
+      ],
+      "coverage": [
+        "ABI and malformed input errors",
+        "Token counting, streaming, usage and positive timing stats",
+        "Seeded repeat generation",
+        "Concurrent requests and targeted cancellation",
+        "Cancellation before run and cleanup"
+      ]
+    },
+    {
+      "name": "Packaged Fabric carrier and thin addon build",
+      "result": "pass",
+      "coverage": [
+        "Pinned branch source fetched and built through vcpkg overlay",
+        "Existing shared-core C++ runtime ownership assertions",
+        "Addon compiles only server-binding.cpp",
+        "Addon imports qvac_fabric_server_* from Fabric",
+        "Addon has no decode, sampler or server_context symbol dependency"
+      ]
+    },
+    {
+      "name": "Model-backed unchanged JS interface via test/poc/server.test.js",
+      "result": "pass",
+      "runs": [
+        { "model": "stories260K.gguf (FP32)", "testsPassed": 3, "assertionsPassed": 17 },
+        { "model": "Qwen3-1.7B-Q4_0.gguf", "testsPassed": 3, "assertionsPassed": 17 }
+      ],
+      "coverage": [
+        "Load/state, raw token count and history-plus-text count",
+        "Streaming, usage, timing stats and deterministic repeat",
+        "Unload/reload",
+        "Targeted cancellation while a peer completes",
+        "Single-slot RUN_BUSY and cancellation",
+        "Explicit cache rejection and engine recovery"
+      ]
+    },
+    {
+      "name": "Existing packages/fabric/test/unit/*.test.js",
+      "result": "pass",
+      "testsPassed": 45,
+      "testsFailed": 0,
+      "testsSkipped": 1,
+      "skipReason": "Existing Windows-only CRT check on Linux"
+    }
+  ],
+  "knownFailures": [
+    {
+      "model": "Qwen3-0.6B-UD-IQ1_S, three GGUF shards",
+      "path": "Packaged carrier with auto-selected optimized CPU backend",
+      "failure": "Warm-repeat output differs despite a fixed seed",
+      "diagnostic": "The same service/model repeats correctly with a generic CPU backend; Qwen3 Q4 passes on the packaged optimized backend",
+      "status": "Unresolved; deterministic assertion retained. Backend/kernel investigation required before IQ1_S parity can be claimed."
+    }
+  ],
+  "notValidated": [
+    "GPU inference and production CUDA package slicing with the new service",
+    "macOS, Windows, Android, iOS and WebAssembly",
+    "Full existing LLM integration suite and complete JS feature parity",
+    "SDK sessions and HTTP integration, which require cache/fit support"
+  ],
+  "missingCapabilities": [
+    "Batch groups and weighted concurrency",
+    "Named/persistent caches and prefill",
+    "Media, tools and structured output",
+    "Fit preflight and fine-tuning",
+    "Complete stop reasons and advanced statistics",
+    "Native logging integration and bounded service backpressure"
+  ]
+}

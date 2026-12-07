@@ -1,0 +1,141 @@
+# Shared llama-server proof of concept
+
+This opt-in path replaces the native `llm-llamacpp` engine with a thin wrapper
+over a Fabric-owned llama-server service. The normal builds keep their existing
+implementation on all targets.
+
+QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
+
+Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
+based on the fork's master at `755a3e149`. The overlay pins commit
+`4dbc42a92c63070a769379787017437a2f9bc4ed` and its archive SHA512. It does not
+follow a moving branch head or replace the registry's released port.
+
+## Code boundary
+
+```text
+Existing LlmLlamacpp JS class
+  -> server-binding.cpp: JS marshalling, generic job lifecycle, event delivery
+  -> qvac_fabric_server_* C ABI, exported by the shared Fabric .bare carrier
+  -> existing server_routes/server_context: preparation, slots, sampling, decode
+  -> main's shared ggml core and matching backend modules
+```
+
+The native branch builds a `qvac-server-service` archive beside the existing
+socket-free `server-context`. `packages/fabric` links them into its shared
+carrier once. The addon imports the C functions and links no server archive.
+The opt-in addon target compiles only
+[`server-binding.cpp`](../../llm-llamacpp/addon/src/js-interface/server-binding.cpp),
+and none of `LLM_ENGINE_SOURCES`. Its JS sources, types and binding loader are
+unchanged. There is no decode/sampling loop or server-internal C++ header in the
+new wrapper. Generic addon workers dispatch requests; the server batches and
+executes them on its context loop.
+
+The service currently reuses server route objects in memory, including their
+stream serialization. It starts no HTTP listener or child process. Extracting
+transport-neutral result preparation is a later optimization inside Fabric,
+without changing the addon's C interface.
+
+## Reproduce on Linux x64 / CPU
+
+Install the packages' normal workspace development dependencies and configure
+`VCPKG_ROOT` as for other native builds. Run these commands from `packages/fabric`:
+
+```sh
+bare-make generate --build build-server-poc --platform linux --arch x64 \
+  -D QVAC_FABRIC_SERVER_POC=ON -D QVAC_FABRIC_POC_CPU_ONLY=ON
+cmake --build build-server-poc --parallel 8
+cmake --install build-server-poc --prefix "$PWD/prebuilds"
+node poc/stage-local.mjs
+```
+
+`QVAC_FABRIC_SERVER_POC` selects the branch overlay and optional `server-service`
+port feature. `QVAC_FABRIC_POC_CPU_ONLY` selects the private validation manifest,
+which omits GPU toolchains while retaining dynamic CPU backends and the shared
+core. It must be used with the server PoC flag.
+
+The production slicer still requires the Linux CUDA carrier. `stage-local.mjs`
+instead creates an explicitly private CPU fixture and links it into the two
+packages' local dependency trees. It refuses to replace real dependency
+directories: use a dedicated PoC workspace, and remove/relink an existing
+platform dependency deliberately if necessary. Never publish this CPU fixture
+as a normal Fabric platform package.
+
+Then run from `packages/llm-llamacpp`:
+
+```sh
+bare-make generate --build build-server-poc --platform linux --arch x64 \
+  -D QVAC_LLM_SERVER_POC=ON \
+  -D QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS="$PWD/../inference-addon-cpp/src"
+cmake --build build-server-poc --parallel 8
+cmake --install build-server-poc --prefix "$PWD/prebuilds"
+bare test/poc/server.test.js /absolute/path/to/model.gguf
+```
+
+The conformance fixture uses a ChatML text prompt. It downloads no models and
+does not change model files. The generic addon headers come from this checkout;
+other development dependencies use the normal package manifest. Reconfigure
+without the PoC flags and restore normal dependency links to return to the
+production implementation. Keep separate build directories for the two modes.
+
+## Implemented and validated surfaces
+
+- Existing `load`, `run`, streamed `QvacResponse`, token counting, cancellation
+  and `unload` calls, including reload and single-slot `RUN_BUSY` behavior.
+- Concurrent top-level requests on one server context, with per-job cancellation
+  that leaves the other request running.
+- Basic sampling overrides and request stats from server events/timings.
+- Native C ABI conformance on a tiny FP32 model and real Qwen3 Q4 and sharded
+  IQ1 models using the generic CPU backend.
+- Wrapper compilation and linking against the vcpkg-built shared Fabric carrier,
+  shared-core C++ runtime ownership checks and the existing Fabric packaging
+  test suite. The addon imports the service symbols and has no decode/sampling
+  symbol dependency.
+
+The model-backed JS suite additionally checks history-plus-text token counting,
+deterministic repetition, recovery after an unsupported request, and explicit
+cache rejection. Final run results and exact build provenance belong in
+[`validation.json`](validation.json).
+
+## CI
+
+The LLM package's `test:backend:linux-x64-serverpoc` configuration builds the
+opt-in Fabric overlay and addon, then runs the JS conformance suite on the tiny
+FP32 and Qwen3 Q4 fixtures from the package model manifest. It runs in the
+existing `pr-build-test.yml` desktop stage, on a branch dispatch or the
+`run-desktop-addon-tests` PR label. It also checks that the addon compiles only
+the wrapper. Logs and a result record are uploaded with the desktop results.
+The lane restores the production prebuilds and dependency links on exit.
+
+The ordinary build configurations retain the production implementation, so
+their results measure regressions in existing platforms separately from the
+Linux CPU PoC result. A green run does not establish PoC platform or feature
+parity. The known IQ1 failure remains outside the two passing CI fixtures.
+
+## Limits before a production cutover
+
+This is an execution-boundary PoC, not the complete compatibility migration.
+Batch groups, named/persistent caches, prefill, media, tools, structured output,
+fit preflight and fine-tuning currently fail explicitly. Complete stop reasons,
+weighted concurrency, speculative/vision statistics and native logging
+integration remain to be mapped. Output buffering uses the existing generic
+addon queue; bounded service backpressure is still required.
+
+The SDK's cache/session layer and CLI HTTP routes remain unchanged. Their usual
+cache-enabled LLM calls need the missing cache/fit capabilities before they can
+use this opt-in implementation. HTTP/SDK cutover has not been validated here;
+the production path stays available with the flags off.
+
+GPU inference, macOS, Windows, Android, iOS and the cooperative Wasm driver have
+not yet been validated. The source uses the existing cross-platform context
+library, but that is not evidence of platform parity. Do not remove the old
+engine until those paths and the full JS contract pass.
+
+An additional quantization-specific issue was observed: the sharded Qwen3
+IQ1_S fixture produces different warm-repeat output with the auto-selected
+optimized CPU backend, while the same service/model repeats correctly with
+the generic CPU backend. Standard Qwen3 Q4 repeats correctly on the packaged
+optimized backend. The conformance assertion remains strict; this needs a
+separate backend/kernel investigation before claiming IQ1_S parity. A generic
+backend run is diagnostic evidence, not a substitute for the packaged-backend
+release gate.

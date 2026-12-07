@@ -33,6 +33,22 @@ find_package(unofficial-concurrentqueue CONFIG REQUIRED)
 # (dynamically linked, loaded once per process); sets qvac_fabric_target.
 qvac_addon_use_fabric()
 
+option(QVAC_LLM_SERVER_POC "Build the thin wrapper over Fabric's server service" OFF)
+if(QVAC_LLM_SERVER_POC)
+  if(BUILD_TESTING OR BUILD_FUZZING OR BUILD_CLI)
+    message(FATAL_ERROR "Use the server PoC conformance test; legacy engine tests build the old engine")
+  endif()
+  find_path(QVAC_SERVER_INCLUDE_DIR qvac-server.h
+    PATHS "${qvac-fabric_DIR}/../../../include/llama/server-context" REQUIRED)
+  add_bare_module(inference-addon-llama EXPORTS)
+  target_sources(${inference-addon-llama} PRIVATE addon/src/js-interface/server-binding.cpp)
+  target_include_directories(${inference-addon-llama} PRIVATE
+    "${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}" "${QVAC_SERVER_INCLUDE_DIR}")
+  qvac_addon_link_fabric(${inference-addon-llama} ${qvac_fabric_target})
+  qvac_addon_finalize(${inference-addon-llama})
+  return()
+endif()
+
 if(NOT BUILD_FUZZING)
 add_bare_module(inference-addon-llama EXPORTS)
 
