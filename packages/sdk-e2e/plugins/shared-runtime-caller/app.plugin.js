@@ -1,12 +1,12 @@
-// Expo config plugin: packs caller.mjs into caller.bundle.mjs during prebuild,
-// before Metro reads it. The bundle refers to native addons by their linked
+// Expo config plugin: packs caller.mjs during prebuild and writes it, before
+// Metro reads it, as caller.bundle.mjs next to the compiled mobile executor
+// that imports it. The bundle refers to native addons by their linked
 // names, and the QVAC Expo plugin already links every addon the caller uses,
 // because the SDK worker uses them too.
 
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
-const { withDangerousMod } = require('@expo/config-plugins')
 
 // The mobile e2e legs run on devices, so only device prebuilds are linked.
 const HOSTS = {
@@ -18,6 +18,8 @@ const HOSTS = {
 // are lowered to the syntax and CommonJS format bare-stow uses for the SDK
 // worker on JavaScriptCore; Android loads the same bundle.
 const LOWER_OPTIONS = { target: 'es2021', format: 'cjs' }
+
+const EXECUTORS_DIR = path.join('dist', 'runners', 'js', 'mobile', 'executors')
 
 // The SDK packs its own worker with bare-stow, so the converter bare-stow uses
 // is installed with the SDK.
@@ -50,13 +52,19 @@ function packCallerWorklet(config) {
   // The form bare-pack writes for an output named *.bundle.mjs.
   const text = bundle.toBuffer().toString('utf8')
   fs.writeFileSync(
-    path.join(__dirname, 'caller.bundle.mjs'),
+    path.join(projectRoot, EXECUTORS_DIR, 'caller.bundle.mjs'),
     `export default ${JSON.stringify(text)}\n`
   )
   return config
 }
 
 module.exports = function withSharedRuntimeCallerWorklet(config) {
+  // The app is configured with this file's path, so Node resolves this
+  // require from the sdk-e2e folder; the app's own copy is the one Expo runs.
+  const projectRoot = config._internal?.projectRoot ?? process.cwd()
+  const { withDangerousMod } = require(
+    require.resolve('@expo/config-plugins', { paths: [projectRoot] })
+  )
   config = withDangerousMod(config, ['android', packCallerWorklet])
   config = withDangerousMod(config, ['ios', packCallerWorklet])
   return config

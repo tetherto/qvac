@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+
 // SDK tests configuration
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -151,7 +153,7 @@ export default {
       expoPlugins: [
         ['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }],
         // Packs the caller worklet of the shared-runtime tests.
-        'shared-runtime-caller-worklet'
+        fileURLToPath(new URL('./plugins/shared-runtime-caller/app.plugin.js', import.meta.url))
       ],
       assets: {
         patterns: [

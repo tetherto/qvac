@@ -1,5 +1,5 @@
 import { Worklet } from 'react-native-bare-kit'
-import callerBundle from 'shared-runtime-caller-worklet/caller.bundle.mjs'
+import callerBundle from './caller.bundle.mjs'
 import {
   CallerEvents,
   SharedRuntimeExecutor,
@@ -81,11 +81,6 @@ export class MobileSharedRuntimeExecutor extends SharedRuntimeExecutor {
   protected readonly callersAreProcesses = false
 
   protected startCaller(modelId: string, descriptor: string): Caller {
-    if (callerBundle === null) {
-      throw new Error(
-        'the caller worklet was not packed: the shared-runtime-caller-worklet Expo plugin did not run'
-      )
-    }
     return new WorkletCaller(callerBundle, modelId, descriptor)
   }
 }
