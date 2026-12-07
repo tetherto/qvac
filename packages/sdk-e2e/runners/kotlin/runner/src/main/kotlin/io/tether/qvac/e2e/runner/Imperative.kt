@@ -7,8 +7,6 @@ class BodyContext(
     /** The runner's own client, the owner of the runtime under test. */
     val client: QvacClient,
     val resources: Resources,
-    /** Whether this host can start another JVM for a caller of its runtime. An Android app cannot. */
-    val callerProcesses: Boolean,
 )
 
 /** A hand-written body for a definition that cannot be data: `(context, params, expectation)`. */

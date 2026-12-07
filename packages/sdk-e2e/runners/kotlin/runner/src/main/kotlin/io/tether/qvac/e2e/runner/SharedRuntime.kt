@@ -53,16 +53,11 @@ internal suspend fun sharedRuntimeTwoCallers(context: BodyContext, params: Map<S
     val modelId = context.resources.ensureLoaded("llm")
     val leasesBefore = client.models.loadedInfo(modelId).info.leaseCount
 
-    // On a desktop JVM each caller is a process of its own, started on this program's classpath,
-    // as the JS body starts Node processes. On Android the runtime's socket is in the app's
-    // private directory, where no other app can reach it, so each caller is a separate
-    // `connectSession` connection made inside the app process.
-    val start: (String) -> Caller = if (context.callerProcesses) {
-        { descriptor -> CallerProcess(modelId, descriptor) }
-    } else {
-        { descriptor -> CallerConnection(modelId, descriptor) }
-    }
-    val callers = mutableListOf<Caller>()
+    // Each caller is a JVM process of its own, started on this program's classpath, as the JS body
+    // starts Node processes. A runtime on Android refuses session tokens, so the catalog skips this
+    // test there.
+    val start: (String) -> CallerProcess = { descriptor -> CallerProcess(modelId, descriptor) }
+    val callers = mutableListOf<CallerProcess>()
 
     try {
         val allowedAccess = client.mintSessionToken(
@@ -108,9 +103,8 @@ internal suspend fun sharedRuntimeTwoCallers(context: BodyContext, params: Map<S
             return StepResult.fail("the callers changed the model's leases: $leasesBefore -> $leasesAfter")
         }
 
-        val kind = if (context.callerProcesses) "processes" else "connections in this process"
         return StepResult.ok(
-            "two $kind connected to runtime ${allowedAccess.runtimeId}; the granted one completed on the " +
+            "two processes connected to runtime ${allowedAccess.runtimeId}; the granted one completed on the " +
                 "owner's model, the other was refused with $CAPABILITY_NOT_GRANTED",
         )
     } finally {
@@ -167,7 +161,7 @@ internal class CallerReply(val value: String? = null, val error: CallerError? = 
  */
 internal class CallerError(val className: String, val message: String, val required: String?)
 
-/** The caller's side of the test. The child process runs it, and the app runs it in place. */
+/** The caller's side of the test, which the child process runs. */
 internal class CallerSession(private val modelId: String) {
     private var session: QvacSession? = null
 
@@ -202,34 +196,8 @@ internal class CallerSession(private val modelId: String) {
     }
 }
 
-private interface Caller {
-    /** The id of the session the runtime gave the caller, or the error connecting failed with. */
-    suspend fun connect(): CallerReply
-
-    suspend fun complete(prompt: String): CallerReply
-
-    suspend fun close(): CallerReply
-
-    /** Stops a caller that is still running, however the test went. */
-    suspend fun end()
-}
-
-private class CallerConnection(modelId: String, private val descriptor: String) : Caller {
-    private val session = CallerSession(modelId)
-
-    override suspend fun connect() = session.connect(descriptor, "e2e-caller-in-app")
-
-    override suspend fun complete(prompt: String) = session.complete(prompt)
-
-    override suspend fun close() = session.close()
-
-    override suspend fun end() {
-        session.close()
-    }
-}
-
 /** A caller in a JVM of its own, running [main] below, and the events it has printed. */
-private class CallerProcess(modelId: String, descriptor: String) : Caller {
+private class CallerProcess(modelId: String, descriptor: String) {
     private val process: Process = ProcessBuilder(javaBinary(), "-cp", System.getProperty("java.class.path"), CALLER_MAIN, modelId)
         .redirectError(ProcessBuilder.Redirect.INHERIT)
         .start()
@@ -262,19 +230,21 @@ private class CallerProcess(modelId: String, descriptor: String) : Caller {
         return CallerReply.of(event)
     }
 
-    override suspend fun connect() = next("connected")
+    /** The id of the session the runtime gave the caller, or the error connecting failed with. */
+    suspend fun connect() = next("connected")
 
-    override suspend fun complete(prompt: String): CallerReply {
+    suspend fun complete(prompt: String): CallerReply {
         send(buildJsonObject { put("prompt", prompt) }.toString())
         return next("completion")
     }
 
-    override suspend fun close(): CallerReply {
+    suspend fun close(): CallerReply {
         send(CLOSE)
         return next("closed")
     }
 
-    override suspend fun end() {
+    /** Stops a caller that is still running, however the test went. */
+    fun end() {
         process.destroyForcibly()
     }
 

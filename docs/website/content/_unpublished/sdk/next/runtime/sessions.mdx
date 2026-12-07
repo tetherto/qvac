@@ -113,10 +113,10 @@ await session.close()
 | Bare with `@qvac/inference` | Owner and caller | `connectSession` of `@qvac/inference`, which sends requests of the wire contract |
 | Python | Owner and caller | `connect_session` of `tetherto.qvac_sdk` |
 | Kotlin, desktop JVM | Owner and caller; a Unix domain socket needs JDK 16 or newer | `connectSession` |
-| Kotlin, Android | Owner and caller within one app | `connectSession` |
-| Expo / React Native | Owner only from the app's JavaScript; callers are Bare worklets of the same app | `connectSession` of `@qvac/inference` in the worklet |
+| Kotlin, Android | Neither | — |
+| Expo / React Native | Neither | — |
 
-On mobile each app keeps its runtime to itself: the socket is in the app's private storage, so only code of the same app can connect, never another app. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare.
+A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, and Kotlin's `connectSession` throws `UnsupportedOperationException` on Android.
 
 ## Runtime loss
 
@@ -189,4 +189,4 @@ The following script opens two sessions that share one model by lease, shows tha
 - `EndpointProtocolIncompatibleError` — the descriptor or the runtime speaks a protocol version this SDK does not.
 - `EndpointConnectionLostError` — a call in flight in a caller's process when its connection to the runtime ended.
 - `SessionConnectUnavailableError` — `connectSession()` of `@qvac/sdk` in React Native JavaScript or on Bare.
-- `SessionEndpointUnavailableError` — `mintSessionToken()` when the runtime cannot open its socket.
+- `SessionEndpointUnavailableError` — `mintSessionToken()` on iOS or Android, or when the runtime cannot open its socket.

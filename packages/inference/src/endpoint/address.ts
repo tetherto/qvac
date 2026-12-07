@@ -16,10 +16,24 @@ const DARWIN_SOCKET_PATH_LIMIT = 103
 const DEFAULT_SOCKET_PATH_LIMIT = 107
 
 function socketPathLimit(): number {
-  const platform = os.platform()
-  return platform === 'darwin' || platform === 'ios'
-    ? DARWIN_SOCKET_PATH_LIMIT
-    : DEFAULT_SOCKET_PATH_LIMIT
+  return os.platform() === 'darwin' ? DARWIN_SOCKET_PATH_LIMIT : DEFAULT_SOCKET_PATH_LIMIT
+}
+
+/**
+ * Refuses the endpoint on iOS and Android. There the socket is reachable only
+ * from the app that owns the runtime, and that app already reaches the runtime
+ * as its owner. A worklet is a thread of the app's process, so a second worklet
+ * as a caller is not isolated from the owner either. Code of the app that needs
+ * a limited handle uses `openSession()`.
+ *
+ * @throws {SessionEndpointUnavailableError} On iOS and Android.
+ */
+export function assertSessionEndpointPlatform(platform: string): void {
+  if (platform === 'ios' || platform === 'android') {
+    throw new SessionEndpointUnavailableError(
+      `a runtime on ${platform} accepts no session connections, since only the app that owns it can reach it; use openSession() for a limited handle`
+    )
+  }
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -90,16 +104,12 @@ export function prepareSocketDirectory(dir: string): void {
 }
 
 /**
- * Name of the socket directory under the temporary directory. On Linux and
- * macOS other users can share that directory (`/tmp`), and a directory one
- * user made private cannot serve another, so the name carries the user id. An
- * iOS or Android app has a temporary directory of its own. On iOS the app's
- * temporary directory is 89 bytes long, which leaves 14 of the 103 bytes a
- * socket path may have for the directory and the file: there the name is two
- * bytes.
+ * Name of the socket directory under the temporary directory. Other users can
+ * share that directory (`/tmp`), and a directory one user made private cannot
+ * serve another, so the name carries the user id.
  */
-export function tempEndpointDirName(platform: string, uid: number): string {
-  return platform === 'ios' || platform === 'android' ? 'qe' : `qvac-runtimes-${uid}`
+export function tempEndpointDirName(uid: number): string {
+  return `qvac-runtimes-${uid}`
 }
 
 export interface SocketPlace {
@@ -123,10 +133,8 @@ export interface SocketPlaceOptions {
 
 /**
  * Where the socket file goes: under the runtime's home directory when that
- * path fits the platform's limit, otherwise under the temporary directory. An
- * iOS app's Documents directory is 86 bytes long, which leaves too little of
- * the 103 bytes for `.qvac/runtimes/<pid>.<id>`; the app's temporary directory with
- * the shorter names below fits.
+ * path fits the platform's limit, otherwise under the temporary directory,
+ * with the shorter file name below.
  *
  * @throws {SessionEndpointUnavailableError} When neither path fits.
  */
@@ -155,23 +163,26 @@ export function chooseSocketPlace(options: SocketPlaceOptions): SocketPlace {
 
 /**
  * The address this runtime listens on for session connections. This is the
- * only place the endpoint differs by platform: Windows has named pipes, which
- * have no file, and every other platform has a socket file.
+ * only place the endpoint differs by platform: iOS and Android have none,
+ * Windows has named pipes, which have no file, and Linux and macOS have a
+ * socket file.
  *
  * The socket file lives in a directory only the current user can write to, so
  * no other user can replace the path. `ownerOnly` on the listener restricts who
  * may connect.
  *
- * @throws {SessionEndpointUnavailableError} When the directory cannot be
- *   prepared or the socket path is longer than the platform accepts.
+ * @throws {SessionEndpointUnavailableError} On iOS and Android, or when the
+ *   directory cannot be prepared or the socket path is longer than the
+ *   platform accepts.
  */
 export function prepareEndpointAddress(runtimeId: string): string {
+  assertSessionEndpointPlatform(os.platform())
   if (os.platform() === 'win32') return `\\\\.\\pipe\\qvac-${runtimeId}`
 
   const { dir, address } = chooseSocketPlace({
     homeEndpointDir: getQvacPath(ENDPOINT_DIR),
     tempDir: os.tmpdir(),
-    tempDirName: tempEndpointDirName(os.platform(), os.userInfo().uid),
+    tempDirName: tempEndpointDirName(os.userInfo().uid),
     pid: os.pid(),
     runtimeId,
     limit: socketPathLimit()

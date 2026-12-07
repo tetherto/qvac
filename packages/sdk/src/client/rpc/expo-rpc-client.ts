@@ -288,8 +288,8 @@ export async function createDuplexSession(payload: string, commandId: number) {
   return { requestStream, responseStream }
 }
 
-// React Native JavaScript has no Unix domain sockets. A Bare worklet of the
-// app connects to the runtime with `connectSession` of @qvac/inference.
+// React Native JavaScript has no Unix domain sockets, and a runtime on iOS or
+// Android accepts no session connections: the app uses `openSession()`.
 function connectUnavailable(): never {
   throw new SessionConnectUnavailableError('React Native')
 }

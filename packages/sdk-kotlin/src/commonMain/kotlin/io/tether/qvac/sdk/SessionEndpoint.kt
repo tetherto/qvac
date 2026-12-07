@@ -39,8 +39,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * once, so connecting again needs a new one from the owner.
  *
  * The runtime listens on a Unix domain socket, or a named pipe on Windows. A
- * desktop JVM needs JDK 16 or newer for the Unix domain socket. On Android the
- * socket file lies in the owner app's storage, so only the same app can connect.
+ * desktop JVM needs JDK 16 or newer for the Unix domain socket. A runtime on
+ * Android accepts no session connections, since only the app that owns it can
+ * reach it; the app uses [QvacClient.openSession] for a limited handle.
  *
  * @param client label of this program in the runtime's logs.
  * @param timeout the time connecting and the handshake may take together.
@@ -53,7 +54,7 @@ import kotlinx.serialization.json.jsonPrimitive
  *   connections at the address (`unreachable`), connecting takes longer than
  *   [timeout] (`timeout`), or the process at the address does not prove that
  *   it holds the token (`wrong-runtime`); see its `reason`.
- * @throws UnsupportedOperationException on a JVM older than 16.
+ * @throws UnsupportedOperationException on a JVM older than 16, and on Android.
  */
 suspend fun connectSession(
     descriptor: String,

@@ -3,7 +3,12 @@ import fs from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import Pipe from 'bare-pipe'
-import { chooseSocketPlace, prepareSocketDirectory, tempEndpointDirName } from '@/endpoint/address'
+import {
+  assertSessionEndpointPlatform,
+  chooseSocketPlace,
+  prepareSocketDirectory,
+  tempEndpointDirName
+} from '@/endpoint/address'
 import { SessionEndpointUnavailableError as EndpointUnavailable } from '@/errors'
 
 const SessionEndpointUnavailableError = EndpointUnavailable as unknown as new () => Error
@@ -14,7 +19,7 @@ test('the socket file goes under the home directory when that path fits', functi
   const place = chooseSocketPlace({
     homeEndpointDir: '/home/user/.qvac/runtimes',
     tempDir: '/tmp',
-    tempDirName: tempEndpointDirName('linux', 1000),
+    tempDirName: tempEndpointDirName(1000),
     pid: 4321,
     runtimeId: RUNTIME_ID,
     limit: 107
@@ -23,26 +28,25 @@ test('the socket file goes under the home directory when that path fits', functi
   t.is(place.address, '/home/user/.qvac/runtimes/4321.012345')
 })
 
-test('an iOS app container gets a socket path within 103 bytes', function (t) {
-  // The paths of an app on a device, with the longest process id iOS gives.
-  const container =
-    '/private/var/mobile/Containers/Data/Application/0A1B2C3D-0A1B-0A1B-0A1B-0A1B2C3D4E5F'
+test('a home path over the limit puts the socket file under the temporary directory', function (t) {
   const place = chooseSocketPlace({
-    homeEndpointDir: `${container}/Documents/.qvac/runtimes`,
-    tempDir: `${container}/tmp/`,
-    // 501 is the user every iOS app runs as.
-    tempDirName: tempEndpointDirName('ios', 501),
-    pid: 99998,
+    homeEndpointDir: `/Users/${'u'.repeat(80)}/.qvac/runtimes`,
+    tempDir: '/var/folders/zz/T',
+    tempDirName: tempEndpointDirName(501),
+    pid: 4321,
     runtimeId: RUNTIME_ID,
     limit: 103
   })
-  t.is(
-    place.dir,
-    `${container}/tmp/qe`,
-    'the home path is too long, so the temporary directory is used'
-  )
-  t.is(place.address, `${container}/tmp/qe/99998.0123`)
-  t.ok(place.address.length <= 103)
+  t.is(place.dir, '/var/folders/zz/T/qvac-runtimes-501')
+  t.is(place.address, '/var/folders/zz/T/qvac-runtimes-501/4321.0123')
+})
+
+test('iOS and Android refuse the session endpoint', function (t) {
+  t.exception(() => assertSessionEndpointPlatform('ios'), SessionEndpointUnavailableError)
+  t.exception(() => assertSessionEndpointPlatform('android'), SessionEndpointUnavailableError)
+  t.execution(() => assertSessionEndpointPlatform('linux'))
+  t.execution(() => assertSessionEndpointPlatform('darwin'))
+  t.execution(() => assertSessionEndpointPlatform('win32'))
 })
 
 test('users who share the temporary directory get a socket directory each', function (t) {
@@ -51,7 +55,7 @@ test('users who share the temporary directory get a socket directory each', func
     chooseSocketPlace({
       homeEndpointDir: longHome,
       tempDir: '/tmp',
-      tempDirName: tempEndpointDirName('linux', uid),
+      tempDirName: tempEndpointDirName(uid),
       pid: 4321,
       runtimeId: RUNTIME_ID,
       limit: 107
@@ -67,7 +71,7 @@ test('no socket path is chosen when neither directory fits', function (t) {
       chooseSocketPlace({
         homeEndpointDir: `${long}/.qvac/runtimes`,
         tempDir: long,
-        tempDirName: tempEndpointDirName('linux', 1000),
+        tempDirName: tempEndpointDirName(1000),
         pid: 4321,
         runtimeId: RUNTIME_ID,
         limit: 107
@@ -92,7 +96,7 @@ test('a link at the socket directory path is refused and its target is left alon
   fs.mkdirSync(target, { mode: 0o755 })
   const otherFile = path.join(target, `${DEAD_PID}.records`)
   fs.writeFileSync(otherFile, 'data')
-  const link = path.join(work, 'qe')
+  const link = path.join(work, 'qvac-runtimes-1000')
   fs.symlinkSync(target, link)
 
   t.exception(() => prepareSocketDirectory(link), SessionEndpointUnavailableError)

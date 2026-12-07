@@ -36,7 +36,8 @@ export interface SessionAccess {
  * @returns The descriptor and the id the session will have.
  * @throws {SessionGrantInvalidError} When the grant names a permission the
  *   worker does not have.
- * @throws {SessionEndpointUnavailableError} When the worker cannot listen.
+ * @throws {SessionEndpointUnavailableError} On iOS and Android, where only
+ *   the owner app can reach the runtime, or when the worker cannot listen.
  *
  * @example
  * ```typescript

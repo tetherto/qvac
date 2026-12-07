@@ -211,7 +211,7 @@ const reply = await session.request({ type: 'embed', modelId, text: 'hello' })
 await session.close()
 ```
 
-`connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. On mobile only worklets of the same app can connect. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
+`connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. A runtime on iOS or Android accepts no callers, and `mintSessionToken()` there fails with `SessionEndpointUnavailableError`. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
 
 ## Custom plugins
 

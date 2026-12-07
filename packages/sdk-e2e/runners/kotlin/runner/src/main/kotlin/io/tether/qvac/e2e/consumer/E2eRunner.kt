@@ -28,8 +28,6 @@ class Runtime(
     val resources: Resources,
     val calls: Calls,
     val interpreter: Interpreter,
-    /** Whether this host can start another JVM for a caller of its runtime; see [BodyContext]. */
-    val callerProcesses: Boolean,
 )
 
 /**
@@ -103,7 +101,7 @@ class E2eRunner(
                 // As Interpreter.run: undeclared models go first, so a result does not depend on test order.
                 runtime.resources.evictAllExcept(declaredDeps(definition).toSet())
                 body(
-                    BodyContext(runtime.client, runtime.resources, runtime.callerProcesses),
+                    BodyContext(runtime.client, runtime.resources),
                     asMap(definition["params"]),
                     asMap(definition["expectation"]),
                 )

@@ -82,8 +82,9 @@ export interface Caller {
 }
 
 /**
- * The claims of the shared-runtime tests. A subclass supplies the callers: a
- * process where the platform has them, a second worklet inside a mobile app.
+ * The claims of the shared-runtime tests. A subclass starts the callers, each
+ * a process of its own. A runtime on iOS or Android refuses session tokens,
+ * so the mobile consumer has no subclass.
  */
 export abstract class SharedRuntimeExecutor extends AbstractModelExecutor<
   typeof sharedRuntimeTests
@@ -94,19 +95,14 @@ export abstract class SharedRuntimeExecutor extends AbstractModelExecutor<
     [sharedRuntimeTwoCallers.testId]: this.twoCallers.bind(this)
   } as never
 
-  /** Starts a caller and hands it the descriptor. */
-  protected abstract startCaller(modelId: string, descriptor: string): Caller
-
   /**
-   * Whether a caller is a process of its own. Such a caller reports, in its
+   * Starts a caller and hands it the descriptor. The caller reports, in its
    * `closed` event, how many worker processes it started.
    */
-  protected abstract readonly callersAreProcesses: boolean
+  protected abstract startCaller(modelId: string, descriptor: string): Caller
 
-  /** Worker processes of this process, or null where a worker is not a process. */
-  protected countOwnWorkers(): number | null {
-    return null
-  }
+  /** Worker processes of this process. */
+  protected abstract countOwnWorkers(): number
 
   // The owner loads one model. Two callers connect with a token each: one may run
   // completions and does so on the owner's model; the other has an empty grant and is refused.
@@ -180,10 +176,7 @@ export abstract class SharedRuntimeExecutor extends AbstractModelExecutor<
       refused.send('CLOSE')
       const allowedClosed = await allowed.next('closed')
       const refusedClosed = await refused.next('closed')
-      if (
-        this.callersAreProcesses &&
-        (allowedClosed['workers'] !== 0 || refusedClosed['workers'] !== 0)
-      ) {
+      if (allowedClosed['workers'] !== 0 || refusedClosed['workers'] !== 0) {
         return { passed: false, output: 'a caller process started a worker of its own' }
       }
 

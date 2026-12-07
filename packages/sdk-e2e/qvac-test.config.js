@@ -1,5 +1,3 @@
-import { fileURLToPath } from 'node:url'
-
 // SDK tests configuration
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -150,11 +148,7 @@ export default {
       dependencies: mobileDependencies(),
       metroConfig: './metro.config.js',
       qvacConfig: './fixtures/qvac.config.e2e.mobile.json',
-      expoPlugins: [
-        ['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }],
-        // Packs the caller worklet of the shared-runtime tests.
-        fileURLToPath(new URL('./plugins/shared-runtime-caller/app.plugin.js', import.meta.url))
-      ],
+      expoPlugins: [['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]],
       assets: {
         patterns: [
           './assets/audio/**/*',

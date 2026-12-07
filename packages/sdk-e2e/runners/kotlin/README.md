@@ -104,11 +104,10 @@ assertion or resource key the client lacks makes the test `incomplete`, never a 
 piece in `Calls.kt` or `Assertions.kt`, following its JS binding in `runners/js/shared/step-bindings.ts`.
 
 A definition with no `steps` runs the body `IMPERATIVE` in `Imperative.kt` lists for its test id, and
-is `incomplete` when there is none. A body makes the claims of the JS executor for the same test. Each
-host tells the bodies through `BodyContext.callerProcesses` whether it can start another JVM. A body
-that needs other callers of the runtime starts each as a JVM process on the desktop leg, on the
-program's classpath with its session descriptor on stdin. On Android the runtime's socket is in the
-app's private directory, so each caller is a `connectSession` connection inside the app.
+is `incomplete` when there is none. A body makes the claims of the JS executor for the same test. A body
+that needs other callers of the runtime starts each as a JVM process, on the program's classpath with
+its session descriptor on stdin; such tests run on the desktop leg only, since Android refuses session
+tokens.
 
 ## Gotchas
 

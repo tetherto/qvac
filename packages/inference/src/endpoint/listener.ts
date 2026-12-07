@@ -71,8 +71,8 @@ async function open(): Promise<string> {
  * Windows, that only the current user can connect to. Nothing listens until
  * the owner mints the first session token.
  *
- * @throws {SessionEndpointUnavailableError} When the listener cannot start,
- *   or the runtime is closing or has closed.
+ * @throws {SessionEndpointUnavailableError} On iOS and Android, when the
+ *   listener cannot start, or when the runtime is closing or has closed.
  */
 function listenForSessions(): Promise<string> {
   if (!isRuntimeOpen()) return Promise.reject(closedError())

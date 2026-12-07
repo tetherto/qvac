@@ -102,10 +102,9 @@ A runtime listens for callers once its owner mints the first session token. The 
 | Bare program | `connectSession` of `@qvac/inference`, on `bare-pipe` |
 | Node.js, Bun, Electron | `connectSession` of `@qvac/sdk`, on `node:net` |
 | Python | `connect_session` of `tetherto-qvac-sdk`, on asyncio |
-| Kotlin desktop JVM (JDK 16 or newer) and Android | `connectSession`, on a Unix domain socket channel or an Android local socket |
-| Bare worklet of an Expo or Kotlin Android app | `connectSession` of `@qvac/inference`, to the worklet of the same app that owns the runtime |
+| Kotlin desktop JVM (JDK 16 or newer) | `connectSession`, on a Unix domain socket channel |
 
-React Native JavaScript has no local socket, so `connectSession` of `@qvac/sdk` there rejects with `SessionConnectUnavailableError`. On mobile the app's JavaScript owns the runtime and uses `openSession()`; process isolation between apps keeps callers within the one app.
+A runtime on iOS or Android accepts no callers: `mintSessionToken` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. The app uses `openSession()` for a limited handle. `connectSession` of `@qvac/sdk` in React Native JavaScript rejects with `SessionConnectUnavailableError`.
 
 ## RPC Communication Flow
 

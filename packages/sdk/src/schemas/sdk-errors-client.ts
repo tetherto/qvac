@@ -140,7 +140,7 @@ const clientErrorDefinitions: ErrorCodesMap = {
   [SDK_CLIENT_ERROR_CODES.SESSION_CONNECT_UNAVAILABLE]: {
     name: 'SESSION_CONNECT_UNAVAILABLE',
     message: (host: string) =>
-      `connectSession() is not available on ${host}; a Bare worklet of the app connects with connectSession of @qvac/inference`
+      `connectSession() is not available on ${host}; a Bare program connects with connectSession of @qvac/inference, and an iOS or Android app uses openSession()`
   },
   [SDK_CLIENT_ERROR_CODES.WORKER_STARTUP_FAILED]: {
     name: 'WORKER_STARTUP_FAILED',

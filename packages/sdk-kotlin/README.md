@@ -506,8 +506,11 @@ try {
   `timeout` (5 seconds by default; `timeout`), or when the process at the address
   does not hold the token (`wrong-runtime`).
 - The desktop JVM connects over a Unix domain socket, which needs JDK 16 or newer,
-  or over a named pipe on Windows. On Android the socket file is in the owner
-  app's private storage, so only processes of the same app can connect.
+  or over a named pipe on Windows. On Android only the app that owns a runtime
+  can reach it, so there `mintSessionToken` fails with
+  `ServerSessionEndpointUnavailable`, `connectSession` throws
+  `UnsupportedOperationException`, and the app uses `openSession` for a
+  limited handle.
 
 ## Bare-RPC
 

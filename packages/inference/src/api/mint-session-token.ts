@@ -34,7 +34,8 @@ export interface SessionAccess {
  * @returns The descriptor and the id the session will have.
  * @throws {SessionGrantInvalidError} When the grant names a permission the
  *   runtime does not have.
- * @throws {SessionEndpointUnavailableError} When the listener cannot start.
+ * @throws {SessionEndpointUnavailableError} On iOS and Android, where only
+ *   the owner app can reach the runtime, or when the listener cannot start.
  *
  * @example
  * const { descriptor } = await mintSessionToken({

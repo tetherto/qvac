@@ -66,13 +66,11 @@ class ProcessCaller implements Caller {
 
 /** The callers are processes started with the executable that runs this consumer. */
 export class NodeSharedRuntimeExecutor extends SharedRuntimeExecutor {
-  protected readonly callersAreProcesses = true
-
   protected startCaller(modelId: string, descriptor: string): Caller {
     return new ProcessCaller(modelId, descriptor)
   }
 
-  protected override countOwnWorkers(): number {
+  protected countOwnWorkers(): number {
     return findBareChildren(process.pid).length
   }
 }
