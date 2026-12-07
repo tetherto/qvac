@@ -289,7 +289,7 @@ export const jsBuild = (n) => Boolean(n.data.targets.build) && !nativeBuild(n)
 // route the configurations that declare ci.labels; see routeLabelled. releasedProviders builds consumers against
 // their providers' installed npm release: no provider rows for them, and no provider prebuilds to restore.
 export function select({
-  graph,
+  graph: trustedGraph,
   affected,
   targets,
   labels,
@@ -301,11 +301,18 @@ export function select({
   releasedProviders = false,
   deletedRoots = new Set()
 }) {
+  // Omit deletions from the trusted graph before selecting packages or resolving their native providers.
+  const graph = deletedRoots.size
+    ? {
+        ...trustedGraph,
+        nodes: Object.fromEntries(
+          Object.entries(trustedGraph.nodes).filter(([, n]) => !deletedRoots.has(n.data.root))
+        )
+      }
+    : trustedGraph
   // tags names the groups a workflow serves.
   const tagged = Object.values(graph.nodes).filter((n) => n.data.tags?.some((t) => tags.includes(t)))
-  const chosen = tagged.filter(
-    (n) => !deletedRoots.has(n.data.root) && (affected === null || affected.includes(n.name))
-  )
+  const chosen = tagged.filter((n) => affected === null || affected.includes(n.name))
   const out = { matrices: {}, projects: [] }
   for (const t of targets) out.matrices[t] = []
   const common = (n) => {

@@ -73,3 +73,29 @@ test('keeps the original selection when there are no package deletions', () => {
   const { projects } = select({ graph, affected: ['survivor', 'renamed'], targets: ['lint'], labels: {} })
   assert.deepEqual(projects.map(({ name }) => name), ['renamed', 'survivor'])
 })
+
+test('keeps a surviving consumer without building or restoring its removed provider', () => {
+  const configurations = { 'linux-x64': { ci: { runner: 'linux' } } }
+  const native = (name, dependsOn) => {
+    const node = project(name)
+    node.data.targets.build = { configurations, dependsOn }
+    return node
+  }
+  const graph = {
+    nodes: {
+      removed: native('removed', []),
+      shared: native('shared', []),
+      survivor: native('survivor', [{ target: 'link:platform', projects: ['removed', 'shared'] }])
+    }
+  }
+  const { matrices, projects } = select({
+    graph,
+    affected: ['removed', 'survivor'],
+    targets: ['build'],
+    labels: { linux: 'fixture-linux' },
+    deletedRoots: new Set(['packages/removed'])
+  })
+  assert.deepEqual(projects.map(({ name, providers }) => [name, providers]), [['survivor', ['shared']]])
+  assert.deepEqual(matrices.build.map(({ project }) => project), ['survivor'])
+  assert.deepEqual(matrices['build:providers'].map(({ project }) => project), ['shared'])
+})
