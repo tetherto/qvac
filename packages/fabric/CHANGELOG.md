@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `qvac-fabric` dependency bumped `12429.1.0` -> `12429.1.0#1`, the same
+  `v12429.1.0` source with three build changes
+  ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)):
+  CUDA flash attention also compiles the `q8_0-q4_0`, `f16-q8_0`, `f16-q4_0`
+  and `q4_1-q4_1` K/V pairs, where other pairs convert K and V to f16 first;
+  the Windows x64 CUDA module builds NVRTC fusion, as Linux does; and the port
+  gains the opt-in `coreml-ffn` feature. The Windows CUDA module now loads
+  `nvrtc64_*.dll` from `%CUDA_PATH%\bin\x64`; without it the module is skipped
+  and backend selection falls back to Vulkan.
+
 ### Added
 
 - macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
