@@ -12,9 +12,10 @@ chosen when the model loads.
 1. The registry name and file name, against `matchToolDialectFromName`.
 2. The GGUF `general.architecture` from the first 1 MiB of the file, in
    `ARCHITECTURE_DIALECTS`.
-3. `"hermes"`. For the architectures in `DEFAULT_DIALECT_ARCHITECTURES` this is
-   checked against their templates; for any other it is a guess
-   (`source: 'unknown'`).
+3. `"hermes"`. For the architectures in `DEFAULT_DIALECT_ARCHITECTURES`, whose
+   templates write Hermes calls, this is checked; for any other it is a guess
+   (`source: 'unknown'`). Llama 3.x is not in the list: it writes
+   `"parameters"`, which the hermes chain does not parse.
 
 A wrong guess fails silently: the calls stay in the text. Loading such a model
 with `tools: true` logs a warning, and `completion({ toolDialect })` overrides
@@ -29,7 +30,8 @@ type imports so the CI check runs it without a build.
 reads the GGUF header of each completion model they add over HTTP Range
 requests, and resolves the dialect with the engine's tables. A change to
 `@qvac/llm-llamacpp` in inference or the SDK, or to `dialect-match.ts`, also
-checks every constant.
+checks every constant; a warning the base branch already has is then a notice,
+so the check goes red only for what the pull request adds.
 
 The check goes red when:
 
@@ -40,8 +42,9 @@ The check goes red when:
 - `general.architecture` lies past the first 1 MiB, where the engine stops;
 - the header cannot be read.
 
-Unknown architectures without tool calling and files outside Hugging Face
-(checked by name only) are notices; projectors and drafters are skipped. The
+Unknown architectures without tool calling are notices, and so are files
+outside Hugging Face whose name matches no family, unless the pull request adds
+them; projectors and drafters are skipped. The
 check is advisory: qvac-merge-guard does not read it. `--all`, or a manual run
 of the workflow, checks every registry LLM and constant.
 

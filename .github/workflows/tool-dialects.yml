@@ -38,7 +38,8 @@ jobs:
 
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
         with:
-          node-version: lts/*
+          # Imports the SDK's TypeScript tables through Node's type stripping.
+          node-version: 24
 
       - name: Unit tests
         run: node --test .github/scripts/test/tool-dialects.test.mjs

@@ -14,6 +14,7 @@ import {
   parseGgufHeader,
   toolMarkup,
   uniqueByFile,
+  withoutBaseWarnings,
 } from '../lib/tool-dialects.mjs'
 
 // A GGUF v3 header. A value is a string, { floats: n } (an f32 array that pushes
@@ -77,6 +78,17 @@ test('parseGgufHeader reads the architecture and the chat template', async () =>
   const header = await parseGgufHeader(reader(bytes))
   assert.equal(header.architecture, 'qwen3')
   assert.equal(header.chatTemplate, TOOL_TEMPLATE)
+})
+
+test('parseGgufHeader reads a header longer than several chunks', async () => {
+  const bytes = gguf([
+    ['general.architecture', 'qwen3'],
+    ['tokenizer.ggml.scores', { floats: 3_000_000 }],
+    ['tokenizer.chat_template', TOOL_TEMPLATE],
+  ])
+  const calls = []
+  assert.equal((await parseGgufHeader(reader(bytes, calls))).chatTemplate, TOOL_TEMPLATE)
+  assert.ok(calls.length >= 3, `${calls.length} reads`)
 })
 
 test('parseGgufHeader stops at the architecture when asked, and reads big-endian headers', async () => {
@@ -154,14 +166,14 @@ test('checkModel: a family known only by name is a warning', async () => {
 test('checkModel: a name and an architecture that disagree are a warning', async () => {
   const files = {
     [hf('gemma-4-tune.gguf')]: gguf([['general.architecture', 'qwen35']]),
-    [hf('lfm2-on-llama.gguf')]: gguf([['general.architecture', 'llama']]),
+    [hf('lfm2-on-qwen3.gguf')]: gguf([['general.architecture', 'qwen3']]),
   }
   const mapped = await checkModel(model('gemma-4-tune.gguf'), readerFor(files))
   assert.equal(mapped.level, 'warning')
   assert.match(mapped.reason, /name selects gemma4, but its architecture qwen35 selects qwen35/)
-  const listed = await checkModel(model('lfm2-on-llama.gguf'), readerFor(files))
+  const listed = await checkModel(model('lfm2-on-qwen3.gguf'), readerFor(files))
   assert.equal(listed.level, 'warning')
-  assert.match(listed.reason, /name selects pythonic, but its architecture llama selects hermes/)
+  assert.match(listed.reason, /name selects pythonic, but its architecture qwen3 selects hermes/)
 })
 
 test('checkModel: an architecture past the SDK read window is a warning', async () => {
@@ -191,6 +203,26 @@ test('checkModel: a model not on Hugging Face is checked by name only', async ()
   const s3 = (name) => ({ key: name, name, path: `${name}.gguf`, url: undefined, label: name })
   assert.equal((await checkModel(s3('GPT_OSS_120B'), () => assert.fail())).level, 'ok')
   assert.equal((await checkModel(s3('QWEN3_4B'), () => assert.fail())).level, 'notice')
+  const added = await checkModel(s3('NEWFAMILY_7B'), () => assert.fail(), { added: true })
+  assert.equal(added.level, 'warning', 'a model the pull request adds cannot pass unread')
+})
+
+test('checkModel uses the classify it is given', async () => {
+  const files = { [hf('m.gguf')]: gguf([['general.architecture', 'inkling2_loop'], ['tokenizer.chat_template', TOOL_TEMPLATE]]) }
+  const before = () => ({ dialect: 'hermes', source: 'unknown' })
+  assert.equal((await checkModel(model('m.gguf'), readerFor(files))).level, 'ok')
+  assert.equal((await checkModel(model('m.gguf'), readerFor(files), { classify: before })).level, 'warning')
+})
+
+test('withoutBaseWarnings keeps only warnings the base revision lacks', () => {
+  const warning = { model: { label: 'M' }, level: 'warning', reason: 'HTTP 404' }
+  assert.deepEqual(withoutBaseWarnings(warning, { level: 'warning' }), {
+    ...warning,
+    level: 'notice',
+    reason: 'already on the base branch: HTTP 404',
+  })
+  assert.equal(withoutBaseWarnings(warning, { level: 'ok' }), warning)
+  assert.equal(withoutBaseWarnings({ ...warning, level: 'ok' }, { level: 'warning' }).level, 'ok')
 })
 
 test('modelsFromRegistry keeps first shards of completion GGUFs under either engine name', () => {

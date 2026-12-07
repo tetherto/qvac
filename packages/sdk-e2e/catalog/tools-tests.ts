@@ -307,7 +307,8 @@ export const toolsSimpleFunctionGemma4 = createToolsTest(
   { toolDialect: 'gemma4', resourceKey: 'tools-gemma4' }
 )
 
-// No `toolDialect`: detection picks pythonic, and the call must be made.
+// No `toolDialect`: the file name selects pythonic (the GGUF architecture is
+// covered by unit tests), and the call must be made.
 export const toolsSimpleFunctionPythonic = createToolsTest(
   'tools-simple-function-pythonic',
   "What's the weather in Paris right now?",

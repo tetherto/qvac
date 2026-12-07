@@ -3,6 +3,10 @@ import type { ToolDialect } from '@/schemas/index'
 // Type imports only: `.github/scripts/check-tool-dialects.mjs` runs this file
 // under Node without a build.
 
+// GGUF writers put `general.architecture` first, ahead of the tokenizer arrays
+// that make a header large, so a key past this point is not worth the read.
+export const ARCHITECTURE_SCAN_BYTES = 1024 * 1024
+
 /**
  * The tool-call dialect a model's registry name or file name points to, or
  * undefined when neither matches a known pattern.
@@ -38,14 +42,16 @@ const ARCHITECTURE_DIALECTS = new Map<string, ToolDialect>([
 ])
 
 /**
- * Architectures whose chat templates were read and use the default "hermes"
- * chain: Hermes `<tool_call>` JSON, a bare JSON call, or no tool calling.
+ * Architectures whose chat templates write Hermes calls, which the default
+ * "hermes" chain parses: `<tool_call>{"name": …, "arguments": …}</tool_call>`.
+ * Not `llama`: Llama 3.x writes `"parameters"`, which it does not parse.
  */
 export const DEFAULT_DIALECT_ARCHITECTURES: ReadonlySet<string> = new Set([
-  'gemma3', // no tool tokens; tools go in the prompt as JSON
-  'llama', // Llama 3.x bare `{"name", "parameters"}` call
+  'qwen2',
   'qwen3',
-  'qwen3vl'
+  'qwen3moe',
+  'qwen3vl',
+  'smollm3'
 ])
 
 /** The tool-call dialect mapped to a GGUF `general.architecture`, if any. */

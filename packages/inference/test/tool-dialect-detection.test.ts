@@ -217,6 +217,11 @@ test('classifyToolDialect: says whether the name, the architecture or neither de
     dialect: 'hermes',
     source: 'default'
   })
+  t.alike(
+    classifyToolDialect(undefined, 'model.gguf', 'llama'),
+    { dialect: 'hermes', source: 'unknown' },
+    'Llama 3.x writes "parameters", which hermes does not parse'
+  )
   t.alike(classifyToolDialect(undefined, 'model.gguf', 'glm5-next'), {
     dialect: 'hermes',
     source: 'unknown'
@@ -360,8 +365,8 @@ test('loadModel: no unknown-format warning without tools or for a known family',
   const unknown = tempFile(t, 'custom-finetune.gguf', gguf([arch('newfamily7')]))
   await loadWith(t, unknown, 'CUSTOM_FINETUNE')
 
-  const llama = tempFile(t, 'custom-finetune.gguf', gguf([arch('llama')]))
-  await loadWith(t, llama, 'CUSTOM_FINETUNE', { tools: true })
+  const qwen = tempFile(t, 'custom-finetune.gguf', gguf([arch('qwen2')]))
+  await loadWith(t, qwen, 'CUSTOM_FINETUNE', { tools: true })
 
   const lfm = tempFile(t, 'custom-finetune.gguf', gguf([arch('lfm2')]))
   await loadWith(t, lfm, 'CUSTOM_FINETUNE', { tools: true })

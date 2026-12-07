@@ -2,15 +2,17 @@
 // header. The dialect tables are imported from the SDK source (Node strips the
 // types), so the check needs no build and cannot drift from the SDK.
 
-import { classifyToolDialect } from '../../../packages/inference/src/utils/tools/dialect-match.ts'
+import {
+  ARCHITECTURE_SCAN_BYTES,
+  classifyToolDialect
+} from '../../../packages/inference/src/utils/tools/dialect-match.ts'
 
 const GGUF_MAGIC = 0x46554747
 const STRING_TYPE = 8
 const ARRAY_TYPE = 9
 const FIXED_SIZES = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 }
 
-// ARCHITECTURE_SCAN_BYTES in packages/inference/src/utils/gguf-architecture.ts.
-export const SDK_ARCHITECTURE_WINDOW = 1024 * 1024
+export const SDK_ARCHITECTURE_WINDOW = ARCHITECTURE_SCAN_BYTES
 
 // Tokenizer arrays put the chat template tens of MiB into the header.
 export const MAX_HEADER_BYTES = 128 * 1024 * 1024
@@ -31,7 +33,8 @@ export const NON_CHAT_ARCHITECTURES = new Set(['clip', 'dflash'])
  * stopped the parse first.
  */
 export async function parseGgufHeader(readRange, { untilArchitecture = false } = {}) {
-  let buffer = new Uint8Array(0)
+  let buffer = new Uint8Array(CHUNK_BYTES)
+  let length = 0
   let view = new DataView(buffer.buffer)
   let eof = false
   let offset = 0
@@ -40,16 +43,19 @@ export async function parseGgufHeader(readRange, { untilArchitecture = false } =
   async function ensure(bytes) {
     const need = offset + bytes
     if (need > MAX_HEADER_BYTES) throw new Error(`header is larger than ${MAX_HEADER_BYTES} bytes`)
-    while (buffer.length < need) {
+    while (length < need) {
       if (eof) throw new Error('file ends inside the header')
-      const start = buffer.length
-      const chunk = await readRange(start, start + Math.max(CHUNK_BYTES, need - start))
+      const chunk = await readRange(length, length + Math.max(CHUNK_BYTES, need - length))
       if (chunk.length === 0) eof = true
-      const next = new Uint8Array(buffer.length + chunk.length)
-      next.set(buffer)
-      next.set(chunk, buffer.length)
-      buffer = next
-      view = new DataView(buffer.buffer)
+      if (length + chunk.length > buffer.length) {
+        // Doubling keeps the copying linear in the header size.
+        const next = new Uint8Array(Math.max(buffer.length * 2, length + chunk.length))
+        next.set(buffer.subarray(0, length))
+        buffer = next
+        view = new DataView(buffer.buffer)
+      }
+      buffer.set(chunk, length)
+      length += chunk.length
     }
   }
   async function u32() {
@@ -198,14 +204,20 @@ export function llamacppVersions(manifest) {
  * Checks one model: its architecture as the SDK reads it and, for an unknown
  * family, its chat template. `level` is `ok`, `notice` (nothing to act on),
  * `warning` (the SDK may misparse its tool calls) or `skipped` (not a chat model).
+ * `classify` defaults to the SDK's; `added` marks a model the pull request adds,
+ * for which a header that cannot be read and an unmatched name are a warning.
  */
-export async function checkModel(model, readRangeFor) {
+export async function checkModel(model, readRangeFor, { classify = classifyToolDialect, added = false } = {}) {
   const base = { model }
   if (!model.url) {
-    const match = classifyToolDialect(model.name, model.path, undefined)
-    return match.source === 'name'
-      ? { ...base, match, level: 'ok', reason: 'not on Hugging Face; matched by name' }
-      : { ...base, match, level: 'notice', reason: 'not on Hugging Face and its name matches no family' }
+    const match = classify(model.name, model.path, undefined)
+    if (match.source === 'name') return { ...base, match, level: 'ok', reason: 'not on Hugging Face; matched by name' }
+    return {
+      ...base,
+      match,
+      level: added ? 'warning' : 'notice',
+      reason: 'not on Hugging Face, so its header was not read, and its name matches no family: check its chat template by hand'
+    }
   }
 
   // The template parse re-reads the chunks the architecture parse fetched.
@@ -229,7 +241,7 @@ export async function checkModel(model, readRangeFor) {
 
   const visible = architectureEnd !== undefined && architectureEnd <= SDK_ARCHITECTURE_WINDOW
   const sdkArchitecture = visible ? architecture : undefined
-  const match = classifyToolDialect(model.name, model.path, sdkArchitecture)
+  const match = classify(model.name, model.path, sdkArchitecture)
   const result = { ...base, architecture, match }
 
   if (architecture !== undefined && !visible) {
@@ -241,7 +253,7 @@ export async function checkModel(model, readRangeFor) {
   }
 
   if (match.source === 'name') {
-    const byArchitecture = classifyToolDialect(undefined, '', sdkArchitecture)
+    const byArchitecture = classify(undefined, '', sdkArchitecture)
     if (byArchitecture.source === 'unknown') {
       return {
         ...result,
@@ -317,6 +329,15 @@ export function httpRangeReader({ fetchImpl = fetch, retries = 3, retryDelayMs =
       await new Promise((resolve) => setTimeout(resolve, retryDelayMs * 2 ** attempt))
     }
   }
+}
+
+/**
+ * Turns each warning that `before` (the same model checked on the base revision)
+ * also raised into a notice, so a pull request is red only for what it adds.
+ */
+export function withoutBaseWarnings(result, before) {
+  if (result.level !== 'warning' || before?.level !== 'warning') return result
+  return { ...result, level: 'notice', reason: `already on the base branch: ${result.reason}` }
 }
 
 /** A GitHub annotation for a warning or notice, escaped as workflow commands require. */
