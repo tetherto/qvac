@@ -17,5 +17,7 @@ export const OPENAI_FIELD_CODES: Record<string, string> = {
   mask: 'mask_not_supported',
   size: 'invalid_size',
   seconds: 'invalid_seconds',
-  training_file: 'missing_training_file'
+  training_file: 'missing_training_file',
+  chunking_strategy: 'invalid_chunking_strategy',
+  filter: 'invalid_filter'
 }

@@ -485,7 +485,6 @@ export class FinetuneExecutor extends AbstractModelExecutor<typeof finetuneTests
       checkpointSaveSteps: 2,
       numberOfEpochs,
       learningRate: 1e-5,
-      lrMin: 1e-8,
       assistantLossOnly: true,
       loraModules: loraModules ?? 'attn_q,attn_k,attn_v,attn_o,ffn_gate,ffn_up,ffn_down'
     }

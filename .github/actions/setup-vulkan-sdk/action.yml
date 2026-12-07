@@ -51,18 +51,21 @@ runs:
     - name: Validate Linux ARM64 Vulkan cache settings
       if: ${{ inputs.platform == 'linux' && inputs.arch == 'arm64' }}
       shell: bash
+      env:
+        INPUT_AWS_ROLE: ${{ inputs.aws-role-to-assume }}
+        INPUT_AWS_REGION: ${{ inputs.aws-region }}
       run: |
         if [ -z "${MODEL_S3_BUCKET:-}" ]; then
           echo "::error::MODEL_S3_BUCKET is required for Linux ARM64 Vulkan cache"
           exit 1
         fi
 
-        if [ -z "${{ inputs.aws-role-to-assume }}" ]; then
+        if [ -z "${INPUT_AWS_ROLE}" ]; then
           echo "::error::aws-role-to-assume is required for Linux ARM64 Vulkan cache upload refresh"
           exit 1
         fi
 
-        if [ -z "${{ inputs.aws-region }}" ]; then
+        if [ -z "${INPUT_AWS_REGION}" ]; then
           echo "::error::aws-region is required for Linux ARM64 Vulkan cache upload refresh"
           exit 1
         fi
@@ -130,7 +133,7 @@ runs:
 
     - name: Refresh AWS credentials before Vulkan ARM64 cache upload
       if: ${{ inputs.platform == 'linux' && inputs.arch == 'arm64' && env.VULKAN_ARM64_CACHE_HIT == 'false' }}
-      uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # 6.0.0
+      uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         role-to-assume: ${{ inputs.aws-role-to-assume }}
         aws-region: ${{ inputs.aws-region }}
