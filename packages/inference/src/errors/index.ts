@@ -1279,7 +1279,9 @@ export class EndpointConnectionLostError extends QvacErrorBase {
 /**
  * Why connecting failed. `timeout`: the runtime did not finish the handshake in
  * time, and the token is still unused if the runtime never saw the proof.
- * `unreachable`: nothing accepts connections at the descriptor's address.
+ * `unreachable`: nothing accepts connections at the descriptor's address, or
+ * the runtime closed the connection before the handshake finished, as it does
+ * when it already holds its maximum number of connections.
  * `wrong-runtime`: the process at the address could not prove that it holds
  * the token, so it is not the runtime that minted it.
  */

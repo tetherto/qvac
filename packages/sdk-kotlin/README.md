@@ -502,7 +502,8 @@ try {
   `ServerEndpointConnectionLost` and later calls with `QvacSessionClosedException`
   (reason `disconnected`).
 - Connecting fails with `ServerEndpointConnectFailed` when nothing listens at the
-  address (`reason` `unreachable`), when the handshake takes longer than
+  address or the runtime closes the connection during the handshake, as it does
+  at its connection limit (`reason` `unreachable`), when the handshake takes longer than
   `timeout` (5 seconds by default; `timeout`), or when the process at the address
   does not hold the token (`wrong-runtime`).
 - The desktop JVM connects over a Unix domain socket, which needs JDK 16 or newer,

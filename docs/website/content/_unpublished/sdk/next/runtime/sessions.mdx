@@ -185,7 +185,7 @@ The following script opens two sessions that share one model by lease, shows tha
 - `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover.
 - `SessionGrantInvalidError` — the grant passed to `openSession()` or `mintSessionToken()` names a permission the worker does not have.
 - `SessionTokenRejectedError` — `connectSession()` with a token that is unknown, expired or already used.
-- `EndpointConnectFailedError` — `connectSession()` found nothing listening at the address (`reason: 'unreachable'`), did not finish within its time limit (`timeout`), or reached a process that is not the runtime the descriptor names (`wrong-runtime`).
+- `EndpointConnectFailedError` — `connectSession()` found nothing listening at the address or the runtime closed the connection during the handshake, as it does at its [connection limit](#sessions-in-another-process) (`reason: 'unreachable'`), did not finish within its time limit (`timeout`), or reached a process that is not the runtime the descriptor names (`wrong-runtime`).
 - `EndpointProtocolIncompatibleError` — the descriptor or the runtime speaks a protocol version this SDK does not.
 - `EndpointConnectionLostError` — a call in flight in a caller's process when its connection to the runtime ended.
 - `SessionConnectUnavailableError` — `connectSession()` of `@qvac/sdk` in React Native JavaScript or on Bare.

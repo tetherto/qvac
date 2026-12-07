@@ -727,7 +727,9 @@ class EndpointConnectionLostError(QvacError):
 
 class EndpointConnectFailedError(QvacError):
     """Connecting failed. `reason` is "timeout" (the handshake did not finish
-    in time; recoverable), "unreachable" (nothing listens at the address) or
+    in time; recoverable), "unreachable" (nothing listens at the address, or the
+    runtime closed the connection during the handshake, as it does at its
+    connection limit) or
     "wrong-runtime" (the process at the address did not prove that it holds
     the token)."""
 

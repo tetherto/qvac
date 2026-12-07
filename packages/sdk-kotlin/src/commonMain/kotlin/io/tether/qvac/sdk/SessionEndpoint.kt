@@ -51,7 +51,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * @throws QvacKnownException.ServerSessionTokenRejected when the token is
  *   unknown, expired or already used.
  * @throws QvacKnownException.ServerEndpointConnectFailed when nothing accepts
- *   connections at the address (`unreachable`), connecting takes longer than
+ *   connections at the address or the runtime closes the connection during
+ *   the handshake, as it does at its connection limit (`unreachable`), connecting takes longer than
  *   [timeout] (`timeout`), or the process at the address does not prove that
  *   it holds the token (`wrong-runtime`); see its `reason`.
  * @throws UnsupportedOperationException on a JVM older than 16, and on Android.
