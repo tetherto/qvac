@@ -340,6 +340,18 @@ export function withoutBaseWarnings(result, before) {
   return { ...result, level: 'notice', reason: `already on the base branch: ${result.reason}` }
 }
 
+/**
+ * Checks a model, then, when it warns and `base` holds the file, checks the file
+ * as the base revision named it with the base tables: a warning the base already
+ * had becomes a notice, while a rename that breaks detection stays a warning.
+ */
+export async function checkAgainstBase(model, readRangeFor, { added = false, base } = {}) {
+  const result = await checkModel(model, readRangeFor, { added })
+  const before = base?.models.get(model.key)
+  if (result.level !== 'warning' || !base?.classify || !before) return result
+  return withoutBaseWarnings(result, await checkModel(before, readRangeFor, { classify: base.classify }))
+}
+
 /** A GitHub annotation for a warning or notice, escaped as workflow commands require. */
 export function annotation(result) {
   if (result.level !== 'warning' && result.level !== 'notice') return undefined

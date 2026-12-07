@@ -21,14 +21,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   addedModels,
   annotation,
-  checkModel,
+  checkAgainstBase,
   formatReport,
   httpRangeReader,
   llamacppVersions,
   modelsFromConstants,
   modelsFromRegistry,
-  uniqueByFile,
-  withoutBaseWarnings
+  uniqueByFile
 } from './lib/tool-dialects.mjs'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -100,7 +99,7 @@ function manifestAt(revision, path) {
 }
 
 // What to check: `models`, the keys of those the diff adds (`added`), and for a
-// full check the base revision's constants and tables (`base`).
+// full check the base revision's constants by key and its tables (`base`).
 async function selectModels(args, scratch) {
   if (args.all) {
     const models = uniqueByFile([...(await constantsAt('', scratch)), ...registryAt('')])
@@ -123,7 +122,7 @@ async function selectModels(args, scratch) {
   if (bumped.length > 0 || changed.has(DIALECT_TABLES)) {
     const why = bumped.length > 0 ? `@qvac/llm-llamacpp changed in ${bumped.join(', ')}` : `${DIALECT_TABLES} changed`
     const base = {
-      keys: new Set((await constantsAt(args.base, scratch)).map((model) => model.key)),
+      models: new Map((await constantsAt(args.base, scratch)).map((model) => [model.key, model])),
       classify: await classifyAt(args.base, scratch)
     }
     const models = uniqueByFile([...(await constantsAt('', scratch)), ...addedToRegistry])
@@ -157,11 +156,9 @@ async function main() {
   try {
     const { models, added, base, scope } = await selectModels(args, scratch)
     const readRangeFor = httpRangeReader()
-    const results = await mapLimit(models, CONCURRENCY, async (model) => {
-      const result = await checkModel(model, readRangeFor, { added: added.has(model.key) })
-      if (result.level !== 'warning' || !base?.classify || !base.keys.has(model.key)) return result
-      return withoutBaseWarnings(result, await checkModel(model, readRangeFor, { classify: base.classify }))
-    })
+    const results = await mapLimit(models, CONCURRENCY, (model) =>
+      checkAgainstBase(model, readRangeFor, { added: added.has(model.key), base })
+    )
     for (const line of results.map(annotation)) if (line) console.log(line)
 
     const report = formatReport(results, scope)

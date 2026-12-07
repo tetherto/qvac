@@ -5,6 +5,7 @@ import {
   SDK_ARCHITECTURE_WINDOW,
   addedModels,
   annotation,
+  checkAgainstBase,
   checkModel,
   formatReport,
   httpRangeReader,
@@ -212,6 +213,27 @@ test('checkModel uses the classify it is given', async () => {
   const before = () => ({ dialect: 'hermes', source: 'unknown' })
   assert.equal((await checkModel(model('m.gguf'), readerFor(files))).level, 'ok')
   assert.equal((await checkModel(model('m.gguf'), readerFor(files), { classify: before })).level, 'warning')
+})
+
+test('checkAgainstBase reports a warning the base had as a notice, but not one a rename adds', async () => {
+  const files = {
+    [hf('qwen-tune.gguf')]: gguf([['general.architecture', 'qwen3']]),
+    [hf('gone.gguf')]: new Uint8Array(0),
+  }
+  const unknown = () => ({ dialect: 'hermes', source: 'unknown' })
+  const base = {
+    models: new Map([
+      ['qwen-tune.gguf', model('qwen-tune.gguf', 'QWEN3_TUNE')],
+      ['gone.gguf', model('gone.gguf', 'GONE')],
+    ]),
+    classify: (...args) => (args[2] === undefined ? unknown() : { dialect: 'hermes', source: 'default' }),
+  }
+  const known = await checkAgainstBase(model('gone.gguf', 'GONE'), readerFor(files), { base })
+  assert.equal(known.level, 'notice')
+  assert.match(known.reason, /^already on the base branch/)
+
+  const renamed = await checkAgainstBase({ ...model('qwen-tune.gguf', 'LFM2_TUNE'), key: 'qwen-tune.gguf' }, readerFor(files), { base })
+  assert.equal(renamed.level, 'warning', 'the base name matched no family, so the mismatch is new')
 })
 
 test('withoutBaseWarnings keeps only warnings the base revision lacks', () => {
