@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Runs the integration suite as main's vla workflow did, fails when MolmoAct2 parity was staged but skipped, then on the
-// CUDA box checks an explicit Vulkan request.
+// Runs the integration suite as main's vla workflow did, then on the CUDA box checks an explicit Vulkan request.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -8,7 +7,25 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { modelEnv, PKG } from './model-env.mjs'
+import { stagedErrors, suiteModels } from './staged-guard.mjs'
 import { tee } from './tee.mjs'
+
+// One entry per model whose integration parity must not skip once its artefacts are staged, shape in
+// staged-guard.mjs. Each entry's `required` is the line its test prints after a parity run.
+export const STAGED_SUITES = [
+  {
+    // molmoact2.test.js prints this after its CPU parity run, which every host does.
+    name: 'MolmoAct2',
+    models: {
+      MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
+      MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
+      MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
+    },
+    stagedBy: 'MOLMOACT2_TEST_GGUF',
+    required: /\[VLA QUALITY molmoact2\/cpu\]/,
+    missing: 'the MolmoAct2 parity test did not run'
+  }
+]
 
 export const MODELS = {
   QVAC_VLA_MODEL: 'smolvla-libero-vision-q8.gguf',
@@ -18,20 +35,12 @@ export const MODELS = {
   PI05_TEST_ACTIONS_2CAM: 'pi05-activations-2cam.safetensors',
   GROOT_TEST_GGUF: 'groot-multi-q8_vf16.gguf',
   GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
-  MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
-  MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
-  MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
+  ...suiteModels(STAGED_SUITES)
 }
 
-// molmoact2.test.js prints this after its CPU parity run, which every host does.
-const MOLMOACT2_PARITY_MARKER = '[VLA QUALITY molmoact2/cpu]'
-
-// Fails when the MolmoAct2 artefacts were staged but the parity test never ran.
-export function check({ log, env }) {
-  if (env.MOLMOACT2_TEST_GGUF && !log.includes(MOLMOACT2_PARITY_MARKER)) {
-    return ['MOLMOACT2_TEST_GGUF is set but the MolmoAct2 parity test did not run']
-  }
-  return []
+// Errors for every staged suite whose parity test never ran.
+export function check({ log, env, suites = STAGED_SUITES }) {
+  return stagedErrors(log.split('\n'), env, suites)
 }
 
 // The suite's performance reports, into the run's step summary; passing or not, as the workflow step did.

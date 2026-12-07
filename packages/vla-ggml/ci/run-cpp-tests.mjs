@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs addon-test, then fails when GR00T or MolmoAct2 parity was staged but skipped, a no-op behind a green check.
+// Runs addon-test, then fails when a model's parity was staged but skipped, a no-op behind a green check.
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -7,50 +7,66 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { modelEnv, PKG } from './model-env.mjs'
+import { stagedErrors, suiteModels } from './staged-guard.mjs'
 import { tee } from './tee.mjs'
 
 const UNIT = join(PKG, 'build/test/unit')
 
-// Each GGUF is paired with the oracle dumped from the same checkpoint.
-export const MODELS = {
-  GROOT_TEST_GGUF: 'groot-libero-q8_vf16.gguf',
-  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
-  GROOT_TEST_SWEEP_GGUF: 'groot-multi-q8_vf16.gguf',
-  GROOT_TEST_SWEEP_ACTIVATIONS: 'groot-multi-activations_sweep.safetensors',
-  MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
-  MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
-  MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
-}
+// A GR00T sweep row, also lifted into the step summary.
+const SWEEP_ROW = /\[GrootEmbodimentSweep\]/
 
-// The MolmoAct2 dump-parity suites; their timing cases skip unless MOLMOACT2_TEST_BENCH is set.
-const MOLMOACT2_PARITY = /^\[ {2}SKIPPED \] MolmoAct2(Expert)?Parity\.(?!\w*Timing\b)/
-const MOLMOACT2_END_TO_END = '[       OK ] MolmoAct2ExpertParity.EndToEndInferMatchesReference'
+// One entry per model, shape in staged-guard.mjs. Each GGUF is paired with the oracle dumped from the same checkpoint.
+export const STAGED_SUITES = [
+  {
+    name: 'GR00T',
+    models: {
+      GROOT_TEST_GGUF: 'groot-libero-q8_vf16.gguf',
+      GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors'
+    },
+    stagedBy: 'GROOT_TEST_GGUF',
+    skipped: /^\[ {2}SKIPPED \] Groot/
+  },
+  {
+    name: 'GR00T embodiment sweep',
+    models: {
+      GROOT_TEST_SWEEP_GGUF: 'groot-multi-q8_vf16.gguf',
+      GROOT_TEST_SWEEP_ACTIVATIONS: 'groot-multi-activations_sweep.safetensors'
+    },
+    stagedBy: 'GROOT_TEST_SWEEP_GGUF',
+    required: SWEEP_ROW,
+    missing: 'the embodiment sweep produced no rows'
+  },
+  {
+    // Timing cases skip unless MOLMOACT2_TEST_BENCH is set.
+    name: 'MolmoAct2',
+    models: {
+      MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
+      MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
+      MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
+    },
+    stagedBy: 'MOLMOACT2_TEST_GGUF',
+    skipped: /^\[ {2}SKIPPED \] MolmoAct2(Expert)?Parity\.(?!\w*Timing\b)/,
+    required: /^\[ {7}OK \] MolmoAct2ExpertParity\.EndToEndInferMatchesReference\b/,
+    missing: 'the MolmoAct2 end-to-end parity case did not pass'
+  },
+  {
+    // No Think checkpoint is in the manifest yet, so this only guards a host that sets the env itself.
+    name: 'MolmoAct2-Think',
+    models: {},
+    stagedBy: 'MOLMOACT2_THINK_TEST_GGUF',
+    skipped: /^\[ {2}SKIPPED \] MolmoAct2ThinkParity\.(?!\w*Timing\b)/
+  }
+]
 
-export function check({ log, xml, env }) {
+export const MODELS = suiteModels(STAGED_SUITES)
+
+export function check({ log, xml, env, suites = STAGED_SUITES }) {
   const errors = []
   const count = (xml.match(/<testcase/g) || []).length
   if (!count) errors.push('no tests were executed')
-  const skipped = log.split('\n').filter((l) => l.startsWith('[  SKIPPED ] Groot'))
-  if (env.GROOT_TEST_GGUF && skipped.length) {
-    errors.push(`GR00T artefacts are staged but Groot tests were skipped:\n${skipped.join('\n')}`)
-  }
-  const sweep = log.split('\n').filter((l) => l.includes('[GrootEmbodimentSweep]'))
-  if (env.GROOT_TEST_SWEEP_GGUF && !sweep.length) {
-    errors.push('GROOT_TEST_SWEEP_GGUF is set but the embodiment sweep produced no rows')
-  }
-  if (env.MOLMOACT2_TEST_GGUF) {
-    const molmoSkipped = log.split('\n').filter((l) => MOLMOACT2_PARITY.test(l))
-    if (molmoSkipped.length) {
-      errors.push(
-        `MolmoAct2 artefacts are staged but parity cases were skipped:\n${molmoSkipped.join('\n')}`
-      )
-    }
-    if (!log.includes(MOLMOACT2_END_TO_END)) {
-      errors.push(
-        'MOLMOACT2_TEST_GGUF is set but the MolmoAct2 end-to-end parity case did not pass'
-      )
-    }
-  }
+  const lines = log.split('\n')
+  errors.push(...stagedErrors(lines, env, suites))
+  const sweep = lines.filter((l) => SWEEP_ROW.test(l))
   return { count, sweep, errors }
 }
 
