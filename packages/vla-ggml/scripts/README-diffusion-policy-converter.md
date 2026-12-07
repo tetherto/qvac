@@ -7,18 +7,20 @@
 ## Usage
 
 ```
-# UMI workspace checkpoint: uses state_dicts.ema_model when cfg.training.use_ema is true
-python3 convert_diffusion_policy_to_gguf.py --checkpoint cup_wild_vit_l_1img.ckpt \
-  --out dp-vitl-f16.gguf
-
-# policy state_dict + resolved training cfg (same layout as the checkpoint's cfg)
+# policy state_dict + resolved training cfg (same layout as the checkpoint's cfg), the default
 python3 convert_diffusion_policy_to_gguf.py --state-dict policy_state_dict.safetensors \
   --config config.yaml --outtype f32 --out dp-vitb-f32.gguf \
   --verify --reference-dir <step-1 dump dir>
+
+# UMI workspace checkpoint: uses state_dicts.ema_model when cfg.training.use_ema is true
+python3 convert_diffusion_policy_to_gguf.py --checkpoint cup_wild_vit_l_1img.ckpt \
+  --trust-pickle --out dp-vitl-f16.gguf
 ```
 
 Needs `torch numpy gguf omegaconf safetensors`, plus `dill` for `--checkpoint`.
-Unpickling a `.ckpt` runs code from the file, so only convert checkpoints you trust.
+Unpickling a `.ckpt` runs code from the file, so `--checkpoint` errors out unless
+`--trust-pickle` is also given. Pass it only for checkpoints you trust; otherwise
+export the policy `state_dict()` to safetensors and use `--state-dict`.
 
 `--outtype f16` (default) stores matmul and conv weights F16; norm weights, biases,
 `cls_token`, `pos_embed` and the normalizer stay F32. `--outtype f32` stores every

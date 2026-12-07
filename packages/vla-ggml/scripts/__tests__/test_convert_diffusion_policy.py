@@ -31,11 +31,13 @@ CONVERTER = Path(__file__).resolve().parent.parent / "convert_diffusion_policy_t
 FIXTURE_DIR = os.environ.get("DP_FIXTURE_DIR", "")
 PYTHON = os.environ.get("DP_PYTHON") or sys.executable
 PY_DEPS = "import torch, gguf, omegaconf, safetensors, dill"
+# argparse exits with 2 on a usage error.
+USAGE_ERROR = 2
 
 VARIANTS = {
     "vitl": {
         "files": ["cup_wild_vit_l_1img.ckpt", "vitl/manifest.json", "vitl/activations.safetensors"],
-        "args": lambda d: ["--checkpoint", str(d / "cup_wild_vit_l_1img.ckpt")],
+        "args": lambda d: ["--checkpoint", str(d / "cup_wild_vit_l_1img.ckpt"), "--trust-pickle"],
     },
     "vitb": {
         "files": [
@@ -58,13 +60,30 @@ def skip_reason(variant):
     missing = [f for f in VARIANTS[variant]["files"] if not (Path(FIXTURE_DIR) / f).exists()]
     if missing:
         return "fixture missing: " + ", ".join(missing)
-    deps = subprocess.run([PYTHON, "-c", PY_DEPS], capture_output=True, text=True)
-    if deps.returncode != 0:
+    if deps_missing():
         return PYTHON + " lacks converter deps"
     return None
 
 
+def deps_missing():
+    deps = subprocess.run([PYTHON, "-c", PY_DEPS], capture_output=True, text=True)
+    return deps.returncode != 0
+
+
 class ConvertDiffusionPolicyTests(unittest.TestCase):
+    def test_checkpoint_without_trust_pickle_is_refused(self):
+        if deps_missing():
+            self.skipTest(PYTHON + " lacks converter deps")
+        # The path need not exist: the refusal must come before anything opens it.
+        with tempfile.TemporaryDirectory(prefix="dp-convert-") as out_dir:
+            res = subprocess.run(
+                [PYTHON, str(CONVERTER), "--checkpoint", str(Path(out_dir) / "untrusted.ckpt"),
+                 "--out", str(Path(out_dir) / "out.gguf")],
+                capture_output=True, text=True)
+        self.assertEqual(res.returncode, USAGE_ERROR, res.stdout + "\n" + res.stderr)
+        self.assertIn("--trust-pickle", res.stderr)
+        self.assertIn("--state-dict", res.stderr)
+
     def convert_and_verify(self, variant):
         reason = skip_reason(variant)
         if reason:

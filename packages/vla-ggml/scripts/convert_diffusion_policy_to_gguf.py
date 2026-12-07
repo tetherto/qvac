@@ -6,13 +6,14 @@ next to this script; keep the two in sync.
 
 Inputs, one of:
 
-  * ``--checkpoint X.ckpt``: a UMI / diffusion_policy workspace checkpoint (dill
-    pickle holding ``cfg`` and ``state_dicts``). Uses ``state_dicts.ema_model`` when
-    ``cfg.training.use_ema`` is true, as ``eval_real.py`` does. Unpickling runs code
-    from the file: only convert checkpoints you trust.
-  * ``--state-dict X.safetensors --config cfg.yaml``: a policy ``state_dict()`` plus
-    the resolved training cfg (same layout as the checkpoint's ``cfg``). The state
-    dict is taken as is, there is no EMA choice to make.
+  * ``--state-dict X.safetensors --config cfg.yaml`` (preferred): a policy
+    ``state_dict()`` plus the resolved training cfg (same layout as the checkpoint's
+    ``cfg``). The state dict is taken as is, there is no EMA choice to make.
+  * ``--checkpoint X.ckpt --trust-pickle``: a UMI / diffusion_policy workspace
+    checkpoint (dill pickle holding ``cfg`` and ``state_dicts``). Uses
+    ``state_dicts.ema_model`` when ``cfg.training.use_ema`` is true, as
+    ``eval_real.py`` does. Unpickling runs code from the file, so ``--checkpoint``
+    refuses to run without ``--trust-pickle``: pass it only for checkpoints you trust.
 
 Every tensor keeps its PyTorch shape (the GGUF ne order is that shape reversed). No
 tensor is fused, split, transposed or folded; ggml's conv_1d and conv_transpose_1d
@@ -23,7 +24,7 @@ key aborts the conversion, so nothing is dropped silently.
 Usage:
 
     python3 convert_diffusion_policy_to_gguf.py --checkpoint cup_wild_vit_l_1img.ckpt \\
-        --out dp-vitl-f16.gguf
+        --trust-pickle --out dp-vitl-f16.gguf
     python3 convert_diffusion_policy_to_gguf.py --state-dict policy_state_dict.safetensors \\
         --config config.yaml --outtype f32 --out dp-vitb-f32.gguf --verify \\
         --reference-dir <step-1 dump dir with manifest.json + activations.safetensors>
@@ -191,6 +192,8 @@ class Source:
 
 
 def load_checkpoint(path: Path) -> Source:
+    # Only reached with --trust-pickle: weights_only=False unpickles with dill and
+    # runs whatever code the file carries.
     import dill  # noqa: F401  (pickle_module)
     from omegaconf import OmegaConf
 
@@ -610,9 +613,12 @@ def verify_reference(out: Path, ref_dir: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--checkpoint", type=Path, help="UMI workspace .ckpt (dill pickle)")
+    src.add_argument("--checkpoint", type=Path,
+                     help="UMI workspace .ckpt (dill pickle, needs --trust-pickle)")
     src.add_argument("--state-dict", type=Path, help="policy state_dict as .safetensors")
     ap.add_argument("--config", type=Path, help="resolved training cfg yaml (with --state-dict)")
+    ap.add_argument("--trust-pickle", action="store_true",
+                    help="allow --checkpoint to unpickle the file, which runs code from it")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--outtype", choices=["f16", "f32"], default="f16",
                     help="f16: matmul/conv weights F16, everything else F32. f32: all F32 (parity)")
@@ -622,6 +628,10 @@ def main() -> int:
     a = ap.parse_args()
     if a.state_dict and not a.config:
         ap.error("--state-dict needs --config")
+    if a.checkpoint and not a.trust_pickle:
+        ap.error("--checkpoint unpickles the file and runs code from it. Pass --trust-pickle "
+                 "only for a checkpoint you trust, otherwise export the policy to "
+                 "--state-dict X.safetensors --config cfg.yaml")
     s = load_checkpoint(a.checkpoint) if a.checkpoint else load_state_dict(a.state_dict, a.config)
     hp, plan, skipped = convert(s, a.out, a.outtype)
     print(f"wrote {a.out}: {len(plan)} tensors, {len(hp) + 1} {KV}* KVs, weights={s.weights}, "
