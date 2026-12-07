@@ -199,10 +199,32 @@ class ParakeetDriver {
             });
         }
         const response = this.ctx.job.start();
-        void this._pumpBatchAudio(audio, includeSpeakerProbabilities).catch((error) => {
-            this.ctx.job.fail(asError(error));
+        void this._pumpBatchAudio(audio, response, includeSpeakerProbabilities).catch((error) => {
+            this._abandonBatch(response, error);
         });
         return Promise.resolve(response);
+    }
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    _owns(response) {
+        return this.ctx.job.active === response;
+    }
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    _abandonBatch(response, error) {
+        if (!this._owns(response))
+            return;
+        this.addon?.discardBufferedAudio();
+        this.ctx.job.fail(asError(error));
     }
     async createStreamingSession(audio, opts = {}) {
         if (this.params.speakerAttribution) {
@@ -226,7 +248,11 @@ class ParakeetDriver {
             this.ctx.job.fail(asError(error));
             throw error;
         }
-        const pumpDone = this._pumpStreamingAudio(audio, markClosing).catch(async (error) => {
+        const pumpDone = this._pumpStreamingAudio(audio, response, markClosing).catch(async (error) => {
+            // A source that fails after its session was cancelled must not tear
+            // down, or fail, a session opened since.
+            if (!this._owns(response))
+                return;
             markClosing();
             const teardown = this.addon?.endStreaming().catch(() => { });
             this.ctx.job.fail(asError(error));
@@ -286,14 +312,16 @@ class ParakeetDriver {
         }
         return opts;
     }
-    async _pumpBatchAudio(audio, includeSpeakerProbabilities) {
+    async _pumpBatchAudio(audio, response, includeSpeakerProbabilities) {
         const addon = this._requireAddon();
         this.ctx.logger.debug("Start handling audio stream");
         for await (const chunk of audio) {
             // Teardown (cancel/unload/destroy/reload) runs on its own queue and can
-            // pre-empt an in-flight run: once the job is gone there is nothing to
-            // append to, and appending would hit a destroyed native instance.
-            if (!this.ctx.job.active) {
+            // pre-empt an in-flight run, and a newer run can start before this
+            // source yields again. Either way the chunk is no longer this
+            // request's to deliver: appending would feed another job's buffer, or
+            // a destroyed native instance.
+            if (!this._owns(response)) {
                 this.ctx.logger.debug("Job is no longer active; stopping audio pump");
                 return;
             }
@@ -302,7 +330,7 @@ class ParakeetDriver {
             });
             await addon.append({ type: "audio", data: chunkBuffer(chunk) });
         }
-        if (!this.ctx.job.active)
+        if (!this._owns(response))
             return;
         this.ctx.logger.debug("Sending end-of-input signal");
         await addon.append({
@@ -312,16 +340,21 @@ class ParakeetDriver {
                 : { includeSpeakerProbabilities },
         });
     }
-    async _pumpStreamingAudio(audio, markClosing) {
+    async _pumpStreamingAudio(audio, response, markClosing) {
         const addon = this._requireAddon();
         this.ctx.logger.debug("Start pumping audio into duplex streaming session");
         for await (const chunk of audio) {
+            // A cancelled session's source must not feed, or end, the next one.
+            if (!this._owns(response))
+                return;
             if (chunk.length === 0)
                 continue;
             await addon.appendStreamingAudio(chunk);
         }
-        this.ctx.logger.debug("Audio stream completed; closing duplex streaming session");
         markClosing();
+        if (!this._owns(response))
+            return;
+        this.ctx.logger.debug("Audio stream completed; closing duplex streaming session");
         await addon.endStreaming();
     }
     _buildConfigurationParams() {

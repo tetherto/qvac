@@ -12,6 +12,46 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Fixed
+
+- A request's audio source can no longer reach a later request. On every
+  engine, a source that resumed after its request was cancelled, or that threw,
+  could append audio to the next request, end it early or fail it; a source
+  that threw also left its audio buffered for the next run to transcribe. The
+  drivers now act on a source only while its own request is the active one,
+  and a source failure discards the buffered audio before the slot is freed.
+- Parakeet `cancel()` could cancel a streaming session that `unload()` or a
+  reload was destroying on another thread. Cancellation now holds the session
+  lock, so a session is destroyed only after an in-flight cancel returns.
+- A Parakeet engine exception failed nothing: the job completed with an
+  `[Inference error]` transcript. It now fails the job with `InferenceFailed`
+  and the engine's message.
+- A fractional Whisper streaming `max_speech_duration_s` (such as `0.5`)
+  truncated to zero samples. The limit now converts after scaling by the
+  sample rate, and values that give no samples, overflow, or are not finite
+  are rejected when the session starts.
+- Whisper streaming segment and token timestamps restarted at zero, and
+  segment ids at zero, for each VAD slice. They now count from the start of
+  the session, across leading silence and separated utterances.
+
+### Changed
+
+- The RTF benchmark matrix exits non-zero when any configuration fails or
+  writes no report, after running every configuration, so CI still uploads the
+  reports that were written.
+- Mobile CI fails when the generated test bundle or device groups are stale.
+  The bundle now includes the fit, MOSS-Transcribe and Nemotron runners; fit
+  tests join the device groups, and the MOSS-Transcribe and Nemotron runners
+  are listed as excluded because their models are not in the mobile manifest.
+- `test:integration:gpu` runs the Parakeet GPU smoke tests as well as the
+  Whisper GPU tests; both check the backend the run selected. CI runs each on
+  every integration host.
+- The package contract test, `check:generated` and the benchmark runner run
+  npm without a shell, so they no longer fail with `EINVAL` on Windows; the
+  Windows integration host now runs the first two.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed

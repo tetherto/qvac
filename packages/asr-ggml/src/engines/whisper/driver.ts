@@ -277,11 +277,37 @@ export class WhisperDriver implements AsrDriver {
     void finalized.catch(() => {});
     response.await = () => finalized;
 
-    void this._pumpBatchAudio(audio).catch((error: unknown) => {
-      this._pendingJobId = null;
-      this.ctx.job.fail(error as Error);
+    void this._pumpBatchAudio(audio, response).catch((error: unknown) => {
+      this._abandonBatch(response, error);
     });
     return response;
+  }
+
+  /**
+   * True while `response` is still the job this driver is serving. A
+   * caller's audio source outlives its request: once the request is
+   * cancelled, failed or replaced by a newer run, its pump must not append
+   * to, complete or fail whatever job is current now.
+   */
+  private _owns(response: QvacResponse<unknown>): boolean {
+    return this.ctx.job.active === response;
+  }
+
+  /**
+   * A batch source threw (or end-of-input was refused) before its audio
+   * reached native. Drop what it buffered, then fail it: the queue slot it
+   * releases on settle must not hand the next run a half-filled buffer. A
+   * request that was already cancelled or replaced has settled, and the
+   * current job belongs to someone else, so its late failure is ignored.
+   */
+  private _abandonBatch(
+    response: QvacResponse<ASRRunOutput>,
+    error: unknown,
+  ): void {
+    if (!this._owns(response)) return;
+    this._pendingJobId = null;
+    this.addon?.discardBufferedAudio();
+    this.ctx.job.fail(error as Error);
   }
 
   createStreamingSession(
@@ -312,9 +338,12 @@ export class WhisperDriver implements AsrDriver {
     void finalized.catch(() => {});
     response.await = () => finalized;
 
-    void this._pumpStreamingAudio(audio, () => {
+    void this._pumpStreamingAudio(audio, response, () => {
       closing = true;
     }).catch((error: unknown) => {
+      // A source that fails after its session was cancelled must not fail
+      // a session opened since.
+      if (!this._owns(response)) return;
       this._pendingJobId = null;
       this.ctx.job.fail(error as Error);
     });
@@ -345,16 +374,21 @@ export class WhisperDriver implements AsrDriver {
     return opts as WhisperStreamingOptions;
   }
 
-  async _pumpBatchAudio(audio: NormalizedAudioStream): Promise<void> {
+  async _pumpBatchAudio(
+    audio: NormalizedAudioStream,
+    response: QvacResponse<ASRRunOutput>,
+  ): Promise<void> {
     this.ctx.logger.debug("Start handling audio stream", {
       modelPath: this._files.model,
     });
     const addon = this._requiredAddon();
     for await (const chunk of audio) {
       // Teardown (cancel/unload/destroy/reload) runs on its own queue and can
-      // pre-empt an in-flight run: once the job is gone there is nothing to
-      // append to, and appending would hit a destroyed native instance.
-      if (!this.ctx.job.active) {
+      // pre-empt an in-flight run, and a newer run can start before this
+      // source yields again. Either way the chunk is no longer this
+      // request's to deliver: appending would feed another job's buffer, or
+      // a destroyed native instance.
+      if (!this._owns(response)) {
         this.ctx.logger.debug("Job is no longer active; stopping audio pump");
         return;
       }
@@ -363,22 +397,26 @@ export class WhisperDriver implements AsrDriver {
       });
       await addon.append({ type: "audio", input: bytesOf(chunk) });
     }
-    if (!this.ctx.job.active) return;
+    if (!this._owns(response)) return;
     this.ctx.logger.debug("Sending end-of-input signal");
     await addon.append({ type: END_OF_INPUT });
   }
 
   async _pumpStreamingAudio(
     audio: NormalizedAudioStream,
+    response: QvacResponse<ASRStreamOutput>,
     markClosing: () => void,
   ): Promise<void> {
     this.ctx.logger.debug("Start handling streaming audio");
     const addon = this._requiredAddon();
     for await (const chunk of audio) {
+      // A cancelled session's source must not feed, or end, the next one.
+      if (!this._owns(response)) return;
       addon.appendStreamingAudio({ type: "audio", input: bytesOf(chunk) });
     }
-    this.ctx.logger.debug("Ending streaming session");
     markClosing();
+    if (!this._owns(response)) return;
+    this.ctx.logger.debug("Ending streaming session");
     addon.endStreaming();
   }
 

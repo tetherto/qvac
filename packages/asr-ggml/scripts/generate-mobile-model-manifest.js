@@ -38,10 +38,7 @@ const MODELS = {
     'diar_streaming_sortformer_4spk-v2.1.q8_0.gguf',
     REGISTRY_PREFIX_STREAMING
   ),
-  indicConformerQ4: model('indic-conformer-ctc.q4_0.gguf', REGISTRY_PREFIX_INDIC),
-  unifiedQ4: model('parakeet-unified-en-0.6b.q4_0.gguf', REGISTRY_PREFIX_UNIFIED),
-  unifiedQ8: model('parakeet-unified-en-0.6b.q8_0.gguf', REGISTRY_PREFIX_UNIFIED),
-  unifiedF16: model('parakeet-unified-en-0.6b.f16.gguf', REGISTRY_PREFIX_UNIFIED)
+  indicConformerQ4: model('indic-conformer-ctc.q4_0.gguf', REGISTRY_PREFIX_INDIC)
 }
 
 // Keyed by the mobile RUNNER FUNCTION NAME exported from
@@ -59,6 +56,9 @@ const MODELS = {
 // prestage generator builds a separate public-HuggingFace manifest and retains
 // the device-side network fallback used by the whisper parent lane.
 const TEST_MODELS = {
+  // MOSS-Transcribe runs through the Parakeet interface; its fit cases on a
+  // device are the model-free request checks.
+  runMossFitTest: [],
   runParakeetAccuracyMultilangTest: [MODELS.tdtQ4],
   runParakeetAddonMultimodelTest: [
     MODELS.ctcQ4,

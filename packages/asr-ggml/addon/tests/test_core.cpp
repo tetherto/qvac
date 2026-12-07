@@ -2,8 +2,10 @@
 #include <any>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1672,4 +1674,91 @@ TEST(StreamingSessionRegistry, TakeSharedTransfersOwnership) {
 
   // Absent key -> null shared_ptr.
   EXPECT_EQ(qvac::asrggml::takeStreamingSessionShared(key), nullptr);
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  Whisper streaming: speech-limit sample cap
+// ─────────────────────────────────────────────────────────────────────
+
+TEST(WhisperStreamingConfig, FractionalSpeechLimitKeepsItsSamples) {
+  using Config = qvac::asrggml::whisper::StreamingProcessor::Config;
+  // Converting the seconds to int first made 0.5 s a zero-sample cap, which
+  // dropped every appended chunk.
+  EXPECT_EQ(Config::maxSpeechSamples(0.5, 16000), 8000);
+  EXPECT_EQ(Config::maxSpeechSamples(1.25, 16000), 20000);
+  EXPECT_EQ(Config::maxSpeechSamples(30.0, 16000), 480000);
+  EXPECT_EQ(Config::maxSpeechSamples(1.0 / 16000.0, 16000), 1);
+}
+
+TEST(WhisperStreamingConfig, SpeechLimitOutsideItsBoundsIsRejected) {
+  using Config = qvac::asrggml::whisper::StreamingProcessor::Config;
+  for (const double seconds :
+       {0.0,
+        -1.0,
+        0.00001,
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        static_cast<double>(std::numeric_limits<float>::max()),
+        200000.0}) {
+    EXPECT_THROW(
+        Config::maxSpeechSamples(seconds, 16000), std::invalid_argument)
+        << seconds;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  Whisper streaming: slices on the session timeline
+// ─────────────────────────────────────────────────────────────────────
+
+TEST(WhisperStreamingTimeline, SeparatedUtterancesAfterLeadingSilence) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::TokenData;
+  using qvac::asrggml::whisper::Transcript;
+  std::size_t nextId = 0;
+
+  // The first utterance follows 2 s of leading silence, so VAD slices it
+  // from 2.0 s; whisper times it from the slice start and numbers from 0.
+  std::vector<Transcript> first(2);
+  first[0].start = 0.1F;
+  first[0].end = 1.0F;
+  first[0].id = 0;
+  first[1].start = 1.0F;
+  first[1].end = 1.8F;
+  first[1].id = 1;
+  first[1].tokens = std::vector<TokenData>{TokenData{"hi", 1.0F, 1.2F, 0.9F}};
+  StreamingProcessor::rebaseSliceTranscripts(first, 2.0, nextId);
+  EXPECT_FLOAT_EQ(first[0].start, 2.1F);
+  EXPECT_FLOAT_EQ(first[0].end, 3.0F);
+  EXPECT_FLOAT_EQ(first[1].start, 3.0F);
+  EXPECT_FLOAT_EQ(first[1].end, 3.8F);
+  EXPECT_FLOAT_EQ((*first[1].tokens)[0].start, 3.0F);
+  EXPECT_FLOAT_EQ((*first[1].tokens)[0].end, 3.2F);
+  EXPECT_EQ(first[0].id, 0U);
+  EXPECT_EQ(first[1].id, 1U);
+
+  // The second utterance, after a pause, is sliced from 7.5 s; whisper
+  // again times it from 0 and numbers it from 0.
+  std::vector<Transcript> second(1);
+  second[0].start = 0.0F;
+  second[0].end = 1.5F;
+  second[0].id = 0;
+  StreamingProcessor::rebaseSliceTranscripts(second, 7.5, nextId);
+  EXPECT_FLOAT_EQ(second[0].start, 7.5F);
+  EXPECT_FLOAT_EQ(second[0].end, 9.0F);
+  EXPECT_EQ(second[0].id, 2U) << "segment ids continue across slices";
+  EXPECT_EQ(nextId, 3U);
+}
+
+TEST(WhisperStreamingTimeline, UnknownTimesStayUnknown) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::TokenData;
+  using qvac::asrggml::whisper::Transcript;
+  std::size_t nextId = 4;
+  std::vector<Transcript> slice(1);
+  slice[0].tokens = std::vector<TokenData>{TokenData{"x", -1.0F, -1.0F, 0.0F}};
+  StreamingProcessor::rebaseSliceTranscripts(slice, 3.0, nextId);
+  EXPECT_FLOAT_EQ(slice[0].start, -1.0F);
+  EXPECT_FLOAT_EQ(slice[0].end, -1.0F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].start, -1.0F);
+  EXPECT_EQ(slice[0].id, 4U);
 }

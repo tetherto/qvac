@@ -1,6 +1,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -12,6 +13,7 @@
 
 #include "addon/StreamingSessionRegistry.hpp"
 #include "inference-addon-cpp/queue/OutputQueue.hpp"
+#include "model-interface/WhisperTypes.hpp"
 
 namespace qvac::asrggml::whisper {
 
@@ -48,6 +50,14 @@ public:
         static_cast<int>(K_VAD_RUN_INTERVAL_S * K_DEFAULT_SAMPLE_RATE);
     bool emitVadEvents = false;
     int endOfTurnSilenceMs = 0;
+
+    // Sample cap for a speech limit given in seconds. Multiplies before
+    // converting, so a fractional limit keeps its samples (0.5 s at 16 kHz
+    // is 8000 samples, not 0, which would drop every appended chunk).
+    // Throws std::invalid_argument for a limit that is not a finite positive
+    // number, is shorter than one sample, or exceeds what the sample
+    // counters hold.
+    static int maxSpeechSamples(double seconds, int sampleRate);
   };
 
   StreamingProcessor(
@@ -75,6 +85,15 @@ public:
            static_cast<double>(config_.sampleRate);
   }
   int sampleRate() const override { return config_.sampleRate; }
+
+  // Whisper times each VAD slice from the slice's own start and numbers its
+  // segments from 0. Moves one slice's transcripts onto the session
+  // timeline: adds `sliceOffsetS` (seconds from the session start to the
+  // slice) to segment and token times, and renumbers segments from
+  // `nextId`, which it advances. Unknown (negative) times stay unknown.
+  static void rebaseSliceTranscripts(
+      std::vector<Transcript>& transcripts, double sliceOffsetS,
+      std::size_t& nextId);
 
 private:
   void processLoop();
@@ -121,6 +140,8 @@ private:
   bool wasSpeaking_ = false;
   std::int64_t silenceStartSample_ = 0;
   bool endOfTurnEmitted_ = false;
+  // Next session-wide segment id; see rebaseSliceTranscripts().
+  std::size_t nextSegmentId_ = 0;
 
   std::thread thread_;
 };

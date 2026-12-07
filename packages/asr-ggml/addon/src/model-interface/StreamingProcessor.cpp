@@ -1,6 +1,8 @@
 #include "StreamingProcessor.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -23,6 +25,45 @@ constexpr float K_CENTISECONDS_TO_SECONDS = 0.01F;
 } // namespace
 
 namespace qvac::asrggml::whisper {
+
+int StreamingProcessor::Config::maxSpeechSamples(
+    double seconds, int sampleRate) {
+  if (!std::isfinite(seconds) || seconds <= 0.0) {
+    throw std::invalid_argument(
+        "maxSpeechDurationS must be a finite number greater than 0");
+  }
+  const double samples = seconds * static_cast<double>(sampleRate);
+  if (samples < 1.0) {
+    throw std::invalid_argument(
+        "maxSpeechDurationS is shorter than one audio sample");
+  }
+  if (samples > static_cast<double>(std::numeric_limits<int>::max())) {
+    throw std::invalid_argument(
+        "maxSpeechDurationS exceeds the streaming buffer limit");
+  }
+  return static_cast<int>(samples);
+}
+
+void StreamingProcessor::rebaseSliceTranscripts(
+    std::vector<Transcript>& transcripts, double sliceOffsetS,
+    std::size_t& nextId) {
+  const auto rebase = [sliceOffsetS](float& seconds) {
+    if (seconds >= 0.0F) {
+      seconds = static_cast<float>(static_cast<double>(seconds) + sliceOffsetS);
+    }
+  };
+  for (auto& transcript : transcripts) {
+    rebase(transcript.start);
+    rebase(transcript.end);
+    if (transcript.tokens.has_value()) {
+      for (auto& token : *transcript.tokens) {
+        rebase(token.start);
+        rebase(token.end);
+      }
+    }
+    transcript.id = nextId++;
+  }
+}
 
 StreamingProcessor::StreamingProcessor(
     WhisperModel& model,
@@ -147,6 +188,10 @@ void StreamingProcessor::processAudioRange(int startSample, int endSample) {
     model_.process(segment);
     auto transcripts = model_.takeOutput();
     if (!transcripts.empty()) {
+      const double sliceOffsetS =
+          static_cast<double>(processBufferStartSample_ + startSample) /
+          static_cast<double>(config_.sampleRate);
+      rebaseSliceTranscripts(transcripts, sliceOffsetS, nextSegmentId_);
       outputQueue_->queueResult(std::any(std::move(transcripts)));
     }
   } catch (const std::exception& e) {

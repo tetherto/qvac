@@ -87,6 +87,20 @@ public:
   void cancel() const override;
   void warmup();
 
+#ifdef QVAC_ASR_GGML_TESTING
+  // Runs inside cancel() while it holds the open streaming session, just
+  // before cancelling it. Tests hold cancel() there to check that another
+  // thread cannot close and destroy the session meanwhile.
+  void setSessionCancelHookForTesting(std::function<void()> hook) {
+    sessionCancelHookForTesting_ = std::move(hook);
+  }
+  // Runs where process() calls the engine; a hook that throws stands in for
+  // an engine failure.
+  void setInferenceHookForTesting(std::function<void()> hook) {
+    inferenceHookForTesting_ = std::move(hook);
+  }
+#endif
+
   // ── Processing ─────────────────────────────────────────────────────────
   void process(const Input& input);
   Output
@@ -397,14 +411,13 @@ private:
   static constexpr const char* ERR_AUDIO_SHORT = "[Audio too short]";
   static constexpr const char* ERR_MODEL_NOT_READY = "[Model not ready]";
   static constexpr const char* ERR_MODEL_NOT_LOADED = "[Model not loaded]";
-  static constexpr const char* ERR_INFERENCE = "[Inference error]";
   static constexpr const char* ERR_NO_SPEAKERS = "[No speakers detected]";
   static constexpr const char* ERR_JOB_CANCELLED = "Job cancelled";
 
   static bool isSentinel(const std::string& text) {
     return text == ERR_NO_SPEECH || text == ERR_AUDIO_SHORT ||
            text == ERR_MODEL_NOT_READY || text == ERR_MODEL_NOT_LOADED ||
-           text == ERR_INFERENCE || text == ERR_NO_SPEAKERS;
+           text == ERR_NO_SPEAKERS;
   }
 
   // ── Audio constants ────────────────────────────────────────────────────
@@ -492,6 +505,10 @@ private:
   mutable std::atomic_uint64_t nextGeneration_ = 1;
   mutable std::atomic_uint64_t activeGeneration_ = 0;
   mutable std::atomic_uint64_t cancelGeneration_ = 0;
+#ifdef QVAC_ASR_GGML_TESTING
+  std::function<void()> sessionCancelHookForTesting_;
+  std::function<void()> inferenceHookForTesting_;
+#endif
 };
 
 } // namespace qvac::asrggml::parakeet

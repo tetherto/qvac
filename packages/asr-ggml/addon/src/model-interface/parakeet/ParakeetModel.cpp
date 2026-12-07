@@ -19,6 +19,7 @@
 #include <parakeet/parakeet.h>
 
 #include "AttributedTranscription.hpp"
+#include "addon/AsrErrors.hpp"
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "inference-addon-cpp/Errors.hpp"
@@ -781,25 +782,29 @@ void ParakeetModel::cancel() const {
         attribution_engine_->cancel();
     }
   }
-  // cancel() may race with the open/close/unload lifecycle, so snapshot the
-  // session pointers under session_mutex_ and invoke the engine's own
-  // (thread-safe) cancel() outside the lock.
-  pkt::StreamSession* asr = nullptr;
-  pkt::SortformerStreamSession* diar = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(session_mutex_);
-    asr = asr_session_.get();
-    diar = diar_session_.get();
-  }
-  if (asr) {
+  // cancel() runs on the caller's thread while the processing thread may be
+  // closing and reopening the session between runs
+  // (reopenStreamingSession) or unloading. Cancel under session_mutex_:
+  // closeStreamingSession() takes the session out under the same mutex
+  // before destroying it, so a session can never be destroyed while
+  // cancel() is still calling into it. A snapshot of the raw pointers taken
+  // under the lock and used after releasing it would not hold the session
+  // alive. The sessions' own cancel() only sets a flag, is safe from any
+  // thread and does not block, so the lock is held briefly.
+  std::lock_guard<std::mutex> lk(session_mutex_);
+#ifdef QVAC_ASR_GGML_TESTING
+  if ((asr_session_ || diar_session_) && sessionCancelHookForTesting_)
+    sessionCancelHookForTesting_();
+#endif
+  if (asr_session_) {
     try {
-      asr->cancel();
+      asr_session_->cancel();
     } catch (...) {
     }
   }
-  if (diar) {
+  if (diar_session_) {
     try {
-      diar->cancel();
+      diar_session_->cancel();
     } catch (...) {
     }
   }
@@ -1345,6 +1350,10 @@ void ParakeetModel::processInput(
     }
     try {
       throwIfCancelled();
+#ifdef QVAC_ASR_GGML_TESTING
+      if (inferenceHookForTesting_)
+        inferenceHookForTesting_();
+#endif
       const bool hasSession =
           (isDiarization() ? diar_session_ != nullptr
                            : asr_session_ != nullptr);
@@ -1367,11 +1376,16 @@ void ParakeetModel::processInput(
       }
       throwIfCancelled();
     } catch (const std::exception& e) {
-      if (isCancellationError(e) || cfg_.speakerAttribution)
+      // Cancellation and engine failures both leave through the scheduler,
+      // which reports them on the job's error channel. A failed decode must
+      // fail the request: reported as a transcript, it would complete it
+      // with a placeholder as if the audio had been transcribed.
+      if (isCancellationError(e) || cfg_.speakerAttribution ||
+          dynamic_cast<const qvac_errors::StatusError*>(&e) != nullptr)
         throw;
-      QLOG(
-          logger::Priority::ERROR, std::string("Inference error: ") + e.what());
-      text = ERR_INFERENCE;
+      throw errors::parakeet::makeStatus(
+          errors::parakeet::Code::InferenceFailed,
+          std::string("Inference error: ") + e.what());
     }
   });
   totalWallMs_ += wall;
