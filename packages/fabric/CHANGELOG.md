@@ -20,6 +20,18 @@
 - macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
   `coreml-ffn: true` runs the Core ML FFN sidecar instead of falling back to
   Metal.
+
+## [0.37.0] - 2026-12-07
+
+### Changed
+
+- Same `qvac-fabric` `12429.1.0` source as 0.36.1, with no header, struct or
+  RPC change (RPC protocol stays 121). Released as a minor because the
+  runtime exports more C++ symbols and the build records its port:
+  addons on `^0.36.0` stay on 0.36.1 until they move to `^0.37.0`.
+
+### Added
+
 - The runtime exports what upstream llama.cpp's `server-context` uses from
   libcommon, for `@qvac/decision-ggml`, which links `server-context`
   statically from its own build of the `qvac-fabric` port: four functions and
@@ -34,7 +46,7 @@
   The Linux post-build check that an addon imports its C++ runtime from
   ggml-base counts only std, cxxabi and fundamental types' typeinfo and
   vtables as that runtime, so these classes', which the runtime exports
-  unversioned, pass it.
+  unversioned, pass it ([#5929](https://github.com/tetherto/qvac/pull/5929)).
 - The CMake config records the `qvac-fabric` port the runtime is built from, as
   `QVAC_FABRIC_PORT_VERSION`; an addon that links code from the port itself is
   checked against it when it configures. The runtime reports the same port from
@@ -42,7 +54,7 @@
   when such an addon loads. `package.json` records the pinned port
   as `qvac["qvac-fabric"]`, which `pr-checks.yml` now checks against the
   `vcpkg.json` pins on every pull request; the build warns if it installed
-  another port.
+  another port ([#5929](https://github.com/tetherto/qvac/pull/5929)).
 
 ## [0.36.1] - 2026-12-04
 

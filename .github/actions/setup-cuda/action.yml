@@ -107,7 +107,7 @@ runs:
 
     - name: Restore CUDA toolkit
       id: cache-cuda
-      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      uses: tetherto/qvac-actions/cache-restore@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ runner.temp }}/cuda/${{ inputs.cuda-target }}
         key: ${{ steps.cache-key.outputs.key }}
@@ -252,7 +252,7 @@ runs:
         (github.event_name == 'push' ||
          github.event_name == 'workflow_dispatch' ||
          github.event_name == 'merge_group')
-      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      uses: tetherto/qvac-actions/cache-save@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ runner.temp }}/cuda/${{ inputs.cuda-target }}
         key: ${{ steps.cache-key.outputs.key }}
