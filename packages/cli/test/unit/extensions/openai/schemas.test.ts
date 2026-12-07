@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, rm, unlink } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -22,6 +21,7 @@ import {
   toSdkChatArgs,
   type OpenAIMessage
 } from '@/serve/extensions/openai/schemas/chat'
+import { removePrivateTempFile } from '@/serve/lib/temp-file'
 import {
   parseExpiresAfter,
   parseMetadata,
@@ -83,19 +83,6 @@ describe('hoistInstructions', () => {
         { role: 'user', content: 'next' }
       ]
     )
-  })
-
-  it('keeps the attachments of every merged instruction', () => {
-    const [system] = hoistInstructions([
-      { role: 'system', content: 'sys', attachments: [{ path: 'a.png' }] },
-      { role: 'user', content: 'hi' },
-      { role: 'developer', content: 'dev', attachments: [{ path: 'b.png' }] }
-    ])
-    assert.deepEqual(system, {
-      role: 'system',
-      content: 'sys\n\ndev',
-      attachments: [{ path: 'a.png' }, { path: 'b.png' }]
-    })
   })
 
   it('turns a lone developer turn into the system turn', () => {
@@ -291,24 +278,33 @@ describe('openaiMessagesToHistory', () => {
     ])
   })
 
-  // The SDK takes content parts on user turns only.
-  it('joins the text and attaches the images on a non-user turn', () => {
+  it('joins the text parts of a non-user turn', () => {
     const messages: OpenAIMessage[] = [
-      { role: 'user', content: 'hello' },
-      { role: 'system', content: interleavedParts() }
-    ]
-    assert.deepEqual(openaiMessagesToHistory(messages), [
       {
         role: 'system',
-        content: 'Image A: \nImage B: \nWhich one is a photo?',
-        attachments: [
-          { ext: 'png', bytes: Buffer.from(PNG_BASE64, 'base64') },
-          { ext: 'jpg', bytes: Buffer.from(JPEG_BASE64, 'base64') }
+        content: [
+          { type: 'text', text: 'Be ' },
+          { type: 'text', text: 'brief.' }
         ]
       },
       { role: 'user', content: 'hello' }
+    ]
+    assert.deepEqual(openaiMessagesToHistory(messages), [
+      { role: 'system', content: 'Be brief.' },
+      { role: 'user', content: 'hello' }
     ])
   })
+
+  // The model reads images on user turns only.
+  for (const role of ['system', 'developer', 'assistant']) {
+    it(`throws on an image in a turn with role ${role}`, () => {
+      const messages: OpenAIMessage[] = [
+        { role, content: interleavedParts() },
+        { role: 'user', content: 'hello' }
+      ]
+      assert.throws(() => openaiMessagesToHistory(messages), UnsupportedImageContentError)
+    })
+  }
 
   // Reviewer ask: an image the server cannot materialize must fail loudly (→ 400) instead of
   // silently dropping to a text-only completion the user never asked for.
@@ -367,23 +363,7 @@ describe('openaiMessagesToHistory', () => {
       assert.deepEqual(await readFile(tmpPaths[0]!), Buffer.from(PNG_BASE64, 'base64'))
       assert.deepEqual(await readFile(tmpPaths[1]!), Buffer.from(JPEG_BASE64, 'base64'))
     } finally {
-      await Promise.all(tmpPaths.map((path) => unlink(path)))
-    }
-  })
-
-  it('writeChatImages writes the images of a non-user turn as attachments', async () => {
-    const messages: OpenAIMessage[] = [
-      { role: 'system', content: [{ type: 'image_url', image_url: { url: PNG_DATA_URL } }] }
-    ]
-    const { history, tmpPaths } = await writeChatImages(openaiMessagesToHistory(messages))
-    try {
-      assert.equal(tmpPaths.length, 1)
-      assert.ok(existsSync(tmpPaths[0]!))
-      assert.deepEqual(history, [
-        { role: 'system', content: '', attachments: [{ path: tmpPaths[0] }] }
-      ])
-    } finally {
-      await Promise.all(tmpPaths.map((path) => unlink(path)))
+      await Promise.all(tmpPaths.map(removePrivateTempFile))
     }
   })
 
@@ -652,13 +632,13 @@ describe('extractGenerationParams (chat semantics)', () => {
   it('extracts temperature', () => {
     const params = extractChat({ temperature: 0.7 })
     assert.ok(params)
-    assert.equal(params.temp, 0.7)
+    assert.equal(params.temperature, 0.7)
   })
 
   it('extracts top_p', () => {
     const params = extractChat({ top_p: 0.9 })
     assert.ok(params)
-    assert.equal(params.top_p, 0.9)
+    assert.equal(params.topP, 0.9)
   })
 
   it('extracts seed', () => {
@@ -670,8 +650,8 @@ describe('extractGenerationParams (chat semantics)', () => {
   it('extracts frequency_penalty and presence_penalty', () => {
     const params = extractChat({ frequency_penalty: 0.5, presence_penalty: 0.3 })
     assert.ok(params)
-    assert.equal(params.frequency_penalty, 0.5)
-    assert.equal(params.presence_penalty, 0.3)
+    assert.equal(params.frequencyPenalty, 0.5)
+    assert.equal(params.presencePenalty, 0.3)
   })
 
   it('maps max_tokens to predict', () => {
@@ -696,29 +676,29 @@ describe('extractGenerationParams (chat semantics)', () => {
       presence_penalty: 0.1
     })
     assert.ok(params)
-    assert.equal(params.temp, 0.0)
-    assert.equal(params.top_p, 0.95)
+    assert.equal(params.temperature, 0.0)
+    assert.equal(params.topP, 0.95)
     assert.equal(params.seed, 123)
     assert.equal(params.predict, 256)
-    assert.equal(params.frequency_penalty, 0.2)
-    assert.equal(params.presence_penalty, 0.1)
+    assert.equal(params.frequencyPenalty, 0.2)
+    assert.equal(params.presencePenalty, 0.1)
   })
 
   it('extracts reasoning_budget true → SDK-native -1', () => {
     const params = extractChat({ reasoning_budget: true })
     assert.ok(params)
-    assert.equal(params.reasoning_budget, -1)
+    assert.equal(params.reasoningBudget, -1)
   })
 
   it('extracts reasoning_budget false → SDK-native 0', () => {
     const params = extractChat({ reasoning_budget: false })
     assert.ok(params)
-    assert.equal(params.reasoning_budget, 0)
+    assert.equal(params.reasoningBudget, 0)
   })
 
   it('extracts SDK-native numeric reasoning_budget', () => {
-    assert.equal(extractChat({ reasoning_budget: -1 })!.reasoning_budget, -1)
-    assert.equal(extractChat({ reasoning_budget: 0 })!.reasoning_budget, 0)
+    assert.equal(extractChat({ reasoning_budget: -1 })!.reasoningBudget, -1)
+    assert.equal(extractChat({ reasoning_budget: 0 })!.reasoningBudget, 0)
   })
 
   it('ignores unsupported numeric reasoning_budget values', () => {
@@ -768,7 +748,7 @@ describe('extractResponseFormat', () => {
     })
     assert.deepEqual(result, {
       type: 'json_schema',
-      json_schema: {
+      jsonSchema: {
         name: 'Person',
         schema: { type: 'object', properties: { name: { type: 'string' } } }
       }
@@ -788,8 +768,8 @@ describe('extractResponseFormat', () => {
       }
     })
     assert.ok(result && result.type === 'json_schema')
-    assert.equal(result.json_schema.description, 'a person')
-    assert.equal(result.json_schema.strict, true)
+    assert.equal(result.jsonSchema.description, 'a person')
+    assert.equal(result.jsonSchema.strict, true)
   })
 
   it('throws on a non-object response_format', () => {
@@ -861,6 +841,7 @@ function fixtureMeta(overrides: Partial<VectorStoreMeta> = {}): VectorStoreMeta 
     expiresAt: null,
     lastActiveAt: 1_700_000_000_000,
     embeddingAlias: null,
+    chunking: null,
     ...overrides
   }
 }
@@ -884,13 +865,13 @@ describe('vectorStoreToOpenAI', () => {
     assert.deepEqual(out.metadata, { topic: 'rag' })
   })
 
-  it('reports status="in_progress" when no underlying RAG workspace exists', () => {
+  it('reports status="in_progress" when the store holds no files yet', () => {
     const out = vectorStoreToOpenAI(fixtureMeta())
     assert.equal(out.status, 'in_progress')
   })
 
-  it('reports status="completed" once a workspace exists', () => {
-    const out = vectorStoreToOpenAI(fixtureMeta(), { exists: true, open: true })
+  it('reports status="completed" once the store holds files', () => {
+    const out = vectorStoreToOpenAI(fixtureMeta(), { exists: true })
     assert.equal(out.status, 'completed')
   })
 
@@ -928,46 +909,23 @@ describe('searchResultsToOpenAI', () => {
     assert.equal(page.next_page, null)
   })
 
-  it('maps RAG results to OpenAI search items preserving score', () => {
+  it('maps hits to OpenAI search items with their file and score', () => {
     const page = searchResultsToOpenAI(
       [
-        { id: 'doc-1', content: 'first chunk text', score: 0.92 },
-        { id: 'doc-2', content: 'second chunk text', score: 0.81 }
+        { fileId: 'file-abc', fileName: 'notes.txt', content: 'first chunk text', score: 0.92 },
+        { fileId: 'file-def', fileName: 'plan.md', content: 'second chunk text', score: 0.81 }
       ],
       'embedding query'
     )
     assert.equal(page.data.length, 2)
     const first = page.data[0]
     assert.ok(first)
-    assert.equal(first.file_id, 'doc-1')
-    assert.equal(first.filename, 'doc-1')
+    assert.equal(first.file_id, 'file-abc')
+    assert.equal(first.filename, 'notes.txt')
     assert.equal(first.score, 0.92)
     assert.deepEqual(first.attributes, {})
     assert.deepEqual(first.content, [{ type: 'text', text: 'first chunk text' }])
-  })
-
-  it('uses the attribution lookup for file_id and filename when available', () => {
-    const page = searchResultsToOpenAI(
-      [
-        { id: 'chunk-1', content: 'first chunk', score: 0.9 },
-        { id: 'chunk-2', content: 'second chunk', score: 0.8 }
-      ],
-      'query',
-      (chunkId) => {
-        if (chunkId === 'chunk-1') return { fileId: 'file-abc', fileName: 'notes.txt' }
-        return null
-      }
-    )
-    const first = page.data[0]
-    const second = page.data[1]
-    assert.ok(first)
-    assert.ok(second)
-    // Attributed hit reports the original upload's identity.
-    assert.equal(first.file_id, 'file-abc')
-    assert.equal(first.filename, 'notes.txt')
-    // Unattributed hit falls back to the chunk id (today's behavior).
-    assert.equal(second.file_id, 'chunk-2')
-    assert.equal(second.filename, 'chunk-2')
+    assert.equal(page.data[1]?.file_id, 'file-def')
   })
 })
 
@@ -1291,7 +1249,7 @@ describe('Responses review follow-ups', () => {
         tool_choice: { type: 'function', namespace: 'files', name: 'read' }
       })
     )
-    assert.equal(args.generationParams?.tool_choice, 'files__read')
+    assert.equal(args.generationParams?.toolChoice, 'files__read')
   })
 })
 
@@ -1654,17 +1612,17 @@ describe('extractToolChoice', () => {
 describe('withToolChoice', () => {
   it('leaves params untouched when there is no choice', () => {
     assert.equal(withToolChoice(undefined, undefined), undefined)
-    assert.deepEqual(withToolChoice({ temp: 0.2 }, undefined), { temp: 0.2 })
+    assert.deepEqual(withToolChoice({ temperature: 0.2 }, undefined), { temperature: 0.2 })
   })
 
   it('creates params when the request set only a tool_choice', () => {
-    assert.deepEqual(withToolChoice(undefined, 'required'), { tool_choice: 'required' })
+    assert.deepEqual(withToolChoice(undefined, 'required'), { toolChoice: 'required' })
   })
 
   it('merges the choice into existing params', () => {
-    assert.deepEqual(withToolChoice({ temp: 0.2 }, 'get_weather'), {
-      temp: 0.2,
-      tool_choice: 'get_weather'
+    assert.deepEqual(withToolChoice({ temperature: 0.2 }, 'get_weather'), {
+      temperature: 0.2,
+      toolChoice: 'get_weather'
     })
   })
 })
@@ -1700,7 +1658,7 @@ describe('chat tool_choice wiring', () => {
 
   it('threads a mode choice into generationParams', () => {
     const args = toSdkChatArgs(chatCompletionsBody.parse(body({ tool_choice: 'required' })))
-    assert.equal(args.generationParams?.tool_choice, 'required')
+    assert.equal(args.generationParams?.toolChoice, 'required')
   })
 
   it('threads the object form through as the bare tool name', () => {
@@ -1709,15 +1667,15 @@ describe('chat tool_choice wiring', () => {
         body({ tool_choice: { type: 'function', function: { name: 'get_weather' } } })
       )
     )
-    assert.equal(args.generationParams?.tool_choice, 'get_weather')
+    assert.equal(args.generationParams?.toolChoice, 'get_weather')
   })
 
   it('keeps tool_choice alongside the other generation params', () => {
     const args = toSdkChatArgs(
       chatCompletionsBody.parse(body({ tool_choice: 'required', temperature: 0.3 }))
     )
-    assert.equal(args.generationParams?.tool_choice, 'required')
-    assert.equal(args.generationParams?.temp, 0.3)
+    assert.equal(args.generationParams?.toolChoice, 'required')
+    assert.equal(args.generationParams?.temperature, 0.3)
   })
 
   it('leaves generationParams undefined when nothing was set', () => {
@@ -1760,14 +1718,14 @@ describe('parallel_tool_calls wiring', () => {
 
   it('forwards an explicit false on a chat request', () => {
     assert.deepEqual(chatParams({ tools, parallel_tool_calls: false }), {
-      parallel_tool_calls: false
+      parallelToolCalls: false
     })
   })
 
   it('rides along with tool_choice', () => {
     assert.deepEqual(chatParams({ tools, tool_choice: 'required', parallel_tool_calls: true }), {
-      tool_choice: 'required',
-      parallel_tool_calls: true
+      toolChoice: 'required',
+      parallelToolCalls: true
     })
   })
 
@@ -1781,7 +1739,7 @@ describe('parallel_tool_calls wiring', () => {
     assert.equal(unset.generationParams, undefined)
     assert.equal(unset.parallelToolCalls, true)
     assert.deepEqual(responsesParams({ tools: responsesTools, parallel_tool_calls: false }), {
-      parallel_tool_calls: false
+      parallelToolCalls: false
     })
   })
 })

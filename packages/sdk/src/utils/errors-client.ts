@@ -153,6 +153,42 @@ export class WorkerShutdownError extends QvacErrorBase {
   }
 }
 
+/**
+ * The session handle can no longer reach its worker-side session: the caller
+ * closed it, the owner shut the runtime down, or the worker exited. Raised
+ * locally, before any wire traffic.
+ */
+export class SessionInvalidatedError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly reason: 'closed' | 'shutdown' | 'crashed'
+
+  constructor(sessionId: string, reason: 'closed' | 'shutdown' | 'crashed', cause?: unknown) {
+    super(
+      createErrorOptions(SDK_CLIENT_ERROR_CODES.SESSION_INVALIDATED, [sessionId, reason], cause)
+    )
+    this.sessionId = sessionId
+    this.reason = reason
+  }
+}
+
+/** A model id that a now-invalid session loaded; the model is gone with it. */
+export class ModelHandleInvalidatedError extends QvacErrorBase {
+  readonly modelId: string
+  readonly sessionId: string
+
+  constructor(modelId: string, sessionId: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.MODEL_HANDLE_INVALIDATED,
+        [modelId, sessionId],
+        cause
+      )
+    )
+    this.modelId = modelId
+    this.sessionId = sessionId
+  }
+}
+
 // ============== Build/Bundle Errors ==============
 
 export class SDKNotFoundInNodeModulesError extends QvacErrorBase {
@@ -208,6 +244,24 @@ export class BundleTargetNotInstalledError extends QvacErrorBase {
       createErrorOptions(
         SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_NOT_INSTALLED,
         [target, packageName],
+        cause
+      )
+    )
+  }
+}
+
+export class BundleTargetUnsupportedError extends QvacErrorBase {
+  constructor(
+    target: string,
+    packageName: string,
+    installedVersion: string,
+    requiredRange: string,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_UNSUPPORTED,
+        [target, packageName, installedVersion, requiredRange],
         cause
       )
     )
@@ -412,78 +466,6 @@ export class CancelFailedError extends QvacErrorBase {
   }
 }
 
-export class RAGChunkFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_CHUNK_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGSaveFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_SAVE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGSearchFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_SEARCH_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGDeleteFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_DELETE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGCloseWorkspaceFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_CLOSE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGListWorkspacesFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_LIST_WORKSPACES_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
 export class DownloadAssetFailedError extends QvacErrorBase {
   constructor(details?: string, cause?: unknown) {
     super(
@@ -519,6 +501,18 @@ export class ModelLoadFailedError extends QvacErrorBase {
     super(
       createErrorOptions(
         SDK_SERVER_ERROR_CODES.MODEL_LOAD_FAILED,
+        details ? [details] : undefined,
+        cause
+      )
+    )
+  }
+}
+
+export class CleanupStorageFailedError extends QvacErrorBase {
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED,
         details ? [details] : undefined,
         cause
       )

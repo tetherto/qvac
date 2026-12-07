@@ -1,9 +1,9 @@
-import { unlink } from 'node:fs/promises'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { transcribe, textToSpeech, textToSpeechStream } from '@qvac/sdk'
 import type { TextToSpeechStreamResponse, TranscribeSegment } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
+import { removePrivateTempFile } from '@/serve/lib/temp-file'
 import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import { multipartToBody } from '@/serve/lib/multipart'
 import { writeTempAudio } from '@/serve/lib/temp-audio'
@@ -26,15 +26,18 @@ import {
 import { resolveModelAlias } from '@/serve/core/config/models'
 import { openaiOptions } from '@/serve/extensions/openai/config'
 import {
-  buildStreamingWavHeader,
-  buildWavBuffer,
-  int16SamplesToBuffer,
   mapResponseFormat,
   pcmContentType,
-  resolveSampleRate,
   speechAliasKey,
   speechInstructFor
 } from '@/serve/extensions/openai/audio'
+import {
+  buildStreamingWavHeader,
+  buildWavBuffer,
+  int16SamplesToBuffer,
+  resolveSampleRate
+} from '@/serve/lib/pcm'
+import { BATCH_ONLY_TTS_ENGINES } from '@/serve/lib/audio-stream-sessions'
 import {
   transcodeWav,
   AudioEncodeFailedError,
@@ -45,9 +48,6 @@ import type { ResolvedModelEntry } from '@/serve/core/config/types'
 import { openaiState, type OpenAIState } from '@/serve/extensions/openai/state'
 
 type SpeechMatchMode = 'voice_map' | 'hyphen' | 'model'
-
-// The SDK's textToSpeechStream session rejects these engines.
-const BATCH_ONLY_TTS_ENGINES = new Set(['moss-sfx', 'moss-speech'])
 
 const SUPPORTED_TRANSCRIPTION_FORMATS = new Set(['json', 'text', 'srt', 'vtt', 'verbose_json'])
 
@@ -235,7 +235,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         text = result.text
         segments = result.segments
       } finally {
-        await unlink(tmpPath).catch(() => undefined)
+        await removePrivateTempFile(tmpPath)
       }
       app.qvac.logger.info(`  transcribe done chars=${text.length}`)
 
@@ -313,7 +313,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         text = result.text
         segments = result.segments
       } finally {
-        await unlink(tmpPath).catch(() => undefined)
+        await removePrivateTempFile(tmpPath)
       }
       app.qvac.logger.info(`  translate done chars=${text.length}`)
 

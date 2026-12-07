@@ -10,13 +10,91 @@ import { definePlugin, type ResolveContext } from '@/schemas/plugin'
 import { ModelType } from '@/schemas/index'
 import { resolveLoadFromStubs } from '@/model-fit/description/resolve-load'
 import { audioGenPlugin } from '@/plugins/builtin/audiogen-ggml/plugin'
+import { models, type RegistryItem } from '@/models/registry/models'
+import { getRuntimeContext } from '@/runtime/state'
+import {
+  getModelCacheLayout,
+  getSingleFileCacheName,
+  type ModelCacheLayout
+} from '@/utils/cache/layout'
+import { generateShortHash } from '@/utils/formatting'
+import { useTestCacheDir } from './fixtures/test-cache'
 
 function scratchFile(name: string): string {
   const dir = path.join(os.tmpdir(), `fit-load-${Math.random().toString(36).slice(2)}`)
   fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, name)
+  const file = path.join(fs.realpathSync(dir), name)
   fs.writeFileSync(file, 'weights')
   return file
+}
+
+function layoutOf(entry: RegistryItem): ModelCacheLayout {
+  const layout = getModelCacheLayout(entry, getRuntimeContext().platform, generateShortHash)
+  if (layout === undefined) throw new Error(`${entry.name} has no cache layout`)
+  return layout
+}
+
+function smallestEntry(matches: (entry: RegistryItem) => boolean): RegistryItem {
+  const entry = (models as readonly RegistryItem[])
+    .filter(matches)
+    .sort((a, b) => a.expectedSize - b.expectedSize)[0]
+  if (entry === undefined) throw new Error('no catalog entry matches')
+  return entry
+}
+
+/**
+ * Lays out a catalog model in the test models cache the way the loader does,
+ * as sparse files of the registry sizes, and removes them on teardown.
+ */
+function cacheCatalogModel(
+  t: { teardown(fn: () => void): void },
+  entry: RegistryItem,
+  sizeOf: (size: number) => number = (size) => size
+): string {
+  const cacheDir = useTestCacheDir()
+  const layout = layoutOf(entry)
+  for (const file of layout.files) sparseFile(path.join(cacheDir, file.path), sizeOf(file.size))
+  t.teardown(() => fs.rmSync(path.join(cacheDir, layout.path), { recursive: true, force: true }))
+  return cacheDir
+}
+
+/**
+ * Lays out a companion set in the legacy flat cache, one file per registry
+ * path, and removes the files on teardown. Returns the primary file's path.
+ */
+function cacheLegacyFlatSet(t: { teardown(fn: () => void): void }, entry: RegistryItem): string {
+  const cacheDir = useTestCacheDir()
+  const { files, primaryKey } = entry.companionSet!
+  const paths = files.map((file) =>
+    path.join(cacheDir, getSingleFileCacheName(file.registryPath, generateShortHash))
+  )
+  files.forEach((file, index) => sparseFile(paths[index]!, file.expectedSize))
+  t.teardown(() => paths.forEach((file) => fs.rmSync(file, { force: true })))
+  return paths[files.findIndex((file) => file.key === primaryKey)]!
+}
+
+function sparseFile(target: string, size: number): void {
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const fd = fs.openSync(target, 'w')
+  fs.ftruncateSync(fd, size)
+  fs.closeSync(fd)
+}
+
+function catalogSrc(entry: RegistryItem) {
+  return {
+    src: `registry://${entry.registrySource}/${entry.registryPath}`,
+    sha256Checksum: entry.sha256Checksum,
+    registryPath: entry.registryPath,
+    registrySource: entry.registrySource
+  }
+}
+
+const isTranslationSet = (entry: RegistryItem) =>
+  entry.addon === 'nmt' && entry.companionSet !== undefined
+
+const isSingleFile = (entry: RegistryItem) => {
+  const layout = getModelCacheLayout(entry, getRuntimeContext().platform, generateShortHash)
+  return layout?.files.length === 1 && layout.files[0]?.path === layout.path
 }
 
 /**
@@ -46,13 +124,14 @@ function companionPlugin(modelType: string) {
 
 test('resolve load: reads a source already on disk rather than fetching a stub', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.llamacppCompletion))
   const model = scratchFile('model.gguf')
 
   const resolved = await resolveLoadFromStubs({
     modelSrc: model,
     modelType: ModelType.llamacppCompletion,
-    modelConfig: { ctx_size: 4096 }
+    modelConfig: { ctxSize: 4096 }
   })
 
   t.is(resolved.status, 'resolved')
@@ -61,8 +140,29 @@ test('resolve load: reads a source already on disk rather than fetching a stub',
   await resolved.release()
 })
 
+test('resolve load: a relative source on disk resolves to an absolute path', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.llamacppCompletion))
+  const model = scratchFile('model.gguf')
+  const companion = scratchFile('companion.gguf')
+
+  const resolved = await resolveLoadFromStubs({
+    modelSrc: path.relative(os.cwd(), model),
+    modelType: ModelType.llamacppCompletion,
+    modelConfig: { companionSrc: path.relative(os.cwd(), companion) }
+  })
+
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  t.is(resolved.modelPath, model)
+  t.is(resolved.artifacts['companionPath'], companion)
+  await resolved.release()
+})
+
 test('resolve load: takes the config and artifact keys from the plugin', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.llamacppCompletion))
   const model = scratchFile('model.gguf')
   const companion = scratchFile('companion.gguf')
@@ -70,18 +170,19 @@ test('resolve load: takes the config and artifact keys from the plugin', async (
   const resolved = await resolveLoadFromStubs({
     modelSrc: model,
     modelType: ModelType.llamacppCompletion,
-    modelConfig: { ctx_size: 4096, companionSrc: companion }
+    modelConfig: { ctxSize: 4096, companionSrc: companion }
   })
 
   t.is(resolved.status, 'resolved')
   if (resolved.status !== 'resolved') return
   t.alike(resolved.artifacts, { companionPath: companion }, 'keyed as the engine reads it')
-  t.alike(resolved.modelConfig, { ctx_size: 4096 }, 'the source field is stripped')
+  t.alike(resolved.modelConfig, { ctxSize: 4096 }, 'the source field is stripped')
   await resolved.release()
 })
 
 test('resolve load: a load whose sources are all config fields needs no primary', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.audiogenGgml))
   const companion = scratchFile('stage.gguf')
 
@@ -99,6 +200,7 @@ test('resolve load: a load whose sources are all config fields needs no primary'
 
 test('resolve load: a model type with no plugin throws as the load does', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
 
   await t.exception(
     resolveLoadFromStubs({
@@ -114,6 +216,7 @@ test('resolve load: a model type with no plugin throws as the load does', async 
 // fetch, so the load cannot be described at all.
 test('resolve load: a source with no registry coordinates resolves no stub', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.llamacppCompletion))
 
   const resolved = await resolveLoadFromStubs({
@@ -127,8 +230,71 @@ test('resolve load: a source with no registry coordinates resolves no stub', asy
   t.is(resolved.reason, 'unresolvable-ref')
 })
 
+// No fitter reads a compiled Core ML bundle, and the registry has no stub of a
+// directory: the plugin's fit request answers for the load instead.
+test('resolve load: a Core ML bundle source is passed through without a stub', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.llamacppCompletion))
+  const model = scratchFile('model.gguf')
+  const looked: string[] = []
+
+  for (const bundle of [
+    'registry://s3/qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc',
+    '/missing/models/taesd_decoder.mlmodelc/'
+  ]) {
+    const resolved = await resolveLoadFromStubs(
+      {
+        modelSrc: model,
+        modelType: ModelType.llamacppCompletion,
+        modelConfig: { companionSrc: bundle }
+      },
+      {
+        getEntry: async (registryPath) => {
+          looked.push(registryPath)
+          return null
+        }
+      }
+    )
+
+    t.is(resolved.status, 'resolved', bundle)
+    if (resolved.status !== 'resolved') continue
+    t.alike(resolved.artifacts, { companionPath: bundle })
+    await resolved.release()
+  }
+  t.alike(looked, [], 'the registry is never asked for a bundle stub')
+})
+
+test('resolve load: a registry address names its catalog entry to the registry', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.llamacppCompletion))
+  const entry = smallestEntry(isSingleFile)
+  const looked: string[][] = []
+
+  const resolved = await resolveLoadFromStubs(
+    {
+      modelSrc: `registry://${entry.registrySource}/${entry.registryPath}`,
+      modelType: ModelType.llamacppCompletion,
+      modelConfig: {}
+    },
+    {
+      getEntry: async (registryPath, registrySource) => {
+        looked.push([registryPath, registrySource])
+        return null
+      }
+    }
+  )
+
+  t.alike(looked, [[entry.registryPath, entry.registrySource]])
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'not-in-registry')
+})
+
 test('resolve load: a minimax pair on disk resolves to the artifacts its plugin loads', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(audioGenPlugin)
   const lm = scratchFile('mm3-lm-q8.gguf')
   const synth = scratchFile('mm3-synth-q8.gguf')
@@ -144,8 +310,9 @@ test('resolve load: a minimax pair on disk resolves to the artifacts its plugin 
   await resolved.release()
 })
 
-test('resolve load: a minimax load naming both useGPU and device throws as the load does', async (t) => {
+test('resolve load: a minimax load naming both useGpu and device throws as the load does', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(audioGenPlugin)
 
   await t.exception(
@@ -155,7 +322,7 @@ test('resolve load: a minimax load naming both useGPU and device throws as the l
         engine: 'minimax',
         lmModelSrc: scratchFile('mm3-lm-q8.gguf'),
         synthModelSrc: scratchFile('mm3-synth-q8.gguf'),
-        useGPU: true,
+        useGpu: true,
         device: 'gpu'
       }
     }),
@@ -165,6 +332,7 @@ test('resolve load: a minimax load naming both useGPU and device throws as the l
 
 test('resolve load: a translation source not on disk fetches no stub', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.nmtcppTranslation))
 
   const resolved = await resolveLoadFromStubs({
@@ -183,8 +351,114 @@ test('resolve load: a translation source not on disk fetches no stub', async (t)
   t.is(resolved.reason, 'files-only-engine')
 })
 
+test('resolve load: a translation model in the legacy flat cache is read from there', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.nmtcppTranslation))
+  const entry = smallestEntry(isTranslationSet)
+  const primary = cacheLegacyFlatSet(t, entry)
+
+  const resolved = await resolveLoadFromStubs({
+    modelSrc: catalogSrc(entry),
+    modelType: ModelType.nmtcppTranslation,
+    modelConfig: {}
+  })
+
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  t.is(resolved.modelPath, primary)
+  await resolved.release()
+})
+
+test('resolve load: a downloaded translation model is read from the models cache', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.nmtcppTranslation))
+  const entry = smallestEntry(isTranslationSet)
+  const cacheDir = cacheCatalogModel(t, entry)
+  const primary = entry.companionSet!.files.find(
+    (file) => file.key === entry.companionSet!.primaryKey
+  )!
+
+  const resolved = await resolveLoadFromStubs({
+    modelSrc: catalogSrc(entry),
+    modelType: ModelType.nmtcppTranslation,
+    modelConfig: {}
+  })
+
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  t.is(resolved.modelPath, path.join(cacheDir, layoutOf(entry).path, primary.targetName))
+  await resolved.release()
+})
+
+test('resolve load: a downloaded single-file model is read from the models cache', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.llamacppCompletion))
+  const entry = smallestEntry(isSingleFile)
+  const cacheDir = cacheCatalogModel(t, entry)
+
+  const resolved = await resolveLoadFromStubs({
+    modelSrc: catalogSrc(entry),
+    modelType: ModelType.llamacppCompletion,
+    modelConfig: {}
+  })
+
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  t.is(resolved.modelPath, path.join(cacheDir, layoutOf(entry).path))
+  await resolved.release()
+})
+
+test('resolve load: a partly downloaded model in the cache is not read', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.nmtcppTranslation))
+  const entry = smallestEntry(isTranslationSet)
+  cacheCatalogModel(t, entry, (size) => size - 1)
+
+  const resolved = await resolveLoadFromStubs({
+    modelSrc: catalogSrc(entry),
+    modelType: ModelType.nmtcppTranslation,
+    modelConfig: {}
+  })
+
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'files-only-engine')
+})
+
+for (const modelType of [
+  ModelType.ggmlClassification,
+  ModelType.ggmlImageEmbedding,
+  ModelType.ggmlStereoDepth
+]) {
+  test(`resolve load: a ${modelType} source not on disk fetches no stub`, async (t) => {
+    clearPlugins()
+    t.teardown(clearPlugins)
+    registerPlugin(companionPlugin(modelType))
+
+    const resolved = await resolveLoadFromStubs({
+      modelSrc: {
+        src: 'registry://s3/models/model.gguf',
+        sha256Checksum: 'a'.repeat(64),
+        registryPath: 'models/model.gguf',
+        registrySource: 's3'
+      },
+      modelType,
+      modelConfig: {}
+    })
+
+    t.is(resolved.status, 'no-stub')
+    if (resolved.status !== 'no-stub') return
+    t.is(resolved.reason, 'files-only-engine')
+  })
+}
+
 test('resolve load: a translation source on disk is read directly', async (t) => {
   clearPlugins()
+  t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.nmtcppTranslation))
   const model = scratchFile('model.enfr.intgemm.alphas.bin')
 

@@ -5,14 +5,24 @@ import {
   type InferenceCancelledPartial,
   ContextOverflowError,
   ModelRegistryModelNotFoundError,
+  ModelRegistryBusyError,
   RequestIdConflictError,
   RequestNotFoundError,
   RequestRejectedByPolicyError,
+  DeadlineExceededError,
+  type DeadlineBoundary,
   TranslationFailedError,
   AudioEncodeFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,
-  KvCacheSeedSharingDisabledError
+  KvCacheSeedSharingDisabledError,
+  SessionIdConflictError,
+  SessionNotOpenError,
+  ModelLeasedError,
+  ModelReconfiguredError,
+  OwnerOnlyError,
+  CapabilityNotGrantedError,
+  SessionGrantInvalidError
 } from '@/utils/errors-server'
 
 export class RPCError extends Error {
@@ -106,6 +116,8 @@ function readOptionalStringField(
 
 type ErrorReconstructor = (response: ErrorResponse) => Error
 
+const DEADLINE_BOUNDARIES: ReadonlySet<string> = new Set(['queue', 'load', 'run', 'idle'])
+
 /**
  * Map of server-thrown `QvacErrorBase` subclasses that need to survive
  * the RPC boundary as their original class — `err instanceof
@@ -174,6 +186,15 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       response.cause
     )
   },
+  QVAC_MODEL_REGISTRY_BUSY: (response) => {
+    return new ModelRegistryBusyError(
+      readStringField(response.typedFields, 'holder', 'current') === 'legacy'
+        ? 'legacy'
+        : 'current',
+      readOptionalNumberField(response.typedFields, 'waitedMs') ?? 0,
+      response.cause
+    )
+  },
   REQUEST_NOT_FOUND: (response) => {
     return new RequestNotFoundError(
       readStringField(response.typedFields, 'requestId', ''),
@@ -186,6 +207,17 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readStringField(response.typedFields, 'kind', ''),
       readStringField(response.typedFields, 'modelId', ''),
       readStringField(response.typedFields, 'reason', response.message),
+      response.cause
+    )
+  },
+  DEADLINE_EXCEEDED: (response) => {
+    const boundary = readStringField(response.typedFields, 'boundary', 'run')
+    return new DeadlineExceededError(
+      readStringField(response.typedFields, 'requestId', ''),
+      DEADLINE_BOUNDARIES.has(boundary) ? (boundary as DeadlineBoundary) : 'run',
+      readOptionalNumberField(response.typedFields, 'timeoutMs') ?? 0,
+      readOptionalStringField(response.typedFields, 'capability'),
+      readOptionalStringField(response.typedFields, 'modelId'),
       response.cause
     )
   },
@@ -215,7 +247,45 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readOptionalStringField(response.typedFields, 'details'),
       response.cause
     )
-  }
+  },
+  SESSION_ID_CONFLICT: (response) =>
+    new SessionIdConflictError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      response.cause
+    ),
+  SESSION_NOT_OPEN: (response) =>
+    new SessionNotOpenError(readStringField(response.typedFields, 'sessionId', ''), response.cause),
+  MODEL_LEASED: (response) =>
+    new ModelLeasedError(
+      readStringField(response.typedFields, 'modelId', ''),
+      readOptionalNumberField(response.typedFields, 'leaseCount') ?? 0,
+      response.cause
+    ),
+  OWNER_ONLY: (response) =>
+    new OwnerOnlyError(
+      readStringField(response.typedFields, 'operation', ''),
+      readStringField(response.typedFields, 'sessionId', ''),
+      response.cause
+    ),
+  MODEL_RECONFIGURED: (response) =>
+    new ModelReconfiguredError(
+      readStringField(response.typedFields, 'modelId', ''),
+      response.cause
+    ),
+  CAPABILITY_NOT_GRANTED: (response) =>
+    new CapabilityNotGrantedError(
+      readStringField(response.typedFields, 'operation', ''),
+      readStringField(response.typedFields, 'sessionId', ''),
+      readOptionalStringField(response.typedFields, 'required') ?? null,
+      response.cause
+    ),
+  SESSION_GRANT_INVALID: (response) =>
+    new SessionGrantInvalidError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      readStringField(response.typedFields, 'permission', ''),
+      readStringField(response.typedFields, 'details', ''),
+      response.cause
+    )
 }
 
 /**

@@ -1,6 +1,8 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
+import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
 import { z } from 'zod'
 import type { Logger } from '@/logging'
+import { trackedRequestSchema } from './request-base'
 import {
   llmConfigBaseSchema,
   embedConfigBaseSchema,
@@ -55,7 +57,7 @@ import {
   type CanonicalModelType,
   type ModelTypeInput
 } from './model-types'
-import { sdcppConfigSchema, type SdcppConfig } from './sdcpp-config'
+import { refineSdcppPerformanceLimits, sdcppConfigSchema, type SdcppConfig } from './sdcpp-config'
 import { vlaConfigSchema } from './vla'
 import { decisionConfigBaseSchema } from './decision'
 import { rerankConfigBaseSchema } from './rerank'
@@ -70,6 +72,7 @@ export function isBuiltInModelType(modelType: unknown): boolean {
 }
 import { reloadConfigRequestSchema } from './reload-config'
 import { modelFitPolicySchema, type ModelFitPolicy } from './model-fit-policy'
+import type { LegacyModelConfigOf, WithLegacyModelConfig } from './legacy-keys'
 
 const MODEL_SRC_DESCRIPTION = `The model to load: a registry model constant for a built-in model, or a model source — ${MODEL_SOURCE_URI_HINT} — for HTTP, local, or P2P models.`
 
@@ -113,6 +116,7 @@ const modelConfigKeysByModelType = new Map<string, Set<string>>([
   [ModelType.llamacppDecision, configKeys(decisionConfigBaseSchema)],
   [ModelType.llamacppRerank, configKeys(rerankConfigBaseSchema)],
   [ModelType.ggmlImageEmbedding, configKeys(imageEmbeddingConfigSchema)],
+  [ModelType.ggmlStereoDepth, configKeys(stereoDepthConfigSchema)],
   [ModelType.nmtcppTranslation, configKeys(...nmtConfigBaseSchema.options)],
   [
     ModelType.ttsGgml,
@@ -255,7 +259,7 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
     .object({
       ...loadModelCommonFields,
       modelType: diffusionModelTypeSchema,
-      modelConfig: sdcppConfigSchema.strict().optional()
+      modelConfig: sdcppConfigSchema.strict().superRefine(refineSdcppPerformanceLimits).optional()
     })
     .strict(),
   z
@@ -286,6 +290,13 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
       ...loadModelCommonFields,
       modelType: z.literal(ModelType.ggmlImageEmbedding),
       modelConfig: imageEmbeddingConfigSchema.strict().optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlStereoDepth),
+      modelConfig: stereoDepthConfigSchema.strict().optional()
     })
     .strict()
 ])
@@ -503,7 +514,7 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
     .object({
       ...loadModelRequestCommonFields,
       modelType: diffusionModelTypeSchema,
-      modelConfig: sdcppConfigSchema.strict().optional()
+      modelConfig: sdcppConfigSchema.strict().superRefine(refineSdcppPerformanceLimits).optional()
     })
     .strict()
     .transform((data) => ({
@@ -619,6 +630,23 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlStereoDepth),
+      modelConfig: stereoDepthConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlStereoDepth,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
     }))
 ])
 
@@ -650,43 +678,38 @@ export const loadModelOptionsToRequestSchema = misplacedLoadModelConfigGuard.pip
   loadModelOptionsToRequestBaseSchema
 )
 
-const commonModelConfigSchema = z.object({
-  type: z.literal('loadModel'),
-  modelSrc: z.string().describe(MODEL_SRC_DESCRIPTION),
-  modelName: z.string().optional(),
-  withProgress: z.boolean().optional(),
-  seed: z.boolean().optional(),
-  fallbackSrc: z
-    .string()
-    .optional()
-    .describe(
-      'Alternate source — an HTTP URL or local file path — used to load a built-in registry model when it cannot be downloaded from the registry. The bytes are validated against the model checksum before use.'
-    ),
-  requireHttpChecksum: z
-    .boolean()
-    .optional()
-    .describe(
-      'Reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
-    ),
-  requireSecureTransport: z
-    .boolean()
-    .optional()
-    .describe(
-      'Reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source on this call (loopback exempt); when unset, only Hugging Face transport is hardened. Overrides the engine config for this call; defaults to the config value (false).'
-    ),
-  modelFitPolicy: modelFitPolicySchema
-    .optional()
-    .describe(
-      "What the engine fitter's verdict does to this load: `log` reports it and loads anyway, `refuse` rejects a load the fitter projects will not fit, `off` skips the check. Overrides the engine config for this call; defaults to the config value (`log`)."
-    ),
-  requestId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Stable identifier for this in-flight load, generated by the client at call time. Optional on the wire so legacy clients keep working — the server falls back to a server-generated id when the field is missing. Exposed on the client-side decorated promise so callers can target this load with `cancel({ requestId })`.'
-    )
-})
+const commonModelConfigSchema = z
+  .object({
+    type: z.literal('loadModel'),
+    modelSrc: z.string().describe(MODEL_SRC_DESCRIPTION),
+    modelName: z.string().optional(),
+    withProgress: z.boolean().optional(),
+    seed: z.boolean().optional(),
+    fallbackSrc: z
+      .string()
+      .optional()
+      .describe(
+        'Alternate source — an HTTP URL or local file path — used to load a built-in registry model when it cannot be downloaded from the registry. The bytes are validated against the model checksum before use.'
+      ),
+    requireHttpChecksum: z
+      .boolean()
+      .optional()
+      .describe(
+        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
+      ),
+    requireSecureTransport: z
+      .boolean()
+      .optional()
+      .describe(
+        'Reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source on this call (loopback exempt); when unset, only Hugging Face transport is hardened. Overrides the engine config for this call; defaults to the config value (false).'
+      ),
+    modelFitPolicy: modelFitPolicySchema
+      .optional()
+      .describe(
+        "What the engine fitter's verdict does to this load: `log` reports it and loads anyway, `refuse` rejects a load the fitter projects will not fit, `off` skips the check. Overrides the engine config for this call; defaults to the config value (`log`)."
+      )
+  })
+  .extend(trackedRequestSchema.shape)
 
 // Request schemas for each model type (use canonical types since transforms normalize)
 // Use base schemas (no defaults) for client-side validation.
@@ -771,7 +794,7 @@ export const loadOcrModelRequestSchema = commonModelConfigSchema
 export const loadDiffusionModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.sdcppGeneration),
-    modelConfig: sdcppConfigSchema.optional()
+    modelConfig: sdcppConfigSchema.superRefine(refineSdcppPerformanceLimits).optional()
   })
   .strict()
 
@@ -793,6 +816,13 @@ export const loadImageEmbeddingModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.ggmlImageEmbedding),
     modelConfig: imageEmbeddingConfigSchema.strict().optional()
+  })
+  .strict()
+
+export const loadStereoDepthModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlStereoDepth),
+    modelConfig: stereoDepthConfigSchema.strict().optional()
   })
   .strict()
 
@@ -825,6 +855,7 @@ export const loadModelSrcRequestSchema = z
     loadDecisionModelRequestSchema,
     loadRerankModelRequestSchema,
     loadImageEmbeddingModelRequestSchema,
+    loadStereoDepthModelRequestSchema,
     loadNmtModelRequestSchema,
     loadTtsModelRequestSchema,
     loadOcrModelRequestSchema,
@@ -934,7 +965,9 @@ export type ModelProgressUpdate = z.infer<typeof modelProgressUpdateSchema>
  * `loadModel` options for built-in model types.
  * Custom plugin types use {@link LoadCustomPluginModelOptions}.
  */
-export type LoadModelOptions = z.input<typeof loadBuiltinModelOptionsBaseSchema> & {
+export type LoadModelOptions = WithLegacyModelConfig<
+  z.input<typeof loadBuiltinModelOptionsBaseSchema>
+> & {
   onProgress?: (progress: ModelProgressUpdate) => void
   logger?: Logger
 }
@@ -973,7 +1006,10 @@ export type LoadModelDescriptorOnlyOptions = {
  * shape. Engines without a known literal fall through to
  * `Record<string, unknown>` (handled by {@link LoadModelDescriptorParam}).
  */
-export type InferredConfig<S> = S extends {
+export type InferredConfig<S> = InferredEngineConfig<S> &
+  (S extends { engine: infer Engine } ? LegacyModelConfigOf<Engine> : unknown)
+
+type InferredEngineConfig<S> = S extends {
   engine: typeof ModelType.llamacppCompletion
 }
   ? z.input<typeof llmConfigBaseSchema>
@@ -1001,7 +1037,9 @@ export type InferredConfig<S> = S extends {
                         ? z.input<typeof vlaConfigSchema>
                         : S extends { engine: typeof ModelType.ggmlImageEmbedding }
                           ? z.input<typeof imageEmbeddingConfigSchema>
-                          : Record<string, unknown>
+                          : S extends { engine: typeof ModelType.ggmlStereoDepth }
+                            ? z.input<typeof stereoDepthConfigSchema>
+                            : Record<string, unknown>
 
 /**
  * `loadModel` options for descriptors that preserve a literal `engine`.

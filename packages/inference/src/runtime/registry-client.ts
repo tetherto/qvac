@@ -1,145 +1,179 @@
+import type { AbortSignal } from 'bare-abort-controller'
 import { QVACRegistryClient } from '@qvac/registry-client'
-import { getCacheDir } from '@/utils/cache/paths'
+import { getRunPath } from '@/runtime/app-storage'
 import {
-  registerSwarm,
-  unregisterSwarm,
+  getLifecycleState,
+  onResume,
   registerCorestore,
-  unregisterCorestore
+  unregisterCorestore,
+  type SuspendableStore
 } from '@/runtime/runtime-lifecycle'
 import { getEngineLogger } from '@/logging/index'
+import { getConfig } from '@/runtime/state'
 import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
+import { DownloadCancelledError } from '@/errors/index'
+import '@/runtime/dispose-symbols'
 
 const logger = getEngineLogger()
 
-// fd-lock retry budget for the registry corestore.
-//
-// We pass `corestoreOpts: { wait: false }` (tryLock semantics) and provide a
-// JS-bounded retry budget here instead of letting Hypercore's underlying
-// fd-lock issue a blocking flock(LOCK_EX) on a libuv worker thread. The
-// blocking variant cannot be cancelled from JS, so if another QVAC process
-// holds the lock indefinitely it leaves a pending native handle that
-// prevents Bare.exit() from terminating the process — see QVAC-18197.
-//
-// With tryLock + bounded retries we get the same "tolerate transient locks
-// during another QVAC process's startup/shutdown" property #1480 wanted, but every
-// retry step is a fresh non-blocking syscall that surfaces failure to JS,
-// so shutdown always remains cancellable.
-const MAX_RETRIES = 8
-const BASE_DELAY_MS = 250
-const MAX_TOTAL_WAIT_MS = 10_000
+// Each process opens its own registry store in its run folder and keeps it open
+// until the engine closes, so no process waits on another's registry work.
 
-let registryClient: QVACRegistryClient | null = null
-let inflightInit: Promise<QVACRegistryClient> | null = null
-
-function isFdLockError(error: unknown): boolean {
-  if (error instanceof Error) {
-    return error.message.includes('File descriptor could not be locked')
-  }
-  return false
+export interface GetRegistryClientOptions {
+  signal?: AbortSignal | undefined
+  /** The error a cancelled call rejects with. Defaults to `DownloadCancelledError`. */
+  cancelled?: () => Error
 }
 
-async function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+interface OpenStore {
+  client: QVACRegistryClient
+  lifecycle: SuspendableStore
 }
 
-async function initRegistryClient(): Promise<QVACRegistryClient> {
-  let lastError: unknown
-  const deadline = Date.now() + MAX_TOTAL_WAIT_MS
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      const client = new QVACRegistryClient({
-        registryCoreKey: DEFAULT_REGISTRY_CORE_KEY,
-        storage: getCacheDir(`registry-corestore/${DEFAULT_REGISTRY_CORE_KEY}`),
-        corestoreOpts: { wait: false }
-      })
+let store: OpenStore | null = null
+let opening: Promise<OpenStore> | null = null
+let closing: Promise<void> | null = null
+// Set while the engine shuts down: a store opened then would outlive the run folder's lock.
+let shuttingDown = false
 
-      await client.ready()
-      registryClient = client
-
-      if (registryClient.corestore) {
-        registerCorestore(registryClient.corestore, {
-          label: 'registry-client',
-          createdAt: Date.now()
-        })
-      }
-      if (registryClient.hyperswarm) {
-        registerSwarm(registryClient.hyperswarm, {
-          label: 'registry-client',
-          createdAt: Date.now()
-        })
-      }
-
-      logger.info('✅ Registry client ready')
-      return client
-    } catch (error) {
-      lastError = error
-      if (isFdLockError(error) && attempt < MAX_RETRIES) {
-        const remaining = deadline - Date.now()
-        if (remaining <= 0) {
-          logger.warn(
-            `Registry client fd-lock failed after ${MAX_TOTAL_WAIT_MS}ms wait budget exhausted (attempt ${attempt}/${MAX_RETRIES})`
-          )
-          throw error
-        }
-        const backoff = Math.min(BASE_DELAY_MS * Math.pow(2, attempt - 1), remaining)
-        logger.warn(
-          `Registry client fd-lock failed (attempt ${attempt}/${MAX_RETRIES}), retrying in ${backoff}ms...`
-        )
-        await delay(backoff)
-        continue
-      }
-      throw error
-    }
-  }
-
-  throw lastError
+/** Refuse new registry calls from the start of engine shutdown until its run folder is released. */
+export function setRegistryShuttingDown(value: boolean): void {
+  shuttingDown = value
 }
 
-export async function getRegistryClient(): Promise<QVACRegistryClient> {
-  if (registryClient) {
-    logger.debug('Registry client reused')
-    return registryClient
-  }
-
-  if (inflightInit) {
-    logger.debug('Registry client init already in progress, waiting...')
-    return inflightInit
-  }
-
-  logger.info('🔗 Creating new registry client...')
-
-  inflightInit = initRegistryClient().finally(() => {
-    inflightInit = null
+/** This process's registry client, opening its store on first use. */
+export async function getRegistryClient(
+  options: GetRegistryClientOptions = {}
+): Promise<QVACRegistryClient> {
+  const cancelled = options.cancelled ?? (() => new DownloadCancelledError())
+  if (options.signal?.aborted) throw cancelled()
+  if (closing) await closing
+  if (shuttingDown) throw cancelled()
+  if (store) return store.client
+  opening ??= openStore().finally(() => {
+    opening = null
   })
-
-  return inflightInit
+  const opened = await untilAborted(opening, options.signal, cancelled)
+  return opened.client
 }
 
-export async function closeRegistryClient(): Promise<void> {
-  if (!registryClient) return
-
-  const client = registryClient
-  registryClient = null
-
-  const corestore = client.corestore
-  const hyperswarm = client.hyperswarm
-
-  logger.info('🔌 Closing registry client...')
-
-  try {
-    await client.close()
-    logger.info('✅ Registry client closed')
-  } catch (error) {
-    logger.error(
-      '❌ Error closing registry client:',
-      error instanceof Error ? error.message : String(error)
+// A cancelled caller stops waiting; the open carries on for the others.
+function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+  cancelled: () => Error
+): Promise<T> {
+  if (!signal) return work
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(cancelled())
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        if (signal.aborted) reject(cancelled())
+        else resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
     )
-  } finally {
-    if (corestore) unregisterCorestore(corestore)
-    if (hyperswarm) unregisterSwarm(hyperswarm)
+  })
+}
+
+async function openStore(): Promise<OpenStore> {
+  const storage = getRunPath('registry-corestore', DEFAULT_REGISTRY_CORE_KEY)
+  logger.info('🔗 Creating new registry client...')
+  // The client prints its log straight to the console, so it follows the
+  // engine's console setting.
+  const client = new QVACRegistryClient({
+    registryCoreKey: DEFAULT_REGISTRY_CORE_KEY,
+    storage,
+    corestoreOpts: { wait: false },
+    logger: { enabled: getConfig().loggerConsoleOutput === true }
+  })
+  try {
+    await client.ready()
+  } catch (error) {
+    await discardFailedOpen(client)
+    throw error
   }
+
+  const lifecycle: SuspendableStore = {
+    suspend: () => client.suspend(),
+    resume: () => client.resume()
+  }
+  registerCorestore(lifecycle, { label: 'registry-client', createdAt: Date.now() })
+  try {
+    await matchLifecycle(client)
+  } catch (error) {
+    unregisterCorestore(lifecycle)
+    await client.close().catch(() => {})
+    throw error
+  }
+  store = { client, lifecycle }
+  logger.info('✅ Registry client ready')
+  return store
+}
+
+// A store registered during a transition may have missed it: a suspend that
+// already took its snapshot, or a resume that ran before this store suspended.
+async function matchLifecycle(client: QVACRegistryClient): Promise<void> {
+  const state = getLifecycleState()
+  if (state !== 'suspending' && state !== 'suspended') return
+  await client.suspend()
+  const after = getLifecycleState()
+  if (after === 'active') await client.resume()
+  else if (after === 'resuming') {
+    const stop = onResume(() => {
+      stop()
+      client.resume().catch((error: unknown) => {
+        logger.warn('Registry client could not resume', { error })
+      })
+    })
+  }
+}
+
+// A failed open never reaches the client's own close, so release what it had
+// opened: the store with its file lock, and the swarm.
+async function discardFailedOpen(client: QVACRegistryClient): Promise<void> {
+  const opened = client as unknown as {
+    hyperswarm: { destroy(): Promise<void> } | null
+    corestore: { close(): Promise<void> } | null
+  }
+  try {
+    await opened.hyperswarm?.destroy()
+  } catch {}
+  try {
+    await opened.corestore?.close()
+  } catch {}
+}
+
+/** Close the store. Used by engine shutdown. */
+export async function closeRegistryClient(): Promise<void> {
+  if (opening) await opening.catch(() => {})
+  const open = store
+  if (!open) return
+  store = null
+  logger.info('🔌 Closing registry client...')
+  closing = (async () => {
+    try {
+      await open.client.close()
+      logger.info('✅ Registry client closed')
+    } catch (error) {
+      logger.error(
+        '❌ Error closing registry client:',
+        error instanceof Error ? error.message : String(error)
+      )
+    } finally {
+      unregisterCorestore(open.lifecycle)
+    }
+  })().finally(() => {
+    closing = null
+  })
+  await closing
 }
 
 export function hasActiveRegistryClient(): boolean {
-  return registryClient !== null
+  return store !== null
 }

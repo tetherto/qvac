@@ -5,6 +5,7 @@ import io.tether.qvac.sdk.generated.schema.AssessModelFitRequest
 import io.tether.qvac.sdk.generated.schema.AssessModelFitResponse
 import io.tether.qvac.sdk.generated.schema.BatchCompletionStreamRequest
 import io.tether.qvac.sdk.generated.schema.BatchCompletionStreamResponse
+import io.tether.qvac.sdk.generated.schema.CapabilityId
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequest
 import io.tether.qvac.sdk.generated.schema.CompletionStreamResponse
 import io.tether.qvac.sdk.generated.schema.CompletionStreamResponseEventsItem
@@ -14,6 +15,8 @@ import io.tether.qvac.sdk.generated.schema.GetLoadedModelInfoRequest
 import io.tether.qvac.sdk.generated.schema.GetLoadedModelInfoResponse
 import io.tether.qvac.sdk.generated.schema.GetModelInfoRequest
 import io.tether.qvac.sdk.generated.schema.GetModelInfoResponse
+import io.tether.qvac.sdk.generated.schema.GetRuntimeCapabilitiesRequest
+import io.tether.qvac.sdk.generated.schema.GetRuntimeCapabilitiesResponse
 import io.tether.qvac.sdk.generated.schema.GetSystemResourcesRequest
 import io.tether.qvac.sdk.generated.schema.GetSystemResourcesResponse
 import io.tether.qvac.sdk.generated.schema.LoadModelCustomPluginRequest
@@ -40,20 +43,21 @@ import kotlinx.serialization.json.JsonObject
  * These wrappers provide the common model, completion, system, and raw paths
  * without hiding the complete contract.
  */
-val QvacClient.models: QvacModels
+val QvacCaller.models: QvacModels
     get() = QvacModels(this)
 
-val QvacClient.completion: QvacCompletion
+val QvacCaller.completion: QvacCompletion
     get() = QvacCompletion(this)
 
+/** Pausing and resuming change the runtime for every session, so only the owner has them. */
 val QvacClient.system: QvacSystem
     get() = QvacSystem(this)
 
-val QvacClient.raw: QvacRaw
+val QvacCaller.raw: QvacRaw
     get() = QvacRaw(this)
 
 class QvacModels internal constructor(
-    private val client: QvacClient,
+    private val client: QvacCaller,
 ) {
     /** Fully typed load configuration, including engine-specific union arms. */
     suspend fun load(request: LoadModelRequest): LoadModelResponse = client.loadModel(request)
@@ -170,7 +174,7 @@ private fun sourceLoadRequest(
 )
 
 class QvacCompletion internal constructor(
-    internal val client: QvacClient,
+    internal val client: QvacCaller,
 ) {
     fun batch(request: BatchCompletionStreamRequest): Flow<BatchCompletionStreamResponse> =
         client.batchCompletionStream(request)
@@ -201,10 +205,22 @@ class QvacSystem internal constructor(
     suspend fun resources(includeUsageSnapshot: Boolean = false): GetSystemResourcesResponse {
         return client.getSystemResources(GetSystemResourcesRequest(sample = includeUsageSnapshot))
     }
+
+    /** The capability contracts the runtime's registered plugins declare, with the major version of each. */
+    suspend fun runtimeCapabilities(): GetRuntimeCapabilitiesResponse =
+        client.getRuntimeCapabilities(GetRuntimeCapabilitiesRequest())
 }
 
+/** The contract ID as the runtime reports it, such as `fine-tuning`: the entry's serial name. */
+val CapabilityId.wireId: String
+    get() = CapabilityId.serializer().descriptor.getElementName(ordinal)
+
+/** Whether a registered plugin declares the QVAC contract [id] at major [version]. */
+fun GetRuntimeCapabilitiesResponse.declares(id: CapabilityId, version: Long): Boolean =
+    capabilities.any { it.id == id.wireId && it.version == version }
+
 class QvacRaw internal constructor(
-    private val client: QvacClient,
+    private val client: QvacCaller,
 ) {
     suspend fun call(payload: JsonObject): JsonObject = client.call(payload)
 

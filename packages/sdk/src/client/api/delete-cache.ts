@@ -1,4 +1,4 @@
-import type { DeleteCacheRequest, DeleteCacheResponse } from '@qvac/inference/surface'
+import type { DeleteCacheRequest, DeleteCacheResponse, RPCOptions } from '@qvac/inference/surface'
 import { send } from '@/client/rpc/rpc-client'
 import { InvalidDeleteCacheParamsError, DeleteCacheFailedError } from '@/utils/errors-client'
 
@@ -7,10 +7,10 @@ import { InvalidDeleteCacheParamsError, DeleteCacheFailedError } from '@/utils/e
  *
  * @param params - The delete cache parameters
  * @param params.all - If true, deletes all cache files, including caller-owned named caches
- * @param params.auto - If true, reclaims only automatic caches (`completion({ kvCache: true })`) that no request is using. Named caches are untouched. Covers the whole cache directory, which is shared by every QVAC process using the same home directory
+ * @param params.auto - If true, reclaims only automatic caches (`completion({ kvCache: true })`) that no request is using. Named caches are untouched. Covers this app's whole KV cache directory, which every process of the app shares
  * @param params.kvCacheKey - The cache key to delete
  * @param params.modelId - Optional: specific model ID to delete within the cache key. If not provided, deletes entire cache key.
- * @param params.modelSrc - A `registry://` model source. Deletes its cached files and the registry blocks a cancelled or failed download kept for resume. Fails while the model is downloading or loaded
+ * @param params.modelSrc - A `registry://` model source. Drops this app's link to the model and the registry blocks a cancelled or failed download kept in this process's store. The files leave the disk once no app links them. Fails while the model is downloading, or loaded by any process of this app
  * @returns Promise resolving to success status
  * @throws {QvacErrorBase} When the cache parameters are invalid (`InvalidDeleteCacheParamsError`) or the server reports a delete failure (`DeleteCacheFailedError`).
  * @example
@@ -33,7 +33,11 @@ import { InvalidDeleteCacheParamsError, DeleteCacheFailedError } from '@/utils/e
  */
 export async function deleteCache(
   params:
-    { all: true } | { auto: true } | { kvCacheKey: string; modelId?: string } | { modelSrc: string }
+    | { all: true }
+    | { auto: true }
+    | { kvCacheKey: string; modelId?: string }
+    | { modelSrc: string },
+  options?: RPCOptions
 ) {
   let req: DeleteCacheRequest
 
@@ -62,7 +66,7 @@ export async function deleteCache(
     throw new InvalidDeleteCacheParamsError()
   }
 
-  const response = (await send(req)) as DeleteCacheResponse
+  const response = (await send(req, options)) as DeleteCacheResponse
 
   if (!response.success && response.error) {
     throw new DeleteCacheFailedError(response.error)

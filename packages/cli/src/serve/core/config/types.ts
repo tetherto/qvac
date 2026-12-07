@@ -33,6 +33,8 @@ export interface ServeConfig {
   enableAdmin: boolean
   /** Parsed `serve.<extension>` blocks, keyed by extension name. */
   extensions: Partial<ServeExtensionConfig>
+  /** The SDK's top-level `cacheDirectory`, when the config sets one. */
+  cacheDirectory?: string
 }
 
 /** Augmented by each extension with its own `serve.<name>` shape. */
@@ -47,5 +49,7 @@ export interface ResolvedModelEntry {
   isDefault: boolean
   preload: boolean
   modelFitPolicy?: ModelFitPolicy
+  /** Alternate source for a catalog model when it cannot be downloaded from the registry. */
+  fallbackSrc?: string
   config: Record<string, unknown>
 }

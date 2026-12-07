@@ -79,7 +79,7 @@ jobs:
             if [ -n "$trimmed" ]; then echo "::add-mask::$trimmed"; fi
           done
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
       - name: Validate required secrets
         working-directory: ${{ env.PKG_DIR }}
@@ -114,9 +114,9 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          node-version: 24
+          node-version: lts/*
           check-latest: true
 
       - name: Install dependencies
@@ -248,7 +248,7 @@ jobs:
 
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: fill-fit-blobs-logs
           path: |

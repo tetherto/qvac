@@ -1,6 +1,14 @@
-import { AudioGen, audiogenBackendName, audiogenGpuFallbackReason } from '@qvac/audiogen-ggml'
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
+import {
+  AudioGen,
+  audiogenBackendName,
+  audiogenGpuFallbackReason,
+  type AudiogenGenerationMetadata,
+  type AudiogenUnderstandResult
+} from '@qvac/audiogen-ggml'
 import {
   audioGenStatsSchema,
+  type AudioGenGenerationMetadata,
   type AudioGenOutputFormat,
   type AudioGenStats,
   type AudioGenStreamResponse,
@@ -13,6 +21,10 @@ import {
   type InferenceBackendDiagnostics
 } from '@/schemas/index'
 import { getEngineLogger, type Logger } from '@/logging/index'
+import {
+  LEGACY_AUDIO_DESCRIPTION_KEYS,
+  withLegacyResponseKeys
+} from '@/schemas/legacy-response-keys'
 import { attachBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import { getModel } from '@/runtime/model-registry'
 import { getRequestRegistry, withRequestContext, type RequestContext } from '@/runtime/index'
@@ -51,9 +63,12 @@ export interface AudioGenRunOptions<TType extends AudioGenRunType> {
   request: {
     modelId: string
     requestId?: string | undefined
+    sessionId?: string | undefined
     /** Generation and editing only: also deliver the run in this container. */
     outputFormat?: AudioGenOutputFormat | undefined
   }
+  /** The invoke this run belongs to, when reached through `pluginInvoke`. */
+  context?: PluginHandlerContext | undefined
   /**
    * Prepares the inputs and admits the native job once the request holds the
    * model slot. Preparation (decoding audio) can take real time, so the
@@ -80,12 +95,14 @@ export interface AudioGenRunOptions<TType extends AudioGenRunType> {
 export async function* streamAudioGenRun<TType extends AudioGenRunType>(
   options: AudioGenRunOptions<TType>
 ): AsyncGenerator<AudioGenRunFrame<TType>> {
-  const { type, request } = options
+  const { type, request, context } = options
   // Checked before the request queues for the model: an encoder the host lacks
   // must not cost a whole generation to find out about.
   if (request.outputFormat !== undefined) assertOutputFormatAvailable(request.outputFormat)
   await using ctx = await getRequestRegistry().begin({
     requestId: request.requestId ?? generateRequestId(),
+    sessionId: request.sessionId,
+    ...requestParent(context),
     kind: 'audiogen',
     modelId: request.modelId
   })
@@ -199,9 +216,13 @@ export async function* streamAudioGenRun<TType extends AudioGenRunType>(
   // and anything downstream of JSON — needs as a plain array of integers.
   // Both parses below read the normalized object: handing the raw one to
   // either schema fails its `z.array` check on the typed array.
-  const normalized = raw.understand
-    ? { ...raw, understand: streamedUnderstand ?? toUnderstandResult(raw.understand) }
-    : raw
+  const normalized = {
+    ...raw,
+    ...(raw.understand && {
+      understand: streamedUnderstand ?? toUnderstandResult(raw.understand)
+    }),
+    ...(raw.metadata && { metadata: toGenerationMetadata(raw.metadata) })
+  }
   const stats = audioGenStatsSchema.parse(normalized)
   const diagnostics = buildBackendDiagnostics(stats)
   const terminal = {
@@ -244,17 +265,22 @@ function encodeOutcome(
  * Normalizes the addon's understand result for the wire: `audioCodes` arrives
  * as an `Int32Array`, which neither the schema nor a JSON transport accepts.
  */
-function toUnderstandResult(result: {
-  caption: string
-  bpm: number
-  duration: number
-  keyscale: string
-  timesignature: string
-  vocalLanguage: string
-  audioCodes: Int32Array | number[]
-  seed: number
-}): AudioGenUnderstandResult {
-  return { ...result, audioCodes: Array.from(result.audioCodes) }
+function toUnderstandResult(result: AudiogenUnderstandResult): AudioGenUnderstandResult {
+  const { keyscale, timesignature, audioCodes, ...rest } = result
+  return withLegacyResponseKeys(
+    {
+      ...rest,
+      keyScale: keyscale,
+      timeSignature: timesignature,
+      audioCodes: Array.from(audioCodes)
+    },
+    LEGACY_AUDIO_DESCRIPTION_KEYS
+  )
+}
+
+function toGenerationMetadata(metadata: AudiogenGenerationMetadata): AudioGenGenerationMetadata {
+  const { keyscale, ...rest } = metadata
+  return withLegacyResponseKeys({ ...rest, keyScale: keyscale }, LEGACY_AUDIO_DESCRIPTION_KEYS)
 }
 
 /** An unrecognized GPU id yields no diagnostics rather than a guessed backend name. */

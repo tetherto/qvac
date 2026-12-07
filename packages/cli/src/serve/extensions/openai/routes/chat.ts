@@ -1,10 +1,16 @@
-import { unlink } from 'node:fs/promises'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { completion, type CompletionStats } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
+import { removePrivateTempFile } from '@/serve/lib/temp-file'
+import { InvalidKvCacheKeyError, withNamedKvCache } from '@/serve/lib/named-kv-cache'
 import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
-import { accumulateUsage, formatToolErrors } from '@/serve/core/completion'
+import {
+  accumulateUsage,
+  cachedTokensFromStats,
+  formatToolErrors,
+  inputTokensFromStats
+} from '@/serve/core/completion'
 import {
   drainCompletion,
   type DrainedOpenAICompletion,
@@ -42,6 +48,8 @@ import {
 
 interface PreparedRequest extends SdkChatArgs {
   sdkModelId: string
+  /** The SDK `kvCache` value: the named session, the automatic key, or none. */
+  sdkKvCache: string | true | undefined
   modelAlias: string
 }
 
@@ -49,8 +57,11 @@ function prepare(req: FastifyRequest, body: Parameters<typeof toSdkChatArgs>[0])
   const sdkModelId = req.qvacModel!.sdkModelId
   let sdk: SdkChatArgs
   try {
-    sdk = toSdkChatArgs(body)
+    sdk = toSdkChatArgs(body, req.raw.rawHeaders)
   } catch (err) {
+    if (err instanceof InvalidKvCacheKeyError) {
+      throw new HttpError(400, 'invalid_kv_cache_key', err.message)
+    }
     if (err instanceof InvalidResponseFormatError) {
       throw new HttpError(400, 'invalid_response_format', err.message)
     }
@@ -73,9 +84,14 @@ function prepare(req: FastifyRequest, body: Parameters<typeof toSdkChatArgs>[0])
     )
   }
 
+  // The automatic key drops the addon's state whenever a turn ends in a tool
+  // call. On a model that shares state across keys, a keyless agent turn
+  // instead starts from whatever the previous turn left in memory.
+  const keyless = req.qvacModel!.entry.kvCacheShared && toolsRequested(sdk.tools)
   return {
     ...sdk,
     sdkModelId,
+    sdkKvCache: sdk.kvCache ?? (keyless ? undefined : true),
     modelAlias: req.qvacModel!.alias
   }
 }
@@ -116,6 +132,28 @@ function formatStats(stats: CompletionStats | undefined): string {
   return parts.length > 0 ? ` ${parts.join(' ')}` : ''
 }
 
+// The last round's prompt is what the context holds: a tool_search round's
+// prompt is part of it, so summing rounds would count it twice.
+function promptUsage(lastRound: CompletionStats | undefined): {
+  promptTokens?: number
+  cachedTokens?: number
+} {
+  if (lastRound?.promptTokens === undefined) return {}
+  return {
+    promptTokens: inputTokensFromStats(lastRound),
+    cachedTokens: cachedTokensFromStats(lastRound)
+  }
+}
+
+// What the named cache holds after the last turn; unkeyed requests report nothing.
+function cacheOccupancy(
+  p: PreparedRequest,
+  lastTurn: DrainedOpenAICompletion
+): { cacheTokens?: number } {
+  const cacheTokens = lastTurn.stats?.cacheTokens
+  return p.kvCache !== undefined && cacheTokens !== undefined ? { cacheTokens } : {}
+}
+
 const descriptions = {
   completion: `
 OpenAI-compatible chat completion. Accepts a chat-style \`messages\` array,
@@ -151,6 +189,25 @@ again, so the response only carries tool calls the client can execute.
 or validate is dropped, so the response carries \`finish_reason: "stop"\` and no
 \`tool_calls\`. The server log records the count and error codes
 (\`toolerrors=N (PARSE_ERROR)\`); OpenAI has no response field for them.
+
+**KV cache**: every request caches its conversation prefix automatically, so a
+plain follow-up turn only prefills the new tail. That lookup misses after a tool
+call, so without cache sharing an agent loop re-reads the whole prompt on each
+step. A loopback server with no API key loads LLMs with
+\`cacheShareAcrossKeys: true\` (unless their
+config sets it); there a request with \`tools\` and no key skips the automatic
+key and starts from the prefix the previous turn left in memory. That state
+does not survive a restart, and alternating conversations can evict it. To keep the cache
+across tool calls in those cases, name a session: send \`X-QVAC-KV-Cache-Key: <session-key>\`
+(once), or \`metadata.qvac_kv_cache_key\`, or OpenAI's \`prompt_cache_key\`, in
+that order of precedence. Keys must be nonempty strings of at most 512 UTF-8
+bytes (otherwise \`400 invalid_kv_cache_key\`) and are SHA-256 hashed before
+filesystem use. Reuse the key with the same conversation's growing history on
+every request. A \`prompt_cache_key\` is scoped to the messages up to the first
+user turn, so one key per user still caches each conversation separately. Named caches follow the automatic cache's retention (24-hour idle
+TTL, 4 GiB LRU quota) and \`DELETE /qvac/v1/kv_cache\` reclaims them. On a keyed
+request, SDK cache occupancy is reported as \`usage.qvac_cache_tokens\`; this is
+not a per-request count of reused tokens.
 
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\`, \`user\`,
 \`seed\`, \`logprobs\`, \`top_logprobs\`, \`frequency_penalty\`,
@@ -194,15 +251,18 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         `  chat model=${prepared.modelAlias} messages=${body.messages.length} stream=${streaming}` +
           `${prepared.tools ? ` tools=${prepared.tools.length}` : ''}` +
           `${prepared.generationParams ? ` genParams=${JSON.stringify(prepared.generationParams)}` : ''}` +
-          `${prepared.responseFormat ? ` responseFormat=${prepared.responseFormat.type}` : ''}`
+          `${prepared.responseFormat ? ` responseFormat=${prepared.responseFormat.type}` : ''}` +
+          `${prepared.kvCache !== undefined ? ' kvCache=named' : prepared.sdkKvCache === undefined ? ' kvCache=none' : ''}`
       )
 
-      if (streaming) {
-        const includeUsage = body.stream_options?.include_usage === true
-        await runStreaming(req, reply, prepared, includeUsage)
-        return
-      }
-      await runBlocking(req, reply, prepared)
+      await withNamedKvCache(prepared.kvCache, reply.raw, app.qvac.logger, async () => {
+        if (streaming) {
+          const includeUsage = body.stream_options?.include_usage === true
+          await runStreaming(req, reply, prepared, includeUsage)
+          return
+        }
+        await runBlocking(req, reply, prepared)
+      })
     }
   )
 }
@@ -231,8 +291,9 @@ async function runBlocking(
         // Auto-cache keys on the conversation prefix so a follow-up turn only
         // prefills the new tail instead of the whole history. The SDK normalizes
         // out think blocks before hashing, so a client that round-trips plain
-        // assistant text still hits the cache.
-        kvCache: true,
+        // assistant text still hits the cache. That lookup misses once the
+        // history ends in tool results, which a named session does not.
+        ...(p.sdkKvCache !== undefined ? { kvCache: p.sdkKvCache } : {}),
         ...(p.tools !== undefined ? { tools: p.tools } : {}),
         ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {}),
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
@@ -269,12 +330,13 @@ async function runBlocking(
         ...(thinking ? { reasoning: thinking } : {}),
         toolCalls,
         completionTokens,
-        ...(stats?.promptTokens !== undefined ? { promptTokens: stats.promptTokens } : {}),
+        ...promptUsage(drained.stats),
+        ...cacheOccupancy(p, drained),
         finishReason
       })
     )
   } finally {
-    await Promise.all(tmpPaths.map((path) => unlink(path).catch(() => undefined)))
+    await Promise.all(tmpPaths.map(removePrivateTempFile))
   }
 }
 
@@ -320,8 +382,8 @@ async function runStreaming(
         history: turnHistory,
         stream: true,
         captureThinking: true,
-        // See runBlocking: auto-cache the conversation prefix for cross-turn reuse.
-        kvCache: true,
+        // See runBlocking: a named session, auto-cache on the conversation prefix, or none.
+        ...(p.sdkKvCache !== undefined ? { kvCache: p.sdkKvCache } : {}),
         ...(p.tools !== undefined ? { tools: p.tools } : {}),
         ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {}),
         ...(p.responseFormat !== undefined ? { responseFormat: p.responseFormat } : {})
@@ -371,14 +433,15 @@ async function runStreaming(
     if (includeUsage) {
       const usage = buildUsage({
         completionTokens,
-        ...(stats?.promptTokens !== undefined ? { promptTokens: stats.promptTokens } : {})
+        ...promptUsage(drained.stats),
+        ...cacheOccupancy(p, drained)
       })
       sendSSE(raw, chatCompletionUsageChunk({ id, created, model: p.modelAlias, usage }))
     }
 
     endSSE(raw)
   } finally {
-    await Promise.all(tmpPaths.map((path) => unlink(path).catch(() => undefined)))
+    await Promise.all(tmpPaths.map(removePrivateTempFile))
   }
 }
 

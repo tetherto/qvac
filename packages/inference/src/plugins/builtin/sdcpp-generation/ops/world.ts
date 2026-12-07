@@ -1,3 +1,4 @@
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import fs, { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import WorldStableDiffusion from '@qvac/diffusion-cpp/world'
@@ -7,7 +8,8 @@ import { getEngineLogger } from '@/logging/index'
 import { getModel, getModelEntry } from '@/runtime/model-registry'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
-import { getCacheDir, generateShortHash, readImageDimensions } from '@/utils/index'
+import { generateShortHash, readImageDimensions } from '@/utils/index'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   InferenceCancelledError,
   ModelLoadFailedError,
@@ -24,6 +26,7 @@ import type {
   WorldStepStats,
   WorldStepStreamResponse
 } from '@/schemas/sdcpp-config'
+import type { TrackedRequest } from '@/schemas/request-base'
 
 // A step is ~1.8s and a scene is bounded by its encoder loads, so anything past
 // this means the native job is not progressing. Warn only — see settleInFlight.
@@ -157,21 +160,14 @@ const worldSessions = new WeakSet<object>()
  * constructed to read — comes from calling this ONCE per session and storing
  * the result in `files.scene`, not from the path being reproducible.
  *
- * No garbage collection, deliberately. `unload()` removes the pack, and so does
- * worker shutdown, so only a crash or SIGKILL leaks one — bounded at roughly
- * 10 MB per lost session, and never adopted by a later run because the name is
- * unique. The obvious mtime-based sweep is NOT safe here: a pack is written once
- * at promotion and never touched again, so a session walking for hours looks
- * exactly as old as an orphan, and ~/.qvac is shared across worker processes.
- * Doing this properly needs a liveness marker like the one
- * `planAutoCacheEvictions` gets from `activeCachePaths` in
- * `server/bare/ops/kv-cache-retention.ts`. Tracked as a follow-up rather than
- * guessed at here.
+ * `unload()` removes the pack, and so does worker shutdown. Packs sit in this
+ * process's run folder, which no other process uses while it runs, and the next
+ * process to take the folder clears any that a crash left behind.
  */
 export function worldScenePath(modelId: string): string {
   const session = generateShortHash(generateRandomRequestId())
   return path.join(
-    getCacheDir('world-scenes'),
+    getRunPath('world-scenes'),
     `${generateShortHash(modelId)}-${session}.safetensors`
   )
 }
@@ -569,10 +565,14 @@ interface SceneResponseWithStats {
 }
 
 export async function* worldStep(
-  request: WorldStepRequest
+  request: WorldStepRequest & TrackedRequest,
+  _inputStream?: AsyncIterable<Buffer>,
+  context?: PluginHandlerContext
 ): AsyncGenerator<WorldStepStreamResponse> {
   await using ctx = await getRequestRegistry().begin({
     requestId: request.requestId ?? generateRandomRequestId(),
+    sessionId: request.sessionId,
+    ...requestParent(context),
     kind: 'world',
     modelId: request.modelId
   })
@@ -742,10 +742,14 @@ export async function* worldStep(
 }
 
 export async function* worldCreateScene(
-  request: WorldSceneRequest
+  request: WorldSceneRequest & TrackedRequest,
+  _inputStream?: AsyncIterable<Buffer>,
+  context?: PluginHandlerContext
 ): AsyncGenerator<WorldSceneStreamResponse> {
   await using ctx = await getRequestRegistry().begin({
     requestId: request.requestId ?? generateRandomRequestId(),
+    sessionId: request.sessionId,
+    ...requestParent(context),
     kind: 'world',
     modelId: request.modelId
   })

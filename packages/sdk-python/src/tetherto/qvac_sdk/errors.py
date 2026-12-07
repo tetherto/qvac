@@ -26,8 +26,8 @@ from ._generated.error_codes import (
 )
 
 # Numeric codes come from the generated registries (contract/error-codes.json,
-# the SDK's schemas/sdk-errors-*.ts), so they can't drift from the TS side --
-# generate.py --check fails if a code moves. Only the codes Python references
+# the SDK's schemas/sdk-errors-*.ts), so they can't drift from the TS side.
+# Only the codes Python references
 # are aliased here; the class `name` strings below are the wire identities the
 # reconstructor matches on.
 _CODES = {**SERVER_ERROR_CODES, **CLIENT_ERROR_CODES, **REGISTRY_ERROR_CODES}
@@ -45,14 +45,25 @@ _CODE_MODEL_UNLOAD_FAILED = _CODES["MODEL_UNLOAD_FAILED"]
 _CODE_REQUEST_ID_CONFLICT = _CODES["REQUEST_ID_CONFLICT"]
 _CODE_REQUEST_NOT_FOUND = _CODES["REQUEST_NOT_FOUND"]
 _CODE_REQUEST_REJECTED_BY_POLICY = _CODES["REQUEST_REJECTED_BY_POLICY"]
+_CODE_DEADLINE_EXCEEDED = _CODES["DEADLINE_EXCEEDED"]
 _CODE_CONTEXT_OVERFLOW = _CODES["CONTEXT_OVERFLOW"]
 _CODE_DELETE_CACHE_FAILED = _CODES["DELETE_CACHE_FAILED"]
 _CODE_INVALID_DELETE_CACHE_PARAMS = _CODES["INVALID_DELETE_CACHE_PARAMS"]
 _CODE_MODEL_REGISTRY_QUERY_FAILED = _CODES["QVAC_MODEL_REGISTRY_QUERY_FAILED"]
 _CODE_MODEL_REGISTRY_MODEL_NOT_FOUND = _CODES["QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND"]
+_CODE_MODEL_REGISTRY_BUSY = _CODES["QVAC_MODEL_REGISTRY_BUSY"]
 _CODE_INVALID_RESPONSE_TYPE = _CODES["INVALID_RESPONSE_TYPE"]
 _CODE_STREAM_ENDED_WITHOUT_RESPONSE = _CODES["STREAM_ENDED_WITHOUT_RESPONSE"]
 _CODE_MODEL_TYPE_REQUIRED = _CODES["MODEL_TYPE_REQUIRED"]
+_CODE_SESSION_ID_CONFLICT = _CODES["SESSION_ID_CONFLICT"]
+_CODE_SESSION_NOT_OPEN = _CODES["SESSION_NOT_OPEN"]
+_CODE_MODEL_LEASED = _CODES["MODEL_LEASED"]
+_CODE_OWNER_ONLY = _CODES["OWNER_ONLY"]
+_CODE_MODEL_RECONFIGURED = _CODES["MODEL_RECONFIGURED"]
+_CODE_CAPABILITY_NOT_GRANTED = _CODES["CAPABILITY_NOT_GRANTED"]
+_CODE_SESSION_GRANT_INVALID = _CODES["SESSION_GRANT_INVALID"]
+_CODE_SESSION_INVALIDATED = _CODES["SESSION_INVALIDATED"]
+_CODE_MODEL_HANDLE_INVALIDATED = _CODES["MODEL_HANDLE_INVALIDATED"]
 _CODE_MODEL_SRC_TYPE_MISMATCH = _CODES["MODEL_SRC_TYPE_MISMATCH"]
 _CODE_SET_CONFIG_FAILED = _CODES["SET_CONFIG_FAILED"]
 _CODE_WORKER_CRASHED = _CODES["WORKER_CRASHED"]
@@ -169,6 +180,39 @@ class RequestRejectedByPolicyError(QvacError):
             message or reason or "Request rejected by policy",
             name="REQUEST_REJECTED_BY_POLICY",
             code=_CODE_REQUEST_REJECTED_BY_POLICY,
+            cause=cause,
+        )
+
+
+class DeadlineExceededError(QvacError):
+    """A deadline the runtime enforces passed. `boundary` names it: "queue"
+    (waiting for an admission slot), "load" (loading a model), "run" (from
+    admission to the end) or "idle" (time since the last progress).
+    `capability` is the capability contract the limit was configured under;
+    it is None for `load_model` and for a plugin handler outside every
+    contract."""
+
+    def __init__(
+        self,
+        request_id: str,
+        boundary: str,
+        timeout_ms: int,
+        capability: str | None = None,
+        model_id: str | None = None,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.request_id = request_id
+        self.boundary = boundary
+        self.timeout_ms = timeout_ms
+        self.capability = capability
+        self.model_id = model_id
+        super().__init__(
+            message
+            or f'Request "{request_id}" exceeded its {boundary} deadline of {timeout_ms}ms',
+            name="DEADLINE_EXCEEDED",
+            code=_CODE_DEADLINE_EXCEEDED,
             cause=cause,
         )
 
@@ -409,6 +453,35 @@ class ModelRegistryModelNotFoundError(QvacError):
         )
 
 
+class ModelRegistryBusyError(QvacError):
+    """Deprecated: no longer raised, since each app has its own registry
+    store. Kept so code that catches it still runs.
+
+    Another QVAC process kept the model registry longer than the call waits.
+
+    ``holder`` is ``"legacy"`` when that process runs an older SDK, which keeps
+    the registry until it exits, and ``"current"`` when it will hand the
+    registry over once its own registry work ends.
+    """
+
+    def __init__(
+        self,
+        holder: str,
+        waited_ms: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.holder = holder
+        self.waited_ms = waited_ms
+        super().__init__(
+            message or "another QVAC process is using the model registry",
+            name="QVAC_MODEL_REGISTRY_BUSY",
+            code=_CODE_MODEL_REGISTRY_BUSY,
+            cause=cause,
+        )
+
+
 class InvalidDeleteCacheParamsError(QvacError):
     def __init__(self, *, cause: Any = None) -> None:
         super().__init__(
@@ -425,6 +498,205 @@ class DeleteCacheFailedError(QvacError):
             str(message) if message else "delete cache failed",
             name="DELETE_CACHE_FAILED",
             code=_CODE_DELETE_CACHE_FAILED,
+            cause=cause,
+        )
+
+
+class SessionIdConflictError(QvacError):
+    """The worker already has a session with the id the client minted."""
+
+    def __init__(
+        self, session_id: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.session_id = session_id
+        super().__init__(
+            message or f'Session id "{session_id}" is already open',
+            name="SESSION_ID_CONFLICT",
+            code=_CODE_SESSION_ID_CONFLICT,
+            cause=cause,
+        )
+
+
+class SessionNotOpenError(QvacError):
+    """A request named a session the worker does not have open."""
+
+    def __init__(
+        self, session_id: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.session_id = session_id
+        super().__init__(
+            message or f'Session "{session_id}" is not open',
+            name="SESSION_NOT_OPEN",
+            code=_CODE_SESSION_NOT_OPEN,
+            cause=cause,
+        )
+
+
+class ModelLeasedError(QvacError):
+    """A config reload on a model another session holds a lease on."""
+
+    def __init__(
+        self,
+        model_id: str,
+        lease_count: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.model_id = model_id
+        self.lease_count = lease_count
+        super().__init__(
+            message
+            or (
+                f'Model "{model_id}" is held by {lease_count} other session(s); '
+                "it cannot be reconfigured while another session uses it"
+            ),
+            name="MODEL_LEASED",
+            code=_CODE_MODEL_LEASED,
+            cause=cause,
+        )
+
+
+class OwnerOnlyError(QvacError):
+    """An operation reserved for the runtime owner was called through a session."""
+
+    def __init__(
+        self,
+        operation: str,
+        session_id: str,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.operation = operation
+        self.session_id = session_id
+        super().__init__(
+            message
+            or (
+                f'Operation "{operation}" is reserved for the runtime owner; '
+                f'session "{session_id}" cannot call it'
+            ),
+            name="OWNER_ONLY",
+            code=_CODE_OWNER_ONLY,
+            cause=cause,
+        )
+
+
+class CapabilityNotGrantedError(QvacError):
+    """A session with a grant called an operation the grant does not cover.
+
+    `required` is the permission the call needs, or None for a plugin handler
+    that no capability contract of its plugin lists, which no grant can cover.
+    """
+
+    def __init__(
+        self,
+        operation: str,
+        session_id: str,
+        required: str | None,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.operation = operation
+        self.session_id = session_id
+        self.required = required
+        reason = (
+            "no capability contract lists it, so no grant covers it"
+            if required is None
+            else f'it needs the permission "{required}"'
+        )
+        super().__init__(
+            message or f'Session "{session_id}" may not call "{operation}": {reason}',
+            name="CAPABILITY_NOT_GRANTED",
+            code=_CODE_CAPABILITY_NOT_GRANTED,
+            cause=cause,
+        )
+
+
+class SessionGrantInvalidError(QvacError):
+    """An open_session whose grant names a permission the worker does not have."""
+
+    def __init__(
+        self,
+        session_id: str,
+        permission: str,
+        details: str,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.session_id = session_id
+        self.permission = permission
+        self.details = details
+        super().__init__(
+            message
+            or f'Session "{session_id}" was not opened: its grant is invalid: {details}',
+            name="SESSION_GRANT_INVALID",
+            code=_CODE_SESSION_GRANT_INVALID,
+            cause=cause,
+        )
+
+
+class ModelReconfiguredError(QvacError):
+    """A load whose configuration names a model that a reload has since
+    reconfigured, from a session that holds no lease on it."""
+
+    def __init__(
+        self, model_id: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.model_id = model_id
+        super().__init__(
+            message
+            or (
+                f'Model "{model_id}" was reconfigured after it was loaded and no '
+                "longer has the configuration this load asks for; load it again "
+                "once it is unloaded"
+            ),
+            name="MODEL_RECONFIGURED",
+            code=_CODE_MODEL_RECONFIGURED,
+            cause=cause,
+        )
+
+
+class SessionInvalidatedError(QvacError):
+    """A call on a `Session` after it was closed or its runtime was shut down.
+    Raised locally, before any wire traffic."""
+
+    def __init__(self, session_id: str, reason: str, *, cause: Any = None) -> None:
+        self.session_id = session_id
+        self.reason = reason
+        super().__init__(
+            f'Session "{session_id}" is no longer usable ({reason}); open a new session',
+            name="SESSION_INVALIDATED",
+            code=_CODE_SESSION_INVALIDATED,
+            cause=cause,
+        )
+
+
+OWNER_HANDLE_ID = "owner"
+"""The owner's `session_id` in `ModelHandleInvalidatedError`. It never goes on
+the wire."""
+
+
+class ModelHandleInvalidatedError(QvacError):
+    """A model id that a now-invalid `Session` loaded, or that the owner loaded
+    on a runtime that has since stopped (`session_id` is `OWNER_HANDLE_ID`);
+    the model went with it."""
+
+    def __init__(self, model_id: str, session_id: str, *, cause: Any = None) -> None:
+        self.model_id = model_id
+        self.session_id = session_id
+        super().__init__(
+            (
+                f'Model "{model_id}" was loaded on a runtime that has stopped; '
+                "load it again"
+                if session_id == OWNER_HANDLE_ID
+                else f'Model "{model_id}" was held by session "{session_id}", '
+                "which is no longer usable; load it again through a new session"
+            ),
+            name="MODEL_HANDLE_INVALIDATED",
+            code=_CODE_MODEL_HANDLE_INVALIDATED,
             cause=cause,
         )
 
@@ -563,6 +835,16 @@ def _reconstruct_request_not_found(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_registry_busy(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return ModelRegistryBusyError(
+        "legacy" if _str_field(fields, "holder") == "legacy" else "current",
+        _opt_num_field(fields, "waitedMs") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 def _reconstruct_registry_model_not_found(response: dict[str, Any]) -> QvacError:
     fields = _typed_fields(response)
     return ModelRegistryModelNotFoundError(
@@ -580,6 +862,19 @@ def _reconstruct_request_rejected(response: dict[str, Any]) -> QvacError:
         _str_field(fields, "kind"),
         _str_field(fields, "modelId"),
         _str_field(fields, "reason", str(response.get("message", ""))),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_deadline_exceeded(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return DeadlineExceededError(
+        _str_field(fields, "requestId"),
+        _str_field(fields, "boundary", "run"),
+        _opt_num_field(fields, "timeoutMs") or 0,
+        _opt_str_field(fields, "capability"),
+        _opt_str_field(fields, "modelId"),
         cause=response.get("cause"),
         message=_opt_str(response, "message"),
     )
@@ -622,13 +917,88 @@ def _reconstruct_inference_cancelled(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_session_id_conflict(response: dict[str, Any]) -> QvacError:
+    return SessionIdConflictError(
+        _str_field(_typed_fields(response), "sessionId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_not_open(response: dict[str, Any]) -> QvacError:
+    return SessionNotOpenError(
+        _str_field(_typed_fields(response), "sessionId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_model_leased(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return ModelLeasedError(
+        _str_field(fields, "modelId"),
+        _opt_num_field(fields, "leaseCount") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_owner_only(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return OwnerOnlyError(
+        _str_field(fields, "operation"),
+        _str_field(fields, "sessionId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_capability_not_granted(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return CapabilityNotGrantedError(
+        _str_field(fields, "operation"),
+        _str_field(fields, "sessionId"),
+        _opt_str_field(fields, "required"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_grant_invalid(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return SessionGrantInvalidError(
+        _str_field(fields, "sessionId"),
+        _str_field(fields, "permission"),
+        _str_field(fields, "details"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_model_reconfigured(response: dict[str, Any]) -> QvacError:
+    return ModelReconfiguredError(
+        _str_field(_typed_fields(response), "modelId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
+    "SESSION_ID_CONFLICT": _reconstruct_session_id_conflict,
+    "SESSION_NOT_OPEN": _reconstruct_session_not_open,
+    "MODEL_LEASED": _reconstruct_model_leased,
+    "OWNER_ONLY": _reconstruct_owner_only,
+    "CAPABILITY_NOT_GRANTED": _reconstruct_capability_not_granted,
+    "SESSION_GRANT_INVALID": _reconstruct_session_grant_invalid,
+    "MODEL_RECONFIGURED": _reconstruct_model_reconfigured,
     "INFERENCE_CANCELLED": _reconstruct_inference_cancelled,
     "REQUEST_ID_CONFLICT": _reconstruct_request_id_conflict,
     "REQUEST_NOT_FOUND": _reconstruct_request_not_found,
     "REQUEST_REJECTED_BY_POLICY": _reconstruct_request_rejected,
+    "DEADLINE_EXCEEDED": _reconstruct_deadline_exceeded,
     "CONTEXT_OVERFLOW": _reconstruct_context_overflow,
     "QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND": _reconstruct_registry_model_not_found,
+    "QVAC_MODEL_REGISTRY_BUSY": _reconstruct_registry_busy,
     "TRANSLATION_FAILED": _reconstruct_translation_failed,
 }
 
@@ -667,6 +1037,7 @@ __all__ = [
     "RequestIdConflictError",
     "RequestNotFoundError",
     "RequestRejectedByPolicyError",
+    "DeadlineExceededError",
     "ContextOverflowError",
     "CancelFailedError",
     "ModelLoadFailedError",
@@ -684,6 +1055,7 @@ __all__ = [
     "ModelUnloadFailedError",
     "ModelRegistryQueryFailedError",
     "ModelRegistryModelNotFoundError",
+    "ModelRegistryBusyError",
     "InvalidDeleteCacheParamsError",
     "InvalidCancelParamsError",
     "DeleteCacheFailedError",
@@ -691,5 +1063,14 @@ __all__ = [
     "WorkerStartupError",
     "WorkerCrashedError",
     "WorkerShutdownError",
+    "SessionIdConflictError",
+    "SessionNotOpenError",
+    "ModelLeasedError",
+    "ModelReconfiguredError",
+    "OwnerOnlyError",
+    "CapabilityNotGrantedError",
+    "SessionGrantInvalidError",
+    "SessionInvalidatedError",
+    "ModelHandleInvalidatedError",
     "reconstruct_error",
 ]

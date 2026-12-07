@@ -11,6 +11,11 @@ export interface SdConfigurationParams {
     llmPath?: string;
     llmVisionPath?: string;
     tokenizerPath?: string;
+    taesdPath?: string;
+    coremlDiffusionPath?: string;
+    coremlTextEncoderPath?: string;
+    coremlUnetPath?: string;
+    coremlTaeDecoderPath?: string;
     vaePath?: string;
     clipVisionPath?: string;
     esrganPath?: string;

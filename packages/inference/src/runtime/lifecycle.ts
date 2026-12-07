@@ -1,10 +1,10 @@
 import { closeRpcResources } from '@/handlers/rpc-server'
 import { initEnv, type EnvOptions } from '@/runtime/env'
-import { closeAllRagInstances } from '@/rag/index'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
+import { closeSeedingHyperdrives } from '@/handlers/load-model/hyperdrive'
 import { unloadAllModels } from '@/runtime/model-registry'
-import { closeRegistryClient } from '@/runtime/registry-client'
+import { closeRegistryClient, setRegistryShuttingDown } from '@/runtime/registry-client'
 import {
   clearAllLoggingStreams,
   startLogBuffering,
@@ -12,7 +12,9 @@ import {
 } from '@/runtime/logging-stream-registry'
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
+import { clearSessions } from '@/runtime/session-registry'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
+import { releaseRunSlot } from '@/runtime/app-storage'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
 import { destroyResourceCollector, initializeResourceCollector } from '@/resources/instance'
 
@@ -67,22 +69,27 @@ function clearRegistries(): void {
 /**
  * Run the shared cleanup body: clear plugin registries (each addon's
  * `releaseLogger` frees env-bound `js_ref_t` state), unload all loaded models
- * (each addon's `destroyInstance`), and close infra (swarm, RAG, downloads,
+ * (each addon's `destroyInstance`), and close infra (swarm, downloads,
  * registry client). Idempotent. Does not release the cache lock.
  */
 async function runCleanup(): Promise<void> {
   if (cleanupPromise) return cleanupPromise
   if (cleanupRan) return
   cleanupPromise = (async () => {
+    setRegistryShuttingDown(true)
     destroyResourceCollector()
+    // Root shutdown ends every caller session; their models go with
+    // `unloadAllModels` below and their requests with the engine.
+    clearSessions()
     clearRegistries()
     await Promise.allSettled([
       disposeAllVectorIndexes(),
-      closeAllRagInstances(),
       cleanupDownloads(),
       unloadAllModels(),
       closeRegistryClient()
     ])
+    // After the downloads: one that finishes while they wind down may still start seeding.
+    await closeSeedingHyperdrives()
     // Models may own buffers on our RPC servers. Release them before closing their sockets.
     await closeRpcResources()
     cleanupRan = true
@@ -106,6 +113,8 @@ export async function cleanupForTerminate(): Promise<void> {
   logger.info('🧹 Pre-terminate cleanup starting...')
   try {
     await runCleanup()
+    // The run folder's lock descriptors outlive the isolate; a next one in this process needs them free.
+    releaseRunSlot()
     logger.info('✅ Pre-terminate cleanup completed')
   } catch (error) {
     logger.error('❌ Error during pre-terminate cleanup:', error)
@@ -125,6 +134,8 @@ export async function close(): Promise<void> {
     throw error
   } finally {
     releaseCacheLock()
+    releaseRunSlot()
+    setRegistryShuttingDown(false)
     initialized = false
     cleanupRan = false
   }

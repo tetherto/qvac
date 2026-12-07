@@ -2,21 +2,33 @@ import type * as sdk from '@qvac/sdk'
 import type { DecideFn } from '@/serve/extensions/openai/adapters/decisions'
 import type { QvacContext } from '@/serve/core/context'
 import { createResponsesStore } from '@/serve/extensions/openai/adapters/responses-store'
-import { createChunkAttributionStore } from '@/serve/extensions/openai/adapters/chunk-attribution-store'
+import {
+  createRagBackend,
+  vectorStoreDirFor,
+  type RagBackend
+} from '@/serve/extensions/openai/adapters/rag-backend'
 import { createVectorStoresStore } from '@/serve/core/stores/vector-stores'
 import type { VectorStoresStore } from '@/serve/core/stores/vector-stores'
-import type { ChunkAttributionStore } from '@/serve/extensions/openai/adapters/chunk-attribution-store'
 import type { ResponsesStore } from '@/serve/extensions/openai/adapters/responses-store'
 import { createVideoJobsStore } from '@/serve/extensions/openai/video-jobs-store'
 import type { VideoJobsStore } from '@/serve/extensions/openai/video-jobs-store'
 import { tearDownJob } from '@/serve/extensions/openai/routes/videos'
 import { probeFfmpegAvailable } from '@/serve/lib/video-transcode'
+import {
+  createFineTuningJobsStore,
+  type FineTuningJobsStore
+} from '@/serve/extensions/openai/fine-tuning-jobs-store'
+import {
+  tearDownFineTuningJob,
+  type FineTuningOperations
+} from '@/serve/extensions/openai/fine-tuning-runtime'
 
 export interface OpenAIState {
   responsesStore: ResponsesStore
   vectorStores: VectorStoresStore
-  chunkAttributions: ChunkAttributionStore
+  ragBackend: RagBackend
   videoJobsStore: VideoJobsStore
+  fineTuningJobs: FineTuningJobsStore
   /** Set at server start: `true` when `ffmpeg` is on PATH (probed once).
    * Gates both video MP4 transcoding and audio mp3/opus/aac/flac encoding. */
   ffmpegAvailable: boolean
@@ -34,6 +46,10 @@ export interface OpenAIState {
   videoOverride?: typeof sdk.video
   /** Test seam — overrides `cancel()` from `@qvac/sdk` when set. */
   cancelOverride?: typeof sdk.cancel
+  /** Test seam — overrides `finetune()` from `@qvac/sdk` when set. */
+  fineTuningOverride?: FineTuningOperations
+  /** Test seam — overrides the 30 s pause deadline when set. */
+  fineTuningPauseMsOverride?: number
 }
 
 declare module '@/serve/core/context' {
@@ -45,6 +61,8 @@ declare module '@/serve/core/context' {
 export interface OpenAIExtensionOptions {
   decideOverride?: DecideFn
   transcribeOverride?: OpenAIState['transcribeOverride']
+  /** Test seam — where vector stores keep their data. */
+  vectorStoreDir?: string
 }
 
 export function openaiState(ctx: QvacContext): OpenAIState {
@@ -74,11 +92,19 @@ export async function createOpenAIState(
   const state: OpenAIState = {
     responsesStore: createResponsesStore(),
     vectorStores: createVectorStoresStore(),
-    chunkAttributions: createChunkAttributionStore(),
+    ragBackend: createRagBackend({
+      dir: options?.vectorStoreDir ?? vectorStoreDirFor(ctx.serveConfig.cacheDirectory)
+    }),
     videoJobsStore: createVideoJobsStore({
       onEvict: (job, reason) => {
         logger.warn(`video job evicted id=${job.id} reason=${reason} status=${job.status}`)
         tearDownJob(ctx, job)
+      }
+    }),
+    fineTuningJobs: createFineTuningJobsStore({
+      onEvict: (job, reason) => {
+        logger.warn(`fine-tuning job evicted id=${job.id} reason=${reason} status=${job.status}`)
+        void tearDownFineTuningJob(ctx, job)
       }
     }),
     ffmpegAvailable,
@@ -92,5 +118,9 @@ export async function createOpenAIState(
 }
 
 export function openaiBanners(state: OpenAIState): string[] {
-  return [state.responsesStore.bannerLine(), state.videoJobsStore.bannerLine()]
+  return [
+    state.responsesStore.bannerLine(),
+    state.videoJobsStore.bannerLine(),
+    state.fineTuningJobs.bannerLine()
+  ]
 }

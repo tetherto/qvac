@@ -34,7 +34,6 @@ const finetuneRun = (dependency: string, checks: Step[]): Step[] => [
           checkpointSaveSteps: 2,
           numberOfEpochs: '$params.numberOfEpochs',
           learningRate: 1e-5,
-          lrMin: 1e-8,
           assistantLossOnly: true,
           loraModules: '$params.loraModules?'
         }
@@ -93,7 +92,7 @@ export const finetuneStartComplete = createFinetuneTest(
   60000,
   ['smoke'],
   finetuneRun('finetune-llm', [
-    { project: { from: '$result', path: 'stats.global_steps', as: 'steps' } },
+    { project: { from: '$result', path: 'stats.globalSteps', as: 'steps' } },
     { assert: { on: '$steps', named: 'atLeast', with: { value: 1 } } },
     { assert: { on: '$progress', named: 'anyElementPositive', with: { field: 'loss' } } },
     {
@@ -196,7 +195,6 @@ export const finetuneErrorCases = createFinetuneTest(
             checkpointSaveSteps: 2,
             numberOfEpochs: 1,
             learningRate: 1e-5,
-            lrMin: 1e-8,
             assistantLossOnly: true,
             loraModules: '$params.loraModules'
           }
@@ -244,7 +242,7 @@ export const finetuneProgressLossSchema = createFinetuneTest(
             assert: {
               on: '$update',
               named: 'fieldsPresent',
-              with: { fields: ['current_epoch', 'current_batch', 'total_batches', 'is_train'] }
+              with: { fields: ['currentEpoch', 'currentBatch', 'totalBatches', 'isTrain'] }
             }
           }
         ]

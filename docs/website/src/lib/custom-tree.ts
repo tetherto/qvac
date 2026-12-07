@@ -172,6 +172,7 @@ const ecosystemChildren: Node[] = [
   intoCollection('SDK', '/sdk/', 'Code'),
   intoCollection('CLI', '/cli/', 'Terminal'),
   intoCollection('Model provider', '/cli/http-server/connection/', 'Server'),
+  intoCollection('RAG', '/rag/', 'ScanSearch'),
   offSite('Assistant app', 'https://qv.ac', 'MonitorPlay'),
   {
     type: 'separator',
@@ -188,7 +189,7 @@ const ecosystemChildren: Node[] = [
       { name: 'embed-llamacpp', url: '/ecosystem/addons/embed-llamacpp', type: 'page' },
       { name: 'translation-nmtcpp', url: '/ecosystem/addons/translation-nmtcpp', type: 'page' },
       { name: 'transcription-whispercpp', url: '/ecosystem/addons/transcription-whispercpp', type: 'page' },
-      { name: 'transcription-parakeet', url: '/ecosystem/addons/transcription-parakeet', type: 'page' },
+      { name: 'asr-ggml', url: '/ecosystem/addons/asr-ggml', type: 'page' },
       { name: 'tts-ggml', url: '/ecosystem/addons/tts-ggml', type: 'page' },
       { name: 'audiogen-ggml', url: '/ecosystem/addons/audiogen-ggml', type: 'page' },
       { name: 'diffusion-cpp', url: '/ecosystem/addons/diffusion-cpp', type: 'page' },
@@ -264,6 +265,7 @@ const resourcesChildren: Node[] = [
     type: 'page',
     icon: resolveIcon('Bug'),
   },
+  intoCollection('Migrate from the SDK RAG API', '/rag/migration/', 'ScanSearch'),
   offSite('Discord', 'https://discord.com/invite/tetherdev', 'MessageCircle'),
 ];
 
@@ -300,6 +302,11 @@ const COLLECTIONS: Collection[] = [
     name: 'CLI',
     description: 'Install the CLI and use every function of the tool',
     path: '/cli',
+  },
+  {
+    name: 'RAG',
+    description: 'Embedded ingestion and retrieval with @qvac/rag',
+    path: '/rag',
   },
   {
     name: 'Resources',

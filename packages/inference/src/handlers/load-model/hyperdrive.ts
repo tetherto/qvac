@@ -7,7 +7,7 @@ import Hyperdrive from 'hyperdrive'
 import type { Entry } from 'hyperdrive'
 import { type Readable, type Writable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   getModelsCacheDir,
   generateShortHash,
@@ -25,6 +25,11 @@ import {
   startOrJoinDownload,
   applyJoinedDownloadStats
 } from '@/handlers/load-model/download-manager'
+import {
+  acquireDownloadLock,
+  partialDownloadPath,
+  publishDownload
+} from '@/handlers/load-model/download-lock'
 import { getConfig } from '@/runtime/state'
 import {
   FileNotFoundError,
@@ -42,6 +47,7 @@ import {
   unregisterCorestore
 } from '@/runtime/runtime-lifecycle'
 import type { DownloadHooks } from '@/handlers/load-model/types'
+import { validateCachedFile } from '@/handlers/load-model/cached-file'
 import { Buffer } from 'bare-buffer'
 
 const logger = getEngineLogger()
@@ -66,7 +72,7 @@ interface ProgressContext {
 }
 
 function getCorestoreDir(hyperdriveKey: string): string {
-  return getQvacPath('corestore', hyperdriveKey)
+  return getRunPath('corestore', hyperdriveKey)
 }
 
 async function setupHyperdrive(
@@ -111,6 +117,16 @@ async function setupHyperdrive(
   })
 
   return { corestore, drive, swarm, corestoreDir }
+}
+
+// A seeded store stays open after its download, until the engine closes it.
+const seeding = new Set<HyperdriveSetup>()
+
+/** Close the stores kept open for seeding. Used by engine shutdown, before the run folder is released. */
+export async function closeSeedingHyperdrives(): Promise<void> {
+  const setups = [...seeding]
+  seeding.clear()
+  await Promise.allSettled(setups.map((setup) => cleanupHyperdrive(setup)))
 }
 
 async function cleanupHyperdrive(setup: HyperdriveSetup): Promise<void> {
@@ -236,46 +252,6 @@ async function validateFileExistence(drive: Hyperdrive, file: string) {
   }
 }
 
-async function validateCachedFile(
-  modelPath: string,
-  modelFileName: string,
-  expectedSize: number,
-  expectedChecksum?: string,
-  hooks?: DownloadHooks
-): Promise<string | null> {
-  try {
-    await fsPromises.access(modelPath)
-
-    const localStats = await fsPromises.stat(modelPath)
-    const localSize = localStats.size
-
-    // For hyperdrive: only validate if file is complete
-    // Partial files are ignored - corestore state is the source of truth for resume
-    if (localSize === expectedSize) {
-      logger.info(`✅ Model cached with correct size: ${modelPath}`)
-
-      // Validate against the expected checksum, reusing the digest only for unchanged files
-      if (expectedChecksum && expectedChecksum.length === 64) {
-        const checksum = await measureChecksum(modelPath, hooks)
-        if (checksum !== expectedChecksum) {
-          throw new ChecksumValidationFailedError(
-            `${modelFileName}. Expected: ${expectedChecksum}. Actual: ${checksum}. File may be corrupted`
-          )
-        }
-      }
-      logger.info(`✅ Model already cached and size validated: ${modelPath}`)
-      return modelPath
-    }
-
-    // File exists but incomplete - will be overwritten during download
-    // Resume state will be determined by corestore blocks, not file size
-    return null
-  } catch {
-    // Model doesn't exist, need to download
-    return null
-  }
-}
-
 async function downloadSingleFileToFilesystem(
   modelPath: string,
   modelFileName: string,
@@ -368,15 +344,18 @@ async function downloadSingleFileToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial file if user explicitly requested clearCache
     if (signal?.aborted && shouldClearCache?.()) {
+      const partialPath = partialDownloadPath(modelPath)
       try {
-        await fsPromises.unlink(modelPath)
+        await fsPromises.unlink(partialPath)
       } catch (cleanupError) {
         logger.debug('Failed to delete partial model file during cleanup', {
-          path: modelPath,
+          path: partialPath,
           error: cleanupError
         })
       }
@@ -385,7 +364,8 @@ async function downloadSingleFileToFilesystem(
   }
 }
 
-async function downloadAndValidateFile(
+// Exported for tests.
+export async function downloadAndValidateFile(
   drive: Hyperdrive,
   sourceFileName: string,
   targetFilePath: string,
@@ -451,14 +431,18 @@ async function downloadAndValidateFile(
 
   blobs.core.on('download', progressHandler)
 
+  const partialPath = partialDownloadPath(targetFilePath)
   let readStream: Readable | undefined
   let writeStream: Writable | undefined
+  let writeStreamClosed: Promise<void> | undefined
 
   try {
-    // Download blocks and stream to file
+    // Stream to the partial file; it is published after the checks below.
     drive.download(targetPath)
     readStream = drive.createReadStream(targetPath) as unknown as Readable
-    writeStream = fs.createWriteStream(targetFilePath) as unknown as Writable
+    const partialStream = fs.createWriteStream(partialPath) as unknown as Writable
+    writeStreamClosed = new Promise<void>((resolve) => partialStream.once('close', resolve))
+    writeStream = partialStream
 
     readStream.pipe(writeStream)
 
@@ -473,7 +457,7 @@ async function downloadAndValidateFile(
     blobs.core.off('download', progressHandler)
 
     // Validate file size
-    const stats = await fsPromises.stat(targetFilePath)
+    const stats = await fsPromises.stat(partialPath)
     if (stats.size !== fileSizeToValidate) {
       throw new ChecksumValidationFailedError(
         `${path.basename(targetFilePath)}. File size mismatch: expected ${fileSizeToValidate}, got ${stats.size}`
@@ -482,9 +466,9 @@ async function downloadAndValidateFile(
 
     // Validate checksum
     if (expectedChecksum && expectedChecksum.length === 64) {
-      const checksum = await measureChecksum(targetFilePath, hooks)
+      const checksum = await measureChecksum(partialPath, hooks)
       if (checksum !== expectedChecksum) {
-        await fsPromises.unlink(targetFilePath)
+        await fsPromises.unlink(partialPath)
         throw new ChecksumValidationFailedError(
           `${path.basename(targetFilePath)}. Expected: ${expectedChecksum}. Actual: ${checksum}`
         )
@@ -492,12 +476,16 @@ async function downloadAndValidateFile(
     } else if (!expectedChecksum) {
       logger.warn(`⚠️  No checksum available for validation`)
     }
+
+    await publishDownload(targetFilePath)
   } catch (error) {
     if (readStream) {
       readStream.destroy()
     }
     if (writeStream) {
+      // Let an in-flight write land before the caller can release its lock.
       writeStream.destroy()
+      await writeStreamClosed
     }
     blobs.core.off('download', progressHandler)
     throw error
@@ -702,6 +690,8 @@ async function downloadShardedFilesToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial files if user explicitly requested clearCache
@@ -729,6 +719,7 @@ export async function downloadModelFromHyperdrive(
   const result = startOrJoinDownload(
     downloadKey,
     async (ctx) => {
+      await using _downloadLock = await acquireDownloadLock(downloadKey, ctx.signal)
       if (shardInfo.isSharded && model?.shardMetadata) {
         const hooksWithCacheHit: DownloadHooks = {
           ...hooks,
@@ -742,7 +733,7 @@ export async function downloadModelFromHyperdrive(
           }
         }
 
-        return downloadShardedFilesToFilesystem(
+        return await downloadShardedFilesToFilesystem(
           hyperdriveKey,
           modelFileName,
           model.shardMetadata,

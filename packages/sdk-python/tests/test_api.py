@@ -1,7 +1,6 @@
 """Unit tests for tetherto.qvac_sdk.api's hand-written wrappers: pure request-shaping and
-response-validation logic, so these run against a fake transport rather than
-a spawned worker (see test_bare_rpc_transport.py / test_conformance.py for the
-real end-to-end coverage)."""
+response-validation logic, so these run against a fake transport. The
+shared e2e catalog in packages/sdk-e2e covers them against a real worker."""
 
 from __future__ import annotations
 
@@ -98,14 +97,25 @@ async def test_unload_model_raises_on_failure():
 
 async def test_invoke_plugin_unwraps_result():
     transport = FakeTransport({"type": "pluginInvoke", "result": {"ok": True}})
-    result = await api.invoke_plugin(transport, "model-1", "vlaRun", params={"x": 1})
+    result = await api.invoke_plugin(
+        transport, "model-1", "vlaRun", params={"x": 1}, request_id="req-vla"
+    )
     assert result == {"ok": True}
     assert transport.sent == {
         "type": "pluginInvoke",
         "modelId": "model-1",
         "handler": "vlaRun",
         "params": {"x": 1},
+        "requestId": "req-vla",
     }
+
+
+async def test_invoke_plugin_mints_a_request_id_when_omitted():
+    transport = FakeTransport({"type": "pluginInvoke", "result": None})
+    await api.invoke_plugin(transport, "model-1", "vlaHparams")
+    assert transport.sent is not None
+    assert isinstance(transport.sent["requestId"], str)
+    assert transport.sent["requestId"]
 
 
 async def test_invoke_plugin_stream_skips_done_chunk():

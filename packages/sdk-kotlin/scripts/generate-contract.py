@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the Kotlin client contract from the shared QVAC artifacts.
+"""Generate the Kotlin client contract into build/generated/contract/kotlin,
+the source directory Gradle's generateContract task adds to commonMain, from
+the SDK contract that `npm run contract:export` writes to ../sdk/contract/.
+Exporting the contract needs the SDK's dependencies installed and
+@qvac/inference built.
 
 Usage:
-  python3 scripts/generate-contract.py
-  python3 scripts/generate-contract.py --check
+  python3 scripts/generate-contract.py    # export the contract, then write the client
 
 The generated Kotlin source is intentionally boring: it contains only
 serialization models, constants, registries, and method metadata. Runtime
@@ -12,18 +15,21 @@ behavior remains in hand-written common Kotlin code.
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
-from contract_types import TypeGraph, render_schema_methods
+from contract_types import TypeGraph, literal, render_schema_methods
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 CONTRACT_ROOT = PACKAGE_ROOT.parent / "sdk" / "contract"
-OUTPUT_ROOT = PACKAGE_ROOT / "src/commonMain/kotlin/io/tether/qvac/sdk/generated"
+SOURCE_ROOT = PACKAGE_ROOT / "build/generated/contract/kotlin"
+OUTPUT_ROOT = SOURCE_ROOT / "io/tether/qvac/sdk/generated"
 TYPE_NAMES = PACKAGE_ROOT / "scripts/schema-type-names.json"
+RELEASED_TYPE_NAMES = PACKAGE_ROOT / "scripts/released-type-names.json"
 
 
 def read_json(name: str):
@@ -76,6 +82,7 @@ def render_methods(manifest: dict, schema: dict) -> str:
         "    val responseType: String,",
         "    val progressResponseType: String? = null,",
         "    val progressCondition: String? = null,",
+        "    val ownerOnly: Boolean = false,",
         ")",
         "",
         "object QvacMethods {",
@@ -106,6 +113,7 @@ def render_methods(manifest: dict, schema: dict) -> str:
             f"        responseType = {json.dumps(response_type)},",
             f"        progressResponseType = {progress_type},",
             f"        progressCondition = {condition},",
+            f"        ownerOnly = {'true' if method.get('ownerOnly') else 'false'},",
             "    )",
         ])
     lines.extend(["", "    val all: List<QvacMethodDescriptor> = listOf("])
@@ -142,8 +150,18 @@ def render_models_registry(catalog: dict) -> str:
     for name, type_name in fields:
         lines.append(f"    val {name}: {type_name},")
     lines.extend([")", "", "object Models {"])
+    has_aliases = False
     for constant_name in sorted(catalog):
         entry = catalog[constant_name]
+        if entry.get("deprecated"):
+            # A compatibility alias: a renamed model's constant kept under its
+            # old name. contract/models.json names the canonical replacement.
+            replacement = entry.get("replacedBy")
+            if replacement not in catalog or catalog[replacement].get("deprecated"):
+                raise ValueError(f"Deprecated model constant {constant_name} is not replaced by a canonical constant: {replacement!r}")
+            target = kotlin_identifier(replacement)
+            lines.append(f"    @Deprecated({literal(f'Use {target}. Loads the same model.')}, ReplaceWith({literal(target)}))")
+            has_aliases = True
         lines.append(f"    val {kotlin_identifier(constant_name)} = ModelConstant(")
         for field_name, _ in fields:
             value = entry[field_name]
@@ -153,6 +171,9 @@ def render_models_registry(catalog: dict) -> str:
                 rendered = str(value)
             lines.append(f"        {field_name} = {rendered},")
         lines.extend(["    )", ""])
+    # `all` still lists the aliases, so code that iterates it keeps working.
+    if has_aliases:
+        lines.append('    @Suppress("DEPRECATION")')
     lines.extend(["    val all: List<ModelConstant> = listOf("])
     for constant_name in sorted(catalog):
         lines.append(f"        {kotlin_identifier(constant_name)},")
@@ -249,7 +270,9 @@ def render_exception_types(codes: dict) -> str:
 
 
 def generated_files() -> dict[str, str]:
-    graph = TypeGraph(read_json("schema.json"), json.loads(TYPE_NAMES.read_text(encoding="utf-8")))
+    graph = TypeGraph(read_json("schema.json"), json.loads(TYPE_NAMES.read_text(encoding="utf-8")),
+                      read_json("legacy-keys.json"),
+                      json.loads(RELEASED_TYPE_NAMES.read_text(encoding="utf-8")))
     return {
         "schema/SchemaTypes.kt": graph.render(),
         "schema/SchemaMethods.kt": render_schema_methods(graph, read_json("manifest.json")),
@@ -262,26 +285,20 @@ def generated_files() -> dict[str, str]:
     }
 
 
+def export_contract() -> None:
+    npm = shutil.which("npm")
+    if npm is None:
+        raise SystemExit("npm is not on PATH; the SDK contract is exported with it")
+    subprocess.run([npm, "run", "contract:export"], cwd=CONTRACT_ROOT.parent, check=True)
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    export_contract()
     files = generated_files()
-    mismatches: list[str] = []
-    if not args.check:
-        OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
-        for name, content in files.items():
-            (OUTPUT_ROOT / name).parent.mkdir(parents=True, exist_ok=True)
-            (OUTPUT_ROOT / name).write_text(content, encoding="utf-8")
-        return 0
+    shutil.rmtree(SOURCE_ROOT, ignore_errors=True)
     for name, content in files.items():
-        path = OUTPUT_ROOT / name
-        if not path.exists() or path.read_text(encoding="utf-8") != content:
-            mismatches.append(str(path))
-    if mismatches:
-        print("Generated Kotlin contract is stale:")
-        print("\n".join(mismatches))
-        return 1
+        (OUTPUT_ROOT / name).parent.mkdir(parents=True, exist_ok=True)
+        (OUTPUT_ROOT / name).write_text(content, encoding="utf-8")
     return 0
 
 

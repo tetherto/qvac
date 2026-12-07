@@ -5,6 +5,7 @@
 // graph only depends on ggml; backend selection and input decoding live in
 // BridgeDepthModel.
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -21,6 +22,11 @@ namespace classification_ggml::bridgedepth {
 inline constexpr int PAD_DIVISOR = 16;
 // Smallest side accepted; the mono patch grid is H/16 x W/16 after padding.
 inline constexpr int MIN_SIDE = 32;
+// Padded input sizes that keep a slot between infer() calls, least recently
+// used out. Four covers a few cameras of different sizes. A slot holds the
+// memory the size's graph is built in and the size's host inputs (masks and
+// indices), see BridgeDepthGraph::heldSizeSlotBytes.
+inline constexpr size_t SIZE_SLOT_LIMIT = 4;
 
 // InputPadder(mode="nmrf"): replicate padding on the top and the right only.
 struct Padding {
@@ -42,6 +48,18 @@ interpolatePosEmbed(const std::vector<float>& table, int grid, int ph, int pw);
 // Device or memory failures, as opposed to a bad file or input.
 struct ResourceError : std::runtime_error {
   using std::runtime_error::runtime_error;
+};
+
+// Host memory the caller holds around infer(), by phase, for measure().
+struct CallerHostBytes {
+  // Held through every phase of the job, such as the input buffers.
+  uint64_t jobBytes = 0;
+  // Before the run: decoding the views and building the planar ones.
+  uint64_t prepareBytes = 0;
+  // After the run, while the returned disparity is still held.
+  uint64_t afterRunBytes = 0;
+  // After the returned disparity is freed, such as the output handed to JS.
+  uint64_t outputBytes = 0;
 };
 
 class BridgeDepthGraph {
@@ -68,11 +86,18 @@ public:
 
   // Mode::Measure only. The buffers the load plus one infer() of an h x w
   // pair on a fresh graph would allocate, sized from the same graph infer()
-  // builds.
-  MeasuredBuffers measure(int h, int w);
+  // builds, with `caller` added to the host phases it falls in. The host
+  // bytes include the slot this size keeps after the run (sizeSlotBytes),
+  // one slot only: a caller that cycles through k padded sizes holds
+  // min(k, SIZE_SLOT_LIMIT) slots, one per size.
+  MeasuredBuffers measure(int h, int w, const CallerHostBytes& caller = {});
   // The buffers held after the last infer(). The scheduler buffers only grow,
   // so after several sizes this is the largest need of each buffer.
   [[nodiscard]] BufferFootprint allocatedBuffers() const;
+  // Host bytes the live size slots hold: per slot, the graph memory reserved
+  // whole and the size's host inputs. measure() reports one slot as
+  // sizeSlotBytes.
+  [[nodiscard]] uint64_t heldSizeSlotBytes() const;
 
   [[nodiscard]] size_t weightBytes() const;
   // Compute nodes the scheduler put on the CPU in the last run while a non-CPU

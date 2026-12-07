@@ -1,6 +1,7 @@
 import test from 'brittle'
 import { createCompletionNormalizer, MAX_TOOL_FRAME_CHARS } from '@/utils/completion-normalizer'
 import type { CompletionEvent, NormalizerConfig, PluginCapabilities, Tool } from '@/schemas'
+import { parseToolCalls } from '@/utils/tools'
 
 const NONE_CAPS: PluginCapabilities = {
   toolCalling: 'none',
@@ -252,6 +253,45 @@ test('valid framed tool call: emits toolCall, no content for markup', (t) => {
   t.alike(texts(events, 'contentDelta'), ['Before ', ' After'])
 })
 
+test('a framed call followed by more prose is an example where the call ends the turn', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL], toolDialect: 'qwen35' })
+  )
+  const frame = `<tool_call>${JSON.stringify({ name: 'echo', arguments: { msg: 'hi' } })}</tool_call>`
+  const events = [...pushAll(n, [`Call it like ${frame} and wait.`]), ...n.finish()]
+
+  t.is(events.filter((e) => e.type === 'toolCall').length, 0)
+  t.is(events.filter((e) => e.type === 'toolError').length, 0)
+  t.is(texts(events, 'contentDelta').join(''), `Call it like ${frame} and wait.`)
+})
+
+test('a demoted example is not made again from the final parse', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL], toolDialect: 'qwen35' })
+  )
+  const call = { name: 'echo', arguments: { msg: 'hi' } }
+  const events = [
+    ...pushAll(n, [`Like <tool_call>${JSON.stringify(call)}</tool_call> this.`]),
+    ...n.finish({ toolCalls: [{ id: 'call_x', ...call }] })
+  ]
+  t.is(events.filter((e) => e.type === 'toolCall').length, 0)
+})
+
+test('calls separated by whitespace and protocol tokens are all made', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL], toolDialect: 'qwen35' })
+  )
+  const frame = (msg: string) =>
+    `<tool_call>${JSON.stringify({ name: 'echo', arguments: { msg } })}</tool_call>`
+  const events = [
+    ...pushAll(n, [`${frame('a')}\n`, '<|im_', 'end|>', `\n${frame('b')}`, '\n']),
+    ...n.finish()
+  ]
+  const calls = events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments] : []))
+  t.alike(calls, [{ msg: 'a' }, { msg: 'b' }])
+  t.is(texts(events, 'contentDelta').join(''), '')
+})
+
 test('invalid framed tool call: emits toolError and fails open as content', (t) => {
   const n = createCompletionNormalizer(
     baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL] })
@@ -445,10 +485,13 @@ test('dedupe: repeated identical calls from same source are preserved', (t) => {
   const nFramed = createCompletionNormalizer(
     baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL] })
   )
-  const framedEvents = pushAll(nFramed, [
-    `<tool_call>${toolJson}</tool_call>`,
-    `<tool_call>${toolJson}</tool_call>`
-  ])
+  const framedEvents = [
+    ...pushAll(nFramed, [
+      `<tool_call>${toolJson}</tool_call>`,
+      `<tool_call>${toolJson}</tool_call>`
+    ]),
+    ...nFramed.finish()
+  ]
   t.is(
     framedEvents.filter((e) => e.type === 'toolCall').length,
     2,
@@ -466,7 +509,7 @@ test('cross-token marker: <tool_call> split across pushes is still detected', (t
   const toolJson = JSON.stringify({ name: 'echo', arguments: { msg: 'hi' } })
 
   const events = [
-    ...pushAll(n, ['Before <tool_', 'call>', toolJson, '</tool_', 'call> After']),
+    ...pushAll(n, ['Before <tool_', 'call>', toolJson, '</tool_', 'call>']),
     ...n.finish()
   ]
 
@@ -476,7 +519,7 @@ test('cross-token marker: <tool_call> split across pushes is still detected', (t
     'frame detected despite split markers'
   )
   const content = texts(events, 'contentDelta').join('')
-  t.is(content, 'Before  After', 'no marker bytes leak into content')
+  t.is(content, 'Before ', 'no marker bytes leak into content')
 })
 
 test('cross-token marker: <think> split across pushes still strips correctly', (t) => {
@@ -502,7 +545,7 @@ test('pythonic streaming: wrapped frame emits toolCall mid-stream', (t) => {
   )
 
   const text = `<|tool_call_start|>[get_weather(city="Paris", country="FR")]<|tool_call_end|>`
-  const events = pushAll(n, [text])
+  const events = [...pushAll(n, [text]), ...n.finish()]
 
   const tools = events.filter((e) => e.type === 'toolCall')
   t.is(tools.length, 1)
@@ -521,11 +564,10 @@ test('pythonic streaming: wrapped marker split across pushes still detected', (t
     })
   )
 
-  const events = pushAll(n, [
-    '<|tool_',
-    `call_start|>[get_weather(city="Lima")]<|tool_call_`,
-    'end|>'
-  ])
+  const events = [
+    ...pushAll(n, ['<|tool_', `call_start|>[get_weather(city="Lima")]<|tool_call_`, 'end|>']),
+    ...n.finish()
+  ]
 
   const tools = events.filter((e) => e.type === 'toolCall')
   t.is(tools.length, 1, 'wrapped pythonic frame detected across split markers')
@@ -907,10 +949,13 @@ test('qwen35 streaming: marker split across pushes still detected', (t) => {
       toolDialect: 'qwen35'
     })
   )
-  const events = pushAll(n, [
-    '<tool_',
-    'call><function=get_weather><parameter=city>Lima</parameter></function></tool_call>'
-  ])
+  const events = [
+    ...pushAll(n, [
+      '<tool_',
+      'call><function=get_weather><parameter=city>Lima</parameter></function></tool_call>'
+    ]),
+    ...n.finish()
+  ]
   const toolEvents = events.filter((e) => e.type === 'toolCall')
   t.is(toolEvents.length, 1, 'qwen35 frame detected across split marker')
 })
@@ -989,18 +1034,18 @@ test('dsml streaming: tool frame emits toolCall mid-stream', (t) => {
   t.absent(contentJoined.includes('｜DSML｜'), 'raw DSML must not leak into content')
 })
 
-test('dsml streaming: content around the tool frame is preserved', (t) => {
+test('dsml streaming: content before the tool frame is preserved', (t) => {
   const n = createCompletionNormalizer(dsmlConfig())
   const events = [
     ...pushAll(n, [
       'Let me check. ',
       `<｜DSML｜tool_calls><｜DSML｜invoke name="get_weather"><｜DSML｜parameter name="city" string="true">Tokyo</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`,
-      ' Done.'
+      '\n'
     ]),
     ...n.finish()
   ]
   t.is(events.filter((e) => e.type === 'toolCall').length, 1)
-  t.is(texts(events, 'contentDelta').join(''), 'Let me check.  Done.')
+  t.is(texts(events, 'contentDelta').join(''), 'Let me check. ')
 })
 
 test('dsml streaming: markers split across pushes still detected', (t) => {
@@ -1083,13 +1128,16 @@ test('dsml streaming: reasoning is captured and kept out of content', (t) => {
 
 test('dsml streaming: wrapper-less invoke is framed and emits toolCall mid-stream', (t) => {
   const n = createCompletionNormalizer(dsmlConfig())
-  const events = pushAll(n, [
-    '<｜DSML｜invoke name="get_weather">',
-    '<｜DSML｜parameter name="city" string="true">Tokyo</｜DSML｜parameter>',
-    '</｜DSML｜invoke>'
-  ])
+  const events = [
+    ...pushAll(n, [
+      '<｜DSML｜invoke name="get_weather">',
+      '<｜DSML｜parameter name="city" string="true">Tokyo</｜DSML｜parameter>',
+      '</｜DSML｜invoke>'
+    ]),
+    ...n.finish()
+  ]
   const toolEvents = events.filter((e) => e.type === 'toolCall')
-  t.is(toolEvents.length, 1, 'wrapper-less invoke emits toolCall before finish')
+  t.is(toolEvents.length, 1, 'wrapper-less invoke emits toolCall')
   t.is((toolEvents[0] as { call: { name: string } }).call.name, 'get_weather')
   t.alike((toolEvents[0] as { call: { arguments: unknown } }).call.arguments, { city: 'Tokyo' })
   t.is(texts(events, 'contentDelta').join(''), '', 'no markup leaks into contentDelta')
@@ -1217,4 +1265,568 @@ test('dsml streaming: wrapper-less invoke pushed one character at a time', (t) =
   t.is(toolEvents.length, 1, 'frame detected across single-character pushes')
   t.alike((toolEvents[0] as { call: { arguments: unknown } }).call.arguments, { city: 'Lima' })
   t.is(n.getAccumulated().contentText, '', 'no marker leak')
+})
+
+const QWEN_CALL =
+  '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'
+
+function qwenThinkingConfig(overrides?: Partial<NormalizerConfig>) {
+  return baseConfig({
+    capabilities: TEXT_PARSE_CAPS,
+    tools: [GET_WEATHER_TOOL],
+    toolDialect: 'qwen35',
+    captureThinking: true,
+    ...overrides
+  })
+}
+
+function chunksOf(text: string, size: number) {
+  const out: string[] = []
+  for (let i = 0; i < text.length; i += size) out.push(text.slice(i, i + size))
+  return out
+}
+
+function joined(events: CompletionEvent[], type: string) {
+  return texts(events, type).join('')
+}
+
+test('open <think>: a tool call ends the reasoning without </think>', (t) => {
+  const raw = `<think>\nLet me check the weather.\n\n${QWEN_CALL}`
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const streamed = pushAll(n, chunksOf(raw, size))
+    const call = { id: 'call_0', name: 'get_weather', arguments: { city: 'Paris' } }
+    const events = [...streamed, ...n.finish({ toolCalls: [call], stopReason: 'eos' })]
+
+    t.is(joined(events, 'thinkingDelta'), 'Let me check the weather.', `chunk ${size}: thinking`)
+    t.is(joined(events, 'contentDelta'), '', `chunk ${size}: no content`)
+    t.is(events.filter((e) => e.type === 'toolCall').length, 1, `chunk ${size}: not repeated`)
+    t.is(events.filter((e) => e.type === 'toolError').length, 0, `chunk ${size}: no error`)
+  }
+})
+
+test('open <think>: several tool calls and a late </think>', (t) => {
+  const second = QWEN_CALL.replace('Paris', 'Lima')
+  const raw = `<think>\nTwo cities.\n${QWEN_CALL}\n${second}\n</think>\n\nChecking both.`
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+
+    t.is(joined(events, 'thinkingDelta'), 'Two cities.', `chunk ${size}: thinking`)
+    t.is(joined(events, 'contentDelta'), 'Checking both.', `chunk ${size}: content`)
+    t.is(events.filter((e) => e.type === 'toolCall').length, 2, `chunk ${size}: two calls`)
+  }
+})
+
+test('open <think>: a complete call quoted in the reasoning is not made', (t) => {
+  const hermesCall =
+    '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n</tool_call>'
+  for (const [toolDialect, call] of [
+    ['hermes', hermesCall],
+    ['qwen35', QWEN_CALL]
+  ] as const) {
+    const raw = `<think>\nI'd use ${call} once I know the city.\n</think>\n\nWhich city?`
+    for (const size of [raw.length, 3, 1]) {
+      const n = createCompletionNormalizer(qwenThinkingConfig({ toolDialect }))
+      const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+      const id = `${toolDialect} chunk ${size}`
+
+      t.is(
+        joined(events, 'thinkingDelta'),
+        `I'd use ${call} once I know the city.`,
+        `${id}: thinking`
+      )
+      t.is(joined(events, 'contentDelta'), 'Which city?', `${id}: content`)
+      t.is(events.filter((e) => e.type === 'toolCall').length, 0, `${id}: no call`)
+    }
+  }
+})
+
+test('open <think>: a call drafted in the reasoning and then made is emitted once', (t) => {
+  const raw = `<think>\nPlan: ${QWEN_CALL}\nLooks right.\n</think>\n\n${QWEN_CALL}`
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+
+    t.is(events.filter((e) => e.type === 'toolCall').length, 1, `chunk ${size}: one call`)
+    t.is(joined(events, 'contentDelta'), '', `chunk ${size}: no content`)
+    t.ok(joined(events, 'thinkingDelta').endsWith('Looks right.'), `chunk ${size}: thinking`)
+  }
+})
+
+test('open <think>: text after a call in a block that never closes is the reply', (t) => {
+  const raw = `<think>\nLet me check.\n${QWEN_CALL}\nChecking Paris now.`
+  const call = { id: 'call_0', name: 'get_weather', arguments: { city: 'Paris' } }
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [
+      ...pushAll(n, chunksOf(raw, size)),
+      ...n.finish({ toolCalls: [call], stopReason: 'eos' })
+    ]
+
+    t.is(events.filter((e) => e.type === 'toolCall').length, 1, `chunk ${size}: one call`)
+    t.is(joined(events, 'contentDelta'), 'Checking Paris now.', `chunk ${size}: content`)
+  }
+})
+
+test('open <think>: a call quoted in closed reasoning does not block the same call made later', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig({ toolDialect: 'pythonic' }))
+  const raw = `<think>\nI'd use <|tool_call_start|>[get_weather(city="Paris")]<|tool_call_end|> once I know the city.\n</think>\n\n[get_weather(city="Paris")]`
+  const call = { id: 'call_0', name: 'get_weather', arguments: { city: 'Paris' } }
+  const events = [
+    ...pushAll(n, chunksOf(raw, 3)),
+    ...n.finish({ toolCalls: [call], stopReason: 'eos' })
+  ]
+
+  t.is(events.filter((e) => e.type === 'toolCall').length, 1)
+})
+
+test('open <think>: a held call is returned to reasoning when the turn errors', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig())
+  const events = [
+    ...pushAll(n, [`<think>\nLet me check.\n${QWEN_CALL}`]),
+    ...n.finish({ error: { message: 'boom' } })
+  ]
+
+  t.is(events.filter((e) => e.type === 'toolCall').length, 0)
+  t.ok(joined(events, 'thinkingDelta').endsWith('</tool_call>'))
+})
+
+test('open <think>: a partial marker buffered after a held call is kept on cutoff', (t) => {
+  const raw = `<think>\nLet me check.\n${QWEN_CALL}\n</thi`
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'length' })]
+
+    t.is(events.filter((e) => e.type === 'toolCall').length, 1, `chunk ${size}: one call`)
+    t.ok(joined(events, 'thinkingDelta').endsWith('</thi'), `chunk ${size}: tail kept`)
+    t.is(joined(events, 'contentDelta'), '', `chunk ${size}: no content`)
+  }
+})
+
+test('open <think>: calls left in a block that never closes keep their order and count', (t) => {
+  const callFor = (city: string) => QWEN_CALL.replace('Paris', city)
+  for (const cities of [
+    ['Paris', 'Rome'],
+    ['Paris', 'Paris'],
+    ['Paris', 'Rome', 'Oslo']
+  ]) {
+    const [first, ...rest] = cities.map(callFor)
+    const raw = `<think>\n${first}\nAnd one more.\n${rest.join('\n')}`
+    const parsed = cities.map((city, i) => ({
+      id: `call_${i}`,
+      name: 'get_weather',
+      arguments: { city }
+    }))
+    for (const size of [raw.length, 3, 1]) {
+      const n = createCompletionNormalizer(qwenThinkingConfig())
+      const events = [
+        ...pushAll(n, chunksOf(raw, size)),
+        ...n.finish({ toolCalls: parsed, stopReason: 'eos' })
+      ]
+      const made = events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments['city']] : []))
+
+      t.alike(made, cities, `${cities.join(',')} chunk ${size}`)
+    }
+  }
+})
+
+test('open <think>: a call recovered from an unclosed frame keeps its place after earlier ones', (t) => {
+  const hermes = (city: string) =>
+    `<tool_call>\n{"name": "get_weather", "arguments": {"city": "${city}"}}`
+  const raw = `<think>\n${hermes('Paris')}\n</tool_call>\nAnd one more.\n${hermes('Rome')}`
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig({ toolDialect: 'hermes' }))
+    const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+    const made = events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments['city']] : []))
+
+    t.alike(made, ['Paris', 'Rome'], `chunk ${size}`)
+  }
+})
+
+test('open <think>: a call made after a quoted one is kept when the block closes', (t) => {
+  const rome = QWEN_CALL.replace('Paris', 'Rome')
+  const raw = `<think>\nNot ${QWEN_CALL} but this.\n${rome}\n</think>\n\n`
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+    const made = events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments['city']] : []))
+
+    t.alike(made, ['Rome'], `chunk ${size}`)
+  }
+})
+
+test('open <think>: a call followed by more reasoning is not made when the turn is cancelled', (t) => {
+  const rome = QWEN_CALL.replace('Paris', 'Rome')
+  const quoted = `<think>\nI'd use ${QWEN_CALL} once I know the city.`
+  for (const [raw, expected] of [
+    [quoted, []],
+    [`${quoted}\n${rome}`, ['Rome']]
+  ] as const) {
+    for (const size of [raw.length, 3, 1]) {
+      const n = createCompletionNormalizer(qwenThinkingConfig())
+      const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'cancelled' })]
+      const made = events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments['city']] : []))
+
+      t.alike(made, expected, `chunk ${size}`)
+      t.is(joined(events, 'contentDelta'), '', `chunk ${size}: no content`)
+    }
+  }
+})
+
+test('open <think>: a mentioned <tool_call> stays reasoning', (t) => {
+  const closed = '<think>\nI could emit a <tool_call> here, but no.\n</think>\n\nHello.'
+  const unparsed = '<think>\nSyntax is <tool_call>name</tool_call>, noted.\n</think>\n\nHello.'
+  for (const raw of [closed, unparsed]) {
+    for (const size of [raw.length, 3, 1]) {
+      const n = createCompletionNormalizer(qwenThinkingConfig())
+      const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+
+      t.ok(joined(events, 'thinkingDelta').includes('<tool_call>'), `chunk ${size}: kept`)
+      t.is(joined(events, 'contentDelta'), 'Hello.', `chunk ${size}: content`)
+      t.is(events.filter((e) => e.type === 'toolCall').length, 0, `chunk ${size}: no call`)
+      t.is(events.filter((e) => e.type === 'toolError').length, 0, `chunk ${size}: no error`)
+    }
+  }
+})
+
+test('open <think>: a tool call cut off mid-frame returns to reasoning', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig())
+  const raw = '<think>\nLet me check.\n<tool_call>\n<function=get_weather>\n<parameter=city>\nPar'
+  const events = [...pushAll(n, chunksOf(raw, 3)), ...n.finish({ stopReason: 'length' })]
+
+  t.ok(joined(events, 'thinkingDelta').endsWith('Par'))
+  t.is(joined(events, 'contentDelta'), '')
+  t.is(events.filter((e) => e.type === 'toolError').length, 0)
+})
+
+test('open <think>: an answer left in reasoning becomes content on a natural stop', (t) => {
+  for (const stopReason of ['eos', 'stopSequence'] as const) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [
+      ...pushAll(n, chunksOf('<think>\nDone. Created NOTES.md.', 3)),
+      ...n.finish({ stopReason })
+    ]
+
+    t.is(joined(events, 'thinkingDelta'), 'Done. Created NOTES.md.', stopReason)
+    t.alike(texts(events, 'contentDelta'), ['Done. Created NOTES.md.'], stopReason)
+  }
+})
+
+test('open <think>: an empty tool frame stays reasoning', (t) => {
+  const raw = '<think>\nplan <tool_call></tool_call> still reasoning\n</think>\n\nAnswer'
+  for (const size of [raw.length, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [...pushAll(n, chunksOf(raw, size)), ...n.finish({ stopReason: 'eos' })]
+
+    t.is(
+      joined(events, 'thinkingDelta'),
+      'plan <tool_call></tool_call> still reasoning',
+      `chunk ${size}: thinking`
+    )
+    t.is(joined(events, 'contentDelta'), 'Answer', `chunk ${size}: content`)
+    t.is(events.filter((e) => e.type === 'toolError').length, 0, `chunk ${size}: no error`)
+  }
+})
+
+test('open <think>: an answer that mentions <tool_call> is still promoted', (t) => {
+  const answer = 'The syntax starts with <tool_call> followed by the function name.'
+  for (const size of [answer.length + 8, 3, 1]) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [
+      ...pushAll(n, chunksOf(`<think>\n${answer}`, size)),
+      ...n.finish({ stopReason: 'eos' })
+    ]
+
+    t.is(joined(events, 'thinkingDelta'), answer, `chunk ${size}: thinking`)
+    t.is(joined(events, 'contentDelta'), answer, `chunk ${size}: content`)
+    t.is(events.filter((e) => e.type === 'toolError').length, 0, `chunk ${size}: no error`)
+  }
+})
+
+test('open <think>: only the unclosed block is promoted', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig())
+  const events = [
+    ...pushAll(n, ['<think>discarded plan</think><think>Final answer']),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+
+  t.is(joined(events, 'contentDelta'), 'Final answer')
+})
+
+test('open <think>: an abandoned tool frame does not mark later frames as reasoning', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig())
+  const events = [
+    ...pushAll(n, ['<think>\nplan\n<tool_call>', 'x'.repeat(MAX_TOOL_FRAME_CHARS + 1)]),
+    ...pushAll(n, ['<tool_call>not a call</tool_call>']),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+
+  t.is(joined(events, 'thinkingDelta'), 'plan')
+  t.is(events.filter((e) => e.type === 'toolError').length, 2, 'both frames report an error')
+  t.ok(joined(events, 'contentDelta').endsWith('<tool_call>not a call</tool_call>'))
+})
+
+test('open <think>: reasoning is not promoted when the turn did not end on its own', (t) => {
+  const raw = '<think>\nDone. Created NOTES.md.'
+  const finishes = [
+    { stopReason: 'length' as const },
+    { stopReason: 'cancelled' as const },
+    { error: { message: 'boom' } },
+    {}
+  ]
+  for (const opts of finishes) {
+    const n = createCompletionNormalizer(qwenThinkingConfig())
+    const events = [...pushAll(n, [raw]), ...n.finish(opts)]
+    t.is(joined(events, 'contentDelta'), '', JSON.stringify(opts))
+  }
+})
+
+test('open <think>: reasoning is not promoted next to a tool call', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig({ toolDialect: 'json' }))
+  const call = { id: 'call_0', name: 'get_weather', arguments: { city: 'Paris' } }
+  const events = [
+    ...pushAll(n, ['<think>\nCalling the tool.']),
+    ...n.finish({ toolCalls: [call], stopReason: 'eos' })
+  ]
+
+  t.is(joined(events, 'contentDelta'), '')
+  t.is(events.filter((e) => e.type === 'toolCall').length, 1)
+})
+
+test('closed <think> with an empty answer is not promoted', (t) => {
+  const n = createCompletionNormalizer(qwenThinkingConfig())
+  const events = [
+    ...pushAll(n, ['<think>\nNothing to add.\n</think>\n\n']),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+
+  t.is(joined(events, 'thinkingDelta'), 'Nothing to add.')
+  t.is(joined(events, 'contentDelta'), '')
+})
+
+test('dialect thinking frames ignore tool openers and are not promoted', (t) => {
+  const harmony = createCompletionNormalizer(qwenThinkingConfig({ toolDialect: 'harmony' }))
+  const harmonyEvents = [
+    ...pushAll(harmony, [
+      '<|channel|>analysis<|message|>plan <|channel|>commentary to=functions.x rest'
+    ]),
+    ...harmony.finish({ stopReason: 'eos' })
+  ]
+  t.is(joined(harmonyEvents, 'contentDelta'), '')
+  t.is(harmonyEvents.filter((e) => e.type === 'toolCall' || e.type === 'toolError').length, 0)
+
+  const gemma = createCompletionNormalizer(qwenThinkingConfig({ toolDialect: 'gemma4' }))
+  const gemmaEvents = [
+    ...pushAll(gemma, ['<|channel>thought plan <|tool_call> rest']),
+    ...gemma.finish({ stopReason: 'eos' })
+  ]
+  t.is(joined(gemmaEvents, 'contentDelta'), '')
+  t.is(gemmaEvents.filter((e) => e.type === 'toolCall' || e.type === 'toolError').length, 0)
+})
+
+// --- inkling ---
+
+function inklingConfig(overrides?: Partial<NormalizerConfig>) {
+  return baseConfig({
+    capabilities: TEXT_PARSE_CAPS,
+    tools: [GET_WEATHER_TOOL],
+    toolDialect: 'inkling',
+    captureThinking: true,
+    ...overrides
+  })
+}
+
+const INKLING_THINK = '<|message_model|><|content_thinking|>Need the weather.<|end_message|>'
+const INKLING_CALL =
+  '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>'
+
+function chars(text: string) {
+  return text.split('')
+}
+
+test('inkling: reasoning and answer blocks split into thinking and content', (t) => {
+  const n = createCompletionNormalizer(inklingConfig({ tools: [] }))
+  const text = INKLING_THINK + '<|message_model|><|content_text|>It is sunny.<|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  t.is(n.getAccumulated().thinkingText, 'Need the weather.')
+  t.is(n.getAccumulated().contentText, 'It is sunny.')
+  t.absent(types(events).includes('toolCall'))
+})
+
+test('inkling: a call streamed char by char leaks no name or markers', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const events = [
+    ...pushAll(n, chars(INKLING_THINK + INKLING_CALL)),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  t.is(calls.length, 1)
+  t.is(calls[0]!.call.name, 'get_weather')
+  t.alike(calls[0]!.call.arguments, { city: 'Tokyo' })
+  t.is(n.getAccumulated().contentText, '')
+  t.is(n.getAccumulated().thinkingText, 'Need the weather.')
+})
+
+test('inkling: parallel calls are both made', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const second = INKLING_CALL.replace(/Tokyo/g, 'Paris')
+  const events = [...pushAll(n, chars(INKLING_CALL + second)), ...n.finish({ stopReason: 'eos' })]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { arguments: unknown }
+  }>
+  t.alike(
+    calls.map((c) => c.call.arguments),
+    [{ city: 'Tokyo' }, { city: 'Paris' }]
+  )
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: an answer after a call makes it an example', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text = INKLING_CALL + '<|message_model|><|content_text|>Done.<|end_message|>'
+  const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'eos' })]
+  t.absent(types(events).includes('toolCall'))
+  t.ok(n.getAccumulated().contentText.endsWith('Done.'))
+})
+
+test('inkling: without tools the markers are still stripped', (t) => {
+  const n = createCompletionNormalizer(inklingConfig({ tools: [], captureThinking: false }))
+  const text = INKLING_THINK + '<|message_model|><|content_text|>Hi there<|end_message|>'
+  const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'eos' })]
+  t.absent(types(events).includes('thinkingDelta'))
+  t.is(texts(events, 'contentDelta').join(''), 'Hi there')
+})
+
+test('inkling: a call named only in its header keeps the name', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"args":{"city":"Rome"}}<|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  t.is(calls.length, 1)
+  t.is(calls[0]!.call.name, 'get_weather')
+  t.alike(calls[0]!.call.arguments, { city: 'Rome' })
+  t.absent(types(events).includes('toolError'))
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: an empty call after a header is a toolError, not content', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text = '<|message_model|>get_weather<|content_invoke_tool_json|><|end_message|>'
+  const events = [...pushAll(n, chars(text)), ...n.finish({ stopReason: 'eos' })]
+  t.ok(types(events).includes('toolError'))
+  t.absent(types(events).includes('toolCall'))
+  t.is(n.getAccumulated().contentText, '')
+})
+
+test('inkling: a call quoted in an answer block streams as content and is not made', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  const text =
+    '<|message_model|><|content_text|>Use <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"X"}}<|end_message|>'
+  const events = [
+    ...pushAll(n, chars(text)),
+    ...n.finish({
+      stopReason: 'eos',
+      toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+    })
+  ]
+  t.absent(types(events).includes('toolCall'))
+})
+
+function runInkling(text: string, tokens: string[]) {
+  const n = createCompletionNormalizer(inklingConfig())
+  const events = [
+    ...pushAll(n, tokens),
+    ...n.finish({
+      stopReason: 'eos',
+      toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+    })
+  ]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  return {
+    calls: calls.map((c) => c.call.arguments),
+    content: n.getAccumulated().contentText,
+    thinking: n.getAccumulated().thinkingText ?? ''
+  }
+}
+
+test('inkling: a header ends an answer block left open, so the call after it is made', (t) => {
+  const text = '<|message_model|><|content_text|>Let me look.' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.content, 'Let me look.')
+  }
+})
+
+test('inkling: a header ends a reasoning block left open, so the call after it is made', (t) => {
+  const text = '<|message_model|><|content_thinking|>Need the weather.' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.thinking, 'Need the weather.')
+    t.is(got.content, '')
+  }
+})
+
+test('inkling: a header ends a reasoning block left open, so the answer after it is content', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>Greet them.<|message_model|><|content_text|>Hello!<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [])
+    t.is(got.thinking, 'Greet them.')
+    t.is(got.content, 'Hello!')
+  }
+})
+
+test('inkling: a block marker inside a reasoning block without a header stays reasoning', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>Use <|content_text|>later<|end_message|>' +
+    '<|message_model|><|content_text|>Done.<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.is(got.thinking, 'Use <|content_text|>later')
+    t.is(got.content, 'Done.')
+  }
+})
+
+test('inkling: a call quoted with its header inside an answer block is made', (t) => {
+  const text = '<|message_model|><|content_text|>Use ' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.content, 'Use ')
+  }
+})
+
+test('inkling: whitespace around a header name keeps both calls', (t) => {
+  const text =
+    '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +
+    '<|message_model|>get_weather <|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Paris"}}<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const n = createCompletionNormalizer(inklingConfig())
+    const events = [
+      ...pushAll(n, tokens),
+      ...n.finish({
+        stopReason: 'eos',
+        toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+      })
+    ]
+    const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+      call: { arguments: unknown }
+    }>
+    t.alike(
+      calls.map((c) => c.call.arguments),
+      [{ city: 'Tokyo' }, { city: 'Paris' }]
+    )
+    t.is(n.getAccumulated().contentText, '')
+  }
 })

@@ -21,7 +21,7 @@ description: |
     * EQUALS: the requested value equals a fleet device's model exactly.
 
   Requires an OIDC role granted devicefarm:ListDevices (the same role the
-  scheduler and sdk-device-farm-select-pool already use).
+  scheduler and .github/scripts/devicefarm-pool-run.mjs already use).
 
 inputs:
   platform:
@@ -58,7 +58,7 @@ runs:
   using: composite
   steps:
     - name: Configure AWS credentials
-      uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # 6.0.0
+      uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         role-to-assume: ${{ inputs.aws-role-to-assume }}
         aws-region: ${{ inputs.aws-region }}

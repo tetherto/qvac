@@ -376,7 +376,7 @@ SdModel::~SdModel() = default;
 // and assessFit()
 // ---------------------------------------------------------------------------
 
-void SdModel::fillCtxParams(CtxParams& out) const {
+void SdModel::fillCtxParams(CtxParams& out, bool allowMetadataOnly) const {
   sd_ctx_params_t& params = out.params;
   sd_ctx_params_init(&params);
 
@@ -402,6 +402,10 @@ void SdModel::fillCtxParams(CtxParams& out) const {
   params.vae_path = optPath(config_.vaePath);
   params.clip_vision_path = optPath(config_.clipVisionPath);
   params.taesd_path = optPath(config_.taesdPath);
+  params.coreml_unet_path = optPath(config_.coremlUnetPath);
+  params.coreml_diffusion_path = optPath(config_.coremlDiffusionPath);
+  params.coreml_te_path = optPath(config_.coremlTextEncoderPath);
+  params.coreml_tae_decoder_path = optPath(config_.coremlTaeDecoderPath);
   // LTX-2 (LTXAV) extras. Null for every non-LTX model.
   params.audio_vae_path = optPath(config_.audioVaePath);
   params.embeddings_connectors_path = optPath(config_.embeddingsConnectorsPath);
@@ -576,11 +580,42 @@ void SdModel::fillCtxParams(CtxParams& out) const {
   params.diffusion_conv_direct = config_.diffusionConvDirect;
   params.vae_conv_direct = config_.vaeConvDirect;
   params.force_sdxl_vae_conv_scale = config_.forceSDXLVaeConvScale;
+  out.profile = qvac_lib_inference_addon_sd::selectPerformanceProfile(
+      config_,
+      qvac_lib_inference_addon_sd::inspectProfileModel(
+          config_, allowMetadataOnly),
+      qvac_lib_inference_addon_sd::profileDevice(
+          params.backend, params.preferred_gpu_backend));
+  if (out.profile.flashAttention)
+    params.flash_attn = true;
+  if (out.profile.ltxF16)
+    params.tensor_type_rules = qvac_lib_inference_addon_sd::ltxF16TensorRules();
 }
 
 SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
+  if (!workload.upscaleOnly)
+    qvac_lib_inference_addon_sd::validatePerformanceWorkload(
+        config_, workload.width, workload.height, workload.videoFrames);
+  // The metadata-only ggml planner cannot size Core ML sidecars.
+  if (!workload.upscaleOnly && (!config_.coremlDiffusionPath.empty() ||
+                                !config_.coremlTextEncoderPath.empty() ||
+                                !config_.coremlUnetPath.empty() ||
+                                !config_.coremlTaeDecoderPath.empty()))
+    return {};
   CtxParams ctx;
-  fillCtxParams(ctx);
+  fillCtxParams(ctx, true);
+
+  // The planner cannot represent per-request VAE convolution changes.
+  // Avoid a fit verdict for a different execution graph. H3 retains the
+  // engine's default graph, which the planner already represents.
+  if (!workload.upscaleOnly && qvac_lib_inference_addon_sd::useVaeGemm(
+                                   ctx.profile,
+                                   workload.width,
+                                   workload.height,
+                                   1,
+                                   UINT64_MAX,
+                                   workload.vaeTiling))
+    return {};
 
   // `sd_fit_params` answers any pinned placement with SD_FIT_FAILURE, and a
   // `device` of cpu reaches it as `preferred_gpu_backend`, which its planner
@@ -755,6 +790,15 @@ void SdModel::load() {
   }
 
   sdCtx_.reset(raw);
+  performanceProfile_ = ctx.profile;
+  performanceBackend_ = params.backend == nullptr ? "" : params.backend;
+  QLOG_IF(
+      qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+      "Performance profile: flash=" +
+          std::to_string(performanceProfile_.flashAttention) +
+          ", vae_gemm_candidate=" +
+          std::to_string(performanceProfile_.vaeGemm) +
+          ", ltx_f16=" + std::to_string(performanceProfile_.ltxF16));
 
   // LTX-2 is identified by the embeddings-connectors input, which no other
   // model family uses. Its temporal shape is used for per-job validation.
@@ -938,7 +982,7 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
   //     a fully new image. N>=2 is "fusion" mode -- addressable in the prompt
   //     as @image1, @image2, ...
   //
-  //   All other models (SD1.x, SD2.x, SDXL, SD3):
+  //   An initial image (the SD/SDXL default or init_image_mode=initial):
   //     Uses init_image -- traditional SDEdit. The input image is noised to
   //     the level specified by `strength`, then denoised for the remaining
   //     steps. Lower strength = closer to the original image. Multi-image
@@ -955,9 +999,19 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
 
   qvac_lib_inference_addon_sd::ReferenceImages refImgs;
 
+  if (!gen.initImageMode.empty() &&
+      (gen.mode != "img2img" || !job.initImagesBytes.empty()))
+    throw StatusError(
+        general_error::InvalidArgument, "init_image_mode requires init_image");
+
   if (gen.mode == "img2img") {
     const bool isFlux2 = config_.flux2Requested;
     const bool usesReferences = sd_ctx_uses_reference_images(sdCtx_.get());
+    if (gen.initImageMode == "reference" && !usesReferences)
+      throw StatusError(
+          general_error::InvalidArgument,
+          "init_image_mode 'reference' requires a model supporting reference "
+          "editing");
     const auto channels = sd_ctx_get_image_channels(sdCtx_.get()) == 4
                               ? image_codec::DecodeChannels::RGBA
                               : image_codec::DecodeChannels::RGB;
@@ -978,8 +1032,8 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
     if (nMulti > 0 && !usesReferences)
       throw StatusError(
           general_error::InvalidArgument,
-          "img2img: init_images requires a model supporting reference editing "
-          "(FLUX.2 or Qwen-Image-2.1).");
+          "img2img: init_images requires a model supporting reference "
+          "editing.");
 
     // -- Multiple ordered reference images ---------------------------------
     if (nMulti > 0) {
@@ -1058,11 +1112,12 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
       const int imgW = static_cast<int>(initImg.width);
       const int imgH = static_cast<int>(initImg.height);
 
-      if (usesReferences) {
+      if (usesReferences && gen.initImageMode != "initial") {
         // FLUX in-context conditioning: ref_images handles its own resizing
         // via ref_image_args' resize_before_vae, so only override genParams
         // dimensions when they are still at the 512x512 default.
-        if (isFlux2 && gen.width == 512 && gen.height == 512) {
+        if (isFlux2 && gen.initImageMode.empty() && gen.width == 512 &&
+            gen.height == 512) {
           genParams.width = imgW;
           genParams.height = imgH;
         }
@@ -1087,9 +1142,16 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
         // creating tensors, then asserts init_image matches those aligned
         // dimensions.  We must align here too and resize the decoded image
         // if its pixel dimensions aren't already a multiple of 8.
-        constexpr int kAlign = 8;
-        const int alignedW = (imgW + kAlign - 1) / kAlign * kAlign;
-        const int alignedH = (imgH + kAlign - 1) / kAlign * kAlign;
+        const bool explicitInitial = gen.initImageMode == "initial";
+        const int align = explicitInitial && isFlux2 ? 16 : 8;
+        const int targetW = explicitInitial ? genParams.width : imgW;
+        const int targetH = explicitInitial ? genParams.height : imgH;
+        const auto [alignedW, alignedH] = image_utils::alignedImg2ImgOutputSize(
+            targetW,
+            targetH,
+            align,
+            explicitInitial ? std::make_optional(config_.maxImagePixels)
+                            : std::nullopt);
 
         genParams.width = alignedW;
         genParams.height = alignedH;
@@ -1101,8 +1163,7 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
               qvac_lib_inference_addon_cpp::logger::Priority::INFO,
               "img2img: resizing " + std::to_string(imgW) + "x" +
                   std::to_string(imgH) + " -> " + std::to_string(alignedW) +
-                  "x" + std::to_string(alignedH) + " (align to " +
-                  std::to_string(kAlign) + ")");
+                  "x" + std::to_string(alignedH));
 
           sd_image_t resized =
               image_utils::resizeSdImage(initImg, alignedW, alignedH);
@@ -1148,6 +1209,37 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
       } // end SDEdit else
     } // end single-image else (nMulti == 0)
   } // end gen.mode == "img2img"
+
+  // A FLUX.2 Core ML reference export has no image-unconditional pass.
+  if (genParams.ref_images_count > 0 && !config_.coremlDiffusionPath.empty() &&
+      gen.imgCfgScale < 0.0f)
+    genParams.sample_params.guidance.img_cfg = 1.0f;
+
+  // Reference decoding can change the output dimensions. Select convolution
+  // only after the effective output and reference shapes are known.
+  if (performanceProfile_.vaeGemm) {
+    const auto device = qvac_lib_inference_addon_sd::profileDevice(
+        performanceBackend_.c_str(), SD_BACKEND_PREF_GPU);
+    const bool gemm = gen.loraPath.empty() &&
+                      qvac_lib_inference_addon_sd::useVaeGemm(
+                          performanceProfile_,
+                          genParams.width,
+                          genParams.height,
+                          genParams.batch_count,
+                          device.freeBytes,
+                          gen.vaeTiling,
+                          std::span<const sd_image_t>{
+                              genParams.ref_images,
+                              static_cast<size_t>(genParams.ref_images_count)});
+    if (!sd_set_vae_conv_direct(sdCtx_.get(), !gemm))
+      throw StatusError(
+          general_error::InternalError,
+          "VAE performance profile could not be applied");
+    QLOG_IF(
+        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+        std::string("Automatic VAE convolution: ") +
+            (gemm ? "GEMM" : "direct"));
+  }
 
   // -- Generate --------------------------------------------------------------
   // stable-diffusion.cpp invokes sample() once per image batch item before
@@ -1539,6 +1631,8 @@ SdModel::processVideo(const GenerationJob& job, const picojson::value& parsed) {
             "x" + std::to_string(vid.height));
 
   // -- Decode init / end / control-frame images -----------------------------
+  qvac_lib_inference_addon_sd::validatePerformanceWorkload(
+      config_, vid.width, vid.height, vid.videoFrames);
   // sd_image_t::data is allocated by stb_image via malloc(), so we wrap each
   // pixel buffer in unique_ptr with image_codec::FreeDeleter to guarantee
   // release on every exit path (including exceptions from generate_video()

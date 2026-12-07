@@ -1,9 +1,13 @@
 import type { QVACBlobBinding } from '@qvac/registry-client'
-import { promises as fsPromises } from 'bare-fs'
 import { getModelByPath, models, type RegistryItem } from '@/models/registry/index'
 import { registryUrlSchema } from '@/schemas/load-model'
 import { getRegistryClient } from '@/runtime/registry-client'
-import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
+import {
+  claimModelsForCleanup,
+  isUnitInUse,
+  removeUnitForApp,
+  unitsForSharedPaths
+} from '@/utils/cache/model-links'
 import { getRuntimeContext } from '@/runtime/state'
 import { detectShardedModel, generateShortHash } from '@/utils/index'
 import { validateAndJoinPath } from '@/utils/path-security'
@@ -15,13 +19,27 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
+import {
+  holdsDownloadLockHere,
+  tryAcquireDownloadLocks,
+  waitForDownloadLocksHere
+} from '@/handlers/load-model/download-lock'
 import { getLegacyCompanionSetPaths } from '@/handlers/load-model/registry-companion-set'
+import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import {
   findLocallyCachedCoremlCompanionSet,
   getCoremlSetKey,
   getCoremlSidecarSpec
 } from '@/handlers/load-model/coreml-sidecars'
 import { findModelShards } from '@/handlers/load-model/registry'
+import {
+  findCatalogCoremlBundleSet,
+  findRegistryCoremlBundleSet,
+  getCoremlBundle,
+  getCoremlBundleSetKey,
+  readCachedCoremlBundleSet,
+  type CoremlBundle
+} from '@/handlers/load-model/coreml-bundle'
 import {
   createRegistryCacheKey,
   hasActiveTransfer,
@@ -32,8 +50,10 @@ import { getEngineLogger } from '@/logging/index'
 
 const logger = getEngineLogger()
 
+// How long a deletion waits for a download this process cancelled to finish its cleanup.
+const CANCELLED_DOWNLOAD_STOP_MS = 10_000
+
 type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
-type RegistryClient = Awaited<ReturnType<typeof getRegistryClient>>
 type DeletePlan = { targets: string[]; bindings: BlobRange[]; registryPaths: string[] }
 
 /**
@@ -49,12 +69,16 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
 
   // Downloads and loads of this path, from any source, are refused until the files are gone.
   await withDownloadBlocked([cacheKey], async () => {
-    const client = await getRegistryClient()
+    await using _lock = await lockOutOtherProcesses(modelSrc, [cacheKey])
     const entry = getModelByPath(registryPath)
     const catalogued = entry?.registrySource === registrySource ? entry : undefined
-    const plan = catalogued
-      ? await planCatalogued(catalogued)
-      : await planUncatalogued(client, registryPath, registrySource)
+    // Checked first, as downloadModelFromRegistry does.
+    const coremlBundle = getCoremlBundle(registrySource, registryPath)
+    const plan = coremlBundle
+      ? await planCoremlBundle(coremlBundle)
+      : catalogued
+        ? await planCatalogued(catalogued)
+        : await planUncatalogued(registryPath, registrySource)
 
     // Companion files are shared: clearing one would erase another model's download.
     const sharedKeys = getModelsSharingFiles(plan.registryPaths)
@@ -63,13 +87,28 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
     assertNotDownloading(modelSrc, sharedKeys)
 
     await withDownloadBlocked(sharedKeys, async () => {
-      assertNotLoaded(modelSrc, plan.targets)
+      await using _sharedLock = await lockOutOtherProcesses(modelSrc, sharedKeys)
+      const units = unitsForSharedPaths(plan.targets)
+      assertNotLoaded(modelSrc, units)
 
-      for (const binding of plan.bindings) await client.clearBlob(binding)
+      if (plan.bindings.length > 0) {
+        const client = await getRegistryClient()
+        for (const binding of plan.bindings) await client.clearBlob(binding)
+      }
 
-      assertNotLoaded(modelSrc, plan.targets)
-      for (const target of plan.targets) {
-        await fsPromises.rm(target, { recursive: true, force: true })
+      // Only this app's links go; files another app links stay until it drops them.
+      // A resolve in progress may be about to link the files, so then only the links go.
+      const releaseModels = claimModelsForCleanup()
+      try {
+        for (const unit of units) {
+          const result = await removeUnitForApp(unit, {
+            removePartials: true,
+            linkOnly: releaseModels === null
+          })
+          if (result === 'in-use') throw loadedError(modelSrc)
+        }
+      } finally {
+        releaseModels?.()
       }
     })
   })
@@ -79,6 +118,29 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
 function assertNotDownloading(modelSrc: string, cacheKeys: string[]): void {
   if (cacheKeys.some(hasActiveTransfer)) {
     throw new DeleteCacheFailedError(`${modelSrc} is downloading; cancel it first`)
+  }
+}
+
+// Other processes' downloads hold their locks; holding them blocks new ones mid-delete.
+// A download this process cancelled keeps its lock until its cleanup ends, so wait for it.
+async function lockOutOtherProcesses(
+  modelSrc: string,
+  cacheKeys: string[]
+): Promise<AsyncDisposable> {
+  const deadline = Date.now() + CANCELLED_DOWNLOAD_STOP_MS
+  for (;;) {
+    if (!(await waitForDownloadLocksHere(cacheKeys, deadline - Date.now()))) {
+      throw new DeleteCacheFailedError(
+        `A cancelled download of ${modelSrc} is still stopping; try again shortly`
+      )
+    }
+    const lock = await tryAcquireDownloadLocks(cacheKeys)
+    if (lock) return lock
+    if (!holdsDownloadLockHere(cacheKeys)) {
+      throw new DeleteCacheFailedError(
+        `${modelSrc} is downloading in another process; try again once it finishes`
+      )
+    }
   }
 }
 
@@ -96,13 +158,13 @@ function getModelsSharingFiles(registryPaths: string[]): string[] {
   return [...sharing]
 }
 
-function assertNotLoaded(modelSrc: string, targets: string[]): void {
-  for (const id of getAllModelIds()) {
-    const loadedPath = getModelEntry(id)?.local.path
-    if (loadedPath && targets.some((target) => loadedPath.startsWith(target))) {
-      throw new DeleteCacheFailedError(`${modelSrc} is loaded; unload it with clearStorage instead`)
-    }
-  }
+// Loaded by any process of this app, this one included.
+function assertNotLoaded(modelSrc: string, units: string[]): void {
+  if (units.some((unit) => isUnitInUse(unit))) throw loadedError(modelSrc)
+}
+
+function loadedError(modelSrc: string): DeleteCacheFailedError {
+  return new DeleteCacheFailedError(`${modelSrc} is loaded; unload it with clearStorage instead`)
 }
 
 // Mirrors the layouts downloadModelFromRegistry reads, including legacy ones.
@@ -119,7 +181,7 @@ async function planCatalogued(entry: RegistryItem): Promise<DeletePlan> {
     return {
       targets: [
         getCompanionSetCacheDir(entry.companionSet.setKey),
-        ...getLegacyCompanionSetPaths(entry.companionSet, entry.addon === 'nmt')
+        ...getLegacyCompanionSetPaths(entry.companionSet, acceptsLegacyFlatCache(entry.addon))
       ],
       bindings: entry.companionSet.files.map(buildBlobBinding),
       registryPaths: entry.companionSet.files.map((file) => file.registryPath)
@@ -148,11 +210,30 @@ async function planCatalogued(entry: RegistryItem): Promise<DeletePlan> {
   return plan
 }
 
-async function planUncatalogued(
-  client: RegistryClient,
-  registryPath: string,
-  registrySource: string
-): Promise<DeletePlan> {
+// Mirrors downloadCoremlBundleFromRegistry: the components sit in the bundle's
+// own set directory beside the listing they were staged from. A download that
+// never finished saved no listing, so the live registry names its blocks.
+async function planCoremlBundle(bundle: CoremlBundle): Promise<DeletePlan> {
+  const set =
+    findCatalogCoremlBundleSet(bundle) ??
+    (await readCachedCoremlBundleSet(bundle)) ??
+    (await findLiveCoremlBundleSet(bundle))
+  const files = set?.files ?? []
+  return {
+    targets: [validateAndJoinPath(getModelsCacheDir(), 'sets', getCoremlBundleSetKey(bundle))],
+    bindings: files.filter((file) => file.blobCoreKey).map(buildBlobBinding),
+    registryPaths: files.map((file) => file.registryPath)
+  }
+}
+
+async function findLiveCoremlBundleSet(
+  bundle: CoremlBundle
+): ReturnType<typeof findRegistryCoremlBundleSet> {
+  const client = await getRegistryClient()
+  return await findRegistryCoremlBundleSet(client, bundle)
+}
+
+async function planUncatalogued(registryPath: string, registrySource: string): Promise<DeletePlan> {
   const filename = registryPath.split('/').pop() || registryPath
   if (detectShardedModel(filename).isSharded) {
     // The lookup matches by prefix, so it can return other models' shards.
@@ -167,6 +248,7 @@ async function planUncatalogued(
     }
   }
 
+  const client = await getRegistryClient()
   const model = await client.getModel(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],

@@ -7,13 +7,49 @@ import type {
   ToolCall
 } from '@/schemas/index'
 import { parseToolCalls } from '@/utils/tools/index'
+import {
+  BARE_FUNCTION_CLOSE,
+  BARE_FUNCTION_OPEN,
+  bareFunctionBodyStart,
+  bareFunctionNameLength
+} from '@/utils/tools/parsers/qwen35'
+import {
+  INKLING_END,
+  INKLING_HEADER,
+  INKLING_THINKING,
+  INKLING_TOOL_JSON
+} from '@/utils/tools/parsers/inkling'
+import { createHeldToolCalls } from '@/utils/held-tool-calls'
 
-type NormalizerState = 'content' | 'thinkingFraming' | 'toolFraming' | 'contentFraming'
+type NormalizerState =
+  | 'content'
+  | 'thinkingFraming'
+  | 'toolFraming'
+  | 'contentFraming'
+  | 'afterThinkingTool'
+  | 'afterTool'
+  | 'toolHeader'
 
 type FrameSpec = {
   open: string
   close: string
+  // An opener that is also ordinary text: it frames a call only once a valid
+  // `NAME>` follows, and a frame that recovers nothing is returned as text.
+  bare?: boolean
+  endsBefore?: string
 }
+
+const BARE_FUNCTION_FRAME: FrameSpec = {
+  open: BARE_FUNCTION_OPEN,
+  close: BARE_FUNCTION_CLOSE,
+  bare: true
+}
+
+// Special-token-shaped markers a template emits after a call (`<|tool_response>`,
+// `<|start|>assistant`); they say nothing about whether the call was made.
+const PROTOCOL_TOKEN = /^(?:<\|[^<>\s]{0,40}>(?:assistant)?|<[^<>\s|]{1,40}\|>|<｜[^<>]{0,40}>)/
+const MAX_PENDING_PROTOCOL_TOKEN = 48
+const ROLE_SUFFIX = 'assistant'
 
 export const MAX_TOOL_FRAME_CHARS = 1_048_576
 
@@ -32,7 +68,17 @@ type DialectSpec = {
   dropTokens?: readonly string[]
   // Markers too short to register without stealing longer split markers.
   contentDropTokens?: readonly string[]
+  // The template ends the turn at a call, so text after one makes it an example.
+  callEndsTurn?: boolean
+  // A block header whose call name sits between it and the tool opener
+  // (`<|message_model|>NAME<|content_invoke_tool_json|>`). The name is held
+  // and goes into the tool frame when a call follows; the header never
+  // reaches content.
+  toolHeader?: string
 }
+
+// Longest call name held after a tool header before it is released as text.
+const MAX_TOOL_HEADER_NAME = 128
 
 type Dialect = NonNullable<NormalizerConfig['toolDialect']>
 
@@ -43,7 +89,7 @@ const DSML_INVOKE_FRAMES: readonly FrameSpec[] = [' ', '\n', '\t', '\r'].map((se
 
 const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
   hermes: {
-    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }]
+    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }, BARE_FUNCTION_FRAME]
   },
   // No streaming framing — tool calls are only recovered at finalization.
   json: {
@@ -74,22 +120,38 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
       '<|start|>user',
       '<|return|>'
     ],
-    contentDropTokens: ['<|channel|>']
+    contentDropTokens: ['<|channel|>'],
+    callEndsTurn: true
   },
   qwen35: {
     // Same <tool_call>…</tool_call> framing as hermes; inner content is XML.
-    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }]
+    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }, BARE_FUNCTION_FRAME],
+    callEndsTurn: true
   },
   gemma4: {
     toolFrames: [{ open: '<|tool_call>', close: '<tool_call|>' }],
-    thinkingFrames: [{ open: '<|channel>thought', close: '<channel|>' }]
+    thinkingFrames: [{ open: '<|channel>thought', close: '<channel|>' }],
+    callEndsTurn: true
   },
   dsml: {
     toolFrames: [
       { open: '<｜DSML｜tool_calls>', close: '</｜DSML｜tool_calls>' },
       { open: '<｜DSML｜function_calls>', close: '</｜DSML｜function_calls>' },
       ...DSML_INVOKE_FRAMES
-    ]
+    ],
+    callEndsTurn: true
+  },
+  inkling: {
+    toolFrames: [{ open: INKLING_TOOL_JSON, close: INKLING_END }],
+    thinkingFrames: [{ open: INKLING_THINKING, close: INKLING_END, endsBefore: INKLING_HEADER }],
+    contentFrames: [
+      { open: '<|content_text|>', close: INKLING_END, endsBefore: INKLING_HEADER },
+      { open: '<|content_invoke_tool_text|>', close: INKLING_END, endsBefore: INKLING_HEADER },
+      { open: '<|content_tool_error|>', close: INKLING_END, endsBefore: INKLING_HEADER }
+    ],
+    dropTokens: [INKLING_END, '<|content_model_end_sampling|>'],
+    toolHeader: INKLING_HEADER,
+    callEndsTurn: true
   }
 }
 
@@ -103,6 +165,36 @@ type FrameKind = 'tool' | 'thinking' | 'content'
 
 export type CompletionNormalizer = ReturnType<typeof createCompletionNormalizer>
 
+// An unfinished bare block naming a declared tool is a cut-off call, not prose.
+function namesDeclaredTool(raw: string, frame: FrameSpec, tools: readonly { name: string }[]) {
+  const rest = raw.slice(frame.open.length)
+  const nameLength = bareFunctionNameLength(rest)
+  if (nameLength <= 0) return false
+  const name = rest.slice(0, nameLength - 1).trim()
+  return tools.some((tool) => tool.name === name)
+}
+
+function findFrameEnd(buf: string, frame: FrameSpec) {
+  const closeIdx = buf.indexOf(frame.close)
+  const nextBlockIdx = frame.endsBefore ? buf.indexOf(frame.endsBefore) : -1
+  if (nextBlockIdx >= 0 && (closeIdx < 0 || nextBlockIdx < closeIdx)) {
+    return { idx: nextBlockIdx, resumeAt: nextBlockIdx }
+  }
+  if (closeIdx >= 0) return { idx: closeIdx, resumeAt: closeIdx + frame.close.length }
+  return null
+}
+
+function frameEndMarkers(frame: FrameSpec) {
+  return frame.endsBefore ? [frame.close, frame.endsBefore] : [frame.close]
+}
+
+// What a turn can end on after a call without making it an example: nothing,
+// a special token, or the start of another call.
+function isMarkupTail(tail: string, toolOpeners: readonly string[]) {
+  const trimmed = tail.trim()
+  return !trimmed || /^<[|｜]/.test(trimmed) || toolOpeners.some((m) => m.startsWith(trimmed))
+}
+
 export function createCompletionNormalizer(config: NormalizerConfig) {
   let seq = 0
   let state: NormalizerState = 'content'
@@ -113,12 +205,35 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // Tool frame: buffer keeps the open + close markers in place so
   // `parseToolCalls` can match its own dialect markers.
   let toolCallBuffer = ''
+  // Length of a tool header kept ahead of the frame opener in the buffer.
+  let toolFramePrefixLen = 0
   let activeToolFrame: FrameSpec | null = null
+  let bareBodySeen = false
+
+  // Only calls at the end of the turn are made: frames followed by more prose
+  // were examples. Closed frames separated only by whitespace or protocol
+  // tokens wait here together; visible text demotes them all, the turn end
+  // or a frame that fails to parse makes them.
+  const trailingCalls = createHeldToolCalls()
+  const demotedToolCallKeys = new Set<string>()
 
   // Thinking frame: tracks which frame's close marker we're scanning for
   // (could be the built-in `<think>` or a dialect-specific frame like
   // Harmony's `<|channel|>analysis<|message|>...<|end|>`).
   let activeThinkingFrame: FrameSpec | null = null
+
+  // Qwen-style templates open `<think>` in the prompt and the model sometimes
+  // skips `</think>` before calling a tool. A call parsed inside the block is
+  // held until what follows shows whether it was made or only quoted.
+  let toolFrameOpenedInThinking = false
+  let heldThinkingCalls: { raw: string; calls: ToolCall[] } | null = null
+  // Index into `thinkingParts` where the current built-in block starts.
+  let thinkingBlockStart = 0
+  // Calls in the current block from the first one followed by more reasoning.
+  // That kind was quoted if the block closes and made if the turn ends with it
+  // open; calls made after it wait here so they are emitted in order.
+  let deferredCalls: { call: ToolCall; made: boolean }[] = []
+  let undecidedAnswerStart = 0
 
   // Content frame: inner streamed as it arrives; partial close tail buffered.
   let activeContentFrame: FrameSpec | null = null
@@ -142,6 +257,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   let toolFramingTail = ''
   let thinkingFramingTail = ''
   let contentFramingTail = ''
+  let afterThinkingToolTail = ''
+  let afterToolTail = ''
+  let toolHeaderTail = ''
 
   const streamedToolCallKeys = new Set<string>()
 
@@ -163,6 +281,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   const contentFrames: readonly FrameSpec[] = dialectSpec.contentFrames ?? []
   const dropTokens: readonly string[] = dialectSpec.dropTokens ?? []
   const contentDropTokens: readonly string[] = dialectSpec.contentDropTokens ?? []
+  const toolHeader = dialectSpec.toolHeader
 
   const markerToEntry = new Map<string, { kind: FrameKind; spec: FrameSpec }>()
   const dropTokenSet = new Set<string>()
@@ -175,19 +294,22 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     }
   }
   registerFrames(toolFrames, 'tool')
+  const toolOpeners: readonly string[] = toolFrames.map((f) => f.open)
   registerFrames(thinkingFrames, 'thinking')
   registerFrames(contentFrames, 'content')
+  const textFrameOpeners = [...thinkingFrames, ...contentFrames].map((f) => f.open)
   for (const t of dropTokens) {
     if (markerToEntry.has(t) || dropTokenSet.has(t)) continue
     dropTokenSet.add(t)
     contentMarkers.push(t)
   }
+  if (toolHeader) contentMarkers.push(toolHeader)
 
   function nextSeq() {
     return seq++
   }
 
-  function emitContent(events: CompletionEvent[], text: string) {
+  function normalizeContent(text: string) {
     let normalized = text
     for (const token of contentDropTokens) {
       normalized = normalized.split(token).join('')
@@ -196,9 +318,24 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       normalized = normalized.trimStart()
       if (normalized) trimAfterThinking = false
     }
+    return normalized
+  }
+
+  function pushContent(events: CompletionEvent[], text: string) {
+    if (!text) return
+    contentParts.push(text)
+    events.push({ type: 'contentDelta', seq: nextSeq(), text })
+  }
+
+  // Whitespace after held calls stays with them; any other text makes them examples.
+  function emitContent(events: CompletionEvent[], text: string) {
+    const normalized = normalizeContent(text)
     if (!normalized) return
-    contentParts.push(normalized)
-    events.push({ type: 'contentDelta', seq: nextSeq(), text: normalized })
+    if (trailingCalls.active) {
+      if (!normalized.trim()) return trailingCalls.pad(normalized)
+      demoteTrailingCalls(events)
+    }
+    pushContent(events, normalized)
   }
 
   // Capture-gated: thinking frames may register even when `captureThinking`
@@ -234,8 +371,15 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     events.push({ type: 'toolCall', seq: nextSeq(), call })
   }
 
+  // A made call waits behind earlier undecided ones so the order is kept.
+  function emitMadeCall(events: CompletionEvent[], call: ToolCall) {
+    if (deferredCalls.length > 0) deferredCalls.push({ call, made: true })
+    else emitStreamedToolCall(events, call)
+  }
+
   function emitFinalToolCall(events: CompletionEvent[], call: ToolCall) {
-    if (streamedToolCallKeys.has(getToolCallKey(call))) return
+    const key = getToolCallKey(call)
+    if (streamedToolCallKeys.has(key) || demotedToolCallKeys.has(key)) return
     events.push({ type: 'toolCall', seq: nextSeq(), call })
   }
 
@@ -263,24 +407,48 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return best
   }
 
-  function flushToolBuffer(events: CompletionEvent[], closed: boolean) {
-    const raw = toolCallBuffer
-    const frame = activeToolFrame
+  // `prefix` keeps a tool header and its call name in the buffered call.
+  function openToolFrame(marker: string, spec: FrameSpec, fromThinking: boolean, prefix = '') {
+    toolCallBuffer = prefix + marker
+    toolFramePrefixLen = prefix.length
+    activeToolFrame = spec
+    toolFrameOpenedInThinking = fromThinking
+    bareBodySeen = false
+    state = 'toolFraming'
+  }
+
+  // Every exit from a tool frame goes through here, so no frame state outlives it.
+  function takeToolFrame() {
+    const taken = {
+      raw: toolCallBuffer + toolFramingTail,
+      prefixLen: toolFramePrefixLen,
+      frame: activeToolFrame,
+      openedInThinking: toolFrameOpenedInThinking
+    }
     toolCallBuffer = ''
-    activeToolFrame = null
+    toolFramePrefixLen = 0
     toolFramingTail = ''
+    activeToolFrame = null
+    toolFrameOpenedInThinking = false
+    return taken
+  }
+
+  function flushToolBuffer(events: CompletionEvent[], closed: boolean) {
+    const { raw, prefixLen, frame, openedInThinking } = takeToolFrame()
 
     if (!frame) return
 
     // Empty-payload guard. Strip frame markers and check the inner is
     // non-empty; surface a toolError on empty payloads so the literal
     // markers don't leak into contentDelta.
-    let inner = raw
+    let inner = raw.slice(prefixLen)
     if (inner.startsWith(frame.open)) inner = inner.slice(frame.open.length)
     if (inner.endsWith(frame.close)) {
       inner = inner.slice(0, inner.length - frame.close.length)
     }
     if (inner.trim().length === 0) {
+      if (openedInThinking) return returnToThinking(events, raw)
+      releaseTrailingCalls(events)
       events.push({
         type: 'toolError',
         seq: nextSeq(),
@@ -291,7 +459,33 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
     const { toolCalls, errors } = parseToolCalls(raw, config.tools, dialect)
 
-    for (const call of toolCalls) emitStreamedToolCall(events, call)
+    if (openedInThinking) {
+      if (toolCalls.length === 0) return returnToThinking(events, raw)
+      if (closed) {
+        heldThinkingCalls = { raw, calls: toolCalls }
+        state = 'afterThinkingTool'
+        return
+      }
+    }
+
+    if (frame.bare && toolCalls.length === 0 && errors.length === 0) {
+      if (!closed && namesDeclaredTool(raw, frame, config.tools)) releaseTrailingCalls(events)
+      emitContent(events, raw)
+      return
+    }
+
+    // Where the template does not end the turn at a call, a wrapped call is made
+    // as soon as it closes. A bare block is always held: it may be an example.
+    const holdCalls = frame.bare || dialectSpec.callEndsTurn
+    if (closed && toolCalls.length > 0 && !openedInThinking && holdCalls) {
+      trailingCalls.hold(raw, toolCalls)
+      state = 'afterTool'
+      return
+    }
+
+    // A failed call attempt is not prose: the calls before it were made.
+    releaseTrailingCalls(events)
+    for (const call of toolCalls) emitMadeCall(events, call)
 
     if (toolCalls.length === 0) {
       if (errors.length > 0) {
@@ -316,12 +510,15 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   }
 
   function abandonToolFrame(events: CompletionEvent[]) {
-    const raw = toolCallBuffer + toolFramingTail
-    toolCallBuffer = ''
-    toolFramingTail = ''
-    activeToolFrame = null
+    const { raw, frame, openedInThinking } = takeToolFrame()
     state = 'content'
+    if (frame?.bare && openedInThinking) return returnToThinking(events, raw)
+    if (frame?.bare) {
+      if (namesDeclaredTool(raw, frame, config.tools)) releaseTrailingCalls(events)
+      return emitContent(events, raw)
+    }
 
+    releaseTrailingCalls(events)
     events.push({
       type: 'toolError',
       seq: nextSeq(),
@@ -343,7 +540,282 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         return toolFramingTail
       case 'contentFraming':
         return contentFramingTail
+      case 'afterThinkingTool':
+        return afterThinkingToolTail
+      case 'afterTool':
+        return afterToolTail
+      case 'toolHeader':
+        return toolHeaderTail
     }
+  }
+
+  // A bare opener not followed by `NAME>` was text; `rest` is what came after it.
+  // The reasoning only mentioned a tool marker: the text goes back to `<think>`.
+  function returnToThinking(events: CompletionEvent[], text: string) {
+    trimThinkingStart = false
+    emitThinking(events, text)
+    activeThinkingFrame = BUILTIN_THINKING
+    state = 'thinkingFraming'
+  }
+
+  function releaseBareOpener(events: CompletionEvent[], rest: string) {
+    const { frame, openedInThinking } = takeToolFrame()
+    const opener = frame?.open ?? ''
+    if (openedInThinking) {
+      returnToThinking(events, opener)
+    } else {
+      state = 'content'
+      emitContent(events, opener)
+    }
+    return rest
+  }
+
+  // Held calls came before any reasoning block still open, so they go out directly.
+  function releaseTrailingCalls(events: CompletionEvent[]) {
+    for (const call of trailingCalls.take().calls) emitStreamedToolCall(events, call)
+  }
+
+  function demoteTrailingCalls(events: CompletionEvent[]) {
+    const { raw, calls } = trailingCalls.take()
+    for (const call of calls) demotedToolCallKeys.add(getToolCallKey(call))
+    pushContent(events, normalizeContent(raw))
+  }
+
+  // What follows a tool header: a call name and a tool opener, a partial of
+  // that ('pending'), or anything else (null).
+  function splitToolHeader(
+    after: string
+  ): { name: string; opener: string; rest: string } | 'pending' | null {
+    const lt = after.indexOf('<')
+    const name = lt < 0 ? after : after.slice(0, lt)
+    // Whitespace around the name is allowed, as the full-text parser trims it.
+    const bare = name.trim()
+    if (/\s/.test(bare) || name.length > MAX_TOOL_HEADER_NAME) return null
+    if (lt < 0) return 'pending'
+    const tail = after.slice(lt)
+    const opener = toolOpeners.find((m) => tail.startsWith(m))
+    if (opener && bare) return { name, opener, rest: tail.slice(opener.length) }
+    if (bare && toolOpeners.some((m) => m.startsWith(tail))) return 'pending'
+    return null
+  }
+
+  // After a tool header in content: a call keeps its name in the tool frame,
+  // anything else goes back to content without the header.
+  function stepToolHeader(buf: string) {
+    const named = splitToolHeader(buf)
+    if (named === 'pending') {
+      toolHeaderTail = buf
+      return ''
+    }
+    if (named) {
+      const spec = markerToEntry.get(named.opener)!.spec
+      openToolFrame(named.opener, spec, false, toolHeader + named.name)
+      return named.rest
+    }
+    state = 'content'
+    return buf
+  }
+
+  function stepAfterTool(events: CompletionEvent[], buf: string) {
+    let rest = buf
+    for (;;) {
+      // Whitespace joins the held group as it arrives, so it is never rescanned.
+      const trimmed = rest.trimStart()
+      trailingCalls.pad(rest.slice(0, rest.length - trimmed.length))
+      rest = trimmed
+      if (!trimmed) return ''
+      if (toolHeader && trimmed.startsWith(toolHeader)) {
+        const named = splitToolHeader(trimmed.slice(toolHeader.length))
+        if (named === 'pending') {
+          afterToolTail = rest
+          return ''
+        }
+        if (named) {
+          const spec = markerToEntry.get(named.opener)!.spec
+          openToolFrame(named.opener, spec, false, toolHeader + named.name)
+          return named.rest
+        }
+        // A reasoning or answer block: the checks below decide the calls.
+        if (trimmed.startsWith(toolHeader + '<|')) {
+          rest = trimmed.slice(toolHeader.length)
+          continue
+        }
+      }
+      const opener = toolOpeners.find((m) => trimmed.startsWith(m))
+      if (opener) {
+        // The next frame joins the held group; the text after it decides them all.
+        openToolFrame(opener, markerToEntry.get(opener)!.spec, false)
+        return trimmed.slice(opener.length)
+      }
+      // Reasoning and answer frames go to the content path: reasoning keeps the
+      // calls held, an answer is text after them.
+      if (textFrameOpeners.some((m) => trimmed.startsWith(m))) {
+        state = 'content'
+        return rest
+      }
+      // A split opener (`<|channel|>comm…`) must not be taken for a protocol token.
+      if ([...toolOpeners, ...textFrameOpeners].some((m) => m.startsWith(trimmed))) {
+        afterToolTail = rest
+        return ''
+      }
+      const token = PROTOCOL_TOKEN.exec(trimmed)
+      if (token) {
+        const after = trimmed.slice(token[0].length)
+        // `<|start|>` may still be followed by `assistant` in the next push.
+        if (
+          token[0].startsWith('<|') &&
+          !token[0].endsWith(ROLE_SUFFIX) &&
+          after.length < ROLE_SUFFIX.length &&
+          ROLE_SUFFIX.startsWith(after)
+        ) {
+          afterToolTail = rest
+          return ''
+        }
+        rest = after
+        continue
+      }
+      if (
+        trimmed[0] === '<' &&
+        !trimmed.includes('>') &&
+        trimmed.length < MAX_PENDING_PROTOCOL_TOKEN
+      ) {
+        afterToolTail = rest
+        return ''
+      }
+      demoteTrailingCalls(events)
+      state = 'content'
+      return rest
+    }
+  }
+
+  // Each step consumes what it can of `buf` in the current state and returns the rest.
+  function stepToolFraming(events: CompletionEvent[], buf: string) {
+    if (!activeToolFrame) {
+      state = 'content'
+      return buf
+    }
+    // A bare opener frames a call only once `NAME>` and the start of a body
+    // follow; until then it is held, and anything else streams as text.
+    if (activeToolFrame.bare && !bareBodySeen) {
+      const rest = toolCallBuffer.slice(activeToolFrame.open.length) + buf
+      const nameLength = bareFunctionNameLength(rest)
+      const bodyStart = nameLength > 0 ? bareFunctionBodyStart(rest.slice(nameLength)) : 0
+      if (nameLength < 0 || bodyStart < 0) return releaseBareOpener(events, rest)
+      if (nameLength === 0 || bodyStart === 0) {
+        toolCallBuffer += buf
+        return ''
+      }
+      bareBodySeen = true
+      toolCallBuffer = activeToolFrame.open
+      buf = rest
+    }
+
+    const close = activeToolFrame.close
+    const hit = buf.indexOf(close)
+
+    // `</think>` before the frame closes: the reasoning only mentioned the
+    // opener, so the buffered text goes back to reasoning.
+    const thinkClose = toolFrameOpenedInThinking ? buf.indexOf(BUILTIN_THINKING.close) : -1
+    if (thinkClose >= 0 && (hit < 0 || thinkClose < hit)) {
+      const { raw } = takeToolFrame()
+      trimThinkingStart = false
+      emitThinking(events, raw + buf.slice(0, thinkClose))
+      closeThinkingBlock(events)
+      return buf.slice(thinkClose + BUILTIN_THINKING.close.length)
+    }
+
+    if (hit >= 0) {
+      toolCallBuffer += buf.slice(0, hit + close.length)
+      state = 'content'
+      flushToolBuffer(events, true)
+      return buf.slice(hit + close.length)
+    }
+
+    const tailLen = trailingPartialMarkerLen(
+      buf,
+      toolFrameOpenedInThinking ? [close, BUILTIN_THINKING.close] : [close]
+    )
+    const safeLen = buf.length - tailLen
+    toolCallBuffer += buf.slice(0, safeLen)
+    toolFramingTail = buf.slice(safeLen)
+    if (toolCallBuffer.length > MAX_TOOL_FRAME_CHARS) abandonToolFrame(events)
+    return ''
+  }
+
+  // A call made in reasoning after held calls means those were made too, first.
+  function closeThinkingBlock(events: CompletionEvent[]) {
+    if (deferredCalls.some((d) => d.made)) releaseTrailingCalls(events)
+    for (const { call, made } of deferredCalls) if (made) emitStreamedToolCall(events, call)
+    deferredCalls = []
+    activeThinkingFrame = null
+    trimAfterThinking = contentParts.length === 0
+    state = 'content'
+  }
+
+  function releaseHeldCalls(events: CompletionEvent[]) {
+    const held = heldThinkingCalls
+    heldThinkingCalls = null
+    if (held?.calls.length) releaseTrailingCalls(events)
+    for (const call of held?.calls ?? []) emitMadeCall(events, call)
+  }
+
+  // A held call was made if the turn ends, `</think>` closes the block, or
+  // another call follows. Any other text means the reasoning quoted it.
+  function stepAfterThinkingTool(events: CompletionEvent[], buf: string) {
+    const rest = buf.trimStart()
+    const markers = [BUILTIN_THINKING.close, ...toolOpeners]
+    const marker = markers.find((m) => rest.startsWith(m))
+    if (marker) {
+      releaseHeldCalls(events)
+      if (marker === BUILTIN_THINKING.close) {
+        closeThinkingBlock(events)
+      } else {
+        openToolFrame(marker, markerToEntry.get(marker)!.spec, true)
+      }
+      return rest.slice(marker.length)
+    }
+    if (markers.some((m) => m.startsWith(rest))) {
+      afterThinkingToolTail = buf
+      return ''
+    }
+    const held = heldThinkingCalls
+    heldThinkingCalls = null
+    trimThinkingStart = false
+    emitThinking(events, (held?.raw ?? '') + buf.slice(0, buf.length - rest.length))
+    for (const call of held?.calls ?? []) deferredCalls.push({ call, made: false })
+    undecidedAnswerStart = thinkingParts.length
+    activeThinkingFrame = BUILTIN_THINKING
+    state = 'thinkingFraming'
+    return rest
+  }
+
+  function stepThinkingFraming(events: CompletionEvent[], buf: string) {
+    if (!activeThinkingFrame) {
+      state = 'content'
+      return buf
+    }
+    const builtin = activeThinkingFrame === BUILTIN_THINKING
+    const end = findFrameEnd(buf, activeThinkingFrame)
+    const toolOpen = builtin ? findEarliestMarker(buf, toolOpeners) : null
+    if (toolOpen && (!end || toolOpen.idx < end.idx)) {
+      emitThinking(events, buf.slice(0, toolOpen.idx))
+      activeThinkingFrame = null
+      openToolFrame(toolOpen.marker, markerToEntry.get(toolOpen.marker)!.spec, true)
+      return buf.slice(toolOpen.idx + toolOpen.marker.length)
+    }
+    if (end) {
+      emitThinking(events, buf.slice(0, end.idx))
+      closeThinkingBlock(events)
+      return buf.slice(end.resumeAt)
+    }
+    const tailLen = trailingPartialMarkerLen(buf, [
+      ...frameEndMarkers(activeThinkingFrame),
+      ...(builtin ? toolOpeners : [])
+    ])
+    const safeLen = buf.length - tailLen
+    emitThinking(events, buf.slice(0, safeLen))
+    thinkingFramingTail = buf.slice(safeLen)
+    return ''
   }
 
   function processSegment(events: CompletionEvent[], text: string) {
@@ -353,53 +825,33 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     thinkingFramingTail = ''
     toolFramingTail = ''
     contentFramingTail = ''
+    afterThinkingToolTail = ''
+    afterToolTail = ''
+    toolHeaderTail = ''
 
     while (buf.length > 0) {
+      if (state === 'toolHeader') {
+        buf = stepToolHeader(buf)
+        continue
+      }
+
+      if (state === 'afterTool') {
+        buf = stepAfterTool(events, buf)
+        continue
+      }
+
       if (state === 'toolFraming') {
-        if (!activeToolFrame) {
-          state = 'content'
-          continue
-        }
-
-        const hit = buf.indexOf(activeToolFrame.close)
-
-        if (hit >= 0) {
-          toolCallBuffer += buf.slice(0, hit + activeToolFrame.close.length)
-          buf = buf.slice(hit + activeToolFrame.close.length)
-          state = 'content'
-          flushToolBuffer(events, true)
-          continue
-        }
-
-        const tailLen = trailingPartialMarkerLen(buf, [activeToolFrame.close])
-        const safeLen = buf.length - tailLen
-        toolCallBuffer += buf.slice(0, safeLen)
-        toolFramingTail = buf.slice(safeLen)
-        buf = ''
-        if (toolCallBuffer.length > MAX_TOOL_FRAME_CHARS) abandonToolFrame(events)
+        buf = stepToolFraming(events, buf)
         continue
       }
 
       if (state === 'thinkingFraming') {
-        if (!activeThinkingFrame) {
-          state = 'content'
-          continue
-        }
-        const closeMarker = activeThinkingFrame.close
-        const closeIdx = buf.indexOf(closeMarker)
-        if (closeIdx >= 0) {
-          emitThinking(events, buf.slice(0, closeIdx))
-          buf = buf.slice(closeIdx + closeMarker.length)
-          activeThinkingFrame = null
-          trimAfterThinking = contentParts.length === 0
-          state = 'content'
-          continue
-        }
-        const tailLen = trailingPartialMarkerLen(buf, [closeMarker])
-        const safeLen = buf.length - tailLen
-        emitThinking(events, buf.slice(0, safeLen))
-        thinkingFramingTail = buf.slice(safeLen)
-        buf = ''
+        buf = stepThinkingFraming(events, buf)
+        continue
+      }
+
+      if (state === 'afterThinkingTool') {
+        buf = stepAfterThinkingTool(events, buf)
         continue
       }
 
@@ -408,17 +860,16 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           state = 'content'
           continue
         }
-        const closeMarker = activeContentFrame.close
-        const closeIdx = buf.indexOf(closeMarker)
-        if (closeIdx >= 0) {
-          emitContent(events, buf.slice(0, closeIdx))
-          activeContentFrame = null
+        const end = findFrameEnd(buf, activeContentFrame)
+        if (end) {
+          emitContent(events, buf.slice(0, end.idx))
           contentFramingTail = ''
-          buf = buf.slice(closeIdx + closeMarker.length)
+          buf = buf.slice(end.resumeAt)
+          activeContentFrame = null
           state = 'content'
           continue
         }
-        const tailLen = trailingPartialMarkerLen(buf, [closeMarker])
+        const tailLen = trailingPartialMarkerLen(buf, frameEndMarkers(activeContentFrame))
         const safeLen = buf.length - tailLen
         emitContent(events, buf.slice(0, safeLen))
         contentFramingTail = buf.slice(safeLen)
@@ -431,6 +882,11 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         emitContent(events, buf.slice(0, hit.idx))
         buf = buf.slice(hit.idx + hit.marker.length)
 
+        if (hit.marker === toolHeader) {
+          if (toolFrames.length > 0) state = 'toolHeader'
+          continue
+        }
+
         if (dropTokenSet.has(hit.marker)) {
           // Glue token between frames — strip and stay in content state.
           continue
@@ -441,11 +897,11 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         // so the trim carries into it; any other frame ends it.
         if (entry.kind !== 'content') trimAfterThinking = false
         if (entry.kind === 'tool') {
-          toolCallBuffer = hit.marker
-          activeToolFrame = entry.spec
-          state = 'toolFraming'
+          openToolFrame(hit.marker, entry.spec, false)
         } else if (entry.kind === 'thinking') {
           activeThinkingFrame = entry.spec
+          thinkingBlockStart = thinkingParts.length
+          deferredCalls = []
           trimThinkingStart = true
           pendingThinkingWhitespace = ''
           state = 'thinkingFraming'
@@ -476,16 +932,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return events
   }
 
-  function finish(opts?: {
-    stats?: CompletionStats
-    toolCalls?: ToolCall[]
-    error?: CompletionError
-    stopReason?: StopReason
-  }): CompletionEvent[] {
-    const events: CompletionEvent[] = []
-
-    // Drain pending tail bytes so we don't lose trailing chars when the
-    // stream ends mid-marker.
+  // Emits tail bytes held back while a marker might still be arriving.
+  function drainTails(events: CompletionEvent[]) {
     if (state === 'content' && contentTail) {
       emitContent(events, contentTail)
       contentTail = ''
@@ -496,43 +944,107 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       toolCallBuffer += toolFramingTail
       toolFramingTail = ''
     } else if (state === 'contentFraming' && contentFramingTail) {
-      // Cutoff inside a partial close marker — emit tail as content.
       emitContent(events, contentFramingTail)
       contentFramingTail = ''
+    } else if (state === 'toolHeader') {
+      if (toolHeaderTail) emitContent(events, toolHeaderTail)
+      toolHeaderTail = ''
+      state = 'content'
     }
+  }
 
-    if (state === 'toolFraming' && activeToolFrame) {
-      if (opts?.error) {
-        emitContent(events, toolCallBuffer)
-        toolCallBuffer = ''
-        activeToolFrame = null
-      } else {
-        flushToolBuffer(events, false)
-      }
-    } else if (state === 'contentFraming') {
+  // A frame still open at the end is parsed, or returned as text on error.
+  function closeOpenFrames(events: CompletionEvent[], failed: boolean) {
+    if (state === 'contentFraming') {
       activeContentFrame = null
+    } else if (state === 'toolFraming' && activeToolFrame && !failed) {
+      flushToolBuffer(events, false)
+    } else if (state === 'toolFraming' && activeToolFrame) {
+      const { raw, openedInThinking } = takeToolFrame()
+      if (openedInThinking) emitThinking(events, raw)
+      else emitContent(events, raw)
+    }
+  }
+
+  // The turn ended with the calls still held: they were made, unless it failed.
+  // Text held after them that is not markup was prose, so they were examples.
+  function settleTrailingCalls(events: CompletionEvent[], failed: boolean) {
+    if (state === 'afterTool') {
+      const tail = afterToolTail
+      afterToolTail = ''
+      state = 'content'
+      const markup = isMarkupTail(tail, toolOpeners)
+      if (failed || !markup) demoteTrailingCalls(events)
+      if (!markup) emitContent(events, tail)
+    }
+    if (failed) demoteTrailingCalls(events)
+    else releaseTrailingCalls(events)
+  }
+
+  // The turn ended right after a call inside `<think>`: it was made, unless
+  // the turn failed. A partial marker buffered after it stays reasoning.
+  function settleHeldCalls(events: CompletionEvent[], failed: boolean) {
+    if (!heldThinkingCalls) return
+    if (failed) {
+      emitThinking(events, heldThinkingCalls.raw + afterThinkingToolTail)
+      heldThinkingCalls = null
+    } else {
+      releaseHeldCalls(events)
+      if (afterThinkingToolTail.trim()) emitThinking(events, afterThinkingToolTail)
+    }
+    afterThinkingToolTail = ''
+  }
+
+  // The model stopped on its own inside the prompt-opened `<think>`: calls it
+  // left there were made, and the reasoning after them, or the whole block
+  // when the turn has no call at all, is the answer.
+  function promoteOpenThinking(
+    events: CompletionEvent[],
+    callsLeftInBlock: boolean,
+    finalCalls: ToolCall[]
+  ) {
+    if (contentParts.length > 0) return
+    if (callsLeftInBlock) {
+      emitContent(events, thinkingParts.slice(undecidedAnswerStart).join('').trim())
+    } else if (streamedToolCallKeys.size + finalCalls.length === 0) {
+      emitContent(events, thinkingParts.slice(thinkingBlockStart).join('').trim())
+    }
+  }
+
+  function finish(opts?: {
+    stats?: CompletionStats
+    toolCalls?: ToolCall[]
+    error?: CompletionError
+    stopReason?: StopReason
+  }): CompletionEvent[] {
+    const events: CompletionEvent[] = []
+    const failed = !!opts?.error
+    const finalCalls = failed ? [] : (opts?.toolCalls ?? [])
+    const naturalStop = opts?.stopReason === 'eos' || opts?.stopReason === 'stopSequence'
+
+    drainTails(events)
+    closeOpenFrames(events, failed)
+    settleTrailingCalls(events, failed)
+    settleHeldCalls(events, failed)
+    // The block never closed, so every call left in it was made. A cancelled
+    // turn says nothing about the ones the model had not confirmed.
+    const cancelled = opts?.stopReason === 'cancelled'
+    const leftInBlock = failed ? [] : deferredCalls.filter((d) => d.made || !cancelled)
+    deferredCalls = []
+    for (const { call } of leftInBlock) emitStreamedToolCall(events, call)
+    if (activeThinkingFrame === BUILTIN_THINKING && naturalStop && !failed) {
+      promoteOpenThinking(events, leftInBlock.length > 0, finalCalls)
     }
     activeThinkingFrame = null
     state = 'content'
 
-    if (!opts?.error) {
-      if (opts?.toolCalls) {
-        for (const call of opts.toolCalls) {
-          emitFinalToolCall(events, call)
-        }
-      }
-    }
+    for (const call of finalCalls) emitFinalToolCall(events, call)
 
     if (opts?.stats) {
-      events.push({
-        type: 'completionStats',
-        seq: nextSeq(),
-        stats: opts.stats
-      })
+      events.push({ type: 'completionStats', seq: nextSeq(), stats: opts.stats })
     }
 
     const raw = { fullText: rawText }
-
     if (opts?.error) {
       events.push({
         type: 'completionDone',
@@ -542,12 +1054,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         raw
       })
     } else if (opts?.stopReason) {
-      events.push({
-        type: 'completionDone',
-        seq: nextSeq(),
-        stopReason: opts.stopReason,
-        raw
-      })
+      events.push({ type: 'completionDone', seq: nextSeq(), stopReason: opts.stopReason, raw })
     } else {
       events.push({ type: 'completionDone', seq: nextSeq(), raw })
     }

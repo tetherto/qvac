@@ -24,11 +24,14 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
         with:
-          bun-version: latest
+          # Pinned (vs `latest`) so a compromised Bun release can't be picked
+          # up automatically on the next CI run, including for fork PRs.
+          # Keep this within the Bun devDependency range in docs/website/package.json.
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: bun install
@@ -96,7 +99,7 @@ jobs:
     name: Documentation lines
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # The diff needs both ends; the default depth of 1 has neither.
           fetch-depth: 0

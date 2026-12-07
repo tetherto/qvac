@@ -43,8 +43,8 @@ vcpkg, bare-make) match the rest of the QVAC monorepo — see the
 
 ### Supported platforms
 
-Prebuilds are produced by CI for the following targets (see
-[`reusable-prebuilds.yml`](../../.github/workflows/reusable-prebuilds.yml)):
+Prebuilds are produced by CI for the following targets (see the `build`
+configurations in [`project.json`](project.json)):
 
 | Platform | Architectures |
 |---|---|
@@ -637,8 +637,8 @@ The QVAC model registry hosts ready-made GGUFs for both pipelines, and the
 |---|---|---|
 | `OCR_CRAFT` | `craft_mlt_25k.gguf` | EasyOCR CRAFT detector |
 | `OCR_LATIN` | `latin_g2.gguf` | EasyOCR Latin recognizer (gen-2) |
-| `OCR_DOCTR_1` | `db_mobilenet_v3_large.gguf` | Doctr DBNet detector |
-| `OCR_DOCTR` | `crnn_mobilenet_v3_small.gguf` | Doctr CRNN recognizer |
+| `OCR_DOCTR_DETECTOR` | `db_mobilenet_v3_large.gguf` | Doctr DBNet detector |
+| `OCR_DOCTR_RECOGNIZER` | `crnn_mobilenet_v3_small.gguf` | Doctr CRNN recognizer |
 
 ```js
 import { registerPlugin, loadModel, ocr, unloadModel, OCR_LATIN } from '@qvac/inference'

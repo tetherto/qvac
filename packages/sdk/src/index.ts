@@ -3,12 +3,15 @@ export {
   batchCompletion,
   completion,
   deleteCache,
+  cleanupStorage,
+  type CleanupStorageParams,
   calcTokens,
   type CalcTokensClientParams,
   loadModel,
   downloadAsset,
   heartbeat,
   unloadModel,
+  type UnloadModelResult,
   transcribe,
   transcribeStream,
   bciTranscribe,
@@ -18,18 +21,10 @@ export {
   finetune,
   translate,
   cancel,
-  ragChunk,
-  ragIngest,
-  ragSaveEmbeddings,
-  ragSearch,
-  ragDeleteEmbeddings,
-  ragReindex,
-  ragListWorkspaces,
-  ragCloseWorkspace,
-  ragDeleteWorkspace,
   createVectorIndex,
   loadVectorIndex,
   type VectorIndex,
+  type VectorIndexOperation,
   textToSpeech,
   textToSpeechStream,
   getModelInfo,
@@ -38,6 +33,7 @@ export {
   stopRpcServer,
   discoverRpcServers,
   getSystemResources,
+  getRuntimeCapabilities,
   assessModelFit,
   loggingStream,
   subscribeServerLogs,
@@ -48,6 +44,7 @@ export {
   diffusion,
   type DiffusionProgressTick,
   classify,
+  estimateDisparity,
   decide,
   rerank,
   video,
@@ -78,6 +75,7 @@ export {
   type FinetuneHandle
 } from './client/api'
 export { close } from './client'
+export { openSession, type QvacSession, type OpenSessionOptions } from './client/session'
 export { plugins } from './client/plugins-factory'
 export {
   type LifecycleState,
@@ -122,7 +120,6 @@ export {
   type RerankConfig,
   type TranscribeStats,
   VERBOSITY,
-  type Attachment,
   type HistoryContent,
   type HistoryContentPart,
   type TranscribeStreamSession,
@@ -190,18 +187,6 @@ export {
   type TtsMossRuntimeConfig,
   type CompletionParams,
   type ToolDialect,
-  type RagSearchResult,
-  type RagSaveEmbeddingsResult,
-  type RagReindexResult,
-  type RagEmbeddedDoc,
-  type RagDoc,
-  type RagWorkspaceInfo,
-  type RagCloseWorkspaceParams,
-  type RagDeleteWorkspaceParams,
-  type RagIngestStage,
-  type RagReindexStage,
-  type RagSaveStage,
-  RAG_ERROR_CODES,
   VectorIndexStorage,
   DEFAULT_VECTOR_INDEX_STORAGE,
   type VectorId,
@@ -210,6 +195,9 @@ export {
   type LoadVectorIndexParams,
   type VectorIndexAddParams,
   type VectorIndexIdsParams,
+  type VectorIndexIvfSettings,
+  type VectorIndexIvfState,
+  type VectorIndexSearchOptions,
   type VectorIndexSearchParams,
   type VectorIndexSetStagedSearchParams,
   type VectorIndexWriteParams,
@@ -235,6 +223,14 @@ export {
   type GPUResourceSample,
   type SystemResourceSample,
   type SystemResources,
+  CAPABILITY_CONTRACTS,
+  type CapabilityContract,
+  type CapabilityDeclaration,
+  type RuntimeCapability,
+  capabilityPermissions,
+  RUNTIME_PERMISSION_OPERATIONS,
+  type RuntimePermissionOperation,
+  type SessionGrant,
   type AssessModelFitInput,
   type TranscriptionFitWorkload,
   type TtsFitWorkload,
@@ -264,6 +260,10 @@ export {
   type OCROptions,
   type ClassifyClientParams,
   type ClassificationResult,
+  type EstimateDisparityClientParams,
+  type DisparityMap,
+  type StereoDepthConfig,
+  type StereoDepthStats,
   type DiffusionClientParams,
   type DiffusionStreamResponse,
   type DiffusionStats,
@@ -330,6 +330,8 @@ export {
   definePlugin,
   defineHandler,
   defineDuplexHandler,
+  requestParent,
+  type PluginHandlerContext,
   PluginDefinitionInvalidError,
   type QvacPlugin,
   type CreateModelParams,
@@ -360,6 +362,7 @@ export {
   PLUGIN_LLM,
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
+  PLUGIN_STEREO_DEPTH,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -386,6 +389,9 @@ export * from '@qvac/inference/models'
 
 export { SUPPORTED_AUDIO_FORMATS } from '@qvac/inference/surface'
 
+// Where an app's storage sits under `<home>/.qvac/apps/`.
+export { getAppFolderName } from '@qvac/inference/surface'
+
 // Error classes that clients need for `instanceof` checks on rejected
 // promises. `InferenceCancelledError` rides the standard `QvacError`
 // envelope, but consumers reach for it through `instanceof` on
@@ -411,14 +417,24 @@ export {
   ContextOverflowError,
   type ContextOverflowErrorSizes,
   ModelRegistryModelNotFoundError,
+  ModelRegistryBusyError,
   RequestIdConflictError,
   RequestNotFoundError,
   RequestRejectedByPolicyError,
+  DeadlineExceededError,
+  type DeadlineBoundary,
   TranslationFailedError,
   AudioEncodeFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,
-  KvCacheSeedSharingDisabledError
+  KvCacheSeedSharingDisabledError,
+  SessionIdConflictError,
+  SessionNotOpenError,
+  ModelLeasedError,
+  ModelReconfiguredError,
+  OwnerOnlyError,
+  CapabilityNotGrantedError,
+  SessionGrantInvalidError
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the
@@ -433,14 +449,17 @@ export {
 // `TextToSpeechStreamFailedError` is what `textToSpeech()` throws for an
 // invalid stream/sentenceStream combination, and what the duplex TTS session
 // throws on a write after end — its own JSDoc named it long before it was
-// exported.
+// exported. `CleanupStorageFailedError` is what `cleanupStorage()` throws.
 export {
+  CleanupStorageFailedError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError,
   RequestValidationFailedError,
   StreamEndedError,
-  TextToSpeechStreamFailedError
+  TextToSpeechStreamFailedError,
+  SessionInvalidatedError,
+  ModelHandleInvalidatedError
 } from './utils/errors-client'
 
 // Logging exports
@@ -467,3 +486,38 @@ export type {
 export { RpcServerOperationError } from './utils/errors-server'
 
 export { getRpcDeviceMap, type RpcDeviceMapping, type RpcDevice } from '@qvac/inference/surface'
+
+import {
+  createLegacyKeyWarner as inferenceCreateLegacyKeyWarner,
+  renameLegacyModelConfigKeys as inferenceRenameLegacyModelConfigKeys,
+  type LegacyKeyWarn as InferenceLegacyKeyWarn
+} from '@qvac/inference/surface'
+
+/**
+ * Receives each deprecated key's path, its replacement's path, and whether the
+ * deprecated value was ignored because the replacement was also set.
+ *
+ * @deprecated Removed in the next release, together with the deprecated keys.
+ */
+export type LegacyKeyWarn = InferenceLegacyKeyWarn
+
+/**
+ * Creates a warn callback for {@link renameLegacyModelConfigKeys} that reports each
+ * deprecated key once per process.
+ *
+ * @deprecated Removed in the next release, together with the deprecated keys.
+ */
+export const createLegacyKeyWarner: (log: (message: string) => void) => LegacyKeyWarn =
+  inferenceCreateLegacyKeyWarner
+
+/**
+ * Moves each deprecated key of a `modelConfig` to its camelCase name.
+ *
+ * @deprecated Removed in the next release, together with the deprecated keys.
+ */
+export const renameLegacyModelConfigKeys: <T>(
+  modelType: unknown,
+  modelConfig: T,
+  warn: LegacyKeyWarn,
+  path?: string
+) => T = inferenceRenameLegacyModelConfigKeys

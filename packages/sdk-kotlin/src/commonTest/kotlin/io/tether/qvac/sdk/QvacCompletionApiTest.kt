@@ -89,6 +89,27 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun cacheableContentIsTheInklingAnswer() {
+        val think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+        fun answer(text: String) = "<|message_model|><|content_text|>$text<|end_message|>"
+        val cases = listOf(
+            think + answer("Paris") to "Paris",
+            think + answer("A") + "\n" + answer("B") to "A\nB",
+            "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>" +
+                answer("Paris") to "Paris",
+            think + "<|message_model|><|content_text|>Partial\n" to "Partial",
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!") to "Hello!",
+            "<|message_model|><|content_text|>A" + answer("B") to "AB",
+            "<|message_model|>web_search<|content_invoke_tool_json|>{\"name\":\"web_search\"}" +
+                answer("Done") to "",
+            "The header is <|message_model|>." to "The header is <|message_model|>.",
+        )
+        for ((raw, expected) in cases) {
+            assertEquals(expected, raw.normalizeAssistantCacheContent())
+        }
+    }
+
+    @Test
     fun cancelledCompletionRejectsFinalWithPartialResult() = runTest {
         val client = QvacClient(
             ApiTransport(
@@ -259,7 +280,7 @@ class QvacCompletionApiTest {
         )
         val history = listOf(
             QvacMessage.system("be brief"),
-            QvacMessage.user("what is this?", listOf(QvacAttachment("/image.png"))),
+            QvacMessage.user(listOf(QvacContentPart.Text("what is this?"), QvacContentPart.Media("/image.png"))),
         )
         val tools = listOf(
             QvacTool(
@@ -563,7 +584,6 @@ class QvacCompletionApiTest {
             },
             history[0]["content"],
         )
-        assertFalse("attachments" in history[0])
     }
 
     @Test
@@ -571,9 +591,6 @@ class QvacCompletionApiTest {
         val parts = listOf(QvacContentPart.Text("hi"))
         assertFailsWith<IllegalArgumentException> { QvacMessage("assistant", "", parts = parts) }
         assertFailsWith<IllegalArgumentException> { QvacMessage("user", "hi", parts = parts) }
-        assertFailsWith<IllegalArgumentException> {
-            QvacMessage("user", "", attachments = listOf(QvacAttachment("/a.jpg")), parts = parts)
-        }
     }
 
     private suspend fun sentPayload(history: List<QvacMessage>, tools: List<QvacTool> = emptyList()): JsonObject {

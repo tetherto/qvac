@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 4,
   "schema": [
     {
       "name": "spaces",
@@ -104,6 +104,18 @@
           "required": false,
           "type": "string",
           "version": 2
+        },
+        {
+          "name": "lineageId",
+          "required": false,
+          "type": "buffer",
+          "version": 3
+        },
+        {
+          "name": "vectorEncoding",
+          "required": false,
+          "type": "string",
+          "version": 4
         }
       ]
     },
@@ -154,6 +166,12 @@
           "required": true,
           "type": "date",
           "version": 1
+        },
+        {
+          "name": "revision",
+          "required": false,
+          "type": "uint",
+          "version": 3
         }
       ]
     },
@@ -292,6 +310,38 @@
           "required": true,
           "type": "date",
           "version": 1
+        }
+      ]
+    },
+    {
+      "name": "tombstones",
+      "namespace": "rag",
+      "compact": false,
+      "flagsPosition": -1,
+      "fields": [
+        {
+          "name": "namespace",
+          "required": true,
+          "type": "string",
+          "version": 3
+        },
+        {
+          "name": "documentId",
+          "required": true,
+          "type": "string",
+          "version": 3
+        },
+        {
+          "name": "generation",
+          "required": true,
+          "type": "uint",
+          "version": 3
+        },
+        {
+          "name": "deletedAt",
+          "required": true,
+          "type": "date",
+          "version": 3
         }
       ]
     }

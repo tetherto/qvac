@@ -1,8 +1,12 @@
 import {
   videoStreamResponseSchema,
-  type VideoClientParams,
-  type VideoStats
+  renameLegacyVideoParams,
+  type LegacyVideoClientParams,
+  type CamelCaseVideoClientParams,
+  type VideoStats,
+  type RPCOptions
 } from '@qvac/inference/surface'
+import { warnLegacyKey } from '@/utils/legacy-keys'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import { createVideoStreamRequest } from '@/client/api/video-request'
@@ -25,6 +29,7 @@ export interface VideoResult {
  * Generates a video using a loaded video diffusion model.
  *
  * @param params - Video request parameters (model, prompt, dimensions, frame count, fps, sampler, seed, etc.).
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A result object exposing `requestId` (stable identifier for this in-flight generation), `progressStream` (async iterator of `{ step, totalSteps, elapsedMs }`), `outputs` (promise of the generated video buffers, typically a single AVI file), and `stats` (promise of generation statistics).
  *
  * Supports `txt2vid` (text-to-video) and `img2vid` (image-to-video) for Wan,
@@ -46,7 +51,7 @@ export interface VideoResult {
  *   prompt: "a cat surfing a wave at sunset",
  *   width: 480,
  *   height: 832,
- *   video_frames: 17, // must satisfy (4*k + 1)
+ *   videoFrames: 17, // must satisfy (4*k + 1)
  *   fps: 16,
  * });
  * const buffers = await outputs;
@@ -73,7 +78,7 @@ export interface VideoResult {
  *   modelId,
  *   mode: "img2vid",
  *   prompt: "the subject slowly turns and smiles, cinematic lighting",
- *   init_image: firstFrame,
+ *   initImage: firstFrame,
  *   strength: 0.85,
  * });
  * ```
@@ -85,12 +90,12 @@ export interface VideoResult {
  *   modelId,
  *   mode: "img2vid",
  *   prompt: "A sailboat glides across a calm bay as the camera follows it.",
- *   init_image: firstFrame,
+ *   initImage: firstFrame,
  *   width: 864,
  *   height: 480,
- *   video_frames: 22,
+ *   videoFrames: 22,
  *   fps: 24,
- *   cfg_scale: 1,
+ *   cfgScale: 1,
  * });
  * fs.writeFileSync("h3-output.avi", (await outputs)[0]);
  * ```
@@ -103,7 +108,7 @@ export interface VideoResult {
  *   modelId,
  *   mode: "txt2vid",
  *   prompt: "smooth transition between scenes",
- *   control_frames: [frameA, frameB],
+ *   controlFrames: [frameA, frameB],
  * });
  * ```
  *
@@ -115,13 +120,13 @@ export interface VideoResult {
  *   mode: "txt2vid",
  *   prompt: "Reference sheet: a red-haired explorer. Generated video: the explorer crosses a snowy ridge.",
  *   lora: "/absolute/path/to/ltx-2-ingredients.safetensors",
- *   lora_strength: 1.37,
- *   stg_scale: 1,
- *   stg_block: 29,
- *   reference_images: [referenceSheet],
- *   reference_attention_strength: 1,
- *   reference_downscale_factor: 1,
- *   video_frames: 217,
+ *   loraStrength: 1.37,
+ *   stgScale: 1,
+ *   stgBlock: 29,
+ *   referenceImages: [referenceSheet],
+ *   referenceAttentionStrength: 1,
+ *   referenceDownscaleFactor: 1,
+ *   videoFrames: 217,
  *   scheduler: "ltx2",
  * });
  * const buffers = await outputs;
@@ -134,7 +139,11 @@ export interface VideoResult {
  * await cancel(requestId);
  * ```
  */
-export function video(params: VideoClientParams): VideoResult {
+export function video(params: LegacyVideoClientParams, options?: RPCOptions): VideoResult {
+  return runVideo(renameLegacyVideoParams(params, warnLegacyKey), options)
+}
+
+function runVideo(params: CamelCaseVideoClientParams, options?: RPCOptions): VideoResult {
   const requestId = generateClientRequestId()
   const request = createVideoStreamRequest(params, requestId)
 
@@ -162,7 +171,7 @@ export function video(params: VideoClientParams): VideoResult {
 
   async function processResponses() {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

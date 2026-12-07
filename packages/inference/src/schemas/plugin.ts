@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type Buffer from 'bare-buffer'
-import type { TurboVecIndexProvider } from '@qvac/rag'
+import type { TurboVecIndexProvider } from '@/plugins/turbovec-index'
 import type {
   ModelFitModelResult,
   TranscriptionFitWorkload,
@@ -8,6 +8,17 @@ import type {
 } from '@/schemas/assess-model-fit'
 import type { ModelSrcInput } from '@/schemas/model-src-utils'
 import type { RuntimeContext } from '@/schemas/runtime-context'
+import type { AbortSignalLike } from '@/schemas/abort-signal'
+import { trackedRequestSchema } from '@/schemas/request-base'
+import { capabilityContractRuntimeSchema, type CapabilityDeclaration } from '@/schemas/capabilities'
+
+// Plugin authors import from the `plugin-utils` entry point, which is this
+// module, so the contracts a plugin declares in `provides` are available there.
+export {
+  CAPABILITY_CONTRACTS,
+  type CapabilityContract,
+  type CapabilityDeclaration
+} from '@/schemas/capabilities'
 
 /**
  * Granularity at which the addon can cancel.
@@ -28,6 +39,35 @@ export interface PluginHandlerCancel {
 }
 
 /**
+ * The request a handler runs under when it is reached through `pluginInvoke`.
+ * The engine registers that request under the caller's session and id, so a
+ * handler that does not register anything only has to forward the abort to
+ * its native job. A handler that registers its own request begins it with
+ * `requestParent(context)`: the inner request then runs as the caller's
+ * session and aborts with the invoke, so a cancel of the invoke by id or a
+ * close of the session reaches the native job at once.
+ */
+export interface PluginHandlerContext {
+  signal: AbortSignalLike
+  requestId: string
+  /** The caller's session; undefined for the runtime owner. */
+  sessionId: string | undefined
+}
+
+/**
+ * The `begin` options that make a request a child of the invoke it runs under.
+ * Spread last, so the context's session replaces the one the request names.
+ * Without a context the request is its own root, as under direct dispatch.
+ */
+export function requestParent(context: PluginHandlerContext | undefined): {
+  sessionId?: string | undefined
+  parentSignal?: AbortSignalLike
+} {
+  if (!context) return {}
+  return { sessionId: context.sessionId, parentSignal: context.signal }
+}
+
+/**
  * Definition for a plugin handler with explicit Zod schemas.
  * Each handler must define its request/response schemas for validation.
  */
@@ -41,7 +81,11 @@ export interface PluginHandlerDefinition<
   duplex?: boolean
   handler: TRequest extends z.ZodType<infer I>
     ? TResponse extends z.ZodType<infer O>
-      ? (request: I, inputStream?: AsyncIterable<Buffer>) => Promise<O> | AsyncGenerator<O>
+      ? (
+          request: I,
+          inputStream?: AsyncIterable<Buffer>,
+          context?: PluginHandlerContext
+        ) => Promise<O> | AsyncGenerator<O>
       : never
     : never
   /**
@@ -65,7 +109,11 @@ export interface DuplexPluginHandlerDefinition<
   duplex: true
   handler: TRequest extends z.ZodType<infer I>
     ? TResponse extends z.ZodType<infer O>
-      ? (request: I, inputStream: AsyncIterable<Buffer>) => AsyncGenerator<O>
+      ? (
+          request: I,
+          inputStream: AsyncIterable<Buffer>,
+          context?: PluginHandlerContext
+        ) => AsyncGenerator<O>
       : never
     : never
   /** See `PluginHandlerDefinition.cancel`. */
@@ -194,6 +242,17 @@ export interface QvacPlugin<
    */
   assessFit?: (request: never) => Promise<ModelFitModelResult>
   handlers: Record<string, PluginHandlerDefinition>
+  /**
+   * The capability contracts this plugin provides. Reference an entry of
+   * `CAPABILITY_CONTRACTS` to provide a QVAC contract; a contract QVAC does
+   * not define needs a dotted ID, such as `acme.diarization`, and its
+   * operation lists. Every required operation needs a handler of the same
+   * name, a handler belongs to at most one contract ID, and each handler's
+   * reply/stream/duplex shape must match the operation's. A plugin without
+   * `provides` adds nothing to `getRuntimeCapabilities`; its handlers are
+   * called as before.
+   */
+  provides?: readonly CapabilityDeclaration[] | undefined
   logging?: PluginLogging | undefined
   capabilities?: QvacPluginCapabilities | undefined
   /** When true, skips file-existence validation for modelPath. Use for plugins that derive paths from config. */
@@ -210,28 +269,34 @@ export interface QvacPlugin<
 }
 
 // Non-streaming plugin invoke
-export const pluginInvokeRequestSchema = z.object({
-  type: z.literal('pluginInvoke'),
-  modelId: z.string(),
-  handler: z.string(),
-  params: z.unknown()
-})
+export const pluginInvokeRequestSchema = z
+  .object({
+    type: z.literal('pluginInvoke'),
+    modelId: z.string(),
+    handler: z.string(),
+    params: z.unknown()
+  })
+  .extend(trackedRequestSchema.shape)
 
 export const pluginInvokeResponseSchema = z.object({
   type: z.literal('pluginInvoke'),
+  requestId: z.string().optional().describe('Identity of the request.'),
   result: z.unknown()
 })
 
 // Streaming plugin invoke
-export const pluginInvokeStreamRequestSchema = z.object({
-  type: z.literal('pluginInvokeStream'),
-  modelId: z.string(),
-  handler: z.string(),
-  params: z.unknown()
-})
+export const pluginInvokeStreamRequestSchema = z
+  .object({
+    type: z.literal('pluginInvokeStream'),
+    modelId: z.string(),
+    handler: z.string(),
+    params: z.unknown()
+  })
+  .extend(trackedRequestSchema.shape)
 
 export const pluginInvokeStreamResponseSchema = z.object({
   type: z.literal('pluginInvokeStream'),
+  requestId: z.string().optional().describe('Identity of the request, on the terminal frame.'),
   result: z.unknown(),
   done: z.boolean().optional()
 })
@@ -346,6 +411,7 @@ export const pluginDefinitionRuntimeSchema = z
     fitRequest: functionRuntimeSchema.optional(),
     assessFit: functionRuntimeSchema.optional(),
     handlers: z.record(z.string(), pluginHandlerDefinitionRuntimeSchema),
+    provides: z.array(capabilityContractRuntimeSchema).optional(),
     logging: z
       .object({
         module: z.unknown().optional(),
@@ -399,6 +465,9 @@ export const PLUGIN_EMBEDDING = '@qvac/inference/llamacpp-embedding/plugin' as c
 
 /** Image descriptors for visual place recognition and retrieval with MegaLoc. */
 export const PLUGIN_IMAGE_EMBEDDING = '@qvac/inference/ggml-image-embedding/plugin' as const
+
+/** Stereo disparity from a rectified left/right image pair with BridgeDepth. */
+export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as const
 
 /**
  * Speech-to-text transcription plugin (whisper.cpp).
@@ -474,6 +543,7 @@ export const BUILTIN_PLUGINS = [
   PLUGIN_LLM,
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
+  PLUGIN_STEREO_DEPTH,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,

@@ -6,6 +6,7 @@ import {
   type CompletionFinal,
   type CompletionStats
 } from '@/schemas/completion-event'
+import { trackedRequestSchema } from '@/schemas/request-base'
 import {
   completionParamsSchema,
   generationParamsSchema,
@@ -16,6 +17,7 @@ import {
 } from '@/schemas/completion-stream'
 import { type McpClientInput } from '@/schemas/mcp-adapter'
 import { toolSchema, toolSearchOptionsSchema } from '@/schemas/tools'
+import type { WithLegacyCompletionParams } from '@/schemas/legacy-keys'
 
 const mcpClientInputSchema = z.custom<McpClientInput>()
 
@@ -130,24 +132,26 @@ const batchCompletionClientParamsBaseSchema = z
 
 export const batchCompletionClientParamsSchema = batchCompletionClientParamsBaseSchema
 
-export const batchCompletionStreamRequestSchema = batchCompletionClientParamsBaseSchema.extend({
-  prompts: z
-    .array(batchPromptStreamSchema)
-    .min(1)
-    .refine(
-      (prompts) => {
-        const ids = prompts
-          .map((prompt) => prompt.id)
-          .filter((id): id is string => id !== undefined)
-        return new Set(ids).size === ids.length
-      },
-      {
-        message: 'Batch prompt ids must be unique.'
-      }
-    )
-    .describe('Batch prompts submitted to the addon in one run.'),
-  type: z.literal('batchCompletionStream')
-})
+export const batchCompletionStreamRequestSchema = batchCompletionClientParamsBaseSchema
+  .extend({
+    prompts: z
+      .array(batchPromptStreamSchema)
+      .min(1)
+      .refine(
+        (prompts) => {
+          const ids = prompts
+            .map((prompt) => prompt.id)
+            .filter((id): id is string => id !== undefined)
+          return new Set(ids).size === ids.length
+        },
+        {
+          message: 'Batch prompt ids must be unique.'
+        }
+      )
+      .describe('Batch prompts submitted to the addon in one run.'),
+    type: z.literal('batchCompletionStream')
+  })
+  .extend(trackedRequestSchema.shape)
 
 export const batchCompletionEventSchema = z
   .object({
@@ -173,7 +177,11 @@ export const batchCompletionStreamResponseSchema = z
 
 export type BatchPrompt = z.infer<typeof batchPromptSchema>
 export type BatchCompletionStreamPrompt = z.infer<typeof batchPromptStreamSchema>
-export type BatchCompletionClientParams = z.input<typeof batchCompletionClientParamsSchema>
+type BatchCompletionClientParamsInput = z.input<typeof batchCompletionClientParamsSchema>
+
+export type BatchCompletionClientParams = Omit<BatchCompletionClientParamsInput, 'prompts'> & {
+  prompts: WithLegacyCompletionParams<BatchCompletionClientParamsInput['prompts'][number]>[]
+}
 export type BatchCompletionStreamRequest = z.infer<typeof batchCompletionStreamRequestSchema>
 export type BatchCompletionEvent = z.infer<typeof batchCompletionEventSchema>
 export type BatchCompletionStreamResponse = z.infer<typeof batchCompletionStreamResponseSchema>

@@ -50,6 +50,7 @@ for (const [model, config] of Object.entries(models)) {
         state.diffusionOverride = (params) => {
           requests.push(params)
           return {
+            requestId: 'diffusion-1',
             progressStream: (async function* () {
               yield await Promise.resolve({ step: 1, totalSteps: 1, elapsedMs: 1 })
             })(),
@@ -81,11 +82,11 @@ for (const [model, config] of Object.entries(models)) {
         const request = requests[0]!
         assert.equal(request.modelId, `loaded-${model}`)
         if (images.length === 1) {
-          assert.deepEqual(request.init_image, images[0])
-          assert.equal(request.init_images, undefined)
+          assert.deepEqual(request.initImage, images[0])
+          assert.equal(request.initImages, undefined)
         } else {
-          assert.deepEqual(request.init_images, images)
-          assert.equal(request.init_image, undefined)
+          assert.deepEqual(request.initImages, images)
+          assert.equal(request.initImage, undefined)
         }
         assert.deepEqual(response.json<{ data: { b64_json: string }[] }>().data, [
           { b64_json: output.toString('base64') }

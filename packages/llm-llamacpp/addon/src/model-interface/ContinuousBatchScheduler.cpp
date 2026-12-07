@@ -37,6 +37,14 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 
 namespace {
 
+// A group's prompt-processing speed: its prefill tokens over the decode and
+// media-eval time spent on them. Zero when no prefill was timed.
+double groupPrefillTps(
+    const uint64_t prefillTokens, const std::chrono::nanoseconds duration) {
+  const double seconds = std::chrono::duration<double>(duration).count();
+  return seconds > 0.0 ? static_cast<double>(prefillTokens) / seconds : 0.0;
+}
+
 // Emit a best-effort teardown-failure log that can never throw. Composing the
 // message and invoking the logger both allocate (so they may throw, e.g.
 // std::bad_alloc); doing that inside this swallowing try is what lets the
@@ -94,19 +102,6 @@ bool persistedCacheBackingStoreMissing(const std::string& cacheKey) {
   return isParentDirectoryMissing(cacheKey) || isFileMissingOrEmpty(cacheKey);
 }
 
-/// Partition the whole-context KV pool uniformly across slots. Mirrors
-/// llama.cpp's `server` example which uses `n_ctx_slot = n_ctx /
-/// n_parallel` as the per-sequence hard ceiling.
-unsigned perSeqCeiling(unsigned ctxTotalTokens, size_t batchSize) {
-  bool valid = ctxTotalTokens > 0 && batchSize > 0;
-  if (!valid) {
-    throw std::invalid_argument(
-        "ContinuousBatchScheduler: ctxTotalTokens and batchSize must be "
-        ">= 1");
-  }
-  return ctxTotalTokens / static_cast<unsigned>(batchSize);
-}
-
 /// Terminal reason a driver should record for a scheduler-imposed stop.
 /// `ContextOverflow` survives `stopReasonAfterRequestRollback`, so a recurrent
 /// driver rolls back the current request.
@@ -149,6 +144,16 @@ bool generationBudgetExceeded(
          budgetSize + static_cast<unsigned>(nPredict) > perSeqMaxTokens;
 }
 
+unsigned perSeqCeiling(unsigned ctxTotalTokens, size_t batchSize) {
+  bool valid = ctxTotalTokens > 0 && batchSize > 0;
+  if (!valid) {
+    throw std::invalid_argument(
+        "ContinuousBatchScheduler: ctxTotalTokens and batchSize must be "
+        ">= 1");
+  }
+  return ctxTotalTokens / static_cast<unsigned>(batchSize);
+}
+
 TimedDecodeResult timeDecodeStep(
     llama_context* ctx, llama_batch& batch, const SchedulerDecodeFunc& decode,
     const SchedulerSynchronizeFunc& synchronize) {
@@ -166,14 +171,14 @@ TimedDecodeResult timeDecodeStep(
 ContinuousBatchScheduler::ContinuousBatchScheduler(
     LlmModelContext shared, unsigned maxChunkSize, unsigned ctxTotalTokens,
     size_t batchSize, int32_t batchCapacity, const common_params& baseParams,
-    DriverFactory driverFactory)
+    DriverFactory driverFactory, const DriveMode driveMode)
     : shared_(shared), baseSampling_(baseParams.sampling),
       baseNPredict_(baseParams.n_predict), baseParams_(baseParams),
       driverFactory_(std::move(driverFactory)),
       perSeqMaxTokens_(perSeqCeiling(ctxTotalTokens, batchSize)),
       batcher_(maxChunkSize, perSeqMaxTokens_, batchSize),
       batch_(batchCapacity, 0, static_cast<int32_t>(batchSize)),
-      slots_(batchSize), decodeFunc_(llama_decode),
+      slots_(batchSize), driveMode_(driveMode), decodeFunc_(llama_decode),
       synchronizeFunc_(llama_synchronize),
       evalMediaFunc_(
           [](SequenceDriver& driver, size_t mediaIndex, llama_pos pos) {
@@ -219,7 +224,9 @@ ContinuousBatchScheduler::~ContinuousBatchScheduler() {
     worker_.join();
   }
   std::scoped_lock lock(mutex_);
+  cancelPendingLocked();
   clearLocked();
+  failSaveJobsLocked();
 }
 
 BatchResult ContinuousBatchScheduler::processBatch(
@@ -256,13 +263,7 @@ BatchResult ContinuousBatchScheduler::processBatch(
     taggedGroups_.erase(groupTag);
   });
   ensureWorkerStartedLocked();
-  for (size_t i = 0; i < requests.size(); i++) {
-    pending_.enqueue(
-        QueuedRequest{
-            .request = std::move(requests[i]),
-            .group = group,
-            .outputIndex = i});
-  }
+  enqueueGroupLocked(group, std::move(requests));
   workCv_.notify_all();
   workCv_.wait(lock, [&group] { return group->done; });
   // Released before the guard re-locks it to erase the tag.
@@ -273,7 +274,113 @@ BatchResult ContinuousBatchScheduler::processBatch(
   return {
       .outputs = std::move(group->outputs),
       .stats = group->stats,
-      .requestStats = std::move(group->requestStats)};
+      .requestStats = std::move(group->requestStats),
+      .prefillTps =
+          groupPrefillTps(group->prefillTokens, group->prefillDuration)};
+}
+
+void ContinuousBatchScheduler::submitCooperative(
+    std::vector<SubmitRequest>&& requests, const uint64_t groupTag) {
+  if (groupTag == 0) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: cooperative groups require a non-zero tag");
+  }
+
+  auto group = std::make_shared<BatchGroup>(requests.size());
+  group->totalCount = requests.size();
+  group->tag = groupTag;
+
+  std::scoped_lock lock(mutex_);
+  if (driveMode_ != DriveMode::Cooperative || workerStarted_) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: cooperative driving cannot share a "
+        "scheduler with its worker thread");
+  }
+  if (taggedGroups_.contains(groupTag) ||
+      cooperativeGroups_.contains(groupTag)) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: duplicate live group tag");
+  }
+  if (pending_.size_approx() == 0 && !hasWorkLocked()) {
+    stats_.reset();
+  }
+  cooperativeGroups_[groupTag] = group;
+  taggedGroups_[groupTag] = group;
+  if (requests.empty()) {
+    group->stats = stats_;
+    group->done = true;
+    return;
+  }
+  enqueueGroupLocked(group, std::move(requests));
+}
+
+void ContinuousBatchScheduler::enqueueGroupLocked(
+    const std::shared_ptr<BatchGroup>& group,
+    std::vector<SubmitRequest>&& requests) {
+  for (size_t i = 0; i < requests.size(); ++i) {
+    pending_.enqueue(
+        QueuedRequest{
+            .request = std::move(requests[i]),
+            .group = group,
+            .outputIndex = i});
+  }
+}
+
+bool ContinuousBatchScheduler::stepCooperative() {
+  std::unique_lock lock(mutex_);
+  if (driveMode_ != DriveMode::Cooperative || workerStarted_) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: cooperative driving cannot share a "
+        "scheduler with its worker thread");
+  }
+  driverThreadId_.store(std::this_thread::get_id());
+  ScopeGuard driverGuard([this] { driverThreadId_.store(std::thread::id{}); });
+  driveOneLocked(lock);
+  return pending_.size_approx() > 0 || hasWorkLocked() ||
+         cancelRequested_.load() || hasPendingCancels() || clearRequested_;
+}
+
+std::optional<BatchResult>
+ContinuousBatchScheduler::takeCooperativeResult(const uint64_t groupTag) {
+  std::unique_lock lock(mutex_);
+  const auto found = cooperativeGroups_.find(groupTag);
+  if (found == cooperativeGroups_.end()) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: unknown cooperative group tag");
+  }
+  const std::shared_ptr<BatchGroup> group = found->second;
+  if (!group->done) {
+    return std::nullopt;
+  }
+  const std::exception_ptr error = group->error;
+  BatchResult result{
+      .outputs = std::move(group->outputs),
+      .stats = group->stats,
+      .requestStats = std::move(group->requestStats),
+      .prefillTps =
+          groupPrefillTps(group->prefillTokens, group->prefillDuration)};
+  taggedGroups_.erase(groupTag);
+  cooperativeGroups_.erase(found);
+  lock.unlock();
+  if (error) {
+    std::rethrow_exception(error);
+  }
+  return result;
 }
 
 uint32_t ContinuousBatchScheduler::submit(SubmitRequest&& request) {
@@ -283,12 +390,20 @@ uint32_t ContinuousBatchScheduler::submit(SubmitRequest&& request) {
 }
 
 void ContinuousBatchScheduler::ensureWorkerStartedLocked() {
+  if (driveMode_ == DriveMode::Cooperative) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: blocking operation is unavailable in "
+        "cooperative mode");
+  }
   if (!workerStarted_) {
     workerStarted_ = true;
     worker_ = std::thread([this] { workerLoop(); });
     // Published while still holding mutex_: the worker's first action is to
     // acquire that mutex, so every callback it later runs observes the id.
-    workerThreadId_.store(worker_.get_id());
+    driverThreadId_.store(worker_.get_id());
   }
 }
 
@@ -303,66 +418,66 @@ void ContinuousBatchScheduler::workerLoop() {
     if (stopping_) {
       break;
     }
-    applyDeferredTeardownLocked();
-    // No decode is in flight here, and saves go before admission so a queued
-    // request on the same key cannot get between the caller's request and its
-    // save.
-    serviceSaveJobsLocked();
-    if (cancelRequested_.load() && !hasWorkLocked()) {
-      cancelPendingLocked();
-      cancelRequested_.store(false);
-      continue;
-    }
-    admitPendingIntoFreeSlotsLocked();
-    if (!hasWorkLocked()) {
-      continue;
-    }
-    try {
-      const bool stepOk = stepLocked(&lock);
-      (void)stepOk;
-    } catch (...) {
-      // Unexpected internal error: a throw mid-step can leave slot state
-      // inconsistent, so the only safe recovery is to fail all and clear.
-      const std::exception_ptr error = std::current_exception();
-      for (const auto& slot : slots_) {
-        if (slot.has_value() && slot->group) {
-          failGroupLocked(slot->group, error, SaveCachePolicy::Skip);
-        }
-      }
-      QueuedRequest queued;
-      while (pending_.try_dequeue(queued)) {
-        if (queued.group) {
-          failGroupLocked(queued.group, error, SaveCachePolicy::Skip);
-        }
-      }
-      // Parked conversations of other keys took no part in the failed step,
-      // so their state is what their last request committed: keep them the
-      // way an eviction does instead of letting `clearLocked` drop them.
-      for (uint32_t seqId = 0; seqId < parked_.size(); ++seqId) {
-        evictParkedLocked(seqId);
-      }
-      clearLocked();
-      cancelRequested_.store(false);
-    }
-    // A cancel-all observed during the step above already finished the
-    // active slots (stepLocked marks them Cancelled). It must NOT be
-    // followed by admitting `pending_`: those queued prompts belong to the
-    // cancelled work and would otherwise start running post-cancel. Drain
-    // them here instead so cancel-all atomically covers active + queued.
-    applyDeferredTeardownLocked();
-    if (cancelRequested_.exchange(false)) {
-      cancelPendingLocked();
-    } else {
-      // A request that finished in the step above freed its key: a save or
-      // discard waiting for it runs now, before the next request on that key
-      // is admitted and adopts the state.
-      serviceSaveJobsLocked();
-      admitPendingIntoFreeSlotsLocked();
-    }
+    driveOneLocked(lock);
   }
   cancelPendingLocked();
   clearLocked();
   failSaveJobsLocked();
+}
+
+void ContinuousBatchScheduler::driveOneLocked(
+    std::unique_lock<std::mutex>& lock) {
+  applyDeferredTeardownLocked();
+  // No decode is in flight here, and saves go before admission so a queued
+  // request on the same key cannot get between the caller's request and its
+  // save.
+  serviceSaveJobsLocked();
+  if (cancelRequested_.load() && !hasWorkLocked()) {
+    cancelPendingLocked();
+    cancelRequested_.store(false);
+    return;
+  }
+  admitPendingIntoFreeSlotsLocked();
+  if (!hasWorkLocked()) {
+    return;
+  }
+  try {
+    const bool stepOk = stepLocked(&lock);
+    (void)stepOk;
+  } catch (...) {
+    // Unexpected internal error: a throw mid-step can leave slot state
+    // inconsistent, so the only safe recovery is to fail all and clear.
+    const std::exception_ptr error = std::current_exception();
+    for (const auto& slot : slots_) {
+      if (slot.has_value() && slot->group) {
+        failGroupLocked(slot->group, error, SaveCachePolicy::Skip);
+      }
+    }
+    QueuedRequest queued;
+    while (pending_.try_dequeue(queued)) {
+      if (queued.group) {
+        failGroupLocked(queued.group, error, SaveCachePolicy::Skip);
+      }
+    }
+    // Parked conversations of other keys took no part in the failed step,
+    // so their state is what their last request committed: keep them the
+    // way an eviction does instead of letting `clearLocked` drop them.
+    for (uint32_t seqId = 0; seqId < parked_.size(); ++seqId) {
+      evictParkedLocked(seqId);
+    }
+    clearLocked();
+    cancelRequested_.store(false);
+  }
+  // A cancel-all observed during the step above already finished the active
+  // slots (stepLocked marks them Cancelled). It must NOT be followed by
+  // admitting pending work from the same cancellation snapshot.
+  applyDeferredTeardownLocked();
+  if (cancelRequested_.exchange(false)) {
+    cancelPendingLocked();
+  } else {
+    serviceSaveJobsLocked();
+    admitPendingIntoFreeSlotsLocked();
+  }
 }
 
 void ContinuousBatchScheduler::admitPendingIntoFreeSlotsLocked() {
@@ -886,23 +1001,22 @@ ContinuousBatchScheduler::prefillCompleteFn() {
   // `failGroupLocked` -> `cancelSlotLocked(Skip)`. The last known-good cache
   // remains untouched.
   // path.
-  return
-      [this](uint32_t seqId, llama_pos currentPos, size_t prefillTokenCount) {
-        auto& slot = slots_[seqId];
-        if (!slot.has_value() || !slot->driver) {
-          throw qvac_errors::StatusError(
-              ADDON_ID,
-              qvac_errors::general_error::toString(
-                  qvac_errors::general_error::InternalError),
-              "ContinuousBatchScheduler::step: missing sequence driver for "
-              "prefill-complete seqId " +
-                  std::to_string(seqId));
-        }
-        slot->driver->onPrefillComplete(currentPos, prefillTokenCount);
-        if (slot->prefillOnly) {
-          batcher_.markFinished(seqId);
-        }
-      };
+  return [this](uint32_t seqId, llama_pos currentPos, size_t prefillKvCells) {
+    auto& slot = slots_[seqId];
+    if (!slot.has_value() || !slot->driver) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          qvac_errors::general_error::toString(
+              qvac_errors::general_error::InternalError),
+          "ContinuousBatchScheduler::step: missing sequence driver for "
+          "prefill-complete seqId " +
+              std::to_string(seqId));
+    }
+    slot->driver->onPrefillComplete(currentPos, prefillKvCells);
+    if (slot->prefillOnly) {
+      batcher_.markFinished(seqId);
+    }
+  };
 }
 
 void ContinuousBatchScheduler::clearSeqKv(uint32_t seqId) noexcept {
@@ -982,7 +1096,7 @@ void ContinuousBatchScheduler::serviceNextMediaSegmentLocked(
   SequenceDriver& driver = *slot->driver;
   llama_pos newPos = awaiting->currentPos;
   std::exception_ptr error;
-  std::chrono::steady_clock::duration evalDuration{};
+  std::chrono::nanoseconds evalDuration{};
   {
     StepUnlockGuard unlockGuard(*this, lock);
     const auto evalStart = std::chrono::steady_clock::now();
@@ -1009,7 +1123,8 @@ void ContinuousBatchScheduler::serviceNextMediaSegmentLocked(
             nullptr);
       }
     }
-    evalDuration = std::chrono::steady_clock::now() - evalStart;
+    evalDuration = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - evalStart);
   }
 
   if (error) {
@@ -1020,13 +1135,13 @@ void ContinuousBatchScheduler::serviceNextMediaSegmentLocked(
   assert(
       newPos >= awaiting->currentPos &&
       "media segment must not move the sequence position backwards");
-  const auto mediaPositions =
-      static_cast<uint64_t>(newPos - awaiting->currentPos);
-  stats_.recordDecodeStep(
-      numActiveLocked(),
-      mediaPositions,
-      0,
-      std::chrono::duration_cast<std::chrono::nanoseconds>(evalDuration));
+  const auto mediaTokens =
+      static_cast<uint64_t>(std::max<llama_pos>(0, awaiting->nKvTokens));
+  stats_.recordDecodeStep(numActiveLocked(), mediaTokens, 0, evalDuration);
+  if (slot->group && mediaTokens > 0) {
+    slot->group->prefillTokens += mediaTokens;
+    slot->group->prefillDuration += evalDuration;
+  }
   batcher_.completeMediaBarrier(awaiting->seqId, newPos, prefillCompleteFn());
   // Only now does the slot's cursor include the segment, so a teardown
   // recorded during the eval sees the memory it actually has.
@@ -1136,7 +1251,7 @@ bool ContinuousBatchScheduler::stepLocked(std::unique_lock<std::mutex>* lock) {
 
   int decodeRc = 0;
   bool speculativeFailed = false;
-  std::chrono::steady_clock::duration decodeDuration{};
+  std::chrono::nanoseconds decodeDuration{};
   {
     StepUnlockGuard unlockGuard(*this, lock);
     const TimedDecodeResult decodeTiming =
@@ -1184,9 +1299,23 @@ bool ContinuousBatchScheduler::stepLocked(std::unique_lock<std::mutex>* lock) {
       fillResult.numActiveSequences,
       fillResult.prefillTokens,
       fillResult.decodeTokens,
-      std::chrono::duration_cast<std::chrono::nanoseconds>(decodeDuration));
+      decodeDuration);
 
-  batcher_.advance(prefillCompleteFn());
+  ++decodeStep_;
+  batcher_.advance(
+      prefillCompleteFn(),
+      [this, &decodeDuration](uint32_t seqId, unsigned tokens) {
+        const auto& slot = slots_[seqId];
+        if (slot && slot->group) {
+          auto& group = *slot->group;
+          group.prefillTokens += tokens;
+          // Sibling slots in the same decode share one wall-clock interval.
+          if (std::exchange(group.lastPrefillDecodeStep, decodeStep_) !=
+              decodeStep_) {
+            group.prefillDuration += decodeDuration;
+          }
+        }
+      });
   // Verified before any deferred teardown, so a slot torn down below is
   // synced to memory that already dropped its rejected draft tail. A slot
   // with a pending teardown streams nothing from its verified run.
@@ -1455,18 +1584,18 @@ void RuntimeStatsSnapshot::recordSpeculativeStep(
 }
 
 void RuntimeStatsSnapshot::accumulateSlot(
-    int64_t nPast, int64_t toolsDropped, const Request& req) {
-  cacheTokens += nPast;
+    int64_t kvCells, int64_t toolsDropped, const Request& req) {
+  cacheTokens += kvCells;
   toolDefinitionsDropped += toolsDropped;
   generatedTokens += static_cast<int64_t>(req.generatedTokens.size());
   // Count tokens actually prefilled, not the prompt size planned at admission:
   // once prefill completes, prefillFedCount is reset to 0, so the full prompt
-  // is read from prefillTokenCount; a request cancelled mid/pre-prefill instead
+  // is read from prefillKvCells; a request cancelled mid/pre-prefill instead
   // reports the partial prefillFedCount (0 if no step ever ran). This keeps the
   // `cacheTokens ~= promptTokens + generatedTokens` invariant honest on the
   // cancel path.
   promptTokens += req.isPrefillComplete()
-                      ? static_cast<int64_t>(req.prefillTokenCount)
+                      ? static_cast<int64_t>(req.prefillKvCells)
                       : static_cast<int64_t>(req.prefillFedCount);
 }
 
@@ -1505,7 +1634,7 @@ double RuntimeStatsSnapshot::prefillTokensPerSecond() const {
 }
 
 bool ContinuousBatchScheduler::cancel(uint32_t seqId, uint64_t admissionId) {
-  if (std::this_thread::get_id() == workerThreadId_.load()) {
+  if (std::this_thread::get_id() == driverThreadId_.load()) {
     // A streaming callback (onToken/onAdmitted/onDone) is cancelling from
     // the worker thread, which holds mutex_ while it streams: locking it
     // here would self-deadlock (the hazard whole-model cancel dodges via
@@ -1544,7 +1673,7 @@ bool ContinuousBatchScheduler::cancelGroupQueued(const uint64_t groupTag) {
   if (groupTag == 0) {
     return false;
   }
-  if (std::this_thread::get_id() == workerThreadId_.load()) {
+  if (std::this_thread::get_id() == driverThreadId_.load()) {
     // Worker thread (a streaming callback) holds mutex_ — record only, exactly
     // as cancel(seqId, admissionId) does. The worker reconciles deferred
     // teardown at its loop top before it can admit anything or sleep.
@@ -2255,6 +2384,11 @@ ContinuousBatchScheduler::enqueueSaveJob(
           std::string(discard ? "discardCache" : "saveCache") +
               ": the model is being unloaded");
     }
+    if (driveMode_ == DriveMode::Cooperative) {
+      saveJobs_.push_back(std::move(job));
+      serviceSaveJobsLocked();
+      return done;
+    }
     ensureWorkerStartedLocked();
     saveJobs_.push_back(std::move(job));
   }
@@ -2267,9 +2401,20 @@ ContinuousBatchScheduler::saveConversation(const std::string& cacheKey) {
   return enqueueSaveJob(cacheKey, /*discard=*/false).get();
 }
 
+std::future<SlotStateCache::SaveOutcome>
+ContinuousBatchScheduler::enqueueSaveConversation(const std::string& cacheKey) {
+  return enqueueSaveJob(cacheKey, /*discard=*/false);
+}
+
 void ContinuousBatchScheduler::discardConversation(
     const std::string& cacheKey) {
   (void)enqueueSaveJob(cacheKey, /*discard=*/true).get();
+}
+
+std::future<SlotStateCache::SaveOutcome>
+ContinuousBatchScheduler::enqueueDiscardConversation(
+    const std::string& cacheKey) {
+  return enqueueSaveJob(cacheKey, /*discard=*/true);
 }
 
 void ContinuousBatchScheduler::discardKeyLocked(
@@ -2483,7 +2628,7 @@ ObservedRequestStats computeObservedStats(
   // Mirror accumulateSlot: full prompt once prefill completed, the partial
   // fed count for a request cancelled mid/pre-prefill.
   observed.promptTokens = req.isPrefillComplete()
-                              ? static_cast<int64_t>(req.prefillTokenCount)
+                              ? static_cast<int64_t>(req.prefillKvCells)
                               : static_cast<int64_t>(req.prefillFedCount);
   if (!req.firstTokenAt.has_value()) {
     return observed; // never sampled a token: no timing figures exist
@@ -2520,6 +2665,7 @@ aggregateObservedStats(const std::vector<ObservedRequestStats>& all) {
   for (const ObservedRequestStats& stats : all) {
     agg.generatedTokens += stats.generatedTokens;
     agg.promptTokens += stats.promptTokens;
+    agg.cacheTokens += stats.cacheTokens;
     // Summed like the token counts rather than averaged: a multi-item group's
     // caller asked one question, and "two of my renders dropped their tools"
     // is the honest answer to it.
@@ -2556,7 +2702,7 @@ aggregateObservedStats(const std::vector<ObservedRequestStats>& all) {
 
 void ContinuousBatchScheduler::accumulateSlotRuntimeStats(
     const SlotState& slot, const Request& req) {
-  int64_t nPast = 0;
+  int64_t kvCells = 0;
   int64_t toolsDropped = 0;
   // Read after the caller has finalized the driver, so a finished sequence
   // reports its terminal reason; a cancelled/prefill-only slot reports None.
@@ -2567,12 +2713,12 @@ void ContinuousBatchScheduler::accumulateSlotRuntimeStats(
     // during prefill or failed is rolled back to the admission cursor, so
     // `CacheTokens` matches the live driver cursor either way. Work performed
     // is still reported via `promptTokens` / `generatedTokens`.
-    nPast = static_cast<int64_t>(slot.driver->getNPast());
+    kvCells = static_cast<int64_t>(slot.driver->getKvCellsUsed());
     toolsDropped =
         static_cast<int64_t>(slot.driver->getToolDefinitionsDropped());
     stopReason = slot.driver->getGenerationStopReason();
   }
-  stats_.accumulateSlot(nPast, toolsDropped, req);
+  stats_.accumulateSlot(kvCells, toolsDropped, req);
   if (slot.driver) {
     stats_.speculative.add(slot.driver->speculativeStats());
   }
@@ -2587,6 +2733,7 @@ void ContinuousBatchScheduler::accumulateSlotRuntimeStats(
     // which only this function holds. The same two values also go into the
     // scheduler-wide accumulator above — that copy stays, for the whole-model
     // `runtimeStats()` read.
+    observed.cacheTokens = kvCells;
     observed.toolDefinitionsDropped = toolsDropped;
     if (slot.driver) {
       const auto speculativeStats = slot.driver->speculativeStats();

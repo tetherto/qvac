@@ -1,7 +1,7 @@
 import { addCodes, isCodeRegistered, type ErrorCodesMap } from '@qvac/error'
 // Load @qvac/inference's registration first, then add only codes not already present, so a
 // shared @qvac/error instance (packed consumers, the Bare worker) is not double-registered.
-import '@qvac/inference/surface'
+import { modelRegistryBusyMessage } from '@qvac/inference/surface'
 
 // Server-side error codes (52,001-54,000 range for this SDK)
 export const SDK_SERVER_ERROR_CODES = {
@@ -23,6 +23,7 @@ export const SDK_SERVER_ERROR_CODES = {
   LEGACY_PARAKEET_MODEL_DEPRECATED: 52210,
   LEGACY_TTS_MODEL_DEPRECATED: 52211,
   MODEL_FIT_REFUSED: 52212,
+  MODEL_FIT_REJECTED: 52213,
 
   // Model Operations (52,400-52,799)
   RPC_SERVER_OPERATION_FAILED: 52423,
@@ -50,20 +51,7 @@ export const SDK_SERVER_ERROR_CODES = {
   CONTEXT_OVERFLOW: 52421,
   INVALID_AUDIO_INPUT: 52422,
   AUDIO_ENCODE_FAILED: 52424,
-
-  // RAG Operations (52,800-52,999)
-  RAG_SAVE_FAILED: 52800,
-  RAG_SEARCH_FAILED: 52801,
-  RAG_DELETE_FAILED: 52802,
-  RAG_UNKNOWN_OPERATION: 52803,
-  RAG_HYPERDB_FAILED: 52804,
-  RAG_WORKSPACE_MODEL_MISMATCH: 52805,
-  RAG_WORKSPACE_NOT_FOUND: 52806,
-  RAG_WORKSPACE_IN_USE: 52807,
-  RAG_WORKSPACE_CLOSE_FAILED: 52808,
-  RAG_LIST_WORKSPACES_FAILED: 52809,
-  RAG_CHUNK_FAILED: 52810,
-  RAG_WORKSPACE_NOT_OPEN: 52811,
+  DEADLINE_EXCEEDED: 52425,
 
   // Vector index (52,850-52,899)
   VECTOR_INDEX_PROVIDER_UNAVAILABLE: 52850,
@@ -99,6 +87,7 @@ export const SDK_SERVER_ERROR_CODES = {
   INVALID_SEED_FROM_PARAMS: 53204,
   KV_CACHE_SEED_SOURCE_NOT_FOUND: 53205,
   KV_CACHE_SEED_SHARING_DISABLED: 53206,
+  CLEANUP_STORAGE_FAILED: 53207,
 
   // Config Operations (53,350-53,499)
   SET_CONFIG_FAILED: 53350,
@@ -131,13 +120,24 @@ export const SDK_SERVER_ERROR_CODES = {
   LIFECYCLE_RESUME_FAILED: 53601,
   LIFECYCLE_OPERATION_BLOCKED: 53602,
 
+  // Caller sessions and model leases (53,620-53,649)
+  SESSION_ID_CONFLICT: 53620,
+  SESSION_NOT_OPEN: 53621,
+  MODEL_LEASED: 53622,
+  OWNER_ONLY: 53623,
+  MODEL_RECONFIGURED: 53624,
+  CAPABILITY_NOT_GRANTED: 53625,
+  SESSION_GRANT_INVALID: 53626,
+
   // Security (53,900-53,949)
   PATH_TRAVERSAL: 53900,
 
   // QVAC Model Registry Operations (53,950-54,000)
   // Note: Registry client errors (19,001-20,000) are re-thrown directly
   QVAC_MODEL_REGISTRY_QUERY_FAILED: 53950,
-  QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND: 53951
+  QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND: 53951,
+  /** @deprecated No longer raised: each app has its own registry store. */
+  QVAC_MODEL_REGISTRY_BUSY: 53952
 } as const
 
 const serverErrorDefinitions: ErrorCodesMap = {
@@ -213,6 +213,11 @@ const serverErrorDefinitions: ErrorCodesMap = {
       `${modelType}: the engine fitter projects this load will not fit (${reason})${
         detail ? `: ${detail}` : ''
       }`
+  },
+  [SDK_SERVER_ERROR_CODES.MODEL_FIT_REJECTED]: {
+    name: 'MODEL_FIT_REJECTED',
+    message: (modelType: string, detail: string) =>
+      `${modelType}: the engine fitter could not assess this load (${detail})`
   },
 
   // Model Operations (52,400-52,799)
@@ -339,10 +344,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
         ? `the effective context capacity (${ctxSize} units)`
         : "the model's context capacity"
       if (requiredTokens && cachedTokens) {
-        return `Conversation uses ${requiredTokens} context units (${cachedTokens} already cached) and leaves no room to generate within ${capacity}${model}. Start a new conversation or raise ctx_size.`
+        return `Conversation uses ${requiredTokens} context units (${cachedTokens} already cached) and leaves no room to generate within ${capacity}${model}. Start a new conversation or raise ctxSize.`
       }
       if (requiredTokens) {
-        return `Request uses ${requiredTokens} context units and leaves no room to generate within ${capacity}${model}. Reduce the prompt size, start a new conversation, or raise ctx_size.`
+        return `Request uses ${requiredTokens} context units and leaves no room to generate within ${capacity}${model}. Reduce the prompt size, start a new conversation, or raise ctxSize.`
       }
       const window = ctxSize ? `the ${ctxSize}-token context window` : "the model's context window"
       // The prompt-only branch below is reachable only through the public
@@ -360,57 +365,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
     message: (format: string, details?: string) =>
       `Failed to encode audio as ${format}${details ? `: ${details}` : ''}`
   },
-
-  // RAG Operations (52,800-52,999)
-  [SDK_SERVER_ERROR_CODES.RAG_SAVE_FAILED]: {
-    name: 'RAG_SAVE_FAILED',
-    message: (details?: string) => `Failed to save embeddings${details ? `: ${details}` : ''}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_SEARCH_FAILED]: {
-    name: 'RAG_SEARCH_FAILED',
-    message: (details?: string) => `Failed to search embeddings${details ? `: ${details}` : ''}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_DELETE_FAILED]: {
-    name: 'RAG_DELETE_FAILED',
-    message: (details?: string) => `Failed to delete embeddings${details ? `: ${details}` : ''}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_UNKNOWN_OPERATION]: {
-    name: 'RAG_UNKNOWN_OPERATION',
-    message: (operation: string) => `Unknown RAG operation: ${operation}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_HYPERDB_FAILED]: {
-    name: 'RAG_HYPERDB_FAILED',
-    message: (details: string) => `HyperDB RAG operation failed: ${details}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_MODEL_MISMATCH]: {
-    name: 'RAG_WORKSPACE_MODEL_MISMATCH',
-    message: (workspace: string, existingModelId: string, newModelId: string) =>
-      `Workspace "${workspace}" is configured for model "${existingModelId}", but you're trying to use model "${newModelId}". Use a different workspace or the same model`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_NOT_FOUND]: {
-    name: 'RAG_WORKSPACE_NOT_FOUND',
-    message: (workspace: string) => `RAG workspace not found: ${workspace}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_IN_USE]: {
-    name: 'RAG_WORKSPACE_IN_USE',
-    message: (workspace: string) =>
-      `RAG workspace '${workspace}' is currently in use. Close it first.`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_CLOSE_FAILED]: {
-    name: 'RAG_WORKSPACE_CLOSE_FAILED',
-    message: (details?: string) => `Failed to close RAG workspace${details ? `: ${details}` : ''}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_LIST_WORKSPACES_FAILED]: {
-    name: 'RAG_LIST_WORKSPACES_FAILED',
-    message: (details?: string) => `Failed to list RAG workspaces${details ? `: ${details}` : ''}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_CHUNK_FAILED]: {
-    name: 'RAG_CHUNK_FAILED',
-    message: (details?: string) => `Failed to chunk documents${details ? `: ${details}` : ''}`
-  },
-  [SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_NOT_OPEN]: {
-    name: 'RAG_WORKSPACE_NOT_OPEN',
-    message: (workspace: string) => `RAG workspace '${workspace}' is not open`
+  [SDK_SERVER_ERROR_CODES.DEADLINE_EXCEEDED]: {
+    name: 'DEADLINE_EXCEEDED',
+    message: (requestId: string, boundary: string, timeoutMs: string) =>
+      `Request "${requestId}" exceeded its ${boundary} deadline of ${timeoutMs}ms`
   },
 
   // Vector index (52,850-52,899)
@@ -516,6 +474,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
     name: 'DELETE_CACHE_FAILED',
     message: (details?: string) => `Failed to delete cache${details ? `: ${details}` : ''}`
   },
+  [SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED]: {
+    name: 'CLEANUP_STORAGE_FAILED',
+    message: (details?: string) => `Failed to clean up storage${details ? `: ${details}` : ''}`
+  },
   [SDK_SERVER_ERROR_CODES.INVALID_DELETE_CACHE_PARAMS]: {
     name: 'INVALID_DELETE_CACHE_PARAMS',
     message: 'Invalid deleteCache parameters - provide either modelId or cacheKey'
@@ -541,7 +503,7 @@ const serverErrorDefinitions: ErrorCodesMap = {
   [SDK_SERVER_ERROR_CODES.KV_CACHE_SEED_SHARING_DISABLED]: {
     name: 'KV_CACHE_SEED_SHARING_DISABLED',
     message: (modelId: string) =>
-      `seedFrom has no effect on model "${modelId}": it was not loaded with cache_share_across_keys true`
+      `seedFrom has no effect on model "${modelId}": it was not loaded with cacheShareAcrossKeys true`
   },
 
   // Config Operations (53,350-53,499)
@@ -589,7 +551,7 @@ const serverErrorDefinitions: ErrorCodesMap = {
     name: 'PLUGIN_NOT_FOUND',
     message: (modelType: string) =>
       modelType === 'onnx-ocr'
-        ? 'Plugin not found for model type "onnx-ocr": the ONNX OCR engine was removed in @qvac/sdk 0.15.0. Use modelType "ggml-ocr" with GGUF registry models instead (EasyOCR: OCR_LATIN; DocTR: OCR_DOCTR).'
+        ? 'Plugin not found for model type "onnx-ocr": the ONNX OCR engine was removed in @qvac/sdk 0.15.0. Use modelType "ggml-ocr" with GGUF registry models instead (EasyOCR: OCR_LATIN; DocTR: OCR_DOCTR_RECOGNIZER).'
         : `Plugin not found for model type "${modelType}". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk".`
   },
   [SDK_SERVER_ERROR_CODES.PLUGIN_HANDLER_NOT_FOUND]: {
@@ -652,6 +614,41 @@ const serverErrorDefinitions: ErrorCodesMap = {
       `Operation "${requestType}" is blocked while runtime state is "${lifecycleState}"`
   },
 
+  // Caller sessions and model leases (53,620-53,649)
+  [SDK_SERVER_ERROR_CODES.SESSION_ID_CONFLICT]: {
+    name: 'SESSION_ID_CONFLICT',
+    message: (sessionId: string) => `Session id "${sessionId}" is already open`
+  },
+  [SDK_SERVER_ERROR_CODES.SESSION_NOT_OPEN]: {
+    name: 'SESSION_NOT_OPEN',
+    message: (sessionId: string) => `Session "${sessionId}" is not open`
+  },
+  [SDK_SERVER_ERROR_CODES.MODEL_LEASED]: {
+    name: 'MODEL_LEASED',
+    message: (modelId: string, leaseCount: string) =>
+      `Model "${modelId}" is held by ${leaseCount} other session(s); it cannot be reconfigured while another session uses it`
+  },
+  [SDK_SERVER_ERROR_CODES.OWNER_ONLY]: {
+    name: 'OWNER_ONLY',
+    message: (operation: string, sessionId: string) =>
+      `Operation "${operation}" is reserved for the runtime owner; session "${sessionId}" cannot call it`
+  },
+  [SDK_SERVER_ERROR_CODES.MODEL_RECONFIGURED]: {
+    name: 'MODEL_RECONFIGURED',
+    message: (modelId: string) =>
+      `Model "${modelId}" was reconfigured after it was loaded and no longer has the configuration this load asks for; load it again once it is unloaded`
+  },
+  [SDK_SERVER_ERROR_CODES.CAPABILITY_NOT_GRANTED]: {
+    name: 'CAPABILITY_NOT_GRANTED',
+    message: (operation: string, sessionId: string, required: string) =>
+      `Session "${sessionId}" may not call "${operation}": ${required}`
+  },
+  [SDK_SERVER_ERROR_CODES.SESSION_GRANT_INVALID]: {
+    name: 'SESSION_GRANT_INVALID',
+    message: (sessionId: string, details: string) =>
+      `Session "${sessionId}" was not opened: its grant is invalid: ${details}`
+  },
+
   // Security (53,900-53,949)
   [SDK_SERVER_ERROR_CODES.PATH_TRAVERSAL]: {
     name: 'PATH_TRAVERSAL',
@@ -670,6 +667,11 @@ const serverErrorDefinitions: ErrorCodesMap = {
     name: 'QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND',
     message: (registrySource: string, registryPath: string) =>
       `QVAC model registry has no model at ${registrySource}/${registryPath}`
+  },
+  // Owned by @qvac/inference, which registers it first; kept here for the contract export.
+  [SDK_SERVER_ERROR_CODES.QVAC_MODEL_REGISTRY_BUSY]: {
+    name: 'QVAC_MODEL_REGISTRY_BUSY',
+    message: modelRegistryBusyMessage
   }
 }
 

@@ -1,4 +1,8 @@
-import type { AudioUnderstandClientParams, AudioUnderstandResult } from '@qvac/inference/surface'
+import type {
+  AudioUnderstandClientParams,
+  AudioUnderstandResult,
+  RPCOptions
+} from '@qvac/inference/surface'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { createAudioUnderstandResult } from '@/client/api/audio-gen-result'
 
@@ -18,12 +22,15 @@ import { createAudioUnderstandResult } from '@/client/api/audio-gen-result'
  * ```typescript
  * const run = audioUnderstand({ modelId, sourceAudio: "/path/to/song.wav" });
  * stopButton.onclick = () => cancel({ requestId: run.requestId });
- * const { caption, bpm, keyscale, timesignature, audioCodes } = await run.description;
+ * const { caption, bpm, keyScale, timeSignature, audioCodes } = await run.description;
  *
  * // The recovered codes re-synthesize the same piece without re-running the LM.
  * const remake = audioGen({ modelId, caption: "the same song, brighter mix", audioCodes });
  * ```
  */
-export function audioUnderstand(params: AudioUnderstandClientParams): AudioUnderstandResult {
-  return createAudioUnderstandResult(params, streamRpc)
+export function audioUnderstand(
+  params: AudioUnderstandClientParams,
+  options?: RPCOptions
+): AudioUnderstandResult {
+  return createAudioUnderstandResult(params, (request) => streamRpc(request, options))
 }

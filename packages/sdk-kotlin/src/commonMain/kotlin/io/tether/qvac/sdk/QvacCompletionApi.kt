@@ -11,7 +11,6 @@ import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemCon
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentItemMedia
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentItemText
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentVariant2Item
-import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemAttachmentsItem
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemToolCallsItem
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestKvCache
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestResponseFormat
@@ -49,11 +48,9 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.random.Random
 
-data class QvacAttachment(val path: String)
-
 /**
  * One ordered piece of a user turn. A [Media] part keeps its place next to the
- * text that refers to it; [QvacMessage.attachments] are always sent before the text.
+ * text that refers to it.
  */
 sealed class QvacContentPart {
     data class Text(val text: String) : QvacContentPart()
@@ -63,13 +60,12 @@ sealed class QvacContentPart {
 /**
  * A history entry. An assistant turn can carry the [toolCalls] it made, and a tool
  * turn the [toolCallId] / [toolName] it answers; the model's chat template renders
- * them in its own tool-call format. A user turn may send ordered [parts] in place
- * of [content] and [attachments].
+ * them in its own tool-call format. A user turn may send ordered text and media
+ * [parts] in place of [content].
  */
 data class QvacMessage(
     val role: String,
     val content: String,
-    val attachments: List<QvacAttachment> = emptyList(),
     val toolCalls: List<QvacToolCall> = emptyList(),
     val toolCallId: String? = null,
     val toolName: String? = null,
@@ -77,9 +73,7 @@ data class QvacMessage(
 ) {
     init {
         require(parts.isEmpty() || role == "user") { "parts are only valid on a user message" }
-        require(parts.isEmpty() || (content.isEmpty() && attachments.isEmpty())) {
-            "pass either parts or content/attachments, not both"
-        }
+        require(parts.isEmpty() || content.isEmpty()) { "pass either parts or content, not both" }
         require(toolCalls.isEmpty() || role == "assistant") {
             "toolCalls is only valid on an assistant message"
         }
@@ -90,8 +84,7 @@ data class QvacMessage(
 
     companion object {
         fun system(content: String) = QvacMessage("system", content)
-        fun user(content: String, attachments: List<QvacAttachment> = emptyList()) =
-            QvacMessage("user", content, attachments)
+        fun user(content: String) = QvacMessage("user", content)
         fun user(parts: List<QvacContentPart>) = QvacMessage("user", "", parts = parts)
         fun assistant(content: String, toolCalls: List<QvacToolCall> = emptyList()) =
             QvacMessage("assistant", content, toolCalls = toolCalls)
@@ -299,7 +292,7 @@ class QvacCompletionCancelledException(
 
 class QvacCompletionRun internal constructor(
     val requestId: String,
-    private val client: QvacClient,
+    private val client: QvacCaller,
     internal val eventChannel: Channel<QvacCompletionEvent>,
     internal val tokenChannel: Channel<String>,
     internal val toolCallChannel: Channel<QvacToolCall>,
@@ -537,7 +530,7 @@ private val knownCompletionEventTypes = setOf(
     "completionDone",
 )
 
-private fun QvacClient.parseCompletionEvent(element: JsonElement): QvacCompletionEvent {
+private fun QvacCaller.parseCompletionEvent(element: JsonElement): QvacCompletionEvent {
     val payload = element.jsonObject
     val type = (payload["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     if (type !in knownCompletionEventTypes) {
@@ -608,8 +601,6 @@ private fun QvacMessage.toStreamItem() = CompletionStreamRequestHistoryItem(
     } else {
         CompletionStreamRequestHistoryItemContent.Variant2(parts.map { it.toWire() })
     },
-    attachments = attachments.takeIf { it.isNotEmpty() }
-        ?.map { CompletionStreamRequestHistoryItemAttachmentsItem(path = it.path) },
     toolCalls = toolCalls.takeIf { it.isNotEmpty() }?.map { call ->
         CompletionStreamRequestHistoryItemToolCallsItem(id = call.id, name = call.name, arguments = call.arguments)
     },
@@ -627,15 +618,15 @@ private fun QvacContentPart.toWire(): CompletionStreamRequestHistoryItemContentV
 }
 
 private fun QvacGenerationOptions.toStreamParams() = CompletionStreamRequestGenerationParams(
-    temp = temperature,
-    top_p = topP,
-    top_k = topK,
+    temperature = temperature,
+    topP = topP,
+    topK = topK,
     predict = predict?.toDouble(),
     seed = seed?.toDouble(),
-    frequency_penalty = frequencyPenalty,
-    presence_penalty = presencePenalty,
-    repeat_penalty = repeatPenalty,
-    reasoning_budget = reasoningBudget,
+    frequencyPenalty = frequencyPenalty,
+    presencePenalty = presencePenalty,
+    repeatPenalty = repeatPenalty,
+    reasoningBudget = reasoningBudget,
 )
 
 private fun QvacKvCache.toWire(): CompletionStreamRequestKvCache = when (this) {
@@ -649,7 +640,7 @@ private fun QvacResponseFormat.toStreamFormat(): CompletionStreamRequestResponse
         CompletionStreamRequestResponseFormat.JsonObject(CompletionStreamRequestResponseFormatJsonObject())
     is QvacResponseFormat.JsonSchema -> CompletionStreamRequestResponseFormat.JsonSchema(
         CompletionStreamRequestResponseFormatJsonSchema(
-            json_schema = CompletionStreamRequestResponseFormatJsonSchemaJsonSchema(
+            jsonSchema = CompletionStreamRequestResponseFormatJsonSchemaJsonSchema(
                 name = name,
                 description = description,
                 schema = schema,
@@ -695,8 +686,24 @@ internal inline fun <reified T> wireEnum(field: String, value: String): T = try 
 
 internal inline fun <reified T> Json.wireName(value: T): String = encodeToJsonElement(value).jsonPrimitive.content
 
-private fun String.normalizeAssistantCacheContent(): String {
-    return replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
+// Same rules as the TypeScript and Python clients' cache-content normalizer.
+private val inklingMarkup = Regex(
+    "<\\|content_(thinking|text|invoke_tool_text|tool_error)\\|>([\\s\\S]*?)(?:<\\|end_message\\|>|(?=<\\|message_model\\|>)|\\z)" +
+        "|<\\|content_invoke_tool_json\\|>[\\s\\S]*?(?:<\\|end_message\\|>|\\z)" +
+        "|<\\|message_model\\|>(?:[^<]*(?=<\\|content_invoke_tool_json\\|>))?" +
+        "|<\\|end_message\\|>|<\\|content_model_end_sampling\\|>",
+)
+
+private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match ->
+    when (match.groups[1]?.value) {
+        null, "thinking" -> ""
+        else -> match.groups[2]?.value.orEmpty()
+    }
+}
+
+internal fun String.normalizeAssistantCacheContent(): String {
+    val content = if (trimStart().startsWith("<|message_model|>")) inklingAnswer() else this
+    return content.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
         .replace(Regex("<think>[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
         .trim()
 }
