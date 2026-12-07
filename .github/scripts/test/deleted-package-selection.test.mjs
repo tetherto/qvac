@@ -17,7 +17,7 @@ const graph = {
 }
 
 // Exercise Git's actual rename and deletion handling against two commits.
-test('finds removed and renamed-away package manifests from the two compared trees', (t) => {
+test('finds fully removed and relocated packages while keeping partial deletions', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'deleted-package-selection-'))
   t.after(() => rmSync(cwd, { force: true, recursive: true }))
   const git = (args) =>
@@ -36,15 +36,23 @@ test('finds removed and renamed-away package manifests from the two compared tre
   }
   git(['init', '-q'])
   write('packages/removed/package.json', '{"name":"removed"}\n')
+  write('packages/removed/project.json', '{}\n')
+  write('packages/removed/src/index.js', 'export {}\n')
   write('packages/renamed/package.json', '{"name":"renamed"}\n')
+  write('packages/renamed/project.json', '{}\n')
+  write('packages/renamed/src/index.js', 'export {}\n')
   write('packages/survivor/package.json', '{"name":"survivor"}\n')
   write('packages/survivor/nested/package.json', '{}\n')
   write('packages/survivor/README.md', 'fixture\n')
+  write('packages/partial/package.json', '{"name":"partial"}\n')
+  write('packages/partial/project.json', '{}\n')
+  write('packages/partial/src/index.js', 'export {}\n')
   const base = commit('base')
-  rmSync(join(cwd, 'packages/removed/package.json'))
-  renameSync(join(cwd, 'packages/renamed/package.json'), join(cwd, 'archived.json'))
+  rmSync(join(cwd, 'packages/removed'), { recursive: true })
+  renameSync(join(cwd, 'packages/renamed'), join(cwd, 'relocated'))
   rmSync(join(cwd, 'packages/survivor/nested/package.json'))
   rmSync(join(cwd, 'packages/survivor/README.md'))
+  rmSync(join(cwd, 'packages/partial/package.json'))
   const head = commit('remove package manifests')
   assert.deepEqual(
     deletedPackageRoots({ base, head }, git), new Set(['packages/removed', 'packages/renamed'])

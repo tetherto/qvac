@@ -169,8 +169,9 @@ A package's slug, in its release branches, tags and artifact names, is its direc
 
 ## Package removal
 
-When a compared range removes or moves away `packages/<dir>/package.json`, selection omits that package from the CI matrices,
-including shared CI sweeps. Surviving affected packages and dependents still run their own checks.
+When a compared range removes or relocates an entire package directory under `packages/`, selection omits the old project from
+CI matrices, including shared CI sweeps and native provider builds. Packages with tracked files still in their original directory
+keep their checks, as do surviving affected packages and dependents.
 
 ## Shared CI changes
 

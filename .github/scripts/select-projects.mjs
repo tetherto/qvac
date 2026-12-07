@@ -555,8 +555,8 @@ export function shas(range, run = git) {
   }
 }
 
-// The trusted graph still contains removed packages. With rename detection off, a manifest moved away
-// is a deletion at its original path even if its contents match a new file.
+// The trusted graph still contains removed packages. Disabling rename detection finds moved manifests
+// at their original paths. Keep a project in CI if any tracked files remain under its root.
 export function deletedPackageRoots({ base, head }, run = git) {
   const paths = run([
     'diff', '--name-only', '-z', '--no-renames', '--diff-filter=D', base, head, '--', 'packages/'
@@ -565,7 +565,9 @@ export function deletedPackageRoots({ base, head }, run = git) {
     const match = /^(packages\/[^/]+)\/package\.json$/.exec(path)
     return match ? [match[1]] : []
   })
-  return new Set(roots)
+  if (!roots.length) return new Set()
+  const remaining = new Set(run(['ls-tree', '--name-only', '-z', head, '--', ...roots]).split('\0'))
+  return new Set(roots.filter((root) => !remaining.has(root)))
 }
 
 const LOCKFILE_SELECTION = join(
