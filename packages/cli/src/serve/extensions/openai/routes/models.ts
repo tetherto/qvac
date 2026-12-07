@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { HttpError } from '@/serve/lib/http-error'
 import { unloadModel } from '@/serve/core/lifecycle'
 import type { ModelState } from '@/serve/core/model-registry'
+import { sdkHoldsModel } from '@/serve/extensions/openai/fine-tuning-jobs-store'
 
 const modelIdParams = z.object({ id: z.string().min(1) })
 
@@ -46,7 +47,8 @@ normally; it loads on first inference request.
   deleteById: `
 Unload a model from the SDK and release its resources. The alias stays
 configured and reloadable: the next inference request targeting it loads it
-again (lazy load).
+again (lazy load). Answers \`409 model_busy\` while a fine-tuning job is
+training on the model; pause or cancel the job first.
 `.trim()
 }
 
@@ -105,6 +107,20 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       const entry = app.qvac.registry.getEntry(id)
       if (!entry) {
         throw new HttpError(404, 'model_not_found', `Model "${id}" not found.`)
+      }
+      const training = app.qvac.extensions.openai?.fineTuningJobs
+        .all()
+        .find(
+          (job) =>
+            sdkHoldsModel(job) &&
+            (job.model === id || (entry.sdkModelId !== null && job.sdkModelId === entry.sdkModelId))
+        )
+      if (training) {
+        throw new HttpError(
+          409,
+          'model_busy',
+          `Model "${id}" is held by fine-tuning job ${training.id}. Pause or cancel it first.`
+        )
       }
       await unloadModel(id, app.qvac.registry, app.qvac.logger, app.qvac.loadManager)
       return { id, object: 'model' as const, deleted: true }

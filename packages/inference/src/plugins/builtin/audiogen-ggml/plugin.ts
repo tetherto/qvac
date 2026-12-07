@@ -117,8 +117,7 @@ function getAudioGenFiles(
 function getAudioGenAddonConfig(config: AudioGenRuntimeConfig) {
   const commonConfig = {
     ...(config.useGpu !== undefined && { useGPU: config.useGpu }),
-    ...(config.threads !== undefined && { threads: config.threads }),
-    ...(config.backendsDir !== undefined && { backendsDir: config.backendsDir })
+    ...(config.threads !== undefined && { threads: config.threads })
   }
   if (config.engine === ENGINE_MINIMAX) {
     return {

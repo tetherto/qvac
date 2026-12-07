@@ -35,6 +35,8 @@ described in [README.md](README.md) and applies here. Its own configuration live
 | `POST`          | `/qvac/v1/vla/actions`                   | Predict robot actions (experimental)            |
 | `POST`          | `/qvac/v1/vla/models/{model}/embodiment` | Switch GR00T embodiment (experimental)          |
 | `POST`          | `/qvac/v1/bci/transcriptions`            | Neural transcription (experimental, admin-only) |
+| `GET` (WS)      | `/qvac/v1/audio/transcriptions/stream`   | Speech-to-text over a WebSocket                 |
+| `GET` (WS)      | `/qvac/v1/audio/speech/stream`           | Text-to-speech over a WebSocket                 |
 | `POST`          | `/qvac/v1/plugins/:name/invoke`          | Call a custom plugin (admin-only)               |
 
 ## Binary inputs
@@ -56,7 +58,7 @@ Uploads are capped at 100 MB per file and 10 files per request.
 
 ## KV-cache retention
 
-`/v1/chat/completions` caches each conversation's prefix under `~/.qvac/kv-cache`, so a
+`/v1/chat/completions` caches each conversation's prefix under `~/.qvac/apps/<app>/kv-cache`, so a
 follow-up turn only prefills the new tail. `/v1/chat/completions` and `/v1/responses` can
 also name a cache session, which keeps the cache across tool calls (see
 [KV cache sessions](openai.md#kv-cache-sessions)); `/v1/completions` runs uncached. That directory
@@ -192,11 +194,10 @@ curl -X DELETE http://localhost:11435/qvac/v1/kv_cache
 { "object": "kv_cache.reclaim", "deleted": true }
 ```
 
-> **Scope is the host, not this server.** `~/.qvac/kv-cache` is shared by every QVAC process
-> running under the same home directory, so this reclaims another local process's automatic
-> caches too. That is the same scope the automatic sweep already acts on. Nothing in a cache
-> path identifies the process that wrote it, because cache identity is content-derived, so
-> per-server scoping is not available.
+> **Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV
+> cache, `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every `qvac` process under the same
+> home directory. This reclaims their automatic caches too, the same scope the automatic sweep
+> acts on. Other apps keep their own caches.
 
 This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore
 under the deprecated `qvac serve openai`, which implies it.
@@ -592,7 +593,7 @@ The [binary input](#binary-inputs) errors apply to `image`, plus:
 ```
 
 The detector model is derived from the recognizer; set `config.detectorModelSrc` to override
-it. `OCR_DOCTR` selects the language-agnostic DocTR pipeline.
+it. `OCR_DOCTR_RECOGNIZER` selects the language-agnostic DocTR pipeline.
 
 ## `POST /qvac/v1/classifications`
 
@@ -684,9 +685,8 @@ Entries are registry models, not `serve.models` aliases. To call one, add an ali
 is `registry://<registrySource>/<registryPath>`.
 
 The first request after start-up connects to the registry over P2P and can take several seconds.
-Only one process on a machine can use the registry at a time. While another QVAC process is using
-it, a request waits up to a minute, then returns `503 registry_busy`. When that process runs the
-same SDK, the response carries `Retry-After`. Disconnecting stops the wait.
+The server keeps its own registry store, so it never waits on another QVAC process. Disconnecting
+cancels the request.
 
 ```bash
 curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&limit=1"
@@ -725,7 +725,7 @@ curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&
 | 400  | `invalid_limit`         | `limit` is not a positive integer            |
 | 400  | `invalid_offset`        | `offset` is not a non-negative integer       |
 | 502  | `registry_query_failed` | The registry could not be reached or queried |
-| 503  | `registry_busy`         | Another QVAC process kept the registry       |
+| 503  | `registry_busy`         | Deprecated; no longer returned               |
 
 ## `GET /qvac/v1/registry/models/lookup`
 
@@ -746,7 +746,7 @@ curl -sS -G http://localhost:11435/qvac/v1/registry/models/lookup \
 | 400  | `invalid_registry_path`   | `registryPath` is missing or empty           |
 | 404  | `model_not_found`         | No registry entry has this source and path   |
 | 502  | `registry_query_failed`   | The registry could not be reached or queried |
-| 503  | `registry_busy`           | Another QVAC process kept the registry       |
+| 503  | `registry_busy`           | Deprecated; no longer returned               |
 
 ## Music: `/qvac/v1/audio/*`
 
@@ -902,6 +902,8 @@ The [binary input](#binary-inputs) errors apply to `sourceAudio` and `referenceA
 | 400  | `missing_caption`            | Generation without a `caption`                              |
 | 400  | `missing_source_audio`       | Edit or understanding without `sourceAudio`                 |
 | 400  | `invalid_operations`         | `operations` is missing, empty or malformed                 |
+| 400  | `invalid_limit`              | Job list `limit` is not a positive integer                  |
+| 400  | `invalid_order`              | Job list `order` is not `asc` or `desc`                     |
 | 400  | `invalid_request`            | Unknown field, wrong type, or a combination the SDK refuses |
 | 400  | `invalid_model_type`         | Alias is not an `audiogen` model                            |
 | 404  | `model_not_found`            | Unknown alias                                               |
@@ -1352,6 +1354,135 @@ curl -sSN http://localhost:11435/qvac/v1/bci/transcriptions \
   }
 }
 ```
+
+## Audio streams: `/qvac/v1/audio/*/stream` (WebSocket)
+
+Two WebSockets stream speech in and out of a loaded model, one per direction:
+
+- `/qvac/v1/audio/transcriptions/stream`, backed by the SDK's `transcribeStream()`
+- `/qvac/v1/audio/speech/stream`, backed by the SDK's `textToSpeechStream()`
+
+Open them with a WebSocket client; a plain `GET` answers `426 upgrade_required`. `model`
+and the other options go in the query string. The upgrade takes the same bearer key and
+Host checks as every other route. It also refuses a browser `Origin` outside
+`--cors-origin`, since CORS does not cover WebSockets. A request refused before the upgrade
+gets the usual JSON error and HTTP status.
+
+Text frames carry JSON events named like the SSE events of `/v1/audio/speech` and
+`/qvac/v1/bci/transcriptions`. Audio travels in binary frames.
+
+Each message is at most 4 MiB, and a socket takes at most 100 MiB of input in total, the
+same budget as an HTTP upload: about 54 minutes of 16 kHz `s16le` audio. Longer input needs
+a new socket. A socket whose client sends nothing for 60 seconds before ending its input
+is closed. Speech synthesis pauses while more than 1 MiB of audio waits to be sent, and the
+socket is closed when that audio stays unread for 60 seconds.
+
+### `/qvac/v1/audio/transcriptions/stream`
+
+| Query    | Required | Meaning                                                             |
+| -------- | -------- | ------------------------------------------------------------------- |
+| `model`  | Yes      | A `serve.models` alias of a whisper or parakeet transcription model |
+| `prompt` | No       | Initial prompt that guides the transcription                        |
+
+Send audio as binary frames of raw PCM in the alias's `audioFormat` (`s16le` unless
+configured), 16 kHz mono, in chunks of any size. Send `{"type":"input_audio.done"}` when it
+ends. The model's VAD cuts the audio into segments, so a whisper alias needs a
+`vadModelSrc`. The server sends one event per segment, then the full text, and closes with
+`1000`. A whisper delta is the segment's text with the engine's own spacing, as
+`transcribe()` joins it. A parakeet delta is trimmed, with a leading space when it starts a
+new word and none when it continues the previous one. The deltas concatenated equal the final
+`text`:
+
+```text
+→ <binary PCM> ... {"type":"input_audio.done"}
+← {"type":"transcript.text.delta","delta":"Hello there."}
+← {"type":"transcript.text.delta","delta":" Pun"}
+← {"type":"transcript.text.delta","delta":"ctuation."}
+← {"type":"transcript.text.done","text":"Hello there. Punctuation."}
+```
+
+Closing the socket early drops the rest of the transcript.
+
+### `/qvac/v1/audio/speech/stream`
+
+| Query             | Required | Meaning                                                           |
+| ----------------- | -------- | ----------------------------------------------------------------- |
+| `model`           | Yes      | A `serve.models` alias of a TTS model                             |
+| `response_format` | No       | `pcm` (default) or `wav`, which adds a streaming WAV header first |
+| `instructions`    | No       | CosyVoice3 only: natural-language voice control                   |
+
+Send text in as many `input_text.delta` events as you like, then `input_text.done`.
+Before the first audio the server announces the format. Audio follows as binary frames of
+s16le mono PCM, then `speech.audio.done`, and a `1000` close. MOSS-SoundEffect and
+MOSS-Speech are batch-only; use `POST /v1/audio/speech` for them.
+
+An open socket holds its model until the input ends, so other requests on the same alias
+wait behind it; a quiet socket holds it until `input_timeout` (60 s).
+
+`instructions` works as on `POST /v1/audio/speech`: a CosyVoice3 alias gets it as the
+engine's per-request `instruct` control unless the alias configures `instruct`, `emotion` or
+a non-moderate `pace` of its own. Otherwise it is logged and ignored.
+
+```text
+→ {"type":"input_text.delta","delta":"Hello "}
+→ {"type":"input_text.delta","delta":"there."}
+→ {"type":"input_text.done"}
+← {"type":"speech.audio.format","sample_rate":44100,"channels":1,"bits_per_sample":16}
+← <binary PCM> ...
+← {"type":"speech.audio.done","usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}}
+```
+
+Closing the socket early cancels the synthesis.
+
+```js
+const ws = new WebSocket('ws://localhost:11435/qvac/v1/audio/speech/stream?model=tts')
+ws.binaryType = 'arraybuffer'
+ws.onopen = () => {
+  ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hello from QVAC.' }))
+  ws.send(JSON.stringify({ type: 'input_text.done' }))
+}
+ws.onmessage = (e) => (typeof e.data === 'string' ? console.log(e.data) : play(e.data))
+```
+
+Browsers cannot set an `Authorization` header on a WebSocket, so a server started with
+`--api-key` takes these sockets from non-browser clients only.
+
+### Errors
+
+Before the upgrade:
+
+| HTTP | `error.code`              | When                                                        |
+| ---- | ------------------------- | ----------------------------------------------------------- |
+| 400  | `missing_model`           | `model` is missing                                          |
+| 400  | `invalid_request`         | The query carries an unknown parameter                      |
+| 400  | `invalid_response_format` | Speech: `response_format` is not `pcm` or `wav`             |
+| 400  | `invalid_model_type`      | The alias is not a model of this endpoint                   |
+| 400  | `streaming_unsupported`   | The alias's engine has no streaming session                 |
+| 401  | `invalid_api_key`         | The bearer key is missing or wrong                          |
+| 403  | `host_not_allowed`        | The Host header is outside the allowlist                    |
+| 403  | `origin_not_allowed`      | A browser upgrade from an origin outside the CORS allowlist |
+| 404  | `model_not_found`         | Unknown alias                                               |
+| 426  | `upgrade_required`        | A plain HTTP request, not a WebSocket upgrade               |
+| 503  | `runtime_suspended`       | The runtime is not active                                   |
+| 503  | `model_not_loaded`        | Model not loaded and lazy loading is disabled               |
+| 503  | `model_load_failed`       | The model failed to load                                    |
+| 503  | `model_load_timeout`      | The model did not load in time                              |
+
+After the upgrade, a failure sends `{"type":"error","error":{"message","type","code"}}` and
+closes the socket:
+
+| Close  | `error.code`                                      | When                                            |
+| ------ | ------------------------------------------------- | ----------------------------------------------- |
+| `1008` | `invalid_event`                                   | A frame the endpoint does not take              |
+| `1008` | `input_timeout`                                   | No frame for 60 s before the input ended        |
+| `1008` | `output_timeout`                                  | Speech: over 1 MiB of audio unread for 60 s     |
+| `1009` | `input_too_large`                                 | The socket's input passed 100 MiB               |
+| `1009` | none, no `error` event                            | A single message over 4 MiB                     |
+| `1011` | `speech_empty`                                    | Speech: the run produced no audio               |
+| `1011` | `internal_error`                                  | The model failed                                |
+| `1013` | `runtime_suspended`, `request_rejected_by_policy` | The runtime was suspended, or the queue is full |
+
+An open socket keeps running through a suspend, like any request whose SDK call has started.
 
 ## Plugins: `POST /qvac/v1/plugins/:name/invoke`
 

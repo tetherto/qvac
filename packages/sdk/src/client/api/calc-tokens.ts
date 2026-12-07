@@ -25,7 +25,7 @@ export type CalcTokensClientParams = OmitTools<CalcTokensParams> & {
  * the model was loaded with `modelConfig.tools: true`.
  * `toolSearch` controls the limits rendered for deferred-tool search, matching
  * `completion()`.
- * Media content and attachments are not supported.
+ * Media content parts are not supported.
  * The count uses every supplied tool and the load-time reasoning setting. A named
  * `generationParams.toolChoice` or `generationParams.reasoningBudget` override on
  * `completion()` can render a different prompt.

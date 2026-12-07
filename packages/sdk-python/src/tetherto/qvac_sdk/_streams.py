@@ -311,10 +311,14 @@ def diffusion(
     transport: Transport, *, model_id: str, request_id: str | None = None, **params: Any
 ) -> StreamRun[bytes, list[bytes]]:
     params = dict(params)
-    if "init_image" in params:
-        params["init_image"] = to_wire_base64(params["init_image"])
-    if isinstance(params.get("init_images"), (list, tuple)):
-        params["init_images"] = [to_wire_base64(item) for item in params["init_images"]]
+    # The request model takes each field by its Python name or its wire alias, so
+    # encode the image bytes under whichever spelling the caller used.
+    for key in ("init_image", "initImage"):
+        if params.get(key) is not None:
+            params[key] = to_wire_base64(params[key])
+    for key in ("init_images", "initImages"):
+        if isinstance(params.get(key), (list, tuple)):
+            params[key] = [to_wire_base64(item) for item in params[key]]
     resolved, request = _start(
         DiffusionStreamRequest,
         "diffusionStream",

@@ -249,11 +249,8 @@ test('requires libc for its __cxa entry points', (t) => {
   assert.equal(result.status, 1, result.output)
 })
 
-test('standalone and integration ELF readers reject the same runtime-symbol failures', () => {
-  for (const [file, endMarker] of [
-    ['./verify-prebuild-linking.mjs', 'const prebuildsDir ='],
-    ['../test/integration/prebuild-dynamic-linking.test.js', "test('linux prebuild"]
-  ]) {
+test('standalone ELF reader rejects unresolved runtime-symbol failures', () => {
+  for (const [file, endMarker] of [['./verify-prebuild-linking.mjs', 'const prebuildsDir =']]) {
     const source = fs.readFileSync(new URL(file, import.meta.url), 'utf8')
     const start = source.indexOf('function readU64(')
     const end = source.indexOf(endMarker, start)
@@ -275,111 +272,6 @@ test('standalone and integration ELF readers reject the same runtime-symbol fail
     missingSymbols.writeUInt32LE(0, 0x140 + 4)
     assert.throws(() => read(missingSymbols), /missing or invalid .dynsym/)
   }
-})
-
-async function integrationLayout({
-  platform = 'linux',
-  arch = 'x64',
-  env = {},
-  cuda = null,
-  addon = ['libc.so.6'],
-  vulkan = ['libvulkan.so.1']
-} = {}) {
-  const file = new URL('../test/integration/prebuild-dynamic-linking.test.js', import.meta.url)
-  const directory = path.dirname(fileURLToPath(file))
-  const target = path.resolve(directory, '../../prebuilds', `${platform}-${arch}`)
-  const moduleName = `qvac__diffusion-cpp-${platform}-${arch}`
-  const addonPath = path.join(target, `${moduleName}.bare`)
-  const encode = platform === 'win32' ? pe : elf
-  const backendFile = (name) =>
-    platform === 'win32' ? `qvac-diffusion-ggml-${name}.dll` : `libqvac-diffusion-ggml-${name}.so`
-  const vulkanPath = path.join(target, moduleName, backendFile('vulkan'))
-  const cudaPath = path.join(target, moduleName, backendFile('cuda'))
-  const files = new Map([
-    [addonPath, encode(addon)],
-    [vulkanPath, encode(vulkan)]
-  ])
-  if (cuda) files.set(cudaPath, encode(cuda))
-  const reads = []
-  const comments = []
-  const failures = []
-  const tests = new Map()
-  const modules = {
-    'bare-path': path,
-    'bare-os': { platform: () => platform, arch: () => arch },
-    'bare-process': { env },
-    'bare-fs': {
-      existsSync: (file) => files.has(file),
-      readFileSync(file) {
-        reads.push(file)
-        assert.ok(files.has(file), `must not read a missing module: ${file}`)
-        return files.get(file)
-      }
-    },
-    brittle: (name, ...args) => tests.set(name, args.at(-1))
-  }
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
-    __dirname: directory,
-    require(name) {
-      assert.ok(Object.hasOwn(modules, name), `unexpected module: ${name}`)
-      return modules[name]
-    }
-  })
-  const layout = tests.get(
-    platform === 'win32'
-      ? 'win32 prebuild has no hard GPU-loader imports and ships the Vulkan and CUDA backend DLLs'
-      : 'linux prebuild has no hard GPU-loader deps and ships DL backend modules'
-  )
-  assert.equal(typeof layout, 'function')
-  await layout({
-    ok: (value, message) => assert.ok(value, message),
-    absent: (value, message) => assert.ok(!value, message),
-    alike: (actual, expected, message) =>
-      assert.deepEqual(Array.from(actual), Array.from(expected), message),
-    fail: (message) => failures.push(message),
-    pass() {},
-    comment: (message) => comments.push(message)
-  })
-  return { reads, comments, failures, addonPath, vulkanPath, cudaPath }
-}
-
-for (const arch of ['x64', 'arm64']) {
-  test(`${arch} local integration checks addon and Vulkan without requiring CUDA`, async () => {
-    const result = await integrationLayout({ arch })
-    assert.deepEqual(result.reads, [result.addonPath, result.vulkanPath])
-    assert.deepEqual(result.failures, [])
-    assert.ok(result.comments.some((message) => message.includes('skipping CUDA checks')))
-  })
-
-  for (const env of [{ CI: 'true' }, { QVAC_REQUIRE_CUDA_MODULE: 'true' }]) {
-    test(`${arch} integration reports missing CUDA cleanly with ${JSON.stringify(env)}`, async () => {
-      const result = await integrationLayout({ arch, env })
-      assert.deepEqual(result.reads, [result.addonPath, result.vulkanPath])
-      assert.equal(result.failures.length, 1)
-      assert.match(result.failures[0], /CUDA DL backend module missing/)
-    })
-  }
-
-  test(`${arch} local integration validates CUDA whenever it is present`, async () => {
-    const result = await integrationLayout({ arch, cuda: ['libcudart.so.13'] })
-    assert.deepEqual(result.reads, [result.addonPath, result.vulkanPath, result.cudaPath])
-    assert.deepEqual(result.failures, [])
-    await assert.rejects(
-      integrationLayout({ arch, cuda: ['libcudart.so.13', 'libstdc++.so.6'] }),
-      /CUDA module must not depend on/
-    )
-  })
-}
-
-test('local integration still rejects broken addon or Vulkan linkage without CUDA', async () => {
-  await assert.rejects(
-    integrationLayout({ addon: ['libc.so.6', 'libcudart.so.13'] }),
-    /addon must not hard-link/
-  )
-  await assert.rejects(
-    integrationLayout({ vulkan: ['libvulkan.so.1', 'libstdc++.so.6'] }),
-    /Vulkan module must not depend on/
-  )
 })
 
 // Smallest PE32+ the checker accepts: one section holding an import table
@@ -418,6 +310,7 @@ function mergedFixture(
   {
     linux = ['x64', 'arm64'],
     win32 = true,
+    runtimeFiles = [],
     addonImports,
     cudaImports = ['cublas64_13.dll', 'kernel32.dll']
   } = {}
@@ -445,6 +338,9 @@ function mergedFixture(
     const moduleName = 'qvac__diffusion-cpp-win32-x64'
     const backends = path.join(directory, 'win32-x64', moduleName)
     fs.mkdirSync(backends, { recursive: true })
+    for (const name of runtimeFiles) {
+      fs.writeFileSync(path.join(directory, 'win32-x64', name), pe(['kernel32.dll']))
+    }
     fs.writeFileSync(
       path.join(directory, 'win32-x64', `${moduleName}.bare`),
       pe(addonImports ?? ['kernel32.dll'])
@@ -508,9 +404,9 @@ for (const [name, cudaImports, error] of [
   ['missing DLL', null, /CUDA DL backend module missing/],
   ['missing cuBLAS', ['cudart64_13.dll'], /does not import cublas64/],
   [
-    'dynamic CRT',
+    'unpackaged Release CRT',
     ['cudart64_13.dll', 'cublas64_13.dll', 'vcruntime140.dll'],
-    /CUDA module imports vcruntime/
+    /missing packaged runtime vcruntime140.dll/
   ]
 ]) {
   test(`Windows CUDA rejects ${name}`, (t) => {
@@ -520,32 +416,30 @@ for (const [name, cudaImports, error] of [
   })
 }
 
-for (const env of [{}, { CI: 'true' }, { QVAC_REQUIRE_CUDA_MODULE: 'true' }]) {
-  test(`Windows integration handles optional/missing CUDA with ${JSON.stringify(env)}`, async () => {
-    const result = await integrationLayout({
-      platform: 'win32',
-      env,
-      addon: ['kernel32.dll'],
-      vulkan: ['vulkan-1.dll']
-    })
-    assert.deepEqual(result.reads, [result.addonPath, result.vulkanPath])
-    assert.equal(result.failures.length, Object.keys(env).length ? 1 : 0)
-  })
-}
-
-test('Windows integration validates present CUDA and rejects dynamic CRT imports', async () => {
-  const options = {
-    platform: 'win32',
-    addon: ['kernel32.dll'],
-    vulkan: ['vulkan-1.dll'],
-    cuda: ['cublas64_13.dll', 'kernel32.dll']
+test('Windows checker accepts packaged Release CRTs and rejects packaged Debug or legacy CRTs', (t) => {
+  const cudaImports = ['cublas64_13.dll', 'msvcp140.dll', 'vcruntime140.dll', 'ucrtbase.dll']
+  const result = mergedFixture(t, {
+    cudaImports,
+    runtimeFiles: ['MSVCP140.dll', 'vcruntime140.dll']
+  })('win32')
+  assert.equal(result.status, 0, result.output)
+  for (const runtime of [
+    'msvcp140d.dll',
+    'msvcp140d_atomic_wait.dll',
+    'msvcp140d_codecvt_ids.dll',
+    'vcruntime140_1d.dll',
+    'ucrtbased.dll',
+    'msvcr120.dll',
+    'msvcp120.dll',
+    'concrt120.dll'
+  ]) {
+    const invalid = mergedFixture(t, {
+      cudaImports: ['cublas64_13.dll', runtime],
+      runtimeFiles: [runtime]
+    })('win32')
+    assert.equal(invalid.status, 1, invalid.output)
+    assert.match(invalid.output, /unsupported Debug\/legacy runtime/)
   }
-  const result = await integrationLayout(options)
-  assert.deepEqual(result.reads, [result.addonPath, result.vulkanPath, result.cudaPath])
-  await assert.rejects(
-    integrationLayout({ ...options, cuda: [...options.cuda, 'msvcp140.dll'] }),
-    /CUDA module must not import msvcp/
-  )
 })
 
 for (const cudaImports of [

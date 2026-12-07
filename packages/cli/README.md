@@ -10,6 +10,7 @@ This package is published to npm as **`@qvac/cli`** and lives in the QVAC monore
 - [Command Reference](#command-reference)
   - [`doctor`](#doctor)
   - [`fit`](#fit)
+  - [`storage`](#storage)
   - [`configure`](#configure)
   - [`bundle sdk`](#bundle-sdk)
   - [`verify deps`](#verify-deps)
@@ -181,6 +182,33 @@ qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```
 
+### `storage`
+
+List the apps that keep QVAC storage on this machine, and remove what is no longer used.
+Model files are shared by every app. Each app links the models it uses, and a model
+leaves the disk only once no app links it. The CLI itself runs as the app `@qvac/cli`.
+
+```bash
+qvac storage                          # every app with its models, then models no app links
+qvac storage remove-app my-old-app    # its links, KV caches and registry stores
+qvac storage remove-model <model>     # a model for every app, named as the listing shows it
+qvac storage remove-partials          # partial downloads nobody is writing
+```
+
+| Flag                 | Description                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `--force`            | `remove-app`, `remove-model`: also act on running apps. Loaded models stay          |
+| `--models-dir <dir>` | `remove-model`: the model's custom models folder, which the listing shows beside it |
+| `--json`             | Output the result as JSON                                                           |
+
+Nothing is removed while any app is downloading a model; run the command again
+once the download ends.
+
+Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly
+under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and
+`corestore/`. `qvac storage` does not list them. Once no app on those versions
+is left, delete those four folders by hand.
+
 ### `configure`
 
 Interactively build a `qvac.config.json` with a starter `serve.models`, so you can go
@@ -240,6 +268,7 @@ qvac bundle sdk [options]
 | `--language <lang>`   | Language of the app that starts the worker: `javascript` (default) or `python`                                     |
 | `--host <host>`       | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native`                  |
 | `--defer <module>`    | Defer a module (repeatable)                                                                                        |
+| `--ios-engine <name>` | Engine for the iOS worker with `react-native`: `javascriptcore` (default) or `v8` (needs an entitlement)           |
 | `--no-install`        | Do not install missing addon platform packages for phone hosts                                                     |
 | `--quiet, -q`         | Minimal output                                                                                                     |
 | `--verbose, -v`       | Detailed output                                                                                                    |
@@ -253,6 +282,11 @@ qvac bundle sdk
 
 # Bundle for React Native and write Bare Kit and the addons into android/ and ios/
 qvac bundle sdk --target react-native
+
+# Run the iOS worker on V8 instead of JavaScriptCore. The app must carry the
+# com.apple.developer.kernel.extended-virtual-addressing entitlement, which free
+# Apple developer accounts cannot sign with.
+qvac bundle sdk --target react-native --ios-engine v8
 
 # Bundle for a Python app, which starts it with Client(worker_path="qvac/worker")
 qvac bundle sdk --language python
@@ -459,27 +493,27 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 
 `--no-default` leaves the QVAC surface out. `qvac serve openai` is a deprecated alias for `qvac serve --openai --no-default`.
 
-| Flag                             | Description                                                                                                                                         |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c, --config <path>`            | Config file path (default: auto-detect `qvac.config.*`).                                                                                            |
-| `-p, --port <number>`            | Port to listen on (default: `11435`).                                                                                                               |
-| `-H, --host <address>`           | Host to bind to (default: `127.0.0.1`).                                                                                                             |
-| `--model <alias>`                | Force a model alias to preload at startup (repeatable; must be in config). Models not preloaded still load lazily on first request.                 |
-| `--api-key <key>`                | Require Bearer authentication. Recommended for every non-loopback bind.                                                                             |
-| `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                             |
-| `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                          |
-| `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                          |
-| `--cors-origin <origin>`         | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed).                                                                           |
-| `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                    |
-| `--allow-any-host`               | Accept any `Host` header, turning off DNS-rebinding protection.                                                                                     |
-| `--enable-admin`                 | Allow the admin-only routes (runtime suspend/resume, plugin invoke). Needs `--api-key` on a non-loopback bind, even with `--allow-unauthenticated`. |
-| `--public-base-url <url>`        | Externally reachable origin required for image `response_format=url`.                                                                               |
-| `--docs`                         | Mount Swagger UI at `/docs` and add same-port loopback CORS origins.                                                                                |
-| `--no-lazy-load`                 | Disable lazy loading; a request for an unloaded model returns `503 model_not_loaded`.                                                               |
-| `--load-concurrency <n>`         | Max simultaneous model loads (default: `1`).                                                                                                        |
-| `--load-timeout <ms>`            | Per-load timeout in milliseconds (default: unbounded).                                                                                              |
-| `--no-cancel-load-on-disconnect` | Keep loading a model even if the client that triggered the load disconnects.                                                                        |
-| `-v, --verbose`                  | Detailed output.                                                                                                                                    |
+| Flag                             | Description                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c, --config <path>`            | Config file path (default: auto-detect `qvac.config.*`).                                                                                                              |
+| `-p, --port <number>`            | Port to listen on (default: `11435`).                                                                                                                                 |
+| `-H, --host <address>`           | Host to bind to (default: `127.0.0.1`).                                                                                                                               |
+| `--model <alias>`                | Force a model alias to preload at startup (repeatable; must be in config). Models not preloaded still load lazily on first request.                                   |
+| `--api-key <key>`                | Require Bearer authentication. Recommended for every non-loopback bind.                                                                                               |
+| `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                                               |
+| `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                                            |
+| `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                                            |
+| `--cors-origin <origin>`         | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed).                                                                                             |
+| `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                                      |
+| `--allow-any-host`               | Accept any `Host` header, turning off DNS-rebinding protection.                                                                                                       |
+| `--enable-admin`                 | Allow the admin-only routes (runtime suspend/resume, plugin invoke, fine-tuning jobs). Needs `--api-key` on a non-loopback bind, even with `--allow-unauthenticated`. |
+| `--public-base-url <url>`        | Externally reachable origin required for image `response_format=url`.                                                                                                 |
+| `--docs`                         | Mount Swagger UI at `/docs` and add same-port loopback CORS origins.                                                                                                  |
+| `--no-lazy-load`                 | Disable lazy loading; a request for an unloaded model returns `503 model_not_loaded`.                                                                                 |
+| `--load-concurrency <n>`         | Max simultaneous model loads (default: `1`).                                                                                                                          |
+| `--load-timeout <ms>`            | Per-load timeout in milliseconds (default: unbounded).                                                                                                                |
+| `--no-cancel-load-on-disconnect` | Keep loading a model even if the client that triggered the load disconnects.                                                                                          |
+| `-v, --verbose`                  | Detailed output.                                                                                                                                                      |
 
 With lazy loading on (the default), the server starts even when some preload models fail; a failed model still loads lazily on the next request. With `--no-lazy-load`, preloaded models are the only ones that can serve, so if every preload model fails the server exits non-zero instead of listening — under a supervisor (systemd, Docker) that surfaces the failure rather than a running-but-empty server. The worker stderr behind the failure (for example a missing addon) is logged either way.
 
@@ -499,7 +533,7 @@ Every request, `/openapi.json` included, must carry a `Host` header naming a loo
 
 The QVAC surface serves **`POST /qvac/v1/translate`**: text translation through an NMT alias whose `config` carries the `engine` and the `from` / `to` languages. `text` takes one string or an array, and `stream: true` emits Server-Sent Events. **`POST /qvac/v1/ocr`** reads the text in a PNG, JPEG or BMP image through an OCR alias. **`POST /qvac/v1/classifications`** ranks the labels for a PNG or JPEG image through a classification alias. **`/qvac/v1/audio/generations`** and **`/qvac/v1/audio/edits`** generate and edit music as async jobs through an `audiogen` alias, and **`POST /qvac/v1/audio/understandings`** describes a recording. It also serves **`GET /qvac/v1/system`** for the host's CPU, memory and GPU capacity, and **`POST /qvac/v1/models/fit`** to ask whether `serve.models` aliases or SDK model constants fit together before they are loaded. And it serves **`POST /qvac/v1/chat/batch`**: up to 64 chat prompts decoded together on one LLM alias, returned in prompt order. **`POST /qvac/v1/images/upscale`** upscales a PNG or JPEG through an ESRGAN alias loaded with `config.mode: "upscale"` and returns it in the `/v1/images` `b64_json` shape. **`GET /qvac/v1/registry/models`** browses and searches the live model registry, read-only. **`GET /qvac/v1/runtime/state`** and **`GET /qvac/v1/runtime/models`** report the runtime's lifecycle state and loaded models; **`POST /qvac/v1/runtime/suspend`** and **`/resume`** are admin-only and need `--enable-admin`. **`/qvac/v1/vla/*`** (experimental) predicts robot action chunks from a SmolVLA, π₀.₅ or GR00T alias, reports its hyperparameters, and switches GR00T embodiments. **`POST /qvac/v1/bci/transcriptions`** (experimental, admin-only) transcribes a neural-signal recording through a BCI alias, in the `/v1/audio/transcriptions` shape, with an SSE stream option. **`POST /qvac/v1/plugins/:name/invoke`** calls a handler of a custom plugin registered in the worker, admin-only too.
 
-See **[docs/serve/](./docs/serve/README.md)** for the server reference: shared configuration and model loading, the [QVAC surface](./docs/serve/default.md), and the [OpenAI-compatible surface](./docs/serve/openai.md) — supported `/v1/...` routes, multipart request shapes, and how to register models — including **`whispercpp-audio-translation`** for `POST /v1/audio/translations` (Whisper translate-to-English), the volatile **`POST /v1/responses`** Responses API with `previous_response_id` chaining, the diffusion-backed **`POST /v1/images/generations`** / **`POST /v1/images/edits`** routes (use `--public-base-url <origin>` to enable `response_format=url` responses backed by `GET /v1/files/{id}/content`), and **`POST /v1/audio/speech`** (Chatterbox / Supertonic TTS — `wav` + `pcm` natively, plus `mp3` / `opus` / `aac` / `flac` when `ffmpeg` is on the server's `PATH` — with a `serve.openai.audio.speech.voices` map from OpenAI voice → model alias, and the `GET /v1/audio/voices` / `GET /v1/audio/models` discovery endpoints).
+See **[docs/serve/](./docs/serve/README.md)** for the server reference: shared configuration and model loading, the [QVAC surface](./docs/serve/default.md), and the [OpenAI-compatible surface](./docs/serve/openai.md) — supported `/v1/...` routes, multipart request shapes, and how to register models — including **`whispercpp-audio-translation`** for `POST /v1/audio/translations` (Whisper translate-to-English), the volatile **`POST /v1/responses`** Responses API with `previous_response_id` chaining, the diffusion-backed **`POST /v1/images/generations`** / **`POST /v1/images/edits`** routes (use `--public-base-url <origin>` to enable `response_format=url` responses backed by `GET /v1/files/{id}/content`), and **`POST /v1/audio/speech`** (Chatterbox / Supertonic TTS — `wav` + `pcm` natively, plus `mp3` / `opus` / `aac` / `flac` when `ffmpeg` is on the server's `PATH` — with a `serve.openai.audio.speech.voices` map from OpenAI voice → model alias, and the `GET /v1/audio/voices` / `GET /v1/audio/models` discovery endpoints), and **`/v1/vector_stores`** on `@qvac/rag` (attach, list, retrieve and delete files, `chunking_strategy`, search).
 
 ## Configuration
 

@@ -8,7 +8,8 @@ import { getEngineLogger } from '@/logging/index'
 import { getModel, getModelEntry } from '@/runtime/model-registry'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
-import { getCacheDir, generateShortHash, readImageDimensions } from '@/utils/index'
+import { generateShortHash, readImageDimensions } from '@/utils/index'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   InferenceCancelledError,
   ModelLoadFailedError,
@@ -159,21 +160,14 @@ const worldSessions = new WeakSet<object>()
  * constructed to read — comes from calling this ONCE per session and storing
  * the result in `files.scene`, not from the path being reproducible.
  *
- * No garbage collection, deliberately. `unload()` removes the pack, and so does
- * worker shutdown, so only a crash or SIGKILL leaks one — bounded at roughly
- * 10 MB per lost session, and never adopted by a later run because the name is
- * unique. The obvious mtime-based sweep is NOT safe here: a pack is written once
- * at promotion and never touched again, so a session walking for hours looks
- * exactly as old as an orphan, and ~/.qvac is shared across worker processes.
- * Doing this properly needs a liveness marker like the one
- * `planAutoCacheEvictions` gets from `activeCachePaths` in
- * `server/bare/ops/kv-cache-retention.ts`. Tracked as a follow-up rather than
- * guessed at here.
+ * `unload()` removes the pack, and so does worker shutdown. Packs sit in this
+ * process's run folder, which no other process uses while it runs, and the next
+ * process to take the folder clears any that a crash left behind.
  */
 export function worldScenePath(modelId: string): string {
   const session = generateShortHash(generateRandomRequestId())
   return path.join(
-    getCacheDir('world-scenes'),
+    getRunPath('world-scenes'),
     `${generateShortHash(modelId)}-${session}.safetensors`
   )
 }

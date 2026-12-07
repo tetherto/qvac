@@ -10,7 +10,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { install, libEnv, options, run } from './integration.mjs'
+import { linkPlatform, libEnv, options, run } from './integration.mjs'
 
 const PKG = fileURLToPath(new URL('..', import.meta.url))
 
@@ -44,7 +44,7 @@ export function dispatch(words) {
 }
 
 function rtf(o) {
-  install()
+  linkPlatform()
   // Core ML sidecars are darwin-only and outside the contract's model download.
   if (
     process.platform === 'darwin' &&
@@ -81,7 +81,7 @@ function rtf(o) {
 }
 
 function accuracy(d) {
-  install()
+  linkPlatform()
   const env = { ...process.env }
   for (const [k, v] of Object.entries(d)) env[`BM_${k.toUpperCase()}`] = v
   return run('bash', ['ci/benchmark-accuracy.sh'], env)

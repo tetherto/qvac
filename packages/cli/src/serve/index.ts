@@ -5,6 +5,7 @@ import closeWithGrace from 'close-with-grace'
 import { createLogger } from '@/logger'
 import type { Logger } from '@/logger'
 import { findConfigFile, loadConfig } from '@/config'
+import { workerAppName } from '@/serve/lib/worker-app-name'
 import { parseServeConfig, unknownServeKeys } from '@/serve/core/config'
 import { resolveServeApiKey } from '@/serve/core/api-key'
 import {
@@ -14,7 +15,12 @@ import {
 } from '@/serve/core/startup'
 import { createModelRegistry } from '@/serve/core/model-registry'
 import { createEphemeralFilesStore } from '@/serve/core/stores/ephemeral-files'
-import { createLoadManager, defaultLoadFn, type LoadModelFn } from '@/serve/core/load-manager'
+import {
+  createLoadManager,
+  defaultLoadFn,
+  shareKvCacheByDefault,
+  type LoadModelFn
+} from '@/serve/core/load-manager'
 import { preloadModels, shouldRefuseStart } from '@/serve/core/lifecycle'
 import { createSdkWarnings } from '@/serve/core/sdk-warnings'
 import type { QvacContext } from '@/serve/core/context'
@@ -45,7 +51,7 @@ export interface StartServerOptions {
   allowedHosts?: string[] | undefined
   /** Accept any Host header, turning off the DNS-rebinding check. */
   allowAnyHost?: boolean | undefined
-  /** Allow the admin-only routes, such as runtime suspend and resume. */
+  /** Allow the admin-only routes: runtime suspend and resume, fine-tuning jobs. */
   enableAdmin?: boolean | undefined
   publicBaseUrl?: string | undefined
   verbose?: boolean | undefined
@@ -79,6 +85,9 @@ async function buildServerParts(
   const configPath = findConfigFile(options.projectRoot, options.config)
   const rawConfig = configPath ? ((await loadConfig(configPath)) as Record<string, unknown>) : {}
   const typedConfig = rawConfig as Parameters<typeof parseServeConfig>[0]
+  // The SDK worker takes its config's appName first; the KV cache sweeper follows it.
+  const appName = await workerAppName(rawConfig)
+  if (appName !== undefined) process.env['QVAC_APP_NAME'] = appName
   // Every registered extension validates its own `serve.<name>` block, whether
   // or not it is mounted.
   const serveConfig = parseServeConfig(typedConfig, options, EXTENSIONS)
@@ -109,7 +118,11 @@ async function buildServerParts(
   const loadManager = createLoadManager(
     registry,
     logger,
-    { concurrency: serveConfig.load.concurrency, timeoutMs: serveConfig.load.timeoutMs },
+    {
+      concurrency: serveConfig.load.concurrency,
+      timeoutMs: serveConfig.load.timeoutMs,
+      shareKvCacheAcrossKeys: shareKvCacheByDefault(options.host, apiKey)
+    },
     () => overrideRef.current ?? loadWithSdkWarnings
   )
 
@@ -178,7 +191,7 @@ export async function startServer(options: StartServerOptions): Promise<FastifyI
   }
   if (app.qvac.serveConfig.enableAdmin) {
     app.qvac.logger.warn(
-      'admin endpoints enabled: any client that passes auth can suspend and resume the runtime'
+      'admin endpoints enabled: any client that passes auth can suspend and resume the runtime and run fine-tuning jobs'
     )
   }
 
