@@ -902,6 +902,8 @@ The [binary input](#binary-inputs) errors apply to `sourceAudio` and `referenceA
 | 400  | `missing_caption`            | Generation without a `caption`                              |
 | 400  | `missing_source_audio`       | Edit or understanding without `sourceAudio`                 |
 | 400  | `invalid_operations`         | `operations` is missing, empty or malformed                 |
+| 400  | `invalid_limit`              | Job list `limit` is not a positive integer                  |
+| 400  | `invalid_order`              | Job list `order` is not `asc` or `desc`                     |
 | 400  | `invalid_request`            | Unknown field, wrong type, or a combination the SDK refuses |
 | 400  | `invalid_model_type`         | Alias is not an `audiogen` model                            |
 | 404  | `model_not_found`            | Unknown alias                                               |

@@ -51,11 +51,13 @@ void indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
   const int half_dim = dModel / 2;
 
   for (int table_pos = 0; table_pos < maxLen; table_pos++) {
+    float* row =
+        data + static_cast<size_t>(table_pos) * static_cast<size_t>(dModel);
     for (int i = 0; i < half_dim; i++) {
       float freq = powf(10000.0F, -((float)i / (half_dim - 1)));
       float angle = table_pos * freq;
-      data[table_pos * dModel + i] = sinf(angle);
-      data[table_pos * dModel + (i + half_dim)] = cosf(angle);
+      row[i] = sinf(angle);
+      row[i + half_dim] = cosf(angle);
     }
   }
 }
@@ -667,15 +669,17 @@ bool nmtDecodeInternal(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
     const int offset = 2;
     const int actual_pos = logical_pos + offset;
     const int table_size = actual_pos + 1;
+    const size_t dim = static_cast<size_t>(d_model);
+    const size_t row = static_cast<size_t>(actual_pos);
 
-    std::vector<float> pos_table(d_model * table_size);
+    std::vector<float> pos_table(dim * (row + 1));
     indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
         pos_table.data(), d_model, table_size);
 
-    std::vector<float> pos_embeds(d_model);
+    std::vector<float> pos_embeds(dim);
     std::copy(
-        pos_table.begin() + actual_pos * d_model,
-        pos_table.begin() + (actual_pos + 1) * d_model,
+        pos_table.begin() + row * dim,
+        pos_table.begin() + (row + 1) * dim,
         pos_embeds.begin());
 
     ggml_backend_tensor_set(
@@ -685,8 +689,7 @@ bool nmtDecodeInternal(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
         sizeof(float) * pos_embeds.size());
   }
 
-  // Use optimal thread count based on available CPU cores
-  if (!ggml_graph_compute_helper(sched, gf, get_optimal_thread_count())) {
+  if (!ggml_graph_compute_helper(sched, gf)) {
     return false;
   }
 

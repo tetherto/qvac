@@ -74,6 +74,10 @@ Third-Party Model Licenses
   BotPsy-0.8B-GGUFs
     https://huggingface.co/qvac/BotPsy-0.8B-GGUFs
   coremldata
+    https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+  coremldata
+    https://huggingface.co/Qwen/Qwen3-4B
+  coremldata
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   coremldata
     https://huggingface.co/qvac/TranscribePsy-250M-EU
@@ -131,6 +135,8 @@ Third-Party Model Licenses
     https://huggingface.co/maternion/Inkling-2-Mini-DFlash2-GGUF
   Inkling-2-Mini-GGUF
     https://huggingface.co/unsloth/Inkling-2-Mini-GGUF
+  Inkling-2-Mini-GGUF
+    https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF
   it-base-ggml-model-f16
     https://huggingface.co/gustavv-andrzejewski/distil-whisper-base-it
   it-tiny-ggml-model-f16
@@ -171,6 +177,10 @@ Third-Party Model Licenses
     https://huggingface.co/baidu/Unlimited-OCR
   mobilenetv3_3class_v3_fp16
     https://github.com/tetherto/qvac/tree/main/packages/classification-ggml
+  model
+    https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+  model
+    https://huggingface.co/Qwen/Qwen3-4B
   model
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   model
@@ -263,8 +273,12 @@ Third-Party Model Licenses
     https://huggingface.co/incoai/Qwen3.8-27B-DFlash2-GGUF
   Qwen3.8-27B-GGUF
     https://huggingface.co/unsloth/Qwen3.8-27B-GGUF
+  Qwen3.8-27B-GGUF
+    https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF
   Qwen3.8-Flash-Next-DFlash2-GGUF
     https://huggingface.co/incoai/Qwen3.8-Flash-Next-DFlash2-GGUF
+  Qwen4-35B-A3B-GGUF
+    https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF
   ru-base-ggml-model-f16
     https://huggingface.co/CheeLi03/whisper-base-rus-8
   ru-tiny-ggml-model-f16
@@ -335,6 +349,10 @@ Third-Party Model Licenses
     https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged
   Wan2.2-TI2V-5B-Turbo-GGUF
     https://huggingface.co/hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF
+  weight
+    https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+  weight
+    https://huggingface.co/Qwen/Qwen3-4B
   weight
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   weight
@@ -493,6 +511,8 @@ Third-Party Model Licenses
   coremldata
     https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual
   coremldata
+    https://huggingface.co/madebyollin/taef2
+  coremldata
     https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
   coremldata
     https://huggingface.co/madebyollin/taesdxl
@@ -545,6 +565,8 @@ Third-Party Model Licenses
   model
     https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual
   model
+    https://huggingface.co/madebyollin/taef2
+  model
     https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
   model
     https://huggingface.co/madebyollin/taesdxl
@@ -566,6 +588,8 @@ Third-Party Model Licenses
     https://huggingface.co/ACE-Step/Ace-Step1.5
   weight
     https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual
+  weight
+    https://huggingface.co/madebyollin/taef2
   weight
     https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
   weight
