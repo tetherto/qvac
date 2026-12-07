@@ -62,7 +62,7 @@
       "bytes": 10481554432,
       "sha256": "2903cdf7a208c464c34fcfb6fd7f7e4e07fd3a0c8dd0efadf71c903962e36b76",
       "targets": ["test:integration", "cpp:tests"],
-      "skip": ["darwin-x64", "linux-arm64"]
+      "skip": ["darwin-x64"]
     },
     "molmoact2-fixture.safetensors": {
       "s3Path": "qvac_models_compiled/vla/molmoact2/2026-12-04/fixture.safetensors",
@@ -70,7 +70,7 @@
       "bytes": 347899,
       "sha256": "d652bf45cc1b8e205d0b47d8accd9ee4ad385a69744a1473dd96c7d01fd3da92",
       "targets": ["test:integration", "cpp:tests"],
-      "skip": ["darwin-x64", "linux-arm64"]
+      "skip": ["darwin-x64"]
     },
     "molmoact2-activations.safetensors": {
       "s3Path": "qvac_models_compiled/vla/molmoact2/2026-12-04/activations.safetensors",
@@ -78,7 +78,7 @@
       "bytes": 237743724,
       "sha256": "1ea09e9ff46766b1429a328a4f0dcfff68d24b92c0746840577f7c9a7210d79d",
       "targets": ["test:integration", "cpp:tests"],
-      "skip": ["darwin-x64", "linux-arm64"]
+      "skip": ["darwin-x64"]
     }
   }
 }
