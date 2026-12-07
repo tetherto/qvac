@@ -1,7 +1,7 @@
 name: Fabric Nightly
 
 # Tests the head of the active qvac-fabric-llm.cpp branch against every package
-# that links @qvac/fabric (minus model-fit) through one pr-build-test dispatch:
+# that links @qvac/fabric through one pr-build-test dispatch:
 # fabric builds from source as the provider, then each consumer builds and runs
 # its C++ and desktop tests. No mobile. The branch comes from
 # .github/fabric-nightly.json, updated per rebase.
@@ -244,7 +244,6 @@ jobs:
           packages=fabric
           for f in packages/*/project.json; do
             pkg=$(basename "$(dirname "$f")")
-            [ "$pkg" != model-fit ] || continue
             if jq -e '[.targets[]?.dependsOn[]? | objects | select(.target == "link:platform") | .projects[]?] | index("@qvac/fabric")' "$f" >/dev/null; then
               packages="$packages,$pkg"
             fi

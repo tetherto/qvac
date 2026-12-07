@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { PREBUILD_KEYS, CPP_TEST_KEYS } from '../prebuild-status/lib.mjs'
 
 test('PREBUILD_KEYS covers the merge-guard allowlist', () => {
-  assert.equal(PREBUILD_KEYS.length, 15)
+  assert.equal(PREBUILD_KEYS.length, 14)
   assert.ok(PREBUILD_KEYS.includes('decision-ggml'))
   assert.ok(PREBUILD_KEYS.includes('ggml-rpc-server'))
   assert.ok(PREBUILD_KEYS.includes('tts-ggml'))
@@ -14,7 +14,7 @@ test('PREBUILD_KEYS covers the merge-guard allowlist', () => {
 })
 
 test('CPP_TEST_KEYS covers C++-test packages', () => {
-  assert.equal(CPP_TEST_KEYS.length, 15)
+  assert.equal(CPP_TEST_KEYS.length, 14)
   assert.ok(CPP_TEST_KEYS.includes('decision-ggml'))
   assert.ok(CPP_TEST_KEYS.includes('asr-ggml'))
   assert.ok(CPP_TEST_KEYS.includes('bci-whispercpp'))
