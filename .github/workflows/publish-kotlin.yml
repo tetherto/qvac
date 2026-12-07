@@ -106,10 +106,10 @@ jobs:
       - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: "22"
-      - uses: tetherto/qvac-actions/setup-java@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           java-version: "17"
-      - uses: tetherto/qvac-actions/setup-android@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       - name: Install Android NDK
         run: sdkmanager 'ndk;29.0.14206865'
 

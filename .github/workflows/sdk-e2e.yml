@@ -386,13 +386,13 @@ jobs:
           aws-region: us-west-2
           role-duration-seconds: "7200"
       - if: env.PLATFORM == 'Android'
-        uses: tetherto/qvac-actions/setup-java@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           java-version: "17"
       - if: env.PLATFORM == 'Android'
-        uses: tetherto/qvac-actions/setup-android@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       - if: env.PLATFORM == 'iOS'
-        uses: tetherto/qvac-actions/setup-xcode@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-xcode@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # Expo 58's expo-modules-jsi does not compile with the Swift in Xcode 26.3.
           xcode-versions: "26.6"
@@ -402,7 +402,7 @@ jobs:
           sdk: iphoneos
       - id: signing
         if: env.PLATFORM == 'iOS'
-        uses: tetherto/qvac-actions/ios-import-signing@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/ios-import-signing@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           certificate-base64: ${{ secrets.TEST_APP_APPLE_DISTRIBUTION_CERTIFICATE }}
           certificate-password: ${{ secrets.APPLE_P12_PASSWORD }}
@@ -418,7 +418,7 @@ jobs:
           IOS_SIGNING: ${{ env.PLATFORM == 'iOS' && format('{0},{1},{2}', steps.signing.outputs.profile-uuid, steps.signing.outputs.export-method, secrets.APPLE_TEAM_ID) || '' }}
         run: pnpm --config.verify-deps-before-run=false exec nx run-many -t test:mobile -p "$PROJECT" -c "$CONFIG" --outputStyle=stream
       - id: app
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: ${{ steps.prepare.outputs.app-type }}
@@ -426,13 +426,13 @@ jobs:
           name: ${{ steps.prepare.outputs.app-name }}
           max-wait-seconds: "600"
       - id: package
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: APPIUM_NODE_TEST_PACKAGE
           files: ${{ steps.prepare.outputs.test-package }}
       - id: spec
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: APPIUM_NODE_TEST_SPEC
@@ -459,7 +459,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
           aws-region: us-west-2
       - if: (failure() || cancelled()) && steps.pool.outputs.run-count == '1'
-        uses: tetherto/qvac-actions/devicefarm-cancel-runs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-cancel-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           run-arns: ${{ steps.pool.outputs.run-arns }}
       - if: always() && steps.pool.outputs.run-count == '1'
@@ -468,7 +468,7 @@ jobs:
         run: node .github/scripts/devicefarm-pool-run.mjs stop
       - id: logs
         if: always() && steps.pool.outputs.run-count == '1'
-        uses: tetherto/qvac-actions/devicefarm-download-logs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-download-logs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           platform: ${{ env.PLATFORM }}
           run-arns: ${{ steps.pool.outputs.run-arns }}

@@ -177,7 +177,7 @@ jobs:
         with:
           sparse-checkout: scripts/ci
           persist-credentials: false
-      - uses: tetherto/qvac-actions/github-script@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         env:
           NEEDS: ${{ toJSON(needs) }}
         with:

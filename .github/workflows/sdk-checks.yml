@@ -239,11 +239,11 @@ jobs:
         with:
           python-version: "3.10"
       - if: contains(matrix.project.checkSetup, 'java')
-        uses: tetherto/qvac-actions/setup-java@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           java-version: "17"
       - if: contains(matrix.project.checkSetup, 'android-ndk')
-        uses: tetherto/qvac-actions/setup-android@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       - if: contains(matrix.project.checkSetup, 'android-ndk')
         working-directory: src
         run: sdkmanager "ndk;$(jq -r '.targetDefaults.build.metadata.toolchain.android.ndk' nx.json)"

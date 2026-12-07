@@ -273,18 +273,18 @@ jobs:
           dependency-prebuilds: ${{ hashFiles('dep-prebuilds/**') != '' && format('{0}={1}/dep-prebuilds', matrix.row.provider, github.workspace) || '' }}
           per-test-timeout-minutes: ${{ steps.prepare.outputs.per-test-timeout-minutes || matrix.row.meta.mobile.perTestTimeoutMinutes[inputs.platform] || '' }}
       - if: inputs.platform == 'Android'
-        uses: tetherto/qvac-actions/setup-java@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           java-version: "17"
       - if: inputs.platform == 'Android'
-        uses: tetherto/qvac-actions/setup-android@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       - id: android
         if: inputs.platform == 'Android'
         uses: ./.github/actions/android-build-app
         with:
           app-dir: test-framework
       - if: inputs.platform == 'iOS'
-        uses: tetherto/qvac-actions/setup-xcode@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-xcode@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # As main's #5607: ibtool needs the iOS runtime matching the SDK, and macos-15 ships only iOS 18.5+ runtimes.
           xcode-versions: "26.3"
@@ -294,7 +294,7 @@ jobs:
           sdk: iphoneos
       - id: signing
         if: inputs.platform == 'iOS'
-        uses: tetherto/qvac-actions/ios-import-signing@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/ios-import-signing@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           certificate-base64: ${{ secrets.TEST_APP_APPLE_DISTRIBUTION_CERTIFICATE }}
           certificate-password: ${{ secrets.APPLE_P12_PASSWORD }}
@@ -328,20 +328,20 @@ jobs:
           perf-warmup-runs: ${{ inputs.perf_warmup_runs }}
           bundle-id: ${{ env.BUNDLE_ID }}
       - id: app
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: ${{ steps.android.outputs.app-type || steps.ios.outputs.app-type }}
           files: ${{ steps.android.outputs.app-path || steps.ios.outputs.app-path }}
           name: ${{ steps.android.outputs.app-name || steps.ios.outputs.app-name }}
       - id: package
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: APPIUM_NODE_TEST_PACKAGE
           files: ${{ steps.specs.outputs.test-package }}
       - id: spec-uploads
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: APPIUM_NODE_TEST_SPEC
@@ -368,7 +368,7 @@ jobs:
         run: echo "minutes=$(( (LIMIT * 60 - ($(date +%s) - JOB_START)) / 60 - 15 ))" >> "$GITHUB_OUTPUT"
       - id: wait
         timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
-        uses: tetherto/qvac-actions/devicefarm-wait-runs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-wait-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           run-arns: ${{ steps.schedule.outputs.run-arns }}
           specs: ${{ steps.spec-uploads.outputs.uploads }}
@@ -381,12 +381,12 @@ jobs:
           role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
           aws-region: us-west-2
       - if: (failure() || cancelled()) && steps.schedule.outputs.run-arns != '' && steps.schedule.outputs.run-arns != '[]'
-        uses: tetherto/qvac-actions/devicefarm-cancel-runs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-cancel-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           run-arns: ${{ steps.schedule.outputs.run-arns }}
       - id: logs
         if: always() && steps.schedule.outputs.run-count != '' && steps.schedule.outputs.run-count != '0'
-        uses: tetherto/qvac-actions/devicefarm-download-logs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-download-logs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           platform: ${{ inputs.platform }}
           run-arns: ${{ steps.schedule.outputs.run-arns }}
@@ -399,7 +399,7 @@ jobs:
             ${{ steps.prepare.outputs.after-hook-pulls && format('{0}/*', join(fromJSON(steps.prepare.outputs.after-hook-pulls).*.artifact_name, '/* ')) || '' }}
           skip-extensions: ${{ inputs.platform == 'Android' && 'mp4' || '' }}
       - if: always() && steps.logs.outcome == 'success'
-        uses: tetherto/qvac-actions/devicefarm-summarize-results@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-summarize-results@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           title: ${{ format('{0} ({1})', matrix.row.npm, inputs.platform) }}
           console-dir: ${{ steps.logs.outputs.console-dir }}
