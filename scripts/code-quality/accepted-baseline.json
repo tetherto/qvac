@@ -989,31 +989,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:0750f55d6e15315a80d3bea82416f54dbdf2a5e190938f27e822dd8e2335a12d",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "packages/sdk-e2e/runners/js/conformance/run.mjs",
-        "symbol": "runCase#1"
-      },
-      "summary": "runCase#1 in packages/sdk-e2e/runners/js/conformance/run.mjs exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "packages/sdk-e2e/runners/js/conformance/run.mjs",
-        "line": 50,
-        "column": 1
-      },
-      "measurement": {
-        "value": 21,
-        "unit": "branches",
-        "advisoryThreshold": 15,
-        "highThreshold": 25
-      }
-    },
-    {
       "fingerprint": "quality-v1:07594af55e9756a4d4b5e4b392b250b054631b193300aba3afbf6001e4ef09fc",
       "detector": "structure",
       "rule": "function-lines",
@@ -20436,31 +20411,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:b4813f5f76043ea744b508d88c9f51fe6b747bb6dede3655173df7d5094f276d",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": ".github/actions/branch-cleanup/branch-cleanup.mjs",
-        "symbol": "processBranchCleanup#1"
-      },
-      "summary": "processBranchCleanup#1 in .github/actions/branch-cleanup/branch-cleanup.mjs exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": ".github/actions/branch-cleanup/branch-cleanup.mjs",
-        "line": 349,
-        "column": 8
-      },
-      "measurement": {
-        "value": 169,
-        "unit": "code lines",
-        "advisoryThreshold": 100,
-        "highThreshold": 200
-      }
-    },
-    {
       "fingerprint": "quality-v1:b48561f69b6b36cefb8af33ff9fe8bb0fb1d8898859bd610b2432ff15fb2d32a",
       "detector": "structure",
       "rule": "function-lines",
@@ -26155,31 +26105,6 @@
         "unit": "branches",
         "advisoryThreshold": 15,
         "highThreshold": 25
-      }
-    },
-    {
-      "fingerprint": "quality-v1:e91d46214779fc1f2a2c09568d7a58b9aea1e9028f956ccf677e88f8e355c619",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": ".github/actions/branch-cleanup/branch-cleanup.mjs",
-        "symbol": "processBranchCleanup#1"
-      },
-      "summary": "processBranchCleanup#1 in .github/actions/branch-cleanup/branch-cleanup.mjs exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": ".github/actions/branch-cleanup/branch-cleanup.mjs",
-        "line": 349,
-        "column": 8
-      },
-      "measurement": {
-        "value": 51,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {

@@ -12,7 +12,8 @@ import {
   type LlamaFitRequest,
   type LlamaFitResult,
   type LlamaFitStats,
-  type LlamaFitStatus
+  type LlamaFitStatus,
+  type LlamaFitUnknownReason
 } from "./fit";
 import type * as AddonModule from "./addon";
 
@@ -230,7 +231,10 @@ const GENERATION_PARAM_KEYS: ReadonlySet<string> = new Set([
   "tool_choice",
   "parallel_tool_calls",
   "reasoning_budget",
+  "reasoning_effort",
 ]);
+
+const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
@@ -289,6 +293,15 @@ function normalizeGenerationParams(
     typeof sanitized.parallel_tool_calls !== "boolean"
   ) {
     throw new TypeError("generationParams.parallel_tool_calls must be a boolean when provided");
+  }
+
+  if (
+    sanitized.reasoning_effort !== undefined &&
+    !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)
+  ) {
+    throw new TypeError(
+      `generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`,
+    );
   }
 
   const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
@@ -403,21 +416,21 @@ function normalizeFinetuneParams(opts: FinetuneOptions): FinetuneParamsPayload {
 }
 
 /**
- * Validates the single disk path. For a sharded GGUF, pass only the first
+ * Validates the single model path. For a sharded GGUF, pass only the first
  * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
  */
 function validateModelPath(files: string[]): string {
   if (!Array.isArray(files) || files.length === 0) {
-    throw new TypeError("files.model must contain one absolute disk path");
+    throw new TypeError("files.model must contain one absolute model path");
   }
   if (files.length !== 1) {
     throw new TypeError(
-      "Weight streaming is no longer supported. Pass only one disk path in files.model; " +
+      "Weight streaming is no longer supported. Pass only one path in files.model; " +
         "for a sharded model, pass only the first shard path. Do not pass a tensor-name file.",
     );
   }
   if (typeof files[0] !== "string" || files[0].length === 0 || !path.isAbsolute(files[0])) {
-    throw new TypeError("files.model[0] must be an absolute disk path string; weight buffers are not supported");
+    throw new TypeError("files.model[0] must be an absolute path string; weight buffers are not supported");
   }
   if (files[0].endsWith(".tensors.txt")) {
     throw new TypeError("Weight streaming is no longer supported. Pass the first GGUF shard path, not a tensor-name file.");
@@ -452,7 +465,7 @@ function sanitizePromptForLog(prompt: Message[]): unknown {
 // An interface rather than the class type, so private fields stay out of the
 // generated declarations.
 interface LlmLlamacpp {
-  /** The native addon, or `null` before `load()` and after `unload()`. Advanced/test access only. */
+  /** The engine interface, or `null` before `load()` and after `unload()`. Advanced/test access only. */
   addon: LlmLlamacpp.Addon | null;
   opts: { stats?: boolean };
   logger: QvacLogger;
@@ -478,7 +491,8 @@ interface LlmLlamacpp {
    * and queued, across all concurrent `run()` calls — plus any finetuning in
    * progress (its pause checkpoint is removed so the next `finetune()` starts
    * fresh). For cancelling a single request or batch group, use
-   * `response.cancel()` on that call's response instead.
+   * `response.cancel()` on that call's response instead. Resolves once the
+   * cancelled work has stopped, so a following `run()` is not refused as busy.
    */
   cancel(): Promise<void>;
   pause(): Promise<void>;
@@ -519,12 +533,12 @@ interface LlmLlamacpp {
 interface LlmLlamacppConstructor {
   new (args: LlmLlamacppArgs): LlmLlamacpp;
   readonly prototype: LlmLlamacpp;
-  /** Validates and returns the single absolute disk path; split models require the first shard. */
+  /** Validates and returns the single absolute model path; split models require the first shard. */
   readonly validateModelPath: typeof validateModelPath;
   readonly assessFit: typeof assessFitImpl;
 }
 
-/** LLM client wrapping the native LlamaInterface for inference, finetuning, and pause/resume. */
+/** LLM client wrapping LlamaInterface for inference, finetuning, and pause/resume. */
 const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   static readonly validateModelPath = validateModelPath;
   static readonly assessFit = assessFitImpl;
@@ -545,6 +559,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   private readonly _rejectWhenBusy: boolean;
   private readonly _jobSinks: Map<number, JobSink>;
   private readonly _batchHandler: BatchHandler;
+  private readonly _pendingCleanup: Set<LlamaInterface>;
   private _checkpointSaveDir: string | null;
 
   constructor({ files, config, logger = null, opts = {} }: LlmLlamacppArgs) {
@@ -570,6 +585,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this._finetuneJob = createJobHandler({ cancel: () => this.addon?.cancel() });
     this._run = exclusiveRunQueue() as RunExclusive;
     this.addon = null;
+    this._pendingCleanup = new Set();
     this._checkpointSaveDir = null;
     // Concurrency is the caller's configured `parallel` (n_seq_max); values
     // >= 2 enable multi-job routing. Fixed for the model's lifetime, so it is
@@ -637,10 +653,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
       this.logger.error("Error during model load:", loadError);
       // Best-effort cleanup of the partially-initialized addon so a subsequent
       // load() does not leak a zombie native instance.
+      const partialAddon = this.addon;
       try {
-        await this.addon?.unload?.();
-      } catch {}
-      this.addon = null;
+        await partialAddon?.unload?.();
+      } catch {
+        if (partialAddon) this._pendingCleanup.add(partialAddon);
+      }
+      if (this.addon === partialAddon) this.addon = null;
       throw loadError;
     }
     this.logger.info("Model load completed successfully");
@@ -737,7 +756,8 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     // rejectWhenBusy gates only this fast-fail pre-check: true rejects the moment
     // the pool is full (never queues); false falls through to the scheduler's
     // nearly unbounded queue, so it's only refused (below) under a runaway backlog.
-    if ((rejectWhenBusy ?? this._rejectWhenBusy) && this._atCapacity()) {
+    const effectiveRejectWhenBusy = rejectWhenBusy ?? this._rejectWhenBusy;
+    if (effectiveRejectWhenBusy && this._atCapacity()) {
       throw runBusyError();
     }
 
@@ -754,7 +774,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     /// registering the sink afterwards never races the first chunk.
     let admission: AddonModule.AddonRunJobResult;
     try {
-      admission = await this.addon.runJob(promptMessages);
+      admission = await this.addon.runJob(promptMessages, effectiveRejectWhenBusy);
     } catch (error) {
       response.failed(error as Error);
       throw error;
@@ -967,7 +987,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this._handleAddonOutputEvent(mapped.type, mapped.data, mapped.error, jobId);
   }
 
-  /** Instantiate the native addon with the given parameters. */
+  /** Instantiate the selected engine binding with the given parameters. */
   private _createAddon(
     configurationParams: AddonModule.AddonConfigurationParams,
   ): LlamaInterface {
@@ -989,7 +1009,8 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   /**
    * Cancel finetuning and remove the pause checkpoint so the next
    * `finetune()` call starts fresh instead of resuming. Also cancels
-   * any inference job in flight.
+   * any inference job in flight. Resolves once the cancelled work has
+   * stopped, so a following `run()` is not refused as busy.
    */
   async cancel(): Promise<void> {
     if (this.addon?.cancel) {
@@ -1051,13 +1072,28 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
         // Native cleanup is unconditional: whatever settlement does, the
         // addon must be released and the instance left cleanly unloaded.
         this._jobSinks.clear();
-        if (this.addon) {
-          await this.addon.unload();
-          // Null the addon reference so post-unload `cancel()` / `run()` calls hit the
-          // `if (!this.addon)` guard instead of dereferencing a disposed native handle.
-          this.addon = null;
+        const currentAddon = this.addon;
+        const cleanup = new Set(this._pendingCleanup);
+        if (currentAddon) cleanup.add(currentAddon);
+        this._pendingCleanup.clear();
+        let cleanupError: Error | null = null;
+        try {
+          for (const addon of cleanup) {
+            try {
+              await addon.unload();
+            } catch (error) {
+              this._pendingCleanup.add(addon);
+              cleanupError ??= error instanceof Error ? error : new Error(String(error));
+            }
+          }
+        } finally {
+          // Reset JavaScript state even when native cleanup reports an error.
+          // A later load must create a new addon instead of reusing a disposed
+          // or partially destroyed handle.
+          if (this.addon === currentAddon) this.addon = null;
+          this.state.configLoaded = false;
         }
-        this.state.configLoaded = false;
+        if (cleanupError) throw cleanupError;
       }
     });
   }
@@ -1182,8 +1218,8 @@ namespace LlmLlamacpp {
   export type AddonMediaMessage = AddonModule.AddonMediaMessage;
   export type AddonRunJobMessage = AddonModule.AddonRunJobMessage;
   /**
-   * Discriminated admission result: the native binding only sets `id` when the
-   * scheduler minted one, so a job id exists exactly when the job was accepted.
+   * Discriminated admission result: the binding only sets `id` when a job was
+   * accepted.
    */
   export type AdmissionResult = AddonModule.AdmissionResult;
   export type AddonRunJobResult = AddonModule.AddonRunJobResult;
@@ -1198,14 +1234,14 @@ namespace LlmLlamacpp {
 
   export interface Addon {
     activate(): Promise<void>;
-    /** Single-request admission: resolves the accepted flag plus the native-assigned job id. */
+    /** Single-request admission: resolves the accepted flag plus the binding-assigned job id. */
     runJob(data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
     /** Batch admission: resolves the accepted flag plus the assigned sequence ids. */
     runJob(data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
     cancel(): Promise<void>;
-    /** Cancel a single job by its native-assigned id, leaving other concurrent jobs running. */
+    /** Cancel a single job by its binding-assigned id, leaving other jobs running. */
     cancelJob(id: number): Promise<void>;
-    /** Active jobs (in-flight + queued) per the native scheduler — the authoritative admission count. */
+    /** Active jobs (in-flight + queued) reported by the selected binding. */
     activeJobs(): number;
     /**
      * Requests occupying or waiting for a continuous-batching slot
@@ -1233,7 +1269,7 @@ namespace LlmLlamacpp {
     device?: string;
     /**
      * Comma-separated GPU backend priority list, e.g. `'cuda,vulkan'`.
-     * Accepted names: cuda, vulkan, metal, opencl, plus
+     * Accepted names: cuda, vulkan, metal, opencl, webgpu, plus
      * `auto` for no preference. An unrecognised name is rejected; a recognised
      * one with no device present is skipped. Use `device: 'cpu'` to run on CPU.
      * Use `device: 'npu'` for the AMD XDNA NPU.
@@ -1389,16 +1425,19 @@ namespace LlmLlamacpp {
      * single response active at a time, batching disabled).
      *
      * Cost: `parallel` is a real resource commitment, sized upfront so a busy
-     * server is ready to serve at full concurrency with no warm-up. It sizes
-     * the native scheduler's worker pool one-to-one — that many OS threads are
-     * created at load and held for the model's lifetime, idle or not — and the
-     * KV cache is split evenly across the slots (each gets `ctx_size /
-     * parallel` tokens). Size it to the concurrency you actually intend to
-     * serve, not to a generous upper bound.
+     * server is ready to serve at full concurrency with no warm-up. The KV
+     * cache is split evenly across the slots (each gets `ctx_size / parallel`
+     * tokens). Native builds create an eager `parallel`-sized admission worker
+     * pool and a scheduler worker; the no-thread browser build advances the
+     * scheduler cooperatively between event-loop turns. On MiniMax-M3,
+     * `parallel >= 2` turns sparse attention off; DeepSeek V4
+     * and long-RoPE models have known issues with it
+     * (docs/continuous-batching.md). Size it to the concurrency you actually
+     * intend to serve, not to a generous upper bound.
      *
      * Range `1..256`. The upper bound is the engine's own sequence limit
      * (`LLAMA_MAX_SEQ`): a larger value is rejected up front rather than
-     * spawning its whole thread pool and then failing the model load with a
+     * allocating an invalid slot layout and then failing the model load with a
      * generic error. `ctx_size / parallel` must also leave at least one token
      * per slot, so a `parallel` too large for the context is refused as an
      * `InvalidArgument` naming both knobs.
@@ -1486,23 +1525,31 @@ namespace LlmLlamacpp {
      * or with the external MTP head given as `spec_draft_model`; the model or
      * the head must ship MTP layers (`blk.N.nextn.*`), or the load fails.
      * `'draft-dflash'` drafts with the DFlash model given as
-     * `spec_draft_model`. Either way the model verifies the draft, so the
-     * output keeps the distribution of plain decoding. `'none'` (default)
-     * decodes one token per step. Works on single prompts, multimodal
-     * prompts and continuous batching. Also accepted as `spec-type`.
+     * `spec_draft_model`, and `'draft-dspark'` with the DSpark model (a
+     * DFlash model with a Markov head) given as `spec_draft_model`. `'auto'`
+     * reads which of the three from the `spec_draft_model` header, as
+     * llama-server does for `-md` without `--spec-type`: a `dflash` model is
+     * DSpark with a Markov head and DFlash without, and MTP is detected only
+     * by the last block's `blk.N.nextn.eh_proj` tensor, so a Gemma 4
+     * assistant needs `'draft-mtp'` given explicitly. It fails the load for
+     * a model none of them fits. Either way the
+     * model verifies the draft, so the output keeps the distribution of plain
+     * decoding. `'none'` (default) decodes one token per step. Works on single
+     * prompts, multimodal prompts and continuous batching. Also accepted as
+     * `spec-type`.
      */
-    spec_type?: "none" | "draft-mtp" | "draft-dflash";
+    spec_type?: "none" | "draft-mtp" | "draft-dflash" | "draft-dspark" | "auto";
     /**
      * Absolute path of the draft model, as llama-server's
-     * `--spec-draft-model` (`-md`): the DFlash model, required by
-     * `spec_type: 'draft-dflash'`, or an external MTP head for
-     * `spec_type: 'draft-mtp'`. The draft model is placed like the model
-     * (`device`, `gpu_layers`). Also accepted as `spec-draft-model`.
+     * `--spec-draft-model` (`-md`): the DFlash or DSpark model, required by
+     * `spec_type: 'draft-dflash'` and `'draft-dspark'`, or an external MTP
+     * head for `spec_type: 'draft-mtp'`. The draft model is placed like the
+     * model (`device`, `gpu_layers`). Also accepted as `spec-draft-model`.
      */
     spec_draft_model?: string;
     /**
-     * Longest draft per step (default 3, maximum 64), as
-     * `--spec-draft-n-max`. Requires `spec_type`. Also accepted as
+     * Longest draft per step (default 3, or 5 for `draft-dflash`; maximum 64),
+     * as `--spec-draft-n-max`. Requires `spec_type`. Also accepted as
      * `spec-draft-n-max`.
      */
     spec_draft_n_max?: NumericLike;
@@ -1513,15 +1560,19 @@ namespace LlmLlamacpp {
     spec_draft_n_min?: NumericLike;
     /**
      * Minimum draft-head probability for a token to extend the draft
-     * (default 0, between 0 and 1), as `--spec-draft-p-min`. Also accepted
-     * as `spec-draft-p-min`.
+     * (default 0, between 0 and 1), as `--spec-draft-p-min`. With
+     * `'draft-dspark'` it is the confidence head's threshold: the draft stops
+     * at the first token below it. With a DSpark model that has no confidence
+     * head, a value above 0 makes fabric refuse to draft, and the model
+     * decodes without speculation, as llama-server does. Also accepted as
+     * `spec-draft-p-min`.
      */
     spec_draft_p_min?: NumericLike;
     [key: string]: string | number | boolean | string[] | undefined;
   }
 
   export interface LlmLlamacppArgs {
-    /** One absolute disk path, or only the first shard path. Weight buffers, multiple paths and tensor-name files are unsupported. */
+    /** One absolute model path, or only the first shard path. Weight buffers, multiple paths and tensor-name files are unsupported. */
     files: { model: [string]; projectionModel?: string };
     config: LlamaConfig;
     logger?: QvacLogger | Console | null;
@@ -1677,6 +1728,11 @@ namespace LlmLlamacpp {
      * value is restored afterwards.
      */
     reasoning_budget?: number;
+    /**
+     * Named effort for this request. The loaded chat template determines
+     * which levels are supported. Omit to use its default.
+     */
+    reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
   }
 
   export interface RunOptions {
@@ -1962,6 +2018,7 @@ namespace LlmLlamacpp {
   export type FitStatus = LlamaFitStatus;
   export type FitDevice = LlamaFitDevice;
   export type FitStats = LlamaFitStats;
+  export type FitUnknownReason = LlamaFitUnknownReason;
 }
 
 export = LlmLlamacpp;

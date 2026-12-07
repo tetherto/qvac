@@ -1,9 +1,13 @@
 import type { QVACBlobBinding } from '@qvac/registry-client'
-import { promises as fsPromises } from 'bare-fs'
 import { getModelByPath, models, type RegistryItem } from '@/models/registry/index'
 import { registryUrlSchema } from '@/schemas/load-model'
-import { acquireRegistryClient } from '@/runtime/registry-client'
-import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
+import { getRegistryClient } from '@/runtime/registry-client'
+import {
+  claimModelsForCleanup,
+  isUnitInUse,
+  removeUnitForApp,
+  unitsForSharedPaths
+} from '@/utils/cache/model-links'
 import { getRuntimeContext } from '@/runtime/state'
 import { detectShardedModel, generateShortHash } from '@/utils/index'
 import { validateAndJoinPath } from '@/utils/path-security'
@@ -17,17 +21,25 @@ import {
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
 import {
   holdsDownloadLockHere,
-  partialDownloadPath,
   tryAcquireDownloadLocks,
   waitForDownloadLocksHere
 } from '@/handlers/load-model/download-lock'
 import { getLegacyCompanionSetPaths } from '@/handlers/load-model/registry-companion-set'
+import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import {
   findLocallyCachedCoremlCompanionSet,
   getCoremlSetKey,
   getCoremlSidecarSpec
 } from '@/handlers/load-model/coreml-sidecars'
 import { findModelShards } from '@/handlers/load-model/registry'
+import {
+  findCatalogCoremlBundleSet,
+  findRegistryCoremlBundleSet,
+  getCoremlBundle,
+  getCoremlBundleSetKey,
+  readCachedCoremlBundleSet,
+  type CoremlBundle
+} from '@/handlers/load-model/coreml-bundle'
 import {
   createRegistryCacheKey,
   hasActiveTransfer,
@@ -42,7 +54,6 @@ const logger = getEngineLogger()
 const CANCELLED_DOWNLOAD_STOP_MS = 10_000
 
 type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
-type RegistryLease = Awaited<ReturnType<typeof acquireRegistryClient>>
 type DeletePlan = { targets: string[]; bindings: BlobRange[]; registryPaths: string[] }
 
 /**
@@ -61,9 +72,13 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
     await using _lock = await lockOutOtherProcesses(modelSrc, [cacheKey])
     const entry = getModelByPath(registryPath)
     const catalogued = entry?.registrySource === registrySource ? entry : undefined
-    const plan = catalogued
-      ? await planCatalogued(catalogued)
-      : await planUncatalogued(registryPath, registrySource)
+    // Checked first, as downloadModelFromRegistry does.
+    const coremlBundle = getCoremlBundle(registrySource, registryPath)
+    const plan = coremlBundle
+      ? await planCoremlBundle(coremlBundle)
+      : catalogued
+        ? await planCatalogued(catalogued)
+        : await planUncatalogued(registryPath, registrySource)
 
     // Companion files are shared: clearing one would erase another model's download.
     const sharedKeys = getModelsSharingFiles(plan.registryPaths)
@@ -73,18 +88,27 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
 
     await withDownloadBlocked(sharedKeys, async () => {
       await using _sharedLock = await lockOutOtherProcesses(modelSrc, sharedKeys)
-      assertNotLoaded(modelSrc, plan.targets)
+      const units = unitsForSharedPaths(plan.targets)
+      assertNotLoaded(modelSrc, units)
 
       if (plan.bindings.length > 0) {
-        await using lease = await acquireRegistryClient({ wait: 'query' })
-        for (const binding of plan.bindings) await lease.client.clearBlob(binding)
+        const client = await getRegistryClient()
+        for (const binding of plan.bindings) await client.clearBlob(binding)
       }
 
-      assertNotLoaded(modelSrc, plan.targets)
-      for (const target of plan.targets) {
-        await fsPromises.rm(target, { recursive: true, force: true })
-        // A paused download's partial file.
-        await fsPromises.rm(partialDownloadPath(target), { force: true })
+      // Only this app's links go; files another app links stay until it drops them.
+      // A resolve in progress may be about to link the files, so then only the links go.
+      const releaseModels = claimModelsForCleanup()
+      try {
+        for (const unit of units) {
+          const result = await removeUnitForApp(unit, {
+            removePartials: true,
+            linkOnly: releaseModels === null
+          })
+          if (result === 'in-use') throw loadedError(modelSrc)
+        }
+      } finally {
+        releaseModels?.()
       }
     })
   })
@@ -134,13 +158,13 @@ function getModelsSharingFiles(registryPaths: string[]): string[] {
   return [...sharing]
 }
 
-function assertNotLoaded(modelSrc: string, targets: string[]): void {
-  for (const id of getAllModelIds()) {
-    const loadedPath = getModelEntry(id)?.local.path
-    if (loadedPath && targets.some((target) => loadedPath.startsWith(target))) {
-      throw new DeleteCacheFailedError(`${modelSrc} is loaded; unload it with clearStorage instead`)
-    }
-  }
+// Loaded by any process of this app, this one included.
+function assertNotLoaded(modelSrc: string, units: string[]): void {
+  if (units.some((unit) => isUnitInUse(unit))) throw loadedError(modelSrc)
+}
+
+function loadedError(modelSrc: string): DeleteCacheFailedError {
+  return new DeleteCacheFailedError(`${modelSrc} is loaded; unload it with clearStorage instead`)
 }
 
 // Mirrors the layouts downloadModelFromRegistry reads, including legacy ones.
@@ -157,7 +181,7 @@ async function planCatalogued(entry: RegistryItem): Promise<DeletePlan> {
     return {
       targets: [
         getCompanionSetCacheDir(entry.companionSet.setKey),
-        ...getLegacyCompanionSetPaths(entry.companionSet, entry.addon === 'nmt')
+        ...getLegacyCompanionSetPaths(entry.companionSet, acceptsLegacyFlatCache(entry.addon))
       ],
       bindings: entry.companionSet.files.map(buildBlobBinding),
       registryPaths: entry.companionSet.files.map((file) => file.registryPath)
@@ -186,12 +210,35 @@ async function planCatalogued(entry: RegistryItem): Promise<DeletePlan> {
   return plan
 }
 
+// Mirrors downloadCoremlBundleFromRegistry: the components sit in the bundle's
+// own set directory beside the listing they were staged from. A download that
+// never finished saved no listing, so the live registry names its blocks.
+async function planCoremlBundle(bundle: CoremlBundle): Promise<DeletePlan> {
+  const set =
+    findCatalogCoremlBundleSet(bundle) ??
+    (await readCachedCoremlBundleSet(bundle)) ??
+    (await findLiveCoremlBundleSet(bundle))
+  const files = set?.files ?? []
+  return {
+    targets: [validateAndJoinPath(getModelsCacheDir(), 'sets', getCoremlBundleSetKey(bundle))],
+    bindings: files.filter((file) => file.blobCoreKey).map(buildBlobBinding),
+    registryPaths: files.map((file) => file.registryPath)
+  }
+}
+
+async function findLiveCoremlBundleSet(
+  bundle: CoremlBundle
+): ReturnType<typeof findRegistryCoremlBundleSet> {
+  const client = await getRegistryClient()
+  return await findRegistryCoremlBundleSet(client, bundle)
+}
+
 async function planUncatalogued(registryPath: string, registrySource: string): Promise<DeletePlan> {
   const filename = registryPath.split('/').pop() || registryPath
   if (detectShardedModel(filename).isSharded) {
     // The lookup matches by prefix, so it can return other models' shards.
     const family = shardFamily(registryPath)
-    const shards = (await findModelShards(registryPath, undefined, 'query')).filter(
+    const shards = (await findModelShards(registryPath)).filter(
       (shard) => shard.source === registrySource && shardFamily(shard.path) === family
     )
     return {
@@ -201,11 +248,8 @@ async function planUncatalogued(registryPath: string, registrySource: string): P
     }
   }
 
-  let model: Awaited<ReturnType<RegistryLease['client']['getModel']>>
-  {
-    await using lease = await acquireRegistryClient({ wait: 'query' })
-    model = await lease.client.getModel(registryPath, registrySource)
-  }
+  const client = await getRegistryClient()
+  const model = await client.getModel(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],
     bindings: model?.blobBinding ? [model.blobBinding] : [],

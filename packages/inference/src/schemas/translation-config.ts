@@ -56,10 +56,24 @@ export const BERGAMOT_LANGUAGES = [
   'te',
   'th',
   'tr',
-  'vi'
+  'vi',
+  // TranslatePsy-AfriNano targets (the EuroNano ones are listed above)
+  'am',
+  'ha',
+  'ig',
+  'ln',
+  'so',
+  'sw',
+  'yo',
+  'zu'
 ] as const
 
 export const BERGAMOT_MODEL_RE = /^(.+\/)model\.([a-z]+)\.intgemm\.alphas\.bin$/
+
+// A multilingual Bergamot pack names its files without a language pair: one
+// pack covers several targets, so it ships `model.intgemm.alphas.bin` beside a
+// shared `vocab.spm` (TranslatePsy-AfriNano / -EuroNano).
+export const BERGAMOT_MULTILINGUAL_MODEL_RE = /^(.+\/)model\.intgemm\.alphas\.bin$/
 
 export const BERGAMOT_CJK_LANG_PAIRS: readonly string[] = ['enja', 'enko', 'enzh']
 
@@ -129,23 +143,23 @@ const nmtGenerationParamsSchema = z.object({
     .enum(['full'])
     .optional()
     .describe("Generation mode; currently only `'full'` is supported. Default `'full'`."),
-  beamsize: z
+  beamSize: z
     .number()
     .optional()
     .describe('Beam search width (≥1); 1 disables beam search. Default 4.'),
-  lengthpenalty: z.number().optional().describe('Length-normalization strength (≥0). Default 1.0.'),
-  maxlength: z.number().optional().describe('Maximum generated tokens (>0). Default 512.'),
-  repetitionpenalty: z
+  lengthPenalty: z.number().optional().describe('Length-normalization strength (≥0). Default 1.0.'),
+  maxLength: z.number().optional().describe('Maximum generated tokens (>0). Default 512.'),
+  repeatPenalty: z
     .number()
     .optional()
     .describe('Penalty on previously generated tokens (0–2). Default 1.0.'),
-  norepeatngramsize: z
+  noRepeatNgramSize: z
     .number()
     .optional()
     .describe('Disallow repeating n-grams of this size (0–10); 0 disables. Default 0.'),
   temperature: z.number().optional().describe('Sampling temperature (0–2). Default 0.3.'),
-  topk: z.number().optional().describe('Keep top-K logits (0–vocab_size); 0 disables. Default 0.'),
-  topp: z.number().optional().describe('Nucleus-sampling threshold (0 < p ≤ 1). Default 1.0.')
+  topK: z.number().optional().describe('Keep top-K logits (0–vocab_size); 0 disables. Default 0.'),
+  topP: z.number().optional().describe('Nucleus-sampling threshold (0 < p ≤ 1). Default 1.0.')
 })
 
 // Pivot model configuration for Bergamot (for translation via intermediate language)
@@ -174,11 +188,21 @@ const bergamotConfigSchema = nmtGenerationParamsSchema.extend({
   to: z.enum(BERGAMOT_LANGUAGES).describe('Target language (ISO 639-1, e.g. `de`).'),
   srcVocabSrc: modelSrcInputSchema
     .optional()
-    .describe('Source-language vocabulary file source (required for Bergamot).'),
+    .describe(
+      'Source-language vocabulary file source. Optional when the vocabulary sits beside a `registry://`, `pear://` or local model file.'
+    ),
   dstVocabSrc: modelSrcInputSchema
     .optional()
-    .describe('Target-language vocabulary file source (required for Bergamot).'),
+    .describe(
+      'Target-language vocabulary file source. Optional when the vocabulary sits beside a `registry://`, `pear://` or local model file.'
+    ),
   normalize: z.number().optional().describe('Input normalization: 1 = on (default), 0 = off.'),
+  targetTag: z
+    .boolean()
+    .optional()
+    .describe(
+      "TranslatePsy Nano English→X (`en-xx`) packs pick their output language from a `##<TO>` tag at the start of the input. When on, QVAC prepends `##<TO> ` (e.g. `##SW `) to every input that doesn't already start with a tag. Omit to detect the pack from the Hugging Face layout `en-xx/<Base|BaseMemory|Tiny>/intgemm/model.intgemm.alphas.bin` in its source, which TranslatePsy registry constants, Hub URLs and Hub downloads keep; set `true` for a copy that lost that layout (renamed, bundled, `pear://`), or `false` to load the file as a plain Bergamot model."
+    ),
   pivotModel: bergamotPivotModelSchema.describe(
     'Optional second-stage model for pivot translation (translate via an intermediate language).'
   )
@@ -205,14 +229,14 @@ export const nmtConfigBaseSchema = z.discriminatedUnion('engine', [
 export const nmtConfigSchema = nmtConfigBaseSchema.transform((data) => ({
   ...data,
   mode: data.mode ?? 'full',
-  beamsize: data.beamsize ?? 4,
-  lengthpenalty: data.lengthpenalty ?? 1.0,
-  maxlength: data.maxlength ?? 512,
-  repetitionpenalty: data.repetitionpenalty ?? 1.0,
-  norepeatngramsize: data.norepeatngramsize ?? 0,
+  beamSize: data.beamSize ?? 4,
+  lengthPenalty: data.lengthPenalty ?? 1.0,
+  maxLength: data.maxLength ?? 512,
+  repeatPenalty: data.repeatPenalty ?? 1.0,
+  noRepeatNgramSize: data.noRepeatNgramSize ?? 0,
   temperature: data.temperature ?? 0.3,
-  topk: data.topk ?? 0,
-  topp: data.topp ?? 1.0
+  topK: data.topK ?? 0,
+  topP: data.topP ?? 1.0
 }))
 
 export type BergamotLanguage = (typeof BERGAMOT_LANGUAGES)[number]

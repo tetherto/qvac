@@ -91,23 +91,6 @@ def test_calc_tokens_rejects_unknown_fields() -> None:
         )
 
 
-def test_calc_tokens_rejects_attachments() -> None:
-    with pytest.raises(ValidationError):
-        CalcTokensRequest.model_validate(
-            {
-                "modelId": "llm",
-                "text": "What is in this image?",
-                "history": [
-                    {
-                        "role": "user",
-                        "content": "Describe this image",
-                        "attachments": [{"path": "/tmp/image.png"}],
-                    }
-                ],
-            }
-        )
-
-
 def test_calc_tokens_generated_model_accepts_media_for_worker_validation() -> None:
     request = CalcTokensRequest.model_validate(
         {
@@ -128,7 +111,7 @@ def test_calc_tokens_generated_model_accepts_media_for_worker_validation() -> No
     )
 
 
-def test_calc_tokens_accepts_completion_compatible_empty_attachments() -> None:
+def test_calc_tokens_ignores_completion_only_fields() -> None:
     request = CalcTokensRequest.model_validate(
         {
             "modelId": "llm",
@@ -136,7 +119,6 @@ def test_calc_tokens_accepts_completion_compatible_empty_attachments() -> None:
                 {
                     "role": "user",
                     "content": "Hello",
-                    "attachments": [],
                     "name": "ignored-by-completion",
                 }
             ],
@@ -145,5 +127,4 @@ def test_calc_tokens_accepts_completion_compatible_empty_attachments() -> None:
 
     history = request.history
     assert history is not None
-    assert history[0].attachments == []
     assert "name" not in history[0].model_dump()

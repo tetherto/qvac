@@ -29,9 +29,7 @@ registry models, not \`serve.models\` aliases: one is only callable once a
 \`serve.models\` alias points at it (\`src: "registry://<registrySource>/<registryPath>"\`).
 
 The first request after start-up connects to the registry over P2P and can
-take several seconds. While another QVAC process on this machine is using the
-registry, a request waits for it, up to a minute, then returns
-\`503 registry_busy\`. Disconnecting stops the wait.
+take several seconds. Disconnecting cancels the request.
 `.trim(),
   lookup: `
 Fetch one registry entry by the \`registrySource\` and \`registryPath\` a list
@@ -44,12 +42,12 @@ const registryFailed = {
   registry_query_failed: 'The registry could not be reached or queried'
 }
 
+// Deprecated: no longer returned, since each app has its own registry store.
+// Kept in the schema for clients that check for it.
 const registryBusy = {
-  registry_busy: 'Another QVAC process kept the registry for longer than the request waits'
+  registry_busy: 'Deprecated, no longer returned. Another QVAC process kept the registry'
 }
 
-// Seconds a client should wait before retrying when the holder runs this SDK
-// and hands the registry over once its own work ends.
 const BUSY_RETRY_AFTER_S = 5
 
 /** The SDK queries return their `requestId` so a disconnect can cancel the wait. */

@@ -7,7 +7,7 @@ import Hyperdrive from 'hyperdrive'
 import type { Entry } from 'hyperdrive'
 import { type Readable, type Writable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   getModelsCacheDir,
   generateShortHash,
@@ -47,6 +47,7 @@ import {
   unregisterCorestore
 } from '@/runtime/runtime-lifecycle'
 import type { DownloadHooks } from '@/handlers/load-model/types'
+import { validateCachedFile } from '@/handlers/load-model/cached-file'
 import { Buffer } from 'bare-buffer'
 
 const logger = getEngineLogger()
@@ -71,7 +72,7 @@ interface ProgressContext {
 }
 
 function getCorestoreDir(hyperdriveKey: string): string {
-  return getQvacPath('corestore', hyperdriveKey)
+  return getRunPath('corestore', hyperdriveKey)
 }
 
 async function setupHyperdrive(
@@ -116,6 +117,16 @@ async function setupHyperdrive(
   })
 
   return { corestore, drive, swarm, corestoreDir }
+}
+
+// A seeded store stays open after its download, until the engine closes it.
+const seeding = new Set<HyperdriveSetup>()
+
+/** Close the stores kept open for seeding. Used by engine shutdown, before the run folder is released. */
+export async function closeSeedingHyperdrives(): Promise<void> {
+  const setups = [...seeding]
+  seeding.clear()
+  await Promise.allSettled(setups.map((setup) => cleanupHyperdrive(setup)))
 }
 
 async function cleanupHyperdrive(setup: HyperdriveSetup): Promise<void> {
@@ -241,46 +252,6 @@ async function validateFileExistence(drive: Hyperdrive, file: string) {
   }
 }
 
-async function validateCachedFile(
-  modelPath: string,
-  modelFileName: string,
-  expectedSize: number,
-  expectedChecksum?: string,
-  hooks?: DownloadHooks
-): Promise<string | null> {
-  try {
-    await fsPromises.access(modelPath)
-
-    const localStats = await fsPromises.stat(modelPath)
-    const localSize = localStats.size
-
-    // For hyperdrive: only validate if file is complete
-    // Partial files are ignored - corestore state is the source of truth for resume
-    if (localSize === expectedSize) {
-      logger.info(`✅ Model cached with correct size: ${modelPath}`)
-
-      // Validate against the expected checksum, reusing the digest only for unchanged files
-      if (expectedChecksum && expectedChecksum.length === 64) {
-        const checksum = await measureChecksum(modelPath, hooks)
-        if (checksum !== expectedChecksum) {
-          throw new ChecksumValidationFailedError(
-            `${modelFileName}. Expected: ${expectedChecksum}. Actual: ${checksum}. File may be corrupted`
-          )
-        }
-      }
-      logger.info(`✅ Model already cached and size validated: ${modelPath}`)
-      return modelPath
-    }
-
-    // File exists but incomplete - will be overwritten during download
-    // Resume state will be determined by corestore blocks, not file size
-    return null
-  } catch {
-    // Model doesn't exist, need to download
-    return null
-  }
-}
-
 async function downloadSingleFileToFilesystem(
   modelPath: string,
   modelFileName: string,
@@ -373,6 +344,8 @@ async function downloadSingleFileToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial file if user explicitly requested clearCache
@@ -717,6 +690,8 @@ async function downloadShardedFilesToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial files if user explicitly requested clearCache

@@ -1,0 +1,15 @@
+name: Check Windows runtime
+description: Require host-root Release MSVC runtimes; reject backend-local copies and Debug or legacy imports.
+
+inputs:
+  workdir:
+    description: Package directory holding prebuilds/
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        WORKDIR: ${{ inputs.workdir }}
+      run: node "$GITHUB_ACTION_PATH/prebuilds-check-windows-runtime.mjs"

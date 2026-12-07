@@ -156,12 +156,12 @@ These keys apply with [`files.projectionModel`](#embed-images-and-audio), with t
 
 | Key                    | Range / Type                         | Default | Description |
 |------------------------|--------------------------------------|---------|-------------|
-| `image-max-tokens`     | string of positive integer           | projector default (1120 for EmbeddingGemma 2) | Largest per-image token budget of a dynamic-resolution vision encoder. Lower it to embed larger or more images per input within `batch_size`, or to save compute on phones |
-| `image-min-tokens`     | string of positive integer           | projector default (70 for EmbeddingGemma 2) | Smallest per-image token budget. Must not exceed `image-max-tokens` |
+| `image-max-tokens`     | string of positive integer           | projector default (1120 for EmbeddingGemma 2), capped to half of `batch_size` | Largest per-image token budget of a dynamic-resolution vision encoder. Above half of `batch_size`, the load caps it to that with a warning, as llama-server does, leaving the other half for text. Lower it to embed more images per input, or to save compute on phones |
+| `image-min-tokens`     | string of positive integer           | projector default (70 for EmbeddingGemma 2) | Smallest per-image token budget. Must not exceed `image-max-tokens`, and is capped with it. Unset, a `batch_size` below twice the default (140 for EmbeddingGemma 2) fails the load; set it lower to load with a smaller batch |
 | `mmproj-no-audio`      | `"true"`/`"on"`/`"1"` or `"false"`/`"off"`/`"0"` | `"false"` | Skip loading the projector's audio encoder, for image-only use. Audio input is then rejected with `UnsupportedMedia` |
 | `mmproj-use-gpu`       | `"true"`/`"on"`/`"1"` or `"false"`/`"off"`/`"0"` | auto | Run the projector on the GPU. Unset, it follows the model, except on Android GPUs below Adreno 800 (Mali, older Adreno), where it runs on the CPU, as in `@qvac/llm-llamacpp`. Ignored with a warning when the model runs on the CPU |
 | `image-max-megapixels` | string of positive integer           | `"50"`  | Largest image accepted, read from its header before decoding. A larger one is rejected with `UnsupportedMedia` |
-| `audio-max-seconds`    | string of positive integer           | `"600"` | Longest audio accepted, read from its headers (WAV, FLAC) or frames (MP3) before decoding, which bounds the decoded samples. Longer audio, or audio whose length cannot be read (e.g. FLAC without a sample count), is rejected with `UnsupportedMedia`. Not in `@qvac/llm-llamacpp` |
+| `audio-max-seconds`    | string of positive integer           | `"600"` | Longest audio accepted. The decoder's own length is checked before the samples are allocated, so the limit bounds the decoded samples. Longer audio is rejected with `UnsupportedMedia`. So is audio whose length cannot be read before decoding, such as a FLAC without a sample count, with an error that says so |
 
 #### Native addon logging
 
@@ -256,7 +256,7 @@ Notes:
 
 * Inputs without media use the text path, so a model loaded with a projection model still embeds plain text as before.
 * Media input without `files.projectionModel` is rejected.
-* Each multimodal input is decoded in one pass, so its text and media tokens together must fit in `batch_size` (which is also the micro-batch size). With EmbeddingGemma 2 a large image takes up to 1120 tokens, so two of them in one input need a larger `batch_size` or a lower `image-max-tokens` (see the projector options under [Create `config`](#3-create-config)).
+* Each multimodal input is decoded in one pass, so its text and media tokens together must fit in `batch_size` (which is also the micro-batch size); a larger input is rejected with `InputTokensExceedBatchSize`. The load caps the per-image budget to half of `batch_size`, leaving the other half for text: at the default `batch_size` of 2048, a large image takes up to 1024 tokens with EmbeddingGemma 2. The cap bounds only the image, so an input with more text than the other half holds, or with two large images, needs a larger `batch_size` or a lower `image-max-tokens` (see the projector options under [Create `config`](#3-create-config)).
 * Images: the formats stb_image reads (JPEG, PNG including 16-bit, grayscale and alpha, BMP, GIF's first frame, TGA, PSD, HDR, PNM). Audio: WAV, MP3 and FLAC, resampled to the model's rate. TIFF, HEIC, JPEG 2000, WebP, AAC/M4A, AIFF and Ogg are rejected with `UnsupportedMedia`.
 * Task prompts such as `task: search result | query: ` are plain text. Add them as the model's documentation describes.
 * Video input is not supported.
@@ -494,6 +494,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // one row per device the model is assigned to, then the host CPU
 fit.devices[0] // { id, name, unified, usedBytes, freeBytes, totalBytes }
 fit.stats // { ctxSize, gpuLayers }
+fit.reason // set when `unknown`, e.g. 'cpu-load'
 ```
 
 Each device row gives the memory the load takes on that device, as `usedBytes`, and the device's free and total memory. `id` is the PCI bus ID when the backend reports one, and the device name otherwise. `unified` is true for memory the host owns: the CPU, an integrated GPU, a GPU that shares the host's memory, Android's OpenCL GPU, and a device that reports no memory of its own, which takes the host's figures. With `load_mode: 'mmap'`, the host row leaves out the mapped weights, which the OS can evict.
@@ -502,7 +503,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 
 `stats` is the load as the fit resolved it. On `fits`, `ctxSize` and `gpuLayers` are the context and GPU layer count the fitter settled on, which can be smaller than the load asked for. On `does-not-fit` they are the ones the load asked for.
 
-`status` is `unknown` for a load the fitter cannot project: one placed on the CPU, one with a LoRA adapter or a `projectionModel`, one with `fit` turned off, or one the fitter cannot break down per device, the host CPU included. `devices` is then empty and `stats` is `{}`. Projector options without a `projectionModel` reject, as the load refuses them.
+`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a `projectionModel`, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, and `host-device-unavailable` when there is no host CPU row to report. `devices` is then empty and `stats` is `{}`. Projector options without a `projectionModel` reject, as the load refuses them.
 
 The projection reads the model's vocabulary, and llama asserts on a vocabulary it finds inconsistent. An assert aborts the process instead of rejecting, so take the model from a source you trust, or call `assessFit` behind a process boundary.
 
@@ -510,9 +511,14 @@ The projection reads the model's vocabulary, and llama asserts on a vocabulary i
 
 Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices the load claimed, so the answer is for that exact placement. Leave it unset for a projection that can place the model itself.
 
-The projection applies the embedding load's own normalization: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+`kind` names the model class the load runs, and the projection applies that class's own context setup, with the code that load runs:
 
-`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
+* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+* `rerank`, for `Reranker`: one pass scores the whole batch, so the context and micro-batch both follow `batch-size`, with rank pooling and a unified KV cache.
+
+Each kind rejects a model its load would refuse: `embedding` one with rank pooling, from `pooling: 'rank'` or the GGUF, such as a reranker, and `rerank` an embedding model. A `rerank` request takes that load's own config keys and no `projectionModel`.
+
+`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. The fitter only reduces a context of 0, and a rerank context is always the batch size, so `minCtxSize` has no effect on a `rerank` fit. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within this addon.
 

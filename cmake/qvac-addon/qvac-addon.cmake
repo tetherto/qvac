@@ -57,6 +57,7 @@ include_guard(GLOBAL)
 
 set(QVAC_ADDON_CMAKE_VERSION "0.4.0")
 set(QVAC_ADDON_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+include("${QVAC_ADDON_CMAKE_DIR}/windows-runtime.cmake")
 
 # ---------------------------------------------------------------------------
 # qvac_addon_fuzz_manifest()
@@ -205,6 +206,7 @@ endmacro()
 # helpers make.
 # ---------------------------------------------------------------------------
 macro(qvac_addon_project_setup)
+  qvac_use_windows_shared_crt()
   cmake_parse_arguments(_QAPS "VALGRIND_SUPP;PRE_COMMIT_HOOK" "" "" ${ARGN})
 
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -262,6 +264,10 @@ macro(qvac_addon_use_fabric)
     _qvac_fabric_specifier _qvac_fabric_working_dir _qvac_fabric_prebuilds)
   include_bare_module("${_qvac_fabric_specifier}" qvac_fabric_target PREBUILD
     WORKING_DIRECTORY "${_qvac_fabric_working_dir}")
+
+  if(NOT APPLE)
+    qvac_fabric_import_shared_core("${_qvac_fabric_prebuilds}" "${bare_target_value}")
+  endif()
 
   qvac_fabric_module_name("${bare_target_value}" _qvac_fabric_module)
   file(READ "${_qvac_fabric_prebuilds}/../package.json" _qvac_fabric_manifest)
@@ -333,51 +339,25 @@ function(qvac_addon_fabric_layout host base_dir out_specifier out_working_dir ou
     "qvac-addon: no fabric runtime for ${host}: ${_platform_package} is not installed. ${_remedy}")
 endfunction()
 
+include(${CMAKE_CURRENT_LIST_DIR}/speech-engines.cmake)
+
+# qvac_addon_import_fabric_cxx_runtime(<target>)
+#
+# Dynamic-backend consumers link the packaged shared core directly. On Linux,
+# ggml-base exports the versioned libc++/libc++abi surface, so -nostdlib++ keeps
+# consumers on that same runtime. The post-build assertion verifies the provider.
+# Android uses NDK c++_shared; Windows uses the shared MSVC CRT. Apple platforms
+# retain static ggml inside Fabric and resolve libc++ from the system.
 # ---------------------------------------------------------------------------
-# qvac_addon_import_fabric_cxx_runtime(<target> <fabric_target>)
-#
-# Linux only: link <target> without a C++ standard library of its own, so it
-# imports libc++ / libc++abi from @qvac/fabric instead.
-#
-# A second static libc++ in the same process is a second copy of every std::
-# typeinfo, and RTTI compares typeinfo by address, so an exception thrown by
-# libcommon inside fabric matched no `catch (const std::exception&)` in the
-# addon: llama's argument-validation errors fell through to JSCATCH's catch-all
-# and reached JS as "Unknown error" instead of the message. Fabric exports the
-# Itanium C++ ABI (see packages/fabric/symbols-linux-cxx-runtime.map) and is the
-# process' one C++ runtime; these symbols resolve from the fabric module already
-# on the target's link line.
-#
-# -nostdlib++ on its own does not achieve that, and this flag only works in
-# concert with the named version node in fabric's symbols.map. bare's executable
-# links GNU libstdc++.so.6, so libstdc++ is in the process' global lookup scope,
-# which the dynamic linker searches before a dlopen'd module's own DT_NEEDED
-# chain: a target linked only with -nostdlib++ takes __cxa_throw,
-# __gxx_personality_v0 and the std:: typeinfo objects from libstdc++ while still
-# getting the libc++-only names from fabric, and a std::exception_ptr that
-# crosses that seam is re-raised with a foreign exception class that GNU's
-# personality routine will only match against catch (...). The version node
-# makes the linker record a DT_VERNEED that libstdc++ cannot satisfy, which is
-# what pins these references to fabric. qvac_addon_finalize asserts the result
-# on the built module, because the failure is silent at both build and load
-# time.
-#
-# Only a target that links fabric may use this — anything else has nothing to
-# resolve libc++ from and wants qvac_addon_static_cxx_runtime instead.
-#
-# No other platform needs it: macOS resolves libc++ from the shared
-# libc++.1.dylib in the SDK, Android links c++_shared, and Windows consumers
-# import fabric's runtime surface through its import library. Linux was the only
-# platform that ended up with two C++ runtimes in one process. Full rationale
-# and the alternatives considered: arch/qips/linux-fabric-libcxx-ownership.md.
-# ---------------------------------------------------------------------------
-function(qvac_addon_import_fabric_cxx_runtime target fabric_target)
+function(qvac_addon_import_fabric_cxx_runtime target)
+  if(NOT APPLE)
+    target_link_libraries(${target} PRIVATE
+      qvac-fabric::ggml qvac-fabric::ggml-base qvac-fabric::ggml-vector-index)
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(${target} PRIVATE -nostdlib++)
-    # Records the module the runtime has to come from, so qvac_addon_finalize can
-    # assert the result against that exact binary.
     set_property(TARGET ${target} PROPERTY
-      QVAC_ADDON_FABRIC_CXX_MODULE ${fabric_target}_module)
+      QVAC_ADDON_CXX_PROVIDER qvac-fabric::ggml-base)
   endif()
 endfunction()
 
@@ -412,9 +392,9 @@ endfunction()
 # ---------------------------------------------------------------------------
 # qvac_addon_link_fabric(<addon_target> <fabric_target>)
 #
-# The two-target link split: compile the addon library against the ggml headers,
-# and give the .bare module a DT_NEEDED on the shared runtime — which on Linux
-# is also where its C++ runtime comes from.
+# Compile the addon against Fabric headers and shared-core definitions, and
+# link its .bare module to Fabric and the core. On Linux, ggml-base also owns
+# the C++ runtime. Apple platforms keep ggml statically inside Fabric.
 #
 # The addon library also gets <qvac-addon/fabric-bind.h> and
 # QVAC_FABRIC_MODULE_NAME, qvac_addon_use_fabric()'s qvac_fabric_soname, for
@@ -422,12 +402,100 @@ endfunction()
 # ---------------------------------------------------------------------------
 function(qvac_addon_link_fabric addon_target fabric_target)
   target_link_libraries(${addon_target} PRIVATE qvac-fabric::headers)
+  if(NOT APPLE)
+    # Propagate GGML_SHARED to the object library as well as the final module.
+    target_link_libraries(${addon_target} PRIVATE qvac-fabric::ggml-base)
+  endif()
   target_link_libraries(${addon_target}_module PRIVATE ${fabric_target}_module)
-  qvac_addon_import_fabric_cxx_runtime(${addon_target}_module ${fabric_target})
+  qvac_addon_import_fabric_cxx_runtime(${addon_target}_module)
 
   target_compile_definitions(${addon_target} PRIVATE
     QVAC_FABRIC_MODULE_NAME="${qvac_fabric_soname}")
   target_include_directories(${addon_target} PRIVATE "${QVAC_ADDON_CMAKE_DIR}/include")
+endfunction()
+
+# ---------------------------------------------------------------------------
+# qvac_addon_link_fabric_server_context(<target>)
+#
+# Link upstream llama.cpp's server-context (decision execution, without the
+# HTTP server) statically into <target>. The archive comes from the addon's own
+# vcpkg build of the qvac-fabric port with the server-context feature
+# (default-features off, so the port builds no GPU backends). Only that archive
+# is linked, never the port's llama / ggml libraries: its llama / common / mtmd
+# references resolve from the shared @qvac/fabric runtime, which exports them.
+# The server-context symbols are hidden and stay inside <target>.
+#
+# Headers: the port installs the same llama / ggml / common / mtmd headers as
+# @qvac/fabric ships, into the vcpkg include root that already precedes
+# @qvac/fabric's (system) include directories. Each header must come from one
+# copy, or a header reached by two spellings (<common.h>,
+# <llama/common/common.h>) is defined twice, so <target> compiles against the
+# port's copy throughout. It is the version the runtime was built from (checked
+# below); only qvac-fabric.h still comes from @qvac/fabric.
+#
+# The archive and the runtime must come from the same port version. The
+# installed @qvac/fabric's CMake config records the port its runtime was built
+# from (QVAC_FABRIC_PORT_VERSION, from that build's vcpkg install, so it travels
+# with the prebuilds); configure fails here unless this addon's vcpkg build
+# installed the same version. The packages' package.json records
+# (qvac["qvac-fabric"]) are checked against the vcpkg.json pins by
+# verify-qvac-fabric-lockstep. <target> gets the port as
+# QVAC_FABRIC_SERVER_CONTEXT_PORT, from a generated
+# <qvac-fabric-server-context-port.h> on its private include path, to compare
+# with the loaded runtime's qvac_fabric_port_version() when it loads. Call
+# after qvac_addon_use_fabric().
+# Only the decision addon needs this.
+# ---------------------------------------------------------------------------
+function(qvac_addon_link_fabric_server_context target)
+  if(NOT qvac-fabric_DIR OR NOT TARGET qvac-fabric::headers)
+    message(FATAL_ERROR "qvac-addon: call qvac_addon_use_fabric() before qvac_addon_link_fabric_server_context().")
+  endif()
+
+  find_package(llama CONFIG REQUIRED)
+  if(NOT TARGET llama::server-context)
+    message(FATAL_ERROR
+      "qvac-addon: the installed qvac-fabric port has no server-context. Add qvac-fabric "
+      "with the server-context feature to this addon's vcpkg.json.")
+  endif()
+
+  # The port this addon's vcpkg build installed, against the port the
+  # installed @qvac/fabric runtime was built from, which its CMake config
+  # records (with the reader, qvac-fabric-port.cmake).
+  get_filename_component(_installed "${llama_DIR}/../.." ABSOLUTE)
+  if(NOT DEFINED QVAC_FABRIC_PORT_VERSION
+     OR NOT COMMAND qvac_fabric_installed_port_version
+     OR NOT COMMAND qvac_fabric_write_port_header)
+    message(FATAL_ERROR
+      "qvac-addon: the installed @qvac/fabric (${qvac-fabric_DIR}) does not record the "
+      "qvac-fabric port it was built from (QVAC_FABRIC_PORT_VERSION), so the "
+      "server-context archive cannot be matched to it. Use an @qvac/fabric build that does.")
+  endif()
+  qvac_fabric_installed_port_version("${_installed}" _port_version)
+  if(NOT _port_version STREQUAL QVAC_FABRIC_PORT_VERSION)
+    message(FATAL_ERROR
+      "qvac-addon: server-context comes from qvac-fabric ${_port_version}, but the installed "
+      "@qvac/fabric runtime was built from qvac-fabric ${QVAC_FABRIC_PORT_VERSION}. Pin "
+      "qvac-fabric ${QVAC_FABRIC_PORT_VERSION} in vcpkg.json, or install the @qvac/fabric "
+      "built from ${_port_version}.")
+  endif()
+  message(STATUS "qvac-addon: server-context from qvac-fabric ${_port_version}, matching @qvac/fabric")
+  # The same check when the addon loads: a later @qvac/fabric release in the
+  # addon's range may ship another port. The addon compares
+  # QVAC_FABRIC_SERVER_CONTEXT_PORT with qvac_fabric_port_version() in its
+  # exports function and refuses to load on a mismatch. A generated header, one
+  # per target (qvac-fabric-port.cmake: a compile definition would lose a '#').
+  set(_port_header_dir "${CMAKE_CURRENT_BINARY_DIR}/${target}-fabric-port")
+  qvac_fabric_write_port_header(
+    "${_port_header_dir}/qvac-fabric-server-context-port.h"
+    QVAC_FABRIC_SERVER_CONTEXT_PORT "${_port_version}")
+
+  target_include_directories(${target} PRIVATE
+    "${_port_header_dir}"
+    "${_installed}/include/llama"
+    "${_installed}/include/llama/common"
+    "${_installed}/include/llama/mtmd"
+    "${_installed}/include/llama/server-context")
+  target_link_libraries(${target} PRIVATE "$<TARGET_LINKER_FILE:llama::server-context>")
 endfunction()
 
 # ---------------------------------------------------------------------------
@@ -436,7 +504,7 @@ endfunction()
 # Apply the settings every addon module needs:
 #   * Linux symbol hygiene (--exclude-libs,ALL, plus a version script that
 #     narrows the module's exports to the bare C entry points),
-#   * the assertion that a fabric-linked module imports fabric's C++ runtime,
+#   * the assertion that a Linux module imports ggml-base's C++ runtime,
 #   * the JS_LOGGER compile definition,
 #   * platform-derived GGML_BACKEND_DL (Linux/Android/Windows load ggml
 #     backends as modules; Apple platforms link them static into the runtime),
@@ -458,9 +526,6 @@ function(qvac_addon_finalize addon_target)
 
   # The module's outward interface is the bare entry points and nothing else;
   # see addon-symbols.map. Hides definitions only, so the C++ runtime the module
-  # imports from fabric is unaffected. Applied to every ELF target, matching
-  # packages/asr-ggml, since co-loaded addons interposing each other's statics is
-  # as much an Android concern as a Linux one.
   if(UNIX AND NOT APPLE)
     set(_qaf_exports "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/addon-symbols.map")
     target_link_options(${addon_target}_module PRIVATE
@@ -473,11 +538,11 @@ function(qvac_addon_finalize addon_target)
     target_link_options(${addon_target}_module PRIVATE -Wl,--exclude-libs,ALL)
 
     # A module that dropped its own C++ runtime must have actually inherited
-    # fabric's. Both halves of getting that wrong are silent, so it is checked on
+    # ggml-base's. Both halves of getting that wrong are silent, so it is checked on
     # the built ELF rather than trusted to the link line.
-    get_property(_qaf_fabric_cxx_module TARGET ${addon_target}_module
-      PROPERTY QVAC_ADDON_FABRIC_CXX_MODULE)
-    if(_qaf_fabric_cxx_module)
+    get_property(_qaf_cxx_provider TARGET ${addon_target}_module
+      PROPERTY QVAC_ADDON_CXX_PROVIDER)
+    if(_qaf_cxx_provider)
       # CMake sets CMAKE_READELF for ELF toolchains; fall back to PATH rather
       # than skip the check on a host where it did not. find_program() skips
       # its search when the result variable already holds a value, and an empty
@@ -495,22 +560,15 @@ function(qvac_addon_finalize addon_target)
           "PATH). It verifies that ${addon_target} imports fabric's C++ "
           "runtime, which nothing else detects; install binutils or llvm.")
       endif()
-      # What to require of the module -- and whether to require anything, since
-      # a fabric that shares libc++ through a shared library exports no runtime
-      # to pin to -- is read out of fabric's own binary by the script, not out
-      # of QVAC_FABRIC_OWNS_CXX_RUNTIME / QVAC_FABRIC_ABI_VERSION in its
-      # package config. Those describe the platform whose prebuild leg wrote
-      # the config last: it installs to a platform-shared share/ path that every
-      # leg produces and the artifact merge collapses to one file. The module on
-      # this target's link line is per-platform and cannot be the wrong one.
+      # Validate against the exact platform-local ggml-base linked above.
       add_custom_command(TARGET ${addon_target}_module POST_BUILD
         COMMAND ${CMAKE_COMMAND}
           -D "READELF=${_qaf_readelf}"
           -D "MODULE=$<TARGET_FILE:${addon_target}_module>"
-          -D "FABRIC=$<TARGET_FILE:${_qaf_fabric_cxx_module}>"
+          -D "PROVIDER=$<TARGET_FILE:${_qaf_cxx_provider}>"
           -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/assert-fabric-cxx-runtime.cmake"
         VERBATIM
-        COMMENT "qvac-addon: verifying ${addon_target} imports fabric's C++ runtime")
+        COMMENT "qvac-addon: verifying ${addon_target} imports the shared core's C++ runtime")
     endif()
   endif()
 
@@ -656,12 +714,12 @@ endfunction()
 #   * $ORIGIN / @loader_path rpath so the copies resolve,
 #   * the Windows delay-load helper the imported module target doesn't carry,
 #   * --allow-shlib-undefined on Linux for the runtime's host (js_*) imports,
-#   * fabric's C++ runtime on Linux, so the test binary exercises the same
+#   * ggml-base's C++ runtime on Linux, so the test binary exercises the same
 #     single-runtime link as the production module (a test that kept its own
 #     libc++ could not catch an exception fabric threw).
 # ---------------------------------------------------------------------------
 function(qvac_addon_stage_fabric_for_test test_target fabric_target)
-  qvac_addon_import_fabric_cxx_runtime(${test_target} ${fabric_target})
+  qvac_addon_import_fabric_cxx_runtime(${test_target})
 
   if((ANDROID OR UNIX OR WIN32) AND NOT APPLE)
     target_compile_definitions(${test_target} PRIVATE GGML_BACKEND_DL)
@@ -686,6 +744,13 @@ function(qvac_addon_stage_fabric_for_test test_target fabric_target)
 
   file(GLOB _qvac_fabric_test_backends
     "${_qvac_fabric_test_prebuilds}/${_qvac_host}/${_qvac_fabric_module}/*${CMAKE_SHARED_LIBRARY_SUFFIX}")
+  if(WIN32)
+    # Eager core and Release CRT DLLs live beside Fabric's .bare, outside its
+    # backend companion directory. Plain test executables need them locally too.
+    file(GLOB _qvac_fabric_test_runtime
+      "${_qvac_fabric_test_prebuilds}/${_qvac_host}/*.dll")
+    list(APPEND _qvac_fabric_test_backends ${_qvac_fabric_test_runtime})
+  endif()
   if(_qvac_fabric_test_backends)
     get_property(_qvac_stage_target DIRECTORY PROPERTY QVAC_FABRIC_TEST_BACKENDS_TARGET)
     if(NOT _qvac_stage_target)

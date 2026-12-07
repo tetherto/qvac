@@ -266,10 +266,20 @@ build, in one of two modes:
 - `bridge`: the framework keeps MQTT, the queue, timeouts and reporting; the
   client reads one definition at a time off stdin and answers with a verdict.
 - `mqtt`: the client speaks the consumer protocol to the broker itself, as an
-  app on a device must. The framework only starts the command with the run in
+  app on a device must. The framework starts the command with the run in
   its environment (`QVAC_RUN_ID`, `QVAC_TEST_PLATFORM`, `QVAC_MQTT_BROKER_URL`,
   and `QVAC_MQTT_USERNAME` / `QVAC_MQTT_PASSWORD` / `QVAC_MQTT_SESSION_EXPIRY`
   when set), and the consumer lives as long as the command does.
+
+`memory` says who samples app memory for the report:
+
+- `process` (default for `bridge`): the framework samples the RSS of its
+  process tree, client included. An `mqtt` client on this machine, such as a
+  desktop program, sets it too.
+- `client` (default for `mqtt`): the client publishes `qvac/app-memory` itself,
+  as an app on a device must. A sample carries `runId`, `ts`, `memoryKb` and
+  `platform`, and optionally `metric`, `unit`, `peakKb` and `consumerId`. A
+  `bridge` client has no broker connection, so it gets no memory with `client`.
 
 An optional `prepare` step (e.g. building the app) runs to completion before
 `run:local:<name>` starts the producer, whose consumer-registration window is
@@ -331,15 +341,10 @@ runners for it, and `qvac-test.config.js`.
 CI orchestration is consumer-specific. This package provides the CLI and runtime pieces; the consumer owns
 its workflow definitions, cache strategy, secrets wiring, and platform rollout.
 
-In this monorepo that consumer is `.github/workflows/test-sdk.yml`, which builds the SDK e2e suite for
-desktop, Electron, Snap, Android, and iOS. Its `test-suite-source` input selects where this framework comes
-from for a given run:
-
-- `manifest` — whatever `packages/sdk-e2e/package.json` declares (the default)
-- `branch` — build and pack `packages/test-suite` from the checked-out ref, then install that tarball
-- `npm` — resolve a published version or dist-tag via `test-suite-version`
-
-Use `branch` to test an SDK change against an unreleased framework change without publishing.
+In this monorepo that consumer is the sdk's `test:integration` and `test:mobile` (`packages/sdk/ci/e2e.mjs`
+and `mobile.mjs`), which build the SDK e2e suite for desktop, Python, Electron, Snap, Android and iOS. Each
+run builds and packs `packages/test-suite` from the checked-out ref and installs that tarball, so an SDK
+change is tested against the framework in the same commit without publishing.
 
 To prepare a leg before it starts (warming a model cache sized to the run, say), resolve the tests it will
 execute without starting a producer. `selectRunTests` applies the same `suite`/`excludeSuite`/`filter`/

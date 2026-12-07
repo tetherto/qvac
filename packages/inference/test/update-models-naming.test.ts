@@ -7,10 +7,18 @@ import {
   toHexString,
   extractModelName
 } from '@/models/update-models/processing'
-import { generateExportName } from '@/models/update-models/naming'
+import {
+  addDistinguishingTags,
+  addFilenameTokens,
+  generateExportName
+} from '@/models/update-models/naming'
 import { groupShardedModels } from '@/models/update-models/shards'
 import { generateModelsFileContent } from '@/models/update-models/codegen'
-import { loadCurrentModels } from '@/models/update-models/history'
+import {
+  assertNamesKeepTheirFiles,
+  loadCurrentModels,
+  loadPublishedNames
+} from '@/models/update-models/history'
 import type { ProcessedModel } from '@/models/update-models/types'
 
 // ---------------------------------------------------------------------------
@@ -416,6 +424,44 @@ test('llm: does not duplicate params already present in the model name', (t) => 
   })
 
   t.is(exportName, 'QWEN3_4B_Q4_K_M')
+})
+
+// ---------------------------------------------------------------------------
+// LLM: models QVAC trained (`qvac` tag)
+// ---------------------------------------------------------------------------
+
+const qvacToolCallingTags = ['generation', 'tool-calling', 'qwen3.5', 'instruct', 'qvac']
+const qvacToolCallingRepo =
+  'am17an/Qwen3.5-9B-toolcall-preview-GGUF/resolve/02fe3b87e1c2ccd5989edadbde131a33bb3ae601'
+
+test('llm: the qvac tag prefixes the export name with QVAC_', (t) => {
+  const name = (tags: string[]): string =>
+    generateExportName({
+      path: `${qvacToolCallingRepo}/Qwen3.5-9B-9b-v5s1-imat-Q4_K_M.gguf`,
+      engine: 'llamacpp-completion',
+      name: '',
+      quantization: 'q4_k_m',
+      params: '9B',
+      tags,
+      usedNames: new Set<string>()
+    })
+
+  t.is(name(qvacToolCallingTags), 'QVAC_QWEN3_5_9B_TOOL_CALLING_Q4_K_M')
+  t.is(name(qvacToolCallingTags.filter((tag) => tag !== 'qvac')), 'QWEN3_5_9B_TOOL_CALLING_Q4_K_M')
+})
+
+test('llm: a qvac-tagged projector keeps MMPROJ_ ahead of QVAC_', (t) => {
+  const exportName = generateExportName({
+    path: `${qvacToolCallingRepo}/mmproj-Qwen3.5-9B-F16.gguf`,
+    engine: 'llamacpp-completion',
+    name: '',
+    quantization: 'f16',
+    params: '9B',
+    tags: qvacToolCallingTags,
+    usedNames: new Set<string>()
+  })
+
+  t.is(exportName, 'MMPROJ_QVAC_QWEN3_5_9B_TOOL_CALLING_F16')
 })
 
 // ---------------------------------------------------------------------------
@@ -1101,7 +1147,7 @@ test('missing optional fields: defaults to empty strings/arrays', (t) => {
 // Collision resolution: full pipeline with two models
 // ---------------------------------------------------------------------------
 
-test('collision: two identical whisper tiny models get unique names', (t) => {
+test('collision: a second model with a taken name is an error, not a numbered name', (t) => {
   const usedNames = new Set<string>()
   const coreKey = Buffer.from('e5'.repeat(32), 'hex')
 
@@ -1154,19 +1200,199 @@ test('collision: two identical whisper tiny models get unique names', (t) => {
     usedNames
   })
 
-  const name2 = generateExportName({
-    path: m2.registryPath,
-    engine: m2.engine,
-    name: m2.modelName,
-    quantization: m2.quantization,
-    params: m2.params,
-    tags: m2.tags,
-    usedNames
-  })
-
   t.is(name1, 'WHISPER_TINY')
-  t.is(name2, 'WHISPER_TINY_1', 'second gets sequential counter')
-  t.not(name1, name2, 'names must be unique')
+  t.exception(
+    () =>
+      generateExportName({
+        path: m2.registryPath,
+        engine: m2.engine,
+        name: m2.modelName,
+        quantization: m2.quantization,
+        params: m2.params,
+        tags: m2.tags,
+        usedNames
+      }),
+    /Model export name collision: WHISPER_TINY for repo2\/whisper\.cpp\/resolve\/def\/ggml-tiny\.bin/
+  )
+  t.alike([...usedNames], ['WHISPER_TINY'], 'no numbered name is claimed')
+})
+
+// ---------------------------------------------------------------------------
+// addDistinguishingTags: the registry tags that tell clashing files apart
+// ---------------------------------------------------------------------------
+
+test('addDistinguishingTags: adds the tags the other clashing files lack, before the quantization', (t) => {
+  const visionpsy = ['generation', 'multimodal', 'visionpsy']
+  t.is(
+    addDistinguishingTags(
+      'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+      'q8_0',
+      [...visionpsy, 'flash'],
+      [[...visionpsy, 'base']]
+    ),
+    'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0'
+  )
+  t.is(
+    addDistinguishingTags(
+      'OCR_DOCTR',
+      '',
+      ['ocr', 'recognizer', 'doctr'],
+      [['ocr', 'detector', 'doctr']]
+    ),
+    'OCR_DOCTR_RECOGNIZER',
+    'without a quantization the tags go at the end'
+  )
+
+  const voice = ['tts', 'cosyvoice', 'cosyvoice3', 'voice']
+  const en = [...voice, 'en', 'gguf']
+  const zh = [...voice, 'zh', 'gguf']
+  const zhFemale = [...voice, 'zh', 'female', 'gguf']
+  t.is(
+    addDistinguishingTags('TTS_COSYVOICE3_VOICE_COSYVOICE', '', zhFemale, [en, zh]),
+    'TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE',
+    'a tag only some of the others carry still counts'
+  )
+  t.is(
+    addDistinguishingTags(
+      'WHISPER_Q8_0',
+      '',
+      ['transcription', 'ggml', 'whisper-futo'],
+      [['transcription', 'ggml', 'whisper-futo']]
+    ),
+    'WHISPER_Q8_0',
+    'identical tags add nothing'
+  )
+})
+
+// ---------------------------------------------------------------------------
+// assertNamesKeepTheirFiles: a published name never moves to another file
+// ---------------------------------------------------------------------------
+
+function namedModel(name: string, registryPath: string) {
+  return { name, registryPath, registrySource: 'hf' } as ProcessedModel & { name: string }
+}
+
+test('assertNamesKeepTheirFiles: a name may follow its file but not pass to another', (t) => {
+  const current = [{ name: 'MODEL_Q8_0', registryPath: 'org/repo/resolve/aaa/model-q8_0.gguf' }]
+  const published = new Set(['MODEL_Q8_0'])
+  const check = (named: (ProcessedModel & { name: string })[]) =>
+    assertNamesKeepTheirFiles(named, current, published, {})
+
+  t.execution(() => check([namedModel('MODEL_Q8_0', 'org/repo/resolve/bbb/model-q8_0.gguf')]))
+  t.execution(() => check([namedModel('MODEL_FLASH_Q8_0', 'org/repo/model-flash-q8_0.gguf')]))
+  t.exception(
+    () => check([namedModel('MODEL_Q8_0', 'org/repo/model-flash-q8_0.gguf')]),
+    /MODEL_Q8_0: org\/repo\/resolve\/aaa\/model-q8_0\.gguf -> org\/repo\/model-flash-q8_0\.gguf/
+  )
+})
+
+test('assertNamesKeepTheirFiles: a published name is not dropped when its file stays', (t) => {
+  // voice-en leaves the registry, so `zh` no longer sets zh-female apart.
+  const voices = 'cosy_voice/2026-07-23'
+  const current = [
+    { name: 'VOICE_COSYVOICE_EN', registryPath: `${voices}/voice-en.gguf` },
+    { name: 'VOICE_COSYVOICE_ZH', registryPath: `${voices}/voice-zh-2.gguf` },
+    { name: 'VOICE_COSYVOICE_ZH_FEMALE', registryPath: `${voices}/voice-zh-female.gguf` },
+    { name: 'PRIVATE_COMPANION_1', registryPath: `${voices}/companion.bin` }
+  ]
+  const published = new Set([
+    'VOICE_COSYVOICE_EN',
+    'VOICE_COSYVOICE_ZH',
+    'VOICE_COSYVOICE_ZH_FEMALE'
+  ])
+  const named = [
+    namedModel('VOICE_COSYVOICE_ZH_2', `${voices}/voice-zh-2.gguf`),
+    namedModel('VOICE_COSYVOICE_FEMALE', `${voices}/voice-zh-female.gguf`),
+    namedModel('PRIVATE_COMPANION_COMPANION', `${voices}/companion.bin`)
+  ]
+
+  t.exception(
+    () => assertNamesKeepTheirFiles(named, current, published, {}),
+    /Published names would disappear:\n {2}VOICE_COSYVOICE_ZH: renamed to VOICE_COSYVOICE_ZH_2\n {2}VOICE_COSYVOICE_ZH_FEMALE: renamed to VOICE_COSYVOICE_FEMALE/
+  )
+  t.execution(
+    () =>
+      assertNamesKeepTheirFiles(named, current, published, {
+        VOICE_COSYVOICE_ZH: 'VOICE_COSYVOICE_ZH_2',
+        VOICE_COSYVOICE_ZH_FEMALE: 'VOICE_COSYVOICE_FEMALE'
+      }),
+    'an alias of the new name keeps the old one, and private names may change'
+  )
+})
+
+test('loadPublishedNames: reads model constants, not compatibility aliases', (t) => {
+  const source = generateModelsFileContent([
+    {
+      registryPath: 'example/parakeet-nemotron-0.6b-f16.gguf',
+      registrySource: 'hf',
+      blobCoreKey: 'ab',
+      blobBlockOffset: 0,
+      blobBlockLength: 1,
+      blobByteOffset: 0,
+      modelId: 'parakeet-nemotron-0.6b-f16.gguf',
+      addon: 'parakeet',
+      expectedSize: 1,
+      sha256Checksum: 'cd',
+      engine: 'parakeet-transcription',
+      modelName: 'example',
+      quantization: 'f16',
+      params: '0.6B',
+      tags: []
+    }
+  ])
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-models-')), 'models.ts')
+  fs.writeFileSync(file, source)
+
+  t.alike([...loadPublishedNames(file)], ['PARAKEET_NEMOTRON_0_6B_F16'])
+  t.alike([...loadPublishedNames(`${file}.missing`)], [])
+})
+
+// ---------------------------------------------------------------------------
+// addFilenameTokens: the tokens that tell clashing files apart
+// ---------------------------------------------------------------------------
+
+test('addFilenameTokens: keeps the filename tokens a name leaves out, in filename order', (t) => {
+  const cases = [
+    [
+      'WAN2_1_I2V_14B_Q4_K_M',
+      'city96/Wan2.1-I2V-14B-720P-gguf/resolve/abc/wan2.1-i2v-14b-720p-Q4_K_M.gguf',
+      'WAN2_1_I2V_14B_720P_Q4_K_M'
+    ],
+    [
+      'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+      'qvac/VisionPsy-Nano-460M-Flash-GGUFs/resolve/abc/mmproj-visionpsy-nano-460m-flash-q8.gguf',
+      'MMPROJ_VISIONPSY_NANO_460M_FLASH_MULTIMODAL_Q8_0'
+    ],
+    [
+      'WHISPER_Q8_0',
+      'whisper/ggml-futo/2025-10-20/tiny_en_acft_q8_0.bin',
+      'WHISPER_TINY_EN_ACFT_Q8_0'
+    ],
+    [
+      'TTS_COSYVOICE3_VOICE_COSYVOICE',
+      'cosy_voice/2026-07-23/voice-zh-female.gguf',
+      'TTS_COSYVOICE3_VOICE_ZH_FEMALE_COSYVOICE'
+    ],
+    [
+      'OCR_DOCTR',
+      'ocr/gguf/doctrf16/2026-05-15/db_mobilenet_v3_large.gguf',
+      'OCR_DOCTR_DB_MOBILENET_V3_LARGE'
+    ],
+    [
+      'TTS_MECAB_IPADIC_CHATTERBOX',
+      'chatterbox/mecab-ipadic/sys.dic',
+      'TTS_MECAB_IPADIC_CHATTERBOX_SYS'
+    ]
+  ] as const
+
+  for (const [name, path, expected] of cases) {
+    t.is(addFilenameTokens(name, path), expected, path)
+  }
+  t.is(
+    addFilenameTokens('VISIONPSY_NANO_460M_MULTIMODAL_Q8_0', 'repo/visionpsy-nano-460m-q8_0.gguf'),
+    'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0',
+    'a filename with nothing new leaves the name as it is'
+  )
 })
 
 // ---------------------------------------------------------------------------
@@ -1729,6 +1955,31 @@ test('diffusion: VAE type selection does not depend on tag order or noise tags',
   t.is(ltxVae('audio_vae.safetensors', ['vae', 'VAE', 'audio']), 'LTX_2_3_AUDIO_VAE')
 })
 
+test('diffusion: MOSS-Image tokenizer.json — tokenizer tag names it after the model', (t) => {
+  const coreKey = Buffer.from('ee'.repeat(32), 'hex')
+
+  const { model, exportName } = processAndName({
+    path: 'OpenMOSS-Team/MOSS-Image-SFT/resolve/f972bd4b4b9e3852133cc5da954d87bc32cd8fb9/tokenizer/tokenizer.json',
+    source: 'hf',
+    engine: '@qvac/diffusion-cpp',
+    license: 'Apache-2.0',
+    name: '',
+    sizeBytes: 19989325,
+    sha256: 'ee'.repeat(32),
+    tags: ['tokenizer'],
+    blobBinding: {
+      coreKey,
+      blockOffset: 900,
+      blockLength: 10,
+      byteOffset: 9000000,
+      byteLength: 19989325
+    }
+  })
+
+  t.is(model.addon, 'diffusion')
+  t.is(exportName, 'MOSS_IMAGE_SFT_TOKENIZER')
+})
+
 // ---------------------------------------------------------------------------
 // Parakeet: English CTC vs Indic Conformer CTC
 // ---------------------------------------------------------------------------
@@ -1841,16 +2092,21 @@ test('parakeet: Mosaic GGUF names include the model and compact variant', (t) =>
   }
 })
 
-test('parakeet: Mosaic directory names do not rename Core ML components', (t) => {
+test('parakeet: Mosaic and Mosaic Compact have distinct Core ML component names', (t) => {
   const components = [
-    { path: 'analytics/coremldata.bin', expected: 'PARAKEET_COREMLDATA' },
-    { path: 'coremldata.bin', expected: 'PARAKEET_COREMLDATA' },
-    { path: 'model.mil', expected: 'PARAKEET_MODEL' },
-    { path: 'weights/weight.bin', expected: 'PARAKEET_WEIGHT' }
-  ]
+    ['analytics/coremldata.bin', 'ANALYTICS_COREMLDATA_BIN'],
+    ['coremldata.bin', 'COREMLDATA_BIN'],
+    ['model.mil', 'MODEL_MIL'],
+    ['weights/weight.bin', 'WEIGHTS_WEIGHT_BIN']
+  ] as const
+  const bundles = [
+    ['parakeet-mosaic', 'PARAKEET_MOSAIC'],
+    ['parakeet-mosaic-compact', 'PARAKEET_MOSAIC_COMPACT']
+  ] as const
+  const usedNames = new Set<string>()
 
-  for (const stem of ['parakeet-mosaic', 'parakeet-mosaic-compact']) {
-    for (const { path, expected } of components) {
+  for (const [stem, bundle] of bundles) {
+    for (const [path, suffix] of components) {
       t.is(
         generateExportName({
           path: `qvac_models_compiled/ggml/parakeet/2026-10-23/${stem}-encoder.mlmodelc/${path}`,
@@ -1859,9 +2115,9 @@ test('parakeet: Mosaic directory names do not rename Core ML components', (t) =>
           quantization: '',
           params: '0.6B',
           tags: [],
-          usedNames: new Set()
+          usedNames
         }),
-        expected
+        `${bundle}_ENCODER_MLMODELC_${suffix}`
       )
     }
   }

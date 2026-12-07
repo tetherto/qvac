@@ -24,16 +24,18 @@ build against the forked llama.cpp + ggml runtime:
   mtmd_*` C API plus their C++-linkage variants (the qvac-fabric fork adds C++
   extensions such as `llama_model_meta_from_file`), the `common_*` /
   `string_*` / `json_schema_to_grammar` / cpu-params libcommon helpers, and
-  `qvac_fabric_load_backends()` / `qvac_fabric_backends_dir()`
+  `qvac_fabric_load_backends()` / `qvac_fabric_backends_dir()` /
+  `qvac_fabric_port_version()`
 - **ggml compute backends** — on **Linux, Android, and Windows**, shipped as
-  shared libraries in `@qvac/fabric-<host>/prebuilds/<host>/qvac__fabric-<host>/`
+  shared libraries under `prebuilds/<host>/<module>/` in the platform package,
+  or the CUDA backend package on Linux x64
 
 ### Platform packages
 
 ```
 node_modules/@qvac/fabric/binding.js                       module.exports = require('#host-addon')
 node_modules/@qvac/fabric/prebuilds/{include,share}/       headers + CMake config
-node_modules/@qvac/fabric-<host>/index.js                  module.exports = require.addon()
+node_modules/@qvac/fabric-<host>/index.js                  loads the runtime and any backend carriers
 node_modules/@qvac/fabric-<host>/prebuilds/<host>/         qvac__fabric-<host>.bare
 node_modules/@qvac/fabric-<host>/prebuilds/<host>/qvac__fabric-<host>/   ggml backends
 ```
@@ -43,6 +45,13 @@ specifier, and every other host to `addon-unavailable.js`. Every iOS flavour
 ships in `@qvac/fabric-ios`, as `qvac__fabric-ios.bare`. The module name is the
 platform package's name, so cmake-bare's `include_bare_module(... PREBUILD)`
 derives the right `DT_NEEDED` from the package it resolves.
+
+On Linux x64, CUDA lives in a separate, exact-version dependency,
+`@qvac/fabric-linux-x64-cuda`; HIP remains in the base platform package. The
+platform entry loads the runtime first and then the CUDA carrier addon, which
+registers its backend directory. Installing Fabric continues to install all
+backends; consumer code and dependencies do not change. The carrier remains an
+ordinary Bare addon so `bare-pack` and `bare-link` include its native payload.
 
 The desktop packages are `os`/`cpu` filtered `optionalDependencies` of the meta
 package, so npm 7+, pnpm, bun and Yarn Berry install the right one. Yarn v1 and
@@ -72,7 +81,9 @@ On **macOS and iOS** the backends are static inside the runtime and
 self-register on load.
 
 Consumer addons do **not** need `qvac-fabric` in their own `vcpkg.json`. The
-runtime comes bundled with `@qvac/fabric`.
+runtime comes bundled with `@qvac/fabric`. The one exception is an addon that
+links upstream's `server-context` (see below): it builds that archive from the
+port itself, at the version the runtime records.
 
 ---
 
@@ -126,6 +137,12 @@ dependencies. Hence each kind of declaration:
   version, so npm installs a matching pair, and a fabric patch needs no
   manifest change. When one is missing, configure fails and names the package
   to add.
+
+A consumer that is itself split into platform packages keeps its `.bare` in
+those packages, not in the meta that carries the declarations above. The
+publish-time slicer repeats the matching one on each of the consumer's platform
+packages as an optional peer (`@qvac/fabric-ios` on `<consumer>-ios`), so
+bare-link finds it next to the binary it has to rewrite.
 
 After `npm install`, the headers and CMake config are under
 `node_modules/@qvac/fabric/prebuilds/`, and the host's prebuilt `.bare` and ggml
@@ -242,6 +259,41 @@ A standard consumer map exports only `bare_*` / `napi_*`:
 The large `llama_* / ggml_* / common_*` export surface lives in `@qvac/fabric`'s
 own `symbols.map` / `exports.txt`, not in the consumer.
 
+### Upstream server-context (decision addon only)
+
+`@qvac/decision-ggml` runs upstream llama.cpp's `server-context` (decision
+execution without the HTTP server). It is not part of this package: the addon
+builds the `qvac-fabric` port with the `server-context` feature in its own
+`vcpkg.json` and links the archive statically after `qvac_addon_use_fabric()`:
+
+```cmake
+qvac_addon_link_fabric_server_context(${my-addon})
+```
+
+Only the archive is linked. Its `llama` / `common` / `mtmd` references resolve
+from the shared runtime, which exports the libcommon symbols it needs by name
+(the `jinja` entries, `fs_validate_filename`, `glob_match`,
+`common_json::get<T>()` and `common_json_error`'s typeinfo and vtable in
+`symbols.map`, `exports.txt` and `cmake/generate-windows-def.cmake`).
+
+The archive and the runtime must come from the same port version:
+
+- This package's build writes the port it installed into its CMake config
+  (`QVAC_FABRIC_PORT_VERSION`), so the value travels with the prebuilds. The
+  helper fails configure when the addon's own vcpkg build installed another
+  version.
+- The runtime reports the same port from `qvac_fabric_port_version()`. The
+  helper gives the addon its own port as `QVAC_FABRIC_SERVER_CONTEXT_PORT`, in
+  a generated `<qvac-fabric-server-context-port.h>` on its include path, and
+  the addon compares the two in its exports function, after
+  `qvacAddonBindFabric()`, refusing to load on a mismatch: a later
+  `@qvac/fabric` release in the addon's range may ship another port.
+- `package.json` records the pinned port as `qvac["qvac-fabric"]`, and the
+  addon records the same. `verify-qvac-fabric-lockstep`, run by `pr-checks.yml`
+  on every pull request, checks both records against the `vcpkg.json` pins.
+  This package's build only warns when it installs another port, as a port
+  overlay under validation does.
+
 ---
 
 ## Step 4 — Pre-loading and binding @qvac/fabric
@@ -291,7 +343,8 @@ not default one: a user-supplied `backendsDir`, if the addon accepts one, is
 passed through untouched and loaded as given.
 
 For diagnostics, `require('@qvac/fabric').backendsDir()` returns the directory
-fabric loads from.
+of the primary backends. On Linux x64, `loadBackends()` also loads the registered
+CUDA directory unless `QVAC_FABRIC_BACKENDS_DIR` overrides discovery.
 
 ---
 
@@ -355,7 +408,7 @@ bare-pack --host <host> --linked index.js > /dev/null   # bundles without errors
 | # | Step | What to verify |
 |---|------|----------------|
 | 1 | `package.json` | `@qvac/fabric` `^0.21.1` in `dependencies`; the desktop platform packages in `optionalDependencies` and the mobile ones as optional `peerDependencies`; `cmake-bare` + `cmake-vcpkg` in `devDependencies`, plus `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` at the `@qvac/fabric` caret range when building mobile prebuilds |
-| 2 | `vcpkg.json` | `qvac-fabric` is **not** listed; `vk-profiling` feature removed; addon-specific deps remain |
+| 2 | `vcpkg.json` | `qvac-fabric` is **not** listed, unless the addon links `server-context` (`qvac-fabric[llama,server-context]` at the runtime's port); `vk-profiling` feature removed; addon-specific deps remain |
 | 3 | `CMakeLists.txt` | `qvac_addon_use_fabric()`, or `find_package(qvac-fabric ...)` + `qvac_addon_fabric_layout()`; `qvac-fabric::headers`; no runtime or backend install |
 | 4 | `binding.js`, exports function | `require('@qvac/fabric')` **before** `require.addon()`, literal specifiers only; no backends path in JS; the exports function calls `qvacAddonBindFabric()` and throws if it fails |
 | 5 | Backends | native code calls `qvac_fabric_load_backends()` unless the caller passed `backendsDir` |
@@ -363,15 +416,37 @@ bare-pack --host <host> --linked index.js > /dev/null   # bundles without errors
 
 ---
 
+## Windows CRT ownership
+
+Fabric and its shared ggml core use `/MD` in Release and `/MDd` in Debug.
+Consumer addons and their static dependencies must use the same CRT selection
+when passing C++ objects or allocation ownership across DLL boundaries. The
+shared Windows vcpkg triplets select dynamic CRT linkage; call
+`qvac_addon_project_setup()` after `project()` to apply the matching addon
+setting, overriding bare-make's static CRT default. Builds outside that helper
+can call `qvac_use_windows_shared_crt()` after including
+`cmake/qvac-addon/windows-runtime.cmake`.
+
+Fabric stages redistributable Release runtime DLLs beside its Windows `.bare`
+entry point. Shared addon helpers link the core import libraries directly and
+stage core and CRT DLLs beside native test executables. The platform-package slicer declares sibling DLLs as Bare bundle
+assets so bundles preserve the shared core and CRT beside the addon. Load
+Fabric before the consumer addon as described above. Windows
+provides the UCRT; Debug runtimes are development-only and are not packaged.
+When adopting this layout, update to the corresponding published Fabric version
+and rebuild the consumer. Do not mix old `/MT` Fabric packages with new `/MD`
+consumers for cross-DLL C++ ownership.
+
 ## Fabric-stack PRs (parallel `qvac-fabric` development)
 
 When developing `qvac-fabric` on a test branch in `qvac-fabric-llm.cpp`, open a qvac PR
 that includes:
 
-1. A vcpkg overlay port at `vcpkg-overlays/ports/qvac-fabric/` pointing at that branch
-   or SHA, plus the `vcpkg-configuration.json` edit that registers that directory as an
-   overlay for each package meant to build against it. The port on its own changes no
-   build; registering it is what swaps the registry version for the branch under test.
+1. A vcpkg overlay port at `vcpkg-overlays/ports/qvac-fabric/` pinned to that branch's
+   commit. Register the directory in `VCPKG_OVERLAY_PORTS` before `project()` in
+   each consuming CMake build, and pass `--overlay-ports` to direct vcpkg commands
+   such as native boundary tests. The port on its own changes no build. Keep
+   registry baselines unchanged.
 2. Updates to `packages/fabric` (and any direct vcpkg consumers that need coordinated
    bumps).
 3. Optional consumer addon changes that call new fabric APIs.
@@ -379,19 +454,19 @@ that includes:
 CI runs automatically on PR open/sync:
 
 - **Direct vcpkg consumers** — every package whose `vcpkg.json` still lists the
-  `qvac-fabric` port — pick up the overlay at compile time when the PR updates
-  that package's `vcpkg-configuration.json` (covered by the existing
-  `packages/<pkg>/**` path filters).
-- **`packages/fabric`** builds `@qvac/fabric` prebuilds and publishes a
-  `fabric-prebuilds` artifact.
-- **npm-runtime consumers** (see `.github/fabric-consumers.json`) overlay that
-  artifact into `node_modules/@qvac/fabric` before `bare-make generate`, and the
-  `overlay-local-fabric` action then links the overlaid host builds as
-  `node_modules/@qvac/fabric/node_modules/@qvac/fabric-<suffix>`
-  (`slice-platform-packages.mjs --link-local`, as `npm run link:platform` does).
-  `#host-addon` and `qvac_addon_fabric_layout()` both resolve from fabric's real
-  path, so headers, link and runtime all match the unreleased engine instead of
-  the released platform package npm installed. No dev npm publish is required.
+  `qvac-fabric` port — pick up the overlay when their CMake build registers
+  `VCPKG_OVERLAY_PORTS` (covered by the existing `packages/<pkg>/**` path filters).
+- **`packages/fabric`** is a provider on the CI contract: a run that builds any
+  package depending on its `link:platform` builds fabric first, once per
+  configuration, and uploads `prebuild-fabric-<configuration>`.
+- **npm-runtime consumers** (every package whose targets depend on
+  `@qvac/fabric`'s `link:platform`) restore that artifact into the workspace
+  fabric and run its `link:platform`, which links the host builds as
+  `packages/fabric/node_modules/@qvac/fabric-<suffix>`
+  (`slice-platform-packages.mjs --link-local`). `#host-addon` and
+  `qvac_addon_fabric_layout()` both resolve from fabric's real path, so headers,
+  link and runtime all match the engine in the pull request. No dev npm publish
+  is required.
 
 Author checklist:
 
@@ -399,7 +474,7 @@ Author checklist:
 |------|--------|
 | Overlay | Keep `vcpkg-overlays/ports/qvac-fabric/portfile.cmake` REF in sync with the `qvac-fabric-llm.cpp` branch under test |
 | Lockstep | Run `verify-qvac-fabric-lockstep` — every `packages/*/vcpkg.json` that still lists `qvac-fabric` must satisfy `version>=` |
-| Combined PR | When changing consumer code *and* fabric APIs, ensure both `on-pr-fabric` and the consumer `on-pr-*` workflow run. The `vcpkg-configuration.json` edit is the trigger — it sits under the consumer's own `packages/<pkg>/**` path filter, whereas a change confined to `vcpkg-overlays/` starts nothing |
-| Manifest | When a package migrates to `@qvac/fabric`, add it to `npm_runtime` in `.github/fabric-consumers.json` — that list drives the consumer smoke matrix |
+| Combined PR | A fabric change selects its dependents through Nx, and their build legs in the same `PR build and test` run compile against the new fabric. A change confined to `vcpkg-overlays/` selects no package |
+| Consumers | When a package migrates to `@qvac/fabric`, depend on `@qvac/fabric`'s `link:platform` from its `build`, `cpp:lint` and `cpp:build` targets, and keep its ranges on fabric and `@qvac/fabric-<host>` within fabric's workspace version (`pr-checks.yml` fails otherwise) |
 
 See `docs/architecture/qips/fabric-stack-ci.md` for the full CI design.

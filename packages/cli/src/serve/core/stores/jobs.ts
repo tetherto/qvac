@@ -7,6 +7,8 @@ export interface JobsStoreOptions<T> {
   createdAt: (job: T) => number
   /** Fired when `add()` evicts an older job to stay within `maxEntries`. */
   onEvict?: (job: T, reason: JobEvictReason) => void
+  /** Jobs `add()` may evict; all by default. Check `hasRoom()` before adding. */
+  evictable?: (job: T) => boolean
 }
 
 export interface ListJobsOptions {
@@ -29,7 +31,11 @@ export interface JobsStore<T extends { id: string }> {
   get: (id: string) => T | undefined
   delete: (id: string) => boolean
   list: (opts?: ListJobsOptions) => JobsPage<T>
+  /** Every stored job, oldest first. */
+  values: () => T[]
   size: () => number
+  /** Whether `add()` can stay within `maxEntries`. */
+  hasRoom: () => boolean
 }
 
 const DEFAULT_MAX_ENTRIES = 256
@@ -41,6 +47,7 @@ export function createJobsStore<T extends { id: string }>(
 ): JobsStore<T> {
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES
   const { createdAt, onEvict } = options
+  const evictable = options.evictable ?? ((): boolean => true)
 
   const jobs = new Map<string, T>()
 
@@ -50,10 +57,9 @@ export function createJobsStore<T extends { id: string }>(
     add(job): T {
       jobs.set(job.id, job)
       while (jobs.size > maxEntries) {
-        const oldestId = jobs.keys().next().value
-        if (oldestId === undefined) break
-        const evicted = jobs.get(oldestId)!
-        jobs.delete(oldestId)
+        const evicted = Array.from(jobs.values()).find((j) => j !== job && evictable(j))
+        if (evicted === undefined) break
+        jobs.delete(evicted.id)
         if (onEvict) onEvict(evicted, 'max_entries')
       }
       return job
@@ -97,8 +103,16 @@ export function createJobsStore<T extends { id: string }>(
       }
     },
 
+    values(): T[] {
+      return Array.from(jobs.values())
+    },
+
     size(): number {
       return jobs.size
+    },
+
+    hasRoom(): boolean {
+      return jobs.size < maxEntries || Array.from(jobs.values()).some(evictable)
     }
   }
 }

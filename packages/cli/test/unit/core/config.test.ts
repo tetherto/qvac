@@ -22,13 +22,13 @@ describe('resolveExplicitServeModel', () => {
 
   it('maps whispercpp-audio-translation to whispercpp-transcription and audio-translation', () => {
     const r = resolveExplicitServeModel('whispercpp-audio-translation', {
-      whisperConfig: { language: 'auto', n_threads: 4 }
+      whisperConfig: { language: 'auto', threads: 4 }
     })
     assert.equal(r.sdkType, 'whispercpp-transcription')
     assert.equal(r.endpointCategory, 'audio-translation')
     assert.equal(r.config['translate'], true)
     assert.equal(r.config['language'], 'auto')
-    assert.equal(r.config['n_threads'], 4)
+    assert.equal(r.config['threads'], 4)
     assert.equal('whisperConfig' in r.config, false)
   })
 
@@ -242,15 +242,15 @@ describe('resolveNestedModelSrcConstants', () => {
     assert.equal(pivot['modelSrc'], TTS_S3GEN_EN_CHATTERBOX)
   })
 
-  it('rewrites nested objects and upscaler.model_src', () => {
+  it('rewrites nested objects and upscaler.modelSrc', () => {
     const out = resolveNestedModelSrcConstants({
       whisperConfig: { vadModelSrc: 'WHISPER_EN_TINY_Q8_0' },
-      upscaler: { type: 'esrgan', model_src: 'TTS_S3GEN_EN_CHATTERBOX' }
+      upscaler: { type: 'esrgan', modelSrc: 'TTS_S3GEN_EN_CHATTERBOX' }
     })
     const whisper = out['whisperConfig'] as Record<string, unknown>
     const upscaler = out['upscaler'] as Record<string, unknown>
     assert.equal(whisper['vadModelSrc'], WHISPER_EN_TINY_Q8_0)
-    assert.equal(upscaler['model_src'], TTS_S3GEN_EN_CHATTERBOX)
+    assert.equal(upscaler['modelSrc'], TTS_S3GEN_EN_CHATTERBOX)
   })
 
   it("rewrites a nested object's own modelSrc, as the parakeet speaker-attribution diarizer", () => {
@@ -399,6 +399,146 @@ describe('parseServeConfig nested companions', () => {
     )
   })
 
+  it('carries a per-alias fallbackSrc for catalog models', () => {
+    const cfg = parseServeConfig(
+      {
+        serve: {
+          models: {
+            constant: {
+              model: 'WHISPER_EN_TINY_Q8_0',
+              fallbackSrc: 'https://mirror.example.invalid/ggml-tiny.en-q8_0.bin'
+            },
+            explicit: {
+              src: 'WHISPER_EN_TINY_Q8_0',
+              type: 'whispercpp-transcription',
+              fallbackSrc: '/models/ggml-tiny.en-q8_0.bin'
+            },
+            unset: { model: 'WHISPER_EN_TINY_Q8_0' }
+          }
+        }
+      },
+      {}
+    )
+    assert.equal(
+      cfg.models.get('constant')!.fallbackSrc,
+      'https://mirror.example.invalid/ggml-tiny.en-q8_0.bin'
+    )
+    assert.equal(cfg.models.get('explicit')!.fallbackSrc, '/models/ggml-tiny.en-q8_0.bin')
+    assert.equal('fallbackSrc' in cfg.models.get('unset')!, false)
+    assert.equal('fallbackSrc' in cfg.models.get('constant')!.config, false)
+  })
+
+  it('rejects fallbackSrc on an explicit entry whose src is not a model constant', () => {
+    assert.throws(
+      () =>
+        parseServeConfig(
+          {
+            serve: {
+              models: {
+                local: {
+                  src: '/models/ggml-tiny.en-q8_0.bin',
+                  type: 'whispercpp-transcription',
+                  fallbackSrc: '/backup/ggml-tiny.en-q8_0.bin'
+                }
+              }
+            }
+          },
+          {}
+        ),
+      /serve\.models\.local\.fallbackSrc: only applies to a catalog model/
+    )
+  })
+
+  it('carries fallbackSrc on an explicit registry:// src of a catalog model', () => {
+    const cfg = parseServeConfig(
+      {
+        serve: {
+          models: {
+            registry: {
+              src: WHISPER_EN_TINY_Q8_0.src,
+              type: 'whispercpp-transcription',
+              fallbackSrc: '/models/ggml-tiny.en-q8_0.bin'
+            }
+          }
+        }
+      },
+      {}
+    )
+    assert.equal(cfg.models.get('registry')!.fallbackSrc, '/models/ggml-tiny.en-q8_0.bin')
+  })
+
+  it('rejects fallbackSrc on a registry:// src that is not in the catalog', () => {
+    assert.throws(
+      () =>
+        parseServeConfig(
+          {
+            serve: {
+              models: {
+                registry: {
+                  src: 'registry://s3/not-in-catalog/model.gguf',
+                  type: 'llamacpp-completion',
+                  fallbackSrc: '/backup/model.gguf'
+                }
+              }
+            }
+          },
+          {}
+        ),
+      /serve\.models\.registry\.fallbackSrc: only applies to a catalog model/
+    )
+  })
+
+  it('rejects fallbackSrc on a sharded or companion-set catalog model', () => {
+    for (const model of ['GTE_LARGE_335M_FP16_SHARD', 'BCI_WINDOWED']) {
+      assert.throws(
+        () => resolveModelConstant('a', { model, fallbackSrc: '/backup/model.bin' }),
+        /serve\.models\.a\.fallbackSrc: not supported for sharded or multi-file models/
+      )
+    }
+    assert.throws(
+      () =>
+        parseServeConfig(
+          {
+            serve: {
+              models: {
+                explicit: {
+                  src: 'GTE_LARGE_335M_FP16_SHARD',
+                  type: 'llamacpp-embedding',
+                  fallbackSrc: '/backup/model.gguf'
+                }
+              }
+            }
+          },
+          {}
+        ),
+      /serve\.models\.explicit\.fallbackSrc: not supported for sharded or multi-file models/
+    )
+  })
+
+  it('rejects a fallbackSrc that is not a non-empty string', () => {
+    for (const fallbackSrc of ['', '   ', 42]) {
+      assert.throws(
+        () =>
+          resolveModelConstant('a', {
+            model: 'WHISPER_EN_TINY_Q8_0',
+            fallbackSrc: fallbackSrc as string
+          }),
+        /serve\.models\.a\.fallbackSrc: expected an HTTP URL or a local file path/
+      )
+    }
+  })
+
+  it('points a fallbackSrc set inside config to the entry-level field', () => {
+    assert.throws(
+      () =>
+        resolveModelConstant('qwen', {
+          model: 'WHISPER_EN_TINY_Q8_0',
+          config: { fallbackSrc: '/models/ggml-tiny.en-q8_0.bin' }
+        }),
+      /serve\.models\.qwen\.config\.fallbackSrc: fallbackSrc is a load option, not a model config field\. Set serve\.models\.qwen\.fallbackSrc instead\./
+    )
+  })
+
   it('leaves the ignored upscaler block unchanged for video entries', () => {
     const cfg = parseServeConfig(
       {
@@ -410,7 +550,7 @@ describe('parseServeConfig nested companions', () => {
               config: {
                 upscaler: {
                   type: 'esrgan',
-                  model_src: 'IGNORED_VALUE'
+                  modelSrc: 'IGNORED_VALUE'
                 }
               }
             }
@@ -422,7 +562,51 @@ describe('parseServeConfig nested companions', () => {
     const wan = cfg.models.get('wan')!
     assert.deepEqual(wan.config['upscaler'], {
       type: 'esrgan',
-      model_src: 'IGNORED_VALUE'
+      modelSrc: 'IGNORED_VALUE'
     })
+  })
+})
+
+describe('parseServeConfig legacy model config keys', () => {
+  it('loads legacy keys as their camelCase names, resolving a renamed modelSrc constant', (t) => {
+    const warn = t.mock.method(console, 'warn', () => {})
+    const cfg = parseServeConfig(
+      {
+        serve: {
+          models: {
+            'legacy-llm': { model: 'QWEN3_600M_INST_Q4', config: { ctx_size: 2048 } },
+            'legacy-upscale': {
+              src: 'placeholder',
+              type: 'sdcpp-generation',
+              config: {
+                mode: 'upscale',
+                upscaler: { type: 'esrgan', model_src: 'TTS_S3GEN_EN_CHATTERBOX' }
+              }
+            }
+          }
+        }
+      },
+      {}
+    )
+    const llm = cfg.models.get('legacy-llm')!
+    assert.equal(llm.config['ctxSize'], 2048)
+    assert.equal('ctx_size' in llm.config, false)
+    const upscaler = cfg.models.get('legacy-upscale')!.config['upscaler'] as Record<string, unknown>
+    assert.deepEqual(upscaler, { type: 'esrgan', modelSrc: TTS_S3GEN_EN_CHATTERBOX })
+    const messages = warn.mock.calls.map((call) => String(call.arguments[0]))
+    assert.ok(
+      messages.some(
+        (m) =>
+          m.includes('"serve.models.legacy-llm.config.ctx_size"') &&
+          m.includes('"serve.models.legacy-llm.config.ctxSize"')
+      )
+    )
+    assert.ok(
+      messages.some(
+        (m) =>
+          m.includes('"serve.models.legacy-upscale.config.upscaler.model_src"') &&
+          m.includes('"serve.models.legacy-upscale.config.upscaler.modelSrc"')
+      )
+    )
   })
 })

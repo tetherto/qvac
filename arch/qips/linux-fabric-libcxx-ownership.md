@@ -1,8 +1,17 @@
 # QIP: Linux `@qvac/fabric` owns the in-process C++ runtime
 
-*Status:* Draft — for team discussion
+*Status:* Superseded by the shared ggml-core implementation
 *Authors:* @juan.arias
 *Created:* 2026-09-15
+
+This QIP records the earlier design in which Fabric embedded and exported
+libc++. The shared-core migration moves that ownership to ggml-base: Fabric
+and its libc++ consumers import `QVAC_GGML_BASE_ABI_1` from the same packaged
+library. The versioned-runtime requirement remains; the Fabric-owned layout
+and implementation details below are historical. See the
+[current Fabric contract](../../packages/fabric/README.md#architecture),
+[shared CMake helpers](../../docs/architecture/ADDON-CMAKE-TEMPLATE.md#proposed-shared-module)
+and [regression guide](../../packages/fabric/test/regression/README.md#shared-core-packaging).
 
 ## :mag: Problem
 

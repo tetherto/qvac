@@ -14,44 +14,49 @@ private text or metadata; these warnings do not copy that content into server lo
 
 ## Endpoints
 
-| Method   | Path                             | Notes                                                                                                       |
-| -------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/v1/models`                     | Lists **all configured** models (loaded or not)                                                             |
-| `GET`    | `/v1/models/{id}`                | Model metadata                                                                                              |
-| `DELETE` | `/v1/models/{id}`                | Unload (reversible — the alias reloads on the next request)                                                 |
-| `GET`    | `/v1/models/catalog`             | **Browse** models the SDK provides, by capability (not an OpenAI route — see below)                         |
-| `GET`    | `/v1/models/catalog/{id}`        | A single catalog entry                                                                                      |
-| `POST`   | `/v1/chat/completions`           | Chat                                                                                                        |
-| `POST`   | `/v1/completions`                | Legacy text completions (single + multi-prompt; blocking + SSE)                                             |
-| `POST`   | `/v1/responses`                  | Responses API (blocking + SSE streaming); volatile, see below                                               |
-| `GET`    | `/v1/responses/{id}`             | Retrieve a stored response                                                                                  |
-| `DELETE` | `/v1/responses/{id}`             | Delete a stored response                                                                                    |
-| `GET`    | `/v1/responses/{id}/input_items` | Paginate the original input items                                                                           |
-| `POST`   | `/v1/decisions`                  | Typed decisions with local text models. See [Decisions](#post-v1decisions).                                 |
-| `POST`   | `/v1/embeddings`                 | Embeddings                                                                                                  |
-| `POST`   | `/v1/audio/transcriptions`       | Speech-to-text (source language)                                                                            |
-| `POST`   | `/v1/audio/translations`         | Speech-to-text **into English** (Whisper translate task)                                                    |
-| `POST`   | `/v1/audio/speech`               | Text-to-speech (Chatterbox / Supertonic; `wav` + `pcm`, plus `mp3` / `opus` / `aac` / `flac` with `ffmpeg`) |
-| `GET`    | `/v1/audio/voices`               | List configured TTS voices                                                                                  |
-| `GET`    | `/v1/audio/models`               | List READY text-to-speech models                                                                            |
-| `POST`   | `/v1/images/generations`         | Diffusion txt2img (blocking + SSE)                                                                          |
-| `POST`   | `/v1/images/edits`               | Diffusion img2img (multipart; blocking + SSE)                                                               |
-| `POST`   | `/v1/videos`                     | Async video generation — txt2vid (JSON) or img2vid (JSON with `input_reference`); returns a queued job      |
-| `GET`    | `/v1/videos`                     | List video generation jobs                                                                                  |
-| `GET`    | `/v1/videos/{id}`                | Get video job status and progress                                                                           |
-| `GET`    | `/v1/videos/{id}/content`        | Download rendered video (`video/mp4` or `video/avi`)                                                        |
-| `DELETE` | `/v1/videos/{id}`                | Cancel and remove a video job                                                                               |
-| `POST`   | `/v1/files`                      | Upload a file into the in-memory store (used by image URL responses + vector stores)                        |
-| `GET`    | `/v1/files`                      | List in-memory files                                                                                        |
-| `GET`    | `/v1/files/{id}`                 | File metadata                                                                                               |
-| `GET`    | `/v1/files/{id}/content`         | Stream the bytes (used by image `response_format=url`)                                                      |
-| `GET`    | `/v1/vector_stores`              | List vector stores                                                                                          |
-| `POST`   | `/v1/vector_stores`              | Create a vector store                                                                                       |
-| `GET`    | `/v1/vector_stores/{id}`         | Retrieve a vector store                                                                                     |
-| `POST`   | `/v1/vector_stores/{id}`         | Update a vector store                                                                                       |
-| `DELETE` | `/v1/vector_stores/{id}`         | Delete a vector store                                                                                       |
-| `POST`   | `/v1/vector_stores/{id}/search`  | Semantic search over a store (needs a loaded `embedding` model)                                             |
-| `POST`   | `/v1/vector_stores/{id}/files`   | Attach + embed a previously-uploaded file                                                                   |
+| Method   | Path                                     | Notes                                                                                                       |
+| -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/v1/models`                             | Lists **all configured** models (loaded or not)                                                             |
+| `GET`    | `/v1/models/{id}`                        | Model metadata                                                                                              |
+| `DELETE` | `/v1/models/{id}`                        | Unload (reversible — the alias reloads on the next request)                                                 |
+| `GET`    | `/v1/models/catalog`                     | **Browse** models the SDK provides, by capability (not an OpenAI route — see below)                         |
+| `GET`    | `/v1/models/catalog/{id}`                | A single catalog entry                                                                                      |
+| `POST`   | `/v1/chat/completions`                   | Chat                                                                                                        |
+| `POST`   | `/v1/completions`                        | Legacy text completions (single + multi-prompt; blocking + SSE)                                             |
+| `POST`   | `/v1/responses`                          | Responses API (blocking + SSE streaming); volatile, see below                                               |
+| `GET`    | `/v1/responses/{id}`                     | Retrieve a stored response                                                                                  |
+| `DELETE` | `/v1/responses/{id}`                     | Delete a stored response                                                                                    |
+| `GET`    | `/v1/responses/{id}/input_items`         | Paginate the original input items                                                                           |
+| `POST`   | `/v1/decisions`                          | Typed decisions with local text models. See [Decisions](#post-v1decisions).                                 |
+| `POST`   | `/v1/embeddings`                         | Embeddings                                                                                                  |
+| `POST`   | `/v1/audio/transcriptions`               | Speech-to-text (source language)                                                                            |
+| `POST`   | `/v1/audio/translations`                 | Speech-to-text **into English** (Whisper translate task)                                                    |
+| `POST`   | `/v1/audio/speech`                       | Text-to-speech (Chatterbox / Supertonic; `wav` + `pcm`, plus `mp3` / `opus` / `aac` / `flac` with `ffmpeg`) |
+| `GET`    | `/v1/audio/voices`                       | List configured TTS voices                                                                                  |
+| `GET`    | `/v1/audio/models`                       | List READY text-to-speech models                                                                            |
+| `POST`   | `/v1/images/generations`                 | Diffusion txt2img (blocking + SSE)                                                                          |
+| `POST`   | `/v1/images/edits`                       | Diffusion img2img (multipart; blocking + SSE)                                                               |
+| `POST`   | `/v1/videos`                             | Async video generation — txt2vid (JSON) or img2vid (JSON with `input_reference`); returns a queued job      |
+| `GET`    | `/v1/videos`                             | List video generation jobs                                                                                  |
+| `GET`    | `/v1/videos/{id}`                        | Get video job status and progress                                                                           |
+| `GET`    | `/v1/videos/{id}/content`                | Download rendered video (`video/mp4` or `video/avi`)                                                        |
+| `DELETE` | `/v1/videos/{id}`                        | Cancel and remove a video job                                                                               |
+| `POST`   | `/v1/fine_tuning/jobs`                   | Fine-tuning jobs and their `/{id}` routes, admin-only; see [below](#fine-tuning-jobs-v1fine_tuningjobs)     |
+| `POST`   | `/v1/files`                              | Upload a file into the in-memory store (used by image URL responses + vector stores)                        |
+| `GET`    | `/v1/files`                              | List files, including fine-tuning results                                                                   |
+| `GET`    | `/v1/files/{id}`                         | File metadata                                                                                               |
+| `GET`    | `/v1/files/{id}/content`                 | Stream the bytes (image `response_format=url`, fine-tuning adapters)                                        |
+| `DELETE` | `/v1/files/{id}`                         | Delete a file                                                                                               |
+| `GET`    | `/v1/vector_stores`                      | List vector stores                                                                                          |
+| `POST`   | `/v1/vector_stores`                      | Create a vector store                                                                                       |
+| `GET`    | `/v1/vector_stores/{id}`                 | Retrieve a vector store                                                                                     |
+| `POST`   | `/v1/vector_stores/{id}`                 | Update a vector store                                                                                       |
+| `DELETE` | `/v1/vector_stores/{id}`                 | Delete a vector store                                                                                       |
+| `POST`   | `/v1/vector_stores/{id}/search`          | Semantic search over a store (needs a loaded `embedding` model)                                             |
+| `POST`   | `/v1/vector_stores/{id}/files`           | Attach + embed a previously-uploaded file                                                                   |
+| `GET`    | `/v1/vector_stores/{id}/files`           | List a store's files (`limit` / `order` / `after` / `before`)                                               |
+| `GET`    | `/v1/vector_stores/{id}/files/{file_id}` | Retrieve one file of a store                                                                                |
+| `DELETE` | `/v1/vector_stores/{id}/files/{file_id}` | Remove a file's chunks from a store                                                                         |
 
 Other OpenAI routes may be added over time; this file is updated when they ship.
 
@@ -177,6 +182,48 @@ Consequences worth knowing:
   forced. Name `tool_search` instead.
 
 Tools without `defer_loading` behave exactly as before.
+
+## KV cache sessions
+
+`/v1/chat/completions` caches each conversation's prefix automatically, which
+covers plain follow-up turns. That lookup matches on the message history and
+misses once the history ends in a tool call and its results, so an agent loop
+re-reads the whole prompt on every step, unless cache sharing is on.
+`/v1/responses` has no automatic cache.
+
+On a loopback bind with no API key, serve loads LLMs with
+`cacheShareAcrossKeys: true` unless the model's `config` sets it. There a
+keyless chat request with `tools`, and any keyless Responses request, starts
+from the prompt prefix the model holds in memory, so the turn after a tool call
+reuses the previous turn. That state does not survive a restart, and
+conversations that alternate on one model can evict each other; name a session
+for either case. If other users on the machine can reach the server, start it
+with `--api-key`, which keeps sharing off for every model whose `config` does
+not set `cacheShareAcrossKeys: true`.
+
+Both endpoints accept a named cache session, which survives tool calls. Name it
+with one of, in order of precedence:
+
+1. the `X-QVAC-KV-Cache-Key` header (sent once),
+2. `metadata.qvac_kv_cache_key` in the body,
+3. OpenAI's `prompt_cache_key` in the body.
+
+A key must be a nonempty string of at most 512 UTF-8 bytes; anything else
+returns `400 invalid_kv_cache_key`. Keys are SHA-256 hashed before filesystem
+use. Use one key per conversation and resend it with the growing history: a
+cache holds one conversation, so conversations that share a key re-read their
+whole prompt each time they alternate. A header or metadata key selects the same
+session on both endpoints. On `/v1/chat/completions` a `prompt_cache_key` is
+combined with the messages up to the first user turn, so a client that sends one
+key per user, as OpenAI suggests, still gets a cache per conversation;
+`prompt_cache_key: null` counts as absent. The QVAC
+plugins for OpenCode and OpenClaw have the host send its session id as
+`prompt_cache_key`; the pi coding agent does so only when
+`PI_CACHE_RETENTION=long` is set. `usage.prompt_tokens` counts the whole prompt
+and `usage.prompt_tokens_details.cached_tokens` the part the cache already held.
+On a keyed request `usage.qvac_cache_tokens` reports SDK cache occupancy.
+Retention is described under
+[KV-cache retention](default.md#kv-cache-retention).
 
 ## `POST /v1/completions`
 
@@ -594,7 +641,7 @@ curl -sS http://127.0.0.1:11435/v1/images/edits \
 
 Response shape matches `/v1/images/generations`.
 
-For models with multi-reference support, including FLUX.2 and Qwen-Image-2.1, send repeated `image[]` files. The server forwards every image in upload order as SDK `init_images`; a single file still uses `init_image`. Configure the model with its required companion files and prediction settings before sending edits.
+For models with multi-reference support, including FLUX.2 and Qwen-Image-2.1, send repeated `image[]` files. The server forwards every image in upload order as SDK `initImages`; a single file still uses `initImage`. Configure the model with its required companion files and prediction settings before sending edits.
 
 ```bash
 curl -sS http://127.0.0.1:11435/v1/images/edits \
@@ -644,7 +691,7 @@ curl -sS http://127.0.0.1:11435/v1/audio/transcriptions \
 
 Configure MOSS with a catalog model such as `MOSS_TRANSCRIBE_DIARIZE_Q8_0`,
 or use `type: moss-transcribe` and a local GGUF `src`. Model `config` accepts
-`maxThreads`, `useGPU` for Metal, and `backendsDir`. MOSS processes whole
+`threads` and `useGpu` for Metal. MOSS processes whole
 recordings and does not support streaming or CoreML sidecars in this integration.
 For Nemotron diarization before registry models are available, configure
 `type: parakeet-transcription` and a local Nemotron 3 Diarization GGUF `src`,
@@ -693,7 +740,7 @@ The recommended shape is the same `"model": "<SDK_CONSTANT>"` shorthand used els
 }
 ```
 
-**Optional full `config`** uses the same **flat** Whisper keys as other `serve.models` Whisper entries (see [changelog example](./changelog/0.2.2/api.md): `language`, `n_threads`, `strategy`, … alongside `contextParams` / `miscConfig` if needed). You may also nest tuning under `whisperConfig`; for **`whispercpp-audio-translation` only**, those keys are merged to the top level before load.
+**Optional full `config`** uses the same **flat** Whisper keys as other `serve.models` Whisper entries (see [changelog example](./changelog/0.2.2/api.md): `language`, `threads`, `strategy`, … alongside `contextParams` / `miscConfig` if needed). You may also nest tuning under `whisperConfig`; for **`whispercpp-audio-translation` only**, those keys are merged to the top level before load.
 
 **Example with extra Whisper tuning (flat keys, same style as transcriptions):**
 
@@ -706,12 +753,12 @@ serve:
       preload: true
       config:
         language: auto
-        n_threads: 4
+        threads: 4
         strategy: greedy
         contextParams:
-          use_gpu: true
+          useGpu: true
         miscConfig:
-          caption_enabled: false
+          captionEnabled: false
 ```
 
 If you need to point at non-registry weights (a local path, `https://…`, `registry://…`, etc.), drop the `model` shorthand and use the explicit `{ "type": "whispercpp-audio-translation", "src": "<weights>" }` form. `src` is passed to `@qvac/sdk` as `modelSrc` verbatim, so it cannot be an SDK constant name in that form — use the `model` shorthand above when you want constant resolution.
@@ -769,7 +816,7 @@ world
 }
 ```
 
-Whisper segments add the metadata the engine reports: `language` (the language the window was decoded in), `no_speech_prob`, `speaker_turn_next` (with `tdrz_enable`) and, with `token_timestamps`, a `token_timestamps` array of `{ text, start, end, probability }` with times in seconds. The top-level `language` is present when every segment that reports one reports the same language.
+Whisper segments add the metadata the engine reports: `language` (the language the window was decoded in), `no_speech_prob`, `speaker_turn_next` (with `tdrzEnable`) and, with `tokenTimestamps`, a `token_timestamps` array of `{ text, start, end, probability }` with times in seconds. The top-level `language` is present when every segment that reports one reports the same language.
 
 ```json
 {
@@ -1072,3 +1119,114 @@ Two generation modes:
 | 404  | `video_not_found`         | Unknown job id                                                                                                                                                                     |
 | 501  | `unsupported_variant`     | `GET …/content?variant=` other than `video`                                                                                                                                        |
 | 503  | `model_not_ready`         | Model not loaded yet                                                                                                                                                               |
+
+## Fine-tuning jobs (`/v1/fine_tuning/jobs`)
+
+LoRA fine-tuning of a `chat` (llama.cpp) model, backed by the SDK's
+`finetune()`. **Admin-only:** every route answers `403 admin_disabled` unless the
+server starts with `--enable-admin`.
+
+| Method | Path                               | Notes                                             |
+| ------ | ---------------------------------- | ------------------------------------------------- |
+| `POST` | `/v1/fine_tuning/jobs`             | Start a job; returns it `queued`                  |
+| `GET`  | `/v1/fine_tuning/jobs`             | List jobs, newest first (`after`, `limit`)        |
+| `GET`  | `/v1/fine_tuning/jobs/{id}`        | Get a job                                         |
+| `POST` | `/v1/fine_tuning/jobs/{id}/cancel` | Cancel a queued, running or paused job            |
+| `POST` | `/v1/fine_tuning/jobs/{id}/pause`  | Pause a running job at a checkpoint               |
+| `POST` | `/v1/fine_tuning/jobs/{id}/resume` | Resume a paused job from its checkpoint           |
+| `GET`  | `/v1/fine_tuning/jobs/{id}/events` | Status changes and per-step metrics, newest first |
+
+1. Upload chat-format JSONL with `POST /v1/files` and `purpose=fine-tune`. Each
+   line is `{"messages": [{"role", "content"}, ...]}` with at least one
+   assistant message.
+2. `POST /v1/fine_tuning/jobs` with `model` and `training_file` (and optionally
+   `validation_file`). The server checks every line, copies the bytes into the
+   job and returns it `queued`.
+3. Poll `GET /v1/fine_tuning/jobs/{id}` or read `.../events` until `succeeded`.
+4. The succeeded job lists the LoRA adapter (GGUF) in `result_files`, as a file
+   with `purpose: "fine-tune-results"`. Download it with
+   `GET /v1/files/{id}/content` and apply it with `config.lora` on a
+   `serve.models` entry.
+
+Only `method.type: "supervised"` is accepted. `n_epochs` maps to the SDK;
+`batch_size` and `learning_rate_multiplier` must be `"auto"` (the trainer batches
+by tokens, and there is no base rate to multiply). QVAC extension fields at the top
+level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
+`lora_modules` and `context_length`.
+
+One job per model at a time (`409 model_busy`); training holds the model
+exclusively, so chat on that alias waits. `pause` keeps a checkpoint that
+`resume` continues from; `cancel` deletes it. Jobs, checkpoints and adapters are
+in memory and a temp directory, and a restart loses them. The store keeps 256
+jobs: a new job drops the oldest finished job whose run has settled, and when
+every job is queued, running, paused or still stopping, create answers
+`429 too_many_jobs`; cancel one first. After a pause that ran past its 30 s
+deadline, a job can show `paused` before the pause call finishes; resume then
+answers `409 job_pausing`, so retry shortly. The adapter file stays
+on disk, outside the in-memory files cap and TTL: `DELETE /v1/files/{id}`
+deletes it, and evicting the job deletes the file.
+
+Beyond OpenAI's API: the QVAC extension fields, and the result file being a
+LoRA adapter rather than a hosted `fine_tuned_model` (always `null`).
+
+| HTTP | `error.code`                                                     | When                                                                    |
+| ---- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 400  | `invalid_file_purpose`                                           | Dataset not uploaded with `purpose: "fine-tune"`                        |
+| 400  | `invalid_training_file` / `invalid_validation_file`              | A line is not a chat example; the message names the line                |
+| 400  | `unsupported_method` / `unsupported_parameter`                   | Non-supervised method, numeric multiplier or batch size, `integrations` |
+| 403  | `admin_disabled` / `origin_not_allowed`                          | Admin opt-in off, or a browser origin outside the allowlist             |
+| 404  | `file_not_found` / `job_not_found`                               | Unknown dataset or job id                                               |
+| 409  | `model_busy`                                                     | The model already has a queued, running or paused job                   |
+| 409  | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action                              |
+| 409  | `job_pausing`                                                    | The pause call has not finished yet; retry the resume shortly           |
+| 429  | `too_many_jobs`                                                  | The store holds 256 jobs and none has finished                          |
+
+## Vector stores
+
+Vector stores run on `@qvac/rag`, on disk next to the model cache. Attach,
+search and file delete embed with the default `embedding` model under
+`serve.models`; a store keeps the embedding model it was first ingested with.
+Listing and reading files only read the store's record and need no model.
+Attach takes UTF-8 text uploaded through `POST /v1/files`.
+
+### Chunking
+
+`chunking_strategy` on `POST /v1/vector_stores` sets the store's default; on
+`POST /v1/vector_stores/{id}/files` it applies to that file only.
+
+| `type`   | Chunks                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| `auto`   | `@qvac/rag` defaults: 256 tokens, 50 overlap (OpenAI's `auto` is 800 / 400)                    |
+| `static` | `max_chunk_size_tokens` (100-4096) and `chunk_overlap_tokens` (at most half of the chunk size) |
+
+A store keeps the default it had when its first file was attached. File objects
+report the chunking they were cut with as a `static` strategy.
+
+Each chunk must also fit one input of the embedding model: the smaller of its
+loaded context and its `batchSize` (default 1024). A 512-token model such as
+GTE-large takes chunks below 512; EmbeddingGemma below 1024. Attach refuses a
+larger chunk size with `chunk_size_too_large`, and so does an ingest whose chunk
+still comes out too long for the model.
+
+### Deviations from the OpenAI spec
+
+- `file_ids` on create is ignored; attach files one at a time.
+- `GET /v1/vector_stores/{id}/files` lists in ingest order; attaching a file again moves it to the end. Every file is `completed`.
+- File delete needs the store's embedding model when the store holds files.
+- `attributes`, search `filters`, `ranking_options` and `rewrite_query` are ignored (logged). There is no `file_batches` route.
+
+### Errors
+
+| HTTP | `error.code`                                                                                                                  | When                                                            |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 400  | `invalid_chunking_strategy`                                                                                                   | Unknown `type`, or `static` values outside the limits above     |
+| 400  | `invalid_limit` / `invalid_order` / `invalid_filter`                                                                          | Bad list query parameter                                        |
+| 400  | `chunk_size_too_large`                                                                                                        | A chunk does not fit the embedding model's input                |
+| 400  | `invalid_cursor`                                                                                                              | `after` / `before` names a file the store does not have         |
+| 400  | `unsupported_file_type` / `empty_file`                                                                                        | Attached file is binary, or empty after trimming                |
+| 400  | `no_embedding_model_configured` / `ambiguous_embedding_model`                                                                 | No single default `embedding` model                             |
+| 400  | `embedding_model_mismatch`                                                                                                    | The store was ingested with another embedding model or config   |
+| 404  | `vector_store_not_found`                                                                                                      | Unknown store                                                   |
+| 404  | `file_not_found`                                                                                                              | Upload not found on attach, or the store does not have the file |
+| 409  | `vector_store_in_use`                                                                                                         | Another server on the same data directory has the store open    |
+| 500  | `vector_store_ingest_failed` / `vector_store_files_failed` / `vector_store_file_delete_failed` / `vector_store_search_failed` | Backend failure                                                 |

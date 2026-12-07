@@ -41,6 +41,7 @@
 #include "addon/PayloadHandler.hpp"
 #include "handlers/FinetuneParamHandlers.hpp"
 #include "handlers/GenerationParamHandlers.hpp"
+#include "model-interface/ImagePixelLimit.hpp"
 #include "model-interface/LlamaFinetuningParams.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/SpeculativeRuntime.hpp"
@@ -264,7 +265,21 @@ inline void parseGenerationParams(
   if (!configObj.has_value()) {
     return;
   }
-  applyGenerationParamHandlers(env, *configObj, prompt.generationParams);
+  js::Object& obj = *configObj;
+  const GenerationParamSource source{
+      .number =
+          [env, &obj](const char* key) {
+            return obj.getOptionalPropertyAs<js::Number, double>(env, key);
+          },
+      .string =
+          [env, &obj](const char* key) {
+            return obj.getOptionalPropertyAs<js::String, std::string>(env, key);
+          },
+      .boolean =
+          [env, &obj](const char* key) {
+            return obj.getOptionalPropertyAs<js::Boolean, bool>(env, key);
+          }};
+  applyGenerationParamHandlers(source, prompt.generationParams);
 }
 
 inline std::vector<std::pair<std::string, js::Object>>
@@ -561,9 +576,12 @@ struct FitResult {
   std::string status;
   std::vector<FitDevice> devices;
   std::optional<FitStats> stats;
+  std::optional<std::string> reason;
 };
 
-inline FitResult unknownResult() { return FitResult{"unknown", {}, {}}; }
+inline FitResult unknownResult(std::string reason) {
+  return FitResult{"unknown", {}, {}, std::move(reason)};
+}
 
 [[noreturn]] inline void throwFitError(
     qvac_errors::general_error::GeneralErrorCode code,
@@ -708,15 +726,22 @@ inline FitResult runFit(FitRequest request) {
   // file-backed, so it would project `fits` for nearly any model.
   if (auto device = configFilemap.find("device");
       device != configFilemap.end() && device->second == "cpu") {
-    return unknownResult();
+    return unknownResult("cpu-load");
   }
 
   common_params loadParams;
   try {
-    // Addon-only key, consumed before llama.cpp's parser sees it, as at load.
+    // Addon-only keys, consumed before llama.cpp's parser sees them, as at
+    // load. image-max-megapixels only bounds decoding, so the fit just
+    // validates it.
+    static_cast<void>(image_pixel_limit::takeMaxPixels(configFilemap));
     const auto speculativeConfig =
         qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
             configFilemap);
+    // Before `spec-type: "auto"` opens the draft model to read its type: a
+    // FIFO would block that open. The load checks it at the same point.
+    qvac_lib_inference_addon_llama::speculative::requireDraftModelFile(
+        speculativeConfig);
     ModelMetaData metadata;
     metadata.parse(modelPath, ADDON_ID);
     auto normalized = load_fit_normalization::normalizeLoadForFit(
@@ -752,8 +777,11 @@ inline FitResult runFit(FitRequest request) {
 
   // Each is a second resident file the projection does not count, so a load
   // carrying one would come back understated.
-  if (!loadParams.lora_adapters.empty() || !loadParams.mmproj.path.empty()) {
-    return unknownResult();
+  if (!loadParams.lora_adapters.empty()) {
+    return unknownResult("lora-adapter");
+  }
+  if (!loadParams.mmproj.path.empty()) {
+    return unknownResult("projector");
   }
 
   llama_model_params mparams = common_model_params_to_llama(loadParams);
@@ -813,33 +841,29 @@ inline FitResult runFit(FitRequest request) {
 
   // Without the fitter the load places nothing, so there is no verdict.
   if (!loadParams.fit_params) {
-    return unknownResult();
+    return unknownResult("fit-disabled");
   }
 
-  // A draft context (MTP, or a DFlash draft model) is fitted next to the
-  // model, as the load does.
+  // A draft context (MTP, or a DFlash or DSpark draft model) is fitted next
+  // to the model, as the load does.
   const auto speculativeFit =
       qvac_lib_inference_addon_llama::speculative::SpeculativeFitModel::create(
           loadParams);
 
-  // The load refuses an external MTP head for another model; so does the
-  // projection, comparing the same header values.
-  if (speculativeFit && speculativeFit->isMtp() &&
-      !speculativeFit->extra()->shares_model) {
-    namespace spec = qvac_lib_inference_addon_llama::speculative;
-    const auto head = spec::readGgufShape(speculativeFit->extra()->path_model);
-    const auto target = spec::readGgufShape(modelPath);
-    const std::string mismatch = spec::mtpHeadMismatch(
-        head.width, target.width, head.vocab, target.vocab);
-    if (!mismatch.empty()) {
-      throwFitError(qvac_errors::general_error::InvalidArgument, mismatch);
-    }
+  // A draft model or MTP head for another model aborts fabric's fit; fabric's
+  // load refuses it with the same header check, so the projection does too.
+  if (const std::string mismatch =
+          common_speculative_draft_mismatch(loadParams, modelPath);
+      !mismatch.empty()) {
+    throwFitError(
+        qvac_errors::general_error::InvalidArgument,
+        "the draft model does not match the model: " + mismatch);
   }
 
   common_params_fit_status status{};
   try {
     status = common_fit_params(
-        modelPath.c_str(),
+        {modelPath},
         &mparams,
         &cparams,
         tensorSplit.data(),
@@ -870,22 +894,24 @@ inline FitResult runFit(FitRequest request) {
   // what the fit cost and only runs once a projection exists.
   std::vector<ggml_backend_dev_t> devices;
   uint32_t resolvedLayers = 0;
+  uint32_t skippedLayers = 0;
   uint32_t trainCtx = 0;
   uint32_t expertCount = 0;
   common_device_memory_data_vec breakdown;
   try {
     breakdown = common_get_device_memory_data(
-        modelPath.c_str(),
+        {modelPath},
         &mparams,
         &cparams,
         devices,
         resolvedLayers,
+        skippedLayers,
         trainCtx,
         expertCount,
         GGML_LOG_LEVEL_INFO);
   } catch (const std::exception&) {
     // A verdict is reported only with the rows it rests on.
-    return unknownResult();
+    return unknownResult("measurement-failed");
   }
   // The figures count the draft side, as the verdict does. A draft model the
   // fit cannot measure stays out of both, as fabric fits without it. An MTP
@@ -920,7 +946,7 @@ inline FitResult runFit(FitRequest request) {
   ggml_backend_dev_t host =
       ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
   if (host == nullptr || breakdown.size() <= devices.size()) {
-    return unknownResult();
+    return unknownResult("host-device-unavailable");
   }
   const bool hostModelEvictable = mparams.load_mode == LLAMA_LOAD_MODE_MMAP;
   FitResult result;
@@ -994,6 +1020,9 @@ inline js_value_t* fitResultObject(js_env_t* env, const FitResult& fit) {
         env, "gpuLayers", js::Number::create(env, fit.stats->gpuLayers));
   }
   result.setProperty(env, "stats", stats);
+  if (fit.reason.has_value()) {
+    result.setProperty(env, "reason", js::String::create(env, *fit.reason));
+  }
   return result;
 }
 

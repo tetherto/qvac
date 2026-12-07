@@ -554,7 +554,8 @@ struct nmt_state* nmtInitState(nmt_context* ctx) {
 #endif
 
   state->logits.reserve(
-      ctx->model.hparams.n_vocab * ctx->model.hparams.n_decoder_ctx);
+      static_cast<size_t>(ctx->model.hparams.n_vocab) *
+      ctx->model.hparams.n_decoder_ctx);
 
   state->batch =
       nmtBatchInit(ctx->model.hparams.n_decoder_ctx, NMT_MAX_DECODERS);

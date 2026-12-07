@@ -27,8 +27,9 @@ graph. See [INTEGRATION.md](./INTEGRATION.md) for the consumer guide.
   exposes `qvac-fabric::headers` and the host helpers
   `qvac_fabric_platform_package()` / `qvac_fabric_module_name()`.
 - **ggml compute backends** — on **Linux, Android, and Windows**, separate shared
-  libraries ship under `prebuilds/<host>/qvac__fabric-<host>/` of the platform
-  package and are loaded at runtime by `qvac_fabric_load_backends()`. On
+  libraries ship beside their native carrier under `prebuilds/<host>/<module>/`
+  in the platform or Linux x64 backend package and are loaded at runtime by
+  `qvac_fabric_load_backends()`. On
   **macOS and iOS** the backends are linked statically inside the `.bare` and
   self-register on load. On **linux-x64** this includes the ROCm/HIP backend
   (`libqvac-ggml-hip.so`, gfx1151) alongside Vulkan; the DL loader skips it on
@@ -39,8 +40,7 @@ graph. See [INTEGRATION.md](./INTEGRATION.md) for the consumer guide.
 
 `@qvac/fabric` is a meta package that ships the one-line `binding.js`, headers
 and CMake config. Each host's runtime and backends live in a version-locked
-platform package, an ordinary addon whose `index.js` is
-`module.exports = require.addon()`:
+platform package, an ordinary Bare addon:
 
 | Host | Package | Module |
 | --- | --- | --- |
@@ -51,6 +51,19 @@ platform package, an ordinary addon whose `index.js` is
 | win32-x64 | `@qvac/fabric-win32-x64` | `qvac__fabric-win32-x64` |
 | android-arm64 | `@qvac/fabric-android-arm64` | `qvac__fabric-android-arm64` |
 | ios (device + simulators) | `@qvac/fabric-ios` | `qvac__fabric-ios` |
+
+Linux x64 distributes CUDA in `@qvac/fabric-linux-x64-cuda`, an exact-version
+**dependency** of `@qvac/fabric-linux-x64`, so installing Fabric still installs
+every backend.
+CPU, HIP, Vulkan, RPC and XDNA remain in the base platform package. Other platforms
+keep their existing layout.
+
+The Linux x64 entry loads the shared runtime and the CUDA carrier addon
+before returning the same Fabric exports. The carrier registers its native
+module directory without loading the GPU backend. Its dependency points back
+to the same version of the base package so `bare-link` can rewrite its
+`DT_NEEDED` on the shared runtime. This version-locked dependency cycle is
+a packaging detail; applications continue to depend on `@qvac/fabric`.
 
 Desktop packages are `os`/`cpu`-filtered `optionalDependencies`, so installers
 pick the right one; do not depend on them directly. Supported installers are
@@ -76,18 +89,24 @@ Linux x64 builds include the AMD XDNA backend and its NPU kernel artifacts.
 The builder needs XRT 2.25 or newer (base, base-dev and npu packages) under
 `/opt/xilinx/xrt`, or at `XILINX_XRT`, and `QVAC_XDNA_IRON_PYTHON` pointing to
 an interpreter with IRON (`mlir-aie` and `llvm-aie`). Set
-`QVAC_XDNA_IRON_VERSION` to that IRON release for binary-cache tracking. The
-Linux x64 triplet tracks the XRT install path and config contents, as well as
-the IRON release, so changing them invalidates cached XDNA builds. CI validates the
-runner-provisioned XRT and installs the pinned IRON environment through
+`QVAC_XDNA_IRON_VERSION` to that IRON build's identity for binary-cache
+tracking. The Linux x64 triplet tracks the XRT install path and config
+contents, as well as that identity, so changing them invalidates cached XDNA
+builds. CI validates the runner-provisioned XRT and selects the IRON bundle
+baked onto the runner, by its id, through
 [setup-xdna](../../.github/actions/setup-xdna/action.yml). Compilation does
 not require NPU hardware.
 
-CUDA and XDNA share `ggml-base-libstdcxx`, a static archive compiled against
-libstdc++ in the same CMake configure. CUDA links its C++ runtime statically;
-XDNA uses the system libstdc++ dynamically to match XRT's C++ ABI. Each module
-embeds the required ggml-base objects. Its `.xclbin` and `.insts.bin` files ship beside it. Hosts
-without XRT skip this optional backend when loading modules.
+CUDA and XDNA link the shared ggml core through its C API. CUDA keeps a
+private static libstdc++; XDNA uses the system shared libstdc++ to match XRT's
+C++ ABI. Neither module embeds another ggml-base. The core provides libc++ for
+Fabric and its libc++ consumers. XDNA's `.xclbin` and `.insts.bin` files ship
+beside the backend; hosts without XRT skip this optional backend when loading
+modules.
+
+Backend logs use the shared core's callback directly, including during module
+scoring and initialization. Replacing or resetting that callback affects every
+module using that core; no per-module logger forwarding is needed.
 
 For a build-only CI check, dispatch
 [Prebuilds (Fabric)](../../.github/workflows/prebuilds-fabric.yml) with
@@ -105,9 +124,21 @@ of `qvac_fabric_backends_dir()` is:
 3. `<runtime dir>` itself (`bare-link`ed layouts, where backends sit next to
    the runtime, including inside an APK).
 
-`qvac_fabric_load_backends()` loads that directory once per process.
+`qvac_fabric_load_backends()` loads that directory and any directories registered
+by the Linux x64 CUDA carrier once per process. The carrier locates its
+own module, so this also works when package managers nest dependencies or
+`bare-pack` relocates them. In flattened `bare-link` output, duplicate directories
+are loaded only once. A non-empty `QVAC_FABRIC_BACKENDS_DIR` remains an exclusive
+override and suppresses the additional package directories.
+CUDA and HIP retain their registration priority ahead of the remaining backends.
 `require('@qvac/fabric')` exposes the same two calls as `backendsDir()` and
 `loadBackends()`.
+
+The npm release workflow stages the backend packages alongside the platform
+packages and checks every compressed tarball against a 190 MB budget before
+publishing any of them. The meta package publishes after all staged packages.
+New backend package names need the same npm publishing authorization as the
+existing platform packages.
 
 ## Architecture
 
@@ -142,15 +173,21 @@ of `qvac_fabric_backends_dir()` is:
   addon (see INTEGRATION.md Step 5). Besides `backendsDir()` and
   `loadBackends()`, all inference happens through the consumer's own C++ code
   against the shipped headers.
-- **One C++ runtime (Linux)** — the module embeds libc++ and exports the Itanium
-  C++ ABI under the ELF version node `QVAC_FABRIC_ABI_1`. Consumer addons link
-  with `-nostdlib++` and record a `DT_VERNEED` on that node, which is what keeps
-  their `__cxa_*` / typeinfo references from binding to the GNU `libstdc++.so.6`
-  that the `bare` executable brings into the process' global lookup scope. The
+- **One C++ runtime (Linux)** — shared ggml-base embeds libc++ and exports the
+  Itanium C++ ABI under `QVAC_GGML_BASE_ABI_1`. Fabric and its libc++ consumers
+  link with `-nostdlib++` and record versioned imports from that provider. The
   node name is part of the ABI: renaming it requires rebuilding every consumer.
-  See `symbols.map` and `arch/qips/linux-fabric-libcxx-ownership.md`.
-- **Backends** — ggml compute backends are self-contained: each links its own
-  ggml statically and imports no `ggml_*` from the module that `dlopen`s it.
+  The export map lives in `ggml/src/shared-core.map` in qvac-fabric-llm.cpp.
+- **Windows CRT compatibility** — Fabric ships Release MSVC runtime DLLs beside
+  its entry point. A native consumer's shared-core CMake import checks their
+  file versions against its selected build tools' redistributables and rejects
+  older or missing DLLs. When tools require a newer CRT, rebuild and release
+  Fabric and raise the consumer's minimum Fabric version, or build with
+  compatible tools. App-local DLLs are serviced through package releases;
+  Windows Update does not update those copies. Debug runtimes are not shipped.
+
+- **Backends** — dynamically loaded ggml modules link the same shared core.
+  CUDA and XDNA use its C API while retaining their GNU runtime isolation.
 
 ## Build
 
@@ -182,3 +219,16 @@ loaded.
 | Windows | (default MSVC) | dynamic `.dll` under `prebuilds/<host>/qvac__fabric-<host>/` |
 | Android | `arm64-android` | shared `.so` under `prebuilds/<host>/qvac__fabric-<host>/` |
 | iOS | `arm64-ios` | static inside `.bare` |
+
+### Optional WebGPU build
+
+Pass `-D VCPKG_MANIFEST_FEATURES=webgpu` to `bare-make generate` when building
+Fabric, then build, install and run `npm run link:platform`. Build speech and
+LLM consumers against this platform package. The default published runtime
+does not include WebGPU; consumers do not build or ship a separate backend.
+
+The shared-core migration and its package-boundary tests are described
+in [the regression guide](test/regression/README.md#shared-core-packaging).
+Dynamic-backend Fabric builds use the shared ggml core by default. The shared
+addon helpers link consumers to that core; rebuild native consumers against the
+matching Fabric release.
