@@ -90,7 +90,7 @@ export type MappedAddonEvent = {
 };
 /**
  * Normalize a raw binding event into `Output` / `Error` / `JobEnded` /
- * `FinetuneProgress`, or `null` to drop it.
+ * `FinetuneProgress` / `Logprobs`, or `null` to drop it.
  */
 export declare function mapAddonEvent(rawEvent: unknown, rawData: unknown, rawError: unknown): MappedAddonEvent | null;
 /**

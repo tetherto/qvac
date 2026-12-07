@@ -98,6 +98,8 @@ public:
     GenerationParams generationParams;
     std::vector<std::vector<uint8_t>> media;
     std::function<void(const std::string&)> outputCallback;
+    /// Receives each token's log-probabilities when `top_logprobs` is set.
+    TokenLogprobsCallback logprobsCallback;
     LlmContext::CancelRequested cancelRequested;
     LlamaFinetuner::ProgressCallback progressCallback;
     LlamaFinetuner::ControlCallback controlCallback;
@@ -497,6 +499,8 @@ private:
   };
 
   ResolvedPrompt resolveChatAndTools(const Prompt& prompt);
+  static void
+  rejectSpeculativeLogprobs(const Prompt& prompt, const LlmContext& context);
 
   /**
    * The Format prompt method. It formats the prompt json to chat messages.

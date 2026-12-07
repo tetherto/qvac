@@ -1611,3 +1611,36 @@ test('a prompt submitted while another decodes keeps its first token 20x', async
     await model.unload()
   }
 })
+
+test('browser Logprobs events reach the response before the token text', async (t) => {
+  const logprobs = {
+    type: 'token_logprobs',
+    id: 7,
+    text: 'a',
+    logprob: -0.1,
+    topLogprobs: [{ id: 7, text: 'a', logprob: -0.1 }]
+  }
+  const isolated = isolatedBinding(
+    fakeEngine((emit, [native, id]) => {
+      emit(native, id, 'Logprobs', JSON.stringify(logprobs))
+      emit(native, id, 'Output', 'a')
+      emit(native, id, 'JobEnded', '{}')
+      return 0
+    })
+  )
+  const model = await publicModel(isolated)
+  const seen = []
+  const response = await model.run([{ role: 'user', content: 'hi' }], {
+    generationParams: { top_logprobs: 1 }
+  })
+  response.on('logprobs', (entry) => seen.push(['logprobs', entry]))
+  response.onUpdate((text) => seen.push(['output', text]))
+  await response.await()
+
+  t.alike(seen, [
+    ['logprobs', logprobs],
+    ['output', 'a']
+  ])
+  t.alike(response.logprobs, [logprobs])
+  await model.unload()
+})

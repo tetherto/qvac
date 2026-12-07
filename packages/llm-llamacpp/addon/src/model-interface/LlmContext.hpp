@@ -62,6 +62,8 @@ struct GenerationParams {
   std::optional<bool> parallel_tool_calls;
   // Render-time: leave the trailing assistant message open and continue it.
   std::optional<bool> continue_final_message;
+  // Per-token log-probabilities; not a sampler setting.
+  std::optional<int> top_logprobs;
 
   // Reports overrides that need `applyGenerationParamsToContext` (sampler /
   // common_params rebuild). `tool_choice` is excluded because it
@@ -383,6 +385,13 @@ public:
    */
   virtual void setRenderOverrides(RenderOverrides overrides) {
     (void)overrides;
+  }
+
+  /// Reports the top @p topK log-probabilities of each sampled token to
+  /// @p callback; 0 turns it off. Set and cleared like the render overrides.
+  virtual void setTokenLogprobs(int topK, TokenLogprobsCallback callback) {
+    (void)topK;
+    (void)callback;
   }
 
   /**

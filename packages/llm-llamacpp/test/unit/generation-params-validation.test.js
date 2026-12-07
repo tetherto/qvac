@@ -200,6 +200,38 @@ test('named reasoning effort is validated and forwarded with a token budget', as
   t.is(params.reasoning_budget, 128)
 })
 
+test('top_logprobs must be an integer from 1 to 50', async (t) => {
+  const model = createModel()
+  const prompt = [{ role: 'user', content: 'a' }]
+  for (const topLogprobs of [0, 51, 1.5, -1, '5', NaN]) {
+    await t.exception.all(
+      () => model.run(prompt, { generationParams: { top_logprobs: topLogprobs } }),
+      /top_logprobs must be an integer from 1 to 50/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  for (const topLogprobs of [1, 50]) {
+    await model.run(prompt, { generationParams: { top_logprobs: topLogprobs } })
+    t.is(model.addon.runJob.lastArgs[0][0].generationParams.top_logprobs, topLogprobs)
+  }
+})
+
+test('top_logprobs is refused in a batch run', async (t) => {
+  const model = createModel()
+  await t.exception.all(
+    () =>
+      model.run([
+        {
+          prompt: [{ role: 'user', content: 'a' }],
+          runOptions: { generationParams: { top_logprobs: 3 } }
+        }
+      ]),
+    /top_logprobs is not supported in a batch run/
+  )
+  t.is(model.addon.runJob.called, false)
+})
+
 test('continue_final_message must be a boolean and needs a final assistant message', async (t) => {
   const model = createModel()
   const user = { role: 'user', content: 'Which agent?' }

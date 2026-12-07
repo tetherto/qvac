@@ -129,7 +129,7 @@ export type MappedAddonEvent = {
 
 /**
  * Normalize a raw binding event into `Output` / `Error` / `JobEnded` /
- * `FinetuneProgress`, or `null` to drop it.
+ * `FinetuneProgress` / `Logprobs`, or `null` to drop it.
  */
 export function mapAddonEvent(
   rawEvent: unknown,
@@ -170,6 +170,9 @@ export function mapAddonEvent(
   // Per-iteration finetune metrics.
   if (dataRecord && dataRecord.type === "finetune_progress") {
     return { type: "FinetuneProgress", data: rawData, error: null };
+  }
+  if (dataRecord && dataRecord.type === "token_logprobs") {
+    return { type: "Logprobs", data: rawData, error: null };
   }
   if (
     dataRecord &&

@@ -1262,6 +1262,8 @@ SequenceStepResult TextLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }

@@ -43,7 +43,7 @@ interface LlmLlamacpp {
      * default for `parallel >= 2`). Use `response.cancel()` to cancel just
      * that call's job or batch group.
      */
-    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
     run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
     finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
     /**
@@ -550,6 +550,25 @@ declare namespace LlmLlamacpp {
         /** Tool definitions, as `run()` takes them. A name also in `history` rejects. */
         tools?: ChatFunctionDefinition[];
     }
+    /** One token and its log-probability (natural log). */
+    interface TokenLogprob {
+        id: number;
+        /** The token's text, special tokens rendered; may be a partial UTF-8 character. */
+        text: string;
+        logprob: number;
+    }
+    /**
+     * Emitted as `response.on("logprobs", cb)` for each generated token when
+     * `generationParams.top_logprobs` is set, before that token's text, and
+     * kept in `response.logprobs`.
+     * Computed from the raw logits (log-softmax over the whole vocabulary),
+     * before temperature, grammar or any other sampler.
+     */
+    interface TokenLogprobs extends TokenLogprob {
+        type: "token_logprobs";
+        /** The `top_logprobs` most likely tokens, most likely first. */
+        topLogprobs: TokenLogprob[];
+    }
     interface GenerationParams {
         temp?: number;
         top_p?: number;
@@ -621,6 +640,13 @@ declare namespace LlmLlamacpp {
          * or a `tool_choice` that demands a call.
          */
         continue_final_message?: boolean;
+        /**
+         * Report, for each generated token, the sampled token and this many most
+         * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+         * `TokenLogprobs`). Not supported in a batch `run()` or with
+         * speculative decoding.
+         */
+        top_logprobs?: number;
     }
     interface RunOptions {
         /**
@@ -701,6 +727,14 @@ declare namespace LlmLlamacpp {
     interface BatchResult {
         id: string;
         output: string;
+    }
+    /** What a single `run()` resolves to. */
+    interface RunResponse extends InferQvacResponse {
+        /**
+         * Every `"logprobs"` event of this run so far, in order, so they can be
+         * read after `await()`. Empty without `generationParams.top_logprobs`.
+         */
+        logprobs: TokenLogprobs[];
     }
     interface BatchResponse extends InferQvacResponse {
         ids: string[];
