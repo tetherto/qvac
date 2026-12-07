@@ -178,8 +178,7 @@ deleted without warning:
 ## Other qvac repos
 
 Coverage is managed centrally: a repo is added to the bot's scope, not given a workflow
-of its own. Don't add a caller for `reusable-branch-cleanup.yml`: it would run a second
-pruner with its own ledger and acks.
+of its own.
 
 ---
 
