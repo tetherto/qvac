@@ -7,7 +7,12 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { modelEnv, PKG } from './model-env.mjs'
+import { stagedErrors, suiteModels } from './staged-guard.mjs'
 import { tee } from './tee.mjs'
+
+// One entry per model whose integration parity must not skip once its artefacts are staged, shape in
+// staged-guard.mjs. Each entry's `required` is the line its test prints after a parity run.
+export const STAGED_SUITES = []
 
 export const MODELS = {
   QVAC_VLA_MODEL: 'smolvla-libero-vision-q8.gguf',
@@ -16,7 +21,13 @@ export const MODELS = {
   PI05_TEST_ACTIVATIONS: 'pi05-activations.safetensors',
   PI05_TEST_ACTIONS_2CAM: 'pi05-activations-2cam.safetensors',
   GROOT_TEST_GGUF: 'groot-multi-q8_vf16.gguf',
-  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors'
+  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
+  ...suiteModels(STAGED_SUITES)
+}
+
+// Errors for every staged suite whose parity test never ran.
+export function check({ log, env, suites = STAGED_SUITES }) {
+  return stagedErrors(log.split('\n'), env, suites)
 }
 
 // The suite's performance reports, into the run's step summary; passing or not, as the workflow step did.
@@ -59,6 +70,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   })
   renderPerfSummary()
   if (run.code !== 0) process.exit(run.code)
+  const errors = check({ log: run.log, env })
+  if (errors.length) {
+    for (const e of errors) console.log(`::error::${e}`)
+    process.exit(1)
+  }
   if (backend === 'cuda') {
     execFileSync('bare', ['test/integration/backend-selection.test.js', '--exit'], {
       cwd: PKG,
