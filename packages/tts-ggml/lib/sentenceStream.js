@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SentenceStreamer = exports.EVERY_CHUNK_STREAM_STATS = exports.LAST_REPORTED_STREAM_STATS = void 0;
+exports.abortError = abortError;
 exports.normalizeError = normalizeError;
 exports.ttsOutputDebugString = ttsOutputDebugString;
 exports.isAudioOutputEvent = isAudioOutputEvent;
@@ -41,6 +42,18 @@ exports.EVERY_CHUNK_STREAM_STATS = [
     "decoderOnCoreml",
     "dacOnCoreml",
 ];
+/** The error an aborted request fails with, as QvacResponse builds it. */
+function abortError(signal) {
+    const reason = signal.reason;
+    if (reason instanceof Error)
+        return reason;
+    if (reason !== undefined && reason !== null) {
+        // String() as QvacResponse uses it, so both paths word the error alike.
+        // eslint-disable-next-line @typescript-eslint/no-base-to-string
+        return new Error(`Aborted: ${String(reason)}`);
+    }
+    return new Error("Aborted");
+}
 function normalizeError(error) {
     return typeof error === "string"
         ? error
@@ -270,8 +283,11 @@ class SentenceStreamer {
     constructor(host) {
         this.host = host;
     }
-    streamChunks(chunks, jobFields) {
-        const response = this.host.startJob();
+    streamChunks(chunks, jobFields, signal) {
+        const response = this.host.startJob(signal);
+        // An already-aborted request fails its response without native dispatch.
+        if (signal?.aborted)
+            return response;
         const context = {
             chunks,
             chunkIdx: 0,
@@ -280,11 +296,14 @@ class SentenceStreamer {
             jobFields,
         };
         this.ctx = context;
+        this.stopOnAbort(context, response, signal);
         void this.driveChunks(context).catch((error) => this.abort(context, error));
         return response;
     }
-    streamText(source, jobFields) {
-        const response = this.host.startJob();
+    streamText(source, jobFields, signal) {
+        const response = this.host.startJob(signal);
+        if (signal?.aborted)
+            return response;
         const context = {
             textStreamMode: true,
             asyncTextSource: source,
@@ -295,6 +314,7 @@ class SentenceStreamer {
             jobFields,
         };
         this.ctx = context;
+        this.stopOnAbort(context, response, signal);
         void this.driveText(context, source).catch((error) => this.abort(context, error));
         return response;
     }
@@ -351,6 +371,26 @@ class SentenceStreamer {
             this.host.endJob(computeSentenceStreamStats(context.chunks, context.acc, this.host.countsFrames()));
         }
         return true;
+    }
+    /**
+     * An abort ends the stream where it is: the chunk in flight is released and
+     * no further chunk is dispatched. The response fails with the abort reason
+     * on its own, and the host stops the native work.
+     */
+    stopOnAbort(context, response, signal) {
+        if (!signal)
+            return;
+        const onAbort = () => {
+            if (context !== this.ctx)
+                return;
+            this.rejectActiveChunk(abortError(signal));
+            this.ctx = null;
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        void response
+            .await()
+            .catch(() => { })
+            .finally(() => signal.removeEventListener("abort", onAbort));
     }
     abort(context, error) {
         if (context !== this.ctx)

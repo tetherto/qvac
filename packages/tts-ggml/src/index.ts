@@ -51,12 +51,12 @@ import {
 } from "./lib/engines/parler";
 import {
   ExclusiveResponseQueue,
-  resolveExclusiveRunner,
-  type ExclusiveRunner,
+  type SettlingResponse,
 } from "./lib/exclusiveQueue";
 import { resolveJobFields, type JobFields } from "./lib/jobFields";
+import { NativeJobTracker } from "./lib/nativeJobs";
 import { PocketLifecycle } from "./lib/pocketLifecycle";
-import { applyReloadableConfig } from "./lib/reload";
+import { prepareReload } from "./lib/reload";
 import {
   normalizeError,
   normalizeTextStream,
@@ -119,8 +119,13 @@ class TTSGgml {
   addon: unknown;
 
   private readonly _job: JobHandler;
-  private readonly _runExclusive: ExclusiveRunner;
-  private readonly _exclusiveStreams = new ExclusiveResponseQueue();
+  /** The one slot every synthesis entry point takes under `exclusiveRun`. */
+  private readonly _exclusive = new ExclusiveResponseQueue(() =>
+    this._nativeIdle(),
+  );
+  /** The native cancel the last abort started; the exclusive slot waits for it. */
+  private _abortCancel: Promise<void> = Promise.resolve();
+  private readonly _nativeJobs = new NativeJobTracker();
   /** Everything resolved from the constructor options; reload rewrites parts of it. */
   private readonly _setup: EngineSetup;
   private readonly _sentenceStream: SentenceStreamer;
@@ -145,13 +150,12 @@ class TTSGgml {
       cancel: () =>
         this._pocket ? this.cancel() : this._optionalAddon()?.cancel(),
     });
-    this._runExclusive = resolveExclusiveRunner(this.exclusiveRun);
     this._lazySessionLoading = resolveDefaultLazySessionLoading(
       options.lazySessionLoading,
     );
     this._setup = resolveEngineSetup(options);
     this._sentenceStream = new SentenceStreamer({
-      startJob: () => this._job.start() as SentenceStreamResponse,
+      startJob: (signal) => this._startJob(signal) as SentenceStreamResponse,
       dispatchJob: (job) => this._dispatchJob(job),
       endJob: (stats) => this._events.endJob(stats),
       failJob: (error) => this._job.fail(error),
@@ -239,18 +243,23 @@ class TTSGgml {
   ): Promise<
     QvacResponse<TTSOutputChunk & SentenceStreamChunkMeta>
   > {
-    await this._pocket?.waitCancel();
+    // Only Pocket waits here, so the other engines queue in call order.
+    if (this._pocket) await this._pocket.waitCancel();
     this._pocket?.checkReload();
     if (input?.streamOutput === true && this._setup.engineType !== ENGINE_POCKET) {
       assertSentenceStreamingAllowed(this._setup, "run with streamOutput");
       const text = requireStreamOutputText(input.input);
       const jobFields = resolveJobFields(this._setup, input, "run");
-      const { locale, maxChunkScalars } = input;
-      return this._startStream(() =>
-        this._runStreamOrchestrator(text, { locale, maxChunkScalars }, jobFields),
+      const { locale, maxChunkScalars, signal } = input;
+      return this._startExclusive(() =>
+        this._runStreamOrchestrator(
+          text,
+          { locale, maxChunkScalars, signal },
+          jobFields,
+        ),
       );
     }
-    return this._runExclusive(() => this._runInternal(input));
+    return this._startExclusive(() => this._runInternal(input));
   }
 
   /**
@@ -263,13 +272,14 @@ class TTSGgml {
   ): Promise<
     QvacResponse<TTSOutputChunk & SentenceStreamChunkMeta>
   > {
-    await this._pocket?.waitCancel();
+    // Only Pocket waits here, so the other engines queue in call order.
+    if (this._pocket) await this._pocket.waitCancel();
     this._pocket?.checkReload();
     const normalized =
       options == null || typeof options !== "object" ? {} : options;
     assertNoPerCallParlerCoreml(normalized, "runStream");
     if (this._setup.engineType === ENGINE_POCKET) {
-      return this._startStream(() =>
+      return this._startExclusive(() =>
         this._runStreamOrchestrator(
           text,
           normalized,
@@ -282,6 +292,7 @@ class TTSGgml {
       streamOutput: true,
       locale: normalized.locale,
       maxChunkScalars: normalized.maxChunkScalars,
+      signal: normalized.signal,
       ...((pickParlerDescFields(normalized) ?? {}) as ParlerJobSource),
       ...(pickAudio8VoiceFields(normalized) ?? {}),
       ...(normalized.instruct === undefined
@@ -303,7 +314,8 @@ class TTSGgml {
   ): Promise<
     QvacResponse<TTSOutputChunk & SentenceStreamChunkMeta>
   > {
-    await this._pocket?.waitCancel();
+    // Only Pocket waits here, so the other engines queue in call order.
+    if (this._pocket) await this._pocket.waitCancel();
     this._pocket?.checkReload();
     assertSentenceStreamingAllowed(this._setup, "runStreaming");
     const jobFields = resolveJobFields(this._setup, options, "runStreaming");
@@ -319,17 +331,58 @@ class TTSGgml {
         language: this._setup.config.language,
       });
     }
-    return this._startStream(() => {
+    return this._startExclusive(() => {
       this._pocket?.checkRequest();
-      return this._sentenceStream.streamText(normalized, jobFields);
+      return this._sentenceStream.streamText(
+        normalized,
+        jobFields,
+        options?.signal,
+      );
     });
   }
 
-  /** Streams line up behind each other under `exclusiveRun`; otherwise they start at once. */
-  private _startStream(
-    run: () => SentenceStreamResponse,
-  ): SentenceStreamResponse | Promise<SentenceStreamResponse> {
-    return this.exclusiveRun ? this._exclusiveStreams.enqueue(run) : run();
+  /**
+   * Starts a request. Under `exclusiveRun` it waits for the slot and keeps it
+   * until its response settles; otherwise it starts at once.
+   */
+  private async _startExclusive<T extends SettlingResponse>(
+    start: () => T | Promise<T>,
+  ): Promise<T> {
+    if (!this.exclusiveRun) return start();
+    return this._exclusive.enqueue(start);
+  }
+
+  /**
+   * Opens the job's response. An abort fails it with the signal's reason and
+   * stops the native work it started.
+   */
+  private _startJob(signal: AbortSignal | undefined): QvacResponse<unknown> {
+    if (!signal || signal.aborted) return this._job.start({ signal });
+    const opened: { response?: QvacResponse<unknown> } = {};
+    // Registered before the response's own listener, so it still sees the
+    // response active; the cancel runs once the response has failed.
+    const onAbort = (): void => {
+      const { response } = opened;
+      if (response === undefined || this._job.active !== response) return;
+      this._abortCancel = Promise.resolve()
+        .then(() => this.cancel())
+        .catch((error: unknown) =>
+          this._getLogger().error("Cancelling an aborted request failed", error),
+        );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    const response = this._job.start({ signal });
+    opened.response = response;
+    void response
+      .await()
+      .catch(() => {})
+      .finally(() => signal.removeEventListener("abort", onAbort));
+    return response;
+  }
+
+  private async _nativeIdle(): Promise<void> {
+    await this._abortCancel;
+    await this._nativeJobs.idle();
   }
 
   private _runStreamOrchestrator(
@@ -344,7 +397,7 @@ class TTSGgml {
       this._setup.config.language,
     );
     this._pocket?.checkRequest();
-    return this._sentenceStream.streamChunks(chunks, jobFields);
+    return this._sentenceStream.streamChunks(chunks, jobFields, options.signal);
   }
 
   private async _load(): Promise<void> {
@@ -390,6 +443,11 @@ class TTSGgml {
   private async _unloadModel(): Promise<void> {
     await this.cancel();
     this._sentenceStream.fail("Model was unloaded");
+    await this._releaseAddon();
+  }
+
+  /** Destroys the native instance; the wrapper is unloaded from then on. */
+  private async _releaseAddon(): Promise<void> {
     const addon = this._optionalAddon();
     try {
       if (addon) await addon.destroyInstance();
@@ -398,6 +456,7 @@ class TTSGgml {
         this.addon = null;
         this.state.configLoaded = false;
         this.state.weightsLoaded = false;
+        this._nativeJobs.reset();
       }
     }
   }
@@ -424,9 +483,11 @@ class TTSGgml {
     // the caller's reason and stops native work behind the completion barrier.
     const pocketSignal =
       this._pocket && signal && !signal.aborted ? signal : undefined;
-    const response = this._job.start({
-      signal: pocketSignal ? undefined : signal,
-    }) as QvacResponse<TTSOutputChunk>;
+    const response = (
+      this._pocket
+        ? this._job.start({ signal: pocketSignal ? undefined : signal })
+        : this._startJob(signal)
+    ) as QvacResponse<TTSOutputChunk>;
     if (signal?.aborted) return response;
     if (pocketSignal) this._pocket?.attachAbort(response, pocketSignal);
     try {
@@ -450,14 +511,17 @@ class TTSGgml {
   ): void {
     this._pocket?.onNativeEvent(data, error);
     this._events.route(event, data, error);
+    this._nativeJobs.observe(data, error);
   }
 
   private async _dispatchJob(input: TTSJobData): Promise<void> {
     const addon = this._requireAddon();
-    if (this._setup.engineType === ENGINE_AUDIO8 && this._sentenceStream.ctx) {
-      return addon.runJob({ ...input, streamOutput: true });
-    }
-    return this._pocket ? this._pocket.runJob(addon, input) : addon.runJob(input);
+    return this._nativeJobs.track(() => {
+      if (this._setup.engineType === ENGINE_AUDIO8 && this._sentenceStream.ctx) {
+        return addon.runJob({ ...input, streamOutput: true });
+      }
+      return this._pocket ? this._pocket.runJob(addon, input) : addon.runJob(input);
+    });
   }
 
   async warmUp(text: string): Promise<void> {
@@ -465,11 +529,11 @@ class TTSGgml {
       throw new Error("warmUp is supported by Supertonic only");
     }
     if (typeof text !== "string") throw new Error("warmUp text must be a string");
-    await this._runExclusive(async () => {
+    const response = await this._startExclusive(async () => {
       await this._job.active?.await().catch(() => {});
-      const response = await this._runInternal({ input: text, type: "warmUp" });
-      await response.await();
+      return this._runInternal({ input: text, type: "warmUp" });
     });
+    await response.await();
   }
 
   async cancel(): Promise<void> {
@@ -486,20 +550,36 @@ class TTSGgml {
       newConfig,
     );
     if (this._pocket) return this._pocket.reload(newConfig);
-    const parameters = applyReloadableConfig(this._setup, newConfig);
-    await this.cancel();
-    this._sentenceStream.fail("Model was reloaded");
-    const existingAddon = this._optionalAddon();
-    if (existingAddon) await existingAddon.destroyInstance();
-    const addon = this._spawnAddon(parameters);
-    this.addon = addon;
+    if (this.state.destroyed) {
+      throw new QvacErrorAddonTTSGgml({
+        code: ERR_CODES.FAILED_TO_LOAD,
+        adds: "instance was destroyed",
+      });
+    }
+    const { parameters, restore } = prepareReload(this._setup, newConfig);
     try {
-      await addon.activate();
+      await this.cancel();
+      this._sentenceStream.fail("Model was reloaded");
+      await this._releaseAddon();
+      const addon = this._spawnAddon(parameters);
+      this.addon = addon;
+      try {
+        await addon.activate();
+      } catch (error) {
+        if (this.addon === addon) this.addon = null;
+        try {
+          await addon.destroyInstance();
+        } catch {}
+        throw error;
+      }
     } catch (error) {
-      if (this.addon === addon) this.addon = null;
-      await addon.destroyInstance();
+      // The instance stays unloaded with the configuration that last loaded,
+      // so load() brings that back.
+      restore();
       throw error;
     }
+    this.state.configLoaded = true;
+    this.state.weightsLoaded = true;
   }
 
   static getModelKey(_params?: unknown): string {

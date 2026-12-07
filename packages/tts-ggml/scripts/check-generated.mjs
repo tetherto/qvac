@@ -1,8 +1,12 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+
+const { npmCommand } = createRequire(import.meta.url)('./npm-cli.js')
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceRoot = path.join(packageRoot, 'src')
@@ -67,13 +71,39 @@ const trackedGeneratedOutputs = trackedResult.stdout
 
 const generatedOutputs = [...new Set([...expectedOutputs, ...trackedGeneratedOutputs])].sort()
 
-for (const outputPath of generatedOutputs) {
-  fs.rmSync(path.join(packageRoot, outputPath), { force: true })
+// The outputs are rebuilt from scratch, so a stale file cannot pass for a
+// generated one; until the build has written them, a copy stands by to put
+// back.
+const snapshotRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-ggml-generated-'))
+let built = false
+try {
+  for (const outputPath of generatedOutputs) {
+    const outputFile = path.join(packageRoot, outputPath)
+    if (!fs.existsSync(outputFile)) continue
+    const snapshotFile = path.join(snapshotRoot, outputPath)
+    fs.mkdirSync(path.dirname(snapshotFile), { recursive: true })
+    fs.copyFileSync(outputFile, snapshotFile)
+    fs.rmSync(outputFile)
+  }
+  const [command, args] = npmCommand(['run', 'build:ts'])
+  const buildResult = run(command, args, { stdio: 'inherit' })
+  if (buildResult.status !== 0) process.exitCode = buildResult.status ?? 1
+  else built = true
+} finally {
+  if (!built) restoreOutputs()
+  fs.rmSync(snapshotRoot, { recursive: true, force: true })
 }
+if (!built) process.exit(process.exitCode || 1)
 
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const buildResult = run(npmCommand, ['run', 'build:ts'], { stdio: 'inherit' })
-if (buildResult.status !== 0) process.exit(buildResult.status ?? 1)
+function restoreOutputs () {
+  for (const outputPath of generatedOutputs) {
+    const snapshotFile = path.join(snapshotRoot, outputPath)
+    if (!fs.existsSync(snapshotFile)) continue
+    const outputFile = path.join(packageRoot, outputPath)
+    fs.mkdirSync(path.dirname(outputFile), { recursive: true })
+    fs.copyFileSync(snapshotFile, outputFile)
+  }
+}
 
 const statusResult = run('git', [
   'status',

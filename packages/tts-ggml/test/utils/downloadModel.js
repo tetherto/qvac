@@ -1888,13 +1888,14 @@ async function ensureCangjieTsv(options = {}) {
 
   const tsvPath = path.join(requestedDir, fileName)
   const jsonPath = path.join(requestedDir, 'Cangjie5_TC.json')
+  // The revision test/integration/models.manifest.json stages for CI.
   const cangjieJsonUrl =
-    'https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/main/Cangjie5_TC.json'
+    'https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5/Cangjie5_TC.json'
 
   console.log(' Downloading Cangjie5_TC.json...')
   const dl = await ensureFileDownloaded(cangjieJsonUrl, jsonPath)
   if (!dl.success || !fs.existsSync(jsonPath)) {
-    console.log(' Cangjie JSON download failed; zh synthesis will be skipped.')
+    console.log(' Cangjie JSON download failed.')
     return { success: false, path: null, targetDir: requestedDir }
   }
 

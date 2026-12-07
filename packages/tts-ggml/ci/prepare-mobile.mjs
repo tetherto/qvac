@@ -71,11 +71,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const words = (env.BENCHMARK_ARGS ?? '').split(/\s+/).filter(Boolean)
   const benchmark = words.length > 0
   const row = benchmarkRow(words)
-  try {
-    sh('npm', ['run', 'test:mobile:validate'])
-  } catch {
-    console.log('::warning::test:mobile:validate failed; the mobile tests may be stale')
-  }
+  // Stale runners or a runner no shard accounts for fail preparation: the
+  // device run would otherwise skip that module and still pass.
+  sh('node', ['scripts/validate-mobile-tests.js'])
   const android = env.PLATFORM === 'Android'
   if (android || benchmark) sh('node', ['scripts/generate-mobile-model-manifest.js'])
   if (benchmark) {

@@ -83,3 +83,27 @@ test('integration.auto.cjs may only run integration modules that exist', (t) => 
   assert.equal(problems.length, 1)
   assert.match(problems[0], /runs '\.\.\/integration\/removed\.test\.js', which does not exist/)
 })
+
+test('a desktop-only package reachable from the mobile bundle is rejected', (t) => {
+  const problems = problemsForFixture(t, {
+    'test/mobile/integration.auto.cjs': "runIntegrationModule('../integration/wer.test.js', options)\n",
+    'test/integration/wer.test.js': "const { loadWhisper } = require('../utils/whisper')\n",
+    'test/utils/whisper.js': "const metrics = require('./metrics')\nrequire('@qvac/asr-ggml')\n",
+    'test/utils/metrics.js': "require('@qvac/asr-ggml/binding')\n",
+    'test/utils/desktop-only.js': "require('@qvac/asr-ggml')\n"
+  })
+
+  assert.deepEqual(problems.length, 2, problems.join('\n'))
+  assert.match(problems[0], /^test\/utils\/metrics\.js requires '@qvac\/asr-ggml\/binding'/)
+  assert.match(problems[1], /^test\/utils\/whisper\.js requires '@qvac\/asr-ggml', .*ADDON_NOT_FOUND/)
+})
+
+test('a computed desktop-only specifier stays out of the mobile bundle', (t) => {
+  const problems = problemsForFixture(t, {
+    'test/mobile/integration.auto.cjs': "runIntegrationModule('../integration/wer.test.js', options)\n",
+    'test/integration/wer.test.js': "require('../utils/whisper.js')\n",
+    'test/utils/whisper.js': "const name = ['@qvac', 'asr-ggml'].join('/')\nrequire(name)\n"
+  })
+
+  assert.deepEqual(problems, [])
+})

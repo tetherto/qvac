@@ -1,0 +1,222 @@
+'use strict'
+
+// exclusiveRun serializes every synthesis entry point until the response has
+// settled and the native side is idle, and an AbortSignal cancels plain and
+// streaming requests alike.
+
+const test = require('brittle')
+const TTSGgml = require('../../index.js')
+const { TTSInterface } = require('../../tts.js')
+const MockedBinding = require('../mock/MockedBinding.js')
+const process = require('bare-process')
+
+global.process = process
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 1))
+
+const settle = (response) =>
+  response.await().then(
+    () => 'ok',
+    (error) => error.message
+  )
+
+// A structural signal: Bare has no global AbortController.
+function abortable(reason = new Error('Caller aborted')) {
+  const listeners = new Set()
+  const signal = {
+    aborted: false,
+    reason,
+    addEventListener: (_, listener) => listeners.add(listener),
+    removeEventListener: (_, listener) => listeners.delete(listener)
+  }
+  return {
+    signal,
+    listeners,
+    abort() {
+      signal.aborted = true
+      for (const listener of [...listeners]) listener()
+    }
+  }
+}
+
+function supertonic(extra = {}) {
+  return new TTSGgml({
+    engine: TTSGgml.ENGINE_SUPERTONIC,
+    files: { supertonicModel: './models/supertonic.gguf' },
+    config: { language: 'en', useGPU: false },
+    ...extra
+  })
+}
+
+// A native slot like addon-cpp's single-job scheduler: one job at a time, a
+// cancel that stops it, and terminal callbacks that reach JS on their own
+// queue, after the cancel's promise.
+function scriptedModel(extra = {}) {
+  const model = supertonic(extra)
+  const native = { busy: false, dispatched: [], cancels: 0, callback: null, addon: null }
+  model._createAddon = (_params, callback) => {
+    native.callback = callback
+    native.addon = {
+      activate: async () => {},
+      destroyInstance: async () => {},
+      cancel: async () => {
+        native.cancels++
+        if (!native.busy) return
+        native.busy = false
+        setTimeout(() => callback(native.addon, 'Error', null, 'Job cancelled'), 5)
+      },
+      runJob: async (data) => {
+        if (native.busy) throw new Error('addon is busy')
+        native.busy = true
+        native.dispatched.push(data.input)
+      }
+    }
+    return native.addon
+  }
+  native.finish = () => {
+    native.busy = false
+    native.callback(native.addon, 'Output', { outputArray: new Int16Array([1, 2]) })
+    native.callback(native.addon, 'JobEnded', { totalTime: 0.1, totalSamples: 2 })
+  }
+  return { model, native }
+}
+
+test('exclusiveRun: the reviewer reproduction no longer overlaps two runs', async (t) => {
+  const model = supertonic({ exclusiveRun: true })
+  model._createAddon = (params, callback) =>
+    new TTSInterface(new MockedBinding({ jobDelayMs: 20 }), params, callback)
+  await model.load()
+  const first = await model.run({ input: 'First request.' })
+  const second = await model.run({ input: 'Second request.' })
+  t.alike(
+    await Promise.all([settle(first), settle(second)]),
+    ['ok', 'ok'],
+    'neither run was replaced as stale nor found the addon busy'
+  )
+  await model.destroy()
+})
+
+test('exclusiveRun: a run waits until the previous response settles', async (t) => {
+  const { model, native } = scriptedModel({ exclusiveRun: true })
+  await model.load()
+  const first = await model.run({ input: 'First.' })
+  const pending = model.run({ input: 'Second.' })
+  await tick()
+  t.alike(native.dispatched, ['First.'], 'the second run waits for the slot')
+  native.finish()
+  const second = await pending
+  t.alike(native.dispatched, ['First.', 'Second.'])
+  native.finish()
+  t.alike(await Promise.all([settle(first), settle(second)]), ['ok', 'ok'])
+  await model.destroy()
+})
+
+// One sentence per chunk.
+const SMALL_CHUNKS = 5
+
+test('exclusiveRun: plain and streaming requests share one slot', async (t) => {
+  const { model, native } = scriptedModel({ exclusiveRun: true })
+  await model.load()
+  const requests = [
+    model.run({ input: 'Plain.' }),
+    model.run({ input: 'One. Two.', streamOutput: true, maxChunkScalars: SMALL_CHUNKS }),
+    model.runStream('Three.'),
+    model.runStreaming(['Four.'], { accumulateSentences: false }),
+    model.warmUp('Warm.')
+  ]
+  await tick()
+  t.alike(native.dispatched, ['Plain.'], 'nothing else starts while the plain run synthesizes')
+  // The fake addon throws when a job arrives while it is busy, which would
+  // fail that request: one job at a time, six jobs in all.
+  for (let finished = 1; finished <= 6; finished++) {
+    native.finish()
+    await tick()
+    t.is(native.dispatched.length, Math.min(finished + 1, 6), `${finished} job(s) finished`)
+  }
+  const [plain, stream, runStream, runStreaming] = await Promise.all(requests.slice(0, 4))
+  await requests[4]
+  t.alike(
+    await Promise.all([plain, stream, runStream, runStreaming].map(settle)),
+    ['ok', 'ok', 'ok', 'ok'],
+    'no request was replaced as stale or found the addon busy'
+  )
+  t.alike(
+    native.dispatched,
+    ['Plain.', 'One.', 'Two.', 'Three.', 'Four.', 'Warm.'],
+    'requests run in call order, and a stream keeps its chunks together'
+  )
+  await model.destroy()
+})
+
+test('exclusiveRun: an aborted run keeps the slot until its native job reported back', async (t) => {
+  const { model, native } = scriptedModel({ exclusiveRun: true })
+  await model.load()
+  const { signal, abort } = abortable()
+  const first = await model.run({ input: 'First.', signal })
+  const pending = model.run({ input: 'Second.' })
+  await tick()
+  abort()
+  t.is(await settle(first), 'Caller aborted', 'the abort fails the response with its reason')
+  t.is(native.cancels, 1, 'the abort cancels the native job')
+  t.alike(native.dispatched, ['First.'], 'the next run waits for the cancelled job')
+  const second = await pending
+  t.alike(native.dispatched, ['First.', 'Second.'])
+  native.finish()
+  t.is(await settle(second), 'ok', "the cancelled job's late callback did not fail the next run")
+  await model.destroy()
+})
+
+test('streaming: an already-aborted signal rejects without native dispatch', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const { signal, abort } = abortable()
+  abort()
+  const responses = [
+    await model.run({ input: 'One. Two.', streamOutput: true, signal }),
+    await model.runStream('One. Two.', { signal }),
+    await model.runStreaming(['One.', 'Two.'], { signal })
+  ]
+  for (const response of responses) t.is(await settle(response), 'Caller aborted')
+  await tick()
+  t.alike(native.dispatched, [], 'nothing was synthesized')
+  t.is(native.cancels, 0)
+  t.is(model._sentenceStream.ctx, null)
+  await model.destroy()
+})
+
+test('streaming: an abort stops chunk dispatch and cancels the chunk in flight', async (t) => {
+  for (const start of [
+    (model, signal) =>
+      model.run({
+        input: 'One. Two. Three.',
+        streamOutput: true,
+        maxChunkScalars: SMALL_CHUNKS,
+        signal
+      }),
+    (model, signal) =>
+      model.runStream('One. Two. Three.', { maxChunkScalars: SMALL_CHUNKS, signal }),
+    (model, signal) =>
+      model.runStreaming(['One.', 'Two.', 'Three.'], { signal, accumulateSentences: false })
+  ]) {
+    const { model, native } = scriptedModel()
+    await model.load()
+    const { signal, listeners, abort } = abortable()
+    const response = await start(model, signal)
+    const chunks = []
+    response.onUpdate((chunk) => chunks.push(chunk.sentenceChunk))
+    await tick()
+    native.finish()
+    await tick()
+    t.alike(native.dispatched, ['One.', 'Two.'])
+    abort()
+    t.is(await settle(response), 'Caller aborted')
+    await tick()
+    await tick()
+    t.is(native.cancels, 1, 'the chunk in flight is cancelled')
+    t.alike(native.dispatched, ['One.', 'Two.'], 'no further chunk is dispatched')
+    t.alike(chunks, ['One.'], 'only the finished chunk was emitted')
+    t.is(model._sentenceStream.ctx, null)
+    t.is(listeners.size, 0, 'abort listeners are detached once the response settles')
+    await model.destroy()
+  }
+})

@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `exclusiveRun: true` now serializes every synthesis entry point (`run`,
+  streaming `run`, `runStream`, `runStreaming` and `warmUp`) through one queue,
+  and a request holds its slot until its response settles and the native job
+  it dispatched has reported back. Before, the slot was released while
+  synthesis was still running, and streaming used a separate queue.
+- Streaming requests honour `signal`. An already-aborted signal rejects without
+  native dispatch; an abort mid-stream fails the response with the signal's
+  reason, cancels the chunk in flight and dispatches no further chunks.
+- `reload()` after `destroy()` rejects instead of creating a new native
+  instance. A failed non-Pocket reload leaves the model unloaded with the
+  previous configuration restored, so a later `load()` uses it.
+- The published package includes the test helpers its packaged integration
+  and benchmark tests import (`test/utils/kvCacheMatrix.js` among them, and
+  `test/benchmark/`).
+
+### Changed
+
+- The WER helper no longer names `@qvac/asr-ggml` in a literal `require`, so
+  bare-pack keeps the desktop-only ASR addon out of mobile bundles; the
+  mobile-bundle check now fails on a literal require of a desktop-only package
+  reachable from a mobile entry.
+- Mobile test preparation fails when `integration.auto.cjs` is stale or when a
+  runner is in no shard and not listed in `test-groups.json` `excluded` with a
+  reason.
+- `check:generated` and the package-contract test run npm without a shell, so
+  they work on Windows, and `check:generated` restores the generated files if
+  the build fails.
+- The C++ job stages the Parler, CosyVoice3, Audio8, LavaSR denoiser and
+  MOSS-SoundEffect fixtures and fails on any skipped test not listed in
+  `ci/cpp-allowed-skips.json`. `QVAC_TTS_GGML_REQUIRED_FIXTURES` turns the
+  MOSS, MOSS-Speech, MOSS-SoundEffect and Pocket integration skips into
+  failures, and the Chinese Chatterbox MTL case fails instead of passing when
+  the staged Cangjie5_TC table is missing.
+
 ## [0.19.0] - 2026-12-04
 
 ### Changed

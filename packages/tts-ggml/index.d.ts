@@ -33,8 +33,11 @@ declare class TTSGgml {
     state: InferenceState;
     addon: unknown;
     private readonly _job;
-    private readonly _runExclusive;
-    private readonly _exclusiveStreams;
+    /** The one slot every synthesis entry point takes under `exclusiveRun`. */
+    private readonly _exclusive;
+    /** The native cancel the last abort started; the exclusive slot waits for it. */
+    private _abortCancel;
+    private readonly _nativeJobs;
     /** Everything resolved from the constructor options; reload rewrites parts of it. */
     private readonly _setup;
     private readonly _sentenceStream;
@@ -69,8 +72,17 @@ declare class TTSGgml {
      * small streamed fragments are coalesced.
      */
     runStreaming(textStream: TextStreamInput, options?: RunStreamingOptions): Promise<QvacResponse<TTSOutputChunk & SentenceStreamChunkMeta>>;
-    /** Streams line up behind each other under `exclusiveRun`; otherwise they start at once. */
-    private _startStream;
+    /**
+     * Starts a request. Under `exclusiveRun` it waits for the slot and keeps it
+     * until its response settles; otherwise it starts at once.
+     */
+    private _startExclusive;
+    /**
+     * Opens the job's response. An abort fails it with the signal's reason and
+     * stops the native work it started.
+     */
+    private _startJob;
+    private _nativeIdle;
     private _runStreamOrchestrator;
     private _load;
     private _buildTtsParams;
@@ -79,6 +91,8 @@ declare class TTSGgml {
     private _createAddon;
     unload(): Promise<void>;
     private _unloadModel;
+    /** Destroys the native instance; the wrapper is unloaded from then on. */
+    private _releaseAddon;
     destroy(): Promise<void>;
     private _withPocketLifecycle;
     private _runInternal;

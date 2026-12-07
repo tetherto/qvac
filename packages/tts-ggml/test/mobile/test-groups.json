@@ -1,5 +1,5 @@
 {
-  "_comment": "Functional mobile shards for @qvac/tts-ggml. Each intended runner appears exactly once per platform. Performance runners remain in perf-tests.json, and runParlerWerTest and runCosyvoice3CloneTest remain excluded (the WER harness is desktop-tooling-bound; cloning is desktop-scoped for now - the s3tok/campplus add-on GGUFs are not in the mobile model manifest).",
+  "_comment": "Functional mobile shards for @qvac/tts-ggml. Every runner in integration.auto.cjs appears exactly once per platform or is listed in `excluded` with the reason, and test:mobile:validate fails mobile preparation otherwise. Performance runners run from perf-tests.json.",
   "ios": {
     "chatterbox": [
       "runAddonTest",
@@ -35,7 +35,8 @@
       "runOutputSampleRateTest",
       "runVoiceControlsTest",
       "runMossFitTest",
-      "runMossSfxFitTest"
+      "runMossSfxFitTest",
+      "runNativeOptionsTest"
     ]
   },
   "android": {
@@ -73,7 +74,21 @@
       "runOutputSampleRateTest",
       "runVoiceControlsTest",
       "runMossFitTest",
-      "runMossSfxFitTest"
+      "runMossSfxFitTest",
+      "runNativeOptionsTest"
     ]
+  },
+  "excluded": {
+    "runParlerWerTest": "The WER harness needs @qvac/asr-ggml, which runs on desktop only.",
+    "runRtfBenchmarkTest": "Runs in the benchmark lane from perf-tests.json.",
+    "runStreamingBenchmarkTest": "Runs in the benchmark lane from perf-tests.json.",
+    "runPocketIntegrationTest": "Pocket runs on mobile through its standalone worklet and local converted bundles.",
+    "runAudio8Test": "Audio8 models are not in the mobile model manifest.",
+    "runAudio8StreamingTest": "Audio8 models are not in the mobile model manifest.",
+    "runMossTest": "MOSS (an 8B backbone) is desktop-scoped.",
+    "runMossSfxTest": "MOSS-SoundEffect (a diffusion model) is desktop-scoped.",
+    "runMossSpeechTest": "MOSS-Speech (a 9B model) is desktop-scoped.",
+    "runCosyvoice3CloneTest": "The s3tok/campplus add-on GGUFs for CosyVoice3 cloning ship for desktop only.",
+    "runFabricControlsTest": "Covers desktop GPU speech-token replay and local Pocket bundles; device shards already synthesize with Supertonic and CosyVoice3."
   }
 }

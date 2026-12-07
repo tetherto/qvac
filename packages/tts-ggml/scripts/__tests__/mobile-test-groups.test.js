@@ -36,7 +36,9 @@ const EXPECTED_ASSIGNMENTS = {
     'runVoiceControlsTest',
     // Fit validation runs without the desktop-only inference model fixtures.
     'runMossFitTest',
-    'runMossSfxFitTest'
+    'runMossSfxFitTest',
+    // Model-free: native option parsing and the Pocket fitter's validation.
+    'runNativeOptionsTest'
   ]
 }
 
@@ -52,10 +54,12 @@ const EXCLUDED_RUNNERS = [
   // Pocket uses a standalone worklet and local converted bundles.
   'runPocketIntegrationTest',
   'runAudio8Test',
+  'runAudio8StreamingTest',
   'runMossTest',
   'runMossSfxTest',
   'runMossSpeechTest',
-  'runCosyvoice3CloneTest'
+  'runCosyvoice3CloneTest',
+  'runFabricControlsTest'
 ]
 
 function sorted(values) {
@@ -98,6 +102,13 @@ test('every intended functional runner appears exactly once per platform', () =>
   assert.deepEqual(sorted(androidRunners), sorted(expectedRunners))
   assert.deepEqual(duplicateRunners(iosRunners), [])
   assert.deepEqual(duplicateRunners(androidRunners), [])
+})
+
+test('test-groups.json lists every approved exclusion with its reason', () => {
+  assert.deepEqual(sorted(Object.keys(groups.excluded)), sorted(EXCLUDED_RUNNERS))
+  for (const [runner, reason] of Object.entries(groups.excluded)) {
+    assert.ok(typeof reason === 'string' && reason.length > 0, `${runner} needs a reason`)
+  }
 })
 
 test('excluded and benchmark runners do not enter functional shards', () => {

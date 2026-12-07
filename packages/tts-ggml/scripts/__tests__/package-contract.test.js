@@ -12,6 +12,7 @@ const packageJson = require('../../package.json')
 const textChunker = require('@qvac/tts-ggml/text-chunker')
 const textStreamAccumulator = require('@qvac/tts-ggml/text-stream-accumulator')
 const legacyTextStreamAccumulator = require('../../lib/textStreamAccumulator.js')
+const { npmCommand } = require('../npm-cli')
 
 const packageRoot = path.resolve(__dirname, '../..')
 const registryScript = 'scripts/download-tts-ggml-models.js'
@@ -19,7 +20,6 @@ const runtimeExtensions = new Set(['.cjs', '.js', '.mjs'])
 const externalSpecifierPattern =
   /(?:require\s*\(\s*|import\s*\(\s*|(?:import|export)\s+(?:[^'"]*?\s+from\s+)?)(['"])([^'"]+)\1/g
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)])
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const runtimeProbes = [
   '@qvac/tts-ggml',
   '@qvac/tts-ggml/text-chunker',
@@ -39,7 +39,8 @@ const lazilyLoadedDevDependenciesByFile = new Map([
 ])
 
 function runNpm(arguments_, cwd) {
-  const result = spawnSync(npmCommand, arguments_, { cwd, encoding: 'utf8' })
+  const [command, args] = npmCommand(arguments_)
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8' })
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`)
   return result.stdout
 }
@@ -106,6 +107,39 @@ function undeclaredImports(filePath, declaredPackages) {
     .filter((name) => name !== packageJson.name && !declaredPackages.has(name))
     .filter((name) => !isLazilyLoadedDevDependency(filePath, name))
     .map((name) => `${filePath}: ${name}`)
+}
+
+// What a relative specifier can name: a file, the file with a module
+// extension, or a directory's index.js.
+function relativeImportCandidates(filePath, specifier) {
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(filePath), specifier))
+  const base = target.replace(/\/$/, '')
+  if (base === '.' || base === '') return ['index.js']
+  return [base, `${base}.js`, `${base}.cjs`, `${base}.json`, `${base}/index.js`]
+}
+
+// The packaged integration suite runs from the tarball, where a module the
+// files list leaves out does not exist even though the repository has it.
+function readPackageFile(filePath) {
+  return fs.readFileSync(path.join(packageRoot, filePath), 'utf8')
+}
+
+function unpackedRelativeImports(files, read = readPackageFile) {
+  const missing = []
+  for (const filePath of files) {
+    if (!runtimeExtensions.has(path.extname(filePath))) continue
+    const source = read(filePath)
+    for (const match of source.matchAll(externalSpecifierPattern)) {
+      const specifier = match[2]
+      if (!specifier.startsWith('.')) continue
+      if (
+        !relativeImportCandidates(filePath, specifier).some((candidate) => files.has(candidate))
+      ) {
+        missing.push(`${filePath}: ${specifier}`)
+      }
+    }
+  }
+  return [...new Set(missing)].sort()
 }
 
 function undeclaredPublishedImports(files) {
@@ -239,6 +273,31 @@ test('published commands include their runtime files', () => {
 
 test('published runtime files declare their external imports', () => {
   assert.deepEqual(undeclaredPublishedImports(packedFileNames()), [])
+})
+
+test('published files find every relative import inside the tarball', () => {
+  const files = packedFileNames()
+  assert.ok(files.has('test/integration/chatterbox-kv-cache-gpu.test.js'))
+  assert.deepEqual(unpackedRelativeImports(files), [])
+})
+
+test('the relative import check names a module the tarball leaves out', () => {
+  const sources = {
+    'index.js': "require('./lib/engine')\n",
+    'lib/engine.js': '',
+    'examples/tts.js': "require('../')\n",
+    'test/integration/kv.test.js': [
+      "require('../..')",
+      "require('../utils/runTTS')",
+      "require('../utils/kvCacheMatrix')"
+    ].join('\n'),
+    'test/utils/runTTS.js': ''
+  }
+  const files = new Set(Object.keys(sources))
+  assert.deepEqual(
+    unpackedRelativeImports(files, (filePath) => sources[filePath]),
+    ['test/integration/kv.test.js: ../utils/kvCacheMatrix']
+  )
 })
 
 test('production tarball install includes promoted runtime modules', () => {
