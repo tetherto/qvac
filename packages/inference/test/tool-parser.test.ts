@@ -1921,3 +1921,335 @@ test('parseInklingFormat: args written as a JSON string are decoded', (t) => {
   t.is(result.errors.length, 0)
   t.alike(result.toolCalls[0]?.arguments, { city: 'Tokyo' })
 })
+
+// --- GLM 4.5+ key/value calls ---
+
+const glmTool: Tool = {
+  type: 'function',
+  name: 'book',
+  description: 'Book a table',
+  parameters: {
+    type: 'object',
+    properties: {
+      place: { type: 'string' },
+      guests: { type: 'integer' },
+      outdoor: { type: 'boolean' },
+      dishes: { type: 'array' },
+      when: { type: 'object' },
+      note: { type: ['string', 'null'] },
+      code: { type: 'string' }
+    },
+    required: ['place']
+  }
+}
+
+const glmTools: Tool[] = [getWeatherTool, glmTool]
+
+// As the GLM-5.3 template writes a call: strings as they are, other values as JSON.
+function glmCall(name: string, args: Record<string, unknown>) {
+  const pairs = Object.entries(args)
+    .map(
+      ([k, v]) =>
+        `<arg_key>${k}</arg_key><arg_value>${typeof v === 'string' ? v : JSON.stringify(v)}</arg_value>`
+    )
+    .join('')
+  return `<tool_call>${name}${pairs}</tool_call>`
+}
+
+test('parseToolCalls(dialect=glm): types each value by the tool schema', (t) => {
+  const args = {
+    place: 'Café "Le Nord"',
+    guests: 4,
+    outdoor: true,
+    dishes: ['soup', 'bread'],
+    when: { day: 'Friday', hour: 20 },
+    note: null,
+    code: '0042'
+  }
+  const { toolCalls, errors } = parseToolCalls(glmCall('book', args), glmTools, 'glm')
+  t.alike(errors, [])
+  t.is(toolCalls.length, 1)
+  t.is(toolCalls[0]?.name, 'book')
+  t.alike(toolCalls[0]?.arguments, args)
+})
+
+test('parseToolCalls(dialect=glm): parallel calls after reasoning', (t) => {
+  const text =
+    '<think>Two cities, two calls.</think>' +
+    glmCall('get_weather', { city: 'Tokyo' }) +
+    '\n' +
+    glmCall('get_weather', { city: 'Paris', country: 'FR' })
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(
+    toolCalls.map((c) => c.arguments),
+    [{ city: 'Tokyo' }, { city: 'Paris', country: 'FR' }]
+  )
+})
+
+test('parseToolCalls(dialect=glm): whitespace between pairs and a call without arguments', (t) => {
+  const text =
+    '<tool_call>get_weather\n<arg_key>city</arg_key>\n<arg_value>Lima</arg_value>\n</tool_call>' +
+    '<tool_call>ping</tool_call>'
+  const ping: Tool = {
+    type: 'function',
+    name: 'ping',
+    description: 'ping',
+    parameters: { type: 'object', properties: {} }
+  }
+  const { toolCalls, errors } = parseToolCalls(text, [getWeatherTool, ping], 'glm')
+  t.alike(errors, [])
+  t.alike(
+    toolCalls.map((c) => [c.name, c.arguments]),
+    [
+      ['get_weather', { city: 'Lima' }],
+      ['ping', {}]
+    ]
+  )
+})
+
+test('parseToolCalls(dialect=glm): a value that is not its declared type is a PARSE_ERROR', (t) => {
+  const { toolCalls, errors } = parseToolCalls(
+    glmCall('book', { place: 'Nord', guests: 'four' }),
+    glmTools,
+    'glm'
+  )
+  t.is(toolCalls.length, 0)
+  t.is(errors.length, 1)
+  t.is(errors[0]?.code, 'PARSE_ERROR')
+  t.ok(errors[0]?.message.includes('guests'))
+})
+
+test('parseToolCalls(dialect=glm): an <arg_key> without its value is a PARSE_ERROR', (t) => {
+  const text = '<tool_call>get_weather<arg_key>city</arg_key></tool_call>'
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.is(toolCalls.length, 0)
+  t.is(errors[0]?.code, 'PARSE_ERROR')
+})
+
+test('parseToolCalls(dialect=glm): an untyped value is JSON when it parses, else text', (t) => {
+  const loose: Tool = {
+    type: 'function',
+    name: 'loose',
+    description: 'no schema types',
+    parameters: { type: 'object', properties: { a: {}, b: {} } }
+  }
+  const text =
+    '<tool_call>loose<arg_key>a</arg_key><arg_value>[1,2]</arg_value><arg_key>b</arg_key><arg_value>hello</arg_value></tool_call>'
+  const { toolCalls, errors } = parseToolCalls(text, [loose], 'glm')
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { a: [1, 2], b: 'hello' })
+})
+
+test('parseToolCalls(dialect=glm): a call cut off before its close tag is recovered', (t) => {
+  const text = '<tool_call>get_weather<arg_key>city</arg_key><arg_value>Oslo</arg_value></tool_c'
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { city: 'Oslo' })
+})
+
+test('parseToolCalls(dialect=glm): a call cut off outside its close tag is a PARSE_ERROR', (t) => {
+  const cuts = [
+    '<tool_call>get_weather<arg_key>city</arg_key><arg_value>Oslo</arg_value><arg_k',
+    '<tool_call>get_weather<arg_key>city</arg_key><arg_value>Oslo</arg_value>\n',
+    '<tool_call>get_weather'
+  ]
+  for (const text of cuts) {
+    const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+    t.alike(toolCalls, [], text)
+    t.is(errors[0]?.code, 'PARSE_ERROR', text)
+  }
+})
+
+test('parseToolCalls(dialect=glm): JSON inside <tool_call> falls back to hermes', (t) => {
+  const text = '<tool_call>{"name":"get_weather","arguments":{"city":"Seoul"}}</tool_call>'
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { city: 'Seoul' })
+})
+
+test('parseToolCalls(dialect=glm): a JSON frame beside key/value frames is a hermes call', (t) => {
+  const text =
+    glmCall('get_weather', { city: 'Rome' }) +
+    '<tool_call>{"name":"get_weather","arguments":{"city":"Oslo"}}</tool_call>'
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(
+    toolCalls.map((c) => c.arguments),
+    [{ city: 'Rome' }, { city: 'Oslo' }]
+  )
+})
+
+test('parseToolCalls: a GLM call without arguments is recovered as hermes', (t) => {
+  const ping: Tool = {
+    type: 'function',
+    name: 'ping',
+    description: 'ping',
+    parameters: { type: 'object', properties: {} }
+  }
+  const { toolCalls, errors } = parseToolCalls('<tool_call>ping</tool_call>', [ping], 'hermes')
+  t.alike(errors, [])
+  t.alike(
+    toolCalls.map((c) => [c.name, c.arguments]),
+    [['ping', {}]]
+  )
+})
+
+test('parseToolCalls: GLM frames are recovered as hermes and without a dialect', (t) => {
+  const text = glmCall('get_weather', { city: 'Rome' })
+  for (const dialect of ['hermes', undefined] as const) {
+    const { toolCalls, errors } = parseToolCalls(text, glmTools, dialect)
+    t.alike(errors, [], `dialect=${dialect}`)
+    t.alike(toolCalls[0]?.arguments, { city: 'Rome' }, `dialect=${dialect}`)
+  }
+})
+
+test('matchToolDialectFromName: GLM 4.5+ → glm, older GLM does not match', (t) => {
+  const cases: Array<[string | undefined, string, string | undefined]> = [
+    ['GLM_5_3_FLASH_320B_A18B_MULTIMODAL_Q4_K_M_SHARD', '/cache/abc_model.gguf', 'glm'],
+    [undefined, '/cache/abc_GLM-5.3-Flash-BF16-Q4_K_M-00001-of-00006.gguf', 'glm'],
+    [undefined, '/cache/abc_GLM-4.5-Air-Q4_K_M.gguf', 'glm'],
+    [undefined, '/cache/abc_glm-4.6-q8_0.gguf', 'glm'],
+    [undefined, '/cache/abc_glm-4-9b-chat-q4_0.gguf', undefined],
+    [undefined, '/cache/abc_glm-4-32b-0414.gguf', undefined]
+  ]
+  for (const [name, path, dialect] of cases) {
+    t.is(matchToolDialectFromName(name, path), dialect, `name=${name} path=${path}`)
+  }
+})
+
+// --- DeepSeek V4.1 DSML: a space after the token and a `calls` block ---
+
+// As the DeepSeek-V4.1 template writes calls.
+function dsmlV41Calls(calls: Array<[string, Record<string, unknown>]>) {
+  const invokes = calls.map(([name, args]) => {
+    const params = Object.entries(args).map(
+      ([k, v]) =>
+        `<｜DSML｜ parameter name="${k}" string="${typeof v === 'string'}">${typeof v === 'string' ? v : JSON.stringify(v)}</｜DSML｜ parameter>`
+    )
+    return `<｜DSML｜ invoke name="${name}">\n${params.join('\n')}\n</｜DSML｜ invoke>`
+  })
+  return `\n\n<｜DSML｜ calls>\n${invokes.join('\n')}\n</｜DSML｜ calls>`
+}
+
+test('parseToolCalls(dialect=dsml): DeepSeek V4.1 calls', (t) => {
+  const one = parseToolCalls(dsmlV41Calls([['get_weather', { city: 'Paris' }]]), dsmlTools, 'dsml')
+  t.alike(one.errors, [])
+  t.alike(
+    one.toolCalls.map((c) => [c.name, c.arguments]),
+    [['get_weather', { city: 'Paris' }]]
+  )
+
+  const text = dsmlV41Calls([
+    ['get_weather', { city: 'Tokyo' }],
+    ['search', { query: 'rain', limit: 3, meta: { recent: true } }]
+  ])
+  const two = parseToolCalls(text, dsmlTools, 'dsml')
+  t.alike(two.errors, [])
+  t.alike(
+    two.toolCalls.map((c) => [c.name, c.arguments]),
+    [
+      ['get_weather', { city: 'Tokyo' }],
+      ['search', { query: 'rain', limit: 3, meta: { recent: true } }]
+    ]
+  )
+})
+
+test('parseToolCalls(default): DeepSeek V4.1 calls are recovered without a dialect', (t) => {
+  const { toolCalls, errors } = parseToolCalls(
+    dsmlV41Calls([['get_weather', { city: 'Berlin' }]]),
+    dsmlTools
+  )
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { city: 'Berlin' })
+})
+
+test('parseToolCalls(dialect=dsml): a V4.1 invoke without its close tag is a PARSE_ERROR', (t) => {
+  const text =
+    '<｜DSML｜ calls>\n<｜DSML｜ invoke name="get_weather">\n<｜DSML｜ parameter name="city" string="true">Oslo</｜DSML｜ parameter>'
+  const { toolCalls, errors } = parseToolCalls(text, dsmlTools, 'dsml')
+  t.is(toolCalls.length, 0)
+  t.is(errors[0]?.code, 'PARSE_ERROR')
+})
+
+test('matchToolDialectFromName: DeepSeek V4.1 → dsml', (t) => {
+  t.is(
+    matchToolDialectFromName(
+      'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD',
+      '/cache/abc_DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf'
+    ),
+    'dsml'
+  )
+})
+
+// --- Llama 3.x: bare JSON with "parameters" ---
+
+test('parseToolCalls: a Llama 3.x call with "parameters" parses as hermes and json', (t) => {
+  const text = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  for (const dialect of ['hermes', 'json', undefined] as const) {
+    const { toolCalls, errors } = parseToolCalls(text, pythonicTools, dialect)
+    t.alike(errors, [], `dialect=${dialect}`)
+    t.alike(
+      toolCalls.map((c) => [c.name, c.arguments]),
+      [['get_weather', { city: 'Paris' }]],
+      `dialect=${dialect}`
+    )
+  }
+})
+
+test('parseToolCalls: Llama 3.x parallel calls separated by "; "', (t) => {
+  const text =
+    '{"name": "get_weather", "parameters": {"city": "Tokyo"}}; {"name": "get_weather", "parameters": {"city": "Paris"}}'
+  for (const dialect of ['hermes', 'json'] as const) {
+    const { toolCalls, errors } = parseToolCalls(text, pythonicTools, dialect)
+    t.alike(errors, [], `dialect=${dialect}`)
+    t.alike(
+      toolCalls.map((c) => c.arguments),
+      [{ city: 'Tokyo' }, { city: 'Paris' }],
+      `dialect=${dialect}`
+    )
+  }
+})
+
+test('parseToolCalls: "parameters" as a JSON string and inside hermes frames', (t) => {
+  const stringArgs = parseToolCalls(
+    '{"name":"get_weather","parameters":"{\\"city\\":\\"Lima\\"}"}',
+    pythonicTools,
+    'hermes'
+  )
+  t.alike(stringArgs.toolCalls[0]?.arguments, { city: 'Lima' })
+
+  const framed = parseToolCalls(
+    '<tool_call>{"name":"get_weather","parameters":{"city":"Quito"}}</tool_call>',
+    pythonicTools,
+    'hermes'
+  )
+  t.alike(framed.errors, [])
+  t.alike(framed.toolCalls[0]?.arguments, { city: 'Quito' })
+})
+
+test('parseToolCalls: "arguments" wins over a "parameters" argument', (t) => {
+  const text = '{"name":"get_weather","arguments":{"city":"Oslo"},"parameters":{"city":"Bergen"}}'
+  const { toolCalls } = parseToolCalls(text, pythonicTools, 'hermes')
+  t.alike(toolCalls[0]?.arguments, { city: 'Oslo' })
+})
+
+test('parseToolCalls: JSON calls followed by prose or mixed with other JSON are not calls', (t) => {
+  const prose = parseToolCalls(
+    '{"name": "get_weather", "parameters": {"city": "Paris"}} is how you would call it.',
+    pythonicTools,
+    'hermes'
+  )
+  t.is(prose.toolCalls.length, 0)
+
+  const mixed = parseToolCalls(
+    '{"name": "get_weather", "parameters": {"city": "Paris"}}; {"total": 3}',
+    pythonicTools,
+    'json'
+  )
+  t.is(mixed.toolCalls.length, 0)
+})
+
+test('matchToolDialectFromName: GLM 4.5 vision variants → glm', (t) => {
+  t.is(matchToolDialectFromName(undefined, '/cache/abc_GLM-4.5V-Q4_K_M.gguf'), 'glm')
+})

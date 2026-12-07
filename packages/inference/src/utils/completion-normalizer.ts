@@ -20,6 +20,7 @@ import {
   INKLING_TOOL_JSON
 } from '@/utils/tools/parsers/inkling'
 import { createHeldToolCalls } from '@/utils/held-tool-calls'
+import { isValidToolCall, jsonObjectEnd, withObjectArguments } from '@/utils/tools/shared'
 
 type NormalizerState =
   | 'content'
@@ -70,6 +71,10 @@ type DialectSpec = {
   contentDropTokens?: readonly string[]
   // The template ends the turn at a call, so text after one makes it an example.
   callEndsTurn?: boolean
+  // Calls may come as bare JSON with no frame (`{"name": …, "parameters": …}`,
+  // Llama 3.x). An answer that opens with `{` is held until it turns out not
+  // to be one.
+  bareJsonCalls?: boolean
   // A block header whose call name sits between it and the tool opener
   // (`<|message_model|>NAME<|content_invoke_tool_json|>`). The name is held
   // and goes into the tool frame when a call follows; the header never
@@ -82,18 +87,22 @@ const MAX_TOOL_HEADER_NAME = 128
 
 type Dialect = NonNullable<NormalizerConfig['toolDialect']>
 
-const DSML_INVOKE_FRAMES: readonly FrameSpec[] = [' ', '\n', '\t', '\r'].map((sep) => ({
-  open: `<｜DSML｜invoke${sep}`,
-  close: '</｜DSML｜invoke>'
-}))
+// V4.1 puts a space after the DSML token: `<｜DSML｜ invoke name=…>`.
+const DSML_INVOKE_FRAMES: readonly FrameSpec[] = ['', ' '].flatMap((gap) =>
+  [' ', '\n', '\t', '\r'].map((sep) => ({
+    open: `<｜DSML｜${gap}invoke${sep}`,
+    close: `</｜DSML｜${gap}invoke>`
+  }))
+)
 
 const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
   hermes: {
-    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }, BARE_FUNCTION_FRAME]
+    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }, BARE_FUNCTION_FRAME],
+    bareJsonCalls: true
   },
-  // No streaming framing — tool calls are only recovered at finalization.
   json: {
-    toolFrames: []
+    toolFrames: [],
+    bareJsonCalls: true
   },
   pythonic: {
     toolFrames: [
@@ -137,9 +146,18 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
     toolFrames: [
       { open: '<｜DSML｜tool_calls>', close: '</｜DSML｜tool_calls>' },
       { open: '<｜DSML｜function_calls>', close: '</｜DSML｜function_calls>' },
+      { open: '<｜DSML｜ calls>', close: '</｜DSML｜ calls>' },
       ...DSML_INVOKE_FRAMES
     ],
-    callEndsTurn: true
+    callEndsTurn: true,
+    // The fallback chain reads bare JSON calls, so they must not stream as text.
+    bareJsonCalls: true
+  },
+  glm: {
+    // Same <tool_call>…</tool_call> framing as hermes; inner is key/value pairs.
+    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }],
+    callEndsTurn: true,
+    bareJsonCalls: true
   },
   inkling: {
     toolFrames: [{ open: INKLING_TOOL_JSON, close: INKLING_END }],
@@ -186,6 +204,100 @@ function findFrameEnd(buf: string, frame: FrameSpec) {
 
 function frameEndMarkers(frame: FrameSpec) {
   return frame.endsBefore ? [frame.close, frame.endsBefore] : [frame.close]
+}
+
+// A complete JSON object that is a call to a declared tool.
+function isDeclaredJsonCall(raw: string, tools: readonly { name: string }[]) {
+  try {
+    const item = withObjectArguments(JSON.parse(raw))
+    return isValidToolCall(item) && tools.some((tool) => tool.name === item.name)
+  } catch {
+    return false
+  }
+}
+
+// Keys a bare call can open with; any other first key is an answer. Llama 3.x
+// sometimes opens with `"type": "function"`, so `type` must be that.
+const CALL_FIRST_KEYS = new Set(['name', 'arguments', 'parameters', 'id', 'type'])
+// Longer than any tool name or call key: an unfinished one this long is text.
+const MAX_CALL_HEAD = 256
+const STRING_BODY = '(?:[^"\\\\]|\\\\.)*'
+const FIRST_KEY = new RegExp(`^\\{\\s*"(${STRING_BODY})"\\s*:\\s*`)
+const PARTIAL_FIRST_KEY = new RegExp(`^\\{\\s*(?:"${STRING_BODY}(?:"\\s*)?)?$`)
+const STRING_VALUE = new RegExp(`^"(${STRING_BODY})"`)
+const PARTIAL_STRING_VALUE = new RegExp(`^(?:"${STRING_BODY})?$`)
+
+// What the start of an unclosed object says: 'ok' when it opens like a call to
+// a declared tool, 'text' when it cannot be one, 'undecided' until then.
+function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
+  const key = FIRST_KEY.exec(obj)
+  if (!key) return PARTIAL_FIRST_KEY.test(obj) && obj.length < MAX_CALL_HEAD ? 'undecided' : 'text'
+  if (!CALL_FIRST_KEYS.has(key[1]!)) return 'text'
+  if (key[1] !== 'name' && key[1] !== 'type') return 'ok'
+  const rest = obj.slice(key[0].length)
+  const value = STRING_VALUE.exec(rest)
+  if (value) {
+    const isCall =
+      key[1] === 'type' ? value[1] === 'function' : tools.some((tool) => tool.name === value[1])
+    return isCall ? 'ok' : 'text'
+  }
+  return PARTIAL_STRING_VALUE.test(rest) && rest.length < MAX_CALL_HEAD ? 'undecided' : 'text'
+}
+
+type BareJsonScan = { kind: 'calls' | 'pending' | 'undecided' | 'text'; openAt: number }
+
+// Whether text that opens an answer is bare JSON calls: 'calls' when it is only
+// calls to declared tools separated by whitespace, `;` or `,`; 'pending' while
+// an open object, starting at `openAt`, starts like a call; 'undecided' while
+// not even that is known; 'text' otherwise.
+function scanBareJsonCalls(text: string, tools: readonly { name: string }[]): BareJsonScan {
+  let calls = 0
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]!
+    if (/\s/.test(ch) || (calls > 0 && (ch === ';' || ch === ','))) {
+      i++
+      continue
+    }
+    if (ch !== '{') return { kind: 'text', openAt: -1 }
+    const end = jsonObjectEnd(text, i)
+    if (end === -1) {
+      if (text.length > MAX_TOOL_FRAME_CHARS) return { kind: 'text', openAt: -1 }
+      const head = checkOpenCallHead(text.slice(i), tools)
+      return { kind: head === 'ok' ? 'pending' : head, openAt: i }
+    }
+    if (!isDeclaredJsonCall(text.slice(i, end), tools)) return { kind: 'text', openAt: -1 }
+    calls++
+    i = end
+  }
+  return { kind: calls > 0 ? 'calls' : 'undecided', openAt: -1 }
+}
+
+// Bracket depth of an object still open, kept as text arrives so a long call
+// is rescanned only once it closes. Counts like `jsonObjectEnd`.
+type OpenObject = { depth: number; inString: boolean; escaped: boolean }
+
+// Feeds `text` in; false once the object closes.
+function advanceOpenObject(open: OpenObject, text: string) {
+  for (const ch of text) {
+    if (open.escaped) open.escaped = false
+    else if (open.inString) {
+      if (ch === '\\') open.escaped = true
+      else if (ch === '"') open.inString = false
+    } else if (ch === '"') open.inString = true
+    else if (ch === '{' || ch === '[') open.depth++
+    else if (ch === '}' || ch === ']') {
+      open.depth--
+      if (open.depth <= 0) return false
+    }
+  }
+  return true
+}
+
+function trackOpenObject(text: string): OpenObject {
+  const open: OpenObject = { depth: 0, inString: false, escaped: false }
+  advanceOpenObject(open, text)
+  return open
 }
 
 // What a turn can end on after a call without making it an example: nothing,
@@ -238,6 +350,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // Content frame: inner streamed as it arrives; partial close tail buffered.
   let activeContentFrame: FrameSpec | null = null
 
+  // The answer so far, held while it may be bare JSON calls.
+  let bareJsonBuffer = ''
+  let bareJsonOpenObject: OpenObject | null = null
+
   // Set when a thinking frame closes before any content. Reasoning templates
   // put a blank line between the close marker and the answer; it belongs to
   // the framing, not the answer, so whitespace is dropped until the answer's
@@ -274,6 +390,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   const dialectSpec = DIALECT_SPECS[dialect]
 
   const toolFrames: readonly FrameSpec[] = useToolFraming ? dialectSpec.toolFrames : []
+  let bareJsonPossible = useToolFraming && dialectSpec.bareJsonCalls === true
   const thinkingFrames: readonly FrameSpec[] = [
     ...(useBuiltinThinkTags ? [BUILTIN_THINKING] : []),
     ...(dialectSpec.thinkingFrames ?? [])
@@ -329,8 +446,32 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
   // Whitespace after held calls stays with them; any other text makes them examples.
   function emitContent(events: CompletionEvent[], text: string) {
-    const normalized = normalizeContent(text)
+    let normalized = normalizeContent(text)
     if (!normalized) return
+    if (bareJsonPossible) {
+      const held = bareJsonBuffer + normalized
+      const opensAnswer = contentParts.length === 0 && !trailingCalls.active
+      const stillOpen =
+        bareJsonOpenObject !== null &&
+        held.length <= MAX_TOOL_FRAME_CHARS &&
+        advanceOpenObject(bareJsonOpenObject, normalized)
+      let scan: BareJsonScan['kind'] = 'text'
+      if (opensAnswer && stillOpen) scan = 'pending'
+      else if (opensAnswer) {
+        const result = scanBareJsonCalls(held, config.tools)
+        scan = result.kind
+        bareJsonOpenObject =
+          result.kind === 'pending' ? trackOpenObject(held.slice(result.openAt)) : null
+      }
+      if (scan !== 'text') {
+        bareJsonBuffer = held
+        return
+      }
+      bareJsonPossible = false
+      bareJsonOpenObject = null
+      bareJsonBuffer = ''
+      normalized = held
+    }
     if (trailingCalls.active) {
       if (!normalized.trim()) return trailingCalls.pad(normalized)
       demoteTrailingCalls(events)
@@ -881,6 +1022,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       if (hit) {
         emitContent(events, buf.slice(0, hit.idx))
         buf = buf.slice(hit.idx + hit.marker.length)
+        // Held text goes out before the frame, and a call frame ends a bare-JSON answer.
+        const opensCall =
+          hit.marker === toolHeader || markerToEntry.get(hit.marker)?.kind === 'tool'
+        if (bareJsonBuffer.trim() || (bareJsonPossible && opensCall)) {
+          settleBareJsonCalls(events, false)
+        }
 
         if (hit.marker === toolHeader) {
           if (toolFrames.length > 0) state = 'toolHeader'
@@ -966,6 +1113,43 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     }
   }
 
+  // An answer that is only bare JSON calls made them; anything else was text.
+  // At the end of the turn an object still open was cut off: the calls before
+  // it were made, and one that opened as a call is reported like an open frame.
+  function settleBareJsonCalls(events: CompletionEvent[], failed: boolean, atEnd = false) {
+    const raw = bareJsonBuffer
+    bareJsonBuffer = ''
+    bareJsonPossible = false
+    bareJsonOpenObject = null
+    if (!raw) return
+    if (failed) return pushContent(events, raw)
+    const scan = scanBareJsonCalls(raw, config.tools)
+    const cut = atEnd && scan.openAt >= 0
+    const made = cut ? raw.slice(0, scan.openAt) : raw
+    const { toolCalls, errors } = made.trim()
+      ? parseToolCalls(made, config.tools, dialect)
+      : { toolCalls: [], errors: [] }
+    for (const call of toolCalls) emitStreamedToolCall(events, call)
+    // A call that failed beside made ones still reports its error.
+    const madeKind = cut ? scanBareJsonCalls(made, config.tools).kind : scan.kind
+    if (toolCalls.length > 0 || madeKind === 'calls') {
+      for (const error of errors) events.push({ type: 'toolError', seq: nextSeq(), error })
+    }
+    const cutKey = cut && scan.kind === 'pending' ? FIRST_KEY.exec(raw.slice(scan.openAt))?.[1] : ''
+    if (cutKey === 'name' || cutKey === 'type') {
+      events.push({
+        type: 'toolError',
+        seq: nextSeq(),
+        error: {
+          code: 'PARSE_ERROR',
+          message: 'Incomplete tool call at stream end',
+          raw: raw.slice(scan.openAt)
+        }
+      })
+    }
+    pushContent(events, toolCalls.length > 0 ? raw.slice(made.length) : raw)
+  }
+
   // The turn ended with the calls still held: they were made, unless it failed.
   // Text held after them that is not markup was prose, so they were examples.
   function settleTrailingCalls(events: CompletionEvent[], failed: boolean) {
@@ -1024,6 +1208,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
     drainTails(events)
     closeOpenFrames(events, failed)
+    settleBareJsonCalls(events, failed, true)
     settleTrailingCalls(events, failed)
     settleHeldCalls(events, failed)
     // The block never closed, so every call left in it was made. A cancelled

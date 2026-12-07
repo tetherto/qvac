@@ -89,7 +89,7 @@ Implement here when the change is about QVAC's core inference semantics:
 - model loading/unloading,
 - registry-backed model sources and cache paths,
 - completion event shapes,
-- tool-call parsing and dialect detection (`hermes`, `pythonic`, `json`, `harmony`, `qwen35`, `gemma4`),
+- tool-call parsing and dialect detection (`hermes`, `pythonic`, `json`, `harmony`, `qwen35`, `gemma4`, `dsml`, `inkling`, `glm`),
 - cancellation primitives and request lifecycle invariants,
 - structured error types/codes,
 - RPC client/server contracts,

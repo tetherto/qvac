@@ -2,6 +2,7 @@ import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
 import {
   acceptToolCall,
   isValidToolCall,
+  splitJsonObjects,
   withObjectArguments,
   type ParserResult
 } from '@/utils/tools/shared'
@@ -45,24 +46,33 @@ export function parseGemmaFormat(text: string, tools: Tool[]): ParserResult {
   return { matched: true, toolCalls, errors }
 }
 
+function parseCallObject(text: string) {
+  try {
+    const item = withObjectArguments(JSON.parse(text))
+    return isValidToolCall(item) ? item : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// One bare `{"name": …, "arguments": …}` call, or several separated by `;`
+// or `,` as Llama 3.x writes parallel calls. Llama's `"parameters"` is read as
+// `"arguments"`.
 export function parseLlamacppFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
 
-  let parsedItem: unknown
-  try {
-    parsedItem = withObjectArguments(JSON.parse(text))
-  } catch {
+  const objects = splitJsonObjects(text)
+  const calls = objects?.map((raw) => ({ raw, item: parseCallObject(raw) }))
+  if (!calls || calls.some((c) => c.item === undefined)) {
     return { matched: false, toolCalls, errors }
   }
 
-  if (!isValidToolCall(parsedItem)) {
-    return { matched: false, toolCalls, errors }
+  for (const { raw, item } of calls) {
+    const accepted = acceptToolCall(item!, tools, calls.length === 1 ? text : raw)
+    if (accepted.error) errors.push(accepted.error)
+    else toolCalls.push(accepted.call)
   }
-
-  const accepted = acceptToolCall(parsedItem, tools, text)
-  if (accepted.error) errors.push(accepted.error)
-  else toolCalls.push(accepted.call)
 
   return { matched: true, toolCalls, errors }
 }

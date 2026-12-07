@@ -95,12 +95,68 @@ export function generateStableToolCallId(name: string, args: Record<string, unkn
   return `call_${Math.abs(hash).toString(36)}_${sequence}`
 }
 
-// OpenAI-style calls carry `arguments` as a JSON string.
+// A tool definition echoed back, not a call: it has a description, or a JSON
+// Schema where a call has its arguments.
+function isToolDefinition(obj: object, parameters: unknown) {
+  if ('description' in obj) return true
+  if (!parameters || typeof parameters !== 'object') return false
+  return 'properties' in parameters && 'type' in parameters && parameters.type === 'object'
+}
+
+// OpenAI-style calls carry `arguments` as a JSON string; Llama 3.x names
+// them `parameters`.
 export function withObjectArguments(obj: unknown): unknown {
-  if (!obj || typeof obj !== 'object' || !('arguments' in obj)) return obj
-  if (typeof obj.arguments !== 'string') return obj
+  if (!obj || typeof obj !== 'object') return obj
+  if (!('arguments' in obj) && 'parameters' in obj && !isToolDefinition(obj, obj.parameters)) {
+    const { parameters, ...rest } = obj
+    return withObjectArguments({ ...rest, arguments: parameters })
+  }
+  if (!('arguments' in obj) || typeof obj.arguments !== 'string') return obj
   const parsed = readStructured(obj.arguments, new Set(['object']))
   return parsed === null ? obj : { ...obj, arguments: parsed }
+}
+
+// The top-level JSON objects of a text made only of objects separated by
+// whitespace, `;` or `,`, such as Llama 3.x parallel calls (`{…}; {…}`);
+// undefined when anything else is outside them.
+export function splitJsonObjects(text: string): string[] | undefined {
+  const objects: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]!
+    if (/\s/.test(ch) || (objects.length > 0 && (ch === ';' || ch === ','))) {
+      i++
+      continue
+    }
+    if (ch !== '{') return undefined
+    const end = jsonObjectEnd(text, i)
+    if (end === -1) return undefined
+    objects.push(text.slice(i, end))
+    i = end
+  }
+  return objects.length > 0 ? objects : undefined
+}
+
+// Index just past the object that opens at `start`, or -1 when it does not close.
+export function jsonObjectEnd(text: string, start: number): number {
+  let depth = 0
+  let inString = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+    } else if (ch === '"') {
+      inString = true
+    } else if (ch === '{' || ch === '[') {
+      depth++
+    } else if (ch === '}' || ch === ']') {
+      depth--
+      if (depth === 0) return i + 1
+      if (depth < 0) return -1
+    }
+  }
+  return -1
 }
 
 export function isValidToolCall(obj: unknown): obj is {

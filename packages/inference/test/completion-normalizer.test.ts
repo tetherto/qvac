@@ -430,7 +430,7 @@ test('textParse finish: emits server-side parsed toolCalls', (t) => {
 
   const toolEvents = terminal.filter((e) => e.type === 'toolCall')
   t.is(toolEvents.length, 1, 'server-side parsed toolCall emitted at finish')
-  t.is(n.getAccumulated().contentText, toolJson, 'unframed raw JSON stays as content')
+  t.is(n.getAccumulated().contentText, '', 'an unframed JSON call does not reach content')
 })
 
 test('dedupe: framed and final with different raw whitespace are deduped', (t) => {
@@ -1828,5 +1828,289 @@ test('inkling: whitespace around a header name keeps both calls', (t) => {
       [{ city: 'Tokyo' }, { city: 'Paris' }]
     )
     t.is(n.getAccumulated().contentText, '')
+  }
+})
+
+// --- GLM, DeepSeek V4.1 and Llama 3.x calls in their templates' formats ---
+
+// As the llamacpp plugin does: stream in pieces, then finish with the calls
+// parsed from the whole text.
+function replayCalls(
+  text: string,
+  dialect: NonNullable<NormalizerConfig['toolDialect']>,
+  size: number,
+  tools: Tool[] = [GET_WEATHER_TOOL, ECHO_TOOL]
+) {
+  const n = createCompletionNormalizer(
+    baseConfig({
+      capabilities: TEXT_PARSE_CAPS,
+      tools,
+      captureThinking: true,
+      toolDialect: dialect
+    })
+  )
+  const pieces: string[] = []
+  for (let i = 0; i < text.length; i += size) pieces.push(text.slice(i, i + size))
+  const { toolCalls } = parseToolCalls(text, tools, dialect)
+  const events = [
+    ...pushAll(n, pieces),
+    ...n.finish({ stopReason: 'eos', ...(toolCalls.length > 0 && { toolCalls }) })
+  ]
+  return {
+    content: texts(events, 'contentDelta').join(''),
+    thinking: texts(events, 'thinkingDelta').join(''),
+    calls: events.flatMap((e) => (e.type === 'toolCall' ? [[e.call.name, e.call.arguments]] : [])),
+    errors: events.filter((e) => e.type === 'toolError')
+  }
+}
+
+const PIECE_SIZES = [1, 7, Number.MAX_SAFE_INTEGER]
+
+const TEMPLATE_CALLS: Array<{
+  label: string
+  dialect: NonNullable<NormalizerConfig['toolDialect']>
+  one: string
+  two: string
+}> = [
+  {
+    label: 'GLM-5.3',
+    dialect: 'glm',
+    one: '<think>Need the weather.</think><tool_call>get_weather<arg_key>city</arg_key><arg_value>Paris</arg_value></tool_call>',
+    two:
+      '<think>Two calls.</think><tool_call>get_weather<arg_key>city</arg_key><arg_value>Tokyo</arg_value></tool_call>\n' +
+      '<tool_call>echo<arg_key>msg</arg_key><arg_value>Paris</arg_value></tool_call>'
+  },
+  {
+    label: 'DeepSeek-V4.1',
+    dialect: 'dsml',
+    one: '<think>Need the weather.</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="get_weather">\n<｜DSML｜ parameter name="city" string="true">Paris</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>',
+    two:
+      '<think>Two calls.</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="get_weather">\n<｜DSML｜ parameter name="city" string="true">Tokyo</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n' +
+      '<｜DSML｜ invoke name="echo">\n<｜DSML｜ parameter name="msg" string="true">Paris</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>'
+  },
+  {
+    label: 'Llama 3.x',
+    dialect: 'hermes',
+    one: '{"name": "get_weather", "parameters": {"city": "Paris"}}',
+    two: '{"name": "get_weather", "parameters": {"city": "Tokyo"}}; {"name": "echo", "parameters": {"msg": "Paris"}}'
+  }
+]
+
+for (const { label, dialect, one, two } of TEMPLATE_CALLS) {
+  for (const size of PIECE_SIZES) {
+    test(`${label} streaming (${size}-char pieces): calls made once, no markup in content`, (t) => {
+      const single = replayCalls(one, dialect, size)
+      t.alike(single.calls, [['get_weather', { city: 'Paris' }]])
+      t.alike(single.errors, [])
+      t.is(single.content, '')
+
+      const parallel = replayCalls(two, dialect, size)
+      t.alike(parallel.calls, [
+        ['get_weather', { city: 'Tokyo' }],
+        ['echo', { msg: 'Paris' }]
+      ])
+      t.alike(parallel.errors, [])
+      t.is(parallel.content, '')
+    })
+  }
+}
+
+test('Llama 3.x streaming: the json dialect holds bare calls too', (t) => {
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(TEMPLATE_CALLS[2]!.two, 'json', size)
+    t.is(out.calls.length, 2, `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: an answer that is not a call streams as text', (t) => {
+  const cases = [
+    '{"total": 3, "unit": "items"} is the summary.',
+    '{"name": "Ada", "parameters": {"age": 36}}',
+    '{"name": "get_weather", "parameters": {"city": "Paris"}} is how you would call it.',
+    'The call is {"name": "get_weather", "parameters": {"city": "Paris"}}',
+    '{"name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}',
+    '{"name": "get_weather", "description": "Weather", "parameters": {"city": "Paris"}}'
+  ]
+  for (const text of cases) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, 'hermes', size)
+      t.is(out.content, text, `size=${size}: ${text}`)
+      t.alike(out.calls, [], `size=${size}: ${text}`)
+    }
+  }
+})
+
+test('bare JSON streaming: text after the first object is streamed as soon as it shows', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const held = pushAll(n, ['{"name": "get_weather", "parameters": {"city": "Paris"}}'])
+  t.alike(texts(held, 'contentDelta'), [], 'a complete call is held')
+  const released = pushAll(n, [' is the call.'])
+  t.is(
+    texts(released, 'contentDelta').join(''),
+    '{"name": "get_weather", "parameters": {"city": "Paris"}} is the call.'
+  )
+})
+
+test('bare JSON streaming: a call missing a required argument is a toolError, not a call', (t) => {
+  const out = replayCalls('{"name": "get_weather", "parameters": {"country": "FR"}}', 'hermes', 7)
+  t.alike(out.calls, [])
+  t.is(out.errors.length, 1)
+})
+
+test('bare JSON streaming: a failed call beside a made one is a toolError', (t) => {
+  const text =
+    '{"name": "get_weather", "parameters": {"country": "FR"}}; {"name": "echo", "parameters": {"msg": "hi"}}'
+  const out = replayCalls(text, 'hermes', 7)
+  t.alike(out.calls, [['echo', { msg: 'hi' }]])
+  t.is(out.errors.length, 1)
+  t.is(out.content, '')
+})
+
+test('bare JSON streaming: dsml and glm hold bare calls, which their fallbacks parse', (t) => {
+  for (const dialect of ['dsml', 'glm'] as const) {
+    const out = replayCalls('{"name": "get_weather", "parameters": {"city": "Paris"}}', dialect, 7)
+    t.alike(out.calls, [['get_weather', { city: 'Paris' }]], dialect)
+    t.is(out.content, '', dialect)
+  }
+})
+
+test('bare JSON streaming: a "type" key that is not "function" streams at once', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const events = pushAll(n, ['{"type": "report",', ' "summary": "ok"'])
+  t.is(texts(events, 'contentDelta').join(''), '{"type": "report", "summary": "ok"')
+})
+
+test('bare JSON streaming: a failed turn returns the held text', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const text = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  const events = [...pushAll(n, [text]), ...n.finish({ error: { message: 'boom' } })]
+  t.is(texts(events, 'contentDelta').join(''), text)
+  t.is(events.filter((e) => e.type === 'toolCall').length, 0)
+})
+
+test('bare JSON streaming: a call cut off at the end is a toolError after the made ones', (t) => {
+  const made = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  const cut = '{"name": "get_weather", "parameters": {"ci'
+  for (const [text, callCount] of [
+    [cut, 0],
+    [`${made}; ${cut}`, 1]
+  ] as const) {
+    const n = createCompletionNormalizer(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      })
+    )
+    const events = [...pushAll(n, [text]), ...n.finish({ stopReason: 'length' })]
+    t.is(events.filter((e) => e.type === 'toolCall').length, callCount)
+    const errors = events.filter((e) => e.type === 'toolError')
+    t.is(errors.length, 1)
+    t.is(texts(events, 'contentDelta').join(''), callCount > 0 ? cut : text)
+  }
+})
+
+test('bare JSON streaming: a held call goes out before a framed call that follows it', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const events = [
+    ...pushAll(n, [
+      '{"name": "get_weather", "parameters": {"city": "Paris"}}\n',
+      '<tool_call>{"name": "get_weather", "arguments": {"city": "Rome"}}</tool_call>'
+    ]),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+  const calls = events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments] : []))
+  t.alike(calls, [{ city: 'Paris' }, { city: 'Rome' }])
+})
+
+test('bare JSON streaming: leading whitespace stays ahead of a bare <function=> block', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const block = '<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>'
+  const events = [
+    ...pushAll(n, ['\n', block, ' is an example.']),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+  t.is(texts(events, 'contentDelta').join(''), `\n${block} is an example.`)
+})
+
+test('bare JSON streaming: a long open call is not rescanned on every token', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const started = Date.now()
+  n.push('{"name": "get_weather", "parameters": {"city": "')
+  for (let i = 0; i < 40_000; i++) n.push('abcd')
+  const events = [...n.push('"}}'), ...n.finish({ stopReason: 'eos' })]
+  t.ok(Date.now() - started < 1000, 'linear in the answer length')
+  t.is(events.filter((e) => e.type === 'toolCall').length, 1)
+})
+
+test('bare JSON streaming: braces inside a long open call do not force rescans', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const started = Date.now()
+  n.push('{"name": "get_weather", "parameters": {"city": "')
+  for (let i = 0; i < 40_000; i++) n.push('{a}[')
+  const events = [...n.push('"}}'), ...n.finish({ stopReason: 'eos' })]
+  t.ok(Date.now() - started < 1000, 'linear in the answer length')
+  t.is(events.filter((e) => e.type === 'toolCall').length, 1)
+})
+
+test('bare JSON streaming: a call opening with "type" is held however it is split', (t) => {
+  const text = '{"type": "function", "name": "get_weather", "parameters": {"city": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: nothing is held without tools', (t) => {
+  const n = createCompletionNormalizer(baseConfig({ toolDialect: 'hermes' }))
+  const events = pushAll(n, ['{"a": 1'])
+  t.is(texts(events, 'contentDelta').join(''), '{"a": 1')
+})
+
+test('bare JSON streaming: an answer is let out once its start rules out a call', (t) => {
+  const cases: Array<[string, string]> = [
+    ['{"answer": ["item 1", ', 'a first key no call has'],
+    ['{"name": "Ada", "age": ', 'a name that is no declared tool'],
+    ['{"name": 42, ', 'a name that is not a string'],
+    ['{ 1', 'no key']
+  ]
+  for (const [text, why] of cases) {
+    const n = createCompletionNormalizer(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      })
+    )
+    t.is(texts(pushAll(n, [...text]), 'contentDelta').join(''), text, why)
+  }
+})
+
+test('bare JSON streaming: a call is held while its start is still undecided', (t) => {
+  for (const text of ['{"na', '{"name": "get_wea', '{"parameters": {"city": "Pa']) {
+    const n = createCompletionNormalizer(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      })
+    )
+    t.alike(texts(pushAll(n, [...text]), 'contentDelta'), [], text)
   }
 })

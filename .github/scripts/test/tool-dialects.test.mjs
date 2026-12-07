@@ -157,8 +157,8 @@ test('checkModel: an unknown family without tool calling is a notice', async () 
 })
 
 test('checkModel: a family known only by name is a warning', async () => {
-  const files = { [hf('DeepSeek-V4.1-Flash.gguf')]: gguf([['general.architecture', 'deepseek41']]) }
-  const result = await checkModel(model('DeepSeek-V4.1-Flash.gguf'), readerFor(files))
+  const files = { [hf('DeepSeek-V4.2-Flash.gguf')]: gguf([['general.architecture', 'deepseek42']]) }
+  const result = await checkModel(model('DeepSeek-V4.2-Flash.gguf'), readerFor(files))
   assert.equal(result.level, 'warning')
   assert.equal(result.match.dialect, 'dsml')
   assert.match(result.reason, /only its name selects dsml/)
