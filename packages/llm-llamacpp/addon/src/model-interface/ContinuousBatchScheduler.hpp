@@ -140,6 +140,8 @@ struct StreamCallbacks {
   /// a cancel for this request — the scheduler tears the slot down before
   /// it ever decodes.
   std::function<bool(uint32_t seqId, uint64_t admissionId)> onAdmitted;
+  /// Each sampled token's log-probabilities, when `top_logprobs` is set.
+  TokenLogprobsCallback onLogprobs;
 };
 
 struct SubmitRequest {

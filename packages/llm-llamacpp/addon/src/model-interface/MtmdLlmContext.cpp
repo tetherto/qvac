@@ -1153,6 +1153,8 @@ LlmContext::GenerateResponseResult MtmdLlmContext::generateResponse(
     const llama_token tokenId =
         common_sampler_sample(smpl_.get(), modelCtx_.lctx, -1);
     common_sampler_accept(smpl_.get(), tokenId, true);
+    reportTokenLogprobs(
+        modelCtx_.lctx, -1, tokenId, topLogprobs_, logprobsCallback_);
     --nRemain;
 
     std::string tokenStr = common_token_to_piece(
@@ -2547,6 +2549,8 @@ SequenceStepResult MtmdLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }

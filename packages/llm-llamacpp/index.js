@@ -146,8 +146,11 @@ const GENERATION_PARAM_KEYS = new Set([
     "reasoning_budget",
     "reasoning_effort",
     "continue_final_message",
+    "top_logprobs",
 ]);
 const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
+// Mirrors K_MAX_TOP_LOGPROBS in `addon/src/model-interface/TokenLogprobs.hpp`.
+const MAX_TOP_LOGPROBS = 50;
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
 // (a JSON Schema literal) for ergonomics, so we stringify it here. Also
@@ -200,6 +203,12 @@ function normalizeGenerationParams(generationParams) {
     if (sanitized.continue_final_message !== undefined &&
         typeof sanitized.continue_final_message !== "boolean") {
         throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+    }
+    if (sanitized.top_logprobs !== undefined &&
+        (!Number.isInteger(sanitized.top_logprobs) ||
+            sanitized.top_logprobs < 1 ||
+            sanitized.top_logprobs > MAX_TOP_LOGPROBS)) {
+        throw new TypeError(`generationParams.top_logprobs must be an integer from 1 to ${MAX_TOP_LOGPROBS}`);
     }
     const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
     const hasJsonSchema = sanitized.json_schema !== undefined &&
@@ -412,7 +421,12 @@ const LlmLlamacpp = class LlmLlamacpp {
         /// Maps the native-assigned jobId → response for active concurrent requests.
         this._jobSinks = new Map();
         this._batchHandler = new BatchHandler({
-            parsePrompt: promptToAddonMessages,
+            parsePrompt: (prompt, runOptions) => {
+                if (runOptions?.generationParams?.top_logprobs !== undefined) {
+                    throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
+                }
+                return promptToAddonMessages(prompt, runOptions);
+            },
             cancelHandler: (jobId) => this.addon?.cancelJob(jobId),
             runJob: (items) => this.addon.runJob(items),
         });
@@ -539,9 +553,9 @@ const LlmLlamacpp = class LlmLlamacpp {
         this.logger.info("Starting inference with prompt:", sanitizePromptForLog(prompt));
         const promptMessages = promptToAddonMessages(prompt, runOptions);
         let jobId = null;
-        const response = new infer_base_1.QvacResponse({
+        const response = Object.assign(new infer_base_1.QvacResponse({
             cancelHandler: () => this.addon?.cancelJob(jobId),
-        });
+        }), { logprobs: [] });
         /// The native addon mints the jobId and hands it back here. Single-threaded
         /// JS guarantees this resolves before any tagged output callback runs, so
         /// registering the sink afterwards never races the first chunk.
@@ -694,6 +708,15 @@ const LlmLlamacpp = class LlmLlamacpp {
             }
             else {
                 this.logger?.warn?.("Dropped Output event with no registered job:", jobId);
+            }
+        }
+        else if (eventType === "Logprobs") {
+            if (sink?.logprobs) {
+                sink.logprobs.push(data);
+                sink.emit?.("logprobs", data);
+            }
+            else {
+                this.logger?.warn?.("Dropped Logprobs event with no registered job:", jobId);
             }
         }
         else if (eventType === "FinetuneProgress") {

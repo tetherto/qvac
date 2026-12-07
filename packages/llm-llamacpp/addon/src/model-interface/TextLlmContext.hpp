@@ -151,6 +151,11 @@ public:
     renderOverrides_ = std::move(overrides);
   }
 
+  void setTokenLogprobs(int topK, TokenLogprobsCallback callback) override {
+    topLogprobs_ = topK;
+    logprobsCallback_ = std::move(callback);
+  }
+
   [[nodiscard]] GenerationStopReason getGenerationStopReason() const override {
     return generationStopReason_;
   }
@@ -457,6 +462,8 @@ private:
   int32_t toolDefinitionsDropped_ = 0;
   // Per-request `tool_choice` for the chat-template render.
   RenderOverrides renderOverrides_;
+  int topLogprobs_ = 0;
+  TokenLogprobsCallback logprobsCallback_;
 
   llama_pos nPast_ = 0;
   llama_pos perSeqCtxCeiling_ = -1;
