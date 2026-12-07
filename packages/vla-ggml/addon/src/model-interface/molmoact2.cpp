@@ -1847,6 +1847,10 @@ void ensureDepthCache(MolmoAct2ModelInternal& m, int capacity) {
     depthCacheFree(c);
     throw std::runtime_error("MolmoAct2: depth cache allocation failed");
   }
+  // Rows past the current position are masked to a zero weight, but the V
+  // matmul still reads them: an Inf or NaN left in reused pool memory would
+  // turn 0 * x into NaN.
+  ggml_backend_buffer_clear(c.buf, 0);
   c.capacity = capacity;
 }
 
