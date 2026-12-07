@@ -48,8 +48,7 @@ export function mossTranscribeFitRequest(load: FitLoad): FitRequestPlan {
     // An explicit selector projects on that device and overrides the GPU gate,
     // as it does at load; a missing device rejects the fit.
     ...(config.backend !== undefined && { backend: config.backend }),
-    ...(config.threads !== undefined && { threads: config.threads }),
-    ...(config.backendsDir !== undefined && { backendsDir: config.backendsDir })
+    ...(config.threads !== undefined && { threads: config.threads })
   }
   return { request }
 }

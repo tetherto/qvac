@@ -4,6 +4,7 @@ import { createModelRegistry } from '@/serve/core/model-registry'
 import {
   createLoadManager,
   ModelLoadTimeoutError,
+  shareKvCacheByDefault,
   type LoadModelFn
 } from '@/serve/core/load-manager'
 import { createLogger } from '@/logger'
@@ -74,6 +75,68 @@ describe('load-manager', () => {
     )
   })
 
+  it('shares the KV cache across keys for LLMs on loopback unless the config sets it', async () => {
+    const reg = createModelRegistry()
+    const entries: Array<[string, string, Record<string, unknown>]> = [
+      ['llm', 'llamacpp-completion', {}],
+      ['legacy', 'llm', { ctxSize: 4096 }],
+      ['off', 'llamacpp-completion', { cacheShareAcrossKeys: false }],
+      ['embed', 'llamacpp-embedding', {}]
+    ]
+    for (const [alias, sdkType, config] of entries) {
+      reg.register(alias, {
+        modelSrc: `/models/${alias}.gguf`,
+        sdkType,
+        endpointCategory: 'chat',
+        config
+      })
+    }
+    const seen = new Map<string, Record<string, unknown>>()
+    const load: LoadModelFn = (opts) => {
+      seen.set(String(opts.modelSrc), opts.modelConfig)
+      return Promise.resolve(`sdk-${seen.size}`)
+    }
+    const mgr = createLoadManager(
+      reg,
+      logger,
+      { ...OPTS, shareKvCacheAcrossKeys: true },
+      () => load
+    )
+    for (const [alias] of entries) await mgr.load(alias)
+    assert.deepEqual(Object.fromEntries(seen), {
+      '/models/llm.gguf': { cacheShareAcrossKeys: true },
+      '/models/legacy.gguf': { ctxSize: 4096, cacheShareAcrossKeys: true },
+      '/models/off.gguf': { cacheShareAcrossKeys: false },
+      '/models/embed.gguf': {}
+    })
+    assert.deepEqual(reg.getEntry('llm')?.config, {})
+  })
+
+  it('keeps the SDK cache default off loopback', async () => {
+    const reg = createModelRegistry()
+    reg.register('llm', {
+      modelSrc: '/models/llm.gguf',
+      sdkType: 'llamacpp-completion',
+      endpointCategory: 'chat',
+      config: {}
+    })
+    const seen: Parameters<LoadModelFn>[0][] = []
+    const load: LoadModelFn = (opts) => {
+      seen.push(opts)
+      return Promise.resolve('sdk-1')
+    }
+    await createLoadManager(reg, logger, OPTS, () => load).load('llm')
+    assert.deepEqual(seen[0]?.modelConfig, {})
+  })
+
+  it('shares by default only on an unauthenticated loopback bind', () => {
+    assert.equal(shareKvCacheByDefault('127.0.0.1', undefined), true)
+    assert.equal(shareKvCacheByDefault('[::1]', undefined), true)
+    assert.equal(shareKvCacheByDefault('127.0.0.1', 'secret'), false)
+    assert.equal(shareKvCacheByDefault('0.0.0.0', undefined), false)
+    assert.equal(shareKvCacheByDefault('192.168.1.5', 'secret'), false)
+  })
+
   it('loads an idle model to READY', async () => {
     const reg = registry('m')
     const mgr = createLoadManager(reg, logger, OPTS, () => () => Promise.resolve('sdk-1'))
@@ -108,6 +171,35 @@ describe('load-manager', () => {
 
     assert.equal(seen[0]?.modelFitPolicy, 'refuse')
     assert.equal(seen[1] !== undefined && 'modelFitPolicy' in seen[1], false)
+  })
+
+  it('forwards an alias fallbackSrc to the SDK load, and omits it when unset', async () => {
+    const reg = createModelRegistry()
+    const base = {
+      sdkType: 'llamacpp',
+      endpointCategory: 'chat',
+      config: {}
+    }
+    reg.register('mirrored', {
+      ...base,
+      modelSrc: 'hyper://example.invalid/mirrored',
+      fallbackSrc: 'https://mirror.example.invalid/model.gguf'
+    })
+    reg.register('plain', { ...base, modelSrc: 'hyper://example.invalid/plain' })
+
+    const seen: Parameters<LoadModelFn>[0][] = []
+    const load: LoadModelFn = (opts) => {
+      seen.push(opts)
+      return Promise.resolve(`sdk-${seen.length}`)
+    }
+    const mgr = createLoadManager(reg, logger, OPTS, () => load)
+
+    await mgr.load('mirrored')
+    await mgr.load('plain')
+
+    assert.equal(seen[0]?.fallbackSrc, 'https://mirror.example.invalid/model.gguf')
+    assert.equal(seen[0] !== undefined && 'fallbackSrc' in seen[0].modelConfig, false)
+    assert.equal(seen[1] !== undefined && 'fallbackSrc' in seen[1], false)
   })
 
   it('dedups concurrent loads of the same alias into one SDK load', async () => {

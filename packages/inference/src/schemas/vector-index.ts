@@ -97,7 +97,9 @@ const vectorIndexIvfStateSchema = vectorIndexIvfSettingsSchema
 export const vectorIndexSearchParamsSchema = z.object({
   queries: vectorRowsSchema,
   k: z.number().int().positive(),
-  nProbe: ivfCountSchema.optional()
+  nProbe: ivfCountSchema.optional(),
+  // May be empty: a caller whose scope holds no entries gets empty hit lists.
+  allowedIds: z.array(vectorIdWireSchema).optional()
 })
 
 export const vectorIndexIdsParamsSchema = z.object({
@@ -306,9 +308,14 @@ export interface VectorIndexAddParams {
 export interface VectorIndexIdsParams {
   ids: VectorId[]
 }
+export interface VectorIndexSearchOptions {
+  k: number
+  nProbe?: number
+  allowedIds?: VectorId[]
+}
 export type VectorIndexSearchParams =
-  | { query: number[]; k: number; nProbe?: number }
-  | { queries: number[][]; k: number; nProbe?: number }
+  | ({ query: number[] } & VectorIndexSearchOptions)
+  | ({ queries: number[][] } & VectorIndexSearchOptions)
 export type VectorIndexWriteParams = z.infer<typeof vectorIndexWriteParamsSchema>
 export type VectorIndexSetStagedSearchParams = z.infer<
   typeof vectorIndexSetStagedSearchParamsSchema

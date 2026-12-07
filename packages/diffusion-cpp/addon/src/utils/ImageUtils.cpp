@@ -1,13 +1,35 @@
 #include "ImageUtils.hpp"
 
+#include "ImageCodec.hpp"
+
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
 
+#include <inference-addon-cpp/Errors.hpp>
 #include <stb_image_resize2.h>
 
 namespace image_utils {
+
+std::pair<int, int> alignedImg2ImgOutputSize(
+    int width, int height, int alignment, std::optional<uint64_t> pixelLimit) {
+  if (width > image_codec::MAX_IMAGE_DIMENSION ||
+      height > image_codec::MAX_IMAGE_DIMENSION)
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "img2img: output dimensions exceed the image dimension limit");
+
+  const int alignedWidth = (width + alignment - 1) / alignment * alignment;
+  const int alignedHeight = (height + alignment - 1) / alignment * alignment;
+  if (pixelLimit &&
+      static_cast<uint64_t>(alignedWidth) * alignedHeight > *pixelLimit)
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "img2img: output size exceeds the configured image pixel limit");
+
+  return {alignedWidth, alignedHeight};
+}
 
 sd_image_t resizeSdImage(const sd_image_t& src, int dstW, int dstH) {
   // Reject anything we cannot trust before we touch malloc. Negative or

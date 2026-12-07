@@ -32,8 +32,8 @@ You should load two models:
 
 Recommended pairs:
 - VisionPsy Nano — one weights + `mmproj` pair per variant (choose the pair for the variant you want):
-  - Flash: `VISIONPSY_NANO_460M_MULTIMODAL_Q8_0` (or `..._Q4_K_M`) + `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0`.
-  - Base: `VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1` (or `..._Q4_K_M_1`) + `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1`.
+  - Flash: `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0` (or `..._FLASH_Q4_K_M`) + `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`.
+  - Base: `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0` (or `..._BASE_Q4_K_M`) + `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`.
   - Note: the un-suffixed constants are Flash; the `_1`-suffixed constants are base.
 - Qwen2.5-Omni + mmproj-* (or Qwen3-VL + mmproj-*)
 - SmolVLM2 + mmproj-*
@@ -71,28 +71,6 @@ const history = [
 ```
 
 Each media part becomes a media marker at its own position in the rendered turn, so the model sees the text and each image in one turn, in order. A part is `{ type: 'text', text }` or `{ type: 'media', path }`; the file must exist on disk. Content parts are only valid on `user` messages.
-
-### Migrating from `attachments`
-
-`attachments` is deprecated and will be removed in a future release. It sends every image before the message text, so the model cannot tell which image the text refers to. Move each attachment into `content` as a media part, at the position the text refers to it:
-
-```js
-// Deprecated
-{ role: 'user', content: 'Compare these.', attachments: [{ path: a }, { path: b }] }
-
-// Ordered parts
-{
-  role: 'user',
-  content: [
-    { type: 'text', text: 'Compare ' },
-    { type: 'media', path: a },
-    { type: 'text', text: ' with ' },
-    { type: 'media', path: b }
-  ]
-}
-```
-
-To keep the old order exactly, put the media parts first and the text last. A message cannot use both `attachments` and content parts.
 
 ## Example
 

@@ -27,7 +27,7 @@ import {
   AudioEncodeTimeoutError,
   type EncodedSpeechFormat
 } from '@/serve/lib/audio-transcode'
-import { buildWavHeader } from '@/serve/extensions/openai/audio'
+import { buildWavHeader } from '@/serve/lib/pcm'
 import { requireModel } from '@/serve/core/plugins/require-model'
 import type { QvacContext } from '@/serve/core/context'
 import { defaultState } from '@/serve/extensions/default/state'

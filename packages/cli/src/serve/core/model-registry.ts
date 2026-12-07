@@ -17,6 +17,7 @@ export interface ModelEntry {
   sdkType: string
   endpointCategory: string
   modelFitPolicy?: ModelFitPolicy
+  fallbackSrc?: string
   config: Record<string, unknown>
   state: ModelState
   createdAt: number
@@ -24,6 +25,8 @@ export interface ModelEntry {
   sdkModelId: string | null
   /** Bumped on every load. The SDK id is a config hash, so it survives a reload. */
   loadCount: number
+  /** Loaded with `cacheShareAcrossKeys: true`. */
+  kvCacheShared: boolean
 }
 
 export interface ModelRegistry {
@@ -37,11 +40,12 @@ export interface ModelRegistry {
       sdkType: string
       endpointCategory: string
       modelFitPolicy?: ModelFitPolicy
+      fallbackSrc?: string
       config: Record<string, unknown>
     }
   ) => ModelEntry
   setLoading: (modelId: string) => void
-  setReady: (modelId: string, sdkModelId?: string) => void
+  setReady: (modelId: string, sdkModelId?: string, opts?: { kvCacheShared?: boolean }) => void
   setError: (modelId: string, error: unknown) => void
   markUnloaded: (modelId: string) => void
 }
@@ -64,6 +68,7 @@ export function createModelRegistry(): ModelRegistry {
       sdkType: string
       endpointCategory: string
       modelFitPolicy?: ModelFitPolicy
+      fallbackSrc?: string
       config: Record<string, unknown>
     }
   ): ModelEntry {
@@ -76,12 +81,14 @@ export function createModelRegistry(): ModelRegistry {
       sdkType: opts.sdkType,
       endpointCategory: opts.endpointCategory,
       ...(opts.modelFitPolicy !== undefined && { modelFitPolicy: opts.modelFitPolicy }),
+      ...(opts.fallbackSrc !== undefined && { fallbackSrc: opts.fallbackSrc }),
       config: opts.config,
       state: STATES.IDLE,
       createdAt: Date.now(),
       error: null,
       sdkModelId: null,
-      loadCount: 0
+      loadCount: 0,
+      kvCacheShared: false
     }
     models.set(alias, entry)
     return entry
@@ -95,12 +102,17 @@ export function createModelRegistry(): ModelRegistry {
     }
   }
 
-  function setReady(modelId: string, sdkModelId?: string): void {
+  function setReady(
+    modelId: string,
+    sdkModelId?: string,
+    opts: { kvCacheShared?: boolean } = {}
+  ): void {
     const entry = models.get(modelId)
     if (entry) {
       entry.state = STATES.READY
       entry.error = null
       entry.loadCount += 1
+      entry.kvCacheShared = opts.kvCacheShared === true
       if (sdkModelId) entry.sdkModelId = sdkModelId
     }
   }

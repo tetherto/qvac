@@ -48,7 +48,7 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  *
  * @param params - The completion parameters
  * @param params.modelId - The identifier of the model to use for completion
- * @param params.history - Array of conversation messages. A user message passes media as ordered `content` parts, `[{ type: "text", text }, { type: "media", path }]`, so each image sits where the text refers to it. `attachments` is deprecated.
+ * @param params.history - Array of conversation messages. A user message passes media as ordered `content` parts, `[{ type: "text", text }, { type: "media", path }]`, so each image sits where the text refers to it.
  * @param params.stream - Whether to stream tokens (true) or return complete response (false). Defaults to true
  * @param params.tools - Optional array of tools (can be simple ToolInput with Zod schemas or full Tool objects)
  * @param params.mcp - Optional array of MCP client inputs for tool integration

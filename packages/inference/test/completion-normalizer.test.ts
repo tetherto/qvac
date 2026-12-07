@@ -1738,6 +1738,75 @@ test('inkling: a call quoted in an answer block streams as content and is not ma
   t.absent(types(events).includes('toolCall'))
 })
 
+function runInkling(text: string, tokens: string[]) {
+  const n = createCompletionNormalizer(inklingConfig())
+  const events = [
+    ...pushAll(n, tokens),
+    ...n.finish({
+      stopReason: 'eos',
+      toolCalls: parseToolCalls(text, [GET_WEATHER_TOOL], 'inkling').toolCalls
+    })
+  ]
+  const calls = events.filter((e) => e.type === 'toolCall') as Array<{
+    call: { name: string; arguments: unknown }
+  }>
+  return {
+    calls: calls.map((c) => c.call.arguments),
+    content: n.getAccumulated().contentText,
+    thinking: n.getAccumulated().thinkingText ?? ''
+  }
+}
+
+test('inkling: a header ends an answer block left open, so the call after it is made', (t) => {
+  const text = '<|message_model|><|content_text|>Let me look.' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.content, 'Let me look.')
+  }
+})
+
+test('inkling: a header ends a reasoning block left open, so the call after it is made', (t) => {
+  const text = '<|message_model|><|content_thinking|>Need the weather.' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.thinking, 'Need the weather.')
+    t.is(got.content, '')
+  }
+})
+
+test('inkling: a header ends a reasoning block left open, so the answer after it is content', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>Greet them.<|message_model|><|content_text|>Hello!<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [])
+    t.is(got.thinking, 'Greet them.')
+    t.is(got.content, 'Hello!')
+  }
+})
+
+test('inkling: a block marker inside a reasoning block without a header stays reasoning', (t) => {
+  const text =
+    '<|message_model|><|content_thinking|>Use <|content_text|>later<|end_message|>' +
+    '<|message_model|><|content_text|>Done.<|end_message|>'
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.is(got.thinking, 'Use <|content_text|>later')
+    t.is(got.content, 'Done.')
+  }
+})
+
+test('inkling: a call quoted with its header inside an answer block is made', (t) => {
+  const text = '<|message_model|><|content_text|>Use ' + INKLING_CALL
+  for (const tokens of [chars(text), [text]]) {
+    const got = runInkling(text, tokens)
+    t.alike(got.calls, [{ city: 'Tokyo' }])
+    t.is(got.content, 'Use ')
+  }
+})
+
 test('inkling: whitespace around a header name keeps both calls', (t) => {
   const text =
     '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>' +

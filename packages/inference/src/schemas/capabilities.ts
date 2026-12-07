@@ -74,7 +74,12 @@ function contract(
  * referencing these entries.
  */
 export const CAPABILITY_CONTRACTS = Object.freeze({
-  completion: contract('completion', ['completionStream'], ['batchCompletionStream', 'calcTokens']),
+  completion: contract(
+    'completion',
+    ['completionStream'],
+    ['batchCompletionStream', 'calcTokens'],
+    2
+  ),
   fineTuning: contract('fine-tuning', ['finetune'], [], 2),
   translation: contract('translation', ['translate']),
   embedding: contract('embedding', ['embed', 'embedBatch']),
