@@ -1,5 +1,57 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The runtime exports what upstream llama.cpp's `server-context` uses from
+  libcommon, for `@qvac/decision-ggml`, which links `server-context`
+  statically from its own build of the `qvac-fabric` port: four functions and
+  seven value classes' vtables and typeinfo of the `jinja` engine, named
+  exactly, plus `fs_validate_filename` and `glob_match`, and from the port's
+  vendored helpers `hash_sha256` and `httplib::hosted_at`, on ELF, Mach-O and
+  Windows. On ELF it also exports libcommon's `common_json::get<T>()`
+  specializations, which the existing `common_*` pattern missed there, and
+  `common_json_error`'s typeinfo and vtable. As the port defines its
+  destructor out of line since 0.35.0, the runtime holds the only copy, so an
+  addon catching it matches the type the runtime throws.
+  The Linux post-build check that an addon imports its C++ runtime from
+  ggml-base counts only std, cxxabi and fundamental types' typeinfo and
+  vtables as that runtime, so these classes', which the runtime exports
+  unversioned, pass it.
+- The CMake config records the `qvac-fabric` port the runtime is built from, as
+  `QVAC_FABRIC_PORT_VERSION`; an addon that links code from the port itself is
+  checked against it when it configures. The runtime reports the same port from
+  the new `qvac_fabric_port_version()` (`qvac-fabric.h`), for the same check
+  when such an addon loads. `package.json` records the pinned port
+  as `qvac["qvac-fabric"]`, which `pr-checks.yml` now checks against the
+  `vcpkg.json` pins on every pull request; the build warns if it installed
+  another port.
+
+## [0.36.1] - 2026-12-04
+
+### Changed
+
+- `qvac-fabric` dependency bumped `12429.0.0` -> `12429.1.0`. No header,
+  struct or RPC change (RPC protocol stays 121), so consumers on `^0.36.0`
+  pick it up without a rebuild.
+- No change to these packages from the Core ML FFN OS check
+  ([qvac-fabric-llm.cpp#658](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/658)),
+  which the port does not build, the Windows NVRTC builtins DLL load
+  ([qvac-fabric-llm.cpp#657](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/657)),
+  which needs NVRTC fusion and the port enables it on Linux only, or the speech
+  benchmark scripts
+  ([qvac-fabric-llm.cpp#665](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/665)).
+
+### Added
+
+- Qwen4: the `qwen4` pre-tokenizer, which Qwen4 GGUFs such as
+  `ggml-org/Qwen4-35B-A3B-GGUF` need to load, a dense qwen4exp FFN and the
+  Qwen4 chat template. The Qwen3-Coder chat parser also reads Qwen4's compact
+  `<think>…</think>` reasoning layout and `<|im_start|>tool` turn; templates of
+  other Qwen models are parsed as before
+  ([qvac-fabric-llm.cpp#667](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/667)).
+
 ## [0.36.0] - 2026-12-04
 
 ### Breaking

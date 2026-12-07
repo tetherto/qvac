@@ -12,7 +12,7 @@ const reclaimResult = z.object({
 const description = `
 Reclaim the automatic KV cache on disk.
 
-Chat requests cache their conversation prefix under \`~/.qvac/kv-cache\` so a
+Chat requests cache their conversation prefix under \`~/.qvac/apps/<app>/kv-cache\` so a
 follow-up turn only prefills the new tail. Those caches are already bounded — a
 4 GiB least-recently-used quota on desktop (512 MiB on mobile) and a 24-hour
 idle TTL, swept at most every five minutes — so the directory does not grow
@@ -35,11 +35,11 @@ outside the retention policy and outside this endpoint. Use the SDK's
 \`deleteCache({ kvCacheKey })\` for those, or \`deleteCache({ all: true })\` to
 clear the directory wholesale.
 
-**Scope is the host, not this server.** The cache directory is shared by every
-QVAC process running under the same home directory, so another local process's
-automatic caches are reclaimed too — the same scope the automatic sweep already
-acts on. Nothing in a cache path identifies the process that wrote it, because
-cache identity is content-derived, so per-server scoping is not available.
+**Scope is the app, not this server.** The server runs as the app \`@qvac/cli\`
+unless its config sets \`appName\`, and that app's cache directory is shared by
+every process of the app under the same home directory, so their automatic
+caches are reclaimed too — the same scope the automatic sweep acts on. Other
+apps keep their own caches.
 `.trim()
 
 // lunte-disable-next-line require-await

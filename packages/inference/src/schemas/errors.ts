@@ -106,6 +106,7 @@ export const ERROR_CODES = {
   INVALID_SEED_FROM_PARAMS: 53204,
   KV_CACHE_SEED_SOURCE_NOT_FOUND: 53205,
   KV_CACHE_SEED_SHARING_DISABLED: 53206,
+  CLEANUP_STORAGE_FAILED: 53207,
 
   // Config operations (53,350-53,499)
   CONFIG_ALREADY_SET: 53351,
@@ -152,6 +153,7 @@ export const ERROR_CODES = {
   // Model registry query (53,950-54,000)
   QVAC_MODEL_REGISTRY_QUERY_FAILED: 53950,
   QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND: 53951,
+  /** @deprecated No longer raised: each app has its own registry store. */
   QVAC_MODEL_REGISTRY_BUSY: 53952
 } as const
 
@@ -559,6 +561,10 @@ const errorDefinitions: ErrorCodesMap = {
   [ERROR_CODES.INVALID_DELETE_CACHE_PARAMS]: {
     name: 'INVALID_DELETE_CACHE_PARAMS',
     message: 'Invalid deleteCache parameters - provide either modelId or cacheKey'
+  },
+  [ERROR_CODES.CLEANUP_STORAGE_FAILED]: {
+    name: 'CLEANUP_STORAGE_FAILED',
+    message: (details?: string) => `Failed to clean up storage${details ? `: ${details}` : ''}`
   },
   [ERROR_CODES.CACHE_DIR_NOT_ABSOLUTE]: {
     name: 'CACHE_DIR_NOT_ABSOLUTE',
