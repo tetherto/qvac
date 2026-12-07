@@ -45,6 +45,8 @@ constexpr const char* ARCH = "molmoact2";
 // Capture name that asks prefill() for the logits of every depth decode
 // step, returned as `depth.step_<i>.logits` (step 0 = after the prompt).
 constexpr const char* DEPTH_LOGITS_CAPTURE = "depth.logits";
+// runExpert() capture of the per-layer depth gates the expert graph computed.
+constexpr const char* DEPTH_GATE_CAPTURE = "expert.depth_gate";
 
 // Upper bounds on graph nodes per phase: about 35 nodes per ViT block and 45
 // per text block, with headroom for the connector, captures and leaves.
@@ -445,16 +447,20 @@ struct Readback {
 // allocating the 10-step unrolled graph costs about 35 ms on an M5 Pro, a
 // quarter of the expert phase. Calls that capture stages build their own.
 //
-// The context spans `capacity` prefix rows and the cross mask hides the rows
-// past the call's own length. With depth reasoning the capacity is the prompt
-// plus the whole decode budget, so the graph is reused when only the number
-// of decoded tokens changes.
+// The context is the whole KvStore and the cross mask hides the rows past
+// the call's own length. With depth reasoning the store holds the prompt plus
+// the whole decode budget, so the graph is reused when only the number of
+// decoded tokens changes. Dropped whenever the store is reallocated.
 struct ExpertGraph {
   std::unique_ptr<GraphCtx> g;
   ggml_cgraph* gf = nullptr;
-  ggml_tensor* k_in = nullptr;
-  ggml_tensor* v_in = nullptr;
   ggml_tensor* cross_mask = nullptr;
+  // Depth reasoning only, see buildExpertGraph.
+  ggml_tensor* gate_w = nullptr;
+  ggml_tensor* gate_b = nullptr;
+  ggml_tensor* gate_pool = nullptr;
+  ggml_tensor* gate_depth_rows = nullptr;
+  ggml_tensor* gate_other_rows = nullptr;
   ggml_tensor* time_emb = nullptr;
   ggml_tensor* one_plus_block = nullptr;
   ggml_tensor* one_plus_final = nullptr;
@@ -462,7 +468,6 @@ struct ExpertGraph {
   ggml_tensor* dim_mask = nullptr;
   ggml_tensor* x_in = nullptr;
   std::vector<Readback> rb;
-  int capacity = 0;
   int n_steps = 0;
   int horizon = 0;
 };
@@ -477,25 +482,38 @@ void phaseFree(PhaseSched& s) {
   s = {};
 }
 
-// Text K/V of the prompt plus the decoded depth tokens, one F32 [kv_dim,
-// capacity] tensor per layer on the compute backend. Decode steps write their
-// row in place, so the prompt K/V are uploaded once per call.
-struct DepthKvCache {
+// The text K/V of the last prefill, kept on the compute backend: the prefill
+// graph writes the prompt rows, each depth decode step writes and attends to
+// its own row, and the expert graph reads the tensors in place. Nothing
+// crosses to the host unless the caller asks for a host copy.
+//
+// `k` and `v` are F32 [kv_dim, capacity, layers]; a layer's rows are
+// row-major (row, kv_dim) with the heads contiguous in a row, as
+// MolmoAct2PrefillOutput documents. The capacity is the prefix length, plus
+// the decode budget with depth reasoning.
+struct KvStore {
   ggml_context* ctx = nullptr;
   ggml_backend_buffer_t buf = nullptr;
-  std::vector<ggml_tensor*> k;
-  std::vector<ggml_tensor*> v;
+  ggml_tensor* k = nullptr;
+  ggml_tensor* v = nullptr;
   int capacity = 0;
+  // Bumped each time the rows are rewritten. A prefill output that left its
+  // K/V here carries the value it wrote and is stale once they differ.
+  uint64_t epoch = 0;
 };
 
-void depthCacheFree(DepthKvCache& c) {
+void kvStoreFree(KvStore& c) {
   if (c.buf != nullptr) {
     ggml_backend_buffer_free(c.buf);
   }
   if (c.ctx != nullptr) {
     ggml_free(c.ctx);
   }
+  // The epoch outlives the allocation, so an output of the freed store never
+  // matches a later one.
+  const uint64_t epoch = c.epoch;
   c = {};
+  c.epoch = epoch;
 }
 
 } // namespace
@@ -576,11 +594,12 @@ struct MolmoAct2ModelInternal {
   PhaseSched sched_text;
   PhaseSched sched_expert;
   PhaseSched sched_decode;
-  // Valid only while sched_expert holds its allocation.
+  // Valid only while sched_expert holds its allocation and kv_store its
+  // tensors.
   ExpertGraph expert_graph;
   // Expert graphs built so far, cached and capturing ones alike.
   size_t expert_graph_builds = 0;
-  DepthKvCache depth_cache;
+  KvStore kv_store;
 
   MolmoAct2ModelInternal() = default;
   MolmoAct2ModelInternal(const MolmoAct2ModelInternal&) = delete;
@@ -591,7 +610,7 @@ struct MolmoAct2ModelInternal {
     phaseFree(sched_text);
     phaseFree(sched_expert);
     phaseFree(sched_decode);
-    depthCacheFree(depth_cache);
+    kvStoreFree(kv_store);
     for (ggml_backend_buffer_t b : bufs_w) {
       ggml_backend_buffer_free(b);
     }
@@ -1657,6 +1676,114 @@ std::vector<float> runVision(
   return features;
 }
 
+// ── K/V store ───────────────────────────────────────────────────────────────
+
+// Spare rows a store may keep past the prefix: the decode budget with depth
+// reasoning, none without.
+int kvStoreMaxSpare(const MolmoAct2Hparams& h) {
+  return h.depth_enabled ? h.depth_max_decode_steps : 0;
+}
+
+// Makes the store hold `rows` prefix rows. One that fits with no more spare
+// rows than kvStoreMaxSpare is kept, so the expert graph built on it is too;
+// otherwise both are dropped and the store is allocated for `capacity` rows.
+void ensureKvStore(MolmoAct2ModelInternal& m, int rows, int capacity) {
+  KvStore& c = m.kv_store;
+  const MolmoAct2Hparams& h = m.hp;
+  const int spare = c.capacity - rows;
+  if (c.buf != nullptr && spare >= 0 && spare <= kvStoreMaxSpare(h)) {
+    return;
+  }
+  m.expert_graph = ExpertGraph{};
+  kvStoreFree(c);
+  constexpr size_t storeTensors = 2;
+  ggml_init_params p{ggml_tensor_overhead() * storeTensors, nullptr, true};
+  c.ctx = ggml_init(p);
+  if (c.ctx == nullptr) {
+    throw std::runtime_error("MolmoAct2: K/V store ggml_init failed");
+  }
+  const int kvd = h.text_num_kv_heads * h.text_head_dim;
+  const int nl = h.text_num_layers;
+  c.k = ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, kvd, capacity, nl);
+  c.v = ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, kvd, capacity, nl);
+  c.buf = ggml_backend_alloc_ctx_tensors(c.ctx, m.backend);
+  if (c.buf == nullptr) {
+    kvStoreFree(c);
+    throw std::runtime_error("MolmoAct2: K/V store allocation failed");
+  }
+  // Rows past the prefix get a zero attention weight, but the matmuls still
+  // read them: an Inf or NaN left in reused pool memory would turn 0 * x
+  // into NaN.
+  ggml_backend_buffer_clear(c.buf, 0);
+  c.capacity = capacity;
+}
+
+// One layer's rows of a store tensor, [kv_dim, capacity].
+ggml_tensor* kvStoreLayer(ggml_context* ctx, ggml_tensor* t, int layer) {
+  return ggml_view_2d(
+      ctx,
+      t,
+      t->ne[0],
+      t->ne[1],
+      t->nb[1],
+      static_cast<size_t>(layer) * t->nb[2]);
+}
+
+// Adds the nodes that copy one layer's prompt K and V, [kv_dim, s], into the
+// store. With spare rows the copy is zero-padded to the whole layer, so the
+// rows the decode does not reach never hold an earlier call's values.
+void storePromptKv(
+    ggml_context* ctx, ggml_cgraph* gf, const KvStore& store, int layer,
+    ggml_tensor* k, ggml_tensor* v) {
+  const int spare = store.capacity - static_cast<int>(k->ne[1]);
+  for (const auto& [src, dst] :
+       {std::pair{k, store.k}, std::pair{v, store.v}}) {
+    ggml_tensor* rows = spare > 0 ? ggml_pad(ctx, src, 0, spare, 0, 0) : src;
+    ggml_build_forward_expand(
+        gf, ggml_cpy(ctx, rows, kvStoreLayer(ctx, dst, layer)));
+  }
+}
+
+// Host copy of the store's first `rows` rows, per layer.
+void readKvStore(const KvStore& store, int rows, MolmoAct2PrefillOutput& out) {
+  const auto nl = static_cast<size_t>(store.k->ne[2]);
+  const size_t elems = static_cast<size_t>(rows) * store.k->ne[0];
+  out.layer_k.assign(nl, std::vector<float>(elems));
+  out.layer_v.assign(nl, std::vector<float>(elems));
+  for (size_t l = 0; l < nl; ++l) {
+    ggml_backend_tensor_get(
+        store.k,
+        out.layer_k[l].data(),
+        l * store.k->nb[2],
+        elems * sizeof(float));
+    ggml_backend_tensor_get(
+        store.v,
+        out.layer_v[l].data(),
+        l * store.v->nb[2],
+        elems * sizeof(float));
+  }
+}
+
+// Uploads a host prefix into the store's first rows and zeroes the rest, so
+// no row keeps an earlier call's values.
+void writeKvStore(KvStore& store, const MolmoAct2PrefillOutput& pre) {
+  const size_t usedBytes = static_cast<size_t>(pre.n_tokens) * store.k->nb[1];
+  const size_t layerBytes = store.k->nb[2];
+  const auto nl = static_cast<size_t>(store.k->ne[2]);
+  for (size_t l = 0; l < nl; ++l) {
+    for (const auto& [dst, src] :
+         {std::pair{store.k, &pre.layer_k[l]},
+          std::pair{store.v, &pre.layer_v[l]}}) {
+      ggml_backend_tensor_set(dst, src->data(), layerBytes * l, usedBytes);
+      if (layerBytes > usedBytes) {
+        ggml_backend_tensor_memset(
+            dst, 0, layerBytes * l + usedBytes, layerBytes - usedBytes);
+      }
+    }
+  }
+  ++store.epoch;
+}
+
 // ── Phase 2: embedding + image injection + text prefill ─────────────────────
 
 // Returns the argmax token after the prompt when depth reasoning is on, else
@@ -1670,6 +1797,7 @@ int32_t runText(
   const int hd = h.text_head_dim;
   const int nh = h.text_num_heads;
   const int nkv = h.text_num_kv_heads;
+  const int kvd = nkv * hd;
   const int nTok = h.tokens_per_image * in.n_cameras;
 
   GraphCtx g(TEXT_GRAPH_SIZE);
@@ -1703,8 +1831,6 @@ int32_t runText(
 
   const float eps = h.text_rms_norm_eps;
   const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
-  std::vector<ggml_tensor*> kOut(h.text_num_layers);
-  std::vector<ggml_tensor*> vOut(h.text_num_layers);
   auto textMulMat = [&m](ggml_context* c, ggml_tensor* a, ggml_tensor* b) {
     return m.text_prec_f32 ? mulMatF32(c, a, b) : ggml_mul_mat(c, a, b);
   };
@@ -1746,8 +1872,8 @@ int32_t runText(
         1.0f,
         0.0f,
         0.0f);
-    kOut[l] = k; // [hd, nkv, s] == row-major (s, nkv * hd)
-    vOut[l] = v;
+    // k [hd, nkv, s] is row-major (s, nkv * hd), the store's layout.
+    storePromptKv(ctx, gf, m.kv_store, l, ggml_reshape_2d(ctx, k, kvd, s), v);
 
     ggml_tensor* qp = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
     ggml_tensor* kp = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
@@ -1787,16 +1913,6 @@ int32_t runText(
     ggml_set_output(nextToken);
     ggml_build_forward_expand(gf, nextToken);
   }
-  const size_t kvElems = static_cast<size_t>(s) * nkv * hd;
-  std::vector<size_t> kIdx(h.text_num_layers);
-  std::vector<size_t> vIdx(h.text_num_layers);
-  for (int l = 0; l < h.text_num_layers; ++l) {
-    kIdx[l] = rb.size();
-    markOut(gf, rb, "__k", kOut[l], 0, kvElems);
-    vIdx[l] = rb.size();
-    markOut(gf, rb, "__v", vOut[l], 0, kvElems);
-  }
-
   phaseAlloc(m.sched_text, m, gf);
 
   std::vector<int32_t> fi(s, nTok);
@@ -1822,16 +1938,8 @@ int32_t runText(
 
   phaseCompute(m.sched_text, m, gf);
 
-  out.layer_k.resize(h.text_num_layers);
-  out.layer_v.resize(h.text_num_layers);
-  for (int l = 0; l < h.text_num_layers; ++l) {
-    out.layer_k[l] = readF32(rb[kIdx[l]]);
-    out.layer_v[l] = readF32(rb[vIdx[l]]);
-  }
   for (const Readback& r : rb) {
-    if (r.name != "__k" && r.name != "__v") {
-      out.captures[r.name] = readF32(r);
-    }
+    out.captures[r.name] = readF32(r);
   }
   int32_t first = -1;
   if (nextToken != nullptr) {
@@ -1842,42 +1950,11 @@ int32_t runText(
 
 // ── Phase 2b: depth reasoning decode ────────────────────────────────────────
 
-void ensureDepthCache(MolmoAct2ModelInternal& m, int capacity) {
-  DepthKvCache& c = m.depth_cache;
-  if (c.capacity >= capacity) {
-    return;
-  }
-  depthCacheFree(c);
-  const MolmoAct2Hparams& h = m.hp;
-  const int kvd = h.text_num_kv_heads * h.text_head_dim;
-  ggml_init_params p{
-      ggml_tensor_overhead() * 2 * static_cast<size_t>(h.text_num_layers),
-      nullptr,
-      true};
-  c.ctx = ggml_init(p);
-  if (c.ctx == nullptr) {
-    throw std::runtime_error("MolmoAct2: depth cache ggml_init failed");
-  }
-  for (int l = 0; l < h.text_num_layers; ++l) {
-    c.k.push_back(ggml_new_tensor_2d(c.ctx, GGML_TYPE_F32, kvd, capacity));
-    c.v.push_back(ggml_new_tensor_2d(c.ctx, GGML_TYPE_F32, kvd, capacity));
-  }
-  c.buf = ggml_backend_alloc_ctx_tensors(c.ctx, m.backend);
-  if (c.buf == nullptr) {
-    depthCacheFree(c);
-    throw std::runtime_error("MolmoAct2: depth cache allocation failed");
-  }
-  // Rows past the current position are masked to a zero weight, but the V
-  // matmul still reads them: an Inf or NaN left in reused pool memory would
-  // turn 0 * x into NaN.
-  ggml_backend_buffer_clear(c.buf, 0);
-  c.capacity = capacity;
-}
-
 // Greedy decode from the prompt's argmax `firstToken` until <depth_end> is
 // consumed, as _generate_depth_prefix with adaptive depth off. Each step runs
-// one token through the text model against the cache, so the K/V of every
-// decoded token, <depth_end> included, end up in `out` after the prompt's.
+// one token through the text model against the K/V store, which the prefill
+// left holding the prompt rows, so the K/V of every decoded token,
+// <depth_end> included, end up in the store after the prompt's.
 void runDepthDecode(
     MolmoAct2ModelInternal& m, const MolmoAct2PrefillInput& in,
     int32_t firstToken, MolmoAct2PrefillOutput& out) {
@@ -1887,25 +1964,8 @@ void runDepthDecode(
   const int nh = h.text_num_heads;
   const int nkv = h.text_num_kv_heads;
   const int kvd = nkv * hd;
-  const int cap = s + h.depth_max_decode_steps;
-  if (cap > m.max_position_embeddings) {
-    throw std::invalid_argument(
-        "MolmoAct2::prefill: prompt too long for depth reasoning");
-  }
-  ensureDepthCache(m, cap);
-  const DepthKvCache& cache = m.depth_cache;
-  for (int l = 0; l < h.text_num_layers; ++l) {
-    ggml_backend_tensor_set(
-        cache.k[l],
-        out.layer_k[l].data(),
-        0,
-        out.layer_k[l].size() * sizeof(float));
-    ggml_backend_tensor_set(
-        cache.v[l],
-        out.layer_v[l].data(),
-        0,
-        out.layer_v[l].size() * sizeof(float));
-  }
+  const KvStore& store = m.kv_store;
+  const int cap = store.capacity;
 
   // One graph serves every step: the attention spans the whole cache and the
   // mask hides the rows not written yet.
@@ -1953,9 +2013,13 @@ void runDepthDecode(
     ggml_tensor* v = textMulMat(ctx, w.v_w, cur); // [kvd, 1]
     q = rope(rmsNorm(ctx, q, w.q_norm, eps));
     k = rope(rmsNorm(ctx, k, w.k_norm, eps));
-    ggml_tensor* kAll =
-        ggml_set_rows(ctx, cache.k[l], ggml_reshape_2d(ctx, k, kvd, 1), row);
-    ggml_tensor* vAll = ggml_set_rows(ctx, cache.v[l], v, row);
+    ggml_tensor* kAll = ggml_set_rows(
+        ctx,
+        kvStoreLayer(ctx, store.k, l),
+        ggml_reshape_2d(ctx, k, kvd, 1),
+        row);
+    ggml_tensor* vAll =
+        ggml_set_rows(ctx, kvStoreLayer(ctx, store.v, l), v, row);
 
     ggml_tensor* qp = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
     ggml_tensor* kp = ggml_cont(
@@ -2025,25 +2089,7 @@ void runDepthDecode(
         std::to_string(h.depth_max_decode_steps) + " steps");
   }
 
-  const int n = s + static_cast<int>(out.depth_tokens.size());
-  const size_t added = static_cast<size_t>(n - s) * kvd;
-  for (int l = 0; l < h.text_num_layers; ++l) {
-    for (std::vector<float>* dst : {&out.layer_k[l], &out.layer_v[l]}) {
-      dst->resize(static_cast<size_t>(n) * kvd);
-    }
-    const size_t off = static_cast<size_t>(s) * kvd * sizeof(float);
-    ggml_backend_tensor_get(
-        cache.k[l],
-        out.layer_k[l].data() + static_cast<size_t>(s) * kvd,
-        off,
-        added * sizeof(float));
-    ggml_backend_tensor_get(
-        cache.v[l],
-        out.layer_v[l].data() + static_cast<size_t>(s) * kvd,
-        off,
-        added * sizeof(float));
-  }
-  out.n_tokens = n;
+  out.n_tokens = s + static_cast<int>(out.depth_tokens.size());
 }
 
 // ── Phase 3: action expert + flow loop ──────────────────────────────────────
@@ -2155,13 +2201,15 @@ ggml_tensor* expertBlock(
 // One graph for the whole flow: the context projection and the time
 // conditioning are step-independent, so they are nodes shared by every
 // unrolled step, and the trajectory never leaves the device between steps.
-// The context holds `cap` prefix rows, of which a call fills the first
-// n_tokens. Builds into `eg`; the caller allocates it and sets the inputs.
+// The context is the K/V store, read in place: all of its rows, of which a
+// call fills the first n_tokens. Builds into `eg`; the caller allocates it
+// and sets the inputs.
 void buildExpertGraph(
     MolmoAct2ModelInternal& m, const MolmoAct2ExpertInput& in, int nSteps,
-    int horizon, int cap, size_t graphSize, ExpertGraph& eg) {
+    int horizon, size_t graphSize, ExpertGraph& eg) {
   const MolmoAct2Hparams& h = m.hp;
   const int s = in.prefill->n_tokens;
+  const int cap = m.kv_store.capacity;
   const int nl = h.expert_num_layers;
   const int ed = h.expert_hidden_size;
   const int hd = h.expert_head_dim;
@@ -2183,10 +2231,8 @@ void buildExpertGraph(
     }
   };
 
-  ggml_tensor* kIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, cap, nl);
-  setInput(kIn, "llm_k");
-  ggml_tensor* vIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, cap, nl);
-  setInput(vIn, "llm_v");
+  ggml_tensor* kIn = m.kv_store.k; // [kvd, cap, nl]
+  ggml_tensor* vIn = m.kv_store.v;
   ggml_tensor* crossMask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cap, horizon);
   setInput(crossMask, "cross_mask");
   ggml_tensor* timeEmb = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, td, nSteps);
@@ -2204,6 +2250,42 @@ void buildExpertGraph(
   ggml_tensor* xIn = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ad, horizon);
   setInput(xIn, "trajectory");
   ggml_tensor* x = xIn;
+
+  if (h.depth_enabled) {
+    // Depth gate, as _apply_depth_gate_to_layer_kv_states and
+    // molmoact2ApplyDepthGate: per layer, gate = sigmoid(w . pooled + b) with
+    // pooled the mean V row over the pooled positions, and the K and V of the
+    // depth positions are scaled by it. `gate_pool` holds 1 / count on the
+    // pooled rows and 0 elsewhere, so the mean is a weighted sum of each
+    // row's w . v. A depth row's factor is 1 * gate + 0 and any other row's
+    // 0 * gate + 1, which leaves those rows bit-identical. A prefill that
+    // already gated its K/V on the host sets no depth rows.
+    eg.gate_w = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, 1, nl);
+    setInput(eg.gate_w, "depth_gate_w");
+    eg.gate_b = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 1, 1, nl);
+    setInput(eg.gate_b, "depth_gate_b");
+    eg.gate_pool = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cap);
+    setInput(eg.gate_pool, "depth_gate_pool");
+    eg.gate_depth_rows = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 1, cap, nl);
+    setInput(eg.gate_depth_rows, "depth_gate_depth_rows");
+    eg.gate_other_rows = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 1, cap);
+    setInput(eg.gate_other_rows, "depth_gate_other_rows");
+    // [cap, 1, nl]: each row's w . v. F32 accumulation, as the host sum.
+    ggml_tensor* rowDot = mulMatF32(ctx, vIn, eg.gate_w);
+    ggml_tensor* gate = ggml_sigmoid(
+        ctx,
+        ggml_add(
+            ctx,
+            ggml_sum_rows(ctx, ggml_mul(ctx, rowDot, eg.gate_pool)),
+            eg.gate_b)); // [1, 1, nl]
+    want(DEPTH_GATE_CAPTURE, gate);
+    ggml_tensor* factor = ggml_add(
+        ctx,
+        ggml_mul(ctx, eg.gate_depth_rows, gate),
+        eg.gate_other_rows); // [1, cap, nl]
+    kIn = ggml_mul(ctx, kIn, factor);
+    vIn = ggml_mul(ctx, vIn, factor);
+  }
 
   // Context: shared projection of every LLM layer's K and V, RMSNorm over
   // the hidden width, then K alone gets the per-head RMSNorm of its block
@@ -2283,8 +2365,6 @@ void buildExpertGraph(
   }
   markOut(gf, rb, "__trajectory", x);
 
-  eg.k_in = kIn;
-  eg.v_in = vIn;
   eg.cross_mask = crossMask;
   eg.time_emb = timeEmb;
   eg.one_plus_block = onePlusBlock;
@@ -2294,16 +2374,73 @@ void buildExpertGraph(
   eg.x_in = xIn;
 }
 
-// Prefix rows the expert graph is built for. Without depth reasoning that is
-// the prefix itself. With it, the prompt plus the whole decode budget, so
-// every decode length of one prompt maps to the same capacity.
-int expertCapacity(const MolmoAct2Hparams& h, const MolmoAct2PrefillOutput& p) {
-  if (!h.depth_enabled) {
-    return p.n_tokens;
+// Rows a store allocated for a host prefix gets. Without depth reasoning
+// that is the prefix itself. With it, the prompt plus the whole decode
+// budget, the capacity prefill() uses, so every decode length of one prompt
+// shares a store and the expert graph built on it.
+int hostPrefixCapacity(
+    const MolmoAct2Hparams& h, const MolmoAct2PrefillOutput& p) {
+  const int decoded =
+      std::min(static_cast<int>(p.depth_tokens.size()), kvStoreMaxSpare(h));
+  return p.n_tokens - decoded + kvStoreMaxSpare(h);
+}
+
+// Host inputs of the depth gate nodes for one prefix, see buildExpertGraph.
+void setDepthGateInputs(
+    const MolmoAct2ModelInternal& m, const MolmoAct2PrefillOutput& pre,
+    const ExpertGraph& eg) {
+  const MolmoAct2Hparams& h = m.hp;
+  const auto cap = static_cast<size_t>(m.kv_store.capacity);
+  const auto n = static_cast<size_t>(pre.n_tokens);
+  const auto nl = static_cast<size_t>(h.expert_num_layers);
+  const auto kvd = static_cast<size_t>(h.expert_context_kv_dim);
+  // m.depth_gate interleaves each layer's weights and bias.
+  std::vector<float> w(kvd * nl);
+  std::vector<float> b(nl);
+  for (size_t l = 0; l < nl; ++l) {
+    const float* src = m.depth_gate.data() + l * (kvd + 1);
+    std::copy_n(src, kvd, w.begin() + l * kvd);
+    b[l] = src[kvd];
   }
-  const int decoded = std::min(
-      static_cast<int>(p.depth_tokens.size()), h.depth_max_decode_steps);
-  return p.n_tokens - decoded + h.depth_max_decode_steps;
+  std::vector<float> pool(cap, 0.0f);
+  std::vector<float> depthRow(cap, 0.0f);
+  if (pre.kv_on_device) {
+    // The pooled positions, as molmoact2ApplyDepthGate picks them.
+    size_t count = 0;
+    for (size_t i = 0; i < n; ++i) {
+      depthRow[i] = pre.depth_gate_mask[i] != 0 ? 1.0f : 0.0f;
+      pool[i] = pre.cross_mask_valid[i] != 0 && pre.depth_gate_mask[i] == 0
+                    ? 1.0f
+                    : 0.0f;
+      count += pool[i] != 0.0f ? 1 : 0;
+    }
+    if (count == 0) {
+      for (size_t i = 0; i < n; ++i) {
+        pool[i] = pre.cross_mask_valid[i] != 0 ? 1.0f : 0.0f;
+        count += pool[i] != 0.0f ? 1 : 0;
+      }
+    }
+    const float inv = 1.0f / static_cast<float>(std::max<size_t>(count, 1));
+    for (float& p : pool) {
+      p *= inv;
+    }
+  }
+  std::vector<float> otherRow(cap);
+  std::vector<float> depthRows(cap * nl);
+  for (size_t i = 0; i < cap; ++i) {
+    otherRow[i] = 1.0f - depthRow[i];
+  }
+  for (size_t l = 0; l < nl; ++l) {
+    std::copy(depthRow.begin(), depthRow.end(), depthRows.begin() + l * cap);
+  }
+  auto set = [](ggml_tensor* t, const std::vector<float>& v) {
+    ggml_backend_tensor_set(t, v.data(), 0, v.size() * sizeof(float));
+  };
+  set(eg.gate_w, w);
+  set(eg.gate_b, b);
+  set(eg.gate_pool, pool);
+  set(eg.gate_depth_rows, depthRows);
+  set(eg.gate_other_rows, otherRow);
 }
 
 // Runs the flow, reusing the cached graph when the shape matches.
@@ -2328,34 +2465,29 @@ void runExpertGraph(
   // A capturing call builds a throwaway graph; either way, a new graph
   // reallocates sched_expert, so the cached one is dropped.
   const bool capture = !in.capture.empty();
-  // The cached capacity fits when it holds the prefix with no more spare rows
-  // than the decode budget (none without depth reasoning).
-  const int spare = m.expert_graph.capacity - s;
-  const int maxSpare = h.depth_enabled ? h.depth_max_decode_steps : 0;
-  const bool reuse = !capture && m.expert_graph.gf != nullptr && spare >= 0 &&
-                     spare <= maxSpare && m.expert_graph.n_steps == nSteps &&
+  if (!pre.kv_on_device) {
+    // Drops the cached graph when the store has to be reallocated.
+    ensureKvStore(m, s, hostPrefixCapacity(h, pre));
+    writeKvStore(m.kv_store, pre);
+  }
+  const int cap = m.kv_store.capacity;
+  const bool reuse = !capture && m.expert_graph.gf != nullptr &&
+                     m.expert_graph.n_steps == nSteps &&
                      m.expert_graph.horizon == horizon;
   ExpertGraph captureGraph;
   ExpertGraph& eg = capture ? captureGraph : m.expert_graph;
   if (!reuse) {
     m.expert_graph = ExpertGraph{};
     eg.g = std::make_unique<GraphCtx>(graphSize, graphSize);
-    eg.capacity = expertCapacity(h, pre);
-    buildExpertGraph(m, in, nSteps, horizon, eg.capacity, graphSize, eg);
+    buildExpertGraph(m, in, nSteps, horizon, graphSize, eg);
     ++m.expert_graph_builds;
-    try {
-      phaseAlloc(m.sched_expert, m, eg.gf);
-    } catch (...) {
-      // Never leave a cached graph whose allocation failed.
-      m.expert_graph = ExpertGraph{};
-      throw;
+    phaseAlloc(m.sched_expert, m, eg.gf);
+    if (!capture) {
+      // Set last: a graph whose allocation threw is never reused.
+      eg.n_steps = nSteps;
+      eg.horizon = horizon;
     }
-    eg.n_steps = nSteps;
-    eg.horizon = horizon;
   }
-  const int cap = eg.capacity;
-  ggml_tensor* kIn = eg.k_in;
-  ggml_tensor* vIn = eg.v_in;
   ggml_tensor* crossMask = eg.cross_mask;
   ggml_tensor* timeEmb = eg.time_emb;
   ggml_tensor* onePlusBlock = eg.one_plus_block;
@@ -2364,20 +2496,8 @@ void runExpertGraph(
   ggml_tensor* dimMask = eg.dim_mask;
   ggml_tensor* xIn = eg.x_in;
 
-  const size_t rowBytes = static_cast<size_t>(kvd) * sizeof(float);
-  const size_t usedBytes = rowBytes * s;
-  const size_t layerBytes = rowBytes * cap;
-  for (int l = 0; l < nl; ++l) {
-    for (const auto& [dst, src] :
-         {std::pair{kIn, &pre.layer_k[l]}, std::pair{vIn, &pre.layer_v[l]}}) {
-      ggml_backend_tensor_set(dst, src->data(), layerBytes * l, usedBytes);
-      // The mask gives the spare rows a zero weight, but 0 * x is NaN for a
-      // non-finite x left by an earlier call.
-      if (cap > s) {
-        ggml_backend_tensor_memset(
-            dst, 0, layerBytes * l + usedBytes, layerBytes - usedBytes);
-      }
-    }
+  if (h.depth_enabled) {
+    setDepthGateInputs(m, pre, eg);
   }
   std::vector<float> maskHost(static_cast<size_t>(cap) * horizon, -INFINITY);
   for (int q = 0; q < horizon; ++q) {
@@ -2569,9 +2689,20 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
         std::to_string(input.n_cameras) + " cameras");
   }
 
+  const int capacity = input.n_tokens + kvStoreMaxSpare(h);
+  if (capacity > impl_->max_position_embeddings) {
+    throw std::invalid_argument(
+        "MolmoAct2::prefill: prompt too long for depth reasoning");
+  }
+
   MolmoAct2PrefillOutput out;
   out.n_tokens = input.n_tokens;
   out.kv_dim = h.text_num_kv_heads * h.text_head_dim;
+  ensureKvStore(*impl_, input.n_tokens, capacity);
+  // The text graph rewrites the rows: an earlier output that points at the
+  // store is stale from here on.
+  out.kv_epoch = ++impl_->kv_store.epoch;
+  out.kv_on_device = input.kv_on_device;
   auto t0 = std::chrono::steady_clock::now();
   const std::vector<float> features = runVision(*impl_, input, out);
   out.vision_ms = msSince(t0);
@@ -2597,6 +2728,9 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
       h.cross_mask_token_ids,
       h.cross_mask_span_start,
       h.cross_mask_span_end);
+  if (!input.kv_on_device) {
+    readKvStore(impl_->kv_store, out.n_tokens, out);
+  }
   if (h.depth_enabled) {
     std::vector<uint8_t> depthMask(ids.size());
     for (size_t i = 0; i < ids.size(); ++i) {
@@ -2608,14 +2742,20 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
                          ? 1
                          : 0;
     }
-    const std::vector<float> gates =
-        molmoact2ApplyDepthGate(out, depthMask, impl_->depth_gate);
-    if (input.capture.count("gate") != 0) {
-      for (size_t l = 0; l < gates.size(); ++l) {
-        out.captures["gate.layer_" + std::to_string(l)] = {gates[l]};
-      }
+    const bool wantGate = input.capture.count("gate") != 0;
+    if (wantGate) {
       out.captures["gate.depth_mask"] =
           std::vector<float>(depthMask.begin(), depthMask.end());
+    }
+    if (input.kv_on_device) {
+      // The expert graph gates the store's rows, see buildExpertGraph.
+      out.depth_gate_mask = std::move(depthMask);
+    } else {
+      const std::vector<float> gates =
+          molmoact2ApplyDepthGate(out, depthMask, impl_->depth_gate);
+      for (size_t l = 0; wantGate && l < gates.size(); ++l) {
+        out.captures["gate.layer_" + std::to_string(l)] = {gates[l]};
+      }
     }
     out.depth_ms = msSince(t0);
   }
@@ -2658,14 +2798,26 @@ MolmoAct2Model::runExpert(const MolmoAct2ExpertInput& input) {
   }
   const MolmoAct2PrefillOutput& pre = *input.prefill;
   const auto nl = static_cast<size_t>(h.expert_num_layers);
+  const auto nTokens = static_cast<size_t>(std::max(pre.n_tokens, 0));
   bool ok = pre.n_tokens > 0 &&
             pre.n_tokens <= impl_->max_position_embeddings &&
-            pre.kv_dim == h.expert_context_kv_dim && pre.layer_k.size() == nl &&
-            pre.layer_v.size() == nl &&
-            pre.cross_mask_valid.size() == static_cast<size_t>(pre.n_tokens);
-  const size_t kvElems = static_cast<size_t>(pre.n_tokens) * pre.kv_dim;
-  for (size_t l = 0; ok && l < nl; ++l) {
-    ok = pre.layer_k[l].size() == kvElems && pre.layer_v[l].size() == kvElems;
+            pre.kv_dim == h.expert_context_kv_dim &&
+            pre.cross_mask_valid.size() == nTokens;
+  if (pre.kv_on_device) {
+    const KvStore& store = impl_->kv_store;
+    if (pre.kv_epoch != store.epoch || store.buf == nullptr) {
+      throw std::invalid_argument(
+          "MolmoAct2::runExpert: the prefill output's K/V were left on the "
+          "device and a later prefill or runExpert has replaced them");
+    }
+    ok = ok && pre.n_tokens <= store.capacity &&
+         (!h.depth_enabled || pre.depth_gate_mask.size() == nTokens);
+  } else {
+    ok = ok && pre.layer_k.size() == nl && pre.layer_v.size() == nl;
+    const size_t kvElems = nTokens * pre.kv_dim;
+    for (size_t l = 0; ok && l < nl; ++l) {
+      ok = pre.layer_k[l].size() == kvElems && pre.layer_v[l].size() == kvElems;
+    }
   }
   if (!ok) {
     throw std::invalid_argument(
@@ -2734,6 +2886,7 @@ bool MolmoAct2Model::infer(
     pin.n_cameras = nImages;
     pin.token_ids = langTokens;
     pin.n_tokens = langLen;
+    pin.kv_on_device = true;
     const MolmoAct2PrefillOutput pre = prefill(pin);
 
     MolmoAct2ExpertInput ein;

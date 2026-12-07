@@ -53,11 +53,14 @@ constexpr int BENCH_WARMUP = 1;
 constexpr int BENCH_RUNS = 3;
 
 // ExpertGraphIsReusedAcrossDecodeLengths: decoded rows dropped to make a
-// shorter prefix, the value written into those rows to prove they are hidden,
-// and the cosine floor between two graph capacities over the same rows (only
-// float rounding may differ).
+// shorter prefix, and the value written into those rows to prove a later
+// shorter call does not see them.
 constexpr int DROPPED_ROWS = 10;
 constexpr float POISON = 1.0e6f;
+// DeviceKvAndGateMatchTheHostPath: the device gate sums in F32 where the host
+// sums in double, and the flow then runs on the same K/V, so only float
+// rounding may differ.
+constexpr float GATE_TOLERANCE = 1.0e-4f;
 constexpr double MIN_COS_SAME = 0.999999;
 
 } // namespace
@@ -371,27 +374,82 @@ TEST_F(MolmoAct2ThinkParity, ExpertGraphIsReusedAcrossDecodeLengths) {
   const size_t builds = suite().model->expertGraphBuilds();
   const std::vector<float> shortTraj = run(shorter);
   EXPECT_NE(shortTraj, fullTraj) << "the dropped rows should matter";
+  // The whole prefix with the same rows hidden by the cross mask instead of
+  // dropped: the expert sees the same rows either way. This is what fails
+  // when the spare rows of a shorter prefix are not masked.
+  MolmoAct2PrefillOutput hidden = full;
+  std::fill(
+      hidden.cross_mask_valid.begin() + shortLen,
+      hidden.cross_mask_valid.end(),
+      0);
+  EXPECT_EQ(run(hidden), shortTraj);
   run(poisoned);
   EXPECT_EQ(run(shorter), shortTraj);
   EXPECT_EQ(run(full), fullTraj);
   EXPECT_EQ(suite().model->expertGraphBuilds(), builds)
       << "a different decode length rebuilt the expert graph";
 
-  // A fresh graph of another capacity: a capturing call drops the cached one,
-  // and without the decoded ids the whole prefix counts as the prompt, so the
-  // capacity grows by the rows already decoded. Same rows, same mask, so the
-  // trajectory may only differ by float rounding.
+  // A capturing call drops the cached graph; the one built next gives the
+  // same trajectory.
   MolmoAct2ExpertInput capturing;
   capturing.prefill = &shorter;
   capturing.trajectory = suite().noise.data();
   capturing.n_steps = 1;
   capturing.capture = {"flow.step_0.v"};
   suite().model->runExpert(capturing);
-  MolmoAct2PrefillOutput regrown = shorter;
-  regrown.depth_tokens.clear();
-  const std::vector<float> regrownTraj = run(regrown);
+  EXPECT_EQ(run(shorter), shortTraj);
   EXPECT_EQ(suite().model->expertGraphBuilds(), builds + 2);
-  check("spare rows: other capacity", regrownTraj, shortTraj, MIN_COS_SAME);
+}
+
+// infer() leaves the K/V on the device and the expert graph applies the
+// depth gate there. The gates must match the reference and the host ones,
+// and the flow the host-gated one.
+TEST_F(MolmoAct2ThinkParity, DeviceKvAndGateMatchTheHostPath) {
+  ThinkSuite& s = suite();
+  const auto& h = s.model->molmoHparams();
+  MolmoAct2ExpertInput in;
+  in.prefill = &s.pre;
+  in.trajectory = s.noise.data();
+  const std::vector<float> hostTraj = s.model->runExpert(in).trajectory;
+
+  const auto perCam = static_cast<size_t>(s.model->hparams().image_patch_elems);
+  MolmoAct2PrefillInput pin;
+  pin.pixel_values = s.pixels.data();
+  pin.n_cameras = static_cast<int>(s.pixels.size() / perCam);
+  pin.token_ids = s.prompt.data();
+  pin.n_tokens = static_cast<int>(s.prompt.size());
+  pin.kv_on_device = true;
+  const MolmoAct2PrefillOutput device = s.model->prefill(pin);
+  EXPECT_TRUE(device.layer_k.empty());
+  EXPECT_EQ(device.depth_tokens, s.pre.depth_tokens);
+  in.prefill = &device;
+  check(
+      "device K/V: trajectory vs host",
+      s.model->runExpert(in).trajectory,
+      hostTraj,
+      MIN_COS_SAME);
+
+  in.capture = {"expert.depth_gate"};
+  const std::vector<float> gates =
+      s.model->runExpert(in).captures.at("expert.depth_gate");
+  ASSERT_EQ(gates.size(), static_cast<size_t>(h.expert_num_layers));
+  std::vector<float> ref;
+  for (int l = 0; l < h.expert_num_layers; ++l) {
+    const std::string name = "gate.layer_" + std::to_string(l);
+    ref.push_back(s.acts->readF32(name)[0]);
+    EXPECT_NEAR(gates[l], s.pre.captures.at(name)[0], GATE_TOLERANCE) << name;
+  }
+  check("device gates", gates, ref, isF32() ? MIN_COS_F32 : 0.0);
+  // No depth position gated would leave every factor at 1: the gates differ
+  // from 1, so the comparison above is not vacuous.
+  EXPECT_LT(*std::min_element(gates.begin(), gates.end()), 1.0f);
+
+  // A host-fed call overwrites the device rows.
+  in.capture.clear();
+  in.prefill = &s.pre;
+  s.model->runExpert(in);
+  in.prefill = &device;
+  EXPECT_THROW(s.model->runExpert(in), std::invalid_argument);
 }
 
 TEST_F(MolmoAct2ThinkParity, InferTiming) {

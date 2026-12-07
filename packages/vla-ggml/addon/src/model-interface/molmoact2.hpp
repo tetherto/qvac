@@ -133,6 +133,11 @@ struct MolmoAct2PrefillInput {
   // Optional: stage names to copy back into MolmoAct2PrefillOutput::captures,
   // spelled as in the reference dump (see molmoact2CaptureKeys()).
   std::set<std::string> capture;
+  // Leave the K/V on the compute backend instead of copying them into
+  // layer_k / layer_v. The output is then only good for runExpert() on the
+  // same model, and only until the next prefill() or host-fed runExpert().
+  // infer() runs this way.
+  bool kv_on_device = false;
 };
 
 // What the action expert reads. Layer i's K is post qk-norm and post RoPE,
@@ -140,11 +145,21 @@ struct MolmoAct2PrefillInput {
 // kv_dim = text_num_kv_heads * text_head_dim, heads contiguous in a row.
 // With depth reasoning, n_tokens covers the prompt and the decoded depth
 // tokens, and the depth positions are already gated.
+//
+// With MolmoAct2PrefillInput::kv_on_device, layer_k and layer_v stay empty:
+// the K/V live in the model, ungated, and runExpert() applies the depth gate
+// to the positions in depth_gate_mask.
 struct MolmoAct2PrefillOutput {
   int n_tokens = 0;
   int kv_dim = 0;
   std::vector<std::vector<float>> layer_k;
   std::vector<std::vector<float>> layer_v;
+  bool kv_on_device = false;
+  // Which write of the model's K/V this output refers to; runExpert() rejects
+  // the output once the model holds a later one.
+  uint64_t kv_epoch = 0;
+  // kv_on_device with depth reasoning: 1 = the position gets the depth gate.
+  std::vector<uint8_t> depth_gate_mask;
   // 1 = the expert may attend to this prefix position (see
   // molmoact2BuildCrossMask).
   std::vector<uint8_t> cross_mask_valid;
@@ -174,7 +189,9 @@ struct MolmoAct2ExpertInput {
   int n_steps = 0;
   // Stage names to copy back, spelled as in the reference dump:
   // `expert.ctx_<l>.{K,V}`, `expert.step_<k>.{cond,action_embed_out,
-  // blk_<l>.out,final_out}`, `flow.step_<k>.{v,x_next}`.
+  // blk_<l>.out,final_out}`, `flow.step_<k>.{v,x_next}`. Depth reasoning
+  // also has `expert.depth_gate`, the per-layer gates of a kv_on_device
+  // prefill.
   std::set<std::string> capture;
 };
 

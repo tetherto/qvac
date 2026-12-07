@@ -47,6 +47,7 @@ using qvac_lib_infer_vla_ggml::MolmoAct2ExpertOutput;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2NormSelection;
 using qvac_lib_infer_vla_ggml::MolmoAct2NormTag;
+using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
 using qvac_lib_infer_vla_ggml::molmoact2ResolveNormTag;
 using qvac_lib_infer_vla_ggml::VlaEmbodimentRequest;
@@ -520,6 +521,39 @@ TEST_F(MolmoAct2ExpertParity, EndToEndInferMatchesReference) {
           actions.data(),
           &nActions,
           nullptr));
+}
+
+// A prefill may leave its K/V on the device for the expert to read in place,
+// as infer() does. The flow must come out exactly as from the host copy of
+// the same K/V, and the output is refused once the device rows are replaced.
+TEST_F(MolmoAct2ExpertParity, DeviceKvGivesTheHostKvTrajectory) {
+  const InferArgs args = inferArgs();
+  MolmoAct2PrefillInput pin;
+  pin.pixel_values = args.pixels.data();
+  pin.n_cameras = static_cast<int>(args.images.size());
+  pin.token_ids = args.tokens.data();
+  pin.n_tokens = static_cast<int>(args.tokens.size());
+  const MolmoAct2PrefillOutput host = suite().model->prefill(pin);
+  ASSERT_FALSE(host.layer_k.empty());
+  MolmoAct2ExpertInput in;
+  in.prefill = &host;
+  in.trajectory = suite().noise.data();
+  const std::vector<float> hostTraj = suite().model->runExpert(in).trajectory;
+
+  pin.kv_on_device = true;
+  const MolmoAct2PrefillOutput device = suite().model->prefill(pin);
+  EXPECT_TRUE(device.layer_k.empty());
+  EXPECT_TRUE(device.layer_v.empty());
+  in.prefill = &device;
+  EXPECT_EQ(suite().model->runExpert(in).trajectory, hostTraj);
+  // Reading the rows in place leaves them as they were.
+  EXPECT_EQ(suite().model->runExpert(in).trajectory, hostTraj);
+
+  // A host-fed call overwrites the device rows.
+  in.prefill = &host;
+  suite().model->runExpert(in);
+  in.prefill = &device;
+  EXPECT_THROW(suite().model->runExpert(in), std::invalid_argument);
 }
 
 // infer() with `images` and the reference prompt. True when it refused with
