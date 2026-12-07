@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The full C++ suite with every fixture the cpp:tests job stages: ci/cpp-models.sh converts Chatterbox and Supertonic,
-# and test/integration/models.manifest.json (target cpp:tests) brings the rest from the registry. A test that still
-# skips fails the job unless ci/cpp-allowed-skips.json names it.
+# Runs the given command (the cpp:tests target passes `pnpm run test:cpp:run`) with every fixture the cpp:tests job
+# stages: ci/cpp-models.sh converts Chatterbox and Supertonic, and test/integration/models.manifest.json (target
+# cpp:tests) brings the rest from the registry. The target's next step, scripts/check-cpp-skips.js, fails on any test
+# that still skips unless ci/cpp-allowed-skips.json names it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 models="$PWD/models"
@@ -19,5 +20,4 @@ export QVAC_TEST_AUDIO8_REFERENCE_WAV="$PWD/test/reference-audio/jfk.wav"
 export QVAC_TEST_AUDIO8_REFERENCE_TEXT='And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.'
 export QVAC_TEST_LAVASR_DENOISER_GGUF="$models/lavasr/lavasr-denoiser-f16.gguf"
 export QVAC_TEST_MOSS_SFX_GGUF="$models/moss-sfx-v2-q8_0.gguf"
-pnpm run test:cpp:run
-node scripts/check-cpp-skips.js build/cpp-test-results.xml
+exec "$@"

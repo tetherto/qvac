@@ -86,8 +86,8 @@ skipped. A lane that stages one of these engines lists it in
 run with a `<name> fixture is provisioned` test, so the lane cannot pass
 without exercising the engine. No PR lane stages these models yet.
 
-The C++ job runs `ci/cpp-run.sh`, which sets the variable of every real-model
-test whose fixture the job stages: `ci/cpp-models.sh` converts Chatterbox and
+The C++ job runs the suite through `ci/cpp-run.sh`, which sets the variable of
+every real-model test whose fixture the job stages: `ci/cpp-models.sh` converts Chatterbox and
 Supertonic, and the `cpp:tests` entries of `test/integration/models.manifest.json`
 bring Parler, CosyVoice3, Audio8, the LavaSR denoiser and MOSS-SoundEffect from
 the registry. `scripts/check-cpp-skips.js` then fails the job on any skipped
