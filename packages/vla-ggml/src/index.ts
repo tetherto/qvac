@@ -1098,7 +1098,8 @@ namespace VlaModel {
     selectedEmbodimentCatId?: number;
     /**
      * MolmoAct2-Think: run() decodes a depth map before the actions, read back
-     * with {@link VlaModel.lastDepthBins}. Optional for back-compat.
+     * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
+     * Think GGUF; omitted for every other model.
      */
     depthReasoning?: boolean;
   }

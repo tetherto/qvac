@@ -284,9 +284,13 @@ inline js_value_t* hparamsToJs(js_env_t* env, const VlaHparamsGeneric& hp) {
   if (hp.selected_embodiment_cat_id >= 0) {
     setInt("selectedEmbodimentCatId", hp.selected_embodiment_cat_id);
   }
-  js_value_t* depth = nullptr;
-  js_get_boolean(env, hp.depth_reasoning, &depth);
-  js_set_named_property(env, obj, "depthReasoning", depth);
+  // MolmoAct2-Think only; omitted like the embodiment keys above when it does
+  // not apply.
+  if (hp.depth_reasoning) {
+    js_value_t* depth = nullptr;
+    js_get_boolean(env, true, &depth);
+    js_set_named_property(env, obj, "depthReasoning", depth);
+  }
   return obj;
 }
 

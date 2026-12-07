@@ -260,7 +260,7 @@ function checkHparams(t, tag, hp) {
   t.is(hp.imageInputMode, 'patches', `[${tag}] image_input_mode`)
   t.is(hp.stateInputMode, 'discrete', `[${tag}] state_input_mode`)
   t.is(hp.selectedEmbodimentTag, DEFAULT_NORM_TAG, `[${tag}] default norm tag`)
-  t.is(hp.depthReasoning, false, `[${tag}] no depth reasoning`)
+  t.ok(!('depthReasoning' in hp), `[${tag}] depthReasoning omitted without depth reasoning`)
 }
 
 // One run, gated against the reference; `source` names the image path.
