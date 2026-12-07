@@ -91,6 +91,8 @@ const CURRENT_PINS = { kotlin: '0.2.2', swift: '2.2.0' }
  */
 const IOS_RELEASE = newestFromMinimum('2.2.0', Object.keys(BARE_KIT_SWIFT_BARE_KITS))!
 const IOS_BARE = BARE_KIT_BARE_VERSIONS[BARE_KIT_SWIFT_BARE_KITS[IOS_RELEASE]!]!
+/** A Bare newer than the iOS runtime, so an addon that requires it fails only there. */
+const ABOVE_IOS_BARE = semver.inc(IOS_BARE, 'minor')!
 const literal = (text: string) => text.replaceAll('.', '\\.')
 
 function failingFetch(): (url: string) => Promise<string> {
@@ -883,8 +885,11 @@ describe('verifyBundle engines.bare against the phone runtimes', () => {
 
   it('checks macOS hosts against bare-kit-swift when the desktop runs Bare Kit for Swift', async () => {
     await withTempDir(async (dir) => {
-      const bareStowDir = writeMobileProject(dir, { hosts: ['darwin-arm64'] })
-      writeSidecar(dir, '1.40.0')
+      const bareStowDir = writeMobileProject(dir, {
+        hosts: ['darwin-arm64'],
+        enginesBare: `>=${ABOVE_IOS_BARE}`
+      })
+      writeSidecar(dir, ABOVE_IOS_BARE)
       const result = await verifyBundle({
         projectRoot: dir,
         addonsSource: path.join(dir, 'node_modules'),
@@ -1000,7 +1005,7 @@ describe('verifyBundle engines.bare against the phone runtimes', () => {
         path.join(harnessRoot, 'qvac-bundle.json'),
         JSON.stringify({ qvacTarget: 'bare-kit', qvacLanguage: 'swift' })
       )
-      writeSidecar(dir, '1.40.0')
+      writeSidecar(dir, ABOVE_IOS_BARE)
 
       const result = await verifyBundle({
         projectRoot: dir,
