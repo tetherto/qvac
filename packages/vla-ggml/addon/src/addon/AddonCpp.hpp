@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <any>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -32,6 +33,50 @@ struct VlaInput {
   std::vector<uint8_t> mask;   // length = nTokens
   std::vector<float> noise;    // empty if no noise was provided
 };
+
+// Floats one camera buffer must hold under the model's image contract, the
+// native mirror of validateRunInput in src/index.ts. index.js checks this
+// first, but binding.js is exported too, and every model's infer() reads this
+// many floats from each image pointer without knowing the real length. A new
+// image contract adds its case here.
+inline size_t
+expectedImageElems(const VlaHparamsGeneric& hp, int imgWidth, int imgHeight) {
+  // Pixel planes are RGB, CHW.
+  constexpr size_t kPixelChannels = 3;
+  switch (hp.image_input_mode) {
+  case VlaHparamsGeneric::ImageInputMode::Pixels:
+    if (imgWidth <= 0 || imgHeight <= 0) {
+      throw std::invalid_argument(
+          "VlaModel::run: imgWidth and imgHeight must be positive");
+    }
+    return kPixelChannels * static_cast<size_t>(imgWidth) *
+           static_cast<size_t>(imgHeight);
+  case VlaHparamsGeneric::ImageInputMode::Patches:
+    if (hp.image_patch_elems <= 0) {
+      throw std::invalid_argument(
+          "VlaModel::run: model did not report image_patch_elems, cannot "
+          "validate patch buffer length");
+    }
+    return static_cast<size_t>(hp.image_patch_elems);
+  }
+  throw std::invalid_argument("VlaModel::run: unknown image input mode");
+}
+
+// Throws std::invalid_argument, the same path as the other runInternal input
+// checks, unless every image buffer has exactly the expected length.
+inline void validateImageBuffers(
+    const std::vector<std::vector<float>>& images, int imgWidth, int imgHeight,
+    const VlaHparamsGeneric& hp) {
+  const size_t expected = expectedImageElems(hp, imgWidth, imgHeight);
+  for (size_t i = 0; i < images.size(); i++) {
+    if (images[i].size() != expected) {
+      throw std::invalid_argument(
+          "VlaModel::run: images[" + std::to_string(i) + "] has " +
+          std::to_string(images[i].size()) + " floats, expected " +
+          std::to_string(expected));
+    }
+  }
+}
 
 // Owns a loaded VLA model. Implements the canonical IModel interface so
 // it plugs into the framework's job runner / output dispatch (same as
@@ -191,6 +236,7 @@ private:
           "VlaModel::run: tokens and mask must be the same length");
     }
     const auto& hp = model_->hparams();
+    validateImageBuffers(in.images, in.imgWidth, in.imgHeight, hp);
     if (!in.noise.empty()) {
       const auto required =
           static_cast<size_t>(hp.chunk_size) * hp.max_action_dim;
