@@ -7,6 +7,7 @@ import { InvalidKvCacheKeyError, withNamedKvCache } from '@/serve/lib/named-kv-c
 import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import {
   accumulateUsage,
+  appendHeldTail,
   cachedTokensFromStats,
   createStopMatcher,
   formatToolErrors,
@@ -430,14 +431,12 @@ async function runStreaming(
       // The search turn loaded definitions; ask again with them in the history.
       turnHistory = extended
     }
-    if (stopMatcher && !drained.stopStringMatched) {
-      const rest = stopMatcher.flush()
-      if (rest) emit({ content: rest })
-    }
+    const tail = stopMatcher && !drained.stopStringMatched ? stopMatcher.flush() : ''
+    if (tail) emit({ content: tail })
 
     const { toolCalls, toolErrors, stats, completionTokens, finishReason } = stripToolSearchCalls(
       p.tools,
-      total ?? drained
+      appendHeldTail(total ?? drained, tail)
     )
     const hasToolCalls = toolCalls.length > 0
 

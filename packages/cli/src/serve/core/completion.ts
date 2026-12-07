@@ -19,52 +19,69 @@ export interface StopMatcher {
 
 // OpenAI semantics: exact, case-sensitive match on content; the stop string
 // itself is not returned. A chunk is withheld only while it could still be the
-// start of a stop string, so a stream never shows part of one.
+// start of a stop string, so a stream never shows part of one. Each stop string
+// runs as a KMP automaton, so every output character is examined a bounded
+// number of times however long the stop strings are.
+interface StopState {
+  text: string
+  fail: Int32Array
+  state: number
+}
+
+function failureTable(s: string): Int32Array {
+  const fail = new Int32Array(s.length)
+  let k = 0
+  for (let i = 1; i < s.length; i++) {
+    while (k > 0 && s.charCodeAt(i) !== s.charCodeAt(k)) k = fail[k - 1] ?? 0
+    if (s.charCodeAt(i) === s.charCodeAt(k)) k++
+    fail[i] = k
+  }
+  return fail
+}
+
+function advance(stop: StopState, c: number): number {
+  let k = stop.state
+  while (k > 0 && stop.text.charCodeAt(k) !== c) k = stop.fail[k - 1] ?? 0
+  return stop.text.charCodeAt(k) === c ? k + 1 : 0
+}
+
 export function createStopMatcher(sequences: string[]): StopMatcher {
-  const stops = sequences.filter((s) => s.length > 0)
+  const stops: StopState[] = sequences
+    .filter((s) => s.length > 0)
+    .map((s) => ({ text: s, fail: failureTable(s), state: 0 }))
   let held = ''
 
-  // Compares in place: slicing every candidate prefix is quadratic in a long stop string.
-  function endsWithPrefix(text: string, stop: string, len: number): boolean {
-    const start = text.length - len
-    for (let i = 0; i < len; i++) {
-      if (text.charCodeAt(start + i) !== stop.charCodeAt(i)) return false
-    }
-    return true
-  }
-
-  function heldPrefixLength(text: string): number {
-    let best = 0
-    for (const stop of stops) {
-      for (let len = Math.min(stop.length - 1, text.length); len > best; len--) {
-        if (endsWithPrefix(text, stop, len)) {
-          best = len
-          break
-        }
-      }
-    }
-    return best
+  function reset(): void {
+    held = ''
+    for (const stop of stops) stop.state = 0
   }
 
   return {
     push(chunk) {
       const text = held + chunk
-      let at = -1
-      for (const stop of stops) {
-        const i = text.indexOf(stop)
-        if (i !== -1 && (at === -1 || i < at)) at = i
+      for (let i = held.length; i < text.length; i++) {
+        const c = text.charCodeAt(i)
+        // Several stop strings can end on the same character; cut the longest.
+        let matchLength = 0
+        for (const stop of stops) {
+          stop.state = advance(stop, c)
+          if (stop.state === stop.text.length) {
+            matchLength = Math.max(matchLength, stop.text.length)
+          }
+        }
+        if (matchLength > 0) {
+          reset()
+          return { text: text.slice(0, i + 1 - matchLength), matched: true }
+        }
       }
-      if (at !== -1) {
-        held = ''
-        return { text: text.slice(0, at), matched: true }
-      }
-      const keep = heldPrefixLength(text)
+      // A stop string's state is the longest prefix of it that ends the text.
+      const keep = stops.reduce((max, stop) => Math.max(max, stop.state), 0)
       held = text.slice(text.length - keep)
       return { text: text.slice(0, text.length - keep), matched: false }
     },
     flush() {
       const rest = held
-      held = ''
+      reset()
       return rest
     }
   }
@@ -125,91 +142,147 @@ export async function drainCompletion(
   onToolCall?: (call: ToolCall) => void,
   stop?: StopSequenceOptions
 ): Promise<DrainedCompletion> {
-  let text = ''
-  let thinking = ''
-  const toolCalls: ToolCall[] = []
-  const toolErrors: ToolCallError[] = []
-  let stats: CompletionStats | undefined
-  let stopReason: string | undefined
-  let rawFullText: string | undefined
-  const matcher =
-    stop?.matcher ??
-    (stop && stop.sequences.length > 0 ? createStopMatcher(stop.sequences) : undefined)
-  let stopped = false
+  const acc: RunAccumulator = {
+    text: '',
+    thinking: '',
+    toolCalls: [],
+    toolErrors: [],
+    stats: undefined,
+    stopReason: undefined,
+    rawFullText: undefined
+  }
+  const gate = createStopGate(result.requestId, stop)
 
   function emitContent(chunk: string): void {
     if (!chunk) return
-    text += chunk
+    acc.text += chunk
     onToken?.(chunk)
   }
 
   try {
     for await (const event of result.events) {
-      if (stopped) {
-        if (event.type === 'completionStats') stats = event.stats
-        continue
-      }
-      if (event.type === 'contentDelta') {
-        if (!matcher) {
-          emitContent(event.text)
-          continue
-        }
-        const out = matcher.push(event.text)
-        emitContent(out.text)
-        if (out.matched) {
-          stopped = true
-          const cancelFn = stop?.cancelFn ?? cancel
-          cancelFn({ requestId: result.requestId }).catch(() => {})
-        }
-      } else if (event.type === 'thinkingDelta') {
-        thinking += event.text
-        onThinking?.(event.text)
-      } else if (event.type === 'toolCall') {
-        toolCalls.push(event.call)
-        onToolCall?.(event.call)
-      } else if (event.type === 'toolError') {
-        toolErrors.push(event.error)
-      } else if (event.type === 'completionStats') {
-        stats = event.stats
-      } else if (event.type === 'completionDone') {
-        if ('raw' in event && event.raw) {
-          rawFullText = event.raw.fullText
-        }
-        if (event.stopReason === 'error') {
-          throw new HttpError(502, 'inference_failed', 'Inference failed mid-stream.')
-        }
-        if (event.stopReason !== undefined) {
-          stopReason = event.stopReason
-        }
+      if (event.type === 'contentDelta' && !gate.matched) {
+        emitContent(gate.push(event.text))
+      } else if (!gate.matched || event.type === 'completionStats') {
+        applyEvent(acc, event, onThinking, onToolCall)
       }
     }
   } catch (err) {
     // The content is complete once a stop string matched; a failure racing
     // the cancel (e.g. a context overflow) must not fail the request.
-    if (!stopped) throw err
+    if (!gate.matched) throw err
   }
 
-  if (stopped) {
-    stopReason = 'stopSequence'
+  if (gate.matched) {
+    acc.stopReason = 'stopSequence'
     await result.final.catch(() => {})
   } else {
-    if (matcher && !stop?.matcher) emitContent(matcher.flush())
-    if (stopReason === 'cancelled') {
-      await result.final
-    }
+    emitContent(gate.flush())
+    if (acc.stopReason === 'cancelled') await result.final
   }
 
   return {
-    text,
-    thinking,
-    toolCalls,
-    toolErrors,
-    stats,
-    stopReason,
-    stopStringMatched: stopped,
-    completionTokens: completionTokensFromStats(text, stats),
-    rawFullText
+    ...acc,
+    stopStringMatched: gate.matched,
+    completionTokens: completionTokensFromStats(acc.text, acc.stats)
   }
+}
+
+type RunEvent = CompletionRun['events'] extends AsyncIterable<infer E> ? E : never
+
+interface RunAccumulator {
+  text: string
+  thinking: string
+  toolCalls: ToolCall[]
+  toolErrors: ToolCallError[]
+  stats: CompletionStats | undefined
+  stopReason: string | undefined
+  rawFullText: string | undefined
+}
+
+// Every event but content, which goes through the stop gate.
+function applyEvent(
+  acc: RunAccumulator,
+  event: RunEvent,
+  onThinking?: (token: string) => void,
+  onToolCall?: (call: ToolCall) => void
+): void {
+  if (event.type === 'thinkingDelta') {
+    acc.thinking += event.text
+    onThinking?.(event.text)
+  } else if (event.type === 'toolCall') {
+    acc.toolCalls.push(event.call)
+    onToolCall?.(event.call)
+  } else if (event.type === 'toolError') {
+    acc.toolErrors.push(event.error)
+  } else if (event.type === 'completionStats') {
+    acc.stats = event.stats
+  } else if (event.type === 'completionDone') {
+    if ('raw' in event && event.raw) acc.rawFullText = event.raw.fullText
+    if (event.stopReason === 'error') {
+      throw new HttpError(502, 'inference_failed', 'Inference failed mid-stream.')
+    }
+    if (event.stopReason !== undefined) acc.stopReason = event.stopReason
+  }
+}
+
+interface StopGate {
+  readonly matched: boolean
+  // Content safe to emit now; cancels the run on a match.
+  push: (chunk: string) => string
+  // Held-back text once the run ended without a match. A caller-owned matcher
+  // spans several runs, so its owner flushes it instead.
+  flush: () => string
+}
+
+function createStopGate(requestId: string, stop: StopSequenceOptions | undefined): StopGate {
+  const owned = stop?.matcher === undefined
+  const matcher =
+    stop?.matcher ??
+    (stop && stop.sequences.length > 0 ? createStopMatcher(stop.sequences) : undefined)
+  let matched = false
+  return {
+    get matched() {
+      return matched
+    },
+    push(chunk) {
+      if (!matcher) return chunk
+      const out = matcher.push(chunk)
+      if (out.matched) {
+        matched = true
+        const cancelFn = stop?.cancelFn ?? cancel
+        cancelFn({ requestId }).catch(() => {})
+      }
+      return out.text
+    },
+    flush() {
+      return matcher && owned ? matcher.flush() : ''
+    }
+  }
+}
+
+// Adds the tail a shared matcher released after the last run. SDK token
+// counts already include it; the text-based fallback has to count it here.
+export function appendHeldTail<T extends DrainedCompletion>(drained: T, tail: string): T {
+  if (!tail) return drained
+  // Counted on the joined text: the tail can finish a word the run already counted.
+  const extra = hasTokenStats(drained.stats)
+    ? 0
+    : completionTokensFromStats(drained.text + tail, undefined) -
+      completionTokensFromStats(drained.text, undefined)
+  return {
+    ...drained,
+    text: drained.text + tail,
+    completionTokens: drained.completionTokens + extra
+  }
+}
+
+function isCount(n: number | undefined): n is number {
+  return typeof n === 'number' && Number.isFinite(n)
+}
+
+function hasTokenStats(stats: CompletionStats | undefined): boolean {
+  return isCount(stats?.emittedTokens) || isCount(stats?.generatedTokens)
 }
 
 const SUMMED_STAT_KEYS = [
@@ -276,12 +349,8 @@ export function completionTokensFromStats(
   text: string,
   stats: CompletionStats | undefined
 ): number {
-  if (typeof stats?.emittedTokens === 'number' && Number.isFinite(stats.emittedTokens)) {
-    return stats.emittedTokens
-  }
-  if (typeof stats?.generatedTokens === 'number' && Number.isFinite(stats.generatedTokens)) {
-    return stats.generatedTokens
-  }
+  if (isCount(stats?.emittedTokens)) return stats.emittedTokens
+  if (isCount(stats?.generatedTokens)) return stats.generatedTokens
   return text ? text.split(/\s+/).filter(Boolean).length : 0
 }
 

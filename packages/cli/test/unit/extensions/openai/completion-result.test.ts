@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { CompletionRun, CompletionStats, ToolCall, ToolCallError } from '@qvac/sdk'
 import { InferenceCancelledError } from '@qvac/sdk'
 import {
+  appendHeldTail,
   completionTokensFromStats,
   createStopMatcher,
   formatToolErrors
@@ -228,6 +229,45 @@ describe('createStopMatcher', () => {
   it('matches case-sensitively and ignores empty strings', () => {
     const m = createStopMatcher(['', 'Stop'])
     assert.deepEqual(m.push('stop'), { text: 'stop', matched: false })
+  })
+
+  it('finds a match after a partial one that shares its start', () => {
+    const m = createStopMatcher(['aab'])
+    assert.deepEqual(m.push('aa'), { text: '', matched: false })
+    assert.deepEqual(m.push('aab!'), { text: 'aa', matched: true })
+  })
+
+  it('handles a long repeated stop prefix in linear time', () => {
+    const n = 200_000
+    const m = createStopMatcher(['a'.repeat(n) + 'b'])
+    const started = performance.now()
+    assert.deepEqual(m.push('a'.repeat(n)), { text: '', matched: false })
+    assert.deepEqual(m.push('c'), { text: 'a'.repeat(n) + 'c', matched: false })
+    assert.ok(performance.now() - started < 1000)
+  })
+
+  it('cuts the longest stop string when two end on the same character', () => {
+    assert.deepEqual(createStopMatcher(['c', 'bc']).push('abc'), { text: 'a', matched: true })
+    assert.deepEqual(createStopMatcher(['bc', 'c']).push('abc'), { text: 'a', matched: true })
+  })
+})
+
+describe('appendHeldTail', () => {
+  it('counts the tail when the SDK reported no token counts', async () => {
+    const r = await drainCompletion(fakeRun({ tokens: ['one two'] }))
+    const out = appendHeldTail(r, ' EN')
+    assert.equal(out.text, 'one two EN')
+    assert.equal(out.completionTokens, 3)
+  })
+
+  it('does not count a word twice when the tail finishes it', async () => {
+    const r = await drainCompletion(fakeRun({ tokens: ['one tw'] }))
+    assert.equal(appendHeldTail(r, 'o').completionTokens, 2)
+  })
+
+  it('keeps SDK token counts as they are', async () => {
+    const r = await drainCompletion(fakeRun({ tokens: ['one'], stats: { generatedTokens: 7 } }))
+    assert.equal(appendHeldTail(r, ' EN').completionTokens, 7)
   })
 })
 

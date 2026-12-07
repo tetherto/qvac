@@ -464,7 +464,7 @@ export const stopParam = z
   .nullable()
   .optional()
   .describe(
-    'A string or array of strings that end generation. The first match is cut from the output and `finish_reason` is `stop`. Matched case-sensitively against `content` only.'
+    'A string or array of strings that end generation. The first match is cut from the output and `finish_reason` is `stop`. Matched case-sensitively.'
   )
 
 export function extractStopSequences(
