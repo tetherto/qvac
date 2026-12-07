@@ -42,12 +42,15 @@ runs:
     - name: Resolve publish directory
       id: resolve_dir
       shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_WORKDIR: ${{ inputs.workdir }}
       run: |
         set -euo pipefail
 
-        dir="${{ inputs.path }}"
+        dir="${INPUT_PATH}"
         if [[ -z "$dir" ]]; then
-          dir="${{ inputs.workdir }}"
+          dir="${INPUT_WORKDIR}"
         fi
 
         dir="${dir%/}"
@@ -69,9 +72,14 @@ runs:
       id: determine_tag
       working-directory: ${{ steps.resolve_dir.outputs.dir }}
       shell: bash
+      env:
+        INPUT_TAG: ${{ inputs.tag }}
+        INPUT_RELEASE: ${{ inputs.release }}
+        GIT_REF: ${{ github.ref }}
+        GIT_REF_NAME: ${{ github.ref_name }}
       run: |
-        TAG="${{ inputs.tag }}"
-        RELEASE="${{ inputs.release }}"
+        TAG="${INPUT_TAG}"
+        RELEASE="${INPUT_RELEASE}"
 
         if [ -z "$RELEASE" ]; then
           RELEASE="tmp"
@@ -80,11 +88,11 @@ runs:
           TAG=$RELEASE
         fi
 
-        echo "Base branch: ${{ github.ref }}"
+        echo "Base branch: ${GIT_REF}"
         echo "Event name: ${{ github.event_name }}"
 
         if [[ "${{ github.event_name }}" == "push" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-          if [[ "${{ github.ref_name }}" == release-* ]]; then
+          if [[ "${GIT_REF_NAME}" == release-* ]]; then
             TAG="latest"
           fi
         fi
@@ -223,10 +231,12 @@ runs:
       id: normalize_name
       shell: bash
       working-directory: ${{ steps.resolve_dir.outputs.dir }}
+      env:
+        INPUT_NAME_SUFFIX: ${{ inputs.name-suffix }}
       run: |
         set -euo pipefail
         PACKAGE_NAME=$(node -p "require('./package.json').name")
-        SUFFIX="${{ inputs.name-suffix }}"
+        SUFFIX="${INPUT_NAME_SUFFIX}"
 
         echo "Detected package name: $PACKAGE_NAME"
 

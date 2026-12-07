@@ -219,6 +219,7 @@ jobs:
         with:
           app-id: ${{ secrets.QVAC_DOCS_PROMOTE_APP_CLIENT_ID }}
           private-key: ${{ secrets.QVAC_DOCS_PROMOTE_APP_PRIVATE_KEY }}
+          permission-contents: write
 
       - name: Checkout docs-production
         uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0

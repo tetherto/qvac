@@ -51,18 +51,21 @@ runs:
     - name: Validate Linux ARM64 Vulkan cache settings
       if: ${{ inputs.platform == 'linux' && inputs.arch == 'arm64' }}
       shell: bash
+      env:
+        INPUT_AWS_ROLE: ${{ inputs.aws-role-to-assume }}
+        INPUT_AWS_REGION: ${{ inputs.aws-region }}
       run: |
         if [ -z "${MODEL_S3_BUCKET:-}" ]; then
           echo "::error::MODEL_S3_BUCKET is required for Linux ARM64 Vulkan cache"
           exit 1
         fi
 
-        if [ -z "${{ inputs.aws-role-to-assume }}" ]; then
+        if [ -z "${INPUT_AWS_ROLE}" ]; then
           echo "::error::aws-role-to-assume is required for Linux ARM64 Vulkan cache upload refresh"
           exit 1
         fi
 
-        if [ -z "${{ inputs.aws-region }}" ]; then
+        if [ -z "${INPUT_AWS_REGION}" ]; then
           echo "::error::aws-region is required for Linux ARM64 Vulkan cache upload refresh"
           exit 1
         fi
