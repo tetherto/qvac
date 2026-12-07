@@ -14,75 +14,72 @@ JavaScript Dependencies
 
   @hyperswarm/secret-stream@6.9.2
     https://github.com/holepunchto/hyperswarm-secret-stream
-  @qvac/asr-ggml@0.12.1
+  @qvac/asr-ggml@0.14.1
     https://github.com/tetherto/qvac
-  @qvac/asr-ggml-darwin-arm64@0.12.1
+  @qvac/asr-ggml-darwin-arm64@0.14.1
     https://github.com/tetherto/qvac
-  @qvac/audiogen-ggml@0.10.1
+  @qvac/audiogen-ggml@0.12.1
     https://github.com/tetherto/qvac
-  @qvac/audiogen-ggml-darwin-arm64@0.10.1
+  @qvac/audiogen-ggml-darwin-arm64@0.12.1
     https://github.com/tetherto/qvac
-  @qvac/bci-whispercpp@0.15.1
+  @qvac/bci-whispercpp@0.17.1
     https://github.com/tetherto/qvac
-  @qvac/classification-ggml@0.36.1
+  @qvac/classification-ggml@0.43.1
     https://github.com/tetherto/qvac
   @qvac/decoder-audio@0.9.0
     https://github.com/tetherto/qvac
-  @qvac/diffusion-cpp@0.35.1
+  @qvac/diffusion-cpp@0.38.3
     https://github.com/tetherto/qvac
-  @qvac/diffusion-cpp-darwin-arm64@0.35.1
+  @qvac/diffusion-cpp-darwin-arm64@0.38.3
     https://github.com/tetherto/qvac
-  @qvac/embed-llamacpp@0.56.1
+  @qvac/embed-llamacpp@0.59.1
     https://github.com/tetherto/qvac
   @qvac/error@0.1.1
-  @qvac/fabric@0.29.2
+  @qvac/fabric@0.34.0
     https://github.com/tetherto/qvac
-  @qvac/fabric-darwin-arm64@0.29.2
+  @qvac/fabric-darwin-arm64@0.34.0
     https://github.com/tetherto/qvac
-  @qvac/ggml-rpc-server@0.9.1
+  @qvac/ggml-rpc-server@0.12.1
     https://github.com/tetherto/qvac
   @qvac/infer-base@0.8.0
     https://github.com/tetherto/qvac
-  @qvac/inference@0.24.0
+  @qvac/inference@0.25.2
     https://github.com/tetherto/qvac
   @qvac/langdetect-text@0.1.3
     https://github.com/tetherto/qvac
-  @qvac/llm-llamacpp@0.70.1
+  @qvac/llm-llamacpp@0.74.1
     https://github.com/tetherto/qvac
   @qvac/logging@0.1.1
     https://github.com/tetherto/qvac
-  @qvac/ocr-ggml@0.33.1
+  @qvac/ocr-ggml@0.36.1
     https://github.com/tetherto/qvac
-  @qvac/rag@0.11.0
-    https://github.com/tetherto/qvac
-  @qvac/rag@0.9.0
+  @qvac/rag@0.12.0
     https://github.com/tetherto/qvac
   @qvac/registry-client@0.8.0
     https://github.com/tetherto/qvac
   @qvac/registry-schema@0.4.0
     https://github.com/tetherto/qvac
-  @qvac/response@0.1.2
-  @qvac/sdk@0.24.0
+  @qvac/sdk@0.25.2
     https://github.com/tetherto/qvac
-  @qvac/translation-nmtcpp@0.25.1
+  @qvac/translation-nmtcpp@0.28.1
     https://github.com/tetherto/qvac
-  @qvac/tts-ggml@0.15.2
+  @qvac/tts-ggml@0.17.2
     https://github.com/tetherto/qvac
-  @qvac/tts-ggml-darwin-arm64@0.15.2
+  @qvac/tts-ggml-darwin-arm64@0.17.2
     https://github.com/tetherto/qvac
-  @qvac/turbovec-ggml@0.5.1
+  @qvac/turbovec-ggml@0.8.1
     https://github.com/tetherto/qvac
-  @qvac/vla-ggml@0.36.1
+  @qvac/vla-ggml@0.39.1
     https://github.com/tetherto/qvac
   adaptive-timeout@1.0.1
     https://github.com/holepunchto/adaptive-timeout
   asenion@0.1.0
     https://github.com/tetherto/asenion
-  b4a@1.9.0
+  b4a@1.9.1
     https://github.com/holepunchto/b4a
   bare-abort@2.0.14
     https://github.com/holepunchto/bare-abort
-  bare-abort-controller@1.1.2
+  bare-abort-controller@1.1.3
     https://github.com/holepunchto/bare-abort-controller
   bare-addon-resolve@1.12.0
     https://github.com/holepunchto/bare-addon-resolve
@@ -90,11 +87,13 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-ansi-escapes
   bare-assert@1.3.0
     https://github.com/holepunchto/bare-assert
-  bare-buffer@3.7.3
+  bare-buffer@3.7.4
     https://github.com/holepunchto/bare-buffer
   bare-bundle@1.12.0
     https://github.com/holepunchto/bare-bundle
   bare-bundle-id@1.0.3
+    https://github.com/holepunchto/bare-bundle-id
+  bare-bundle-id@2.0.0
     https://github.com/holepunchto/bare-bundle-id
   bare-cov@1.2.3
     https://github.com/holepunchto/bare-cov
@@ -106,23 +105,21 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-debug-log
   bare-dns@2.3.5
     https://github.com/holepunchto/bare-dns
-  bare-encoding@1.0.3
+  bare-encoding@1.1.0
     https://github.com/holepunchto/bare-encoding
   bare-env@3.0.1
     https://github.com/holepunchto/bare-env
-  bare-events@2.4.2
-    https://github.com/holepunchto/bare-events
-  bare-events@2.9.1
+  bare-events@2.10.3
     https://github.com/holepunchto/bare-events
   bare-fetch@3.5.0
     https://github.com/holepunchto/bare-fetch
-  bare-ffmpeg@1.7.4
+  bare-ffmpeg@1.7.5
     https://github.com/holepunchto/bare-ffmpeg
   bare-form-data@1.2.2
     https://github.com/holepunchto/bare-form-data
   bare-format@1.0.3
     https://github.com/holepunchto/bare-format
-  bare-fs@4.8.7
+  bare-fs@4.8.8
     https://github.com/holepunchto/bare-fs
   bare-gpu-info@0.1.4
     https://github.com/holepunchto/bare-gpu-info
@@ -134,51 +131,49 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-http-parser
   bare-http1@4.6.3
     https://github.com/holepunchto/bare-http1
-  bare-https@3.1.0
-    https://github.com/holepunchto/bare-https
   bare-https@4.0.0
     https://github.com/holepunchto/bare-https
   bare-inspect@3.1.11
     https://github.com/holepunchto/bare-inspect
   bare-inspector@6.1.0
     https://github.com/holepunchto/bare-inspector
-  bare-lief@0.2.12
+  bare-lief@0.2.14
     https://github.com/holepunchto/bare-lief
-  bare-link@4.4.0
+  bare-link@4.5.0
     https://github.com/holepunchto/bare-link
   bare-mime@1.0.0
     https://github.com/holepunchto/bare-mime
   bare-module@6.4.0
     https://github.com/holepunchto/bare-module
-  bare-module@7.5.2
+  bare-module@7.5.4
     https://github.com/holepunchto/bare-module
-  bare-module-lexer@1.7.0
+  bare-module-lexer@1.8.0
     https://github.com/holepunchto/bare-module-lexer
   bare-module-resolve@1.12.6
     https://github.com/holepunchto/bare-module-resolve
-  bare-module-traverse@2.7.6
+  bare-module-traverse@2.9.0
     https://github.com/holepunchto/bare-module-traverse
   bare-net@2.3.3
     https://github.com/holepunchto/bare-net
   bare-os@3.9.4
     https://github.com/holepunchto/bare-os
-  bare-pack@3.2.0
+  bare-pack@3.4.0
     https://github.com/holepunchto/bare-pack
   bare-path@3.1.3
     https://github.com/holepunchto/bare-path
   bare-performance@2.1.2
     https://github.com/holepunchto/bare-performance
-  bare-pipe@4.4.1
+  bare-pipe@4.4.2
     https://github.com/holepunchto/bare-pipe
   bare-posix@1.0.2
     https://github.com/holepunchto/bare-posix
   bare-process@4.5.1
     https://github.com/holepunchto/bare-process
-  bare-rpc@2.0.0
+  bare-rpc@2.1.0
     https://github.com/holepunchto/bare-rpc
   bare-semver@1.1.0
     https://github.com/holepunchto/bare-semver
-  bare-sidecar@0.5.17
+  bare-sidecar@0.5.18
     https://github.com/holepunchto/bare-sidecar
   bare-signals@5.0.1
     https://github.com/holepunchto/bare-signals
@@ -196,7 +191,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-stow-runtime
   bare-stow-target-react-native@0.3.0
     https://github.com/holepunchto/bare-stow-target-react-native
-  bare-stream@2.13.3
+  bare-stream@2.13.4
     https://github.com/holepunchto/bare-stream
   bare-structured-clone@2.0.1
     https://github.com/holepunchto/bare-structured-clone
@@ -208,19 +203,17 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-subprocess
   bare-tcp@2.6.1
     https://github.com/holepunchto/bare-tcp
-  bare-tls@3.2.1
-    https://github.com/holepunchto/bare-tls
-  bare-tls@4.1.2
+  bare-tls@4.2.1
     https://github.com/holepunchto/bare-tls
   bare-tty@5.2.2
     https://github.com/holepunchto/bare-tty
   bare-type@1.4.0
     https://github.com/holepunchto/bare-type
-  bare-type-stripper@0.1.7
+  bare-type-stripper@0.1.9
     https://github.com/holepunchto/bare-type-stripper
-  bare-unpack@1.2.0
+  bare-unpack@1.2.2
     https://github.com/holepunchto/bare-unpack
-  bare-url@2.5.8
+  bare-url@2.7.0
     https://github.com/holepunchto/bare-url
   bare-utils@1.6.1
     https://github.com/holepunchto/bare-utils
@@ -252,7 +245,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/events-universal
   fd-lock@2.2.0
     https://github.com/holepunchto/fd-lock
-  fs-native-extensions@1.5.5
+  fs-native-extensions@1.6.0
     https://github.com/holepunchto/fs-native-extensions
   globbie@1.0.6
     https://github.com/holepunchto/globbie
@@ -262,7 +255,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/hypercore-errors
   hypercore-id-encoding@1.3.0
     https://github.com/holepunchto/hypercore-id-encoding
-  hypercore-stats@2.5.2
+  hypercore-stats@2.6.0
     https://github.com/holepunchto/hypercore-stats
   hypercore-storage@3.4.0
     https://github.com/holepunchto/hypercore-storage
@@ -282,6 +275,8 @@ JavaScript Dependencies
     https://github.com/holepunchto/hyperswarm-stats
   index-encoder@3.5.0
     https://github.com/holepunchto/index-encoder
+  kademlia-routing-table@1.0.7
+    https://github.com/holepunchto/kademlia-routing-table
   mirror-drive@1.14.3
     https://github.com/holepunchto/mirror-drive
   noise-handshake@4.2.1
@@ -298,7 +293,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/rabin-stream
   rache@1.0.1
     https://github.com/holepunchto/rache
-  rag-extract@0.2.4
+  rag-extract@0.2.5
     https://github.com/tetherto/rag-extract
   react-native-bare-kit@0.17.1
     https://github.com/holepunchto/react-native-bare-kit
@@ -310,7 +305,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/require-asset
   resource-on-exit@1.0.0
     https://github.com/holepunchto/bare-teardown
-  rocksdb-native@3.19.7
+  rocksdb-native@3.21.0
     https://github.com/holepunchto/rocksdb-native
   scope-lock@1.2.4
     https://github.com/holepunchto/scope-lock
@@ -320,7 +315,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/sub-encoder
   text-decoder@1.2.7
     https://github.com/holepunchto/text-decoder
-  udx-native@1.22.2
+  udx-native@1.22.3
     https://github.com/holepunchto/udx-native
   unicode-to-plain-text@2.2.0
     https://github.com/holepunchto/unicode-to-plain-text
@@ -332,15 +327,15 @@ JavaScript Dependencies
 --- blueoak-1.0.0 ---
 
   @isaacs/nonrecursive-glob-match@1.1.0
-  glob@14.0.6
+  glob@14.0.7
     https://github.com/isaacs/node-glob
-  lru-cache@11.5.3
+  lru-cache@11.5.4
     https://github.com/isaacs/node-lru-cache
-  minimatch@11.0.9
+  minimatch@11.0.10
     https://github.com/isaacs/minimatch
   minipass@7.1.3
     https://github.com/isaacs/minipass
-  path-scurry@3.0.0
+  path-scurry@3.0.3
     https://github.com/isaacs/path-scurry
 
 --- bsd-3-clause (BSD 3-Clause License) ---
@@ -364,12 +359,16 @@ JavaScript Dependencies
     https://github.com/mcollina/fastq
   inherits@2.0.4
     https://github.com/isaacs/inherits
+  jsonrepair@3.15.0
+    https://github.com/josdejong/jsonrepair
   mute-stream@3.0.0
     https://github.com/npm/mute-stream
   nanoassert@2.0.0
     https://github.com/emilbayes/nanoassert
   noise-curve-ed@2.1.0
     https://github.com/chm-diederichs/noise-curve-ed
+  once@1.4.0
+    https://github.com/isaacs/once
   quickbit-universal@2.2.1
     https://github.com/holepunchto/quickbit-universal
   semver@7.8.6
@@ -386,6 +385,8 @@ JavaScript Dependencies
     https://github.com/isaacs/tmatch
   v8-to-istanbul@9.3.0
     https://github.com/istanbuljs/v8-to-istanbul
+  wrappy@1.0.2
+    https://github.com/npm/wrappy
   yaml@2.9.1
     https://github.com/eemeli/yaml
 
@@ -393,11 +394,11 @@ JavaScript Dependencies
 
   @esbuild/darwin-arm64@0.28.2
     https://github.com/evanw/esbuild
-  @fastify/accept-negotiator@2.1.2
+  @fastify/accept-negotiator@2.1.3
     https://github.com/fastify/accept-negotiator
   @fastify/ajv-compiler@4.0.8
     https://github.com/fastify/ajv-compiler
-  @fastify/busboy@3.2.6
+  @fastify/busboy@3.2.7
     https://github.com/fastify/busboy
   @fastify/cors@11.4.3
     https://github.com/fastify/fastify-cors
@@ -423,6 +424,8 @@ JavaScript Dependencies
     https://github.com/fastify/fastify-swagger
   @fastify/swagger-ui@6.1.5
     https://github.com/fastify/fastify-swagger-ui
+  @fastify/websocket@11.3.8
+    https://github.com/fastify/fastify-websocket
   @inquirer/ansi@2.1.1
     https://github.com/SBoudrias/Inquirer.js
   @inquirer/checkbox@5.3.1
@@ -445,7 +448,7 @@ JavaScript Dependencies
     https://github.com/SBoudrias/Inquirer.js
   @inquirer/password@5.3.1
     https://github.com/SBoudrias/Inquirer.js
-  @inquirer/prompts@8.5.2
+  @inquirer/prompts@8.8.1
     https://github.com/SBoudrias/Inquirer.js
   @inquirer/rawlist@5.4.1
     https://github.com/SBoudrias/Inquirer.js
@@ -487,7 +490,7 @@ JavaScript Dependencies
     https://github.com/mafintosh/binary-stream-equals
   bogon@1.3.0
     https://github.com/mafintosh/bogon
-  brace-expansion@5.1.0
+  brace-expansion@5.1.2
     https://github.com/juliangruber/brace-expansion
   chardet@2.2.0
     https://github.com/runk/node-chardet
@@ -513,8 +516,12 @@ JavaScript Dependencies
     https://github.com/dougwilson/nodejs-depd
   dequal@2.0.3
     https://github.com/lukeed/dequal
-  dht-rpc@6.28.0
+  dht-rpc@6.31.0
     https://github.com/holepunchto/dht-rpc
+  duplexify@4.1.3
+    https://github.com/mafintosh/duplexify
+  end-of-stream@1.4.5
+    https://github.com/mafintosh/end-of-stream
   error-stack-parser@2.1.4
     https://github.com/stacktracejs/error-stack-parser
   esbuild@0.28.2
@@ -527,7 +534,7 @@ JavaScript Dependencies
     https://github.com/epoberezkin/fast-deep-equal
   fast-fifo@1.3.2
     https://github.com/mafintosh/fast-fifo
-  fast-json-stringify@7.3.10
+  fast-json-stringify@7.3.12
     https://github.com/fastify/fast-json-stringify
   fast-querystring@1.1.2
     https://github.com/anonrig/fast-querystring
@@ -553,15 +560,15 @@ JavaScript Dependencies
     https://github.com/mafintosh/flat-tree
   fsevents@2.3.3
     https://github.com/fsevents/fsevents
-  generate-object-property@2.0.0
+  generate-object-property@2.0.1
     https://github.com/mafintosh/generate-object-property
-  generate-string@1.0.1
+  generate-string@1.0.2
     https://github.com/mafintosh/generate-string
   http-errors@2.0.1
     https://github.com/jshttp/http-errors
   hyperbee@2.27.3
     https://github.com/holepunchto/hyperbee
-  hypercore@11.40.5
+  hypercore@11.41.0
     https://github.com/holepunchto/hypercore
   hypercore-crypto@3.7.0
     https://github.com/mafintosh/hypercore-crypto
@@ -575,8 +582,6 @@ JavaScript Dependencies
     https://github.com/whitequark/ipaddr.js
   is-options@1.0.2
     https://github.com/mafintosh/is-options
-  is-property@1.0.2
-    https://github.com/mikolalysenko/is-property
   js-yaml@4.3.2
     https://github.com/nodeca/js-yaml
   json-schema-ref-resolver@3.0.1
@@ -585,10 +590,6 @@ JavaScript Dependencies
     https://github.com/Eomm/json-schema-resolver
   json-schema-traverse@1.0.0
     https://github.com/epoberezkin/json-schema-traverse
-  kademlia-routing-table@1.0.6
-    https://github.com/mafintosh/kademlia-routing-table
-  llm-splitter@0.2.0
-    https://github.com/nearform/llm-splitter
   mime@3.0.0
     https://github.com/broofa/mime
   ms@2.1.3
@@ -611,8 +612,6 @@ JavaScript Dependencies
     https://github.com/pinojs/pino-std-serializers
   process-warning@5.1.1
     https://github.com/fastify/process-warning
-  promaphore@1.0.0
-    https://github.com/mafintosh/promaphore
   protocol-buffers-encodings@1.2.0
     https://github.com/mafintosh/protocol-buffers-encodings
   protomux@3.13.1
@@ -623,6 +622,8 @@ JavaScript Dependencies
     https://github.com/davidmarkclements/quick-format
   random-array-iterator@1.0.0
     https://github.com/mafintosh/random-array-iterator
+  readable-stream@3.6.2
+    https://github.com/nodejs/readable-stream
   ready-resource@1.2.0
     https://github.com/holepunchto/ready-resource
   real-require@1.0.0
@@ -639,6 +640,8 @@ JavaScript Dependencies
     https://github.com/mcollina/reusify
   rfdc@1.4.1
     https://github.com/davidmarkclements/rfdc
+  safe-buffer@5.2.1
+    https://github.com/feross/safe-buffer
   safe-regex2@5.1.2
     https://github.com/fastify/safe-regex2
   safe-stable-stringify@2.5.0
@@ -673,8 +676,12 @@ JavaScript Dependencies
     https://github.com/stacktracejs/stackframe
   statuses@2.0.2
     https://github.com/jshttp/statuses
+  stream-shift@1.0.3
+    https://github.com/mafintosh/stream-shift
   streamx@2.28.1
     https://github.com/mafintosh/streamx
+  string_decoder@1.4.0
+    https://github.com/nodejs/string_decoder
   tar-stream@3.3.0
     https://github.com/mafintosh/tar-stream
   teex@1.0.1
@@ -705,10 +712,14 @@ JavaScript Dependencies
     https://github.com/mafintosh/unordered-set
   unpdf@1.6.2
     https://github.com/unjs/unpdf
+  util-deprecate@1.0.2
+    https://github.com/TooTallNate/util-deprecate
   varint@5.0.0
     https://github.com/chrisdickinson/varint
   web-streams-polyfill@3.3.3
     https://github.com/MattiasBuelens/web-streams-polyfill
+  ws@8.23.1
+    https://github.com/websockets/ws
   xache@1.3.0
     https://github.com/mafintosh/xache
   z32@1.1.0
