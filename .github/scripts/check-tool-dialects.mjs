@@ -100,17 +100,18 @@ async function selectModels(args, scratch) {
       changed.has(path) &&
       llamacppVersions(manifestAt(args.base, path)) !== llamacppVersions(manifestAt('HEAD', path))
   )
+  // Registry entries can land before their constants exist, so they are checked in every mode.
+  const addedToRegistry = changed.has(REGISTRY) ? addedModels(registryAt(''), registryAt(args.base)) : []
   if (bumped.length > 0 || changed.has(DIALECT_TABLES)) {
     const why = bumped.length > 0 ? `@qvac/llm-llamacpp changed in ${bumped.join(', ')}` : `${DIALECT_TABLES} changed`
-    return { models: await constantsAt('', scratch), scope: `Every SDK constant (${why})` }
+    const models = uniqueByFile([...(await constantsAt('', scratch)), ...addedToRegistry])
+    return { models, scope: `Every SDK constant and new registry entry (${why})` }
   }
 
-  const models = []
-  if (changed.has(CONSTANTS)) {
-    models.push(...addedModels(await constantsAt('', scratch), await constantsAt(args.base, scratch)))
-  }
-  if (changed.has(REGISTRY)) models.push(...addedModels(registryAt(''), registryAt(args.base)))
-  return { models: uniqueByFile(models), scope: 'Models this pull request adds' }
+  const addedConstants = changed.has(CONSTANTS)
+    ? addedModels(await constantsAt('', scratch), await constantsAt(args.base, scratch))
+    : []
+  return { models: uniqueByFile([...addedConstants, ...addedToRegistry]), scope: 'Models this pull request adds' }
 }
 
 async function mapLimit(items, limit, fn) {

@@ -193,10 +193,11 @@ test('checkModel: a model not on Hugging Face is checked by name only', async ()
   assert.equal((await checkModel(s3('QWEN3_4B'), () => assert.fail())).level, 'notice')
 })
 
-test('modelsFromRegistry keeps first shards of LLM GGUFs and resolves Hugging Face URLs', () => {
+test('modelsFromRegistry keeps first shards of completion GGUFs under either engine name', () => {
   const entry = (source, engine = '@qvac/llm-llamacpp') => ({ source, engine })
   const models = modelsFromRegistry([
     entry('https://huggingface.co/o/r/blob/main/m-00001-of-00002.gguf'),
+    entry('https://huggingface.co/o/r/resolve/abc/canonical.gguf', 'llamacpp-completion'),
     entry('https://huggingface.co/o/r/blob/main/m-00002-of-00002.gguf'),
     entry('https://huggingface.co/o/r/resolve/abc/mmproj-F16.gguf'),
     entry('https://huggingface.co/o/r/resolve/abc/w.gguf', '@qvac/embed-llamacpp'),
@@ -207,6 +208,7 @@ test('modelsFromRegistry keeps first shards of LLM GGUFs and resolves Hugging Fa
     models.map((m) => [m.path, m.url]),
     [
       ['m-00001-of-00002.gguf', 'https://huggingface.co/o/r/resolve/main/m-00001-of-00002.gguf'],
+      ['canonical.gguf', 'https://huggingface.co/o/r/resolve/abc/canonical.gguf'],
       ['m.gguf', undefined],
     ],
   )
@@ -304,7 +306,7 @@ test('formatReport puts warnings in a table and folds the rest', () => {
   const report = formatReport(
     [
       { model: { label: 'GOOD' }, level: 'ok', architecture: 'qwen3', match: { dialect: 'hermes', source: 'default' } },
-      { model: { label: 'BAD\n::error::x' }, level: 'warning', architecture: 'x|y', reason: 'a | b' },
+      { model: { label: 'BAD\n::error::x' }, level: 'warning', architecture: 'x|y', reason: 'a | b \\ <tools>' },
     ],
     'Models this pull request adds',
   )
@@ -312,5 +314,5 @@ test('formatReport puts warnings in a table and folds the rest', () => {
   assert.ok(report.indexOf('`BAD ::error::x`') < report.indexOf('<details>'))
   assert.ok(!report.split('\n').some((line) => line.startsWith('::')), 'no line starts a workflow command')
   assert.ok(report.indexOf('`GOOD`') > report.indexOf('<details>'))
-  assert.match(report, /a \\\| b/)
+  assert.ok(report.includes('a \\| b \\\\ &lt;tools>'), 'pipes, backslashes and tags are escaped')
 })

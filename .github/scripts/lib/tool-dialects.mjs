@@ -18,6 +18,9 @@ export const MAX_HEADER_BYTES = 128 * 1024 * 1024
 const CHUNK_BYTES = 4 * 1024 * 1024
 const decoder = new TextDecoder()
 
+// The registry's legacy and canonical names for the completion engine.
+const REGISTRY_COMPLETION_ENGINES = new Set(['@qvac/llm-llamacpp', 'llamacpp-completion'])
+
 // Vision projectors and speculative drafters: never loaded as a chat model.
 export const NON_CHAT_ARCHITECTURES = new Set(['clip', 'dflash'])
 
@@ -143,7 +146,7 @@ function huggingFaceUrl(pathOrUrl) {
 /** LLM entries of `models.prod.json`: one per model file, first shard only. */
 export function modelsFromRegistry(entries) {
   return entries
-    .filter((entry) => entry.engine === '@qvac/llm-llamacpp' && isPrimaryGguf(entry.source))
+    .filter((entry) => REGISTRY_COMPLETION_ENGINES.has(entry.engine) && isPrimaryGguf(entry.source))
     .map((entry) => {
       const hf = entry.source.startsWith('https://huggingface.co/')
       return {
@@ -334,11 +337,15 @@ export function formatReport(results, scope) {
   const sorted = [...results].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level])
   const count = (level) => results.filter((r) => r.level === level).length
   // Labels and template tags come from the pull request: one line per row, so
-  // nothing in them can start a workflow command.
-  const cell = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|')
+  // nothing can start a workflow command, and tags show as text, not HTML.
+  const oneLine = (text) => String(text ?? '').replace(/[\r\n]+/g, ' ')
+  // Inside a code span only the pipe needs escaping; elsewhere backslashes and tags do too.
+  const code = (text) => `\`${oneLine(text).replace(/\|/g, '\\|')}\``
+  const cell = (text) =>
+    oneLine(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/</g, '&lt;')
   const row = (r) => {
     const dialect = r.match ? `${r.match.dialect} (${r.match.source})` : ''
-    return `| ${LEVEL_ICON[r.level]} | \`${cell(r.model.label)}\` | ${cell(r.architecture)} | ${dialect} | ${cell(r.reason)} |`
+    return `| ${LEVEL_ICON[r.level]} | ${code(r.model.label)} | ${cell(r.architecture)} | ${dialect} | ${cell(r.reason)} |`
   }
   const header = ['| | Model | Architecture | Dialect | Note |', '|---|---|---|---|---|']
   const lines = [
