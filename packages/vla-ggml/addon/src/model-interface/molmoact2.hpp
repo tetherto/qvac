@@ -294,6 +294,9 @@ public:
   // Context projection + flow loop + unnormalisation. Throws on invalid input
   // or a compute failure.
   MolmoAct2ExpertOutput runExpert(const MolmoAct2ExpertInput& input);
+  // Expert graphs built so far. A call that reuses the cached graph leaves it
+  // unchanged, which is how the tests tell a cache hit from a rebuild.
+  size_t expertGraphBuilds() const;
 
   // `images` are processor patch buffers, one per camera, each
   // hparams().image_patch_elems floats in [-1, 1]. hparams().num_cameras is a

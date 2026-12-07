@@ -444,6 +444,11 @@ struct Readback {
 // next call with the same shape only rewrites the inputs. Building and
 // allocating the 10-step unrolled graph costs about 35 ms on an M5 Pro, a
 // quarter of the expert phase. Calls that capture stages build their own.
+//
+// The context spans `capacity` prefix rows and the cross mask hides the rows
+// past the call's own length. With depth reasoning the capacity is the prompt
+// plus the whole decode budget, so the graph is reused when only the number
+// of decoded tokens changes.
 struct ExpertGraph {
   std::unique_ptr<GraphCtx> g;
   ggml_cgraph* gf = nullptr;
@@ -457,7 +462,7 @@ struct ExpertGraph {
   ggml_tensor* dim_mask = nullptr;
   ggml_tensor* x_in = nullptr;
   std::vector<Readback> rb;
-  int n_tokens = 0;
+  int capacity = 0;
   int n_steps = 0;
   int horizon = 0;
 };
@@ -573,6 +578,8 @@ struct MolmoAct2ModelInternal {
   PhaseSched sched_decode;
   // Valid only while sched_expert holds its allocation.
   ExpertGraph expert_graph;
+  // Expert graphs built so far, cached and capturing ones alike.
+  size_t expert_graph_builds = 0;
   DepthKvCache depth_cache;
 
   MolmoAct2ModelInternal() = default;
@@ -2148,10 +2155,11 @@ ggml_tensor* expertBlock(
 // One graph for the whole flow: the context projection and the time
 // conditioning are step-independent, so they are nodes shared by every
 // unrolled step, and the trajectory never leaves the device between steps.
-// Builds into `eg`; the caller allocates it and sets the inputs.
+// The context holds `cap` prefix rows, of which a call fills the first
+// n_tokens. Builds into `eg`; the caller allocates it and sets the inputs.
 void buildExpertGraph(
     MolmoAct2ModelInternal& m, const MolmoAct2ExpertInput& in, int nSteps,
-    int horizon, size_t graphSize, ExpertGraph& eg) {
+    int horizon, int cap, size_t graphSize, ExpertGraph& eg) {
   const MolmoAct2Hparams& h = m.hp;
   const int s = in.prefill->n_tokens;
   const int nl = h.expert_num_layers;
@@ -2175,11 +2183,11 @@ void buildExpertGraph(
     }
   };
 
-  ggml_tensor* kIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, s, nl);
+  ggml_tensor* kIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, cap, nl);
   setInput(kIn, "llm_k");
-  ggml_tensor* vIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, s, nl);
+  ggml_tensor* vIn = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kvd, cap, nl);
   setInput(vIn, "llm_v");
-  ggml_tensor* crossMask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, s, horizon);
+  ggml_tensor* crossMask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cap, horizon);
   setInput(crossMask, "cross_mask");
   ggml_tensor* timeEmb = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, td, nSteps);
   setInput(timeEmb, "time_embedding");
@@ -2203,16 +2211,19 @@ void buildExpertGraph(
   ggml_tensor* kc = ggml_rms_norm(ctx, ggml_mul_mat(ctx, m.ctx_k_w, kIn), eps);
   ggml_tensor* vc = ggml_rms_norm(ctx, ggml_mul_mat(ctx, m.ctx_v_w, vIn), eps);
   kc = ggml_rms_norm(
-      ctx, ggml_reshape_4d(ctx, kc, hd, nh, s, nl), h.expert_qk_norm_eps);
-  vc = ggml_reshape_4d(ctx, vc, hd, nh, s, nl);
-  const size_t ctxElems = static_cast<size_t>(hd) * nh * s;
+      ctx, ggml_reshape_4d(ctx, kc, hd, nh, cap, nl), h.expert_qk_norm_eps);
+  vc = ggml_reshape_4d(ctx, vc, hd, nh, cap, nl);
+  // A layer's rows start every `cap` rows; only the call's own are read back.
+  const size_t rowElems = static_cast<size_t>(hd) * nh;
+  const size_t layerElems = rowElems * cap;
+  const size_t ctxElems = rowElems * s;
   for (int l = 0; l < nl; ++l) {
     const std::string name = "expert.ctx_" + std::to_string(l);
     if (wanted(name + ".K")) {
-      markOut(gf, rb, name + ".K", kc, ctxElems * l, ctxElems);
+      markOut(gf, rb, name + ".K", kc, layerElems * l, ctxElems);
     }
     if (wanted(name + ".V")) {
-      markOut(gf, rb, name + ".V", vc, ctxElems * l, ctxElems);
+      markOut(gf, rb, name + ".V", vc, layerElems * l, ctxElems);
     }
   }
   ggml_tensor* kp = ggml_cont(ctx, ggml_permute(ctx, kc, 0, 2, 1, 3));
@@ -2231,9 +2242,9 @@ void buildExpertGraph(
     blocks[l].mod =
         ggml_add(ctx, linear(ctx, condAct, w.mod_w, w.mod_b), onePlusBlock);
     blocks[l].cross_k =
-        ggml_view_3d(ctx, kp, hd, s, nh, kp->nb[1], kp->nb[2], l * kp->nb[3]);
+        ggml_view_3d(ctx, kp, hd, cap, nh, kp->nb[1], kp->nb[2], l * kp->nb[3]);
     blocks[l].cross_v =
-        ggml_view_3d(ctx, vp, s, hd, nh, vp->nb[1], vp->nb[2], l * vp->nb[3]);
+        ggml_view_3d(ctx, vp, cap, hd, nh, vp->nb[1], vp->nb[2], l * vp->nb[3]);
   }
   ggml_tensor* finalMod = ggml_add(
       ctx, linear(ctx, condAct, m.final_mod_w, m.final_mod_b), onePlusFinal);
@@ -2283,6 +2294,18 @@ void buildExpertGraph(
   eg.x_in = xIn;
 }
 
+// Prefix rows the expert graph is built for. Without depth reasoning that is
+// the prefix itself. With it, the prompt plus the whole decode budget, so
+// every decode length of one prompt maps to the same capacity.
+int expertCapacity(const MolmoAct2Hparams& h, const MolmoAct2PrefillOutput& p) {
+  if (!h.depth_enabled) {
+    return p.n_tokens;
+  }
+  const int decoded = std::min(
+      static_cast<int>(p.depth_tokens.size()), h.depth_max_decode_steps);
+  return p.n_tokens - decoded + h.depth_max_decode_steps;
+}
+
 // Runs the flow, reusing the cached graph when the shape matches.
 void runExpertGraph(
     MolmoAct2ModelInternal& m, const MolmoAct2NormTag& tag,
@@ -2305,23 +2328,32 @@ void runExpertGraph(
   // A capturing call builds a throwaway graph; either way, a new graph
   // reallocates sched_expert, so the cached one is dropped.
   const bool capture = !in.capture.empty();
-  const bool reuse = !capture && m.expert_graph.gf != nullptr &&
-                     m.expert_graph.n_tokens == s &&
-                     m.expert_graph.n_steps == nSteps &&
+  // The cached capacity fits when it holds the prefix with no more spare rows
+  // than the decode budget (none without depth reasoning).
+  const int spare = m.expert_graph.capacity - s;
+  const int maxSpare = h.depth_enabled ? h.depth_max_decode_steps : 0;
+  const bool reuse = !capture && m.expert_graph.gf != nullptr && spare >= 0 &&
+                     spare <= maxSpare && m.expert_graph.n_steps == nSteps &&
                      m.expert_graph.horizon == horizon;
   ExpertGraph captureGraph;
   ExpertGraph& eg = capture ? captureGraph : m.expert_graph;
   if (!reuse) {
     m.expert_graph = ExpertGraph{};
     eg.g = std::make_unique<GraphCtx>(graphSize, graphSize);
-    buildExpertGraph(m, in, nSteps, horizon, graphSize, eg);
-    phaseAlloc(m.sched_expert, m, eg.gf);
-    if (!capture) {
-      eg.n_tokens = s;
-      eg.n_steps = nSteps;
-      eg.horizon = horizon;
+    eg.capacity = expertCapacity(h, pre);
+    buildExpertGraph(m, in, nSteps, horizon, eg.capacity, graphSize, eg);
+    ++m.expert_graph_builds;
+    try {
+      phaseAlloc(m.sched_expert, m, eg.gf);
+    } catch (...) {
+      // Never leave a cached graph whose allocation failed.
+      m.expert_graph = ExpertGraph{};
+      throw;
     }
+    eg.n_steps = nSteps;
+    eg.horizon = horizon;
   }
+  const int cap = eg.capacity;
   ggml_tensor* kIn = eg.k_in;
   ggml_tensor* vIn = eg.v_in;
   ggml_tensor* crossMask = eg.cross_mask;
@@ -2332,16 +2364,28 @@ void runExpertGraph(
   ggml_tensor* dimMask = eg.dim_mask;
   ggml_tensor* xIn = eg.x_in;
 
-  const size_t layerBytes = static_cast<size_t>(s) * kvd * sizeof(float);
+  const size_t rowBytes = static_cast<size_t>(kvd) * sizeof(float);
+  const size_t usedBytes = rowBytes * s;
+  const size_t layerBytes = rowBytes * cap;
   for (int l = 0; l < nl; ++l) {
-    ggml_backend_tensor_set(
-        kIn, pre.layer_k[l].data(), layerBytes * l, layerBytes);
-    ggml_backend_tensor_set(
-        vIn, pre.layer_v[l].data(), layerBytes * l, layerBytes);
+    for (const auto& [dst, src] :
+         {std::pair{kIn, &pre.layer_k[l]}, std::pair{vIn, &pre.layer_v[l]}}) {
+      ggml_backend_tensor_set(dst, src->data(), layerBytes * l, usedBytes);
+      // The mask gives the spare rows a zero weight, but 0 * x is NaN for a
+      // non-finite x left by an earlier call.
+      if (cap > s) {
+        ggml_backend_tensor_memset(
+            dst, 0, layerBytes * l + usedBytes, layerBytes - usedBytes);
+      }
+    }
   }
-  std::vector<float> maskHost(static_cast<size_t>(s) * horizon);
-  for (size_t i = 0; i < maskHost.size(); ++i) {
-    maskHost[i] = pre.cross_mask_valid[i % s] != 0 ? 0.0f : -INFINITY;
+  std::vector<float> maskHost(static_cast<size_t>(cap) * horizon, -INFINITY);
+  for (int q = 0; q < horizon; ++q) {
+    for (int i = 0; i < s; ++i) {
+      if (pre.cross_mask_valid[i] != 0) {
+        maskHost[static_cast<size_t>(q) * cap + i] = 0.0f;
+      }
+    }
   }
   ggml_backend_tensor_set(
       crossMask, maskHost.data(), 0, maskHost.size() * sizeof(float));
@@ -2495,6 +2539,10 @@ const MolmoAct2Hparams& MolmoAct2Model::molmoHparams() const {
 }
 
 std::string MolmoAct2Model::weightType() const { return impl_->outtype; }
+
+size_t MolmoAct2Model::expertGraphBuilds() const {
+  return impl_->expert_graph_builds;
+}
 
 MolmoAct2PrefillOutput
 MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {

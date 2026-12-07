@@ -43,6 +43,7 @@ using molmoact2_test::MIN_COS_F16;
 using molmoact2_test::MIN_COS_F32;
 using qvac_lib_infer_vla_ggml::molmoact2ApplyDepthGate;
 using qvac_lib_infer_vla_ggml::molmoact2DepthBins;
+using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
@@ -50,6 +51,14 @@ using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
 
 constexpr int BENCH_WARMUP = 1;
 constexpr int BENCH_RUNS = 3;
+
+// ExpertGraphIsReusedAcrossDecodeLengths: decoded rows dropped to make a
+// shorter prefix, the value written into those rows to prove they are hidden,
+// and the cosine floor between two graph capacities over the same rows (only
+// float rounding may differ).
+constexpr int DROPPED_ROWS = 10;
+constexpr float POISON = 1.0e6f;
+constexpr double MIN_COS_SAME = 0.999999;
 
 } // namespace
 
@@ -323,6 +332,66 @@ TEST_F(MolmoAct2ThinkParity, EndToEndInferMatchesReference) {
       actions,
       suite().acts->readF32("out.actions_unnormalised"),
       isF32() ? MIN_COS_F32 : MIN_COS_F16);
+}
+
+// The expert graph spans the prompt plus the whole decode budget and masks
+// the rows a call does not fill, so a shorter decode reuses it. The fixture
+// always decodes the same length (<depth_start>, the depth grid, <depth_end>),
+// so the shorter prefix is the real one with its last rows dropped.
+TEST_F(MolmoAct2ThinkParity, ExpertGraphIsReusedAcrossDecodeLengths) {
+  const MolmoAct2PrefillOutput& full = suite().pre;
+  ASSERT_GT(static_cast<int>(full.depth_tokens.size()), DROPPED_ROWS);
+  auto run = [](const MolmoAct2PrefillOutput& pre) {
+    MolmoAct2ExpertInput in;
+    in.prefill = &pre;
+    in.trajectory = suite().noise.data();
+    return suite().model->runExpert(in).trajectory;
+  };
+  const int shortLen = full.n_tokens - DROPPED_ROWS;
+  const size_t shortElems = static_cast<size_t>(shortLen) * full.kv_dim;
+  MolmoAct2PrefillOutput shorter = full;
+  shorter.n_tokens = shortLen;
+  shorter.cross_mask_valid.resize(shortLen);
+  shorter.depth_tokens.resize(full.depth_tokens.size() - DROPPED_ROWS);
+  for (auto* layers : {&shorter.layer_k, &shorter.layer_v}) {
+    for (std::vector<float>& rows : *layers) {
+      rows.resize(shortElems);
+    }
+  }
+  // The same prefix with the dropped rows holding large values: they stay in
+  // the graph's spare rows unless the next call clears or masks them.
+  MolmoAct2PrefillOutput poisoned = full;
+  for (auto* layers : {&poisoned.layer_k, &poisoned.layer_v}) {
+    for (std::vector<float>& rows : *layers) {
+      std::fill(rows.begin() + shortElems, rows.end(), POISON);
+    }
+  }
+
+  const std::vector<float> fullTraj = run(full);
+  const size_t builds = suite().model->expertGraphBuilds();
+  const std::vector<float> shortTraj = run(shorter);
+  EXPECT_NE(shortTraj, fullTraj) << "the dropped rows should matter";
+  run(poisoned);
+  EXPECT_EQ(run(shorter), shortTraj);
+  EXPECT_EQ(run(full), fullTraj);
+  EXPECT_EQ(suite().model->expertGraphBuilds(), builds)
+      << "a different decode length rebuilt the expert graph";
+
+  // A fresh graph of another capacity: a capturing call drops the cached one,
+  // and without the decoded ids the whole prefix counts as the prompt, so the
+  // capacity grows by the rows already decoded. Same rows, same mask, so the
+  // trajectory may only differ by float rounding.
+  MolmoAct2ExpertInput capturing;
+  capturing.prefill = &shorter;
+  capturing.trajectory = suite().noise.data();
+  capturing.n_steps = 1;
+  capturing.capture = {"flow.step_0.v"};
+  suite().model->runExpert(capturing);
+  MolmoAct2PrefillOutput regrown = shorter;
+  regrown.depth_tokens.clear();
+  const std::vector<float> regrownTraj = run(regrown);
+  EXPECT_EQ(suite().model->expertGraphBuilds(), builds + 2);
+  check("spare rows: other capacity", regrownTraj, shortTraj, MIN_COS_SAME);
 }
 
 TEST_F(MolmoAct2ThinkParity, InferTiming) {
