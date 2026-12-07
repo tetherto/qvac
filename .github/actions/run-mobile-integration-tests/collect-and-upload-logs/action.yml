@@ -59,7 +59,7 @@ runs:
 
     - name: Refresh AWS credentials before log download
       if: always() && inputs.run-arns != '[]' && inputs.run-arns != ''
-      uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # 6.0.0
+      uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         role-to-assume: ${{ inputs.aws-role-to-assume }}
         aws-region: us-west-2
@@ -488,7 +488,7 @@ runs:
     - name: Upload console logs
       id: upload_console_log
       if: always() && inputs.run-arns != '[]' && inputs.run-arns != ''
-      uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # 4.6.1
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: console-logs-${{ steps.artifact_suffix.outputs.suffix }}-${{ inputs.batch-suffix }}${{ inputs.platform }}
         path: console-logs/
@@ -570,7 +570,7 @@ runs:
     - name: Upload perf report (if enabled)
       id: upload_perf_report
       if: always() && inputs.enables-perf == 'true' && steps.extract_perf.outputs.found == 'true'
-      uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # 4.6.1
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: perf-report-${{ steps.artifact_suffix.outputs.suffix }}-${{ inputs.batch-suffix }}${{ inputs.platform }}
         path: perf-report/

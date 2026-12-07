@@ -5,6 +5,12 @@ export interface VectorStoreExpiresAfter {
   days: number
 }
 
+/** Chunk size and overlap in tokens; `null` is the `@qvac/rag` default chunking. */
+export interface VectorStoreChunking {
+  chunkSize: number
+  chunkOverlap: number
+}
+
 export interface VectorStoreMeta {
   id: string
   createdAt: number
@@ -19,6 +25,8 @@ export interface VectorStoreMeta {
    * if the operator swaps the default embedding mid-flight.
    */
   embeddingAlias: string | null
+  /** Default chunking for the store's files, recorded on disk by the first attach. */
+  chunking: VectorStoreChunking | null
 }
 
 export interface CreateVectorStoreInput {
@@ -26,6 +34,7 @@ export interface CreateVectorStoreInput {
   name?: string | null
   metadata?: Record<string, string>
   expiresAfter?: VectorStoreExpiresAfter | null
+  chunking?: VectorStoreChunking | null
 }
 
 export interface UpdateVectorStoreInput {
@@ -96,7 +105,8 @@ function clone(meta: VectorStoreMeta): VectorStoreMeta {
     expiresAfter: meta.expiresAfter ? { ...meta.expiresAfter } : null,
     expiresAt: meta.expiresAt,
     lastActiveAt: meta.lastActiveAt,
-    embeddingAlias: meta.embeddingAlias
+    embeddingAlias: meta.embeddingAlias,
+    chunking: meta.chunking ? { ...meta.chunking } : null
   }
 }
 
@@ -128,7 +138,8 @@ export function createVectorStoresStore(now: () => number = Date.now): VectorSto
       expiresAfter,
       expiresAt: computeExpiresAt(created, expiresAfter),
       lastActiveAt: created,
-      embeddingAlias: null
+      embeddingAlias: null,
+      chunking: input.chunking ?? null
     }
     stores.set(id, meta)
     return clone(meta)
