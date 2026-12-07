@@ -39,6 +39,8 @@ namespace {
 
 constexpr const char* WHO = "DiffusionPolicyModel";
 constexpr const char* KV = "diffusion_policy.";
+// Same default the converter writes when the cfg has no action.rotation_rep.
+constexpr const char* ROTATION_REP_DEFAULT = "none";
 
 // Upper bounds on GGUF hparams. They only reject crafted or corrupt files
 // before sizes feed allocations; real checkpoints sit far below them.
@@ -526,21 +528,23 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   if (o.total_frames > MAX_FRAMES) {
     fail("too many rgb frames");
   }
+  int64_t lowDimTotal = 0;
   for (size_t i = 0; i < o.low_dim_keys.size(); ++i) {
     if (o.low_dim_dims[i] <= 0 || o.low_dim_horizons[i] <= 0 ||
         o.low_dim_dims[i] > MAX_LOW_DIM_TOTAL ||
         o.low_dim_horizons[i] > MAX_FRAMES) {
       fail("obs.low_dim_dims/horizons out of range");
     }
-    o.low_dim_total += o.low_dim_dims[i] * o.low_dim_horizons[i];
+    lowDimTotal += int64_t{o.low_dim_dims[i]} * o.low_dim_horizons[i];
+    if (lowDimTotal > MAX_LOW_DIM_TOTAL) {
+      fail("obs low-dim total out of range");
+    }
   }
+  o.low_dim_total = static_cast<int>(lowDimTotal);
   // Every UMI DiffusionUnetTimmPolicy conditions on low-dim obs, and the JS
   // wrapper rejects an empty state, so a GGUF without them could never run.
   if (o.low_dim_total == 0) {
     fail("obs.low_dim_keys is empty; Diffusion Policy needs low-dim obs");
-  }
-  if (o.low_dim_total > MAX_LOW_DIM_TOTAL) {
-    fail("obs low-dim total out of range");
   }
   if (o.global_cond_dim != o.total_frames * v.embed_dim + o.low_dim_total) {
     fail(
@@ -592,7 +596,9 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   DpActionHparams& a = hp.action;
   a.horizon = u32("action.horizon");
   a.dim = u32("action.dim");
-  a.rotation_rep = str("action.rotation_rep");
+  // Informational only: older converters wrote it only when the cfg had it.
+  a.rotation_rep =
+      ggufGetStrOr(g, key("action.rotation_rep").c_str(), ROTATION_REP_DEFAULT);
   if (a.horizon <= 0 || a.dim <= 0 || a.dim != u.input_dim) {
     fail("action.horizon/dim out of range or != unet.input_dim");
   }
@@ -1016,33 +1022,43 @@ void bindWeights(DiffusionPolicyInternal& m) {
         w.patch_w,
         "patch_embed.weight",
         {v.patch_size, v.patch_size, o.image_channels, d});
+    expectWeightType(w.patch_w, p + "patch_embed.weight");
     w.cls_token = get("cls_token");
     expectShape(w.cls_token, "cls_token", {d});
     w.pos_embed = get("pos_embed");
     expectShape(w.pos_embed, "pos_embed", {d, v.num_tokens});
-    w.norm_pre_w = get("norm_pre.weight");
-    w.norm_pre_b = get("norm_pre.bias");
-    w.norm_w = get("norm.weight");
-    w.norm_b = get("norm.bias");
+    // Shape checks turn a bad file into a load error; a wrong length would
+    // otherwise reach a ggml broadcast assert, which aborts the process.
+    auto vec = [&](const std::string& n, int64_t len) {
+      ggml_tensor* t = get(n);
+      expectShape(t, (p + n).c_str(), {len});
+      return t;
+    };
+    auto mat = [&](const std::string& n, int64_t in, int64_t out) {
+      ggml_tensor* t = get(n);
+      expectShape(t, (p + n).c_str(), {in, out});
+      expectWeightType(t, p + n);
+      return t;
+    };
+    w.norm_pre_w = vec("norm_pre.weight", d);
+    w.norm_pre_b = vec("norm_pre.bias", d);
+    w.norm_w = vec("norm.weight", d);
+    w.norm_b = vec("norm.bias", d);
     for (int i = 0; i < v.num_blocks; ++i) {
       const std::string b = "blk." + std::to_string(i) + ".";
       DpVitBlockWeights bw;
-      bw.ln1_w = get(b + "ln1.weight");
-      bw.ln1_b = get(b + "ln1.bias");
-      bw.qkv_w = get(b + "attn_qkv.weight");
-      expectShape(bw.qkv_w, "attn_qkv.weight", {d, 3 * d});
-      bw.qkv_b = get(b + "attn_qkv.bias");
-      bw.out_w = get(b + "attn_out.weight");
-      expectShape(bw.out_w, "attn_out.weight", {d, d});
-      bw.out_b = get(b + "attn_out.bias");
-      bw.ln2_w = get(b + "ln2.weight");
-      bw.ln2_b = get(b + "ln2.bias");
-      bw.fc1_w = get(b + "fc1.weight");
-      expectShape(bw.fc1_w, "fc1.weight", {d, v.mlp_dim});
-      bw.fc1_b = get(b + "fc1.bias");
-      bw.fc2_w = get(b + "fc2.weight");
-      expectShape(bw.fc2_w, "fc2.weight", {v.mlp_dim, d});
-      bw.fc2_b = get(b + "fc2.bias");
+      bw.ln1_w = vec(b + "ln1.weight", d);
+      bw.ln1_b = vec(b + "ln1.bias", d);
+      bw.qkv_w = mat(b + "attn_qkv.weight", d, 3 * d);
+      bw.qkv_b = vec(b + "attn_qkv.bias", 3 * d);
+      bw.out_w = mat(b + "attn_out.weight", d, d);
+      bw.out_b = vec(b + "attn_out.bias", d);
+      bw.ln2_w = vec(b + "ln2.weight", d);
+      bw.ln2_b = vec(b + "ln2.bias", d);
+      bw.fc1_w = mat(b + "fc1.weight", d, v.mlp_dim);
+      bw.fc1_b = vec(b + "fc1.bias", v.mlp_dim);
+      bw.fc2_w = mat(b + "fc2.weight", v.mlp_dim, d);
+      bw.fc2_b = vec(b + "fc2.bias", d);
       w.blocks.push_back(bw);
     }
     m.vits.push_back(std::move(w));

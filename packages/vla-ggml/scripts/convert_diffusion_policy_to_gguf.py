@@ -54,6 +54,9 @@ from gguf import GGMLQuantizationType, GGUFReader, GGUFValueType, GGUFWriter, Ll
 
 ARCH = "diffusion_policy"
 KV = ARCH + "."
+# Written when the cfg has no action.rotation_rep; informational, the runtime
+# does not branch on it.
+ROTATION_REP_DEFAULT = "none"
 
 # ---------------------------------------------------------------------------
 # ViT spec per timm model name. Head count, activation and LayerNorm eps cannot be
@@ -394,8 +397,8 @@ def collect_hparams(src: Source) -> dict[str, Any]:
         "scheduler.final_alpha_cumprod": final_acp,
         "scheduler.timesteps": timesteps,
     }
-    if "rotation_rep" in sm["action"]:
-        hp["action.rotation_rep"] = sm["action"]["rotation_rep"]
+    # The runtime reads it as optional with the same default.
+    hp["action.rotation_rep"] = sm["action"].get("rotation_rep", ROTATION_REP_DEFAULT)
     return hp
 
 

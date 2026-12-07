@@ -54,7 +54,7 @@ All keys are prefixed `diffusion_policy.`.
 | `unet.input_dim`, `unet.down_dims`, `unet.kernel_size`, `unet.n_groups`, `unet.group_norm_eps` | action dim, level widths, conv kernel, GroupNorm groups and eps |
 | `unet.step_embed_dim`, `unet.sinusoidal_max_period` | sinusoidal width (`[sin, cos]` halves) and its base |
 | `unet.cond_predict_scale`, `unet.cond_dim` | FiLM scale+bias; `step_embed_dim + global_cond_dim` |
-| `action.horizon`, `action.dim`, `action.rotation_rep` | 16, 10, `rotation_6d` |
+| `action.horizon`, `action.dim`, `action.rotation_rep` | 16, 10, `rotation_6d` (`none` when the cfg has none) |
 | `scheduler.type`, `scheduler.num_train_timesteps`, `scheduler.beta_schedule`, `scheduler.beta_start`, `scheduler.beta_end` | `ddim` and its training schedule |
 | `scheduler.num_inference_steps`, `scheduler.timestep_spacing`, `scheduler.steps_offset`, `scheduler.timesteps` | inference steps and the derived timestep list (int32) |
 | `scheduler.alphas_cumprod`, `scheduler.final_alpha_cumprod`, `scheduler.set_alpha_to_one` | float32 array as diffusers computes it, and the value used past step 0 |

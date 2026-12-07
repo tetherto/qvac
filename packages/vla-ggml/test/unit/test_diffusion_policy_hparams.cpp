@@ -202,9 +202,14 @@ constexpr const char* UNET_RANGE = "unet hparams out of range";
 
 // Above every hparam cap in diffusion_policy.cpp, still a valid u32.
 constexpr uint32_t HUGE_DIM = 1u << 24;
-// 2^8 * (2^24 + 3) = 2^32 + 768, which wraps to EMBED_DIM in int32.
-constexpr uint32_t WRAP_HEADS = 1u << 8;
-constexpr uint32_t WRAP_HEAD_DIM = (1u << 24) + EMBED_DIM / WRAP_HEADS;
+// Within every cap, but twice HEAD_DIM, so heads * head_dim != embed_dim.
+constexpr uint32_t MISMATCHED_HEAD_DIM = 2 * HEAD_DIM;
+// MAX_LOW_DIM_TOTAL and MAX_FRAMES in diffusion_policy.cpp.
+constexpr uint32_t MAX_LOW_DIM_TOTAL = 65536;
+constexpr uint32_t MAX_FRAMES = 64;
+// Keys at the per-key caps: 512 * 65536 * 64 = 2^31, which wraps int32 if
+// the total is summed in int before the cap check.
+constexpr size_t WRAP_LOW_DIM_KEYS = 512;
 // The largest even int32: passes the parity check, and adding
 // global_cond_dim overflows int32.
 constexpr uint32_t WRAP_STEP_EMBED_DIM = INT32_MAX - 1;
@@ -218,13 +223,68 @@ TEST(DiffusionPolicyHparams, BaselinePassesHparamsAndStopsAtTensors) {
   EXPECT_NE(what.find("tensor missing from GGUF"), std::string::npos) << what;
 }
 
-TEST(DiffusionPolicyHparams, RejectsHeadsTimesHeadDimThatWrapsToEmbedDim) {
+TEST(DiffusionPolicyHparams, RejectsHeadsTimesHeadDimNotEmbedDim) {
+  expectRejected(
+      [](gguf_context* g) { setU32(g, "vit.head_dim", MISMATCHED_HEAD_DIM); },
+      VIT_RANGE);
+}
+
+TEST(DiffusionPolicyHparams, AcceptsMissingRotationRep) {
+  const std::string what = loadError([](gguf_context* g) {
+    gguf_remove_key(g, key("action.rotation_rep").c_str());
+  });
+  EXPECT_NE(what.find("tensor missing from GGUF"), std::string::npos) << what;
+}
+
+TEST(DiffusionPolicyHparams, RejectsLowDimTotalBeforeItWraps) {
   expectRejected(
       [](gguf_context* g) {
-        setU32(g, "vit.num_heads", WRAP_HEADS);
-        setU32(g, "vit.head_dim", WRAP_HEAD_DIM);
+        std::vector<std::string> keys;
+        for (size_t i = 0; i < WRAP_LOW_DIM_KEYS; ++i) {
+          keys.push_back("low_dim_" + std::to_string(i));
+        }
+        setStrs(g, "obs.low_dim_keys", keys);
+        setU32s(
+            g,
+            "obs.low_dim_dims",
+            std::vector<uint32_t>(WRAP_LOW_DIM_KEYS, MAX_LOW_DIM_TOTAL));
+        setU32s(
+            g,
+            "obs.low_dim_horizons",
+            std::vector<uint32_t>(WRAP_LOW_DIM_KEYS, MAX_FRAMES));
       },
-      VIT_RANGE);
+      "obs low-dim total out of range");
+}
+
+TEST(DiffusionPolicyHparams, RejectsHorizonNotMultipleOfDownsampling) {
+  // ACTION_HORIZON is even, so +1 is odd and no power of two divides it.
+  expectRejected(
+      [](gguf_context* g) { setU32(g, "action.horizon", ACTION_HORIZON + 1); },
+      "action.horizon must be a multiple of 2^(unet levels - 1)");
+}
+
+TEST(DiffusionPolicyHparams, RejectsTimestepOutsideTrainRange) {
+  expectRejected(
+      [](gguf_context* g) {
+        std::vector<int32_t> timesteps(NUM_INFERENCE_STEPS, 0);
+        timesteps.front() = static_cast<int32_t>(NUM_TRAIN_TIMESTEPS);
+        gguf_set_arr_data(
+            g,
+            key("scheduler.timesteps").c_str(),
+            GGUF_TYPE_INT32,
+            timesteps.data(),
+            timesteps.size());
+      },
+      "scheduler.timesteps entry out of range");
+}
+
+TEST(DiffusionPolicyHparams, RejectsZeroFinalAlphaCumprod) {
+  // The DDIM update divides by sqrt(alpha_cumprod).
+  expectRejected(
+      [](gguf_context* g) {
+        gguf_set_val_f32(g, key("scheduler.final_alpha_cumprod").c_str(), 0.0f);
+      },
+      "scheduler alphas or clip_sample_range out of range");
 }
 
 TEST(DiffusionPolicyHparams, RejectsHugeStepEmbedDim) {

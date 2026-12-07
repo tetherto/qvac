@@ -33,6 +33,23 @@ PYTHON = os.environ.get("DP_PYTHON") or sys.executable
 PY_DEPS = "import torch, gguf, omegaconf, safetensors, dill"
 # argparse exits with 2 on a usage error.
 USAGE_ERROR = 2
+# Mirrors ROTATION_REP_DEFAULT in the converter.
+ROTATION_REP_DEFAULT = "none"
+
+# Run under PYTHON, which has omegaconf and gguf; the test runner may not.
+STRIP_ROTATION_REP = """
+import sys
+from omegaconf import OmegaConf
+cfg = OmegaConf.to_container(OmegaConf.load(sys.argv[1]), resolve=True)
+del cfg["policy"]["shape_meta"]["action"]["rotation_rep"]
+OmegaConf.save(OmegaConf.create(cfg), sys.argv[2])
+"""
+READ_ROTATION_REP = """
+import sys
+from gguf import GGUFReader
+f = GGUFReader(sys.argv[1]).fields["diffusion_policy.action.rotation_rep"]
+print(bytes(f.parts[f.data[0]]).decode())
+"""
 
 VARIANTS = {
     "vitl": {
@@ -106,6 +123,30 @@ class ConvertDiffusionPolicyTests(unittest.TestCase):
 
     def test_vitb_f32_bit_equal_to_source_and_matches_dump(self):
         self.convert_and_verify("vitb")
+
+    def test_missing_rotation_rep_writes_default(self):
+        # The runtime reads action.rotation_rep as optional; the converter must
+        # still write it so every GGUF carries the same KV set.
+        reason = skip_reason("vitb")
+        if reason:
+            self.skipTest(reason)
+        vitb = Path(FIXTURE_DIR) / "vitb"
+        with tempfile.TemporaryDirectory(prefix="dp-convert-") as out_dir:
+            config = Path(out_dir) / "config.yaml"
+            out = Path(out_dir) / "vitb-f32.gguf"
+            strip = subprocess.run(
+                [PYTHON, "-c", STRIP_ROTATION_REP, str(vitb / "config.yaml"), str(config)],
+                capture_output=True, text=True)
+            self.assertEqual(strip.returncode, 0, strip.stderr)
+            res = subprocess.run(
+                [PYTHON, str(CONVERTER), "--state-dict", str(vitb / "policy_state_dict.safetensors"),
+                 "--config", str(config), "--outtype", "f32", "--out", str(out), "--verify"],
+                capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, "converter failed:\n" + res.stdout + "\n" + res.stderr)
+            read = subprocess.run([PYTHON, "-c", READ_ROTATION_REP, str(out)],
+                                  capture_output=True, text=True)
+            self.assertEqual(read.returncode, 0, read.stderr)
+            self.assertEqual(read.stdout.strip(), ROTATION_REP_DEFAULT)
 
 
 if __name__ == "__main__":
