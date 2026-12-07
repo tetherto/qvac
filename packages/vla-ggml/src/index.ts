@@ -240,6 +240,43 @@ function normalizeEmbodiment(
   return out;
 }
 
+const FLOW_MATCHING_NOISE = "flow matching needs a noise prior at t=1";
+
+// For models whose native infer() starts from the caller's noise and copies
+// chunkSize * maxActionDim floats from it with no source-length check: a
+// missing or empty buffer is rejected, and so is any other length, which
+// would otherwise read past the end of a short array. `why` finishes the
+// missing-noise message, saying what the model needs the noise for.
+function requireExactNoise(
+  input: VlaModel.VlaRunInput,
+  hparams: VlaModel.VlaHparams,
+  archName: string,
+  why: string,
+): void {
+  if (
+    !input.noise ||
+    !(input.noise instanceof Float32Array) ||
+    input.noise.length === 0
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${archName} requires input.noise (Float32Array), ${why}`,
+    });
+  }
+  if (
+    Number.isInteger(hparams.chunkSize) &&
+    Number.isInteger(hparams.maxActionDim)
+  ) {
+    const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+    if (input.noise.length !== expectedNoise) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+      });
+    }
+  }
+}
+
 function validateRunInput(
   input: VlaModel.VlaRunInput,
   hparams: VlaModel.VlaHparams | null,
@@ -391,24 +428,12 @@ function validateRunInput(
         adds: `diffusion_policy requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
       });
     }
-    if (!input.noise || !(input.noise instanceof Float32Array)) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "diffusion_policy requires input.noise (Float32Array), the DDIM loop starts from it",
-      });
-    }
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    requireExactNoise(
+      input,
+      hparams,
+      DIFFUSION_POLICY_ARCH,
+      "the DDIM loop starts from it",
+    );
   }
 
   // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model
@@ -441,31 +466,9 @@ function validateRunInput(
         adds: `groot requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
       });
     }
-    if (
-      !input.noise ||
-      !(input.noise instanceof Float32Array) ||
-      input.noise.length === 0
-    ) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "groot requires input.noise (Float32Array) — flow matching needs a noise prior at t=1",
-      });
-    }
-    // Exact length guards the native memcpy against an OOB read: GrootModel::infer
-    // copies chunkSize*maxActionDim floats blindly from this buffer (no source-length
-    // check), so a short array reads adjacent heap memory into the action prior.
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    // GrootModel::infer copies chunkSize*maxActionDim floats blindly from this
+    // buffer, so a short array would read adjacent heap memory into the prior.
+    requireExactNoise(input, hparams, "groot", FLOW_MATCHING_NOISE);
   }
 
   if (hparams && hparams.stateInputMode === "discrete") {
@@ -493,31 +496,9 @@ function validateRunInput(
         adds: `pi05 requires tokens.length === ${hparams.tokenizerMaxLength} (got ${input.tokens.length})`,
       });
     }
-    if (
-      !input.noise ||
-      !(input.noise instanceof Float32Array) ||
-      input.noise.length === 0
-    ) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "pi05 requires input.noise (Float32Array) — flow matching needs a noise prior at t=1",
-      });
-    }
-    // Same native-memcpy OOB guard as the groot branch: pi05 xT is action_horizon *
-    // action_dim floats, surfaced as chunkSize * maxActionDim (max_action_dim maps
-    // to action_dim for pi05), copied blindly from this buffer.
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    // pi05 xT is action_horizon * action_dim floats, surfaced as chunkSize *
+    // maxActionDim (max_action_dim maps to action_dim for pi05), copied blindly.
+    requireExactNoise(input, hparams, "pi05", FLOW_MATCHING_NOISE);
   }
 
   return { imgWidth, imgHeight };
@@ -1013,10 +994,12 @@ namespace VlaModel {
 
   export interface VlaHparams {
     /**
-     * The GGUF `general.architecture` value the model was loaded as
-     * (`'smolvla'`, `'pi05'`, `'groot'`, `'diffusion_policy'`). Use it to
-     * tell models apart where the input-mode fields are not enough. Optional
-     * for back-compat, older addon builds omit it.
+     * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
+     * `'groot'`, `'diffusion_policy'`). Each loader sets this name itself, so it is not the raw GGUF
+     * `general.architecture` value: an older SmolVLA GGUF that falls back to
+     * `model_type`, or has no architecture key, still reports `'smolvla'`. Use
+     * it to tell models apart where the input-mode fields are not enough.
+     * Optional for back-compat, older addon builds omit it.
      */
     architecture?: string;
     chunkSize: number;

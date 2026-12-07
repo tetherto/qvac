@@ -67,10 +67,12 @@ declare namespace VlaModel {
     export import ERR_CODES = errorModule.ERR_CODES;
     interface VlaHparams {
         /**
-         * The GGUF `general.architecture` value the model was loaded as
-         * (`'smolvla'`, `'pi05'`, `'groot'`, `'diffusion_policy'`). Use it to
-         * tell models apart where the input-mode fields are not enough. Optional
-         * for back-compat, older addon builds omit it.
+         * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
+         * `'groot'`, `'diffusion_policy'`). Each loader sets this name itself, so it is not the raw GGUF
+         * `general.architecture` value: an older SmolVLA GGUF that falls back to
+         * `model_type`, or has no architecture key, still reports `'smolvla'`. Use
+         * it to tell models apart where the input-mode fields are not enough.
+         * Optional for back-compat, older addon builds omit it.
          */
         architecture?: string;
         chunkSize: number;

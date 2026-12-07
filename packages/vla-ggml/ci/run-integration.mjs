@@ -7,7 +7,24 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { modelEnv, PKG } from './model-env.mjs'
+import { stagedErrors, suiteModels } from './staged-guard.mjs'
 import { tee } from './tee.mjs'
+
+// One entry per model whose integration parity must not skip once its artefacts are staged, shape in
+// staged-guard.mjs. Each entry's `required` is the line its test prints after a parity run.
+export const STAGED_SUITES = [
+  {
+    name: 'Diffusion Policy',
+    models: {
+      DP_TEST_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
+      DP_TEST_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',
+      DP_TEST_ACTIVATIONS: 'diffusion-policy-umi-cup-vitl-activations.safetensors'
+    },
+    stagedBy: 'DP_TEST_GGUF',
+    required: /\[VLA QUALITY diffusion-policy\/cpu\]/,
+    missing: 'the Diffusion Policy parity test did not run'
+  }
+]
 
 export const MODELS = {
   QVAC_VLA_MODEL: 'smolvla-libero-vision-q8.gguf',
@@ -17,20 +34,12 @@ export const MODELS = {
   PI05_TEST_ACTIONS_2CAM: 'pi05-activations-2cam.safetensors',
   GROOT_TEST_GGUF: 'groot-multi-q8_vf16.gguf',
   GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
-  DP_TEST_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
-  DP_TEST_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',
-  DP_TEST_ACTIVATIONS: 'diffusion-policy-umi-cup-vitl-activations.safetensors'
+  ...suiteModels(STAGED_SUITES)
 }
 
-// diffusion-policy.test.js prints this per backend only after a parity run.
-const DP_PARITY_MARKER = '[VLA QUALITY diffusion-policy/cpu]'
-
-// Fails when the Diffusion Policy artefacts were staged but the parity test never ran.
-export function check({ log, env }) {
-  if (env.DP_TEST_GGUF && !log.includes(DP_PARITY_MARKER)) {
-    return ['DP_TEST_GGUF is set but the Diffusion Policy parity test did not run']
-  }
-  return []
+// Errors for every staged suite whose parity test never ran.
+export function check({ log, env, suites = STAGED_SUITES }) {
+  return stagedErrors(log.split('\n'), env, suites)
 }
 
 // The suite's performance reports, into the run's step summary; passing or not, as the workflow step did.

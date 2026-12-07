@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs addon-test, then fails when GR00T or Diffusion Policy parity was staged but skipped, a no-op behind a green check.
+// Runs addon-test, then fails when a model's parity was staged but skipped, a no-op behind a green check.
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -7,19 +7,16 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { modelEnv, PKG } from './model-env.mjs'
+import { stagedErrors, suiteModels } from './staged-guard.mjs'
 import { tee } from './tee.mjs'
 
 const UNIT = join(PKG, 'build/test/unit')
 
-// Each GGUF is paired with the oracle dumped from the same checkpoint.
-export const MODELS = {
-  GROOT_TEST_GGUF: 'groot-libero-q8_vf16.gguf',
-  GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors',
-  GROOT_TEST_SWEEP_GGUF: 'groot-multi-q8_vf16.gguf',
-  GROOT_TEST_SWEEP_ACTIVATIONS: 'groot-multi-activations_sweep.safetensors'
-}
+// A GR00T sweep row, also lifted into the step summary.
+const SWEEP_ROW = /\[GrootEmbodimentSweep\]/
 
-// The Diffusion Policy cases read one DP_TEST_DIR laid out as in dp_test_support.hpp; the manifest stages these files in it.
+// The Diffusion Policy cases read DP_TEST_DIR (oracle dumps) and DP_TEST_GGUF_DIR (GGUFs), laid out as in
+// dp_test_support.hpp; the manifest stages these files there.
 export const DP_MODELS = {
   DP_TEST_VITL_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
   DP_TEST_VITL_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',
@@ -29,42 +26,62 @@ export const DP_MODELS = {
   DP_TEST_VITB_ACTIVATIONS: 'diffusion-policy-vitb-test-activations.safetensors'
 }
 
-// Only f16 is staged, so these parity cases must run wherever DP_TEST_DIR is set; the GPU ones skip on CPU-only hosts.
-export const DP_STAGED_CASES = /\/vit[lb]_f16_cpu\b/
-
 export function dpEnv(env, staged) {
-  if (env.DP_TEST_DIR !== undefined) return { DP_TEST_DIR: env.DP_TEST_DIR }
+  if (env.DP_TEST_DIR !== undefined) {
+    return env.DP_TEST_GGUF_DIR !== undefined
+      ? { DP_TEST_DIR: env.DP_TEST_DIR, DP_TEST_GGUF_DIR: env.DP_TEST_GGUF_DIR }
+      : { DP_TEST_DIR: env.DP_TEST_DIR }
+  }
   if (!Object.keys(DP_MODELS).every((k) => staged[k])) return {}
-  return { DP_TEST_DIR: dirname(dirname(staged.DP_TEST_VITL_GGUF)) }
+  return {
+    DP_TEST_DIR: dirname(dirname(staged.DP_TEST_VITL_FIXTURE)),
+    DP_TEST_GGUF_DIR: dirname(staged.DP_TEST_VITL_GGUF)
+  }
 }
 
-export function check({ log, xml, env }) {
+// One entry per model, shape in staged-guard.mjs. Each GGUF is paired with the oracle dumped from the same checkpoint.
+export const STAGED_SUITES = [
+  {
+    name: 'GR00T',
+    models: {
+      GROOT_TEST_GGUF: 'groot-libero-q8_vf16.gguf',
+      GROOT_TEST_ACTIVATIONS_V4: 'groot-libero-activations_v4.safetensors'
+    },
+    stagedBy: 'GROOT_TEST_GGUF',
+    skipped: /^\[ {2}SKIPPED \] Groot/
+  },
+  {
+    name: 'GR00T embodiment sweep',
+    models: {
+      GROOT_TEST_SWEEP_GGUF: 'groot-multi-q8_vf16.gguf',
+      GROOT_TEST_SWEEP_ACTIVATIONS: 'groot-multi-activations_sweep.safetensors'
+    },
+    stagedBy: 'GROOT_TEST_SWEEP_GGUF',
+    required: SWEEP_ROW,
+    missing: 'the embodiment sweep produced no rows'
+  },
+  {
+    // Only f16 is staged, so the f16 CPU cases must run wherever DP_TEST_DIR is set; the GPU ones skip on CPU-only
+    // hosts and InferLatency skips unless DP_TEST_BENCH is set.
+    name: 'Diffusion Policy',
+    models: DP_MODELS,
+    stagedBy: 'DP_TEST_DIR',
+    skipped:
+      /^\[ {2}SKIPPED \] AllVariants\/DiffusionPolicy\w+Parity\.(?!InferLatency\/)\w+\/vit[lb]_f16_cpu\b/,
+    required: /^\[ {7}OK \] AllVariants\/DiffusionPolicy\w+Parity\.\w+\/vit[lb]_f16_cpu\b/,
+    missing: 'no Diffusion Policy f16 CPU parity case passed'
+  }
+]
+
+export const MODELS = suiteModels(STAGED_SUITES)
+
+export function check({ log, xml, env, suites = STAGED_SUITES }) {
   const errors = []
   const count = (xml.match(/<testcase/g) || []).length
   if (!count) errors.push('no tests were executed')
-  const skipped = log.split('\n').filter((l) => l.startsWith('[  SKIPPED ] Groot'))
-  if (env.GROOT_TEST_GGUF && skipped.length) {
-    errors.push(`GR00T artefacts are staged but Groot tests were skipped:\n${skipped.join('\n')}`)
-  }
-  const sweep = log.split('\n').filter((l) => l.includes('[GrootEmbodimentSweep]'))
-  if (env.GROOT_TEST_SWEEP_GGUF && !sweep.length) {
-    errors.push('GROOT_TEST_SWEEP_GGUF is set but the embodiment sweep produced no rows')
-  }
-  if (env.DP_TEST_DIR) {
-    const dp = log.split('\n').filter((l) => /AllVariants\/DiffusionPolicy\w+Parity\./.test(l))
-    // InferLatency skips unless DP_TEST_BENCH is set.
-    const dpSkipped = dp.filter(
-      (l) => l.startsWith('[  SKIPPED ]') && DP_STAGED_CASES.test(l) && !l.includes('InferLatency')
-    )
-    if (dpSkipped.length) {
-      errors.push(
-        `Diffusion Policy artefacts are staged but parity cases were skipped:\n${dpSkipped.join('\n')}`
-      )
-    }
-    if (!dp.some((l) => l.startsWith('[       OK ]') && DP_STAGED_CASES.test(l))) {
-      errors.push('DP_TEST_DIR is set but no Diffusion Policy f16 CPU parity case passed')
-    }
-  }
+  const lines = log.split('\n')
+  errors.push(...stagedErrors(lines, env, suites))
+  const sweep = lines.filter((l) => SWEEP_ROW.test(l))
   return { count, sweep, errors }
 }
 
