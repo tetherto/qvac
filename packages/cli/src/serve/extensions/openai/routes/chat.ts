@@ -215,7 +215,7 @@ not a per-request count of reused tokens.
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\`, \`user\`,
 \`logprobs\`, \`top_logprobs\`.
 
-**\`stop\`**: a string or an array of strings. Generation ends at the first
+**\`stop\`**: a string or an array of up to 4 strings. Generation ends at the first
 match in \`content\`, the match is cut from the output, and \`finish_reason\` is
 \`stop\` (\`tool_calls\` when the model called a tool before the match).
 Matching is case-sensitive and does not look at \`reasoning_content\`. When

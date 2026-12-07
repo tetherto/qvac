@@ -64,6 +64,23 @@ describe('serve: stop sequences on blocking requests', () => {
       }
       assert.deepEqual(seen, [true, false])
     })
+
+    it(`${route.url} rejects more than 4 stop strings`, { timeout: 15000 }, async (t) => {
+      const { app, seen } = await serverRecordingStream(t)
+      const res = await app.inject({
+        method: 'POST',
+        url: route.url,
+        headers: JSON_HEADERS,
+        payload: { model: 'test-llm', ...route.body, stop: ['a', 'b', 'c', 'd', 'e'] }
+      })
+      assert.equal(res.statusCode, 400, res.body)
+      assert.deepEqual(res.json().error, {
+        message: 'stop: Expected a string or an array of up to 4 strings.',
+        type: 'invalid_request_error',
+        code: 'invalid_request'
+      })
+      assert.deepEqual(seen, [])
+    })
   }
 })
 

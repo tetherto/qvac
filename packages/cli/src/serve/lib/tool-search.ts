@@ -29,10 +29,10 @@ export function isInternalToolSearch(tools: Tool[] | undefined, call: ToolCall):
 }
 
 /**
- * Drop any `tool_search` call still on the turn: the client has no handler for
- * the SDK's own tool, so surfacing it would strand the conversation. Reached
- * when the round cap or a matched `stop` string ended the loop mid-search. The
- * finish reason becomes `stop` only when every call was dropped.
+ * Drop any `tool_search` call still on the turn and recompute the finish
+ * reason. Reached when the round cap or a matched `stop` string ended the loop
+ * mid-search: the client has no handler for the SDK's own tool, so surfacing it
+ * would strand the conversation.
  */
 export function stripToolSearchCalls<T extends DrainedTurn>(
   tools: Tool[] | undefined,
@@ -44,10 +44,7 @@ export function stripToolSearchCalls<T extends DrainedTurn>(
   return {
     ...drained,
     toolCalls,
-    finishReason:
-      toolCalls.length === 0 && drained.finishReason === 'tool_calls'
-        ? 'stop'
-        : drained.finishReason
+    finishReason: toolCalls.length > 0 ? 'tool_calls' : 'stop'
   }
 }
 

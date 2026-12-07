@@ -1760,6 +1760,16 @@ describe('stop sequences', () => {
     assert.deepEqual(args.stopSequences, ['\t\t'])
   })
 
+  it('rejects more than 4 stop strings', () => {
+    const stop = ['a', 'b', 'c', 'd']
+    assert.equal(chatCompletionsBody.safeParse({ model: 'm', messages, stop }).success, true)
+    const tooMany = [...stop, 'e']
+    assert.equal(
+      chatCompletionsBody.safeParse({ model: 'm', messages, stop: tooMany }).success,
+      false
+    )
+  })
+
   it('rejects a stop value that is not a string or string array', () => {
     assert.equal(chatCompletionsBody.safeParse({ model: 'm', messages, stop: 3 }).success, false)
   })
