@@ -491,11 +491,19 @@ void phaseFree(PhaseSched& s) {
 // row-major (row, kv_dim) with the heads contiguous in a row, as
 // MolmoAct2PrefillOutput documents. The capacity is the prefix length, plus
 // the decode budget with depth reasoning.
+//
+// Depth reasoning keeps a second copy per layer in the layout the decode
+// step's attention reads as is: `attn_k` [head_dim, capacity, kv_heads] and
+// `attn_v` [capacity, head_dim, kv_heads], the operands of the two attention
+// matmuls. Rebuilding those from `k` and `v` would copy the whole cache for
+// every layer of every decoded token.
 struct KvStore {
   ggml_context* ctx = nullptr;
   ggml_backend_buffer_t buf = nullptr;
   ggml_tensor* k = nullptr;
   ggml_tensor* v = nullptr;
+  std::vector<ggml_tensor*> attn_k;
+  std::vector<ggml_tensor*> attn_v;
   int capacity = 0;
   // Bumped each time the rows are rewritten. A prefill output that left its
   // K/V here carries the value it wrote and is stale once they differ.
@@ -1696,16 +1704,25 @@ void ensureKvStore(MolmoAct2ModelInternal& m, int rows, int capacity) {
   }
   m.expert_graph = ExpertGraph{};
   kvStoreFree(c);
-  constexpr size_t storeTensors = 2;
+  const int hd = h.text_head_dim;
+  const int nkv = h.text_num_kv_heads;
+  const int nl = h.text_num_layers;
+  // k and v, plus attn_k and attn_v per layer with depth reasoning.
+  const size_t storeTensors =
+      2 + (h.depth_enabled ? 2 * static_cast<size_t>(nl) : 0);
   ggml_init_params p{ggml_tensor_overhead() * storeTensors, nullptr, true};
   c.ctx = ggml_init(p);
   if (c.ctx == nullptr) {
     throw std::runtime_error("MolmoAct2: K/V store ggml_init failed");
   }
-  const int kvd = h.text_num_kv_heads * h.text_head_dim;
-  const int nl = h.text_num_layers;
-  c.k = ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, kvd, capacity, nl);
-  c.v = ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, kvd, capacity, nl);
+  c.k = ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, nkv * hd, capacity, nl);
+  c.v = ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, nkv * hd, capacity, nl);
+  for (int l = 0; h.depth_enabled && l < nl; ++l) {
+    c.attn_k.push_back(
+        ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, hd, capacity, nkv));
+    c.attn_v.push_back(
+        ggml_new_tensor_3d(c.ctx, GGML_TYPE_F32, capacity, hd, nkv));
+  }
   c.buf = ggml_backend_alloc_ctx_tensors(c.ctx, m.backend);
   if (c.buf == nullptr) {
     kvStoreFree(c);
@@ -1742,6 +1759,20 @@ void storePromptKv(
     ggml_build_forward_expand(
         gf, ggml_cpy(ctx, rows, kvStoreLayer(ctx, dst, layer)));
   }
+}
+
+// The same for the decode step's copy: `kp` [head_dim, s, kv_heads] and `vt`
+// [s, head_dim, kv_heads] are the prefill attention's own operands.
+void storePromptAttnKv(
+    ggml_context* ctx, ggml_cgraph* gf, const KvStore& store, int layer,
+    ggml_tensor* kp, ggml_tensor* vt) {
+  const int spare = store.capacity - static_cast<int>(vt->ne[0]);
+  ggml_build_forward_expand(
+      gf,
+      ggml_cpy(ctx, ggml_pad(ctx, kp, 0, spare, 0, 0), store.attn_k[layer]));
+  ggml_build_forward_expand(
+      gf,
+      ggml_cpy(ctx, ggml_pad(ctx, vt, spare, 0, 0, 0), store.attn_v[layer]));
 }
 
 // Host copy of the store's first `rows` rows, per layer.
@@ -1880,6 +1911,9 @@ int32_t runText(
     ggml_tensor* vt = ggml_cont(
         ctx,
         ggml_permute(ctx, ggml_reshape_3d(ctx, v, hd, nkv, s), 1, 2, 0, 3));
+    if (h.depth_enabled) {
+      storePromptAttnKv(ctx, gf, m.kv_store, l, kp, vt);
+    }
     // K/V broadcast over each GQA group inside mul_mat (head i -> kv head
     // i / (nh / nkv)), matching the reference's repeat_interleave.
     ggml_tensor* kq = textMulMat(ctx, kp, qp); // [s_k, s_q, nh]
@@ -1967,8 +2001,10 @@ void runDepthDecode(
   const KvStore& store = m.kv_store;
   const int cap = store.capacity;
 
-  // One graph serves every step: the attention spans the whole cache and the
-  // mask hides the rows not written yet.
+  // One graph serves every step: the attention spans the whole store and the
+  // mask hides the rows not written yet. A step writes its K and V twice:
+  // into `k` and `v` for the expert, and into `attn_k` and `attn_v`, which
+  // its own attention then reads without a copy.
   GraphCtx g(TEXT_GRAPH_SIZE);
   ggml_context* ctx = g.ctx;
   ggml_cgraph* gf = ggml_new_graph_custom(ctx, TEXT_GRAPH_SIZE, false);
@@ -1978,6 +2014,13 @@ void runDepthDecode(
   setInput(pos, "depth_pos");
   ggml_tensor* row = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, 1);
   setInput(row, "depth_row");
+  // Where the step's row lands in attn_k seen as [hd, cap * nkv] (one index
+  // per kv head) and in attn_v seen as [1, cap * kvd] (one per element), the
+  // way llama.cpp's KV cache writes its transposed V.
+  ggml_tensor* headRows = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, nkv);
+  setInput(headRows, "depth_head_rows");
+  ggml_tensor* elemRows = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, kvd);
+  setInput(elemRows, "depth_elem_rows");
   ggml_tensor* mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cap, 1);
   setInput(mask, "depth_mask");
 
@@ -2013,28 +2056,36 @@ void runDepthDecode(
     ggml_tensor* v = textMulMat(ctx, w.v_w, cur); // [kvd, 1]
     q = rope(rmsNorm(ctx, q, w.q_norm, eps));
     k = rope(rmsNorm(ctx, k, w.k_norm, eps));
+    ggml_build_forward_expand(
+        gf,
+        ggml_set_rows(
+            ctx,
+            kvStoreLayer(ctx, store.k, l),
+            ggml_reshape_2d(ctx, k, kvd, 1),
+            row));
+    ggml_build_forward_expand(
+        gf, ggml_set_rows(ctx, kvStoreLayer(ctx, store.v, l), v, row));
     ggml_tensor* kAll = ggml_set_rows(
         ctx,
-        kvStoreLayer(ctx, store.k, l),
-        ggml_reshape_2d(ctx, k, kvd, 1),
-        row);
-    ggml_tensor* vAll =
-        ggml_set_rows(ctx, kvStoreLayer(ctx, store.v, l), v, row);
+        ggml_reshape_2d(
+            ctx, store.attn_k[l], hd, static_cast<int64_t>(cap) * nkv),
+        ggml_reshape_2d(ctx, k, hd, nkv),
+        headRows);
+    ggml_tensor* vAll = ggml_set_rows(
+        ctx,
+        ggml_reshape_2d(
+            ctx, store.attn_v[l], 1, static_cast<int64_t>(cap) * kvd),
+        ggml_reshape_2d(ctx, v, 1, kvd),
+        elemRows);
 
-    ggml_tensor* qp = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
-    ggml_tensor* kp = ggml_cont(
-        ctx,
-        ggml_permute(
-            ctx, ggml_reshape_3d(ctx, kAll, hd, nkv, cap), 0, 2, 1, 3));
-    ggml_tensor* vt = ggml_cont(
-        ctx,
-        ggml_permute(
-            ctx, ggml_reshape_3d(ctx, vAll, hd, nkv, cap), 1, 2, 0, 3));
+    // q is one token: [hd, nh, 1] and [hd, 1, nh] are the same bytes.
+    ggml_tensor* qp = ggml_reshape_3d(ctx, q, hd, 1, nh);
+    ggml_tensor* kp = ggml_reshape_3d(ctx, kAll, hd, cap, nkv);
+    ggml_tensor* vt = ggml_reshape_3d(ctx, vAll, cap, hd, nkv);
     ggml_tensor* kq = textMulMat(ctx, kp, qp); // [cap, 1, nh]
     kq = ggml_soft_max_ext(ctx, kq, mask, scale, 0.0f);
     ggml_tensor* o = textMulMat(ctx, vt, kq); // [hd, 1, nh]
-    o = ggml_reshape_2d(
-        ctx, ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3)), hd * nh, 1);
+    o = ggml_reshape_2d(ctx, o, hd * nh, 1);  // from [hd, 1, nh]
     x = ggml_add(ctx, x, textMulMat(ctx, w.out_w, o));
 
     cur = rmsNorm(ctx, x, w.ffn_norm, eps);
@@ -2054,6 +2105,8 @@ void runDepthDecode(
 
   std::vector<float> maskHost(cap, -INFINITY);
   std::fill_n(maskHost.begin(), s, 0.0f);
+  std::vector<int64_t> headRowsHost(nkv);
+  std::vector<int64_t> elemRowsHost(kvd);
   const bool wantLogits = in.capture.count(DEPTH_LOGITS_CAPTURE) != 0;
   const Readback logitsRb{
       "", logits, 0, static_cast<size_t>(h.text_vocab_size)};
@@ -2067,9 +2120,25 @@ void runDepthDecode(
     const int32_t p = s + step;
     const int64_t r = p;
     maskHost[p] = 0.0f;
+    for (int i = 0; i < nkv; ++i) {
+      headRowsHost[i] = static_cast<int64_t>(i) * cap + r;
+    }
+    for (int i = 0; i < kvd; ++i) {
+      elemRowsHost[i] = static_cast<int64_t>(i) * cap + r;
+    }
     ggml_backend_tensor_set(tok, &cur, 0, sizeof(cur));
     ggml_backend_tensor_set(pos, &p, 0, sizeof(p));
     ggml_backend_tensor_set(row, &r, 0, sizeof(r));
+    ggml_backend_tensor_set(
+        headRows,
+        headRowsHost.data(),
+        0,
+        headRowsHost.size() * sizeof(int64_t));
+    ggml_backend_tensor_set(
+        elemRows,
+        elemRowsHost.data(),
+        0,
+        elemRowsHost.size() * sizeof(int64_t));
     ggml_backend_tensor_set(
         mask, maskHost.data(), 0, maskHost.size() * sizeof(float));
     phaseCompute(m.sched_decode, m, gf);
