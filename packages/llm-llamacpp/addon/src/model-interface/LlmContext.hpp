@@ -62,6 +62,8 @@ struct GenerationParams {
   // Whether one response may carry more than one tool call. Render-time like
   // `tool_choice`, so also absent from `hasOverrides()`.
   std::optional<bool> parallel_tool_calls;
+  // Render-time: leave the trailing assistant message open and continue it.
+  std::optional<bool> continue_final_message;
 
   // Reports overrides that need `applyGenerationParamsToContext` (sampler /
   // common_params rebuild). `tool_choice` is excluded because it
@@ -80,7 +82,8 @@ inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
       .toolChoice = p.tool_choice,
       .parallelToolCalls = p.parallel_tool_calls,
       .reasoningEffort = p.reasoning_effort,
-      .jsonSchema = p.json_schema};
+      .jsonSchema = p.json_schema,
+      .continueFinalMessage = p.continue_final_message.value_or(false)};
 }
 
 struct CommonSamplerDeleter {

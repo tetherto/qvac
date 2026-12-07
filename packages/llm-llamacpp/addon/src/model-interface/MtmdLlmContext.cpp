@@ -437,6 +437,9 @@ void MtmdLlmContext::tokenizeChat(
   if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
     inputs.json_schema = *renderOverrides_.jsonSchema;
   }
+  const std::string continuation = renderOverrides_.continueFinalMessage
+                                       ? continueFinalMessage(inputs)
+                                       : std::string{};
 
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
@@ -451,6 +454,9 @@ void MtmdLlmContext::tokenizeChat(
   // move out instead of being copied per request.
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    appendContinuation(rendered, continuation);
+  }
   formattedChat = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;

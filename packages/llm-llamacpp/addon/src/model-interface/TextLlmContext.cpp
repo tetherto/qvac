@@ -369,6 +369,9 @@ void TextLlmContext::tokenizeChat(
   if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
     inputs.json_schema = *renderOverrides_.jsonSchema;
   }
+  const std::string continuation = renderOverrides_.continueFinalMessage
+                                       ? continueFinalMessage(inputs)
+                                       : std::string{};
 
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
@@ -387,6 +390,9 @@ void TextLlmContext::tokenizeChat(
           : std::nullopt;
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    appendContinuation(rendered, continuation);
+  }
   prompt = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;

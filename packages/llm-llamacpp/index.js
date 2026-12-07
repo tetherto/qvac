@@ -74,6 +74,12 @@ function promptToAddonMessages(prompt, runOptions) {
         throw new TypeError("Prompt input must be Message[]");
     }
     const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } = normalizeRunOptions(runOptions);
+    if (generationParams?.continue_final_message === true) {
+        const turns = prompt.filter((message) => message?.type !== "function");
+        if (turns.at(-1)?.role !== "assistant") {
+            throw new TypeError("generationParams.continue_final_message requires the last message to be an assistant message");
+        }
+    }
     // Only ever JSON-serialized into the addon's text message: a byte-buffer
     // media part reaches the native side path-less, bound to the hoisted buffer
     // by position, so the wire shape is wider than the public `Message` type.
@@ -139,6 +145,7 @@ const GENERATION_PARAM_KEYS = new Set([
     "parallel_tool_calls",
     "reasoning_budget",
     "reasoning_effort",
+    "continue_final_message",
 ]);
 const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
 // Normalizes the per-request `generationParams.json_schema` field. The
@@ -190,6 +197,10 @@ function normalizeGenerationParams(generationParams) {
         !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)) {
         throw new TypeError(`generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`);
     }
+    if (sanitized.continue_final_message !== undefined &&
+        typeof sanitized.continue_final_message !== "boolean") {
+        throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+    }
     const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
     const hasJsonSchema = sanitized.json_schema !== undefined &&
         sanitized.json_schema !== null &&
@@ -208,6 +219,11 @@ function normalizeGenerationParams(generationParams) {
     if (demandsToolCall && (hasGrammar || hasJsonSchema)) {
         throw new TypeError('generationParams.tool_choice "required" or a function name cannot be combined with ' +
             "generationParams.grammar or generationParams.json_schema");
+    }
+    // The grammar would constrain the continuation from its start, not from after the kept text.
+    if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+        throw new TypeError("generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+            'generationParams.json_schema or a tool_choice of "required" or a function name');
     }
     if (!hasJsonSchema)
         return sanitized;
