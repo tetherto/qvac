@@ -90,7 +90,7 @@ function csvField(value) {
   return /[",]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
 }
 
-async function mountLoadFiles(params, mountFile) {
+async function mountLoadFiles(params, mountFile, { mountLora = true } = {}) {
   const config = checkLoadFiles(params)
   const mountedPaths = new Map()
   async function mountOnce(sourcePath) {
@@ -104,7 +104,7 @@ async function mountLoadFiles(params, mountFile) {
   const modelPath = await mountOnce(params.path)
   const projectionPath = await mountOnce(params.projectionPath)
   for (const key of FILE_KEYS) {
-    if (!config[key]) continue
+    if (!config[key] || (key === 'lora' && !mountLora)) continue
     try {
       config[key] = await mountOnce(config[key])
     } catch (error) {

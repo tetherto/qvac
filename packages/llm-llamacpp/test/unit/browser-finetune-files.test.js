@@ -606,3 +606,83 @@ test('browser finetune defaults checkpoints to the native ./checkpoints in OPFS'
     opfs.restore()
   }
 })
+
+test('a fatal error while persisting is reported over a failing progress listener', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = completedFinetuneEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_finetune') {
+        options.qvacEmit(args[0], args[1], 'FinetuneProgress', '{}')
+        const open = module.FS.open
+        module.FS.open = function (path, ...rest) {
+          if (String(path).endsWith('adapter.gguf')) {
+            throw new WebAssembly.RuntimeError('aborted')
+          }
+          return open.call(this, path, ...rest)
+        }
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
+  try {
+    const errors = []
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      (_owner, event, _data, error) => {
+        if (event === 'FinetuneProgress') throw new Error('listener failed')
+        if (event === 'Error') errors.push(error)
+      }
+    )
+    await binding.activate(handle)
+    await binding.finetune(handle, {
+      trainDatasetDir: '/fatal-persist-train.txt',
+      outputParametersDir: '/fatal-persist-output',
+      checkpointSaveDir: '/fatal-persist-checkpoints'
+    })
+    await eventually(() => errors.length > 0)
+    t.ok(errors[0] instanceof WebAssembly.RuntimeError, errors[0]?.message)
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a fatal native finetune error is reported over a failing progress listener', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = completedFinetuneEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_finetune') {
+        options.qvacEmit(args[0], args[1], 'FinetuneProgress', '{}')
+        return Promise.reject(new WebAssembly.RuntimeError('unreachable'))
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
+  try {
+    const errors = []
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      (_owner, event, _data, error) => {
+        if (event === 'FinetuneProgress') throw new Error('listener failed')
+        if (event === 'Error') errors.push(error)
+      }
+    )
+    await binding.activate(handle)
+    await binding.finetune(handle, {
+      trainDatasetDir: '/fatal-native-train.txt',
+      outputParametersDir: '/fatal-native-output',
+      checkpointSaveDir: '/fatal-native-checkpoints'
+    })
+    await eventually(() => errors.length > 0)
+    t.ok(errors[0] instanceof WebAssembly.RuntimeError, errors[0]?.message)
+  } finally {
+    opfs.restore()
+  }
+})

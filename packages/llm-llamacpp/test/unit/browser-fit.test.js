@@ -520,10 +520,31 @@ test('browser assessFit hands the engine the mounted asset paths', async (t) => 
     const [modelPath, configJson] = calls.pop()
     const config = JSON.parse(configJson)
     t.ok(/^\/qvac-files\/\d+\/model\.gguf$/.test(modelPath), modelPath)
-    t.ok(/^"\/qvac-files\/\d+\/a,b\.gguf"$/.test(config.lora), config.lora)
+    t.is(config.lora, '"/fit/a,b.gguf"', 'the adapter is named, not opened')
     t.ok(/^\/qvac-files\/\d+\/draft\.gguf$/.test(config.spec_draft_model), config.spec_draft_model)
     t.is(config.ctx_size, '256')
   } finally {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
+test('browser assessFit names a LoRA adapter that is not downloaded yet, as natively', async (t) => {
+  const opfs = installOpfsRoot()
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/fit/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
+  ])
+  binding._setEngineFactoryForTest(fitValidationEngine)
+  try {
+    t.alike(
+      await binding
+        .assessFit({ modelPath: '/fit/model.gguf', config: { lora: '/fit/missing-adapter.gguf' } })
+        .catch((error) => error),
+      { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' }
+    )
+  } finally {
+    opfs.restore()
     if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
     else globalThis[MOUNTED_FILES_KEY] = previous
   }
@@ -561,7 +582,7 @@ test('browser CPU assessFit checks only the model, as natively', async (t) => {
       [{ modelPath: '/fit/missing-model.gguf', config }, 'missing model still rejects'],
       [
         { modelPath: '/fit/model.gguf', config: { ...config, device: 'gpu' } },
-        'a GPU load still needs its adapter'
+        'a GPU load still needs its draft model'
       ]
     ]) {
       const error = await binding.assessFit(request).then(

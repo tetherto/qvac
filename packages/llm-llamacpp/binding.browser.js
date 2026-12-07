@@ -165,13 +165,17 @@ function cancelMode(engine, handle, jobId) {
 
 function deliverTerminals(handle, id, job) {
   const engineErrorTerminal = job.terminals.find((terminal) => terminal.event === 'Error')
-  const terminals = job.callbackError
-    ? [{ event: 'Error', data: null, error: job.callbackError }]
-    : engineErrorTerminal
-      ? [engineErrorTerminal]
-      : job.terminals.length > 0
-        ? job.terminals
-        : [{ event: 'Error', data: null, error: new Error('Job cancelled') }]
+  // A retired engine is reported over a listener error: the model must be
+  // loaded again.
+  const fatal = engineErrorTerminal && isFatalWasmError(engineErrorTerminal.error)
+  const terminals =
+    job.callbackError && !fatal
+      ? [{ event: 'Error', data: null, error: job.callbackError }]
+      : engineErrorTerminal
+        ? [engineErrorTerminal]
+        : job.terminals.length > 0
+          ? job.terminals
+          : [{ event: 'Error', data: null, error: new Error('Job cancelled') }]
   for (const terminal of terminals) {
     try {
       handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error, id)
@@ -876,9 +880,11 @@ function assessFit(request) {
         await mount(engine.module, handle, request.modelPath)
         return { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' }
       }
+      // As natively, the fit names a LoRA adapter without opening it.
       const files = await mountLoadFiles(
         { path: request.modelPath, projectionPath: '', config: request.config ?? {} },
-        (filePath) => mount(engine.module, handle, filePath)
+        (filePath) => mount(engine.module, handle, filePath),
+        { mountLora: false }
       )
       // The engine checks the load and the budget as natively and names the
       // reason, so a new native check or reason needs no change here.
