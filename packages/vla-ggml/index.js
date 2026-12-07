@@ -618,6 +618,17 @@ class VlaModel {
     get backendName() {
         return this._backendName;
     }
+    // The depth map the last completed run() decoded on a MolmoAct2-Think
+    // model (`hparams.depthReasoning`): one depth code per cell, row-major over
+    // the grid. Empty before the first run, null for a model without depth
+    // reasoning or before load. Read it after awaiting run(); a later run()
+    // replaces it.
+    lastDepthBins() {
+        if (!this._handle) {
+            return null;
+        }
+        return binding.getVlaDepthBins(this._handle);
+    }
     // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
     // in the same GGUF — no reload, only that embodiment's weight rows are re-read
     // (~20MB vs a multi-GB model load). On MolmoAct2 it selects another norm tag

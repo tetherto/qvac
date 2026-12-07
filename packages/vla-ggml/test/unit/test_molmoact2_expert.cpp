@@ -493,6 +493,9 @@ TEST_F(MolmoAct2ExpertParity, EndToEndInferMatchesReference) {
   std::vector<float> actions;
   VlaTimingGeneric timing;
   ASSERT_TRUE(runInfer(args, actions, timing));
+  EXPECT_FALSE(suite().model->hparams().depth_reasoning);
+  EXPECT_TRUE(suite().model->lastDepthBins().empty());
+  EXPECT_EQ(timing.depth_ms, 0.0);
   check(
       "end to end: unnormalised",
       actions,

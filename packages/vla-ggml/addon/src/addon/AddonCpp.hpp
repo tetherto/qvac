@@ -68,6 +68,7 @@ public:
   // tag each result with its execution provider. Implementation-specific
   // sentinel values ("none", "unknown") are passed through.
   std::string backendName() const { return model_->backendName(); }
+  std::vector<int32_t> lastDepthBins() const { return model_->lastDepthBins(); }
 
   // Switch the active embodiment on the loaded model (a multi-embodiment GR00T
   // embodiment or a MolmoAct2 norm tag; throws otherwise). Called from the JS
@@ -162,6 +163,7 @@ public:
         {"smollm2_compute_ms", lastTiming_.prefill_compute_ms},
         {"smollm2_total_ms", lastTiming_.prefill_total_ms},
         {"ode_ms", lastTiming_.ode_ms},
+        {"depth_ms", lastTiming_.depth_ms},
         {"total_ms", lastTiming_.total_ms},
         {"backendDevice", runtimeBackendDevice_}};
   }

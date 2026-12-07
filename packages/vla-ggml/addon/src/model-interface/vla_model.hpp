@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace qvac_lib_infer_vla_ggml {
 
@@ -69,6 +70,9 @@ struct VlaHparamsGeneric {
   // selected by tag can learn the id to use later. -1 when no embodiment was
   // resolved (SmolVLA / π₀.₅).
   int selected_embodiment_cat_id = -1;
+  // MolmoAct2-Think: infer() decodes a depth map before the actions, read
+  // back with IVlaModel::lastDepthBins().
+  bool depth_reasoning = false;
 };
 
 // A caller's embodiment selection: by tag, by numeric id (`cat_id`), or neither
@@ -95,6 +99,9 @@ struct VlaTimingGeneric {
   double prefill_compute_ms = 0.0; // was smollm2_compute_ms in SmolVLA
   double prefill_total_ms = 0.0;   // was smollm2_total_ms
   double ode_ms = 0.0;
+  // Greedy depth-token decode between the prefill and the expert
+  // (MolmoAct2-Think); 0 elsewhere.
+  double depth_ms = 0.0;
   double total_ms = 0.0;
 };
 
@@ -121,6 +128,11 @@ public:
     throw std::runtime_error(
         "setEmbodiment: this model does not support embodiment selection");
   }
+
+  // Depth codes the last successful infer() decoded, row-major over the depth
+  // grid. Empty for models without depth reasoning (hparams().depth_reasoning)
+  // and before the first run.
+  virtual std::vector<int32_t> lastDepthBins() const { return {}; }
 
   // Run a single inference. Returns true on success. On failure, the
   // implementation should leave `actions_out`/`n_actions_out`/`timing_out`

@@ -315,6 +315,9 @@ TEST_F(MolmoAct2ThinkParity, EndToEndInferMatchesReference) {
   std::vector<float> actions;
   VlaTimingGeneric timing;
   ASSERT_TRUE(runInfer(actions, timing));
+  EXPECT_TRUE(suite().model->hparams().depth_reasoning);
+  EXPECT_EQ(suite().model->lastDepthBins(), refInts("depth.bins"));
+  EXPECT_GT(timing.depth_ms, 0.0);
   check(
       "end to end: unnormalised",
       actions,
@@ -334,13 +337,14 @@ TEST_F(MolmoAct2ThinkParity, InferTiming) {
   for (int i = 0; i < BENCH_RUNS; ++i) {
     ASSERT_TRUE(runInfer(actions, timing));
     std::printf(
-        "[molmoact2-think bench %s %s] run %d vision %.1f ms, text prefill + "
-        "depth %.1f ms, expert %.1f ms, total %.1f ms\n",
+        "[molmoact2-think bench %s %s] run %d vision %.1f ms, text prefill "
+        "%.1f ms, depth %.1f ms, expert %.1f ms, total %.1f ms\n",
         suite().model->weightType().c_str(),
         suite().model->backendName().c_str(),
         i,
         timing.vision_ms,
         timing.prefill_total_ms,
+        timing.depth_ms,
         timing.ode_ms,
         timing.total_ms);
   }

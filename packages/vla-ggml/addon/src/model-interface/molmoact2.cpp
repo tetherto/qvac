@@ -2451,6 +2451,7 @@ MolmoAct2Model::MolmoAct2Model(
   hparams_.image_input_mode = VlaHparamsGeneric::ImageInputMode::Patches;
   hparams_.image_patch_elems =
       h.vision_num_patches * h.vision_patch_size * h.vision_patch_size * 3;
+  hparams_.depth_reasoning = h.depth_enabled;
   applyNormTag(
       impl_->norm_tags[impl_->active_tag], impl_->active_num_cameras, hparams_);
   QLOG_IF(
@@ -2555,6 +2556,11 @@ std::vector<std::string> MolmoAct2Model::normTags() const {
     tags.push_back(t.tag);
   }
   return tags;
+}
+
+std::vector<int32_t> MolmoAct2Model::lastDepthBins() const {
+  const std::lock_guard<std::mutex> guard(depth_bins_mutex_);
+  return last_depth_bins_;
 }
 
 MolmoAct2NormTag MolmoAct2Model::activeNormTag() const {
@@ -2670,11 +2676,15 @@ bool MolmoAct2Model::infer(
     }
     std::copy(act.actions.begin(), act.actions.end(), actionsOut);
     *nActionsOut = act.n_actions;
+    if (h.depth_enabled) {
+      const std::lock_guard<std::mutex> guard(depth_bins_mutex_);
+      last_depth_bins_ = pre.depth_bins;
+    }
     if (timingOut != nullptr) {
       timingOut->vision_ms = pre.vision_ms;
       timingOut->prefill_compute_ms = pre.prefill_ms;
-      // The depth decode is text-model work after the prompt.
-      timingOut->prefill_total_ms = pre.prefill_ms + pre.depth_ms;
+      timingOut->prefill_total_ms = pre.prefill_ms;
+      timingOut->depth_ms = pre.depth_ms;
       timingOut->ode_ms = act.expert_ms;
       timingOut->total_ms = msSince(t0);
     }

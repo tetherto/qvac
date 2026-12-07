@@ -84,6 +84,7 @@ interface VlaBinding {
     numCameras: number,
   ): VlaModel.VlaHparams;
   getVlaBackendName(handle: object): string;
+  getVlaDepthBins(handle: object): Int32Array | null;
   runJob(handle: object, job: VlaJob): boolean;
   cancel(handle: object): Promise<void>;
   destroyInstance(handle: object): void;
@@ -785,6 +786,18 @@ class VlaModel {
     return this._backendName;
   }
 
+  // The depth map the last completed run() decoded on a MolmoAct2-Think
+  // model (`hparams.depthReasoning`): one depth code per cell, row-major over
+  // the grid. Empty before the first run, null for a model without depth
+  // reasoning or before load. Read it after awaiting run(); a later run()
+  // replaces it.
+  lastDepthBins(): Int32Array | null {
+    if (!this._handle) {
+      return null;
+    }
+    return binding.getVlaDepthBins(this._handle);
+  }
+
   // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
   // in the same GGUF — no reload, only that embodiment's weight rows are re-read
   // (~20MB vs a multi-GB model load). On MolmoAct2 it selects another norm tag
@@ -1083,6 +1096,11 @@ namespace VlaModel {
      * alias a tag-based selection was made with. The id is the stable identity.
      */
     selectedEmbodimentCatId?: number;
+    /**
+     * MolmoAct2-Think: run() decodes a depth map before the actions, read back
+     * with {@link VlaModel.lastDepthBins}. Optional for back-compat.
+     */
+    depthReasoning?: boolean;
   }
 
   /**
@@ -1152,6 +1170,8 @@ namespace VlaModel {
     /** Architecture-neutral prefill total time (ms). */
     prefill_total_ms: number;
     ode_ms: number;
+    /** MolmoAct2-Think depth-token decode (ms); 0 for other models. */
+    depth_ms: number;
     total_ms: number;
     /** 0 = CPU backend, 1 = GPU backend (Vulkan / Metal / OpenCL). */
     backendDevice: number;

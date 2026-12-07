@@ -260,6 +260,7 @@ function checkHparams(t, tag, hp) {
   t.is(hp.imageInputMode, 'patches', `[${tag}] image_input_mode`)
   t.is(hp.stateInputMode, 'discrete', `[${tag}] state_input_mode`)
   t.is(hp.selectedEmbodimentTag, DEFAULT_NORM_TAG, `[${tag}] default norm tag`)
+  t.is(hp.depthReasoning, false, `[${tag}] no depth reasoning`)
 }
 
 // One run, gated against the reference; `source` names the image path.
@@ -268,9 +269,11 @@ async function runParity(t, model, inputs, tag, source, images) {
   const { actions, stats } = await response.await()
   t.ok(actions instanceof Float32Array, `[${tag} ${source}] actions is Float32Array`)
   t.is(actions.length, ACTION_ELEMS, `[${tag} ${source}] actions length`)
-  for (const key of ['vision_ms', 'ode_ms', 'total_ms']) {
+  for (const key of ['vision_ms', 'ode_ms', 'depth_ms', 'total_ms']) {
     t.ok(typeof stats[key] === 'number' && stats[key] >= 0, `[${tag} ${source}] stats.${key}`)
   }
+  t.is(stats.depth_ms, 0, `[${tag} ${source}] no depth decode`)
+  t.is(model.lastDepthBins(), null, `[${tag} ${source}] no depth map`)
   const cos = cosineSim(actions, inputs.expected)
   const diff = maxAbsDiff(actions, inputs.expected)
   console.log(

@@ -284,6 +284,9 @@ inline js_value_t* hparamsToJs(js_env_t* env, const VlaHparamsGeneric& hp) {
   if (hp.selected_embodiment_cat_id >= 0) {
     setInt("selectedEmbodimentCatId", hp.selected_embodiment_cat_id);
   }
+  js_value_t* depth = nullptr;
+  js_get_boolean(env, hp.depth_reasoning, &depth);
+  js_set_named_property(env, obj, "depthReasoning", depth);
   return obj;
 }
 
@@ -416,11 +419,41 @@ getVlaBackendName(js_env_t* env, js_callback_info_t* info) try {
 }
 JSCATCH
 
+// getVlaDepthBins(instance) -> Int32Array | null
+//
+// Depth codes the last completed run decoded (MolmoAct2-Think), row-major over
+// the depth grid; empty before the first run. null for a model without depth
+// reasoning, so a caller can tell "no depth map" from "not run yet".
+inline js_value_t*
+getVlaDepthBins(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  VlaModel& model = detail::vlaFromInstance(env, args.get(0, "instance"));
+  js_value_t* result = nullptr;
+  if (!model.hparams().depth_reasoning) {
+    js_get_null(env, &result);
+    return result;
+  }
+  const std::vector<int32_t> bins = model.lastDepthBins();
+  void* data = nullptr;
+  js_value_t* buffer = nullptr;
+  if (js_create_arraybuffer(
+          env, bins.size() * sizeof(int32_t), &data, &buffer) != 0 ||
+      js_create_typedarray(
+          env, js_int32array, bins.size(), buffer, 0, &result) != 0) {
+    throw std::runtime_error("creating the depth bins Int32Array failed");
+  }
+  std::copy(bins.begin(), bins.end(), static_cast<int32_t*>(data));
+  return result;
+}
+JSCATCH
+
 // getVlaHparams(instance) -> { architecture, chunkSize, actionDim,
 //                              maxActionDim, maxStateDim, tokenizerMaxLength,
 //                              visionImageSize, numCameras, imagePatchElems,
 //                              stateInputMode, imageInputMode,
-//                              selectedEmbodimentTag? }
+//                              selectedEmbodimentTag?, depthReasoning }
 //
 // `numCameras`, `stateInputMode`, and `imageInputMode` let JS-side input
 // validation tell the architectures apart: SmolVLA (2 cameras, continuous

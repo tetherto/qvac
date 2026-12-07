@@ -39,6 +39,7 @@ declare class VlaModel {
     private _load;
     get hparams(): VlaModel.VlaHparams | null;
     get backendName(): string | null;
+    lastDepthBins(): Int32Array | null;
     setEmbodiment(embodiment: VlaModel.VlaEmbodimentSelector): Promise<VlaModel.VlaHparams>;
     private _setEmbodimentInternal;
     run(input: VlaModel.VlaRunInput): Promise<VlaModel.QvacResponse>;
@@ -129,6 +130,11 @@ declare namespace VlaModel {
          * alias a tag-based selection was made with. The id is the stable identity.
          */
         selectedEmbodimentCatId?: number;
+        /**
+         * MolmoAct2-Think: run() decodes a depth map before the actions, read back
+         * with {@link VlaModel.lastDepthBins}. Optional for back-compat.
+         */
+        depthReasoning?: boolean;
     }
     /**
      * How an embodiment is named when selecting one: a tag string, its numeric
@@ -195,6 +201,8 @@ declare namespace VlaModel {
         /** Architecture-neutral prefill total time (ms). */
         prefill_total_ms: number;
         ode_ms: number;
+        /** MolmoAct2-Think depth-token decode (ms); 0 for other models. */
+        depth_ms: number;
         total_ms: number;
         /** 0 = CPU backend, 1 = GPU backend (Vulkan / Metal / OpenCL). */
         backendDevice: number;

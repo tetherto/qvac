@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -284,6 +285,7 @@ public:
   MolmoAct2NormTag activeNormTag() const;
   // Selects the norm tag as molmoact2ResolveNormTag does.
   void setEmbodiment(const VlaEmbodimentRequest& request) override;
+  std::vector<int32_t> lastDepthBins() const override;
 
   // Vision tower + connector + text prefill. Throws on invalid input or a
   // compute failure.
@@ -312,6 +314,9 @@ public:
 private:
   VlaHparamsGeneric hparams_{};
   std::unique_ptr<MolmoAct2ModelInternal> impl_;
+  // Written by infer() on the worker thread, read from the JS thread.
+  mutable std::mutex depth_bins_mutex_;
+  std::vector<int32_t> last_depth_bins_;
 };
 
 } // namespace qvac_lib_infer_vla_ggml
