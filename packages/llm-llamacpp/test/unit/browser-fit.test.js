@@ -392,10 +392,6 @@ test('browser assessFit rejects an invalid asset path before the engine validate
       [{ modelPath: 'relative.gguf' }, /absolute OPFS path, got: relative\.gguf/],
       [{ modelPath: '/models/m-00002-of-00002.gguf' }, /must be loaded from its first shard/],
       [
-        { modelPath: '/models/model.gguf', config: { lora: 'adapter.gguf' } },
-        /absolute OPFS path, got: adapter\.gguf/
-      ],
-      [
         { modelPath: '/models/model.gguf', config: { 'spec-draft-model': 'draft.gguf' } },
         /absolute OPFS path, got: draft\.gguf/
       ]
@@ -543,6 +539,16 @@ test('browser assessFit names a LoRA adapter that is not downloaded yet, as nati
         .catch((error) => error),
       { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' }
     )
+    // Native never parses the adapter path either.
+    for (const lora of ['adapter.gguf', '/fit/adapter-00002-of-00003.gguf', ',']) {
+      t.alike(
+        await binding
+          .assessFit({ modelPath: '/fit/model.gguf', config: { lora } })
+          .catch((error) => error),
+        { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' },
+        lora
+      )
+    }
   } finally {
     opfs.restore()
     if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]

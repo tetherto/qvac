@@ -165,11 +165,10 @@ function cancelMode(engine, handle, jobId) {
 
 function deliverTerminals(handle, id, job) {
   const engineErrorTerminal = job.terminals.find((terminal) => terminal.event === 'Error')
-  // A retired engine is reported over a listener error: the model must be
-  // loaded again.
-  const fatal = engineErrorTerminal && isFatalWasmError(engineErrorTerminal.error)
+  // A retirement decided at prepare wins over a listener error raised by
+  // output replayed after it.
   const terminals =
-    job.callbackError && !fatal
+    job.callbackError && !job.retired
       ? [{ event: 'Error', data: null, error: job.callbackError }]
       : engineErrorTerminal
         ? [engineErrorTerminal]
@@ -471,6 +470,16 @@ async function prepareFinishedJob(handle, id, fallbackError = null) {
   } catch (error) {
     job.ended = true
     job.terminals = [{ event: 'Error', data: null, error }]
+  }
+  // A job finished after its engine was retired reports the retirement, never
+  // a listener error or a success: none of its files reached OPFS, and the
+  // model must be loaded again.
+  if (handle.failure) {
+    const fatal = job.terminals.find(
+      ({ event, error }) => event === 'Error' && isFatalWasmError(error)
+    )
+    job.terminals = [fatal ?? { event: 'Error', data: null, error: handle.failure }]
+    job.retired = true
   }
   return job
 }

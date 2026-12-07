@@ -77,9 +77,10 @@ function browserLoadConfig(config = {}) {
 
 // Validates the load config and the syntax of every file path, without
 // starting the engine or reading OPFS.
-function checkLoadFiles(params) {
+function checkLoadFiles(params, { checkLora = true } = {}) {
   const config = browserLoadConfig(params.config)
-  for (const path of [params.path, params.projectionPath, ...FILE_KEYS.map((key) => config[key])]) {
+  const keys = checkLora ? FILE_KEYS : FILE_KEYS.filter((key) => key !== 'lora')
+  for (const path of [params.path, params.projectionPath, ...keys.map((key) => config[key])]) {
     if (path) parseModelPath(path)
   }
   return config
@@ -91,7 +92,7 @@ function csvField(value) {
 }
 
 async function mountLoadFiles(params, mountFile, { mountLora = true } = {}) {
-  const config = checkLoadFiles(params)
+  const config = checkLoadFiles(params, { checkLora: mountLora })
   const mountedPaths = new Map()
   async function mountOnce(sourcePath) {
     if (!sourcePath) return ''

@@ -686,3 +686,45 @@ test('a fatal native finetune error is reported over a failing progress listener
     opfs.restore()
   }
 })
+
+test('a finetune that completes and then traps reports the retired engine, not success', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest((options) => {
+    const module = completedFinetuneEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, returnType, types, args) {
+      const result = ccall.call(this, name, returnType, types, args)
+      if (name !== 'qvac_web_finetune') return result
+      return result.then(() => {
+        throw new WebAssembly.RuntimeError('unreachable')
+      })
+    }
+    return module
+  })
+  try {
+    const terminals = []
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      (_owner, event, data, error) => {
+        if (event === 'JobEnded' || event === 'Error') terminals.push({ event, data, error })
+      }
+    )
+    await binding.activate(handle)
+    await binding.finetune(handle, {
+      trainDatasetDir: '/retired-train.txt',
+      outputParametersDir: '/retired-output',
+      checkpointSaveDir: '/retired-checkpoints'
+    })
+    await eventually(() => terminals.length > 0)
+    t.ok(handle.failure, 'engine retired')
+    t.alike(
+      terminals.map(({ event }) => event),
+      ['Error'],
+      'no COMPLETED for an adapter that never reached OPFS'
+    )
+    t.is(terminals[0].error, handle.failure)
+  } finally {
+    opfs.restore()
+  }
+})
