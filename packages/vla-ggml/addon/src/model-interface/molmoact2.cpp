@@ -120,6 +120,8 @@ constexpr int MAX_DIM = 65536;
 constexpr int MAX_VOCAB = 1 << 22;
 constexpr int MAX_CAMERAS = 16;
 constexpr int MAX_FLOW_STEPS = 1000;
+// The frequency spacing divides by dim / 2 - 1, so dim / 2 must be at least 2.
+constexpr int MIN_TIME_EMBED_DIM = 4;
 // Keeps grid * grid (grid = image_size / patch_size, at most image_size) in
 // int range. MolmoAct2 uses 378.
 constexpr int MAX_IMAGE_SIZE = 4096;
@@ -315,7 +317,7 @@ std::vector<float> molmoact2ApplyDepthGate(
 }
 
 std::vector<float> molmoact2TimeEmbedding(float t, int dim, float maxPeriod) {
-  if (dim < 4 || dim % 2 != 0 || maxPeriod <= 0.0f) {
+  if (dim < MIN_TIME_EMBED_DIM || dim % 2 != 0 || maxPeriod <= 0.0f) {
     throw std::invalid_argument("molmoact2TimeEmbedding: bad geometry");
   }
   const int half = dim / 2;

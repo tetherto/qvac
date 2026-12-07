@@ -457,7 +457,7 @@ JSCATCH
 //                              maxActionDim, maxStateDim, tokenizerMaxLength,
 //                              visionImageSize, numCameras, imagePatchElems,
 //                              stateInputMode, imageInputMode,
-//                              selectedEmbodimentTag?, depthReasoning }
+//                              selectedEmbodimentTag?, depthReasoning? }
 //
 // `numCameras`, `stateInputMode`, and `imageInputMode` let JS-side input
 // validation tell the architectures apart: SmolVLA (2 cameras, continuous
