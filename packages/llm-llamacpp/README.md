@@ -538,7 +538,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 
 `stats` is the load as the fit resolved it. On `fits`, `ctxSize` and `gpuLayers` are the context and GPU layer count the fitter settled on, which can be smaller than the load asked for. On `does-not-fit` they are the ones the load asked for.
 
-`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a multimodal projector, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, `host-device-unavailable` when there is no host CPU row to report, and `device-memory-unavailable` for any other load in the browser, where WebGPU reports no device memory. `devices` is then empty and `stats` is `{}`.
+`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a multimodal projector, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, and `host-device-unavailable` when there is no host CPU row to report. `devices` is then empty and `stats` is `{}`.
 
 The projection reads the model's vocabulary, and llama asserts on a vocabulary it finds inconsistent. An assert aborts the process instead of rejecting, so take the model from a source you trust, or call `assessFit` behind a process boundary.
 

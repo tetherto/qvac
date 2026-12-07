@@ -1,9 +1,8 @@
 # Engine sources shared by the Bare addon and the browser (WebAssembly) build in
-# web/. They must not use the Bare JS API: that stays in addon/src/js-interface
-# and addon/src/addon.
+# web/. They must not use the Bare JS API: that stays in addon/src/js-interface,
+# addon/src/addon and FinetuneParamHandlers.cpp.
 set(LLM_ENGINE_SOURCES
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/handlers/LlmParsers.cpp
-  ${CMAKE_CURRENT_LIST_DIR}/../addon/src/handlers/FinetuneParamHandlers.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/handlers/GenerationParamHandlers.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/handlers/LoadConfigHandlers.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/model-interface/CacheCheckpointFile.cpp

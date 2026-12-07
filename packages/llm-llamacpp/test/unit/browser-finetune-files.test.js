@@ -50,7 +50,7 @@ test('browser finetune rejects unsafe persistent paths before admission', async 
       t.is(handle.files.checkpointSaveDir, null, `${label} has no side effect`)
     }
   }
-  for (const value of [null, 0, false]) {
+  for (const value of [0, false]) {
     let failure = null
     try {
       await binding.finetune(handle, {
@@ -92,6 +92,47 @@ test('browser finetune rejects unsafe persistent paths before admission', async 
     opfs.restore()
   }
   await binding.destroyInstance(handle)
+})
+
+test('browser finetune reads a null optional path as unset and refuses a null required one', async (t) => {
+  const opfs = installOpfsRoot()
+  binding._setEngineFactoryForTest(finetuneEngine)
+  try {
+    const handle = binding.createInstance(
+      {},
+      { path: '', projectionPath: '', config: {} },
+      () => {}
+    )
+    await binding.activate(handle)
+    await t.exception.all(
+      () => binding.finetune(handle, { trainDatasetDir: null, outputParametersDir: '/null-out' }),
+      /trainDatasetDir must be a non-empty string/,
+      'a null required path is refused'
+    )
+    // As natively, null leaves an optional path unset.
+    const id = await binding
+      .finetune(handle, {
+        trainDatasetDir: '/null-train.jsonl',
+        outputParametersDir: '/null-out',
+        checkpointSaveDir: null,
+        evalDatasetPath: null,
+        chatTemplatePath: null
+      })
+      .catch((error) => error)
+    t.ok(Number.isInteger(id), 'null optional paths admitted')
+    if (Number.isInteger(id)) {
+      t.is(handle.files.checkpointSaveDir, '/checkpoints', 'the default checkpoint folder')
+      await eventually(() => handle.engine.module.finetuneParams.length === 1)
+      const params = handle.engine.module.finetuneParams[0]
+      t.is(params.checkpointSaveDir, '/checkpoints', 'the engine gets the default folder')
+      t.is(params.evalDatasetPath, null, 'the engine reads a null eval dataset as unset')
+      t.is(params.chatTemplatePath, null, 'the engine reads a null chat template as unset')
+      await binding.cancel(handle, 0)
+    }
+    await binding.destroyInstance(handle)
+  } finally {
+    opfs.restore()
+  }
 })
 
 test('browser finetune reads a null numeric option as unset and rejects non-finite ones', async (t) => {

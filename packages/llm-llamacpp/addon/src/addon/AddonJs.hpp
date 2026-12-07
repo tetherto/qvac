@@ -41,7 +41,7 @@
 #include "addon/PayloadHandler.hpp"
 #include "handlers/FinetuneParamHandlers.hpp"
 #include "handlers/GenerationParamHandlers.hpp"
-#include "model-interface/FitLoadParams.hpp"
+#include "model-interface/ImagePixelLimit.hpp"
 #include "model-interface/LlamaFinetuningParams.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/SpeculativeRuntime.hpp"
@@ -246,8 +246,27 @@ struct JsBatchTokenOutputHandler
             }) {}
 };
 
-inline GenerationParamSource objectParamSource(js_env_t* env, js::Object& obj) {
-  return GenerationParamSource{
+inline LlamaFinetuningParams
+parseLlamaFinetuningParams(js_env_t* env, js::Object& jsObj) {
+  LlamaFinetuningParams params;
+  params.outputParametersDir =
+      jsObj.getProperty<js::String>(env, "outputParametersDir")
+          .as<std::string>(env);
+  params.trainDatasetDir = jsObj.getProperty<js::String>(env, "trainDatasetDir")
+                               .as<std::string>(env);
+  applyFinetuneParamHandlers(env, jsObj, params);
+  return params;
+}
+
+inline void parseGenerationParams(
+    js_env_t* env, js::Object& inputObj, LlamaModel::Prompt& prompt) {
+  auto configObj =
+      inputObj.getOptionalProperty<js::Object>(env, "generationParams");
+  if (!configObj.has_value()) {
+    return;
+  }
+  js::Object& obj = *configObj;
+  const GenerationParamSource source{
       .number =
           [env, &obj](const char* key) {
             return obj.getOptionalPropertyAs<js::Number, double>(env, key);
@@ -260,29 +279,7 @@ inline GenerationParamSource objectParamSource(js_env_t* env, js::Object& obj) {
           [env, &obj](const char* key) {
             return obj.getOptionalPropertyAs<js::Boolean, bool>(env, key);
           }};
-}
-
-inline LlamaFinetuningParams
-parseLlamaFinetuningParams(js_env_t* env, js::Object& jsObj) {
-  LlamaFinetuningParams params;
-  params.outputParametersDir =
-      jsObj.getProperty<js::String>(env, "outputParametersDir")
-          .as<std::string>(env);
-  params.trainDatasetDir = jsObj.getProperty<js::String>(env, "trainDatasetDir")
-                               .as<std::string>(env);
-  applyFinetuneParamHandlers(objectParamSource(env, jsObj), params);
-  return params;
-}
-
-inline void parseGenerationParams(
-    js_env_t* env, js::Object& inputObj, LlamaModel::Prompt& prompt) {
-  auto configObj =
-      inputObj.getOptionalProperty<js::Object>(env, "generationParams");
-  if (!configObj.has_value()) {
-    return;
-  }
-  applyGenerationParamHandlers(
-      objectParamSource(env, *configObj), prompt.generationParams);
+  applyGenerationParamHandlers(source, prompt.generationParams);
 }
 
 inline std::vector<std::pair<std::string, js::Object>>
@@ -734,9 +731,47 @@ inline FitResult runFit(FitRequest request) {
 
   common_params loadParams;
   try {
-    loadParams = normalizeFitLoad(modelPath, std::move(configFilemap));
+    // Addon-only keys, consumed before llama.cpp's parser sees them, as at
+    // load. image-max-megapixels only bounds decoding, so the fit just
+    // validates it.
+    static_cast<void>(image_pixel_limit::takeMaxPixels(configFilemap));
+    const auto speculativeConfig =
+        qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
+            configFilemap);
+    // Before `spec-type: "auto"` opens the draft model to read its type: a
+    // FIFO would block that open. The load checks it at the same point.
+    qvac_lib_inference_addon_llama::speculative::requireDraftModelFile(
+        speculativeConfig);
+    ModelMetaData metadata;
+    metadata.parse(modelPath, ADDON_ID);
+    auto normalized = load_fit_normalization::normalizeLoadForFit(
+        modelPath,
+        std::move(configFilemap),
+        metadata,
+        {},
+        load_fit_normalization::productionDependencies(
+            LlamaModel::llamaLogCallback));
+    loadParams = std::move(normalized.params);
+    qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
+        speculativeConfig, loadParams);
   } catch (const std::exception& e) {
     throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
+  }
+  // The draft model (DFlash or an MTP head) is a second file the fit reads;
+  // probed like the target above. The load requires a regular file, and
+  // `fopen` opens a directory on POSIX.
+  if (const std::string& draftPath = loadParams.speculative.draft.mparams.path;
+      !draftPath.empty()) {
+    std::error_code error;
+    std::FILE* file = std::filesystem::is_regular_file(draftPath, error)
+                          ? std::fopen(draftPath.c_str(), "rb")
+                          : nullptr;
+    if (file == nullptr) {
+      throwFitError(
+          qvac_errors::general_error::InvalidArgument,
+          "cannot open the draft model file");
+    }
+    std::fclose(file);
   }
   loadParams.embedding = false;
 

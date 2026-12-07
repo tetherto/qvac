@@ -174,10 +174,9 @@ Supported:
   then returns `cpu-load` without reading the model, as natively. Any other
   load also validates the complete GGUF metadata and normalized load
   configuration; the reason is then the native one for a LoRA adapter, a
-  projector or `fit` turned off, and `device-memory-unavailable` for any
-  other load.
+  projector or `fit` turned off, and `measurement-failed` for any other load:
   WebGPU does not expose current free or total device memory, so the browser
-  cannot produce an honest native-style fit verdict.
+  cannot break the load down per device or produce a native-style verdict.
 - Single-file and sharded GGUF models
 - Mounting and forwarding projection, LoRA and external speculative model files
 - Load and unload

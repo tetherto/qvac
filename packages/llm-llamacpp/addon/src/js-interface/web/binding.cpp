@@ -7,15 +7,20 @@
 // expects.
 #include <any>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <future>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <variant>
@@ -26,17 +31,16 @@
 #include <nlohmann/json.hpp>
 #include <qvac-fabric.h>
 
-#include "handlers/FinetuneParamHandlers.hpp"
+#include "addon/LlmErrors.hpp"
 #include "handlers/GenerationParamHandlers.hpp"
-#include "model-interface/FitLoadParams.hpp"
+#include "model-interface/ImagePixelLimit.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/LoadFitNormalization.hpp"
+#include "model-interface/SpeculativeRuntime.hpp"
 
 using json = nlohmann::json;
-using qvac_lib_inference_addon_llama::applyFinetuneParamHandlers;
 using qvac_lib_inference_addon_llama::GenerationParamSource;
 using qvac_lib_inference_addon_llama::LlamaFinetuningParams;
-using qvac_lib_inference_addon_llama::normalizeFitLoad;
 
 // The ggml backends are linked statically and register themselves, so there
 // is no backends directory to load from. Bare gets these from @qvac/fabric.
@@ -295,6 +299,21 @@ void emitError(int handle, int jobId, const std::exception& error) {
       static_cast<int>(payload.size()));
 }
 
+// Integers as the Bare binding reads them: an int64 (non-finite as 0, out of
+// range saturated), then narrowed to the field.
+int64_t toInt64(double value) {
+  if (!std::isfinite(value))
+    return 0;
+  if (value <= static_cast<double>(std::numeric_limits<int64_t>::min()))
+    return std::numeric_limits<int64_t>::min();
+  if (value >= static_cast<double>(std::numeric_limits<int64_t>::max()))
+    return std::numeric_limits<int64_t>::max();
+  return static_cast<int64_t>(value);
+}
+
+// The keys FinetuneParamHandlers reads natively, through the same lookups the
+// generation params use here: null and absent leave the default, another type
+// is an InvalidArgument.
 LlamaFinetuningParams parseFinetuneParams(const json& source) {
   if (!source.is_object())
     wrongType("params", "object");
@@ -305,10 +324,49 @@ LlamaFinetuningParams parseFinetuneParams(const json& source) {
       wrongType(key, "string");
     return std::move(*value);
   };
+  const auto integer = [&lookup](const char* key, auto& field) {
+    if (const auto value = lookup.number(key); value.has_value())
+      field = static_cast<std::decay_t<decltype(field)>>(toInt64(*value));
+  };
+  const auto real = [&lookup](const char* key, auto& field) {
+    if (const auto value = lookup.number(key); value.has_value())
+      field = static_cast<std::decay_t<decltype(field)>>(*value);
+  };
+  const auto text = [&lookup](const char* key, std::string& field) {
+    if (auto value = lookup.string(key); value.has_value())
+      field = std::move(*value);
+  };
+  const auto flag = [&lookup](const char* key, bool& field) {
+    if (const auto value = lookup.boolean(key); value.has_value())
+      field = *value;
+  };
   LlamaFinetuningParams params;
   params.outputParametersDir = required("outputParametersDir");
   params.trainDatasetDir = required("trainDatasetDir");
-  applyFinetuneParamHandlers(lookup, params);
+  integer("numberOfEpochs", params.numberOfEpochs);
+  real("learningRate", params.learningRate);
+  text("evalDatasetPath", params.evalDatasetPath);
+  integer("contextLength", params.contextLength);
+  integer("microBatchSize", params.microBatchSize);
+  flag("assistantLossOnly", params.assistantLossOnly);
+  text("checkpointSaveDir", params.checkpointSaveDir);
+  text("loraModules", params.loraModules);
+  integer("loraRank", params.loraRank);
+  real("loraAlpha", params.loraAlpha);
+  real("loraInitStd", params.loraInitStd);
+  integer("loraSeed", params.loraSeed);
+  text("chatTemplatePath", params.chatTemplatePath);
+  integer("checkpointSaveSteps", params.checkpointSaveSteps);
+  real("lrMin", params.lrMin);
+  text("lrScheduler", params.lrScheduler);
+  real("warmupRatio", params.warmupRatio);
+  integer("batchSize", params.batchSize);
+  real("weightDecay", params.weightDecay);
+  flag("warmupStepsSet", params.warmupStepsSet);
+  integer("warmupSteps", params.warmupSteps);
+  flag("warmupRatioSet", params.warmupRatioSet);
+  real("validationSplit", params.validationSplit);
+  flag("useEvalDatasetForValidation", params.useEvalDatasetForValidation);
   return params;
 }
 
@@ -386,14 +444,42 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_create(
   }
 }
 
-// Returns why the fit is unknown, checked in the native order: 0 device
-// memory unavailable, 2 LoRA adapter, 3 projector, 4 fit disabled; or -1 with
-// the error in qvac_web_result(). binding.browser.js answers a cpu load (1)
-// before calling this.
+// Returns why the fit is unknown, checked in the native order (runFit in
+// AddonJs.hpp): 0 no device memory reading, 2 LoRA adapter, 3 projector, 4 fit
+// disabled; or -1 with the error in qvac_web_result(). binding.browser.js
+// answers a cpu load (1) before calling this.
 EMSCRIPTEN_KEEPALIVE int
 qvac_web_validate_fit(const char* path, const char* config) {
   try {
-    const common_params params = normalizeFitLoad(path, parseConfig(config));
+    auto map = parseConfig(config);
+    static_cast<void>(image_pixel_limit::takeMaxPixels(map));
+    const auto speculativeConfig =
+        qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
+            map);
+    qvac_lib_inference_addon_llama::speculative::requireDraftModelFile(
+        speculativeConfig);
+    ModelMetaData metadata;
+    metadata.parse(path, qvac_lib_inference_addon_llama::errors::ADDON_ID);
+    auto normalized = load_fit_normalization::normalizeLoadForFit(
+        path,
+        std::move(map),
+        metadata,
+        {},
+        load_fit_normalization::productionDependencies(
+            LlamaModel::llamaLogCallback));
+    common_params params = std::move(normalized.params);
+    qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
+        speculativeConfig, params);
+    if (const std::string& draftPath = params.speculative.draft.mparams.path;
+        !draftPath.empty()) {
+      std::error_code error;
+      std::FILE* file = std::filesystem::is_regular_file(draftPath, error)
+                            ? std::fopen(draftPath.c_str(), "rb")
+                            : nullptr;
+      if (file == nullptr)
+        throw std::invalid_argument("cannot open the draft model file");
+      std::fclose(file);
+    }
     if (!params.lora_adapters.empty()) {
       return 2;
     }

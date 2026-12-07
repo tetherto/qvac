@@ -221,7 +221,7 @@ test('browser assessFit validates through the engine and reports unknown', async
       status: 'unknown',
       devices: [],
       stats: {},
-      reason: 'device-memory-unavailable'
+      reason: 'measurement-failed'
     })
 
     for (const [config, reason] of [
@@ -398,7 +398,7 @@ test('browser assessFit retires an engine whose temporary mount cannot be cleane
       )
       t.alike(
         await binding.assessFit({ modelPath: '/models/model.gguf' }),
-        { status: 'unknown', devices: [], stats: {}, reason: 'device-memory-unavailable' },
+        { status: 'unknown', devices: [], stats: {}, reason: 'measurement-failed' },
         `fresh engine succeeds ${iteration + 1}`
       )
       t.is(factoryCalls, 2, `failed engine retired ${iteration + 1}`)

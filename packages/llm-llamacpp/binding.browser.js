@@ -761,7 +761,9 @@ function finetune(handle, params) {
     }
   }
   const normalized = { ...params }
-  if (normalized.checkpointSaveDir === undefined || normalized.checkpointSaveDir === '') {
+  // As natively, null leaves an optional path unset.
+  const unset = (value) => value === undefined || value === null || value === ''
+  if (unset(normalized.checkpointSaveDir)) {
     // The native and SDK default, ./checkpoints, in the OPFS root.
     normalized.checkpointSaveDir = 'checkpoints'
   }
@@ -772,7 +774,7 @@ function finetune(handle, params) {
     'evalDatasetPath',
     'chatTemplatePath'
   ]) {
-    if (normalized[key] === undefined || normalized[key] === '') continue
+    if (unset(normalized[key])) continue
     if (typeof normalized[key] !== 'string') {
       return Promise.reject(new TypeError(`${key} must be a string`))
     }
@@ -858,7 +860,8 @@ function finetune(handle, params) {
 
 // Indexed by qvac_web_validate_fit's return value.
 const FIT_UNKNOWN_REASONS = [
-  'device-memory-unavailable',
+  // WebGPU reports no device memory, so no load can be broken down per device.
+  'measurement-failed',
   'cpu-load',
   'lora-adapter',
   'projector',
