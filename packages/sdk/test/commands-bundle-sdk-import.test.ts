@@ -421,12 +421,22 @@ describe('bundleSdk', () => {
         'export function startWorker(ipc, ready) { ready(); return async () => uuid() }\n'
     )
 
-    for (const target of ['bare-sidecar', 'bare-kit'] as const) {
+    linkDependency(projectRoot, 'react-native-bare-kit', SDK_DIR)
+    linkDependency(projectRoot, 'bare-stow-target-react-native', SDK_DIR)
+
+    for (const target of ['bare-sidecar', 'bare-kit', 'react-native'] as const) {
       const result = await bundleSdk({
         projectRoot,
         configPath,
         target,
         ...(target === 'bare-kit' && { languageOptions: { package: 'com.example.worker' } }),
+        // iOS on V8 keeps ES modules, as Android does.
+        ...(target === 'react-native' && {
+          hosts: ['android-arm64', 'ios-arm64'],
+          iosEngine: 'v8',
+          link: false,
+          network: false
+        }),
         outputDir: path.join(projectRoot, target),
         quiet: true
       })
@@ -438,7 +448,7 @@ describe('bundleSdk', () => {
       assert.equal(
         source.toString().includes('exports.fillSync = function'),
         target === 'bare-sidecar',
-        `${target}: only the desktop bundle stays unminified`
+        `${target}: only the bare-sidecar bundle stays unminified`
       )
       const names = lexBareModule(source).exports.map((entry) => entry.name)
       assert.ok(names.includes('uuid'), `${target}: Bare finds uuid among ${names.join(', ')}`)

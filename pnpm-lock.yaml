@@ -2347,9 +2347,6 @@ importers:
       apache-arrow:
         specifier: ^18.1.0
         version: 18.1.0
-      bare-module:
-        specifier: ^7.2.1
-        version: 7.2.1(bare-buffer@3.6.2)
       bare-module-lexer:
         specifier: ^1.8.0
         version: 1.8.0(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -7276,17 +7273,6 @@ packages:
       bare-url:
         optional: true
 
-  bare-module-traverse@2.5.9:
-    resolution: {integrity: sha512-cAkJxUYfdaBvYS1N8g8evHmNNDtJD+PbZYXLBxF9Plg8EantwmUMwFe2EGFw96+VcVo2ot/8aIX+4aedH44NCg==}
-    peerDependencies:
-      bare-buffer: '*'
-      bare-url: '*'
-    peerDependenciesMeta:
-      bare-buffer:
-        optional: true
-      bare-url:
-        optional: true
-
   bare-module-traverse@2.7.1:
     resolution: {integrity: sha512-3QLnK7ubagLQLKjnZ0GyS2mg2j7M5GJhMX/jf6kKZ7Gb5vhey4gHum/w0MMsXzboBxWNrDVTaUExiGsA2IEzvg==}
     peerDependencies:
@@ -7332,15 +7318,6 @@ packages:
   bare-module@6.4.0:
     resolution: {integrity: sha512-Yn4V5g5EqGQL4LYUOmt7fjKzj2JPWyJOqE3lPoeZwfUH5rk4CKUfZj6JhDwbzhBYCqqmUgjgQ5aY8cihAPILLA==}
     engines: {bare: '>=1.29.4'}
-    peerDependencies:
-      bare-buffer: '*'
-    peerDependenciesMeta:
-      bare-buffer:
-        optional: true
-
-  bare-module@7.2.1:
-    resolution: {integrity: sha512-7Mup6QLZCqhc0m72YnQvplwrB8tfWLjgTlrfmEH+FaUsYGheD7hF8T8dw0Gmv2jfZw48hWDB89U6mg4DRKN2FQ==}
-    engines: {bare: '>=1.32.0'}
     peerDependencies:
       bare-buffer: '*'
     peerDependenciesMeta:
@@ -18763,16 +18740,6 @@ snapshots:
     optionalDependencies:
       bare-url: 2.5.4
 
-  bare-module-traverse@2.5.9(bare-buffer@3.6.2)(bare-url@2.5.4):
-    dependencies:
-      bare-addon-resolve: 1.10.1(bare-url@2.5.4)
-      bare-mime: 1.0.0
-      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-resolve: 1.12.4(bare-url@2.5.4)
-    optionalDependencies:
-      bare-buffer: 3.6.2
-      bare-url: 2.5.4
-
   bare-module-traverse@2.7.1(bare-buffer@3.6.2)(bare-url@2.5.4):
     dependencies:
       bare-addon-resolve: 1.10.1(bare-url@2.5.4)
@@ -18837,19 +18804,6 @@ snapshots:
       bare-path: 3.1.1
       bare-type-stripper: 0.1.4(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-url: 2.5.4
-    optionalDependencies:
-      bare-buffer: 3.6.2
-
-  bare-module@7.2.1(bare-buffer@3.6.2):
-    dependencies:
-      bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-resolve: 1.12.4(bare-url@2.5.4)
-      bare-module-traverse: 2.5.9(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-path: 3.1.1
-      bare-type-stripper: 0.1.4(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-url: 2.5.4
-      promaphore: 1.0.0
     optionalDependencies:
       bare-buffer: 3.6.2
 

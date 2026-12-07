@@ -340,12 +340,11 @@ async function stowBundle(options: StowBundleOptions): Promise<string> {
     // Before Bare 1.40 it misses some in minified code: in
     // `exports.a(b)},exports.c=d` it reads one name, not `c`. A bundle
     // converted to CommonJS reads them as properties, so it is minified. Of
-    // the bundles that keep their ES modules, only `bare-kit` is minified: its
-    // `v0.2.+` pin resolves bare-kit-kotlin 0.2.10 (Bare 1.40) or later. A
-    // React Native app may have locked a bare-kit-swift older than 2.6.0,
-    // which bare-stow's `from: 2.5.0` allows, and bare-sidecar 1.0.0 runs
-    // Bare 1.39.
-    compress: target === 'bare-kit' || options.targetOptions !== undefined,
+    // the bundles that keep their ES modules, `bare-kit` and `react-native`
+    // are minified: bare-stow pins bare-kit-kotlin `v0.2.+` (0.2.10 runs Bare
+    // 1.40) and bare-kit-swift `from: 2.6.0` (Bare 1.40). bare-sidecar 1.0.0
+    // runs Bare 1.39.
+    compress: target === 'bare-kit' || target === 'react-native',
     ...(options.targetOptions !== undefined && { targetOptions: options.targetOptions })
   }
 
