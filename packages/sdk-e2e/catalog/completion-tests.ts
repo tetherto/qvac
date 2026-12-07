@@ -752,7 +752,7 @@ export const completionReasoningBudgetUnrestricted = createCompletionTest(
   { validation: 'type', expectedType: 'string' }
 )
 
-/** One completion that must fail; the expectation matches the error message. */
+/** Runs one completion that must fail and checks its error message. */
 const completionErrorSteps = (dependency: string): Step[] => [
   { useModel: { deps: [dependency], as: 'model' } },
   { callError: { method: 'completion', collect: 'text', params: completionCall(), as: 'err' } },
@@ -760,7 +760,7 @@ const completionErrorSteps = (dependency: string): Step[] => [
   { assert: { on: '$message', use: 'expectation' } }
 ]
 
-// The `llm` model doesn't support named reasoning effort.
+// The `llm` model doesn't support reasoning effort levels, so the call fails.
 export const completionReasoningEffortUnsupported = createCompletionTest(
   'completion-reasoning-effort-unsupported',
   {
@@ -772,7 +772,7 @@ export const completionReasoningEffortUnsupported = createCompletionTest(
   { steps: completionErrorSteps('llm') }
 )
 
-// A zero budget turns reasoning off, so an explicit effort is rejected.
+// `reasoningBudget: 0` turns reasoning off, so setting an effort level fails.
 export const completionReasoningEffortBudgetZero = createCompletionTest(
   'completion-reasoning-effort-budget-zero',
   {

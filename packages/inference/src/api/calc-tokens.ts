@@ -26,10 +26,10 @@ export type CalcTokensClientParams = OmitTools<CalcTokensParams> & {
  * `toolSearch` controls the limits rendered for deferred-tool search, matching
  * `completion()`.
  * Media content parts are not supported.
- * The count uses every supplied tool and the load-time reasoning setting. A named
- * `generationParams.toolChoice`, or a `generationParams.reasoningBudget` or
- * `generationParams.reasoningEffort` override on `completion()`, can render a
- * different prompt.
+ * The count uses every supplied tool and the load-time reasoning setting.
+ * `completion()` can build a different prompt, with a different count, when it
+ * sets `generationParams.toolChoice` to a tool name or sets
+ * `generationParams.reasoningBudget` or `generationParams.reasoningEffort`.
  *
  * @param params - Loaded model ID and at least one prompt source: `text` or non-empty `history`.
  * @param options - Dispatch options.

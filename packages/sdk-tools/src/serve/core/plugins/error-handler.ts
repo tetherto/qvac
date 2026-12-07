@@ -157,11 +157,12 @@ const plugin: FastifyPluginAsync<ErrorHandlerOptions> = async (app, opts) => {
   })
 }
 
-// The SDK worker sends the add-on's reasoning effort rejections as RPCError
-// with no error code, so they are matched by the start of the message. The
-// add-on's own messages are short and name what the client set wrong.
+// Reasoning effort errors from the SDK have no error code, so these prefixes
+// identify them. Messages with this prefix tell the client what to fix and
+// pass through unchanged.
 const REASONING_EFFORT_REJECTED = 'generationParams.reasoning_effort'
-// The rest of this message is the chat template's exception text.
+// Messages with this prefix carry raw template output, so the client gets a
+// short generic message instead.
 const REASONING_EFFORT_RENDER_FAILED =
   'the chat template could not render the request with reasoning_effort:'
 

@@ -577,8 +577,8 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
     }
   }
 
-  // Mobile has no step interpreter, so it runs the reasoning effort
-  // rejections here.
+  // Mobile can't run catalog test steps, so it runs the reasoning effort
+  // error tests through this method.
   async reasoningEffortRejected(
     params: CompletionTestParams,
     expectation: Expectation

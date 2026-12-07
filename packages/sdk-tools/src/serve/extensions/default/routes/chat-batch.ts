@@ -271,9 +271,10 @@ export function toHttpError(
   return err
 }
 
-// The batch runs as one add-on call, so its rejection names no prompt. Listing
-// the level each prompt asked for points the client at the one to change.
-// Every prompt that sets a level fails without Jinja, so that one is left as is.
+// A reasoning effort error for a batch doesn't say which prompt caused it.
+// Appending the level each prompt asked for helps the client find the one to
+// change. The "requires Jinja" error isn't about any one prompt, so it stays
+// unchanged.
 function withRequestedEfforts(
   httpError: HttpError,
   prepared: readonly Pick<SdkChatArgs, 'generationParams'>[]

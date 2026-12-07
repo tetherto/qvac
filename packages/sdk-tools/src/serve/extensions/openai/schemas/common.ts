@@ -20,8 +20,8 @@ export const modelObject = z.object({
 
 export const reasoningEffort = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 
-// OpenAI's `none` is not an SDK level: it turns thinking off, which the SDK
-// does with `reasoningBudget: 0`.
+// OpenAI accepts `none`, but the SDK has no such level. The server turns
+// `none` into `reasoningBudget: 0`, which switches reasoning off.
 export const requestReasoningEffort = z.enum(['none', ...reasoningEffort.options])
 
 export const responseFormat = z.union([
@@ -520,8 +520,8 @@ export function extractGenerationParams(
     params.reasoningBudget = body['reasoning_budget']
   }
 
-  // A request that both turns reasoning off and sets a level would fail in the
-  // add-on, which also cannot say which prompt of a batch set it.
+  // Reject a request that turns reasoning off and also sets a level. Checking
+  // here lets a batch error name the prompt that caused it.
   if (effort === 'none') {
     if (params.reasoningBudget === -1) {
       throw new InvalidReasoningEffortError(
