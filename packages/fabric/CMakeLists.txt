@@ -2,6 +2,19 @@ cmake_minimum_required(VERSION 3.25)
 
 option(ANDROID_STL "Android STL linkage" c++_shared)
 
+option(QVAC_FABRIC_SERVER_POC "Embed the experimental llama-server C service" OFF)
+if(QVAC_FABRIC_SERVER_POC)
+  list(APPEND VCPKG_MANIFEST_FEATURES "server-service")
+  list(PREPEND VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_SOURCE_DIR}/poc/overlay-ports")
+endif()
+option(QVAC_FABRIC_POC_CPU_ONLY "Validate the server PoC with a private CPU-only package" OFF)
+if(QVAC_FABRIC_POC_CPU_ONLY)
+  if(NOT QVAC_FABRIC_SERVER_POC)
+    message(FATAL_ERROR "QVAC_FABRIC_POC_CPU_ONLY requires QVAC_FABRIC_SERVER_POC")
+  endif()
+  set(VCPKG_MANIFEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/poc/cpu")
+endif()
+
 option(VK_PROFILING "Force vk performance logging in qvac-fabric" OFF)
 if(VK_PROFILING)
   list(APPEND VCPKG_MANIFEST_FEATURES "vk-profiling")
@@ -110,7 +123,7 @@ set(BACKEND_DL_LIBS "")
 bare_target(_fabric_host)
 qvac_install_windows_runtime("${_fabric_host}")
 set(_fabric_split_backends OFF)
-if(_fabric_host STREQUAL "linux-x64")
+if(_fabric_host STREQUAL "linux-x64" AND NOT QVAC_FABRIC_POC_CPU_ONLY)
   set(_fabric_split_backends ON)
 endif()
 set(QVAC_FABRIC_cuda_LIBS "")
@@ -198,6 +211,13 @@ qvac_fabric_write_port_header(
   QVAC_FABRIC_PORT_VERSION "${QVAC_FABRIC_PORT_VERSION}")
 
 target_sources(${qvac-fabric} PRIVATE addon/binding.cpp addon/backends.cpp addon/port.cpp)
+if(QVAC_FABRIC_SERVER_POC)
+  if(NOT TARGET llama::qvac-server-service)
+    message(FATAL_ERROR "The server PoC requires a qvac-fabric overlay with qvac-server-service")
+  endif()
+  target_link_libraries(${qvac-fabric} PRIVATE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,llama::qvac-server-service>")
+endif()
 target_include_directories(${qvac-fabric} PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(${qvac-fabric} PRIVATE
   QVAC_FABRIC_BUILD

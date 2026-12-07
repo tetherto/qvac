@@ -30,6 +30,10 @@
     }
   ],
   "features": {
+    "server-service": {
+      "description": "Experimental shared llama-server service for the thin LLM addon",
+      "dependencies": [{ "name": "qvac-fabric", "features": ["server-service"] }]
+    },
     "cuda-jetson": {
       "description": "Build the CUDA 12 Jetson backend module",
       "dependencies": [

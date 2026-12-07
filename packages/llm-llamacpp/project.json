@@ -503,6 +503,27 @@
           "web"
         ]
       }
+    },
+    "test:backend": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/llm-llamacpp",
+        "parallel": false,
+        "commands": [
+          "node ci/server-poc.mjs"
+        ],
+        "forwardAllArgs": false
+      },
+      "configurations": {
+        "linux-x64-serverpoc": {
+          "ci": {
+            "runner": "linux_ubuntu2404_x64"
+          }
+        }
+      },
+      "metadata": {
+        "timeoutMinutes": 120
+      }
     }
   },
   "implicitDependencies": [
