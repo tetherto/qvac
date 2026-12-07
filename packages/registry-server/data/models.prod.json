@@ -5036,6 +5036,17 @@
     "tags": ["generation", "diffusion"]
   },
   {
+    "source": "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/3144d898d61492f8382ffcabec055733fc5b2a0e/sdxs-512-tinySDdistilled_Q8_0.gguf",
+    "engine": "@qvac/diffusion-cpp",
+    "description": "SDXS-512-DreamShaper one-step model",
+    "notes": "Quantized version of https://huggingface.co/IDKiro/sdxs-512-dreamshaper (single-file checkpoint https://huggingface.co/akleine/sdxs-512). One step at CFG 1 with its built-in tiny autoencoder; about 2 s per 512x512 image on an Adreno 830 GPU.",
+    "licenseId": "openrail++",
+    "quantization": "Q8_0",
+    "params": "0.4B",
+    "tags": ["generation", "diffusion", "sdxs"],
+    "link": "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF"
+  },
+  {
     "source": "s3:///qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sd21base_unet_p6.mlmodelc/analytics/coremldata.bin",
     "engine": "@qvac/diffusion-cpp",
     "description": "Stable Diffusion 2.1-base UNet P6 Core ML sidecar: analytics/coremldata.bin",
