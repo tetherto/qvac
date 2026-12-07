@@ -399,6 +399,47 @@ class SyntheticCheckpointTests(unittest.TestCase):
             converter.convert(other, self.dir / "x.gguf", "f32")
         self.assertFalse((self.dir / "x.gguf").exists())
 
+    def test_shard_outside_checkpoint_is_rejected(self):
+        outside = self.dir / "outside.safetensors"
+        save_file({"x": np.zeros((1,), np.float32)}, str(outside))
+        index = json.loads((self.ckpt / "model.safetensors.index.json").read_text())
+        first = next(iter(index["weight_map"]))
+        index["weight_map"][first] = "../outside.safetensors"
+        (self.ckpt / "model.safetensors.index.json").write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, "resolves outside"):
+            converter.convert(self.ckpt, self.dir / "s.gguf", "f32")
+
+    def test_shard_symlink_outside_checkpoint_is_rejected(self):
+        index = json.loads((self.ckpt / "model.safetensors.index.json").read_text())
+        shard = sorted(set(index["weight_map"].values()))[0]
+        moved = self.dir / "moved.safetensors"
+        (self.ckpt / shard).rename(moved)
+        (self.ckpt / shard).symlink_to(moved)
+        with self.assertRaisesRegex(ValueError, "resolves outside"):
+            converter.convert(self.ckpt, self.dir / "l.gguf", "f32")
+
+    def test_norm_stats_outside_checkpoint_is_rejected(self):
+        cfg = tiny_config()
+        cfg["norm_stats_filename"] = str(self.dir / "norm_stats.json")
+        (self.dir / "norm_stats.json").write_text(json.dumps(tiny_norm_stats()))
+        other = self.dir / "ckpt_norm"
+        other.mkdir()
+        write_tiny_checkpoint(other, self.tensors, cfg)
+        with self.assertRaisesRegex(ValueError, "resolves outside"):
+            converter.convert(other, self.dir / "n.gguf", "f32")
+        self.assertFalse((self.dir / "n.gguf").exists())
+
+    def test_norm_stats_in_a_subdir_is_accepted(self):
+        cfg = tiny_config()
+        cfg["norm_stats_filename"] = "stats/norm_stats.json"
+        other = self.dir / "ckpt_sub"
+        other.mkdir()
+        write_tiny_checkpoint(other, self.tensors, cfg)
+        (other / "stats").mkdir()
+        (other / "stats" / "norm_stats.json").write_text(json.dumps(tiny_norm_stats()))
+        converter.convert(other, self.dir / "sub.gguf", "f32")
+        self.assertTrue((self.dir / "sub.gguf").exists())
+
     def test_shape_mismatch_with_config_fails(self):
         cfg = tiny_config()
         cfg["text_config"]["intermediate_size"] = TINY["llm_ffn"] + 1

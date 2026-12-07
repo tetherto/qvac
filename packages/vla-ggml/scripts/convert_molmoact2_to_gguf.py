@@ -102,6 +102,20 @@ class SourceTensor:
     offset: int  # absolute byte offset of the tensor data in `path`
 
 
+def checkpoint_file(checkpoint_dir: Path, name: str) -> Path:
+    """``checkpoint_dir / name``, refusing a name that resolves outside it.
+
+    Shard names and ``norm_stats_filename`` come from the checkpoint's own
+    JSON, so a crafted one could point at any file (``../``, an absolute
+    path or a symlink).
+    """
+    root = checkpoint_dir.resolve()
+    path = (checkpoint_dir / name).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"checkpoint file {name!r} resolves outside {checkpoint_dir}")
+    return path
+
+
 class SafetensorsCheckpoint:
     """Index of every tensor in a (possibly sharded) safetensors checkpoint.
 
@@ -120,7 +134,7 @@ class SafetensorsCheckpoint:
             shards = ["model.safetensors"]
         self.tensors: dict[str, SourceTensor] = {}
         for shard in shards:
-            self._read_header(checkpoint_dir / shard)
+            self._read_header(checkpoint_file(checkpoint_dir, shard))
 
     def _read_header(self, path: Path) -> None:
         with open(path, "rb") as fh:
@@ -855,7 +869,8 @@ def convert(ckpt_dir: Path, out_path: Path, outtype: str = "f16",
     hp = read_hparams(ckpt_dir, ckpt)
     include_lm_head = resolve_include_lm_head(hp, include_lm_head)
     plans, skipped = build_plan(hp, ckpt, include_lm_head)
-    norm_stats = json.loads((ckpt_dir / hp.raw.get("norm_stats_filename", "norm_stats.json")).read_text())
+    norm_stats_path = checkpoint_file(ckpt_dir, hp.raw.get("norm_stats_filename", "norm_stats.json"))
+    norm_stats = json.loads(norm_stats_path.read_text())
 
     tmp_path = out_path.with_name(out_path.name + ".partial")
     if tmp_path.exists():

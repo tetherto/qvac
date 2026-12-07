@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -113,6 +114,10 @@ def main() -> None:
     import transformers
     from transformers import AutoImageProcessor
 
+    # trust_remote_code runs the checkpoint's own Python: use only a trusted
+    # snapshot (the official allenai/MolmoAct2 release or a copy of it).
+    print(f"warning: loading {args.checkpoint} with trust_remote_code=True runs its Python code; "
+          "use a trusted checkpoint only", file=sys.stderr)
     processor = AutoImageProcessor.from_pretrained(str(args.checkpoint), trust_remote_code=True)
 
     def run(image: np.ndarray) -> np.ndarray:
