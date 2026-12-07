@@ -127,6 +127,9 @@ struct MolmoAct2NormTag {
 // patch_size^2 * 3] row-major in [-1, 1], as the processor's `pixel_values`.
 struct MolmoAct2PrefillInput {
   const float* pixel_values = nullptr;
+  // The same pixels as one buffer per camera, n_cameras pointers. When set,
+  // pixel_values is not read, which saves the caller joining the cameras.
+  const float* const* camera_pixels = nullptr;
   int n_cameras = 0;
   const int32_t* token_ids = nullptr;
   int n_tokens = 0;

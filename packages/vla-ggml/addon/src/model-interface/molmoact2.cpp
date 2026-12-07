@@ -1630,17 +1630,25 @@ std::vector<float> runVision(
 
   phaseAlloc(m.sched_vision, m, gf);
 
-  // Inputs.
-  const size_t pxCount = static_cast<size_t>(patchFlat) * np * nc;
-  std::vector<float> pxHost(in.pixel_values, in.pixel_values + pxCount);
-  if (h.vision_requantize_uint8) {
-    for (float& p : pxHost) {
-      const float u8 =
-          std::clamp(std::nearbyint((p + 1.0f) * 0.5f * U8_MAX), 0.0f, U8_MAX);
-      p = u8 / U8_MAX * 2.0f - 1.0f;
+  // Inputs. Each camera is uploaded from the caller's buffer, through a
+  // scratch copy only when the pixels are requantized.
+  const size_t camElems = static_cast<size_t>(patchFlat) * np;
+  std::vector<float> requantized(h.vision_requantize_uint8 ? camElems : 0);
+  for (int c = 0; c < nc; ++c) {
+    const float* src = in.camera_pixels != nullptr
+                           ? in.camera_pixels[c]
+                           : in.pixel_values + camElems * c;
+    if (h.vision_requantize_uint8) {
+      for (size_t i = 0; i < camElems; ++i) {
+        const float u8 = std::clamp(
+            std::nearbyint((src[i] + 1.0f) * 0.5f * U8_MAX), 0.0f, U8_MAX);
+        requantized[i] = u8 / U8_MAX * 2.0f - 1.0f;
+      }
+      src = requantized.data();
     }
+    ggml_backend_tensor_set(
+        px, src, camElems * c * sizeof(float), camElems * sizeof(float));
   }
-  ggml_backend_tensor_set(px, pxHost.data(), 0, pxCount * sizeof(float));
 
   const std::vector<int32_t> base =
       molmoact2BuildPoolingIndices(grid, h.pool_h, h.pool_w);
@@ -2736,10 +2744,16 @@ size_t MolmoAct2Model::expertGraphBuilds() const {
 MolmoAct2PrefillOutput
 MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
   const MolmoAct2Hparams& h = impl_->hp;
-  if (input.pixel_values == nullptr || input.token_ids == nullptr ||
-      input.n_cameras <= 0 || input.n_cameras > MAX_CAMERAS ||
-      input.n_tokens <= 0 || input.n_tokens > impl_->max_position_embeddings) {
+  if ((input.pixel_values == nullptr && input.camera_pixels == nullptr) ||
+      input.token_ids == nullptr || input.n_cameras <= 0 ||
+      input.n_cameras > MAX_CAMERAS || input.n_tokens <= 0 ||
+      input.n_tokens > impl_->max_position_embeddings) {
     throw std::invalid_argument("MolmoAct2::prefill: invalid input sizes");
+  }
+  for (int c = 0; input.camera_pixels != nullptr && c < input.n_cameras; ++c) {
+    if (input.camera_pixels[c] == nullptr) {
+      throw std::invalid_argument("MolmoAct2::prefill: missing camera buffer");
+    }
   }
   int nPatchTokens = 0;
   for (int i = 0; i < input.n_tokens; ++i) {
@@ -2945,13 +2959,8 @@ bool MolmoAct2Model::infer(
   }
   try {
     const auto t0 = std::chrono::steady_clock::now();
-    const auto perCam = static_cast<size_t>(hparams_.image_patch_elems);
-    std::vector<float> pixels(perCam * nImages);
-    for (int c = 0; c < nImages; ++c) {
-      std::copy_n(images[c], perCam, pixels.begin() + perCam * c);
-    }
     MolmoAct2PrefillInput pin;
-    pin.pixel_values = pixels.data();
+    pin.camera_pixels = images;
     pin.n_cameras = nImages;
     pin.token_ids = langTokens;
     pin.n_tokens = langLen;
