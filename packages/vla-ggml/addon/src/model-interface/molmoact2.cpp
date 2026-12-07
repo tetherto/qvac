@@ -40,26 +40,26 @@ namespace {
 // Prefix for GGUF load errors, so a missing key names the model.
 constexpr const char* LOAD_WHO = "MolmoAct2";
 
-constexpr const char* K_ARCH = "molmoact2";
+constexpr const char* ARCH = "molmoact2";
 
 // Capture name that asks prefill() for the logits of every depth decode
 // step, returned as `depth.step_<i>.logits` (step 0 = after the prompt).
-constexpr const char* K_DEPTH_LOGITS_CAPTURE = "depth.logits";
+constexpr const char* DEPTH_LOGITS_CAPTURE = "depth.logits";
 
 // Upper bounds on graph nodes per phase: about 35 nodes per ViT block and 45
 // per text block, with headroom for the connector, captures and leaves.
-constexpr size_t K_VISION_GRAPH_SIZE = 4096;
-constexpr size_t K_TEXT_GRAPH_SIZE = 8192;
+constexpr size_t VISION_GRAPH_SIZE = 4096;
+constexpr size_t TEXT_GRAPH_SIZE = 8192;
 // Tensor-struct slots in each graph's no_alloc context.
-constexpr size_t K_GRAPH_TENSOR_SLOTS = 16384;
+constexpr size_t GRAPH_TENSOR_SLOTS = 16384;
 // The expert graph unrolls every flow step. Measured 73 nodes per block per
 // step for the 36-block model; the bounds leave headroom, and the fixed part
 // covers the context projection, time MLP, per-step embed and final layer,
 // captures and leaves.
-constexpr size_t K_EXPERT_NODES_PER_BLOCK_STEP = 96;
-constexpr size_t K_EXPERT_NODES_PER_BLOCK = 16;
-constexpr size_t K_EXPERT_NODES_PER_STEP = 64;
-constexpr size_t K_EXPERT_NODES_FIXED = 1024;
+constexpr size_t EXPERT_NODES_PER_BLOCK_STEP = 96;
+constexpr size_t EXPERT_NODES_PER_BLOCK = 16;
+constexpr size_t EXPERT_NODES_PER_STEP = 64;
+constexpr size_t EXPERT_NODES_FIXED = 1024;
 
 // Chunk order of the fused adaLN outputs. The GGUF layout KVs must list
 // exactly these names, so a re-ordered checkpoint fails the load instead of
@@ -76,7 +76,7 @@ enum BlockMod : int {
   ModGateMlp,
   ModBlockChunks,
 };
-constexpr std::array<const char*, ModBlockChunks> K_BLOCK_MOD_LAYOUT = {
+constexpr std::array<const char*, ModBlockChunks> BLOCK_MOD_LAYOUT = {
     "shift_msa",
     "scale_msa",
     "gate_msa",
@@ -87,50 +87,50 @@ constexpr std::array<const char*, ModBlockChunks> K_BLOCK_MOD_LAYOUT = {
     "scale_mlp",
     "gate_mlp",
 };
-constexpr std::array<int, 3> K_BLOCK_SCALE_CHUNKS = {
+constexpr std::array<int, 3> BLOCK_SCALE_CHUNKS = {
     ModScaleMsa, ModScaleMca, ModScaleMlp};
 enum FinalMod : int { ModFinalShift = 0, ModFinalScale, ModFinalChunks };
-constexpr std::array<const char*, ModFinalChunks> K_FINAL_MOD_LAYOUT = {
+constexpr std::array<const char*, ModFinalChunks> FINAL_MOD_LAYOUT = {
     "shift", "scale"};
 
-constexpr const char* K_DEFAULT_NORM_TAG = "franka_droid";
+constexpr const char* DEFAULT_NORM_TAG = "franka_droid";
 // The normalised action range the q01/q99 statistics map onto.
-constexpr float K_NORM_LO = -1.0f;
-constexpr float K_NORM_HI = 1.0f;
+constexpr float NORM_LO = -1.0f;
+constexpr float NORM_HI = 1.0f;
 
 // MolmoAct2VisionBackbone rounds float pixels onto the uint8 grid before the
 // ViT: x in [-1, 1] -> round((x + 1) / 2 * 255) / 255 * 2 - 1.
-constexpr float K_U8_MAX = 255.0f;
+constexpr float U8_MAX = 255.0f;
 
 // Sanity bounds that reject a crafted GGUF before any allocation is sized
 // from it. Far above any MolmoAct2 variant.
-constexpr int K_MAX_LAYERS = 512;
-constexpr int K_MAX_DIM = 65536;
-constexpr int K_MAX_VOCAB = 1 << 22;
-constexpr int K_MAX_CAMERAS = 16;
-constexpr int K_MAX_FLOW_STEPS = 1000;
+constexpr int MAX_LAYERS = 512;
+constexpr int MAX_DIM = 65536;
+constexpr int MAX_VOCAB = 1 << 22;
+constexpr int MAX_CAMERAS = 16;
+constexpr int MAX_FLOW_STEPS = 1000;
 // Keeps grid * grid (grid = image_size / patch_size, at most image_size) in
 // int range. MolmoAct2 uses 378.
-constexpr int K_MAX_IMAGE_SIZE = 4096;
-constexpr int K_MAX_PATCHES = K_MAX_IMAGE_SIZE * K_MAX_IMAGE_SIZE;
+constexpr int MAX_IMAGE_SIZE = 4096;
+constexpr int MAX_PATCHES = MAX_IMAGE_SIZE * MAX_IMAGE_SIZE;
 
 // PUBLIC ERROR-CODE CONTRACT: the JS wrapper matches this prefix to report
 // INVALID_CONFIG for a rejected embodiment request (see NATIVE_ERR_MARKERS in
 // src/index.ts). Keep it verbatim.
-constexpr const char* K_RESOLVE_WHO = "molmoact2ResolveNormTag:";
+constexpr const char* RESOLVE_WHO = "molmoact2ResolveNormTag:";
 
 // The part of an embodiment request that can be checked without a GGUF.
 void checkEmbodimentRequest(const VlaEmbodimentRequest& request) {
   if (request.cat_id >= 0) {
     throw std::invalid_argument(
-        std::string(K_RESOLVE_WHO) +
+        std::string(RESOLVE_WHO) +
         " embodiments are selected by norm tag, not by cat_id");
   }
-  if (request.num_cameras > K_MAX_CAMERAS) {
+  if (request.num_cameras > MAX_CAMERAS) {
     throw std::invalid_argument(
-        std::string(K_RESOLVE_WHO) + " num_cameras " +
+        std::string(RESOLVE_WHO) + " num_cameras " +
         std::to_string(request.num_cameras) + " is above the limit of " +
-        std::to_string(K_MAX_CAMERAS));
+        std::to_string(MAX_CAMERAS));
   }
 }
 
@@ -332,11 +332,11 @@ std::vector<float> molmoact2UnnormalizeActions(
     const float* row =
         trajectory + static_cast<size_t>(firstRow + r) * rowStride;
     for (int d = 0; d < dim; ++d) {
-      const float x = std::clamp(row[d], K_NORM_LO, K_NORM_HI);
+      const float x = std::clamp(row[d], NORM_LO, NORM_HI);
       out[static_cast<size_t>(r) * dim + d] =
           tag.action_mask[d] != 0
-              ? (x - K_NORM_LO) * (tag.action_q99[d] - tag.action_q01[d]) /
-                        (K_NORM_HI - K_NORM_LO) +
+              ? (x - NORM_LO) * (tag.action_q99[d] - tag.action_q01[d]) /
+                        (NORM_HI - NORM_LO) +
                     tag.action_q01[d]
               : x;
     }
@@ -417,8 +417,7 @@ struct PhaseSched {
 struct GraphCtx {
   std::vector<uint8_t> mem;
   ggml_context* ctx = nullptr;
-  explicit GraphCtx(
-      size_t graphSize, size_t tensorSlots = K_GRAPH_TENSOR_SLOTS) {
+  explicit GraphCtx(size_t graphSize, size_t tensorSlots = GRAPH_TENSOR_SLOTS) {
     mem.resize(
         ggml_tensor_overhead() * tensorSlots +
         ggml_graph_overhead_custom(graphSize, false));
@@ -614,9 +613,7 @@ namespace {
 
 // ── Loading ─────────────────────────────────────────────────────────────────
 
-std::string key(const char* suffix) {
-  return std::string(K_ARCH) + "." + suffix;
-}
+std::string key(const char* suffix) { return std::string(ARCH) + "." + suffix; }
 
 int requireInt(gguf_context* g, const char* suffix) {
   return static_cast<int>(ggufRequireU32(g, key(suffix), LOAD_WHO));
@@ -756,8 +753,8 @@ void readHparams(MolmoAct2ModelInternal& m) {
         "MolmoAct2: only expert.context_norm=true with "
         "expert.causal_attn=false is supported");
   }
-  requireLayout(g, "expert.modulation_layout", K_BLOCK_MOD_LAYOUT);
-  requireLayout(g, "expert.final_modulation_layout", K_FINAL_MOD_LAYOUT);
+  requireLayout(g, "expert.modulation_layout", BLOCK_MOD_LAYOUT);
+  requireLayout(g, "expert.final_modulation_layout", FINAL_MOD_LAYOUT);
   h.max_action_dim = requireInt(g, "max_action_dim");
   h.max_action_horizon = requireInt(g, "max_action_horizon");
 
@@ -816,7 +813,7 @@ void readNormTags(MolmoAct2ModelInternal& m) {
         t.action_dim > 0 && t.action_dim <= m.hp.max_action_dim &&
         t.action_horizon > 0 && t.action_horizon <= m.hp.max_action_horizon &&
         t.n_action_steps > 0 && m.hp.n_obs_steps > 0 && t.num_cameras >= 0 &&
-        t.num_cameras <= K_MAX_CAMERAS &&
+        t.num_cameras <= MAX_CAMERAS &&
         m.hp.n_obs_steps - 1 + t.n_action_steps <= t.action_horizon &&
         t.action_q01.size() == dim && t.action_q99.size() == dim &&
         t.action_mask.size() == dim;
@@ -824,7 +821,7 @@ void readNormTags(MolmoAct2ModelInternal& m) {
       throw std::runtime_error(
           "MolmoAct2: norm tag '" + name + "' is out of range or inconsistent");
     }
-    if (name == K_DEFAULT_NORM_TAG) {
+    if (name == DEFAULT_NORM_TAG) {
       m.active_tag = m.norm_tags.size();
     }
     m.norm_tags.push_back(std::move(t));
@@ -846,20 +843,20 @@ void validateHparams(const MolmoAct2Hparams& h) {
   const int pooledH = h.pool_h > 0 ? (grid + h.pool_h - 1) / h.pool_h : 0;
   const int pooledW = h.pool_w > 0 ? (grid + h.pool_w - 1) / h.pool_w : 0;
   bool ok =
-      inRange(h.vision_num_layers, K_MAX_LAYERS) &&
-      inRange(h.text_num_layers, K_MAX_LAYERS) &&
-      inRange(h.vision_hidden_size, K_MAX_DIM) &&
-      inRange(h.vision_num_heads, K_MAX_DIM) &&
-      inRange(h.vision_patch_size, K_MAX_DIM) &&
-      inRange(h.vision_image_size, K_MAX_IMAGE_SIZE) &&
-      inRange(h.vision_num_patches, K_MAX_PATCHES) &&
+      inRange(h.vision_num_layers, MAX_LAYERS) &&
+      inRange(h.text_num_layers, MAX_LAYERS) &&
+      inRange(h.vision_hidden_size, MAX_DIM) &&
+      inRange(h.vision_num_heads, MAX_DIM) &&
+      inRange(h.vision_patch_size, MAX_DIM) &&
+      inRange(h.vision_image_size, MAX_IMAGE_SIZE) &&
+      inRange(h.vision_num_patches, MAX_PATCHES) &&
       imagePatchElems(h) <= std::numeric_limits<int>::max() &&
-      inRange(h.text_hidden_size, K_MAX_DIM) &&
-      inRange(h.text_num_heads, K_MAX_DIM) &&
-      inRange(h.text_num_kv_heads, K_MAX_DIM) &&
-      inRange(h.text_head_dim, K_MAX_DIM) &&
-      inRange(h.text_embd_rows, K_MAX_VOCAB) && inRange(h.pool_h, K_MAX_DIM) &&
-      inRange(h.pool_w, K_MAX_DIM) && inRange(h.pool_num_heads, K_MAX_DIM) &&
+      inRange(h.text_hidden_size, MAX_DIM) &&
+      inRange(h.text_num_heads, MAX_DIM) &&
+      inRange(h.text_num_kv_heads, MAX_DIM) &&
+      inRange(h.text_head_dim, MAX_DIM) &&
+      inRange(h.text_embd_rows, MAX_VOCAB) && inRange(h.pool_h, MAX_DIM) &&
+      inRange(h.pool_w, MAX_DIM) && inRange(h.pool_num_heads, MAX_DIM) &&
       h.vision_image_size % h.vision_patch_size == 0 &&
       grid * grid == h.vision_num_patches &&
       h.vision_num_heads * h.vision_head_dim == h.vision_hidden_size &&
@@ -872,23 +869,23 @@ void validateHparams(const MolmoAct2Hparams& h) {
       // The action expert block i cross-attends to LLM layer i's K/V.
       h.expert_num_layers == h.text_num_layers &&
       h.expert_context_kv_dim == h.text_num_kv_heads * h.text_head_dim &&
-      inRange(h.expert_hidden_size, K_MAX_DIM) &&
-      inRange(h.expert_num_heads, K_MAX_DIM) &&
-      inRange(h.expert_ffn_length, K_MAX_DIM) &&
+      inRange(h.expert_hidden_size, MAX_DIM) &&
+      inRange(h.expert_num_heads, MAX_DIM) &&
+      inRange(h.expert_ffn_length, MAX_DIM) &&
       h.expert_num_heads * h.expert_head_dim == h.expert_hidden_size &&
       // Half-split RoPE and the [sin | cos] time embedding need even dims.
       h.expert_head_dim % 2 == 0 && h.expert_timestep_embed_dim % 2 == 0 &&
-      inRange(h.expert_timestep_embed_dim / 2 - 1, K_MAX_DIM) &&
+      inRange(h.expert_timestep_embed_dim / 2 - 1, MAX_DIM) &&
       h.expert_timestep_max_period > 0.0f &&
-      inRange(h.max_action_dim, K_MAX_DIM) &&
-      inRange(h.max_action_horizon, K_MAX_DIM) &&
-      inRange(h.flow_num_steps, K_MAX_FLOW_STEPS);
+      inRange(h.max_action_dim, MAX_DIM) &&
+      inRange(h.max_action_horizon, MAX_DIM) &&
+      inRange(h.flow_num_steps, MAX_FLOW_STEPS);
   for (int l : h.vision_feature_layers) {
     ok = ok && l >= 0 && l < h.vision_num_layers;
   }
   if (h.depth_enabled) {
-    ok = ok && inRange(h.depth_num_tokens, K_MAX_VOCAB) &&
-         inRange(h.depth_max_decode_steps, K_MAX_VOCAB) &&
+    ok = ok && inRange(h.depth_num_tokens, MAX_VOCAB) &&
+         inRange(h.depth_max_decode_steps, MAX_VOCAB) &&
          h.depth_code_token >= 0 && !h.depth_gate_token_ids.empty();
   }
   if (!ok) {
@@ -1283,7 +1280,7 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
     throw std::runtime_error("MolmoAct2: gguf_init_from_file failed: " + path);
   }
   const std::string arch = ggufGetStrOr(m->gguf, "general.architecture", "");
-  if (arch != K_ARCH) {
+  if (arch != ARCH) {
     throw std::runtime_error(
         "MolmoAct2: expected general.architecture=molmoact2, got '" + arch +
         "'");
@@ -1500,9 +1497,9 @@ std::vector<float> runVision(
   const int nTok = h.tokens_per_image * nc;
   const int grid = h.vision_image_size / h.vision_patch_size;
 
-  GraphCtx g(K_VISION_GRAPH_SIZE);
+  GraphCtx g(VISION_GRAPH_SIZE);
   ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, K_VISION_GRAPH_SIZE, false);
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, VISION_GRAPH_SIZE, false);
   std::vector<Readback> rb;
   auto wantCam = [&](const std::string& stem, ggml_tensor* t) {
     for (int c = 0; c < nc; ++c) {
@@ -1604,9 +1601,9 @@ std::vector<float> runVision(
   std::vector<float> pxHost(in.pixel_values, in.pixel_values + pxCount);
   if (h.vision_requantize_uint8) {
     for (float& p : pxHost) {
-      const float u8 = std::clamp(
-          std::nearbyint((p + 1.0f) * 0.5f * K_U8_MAX), 0.0f, K_U8_MAX);
-      p = u8 / K_U8_MAX * 2.0f - 1.0f;
+      const float u8 =
+          std::clamp(std::nearbyint((p + 1.0f) * 0.5f * U8_MAX), 0.0f, U8_MAX);
+      p = u8 / U8_MAX * 2.0f - 1.0f;
     }
   }
   ggml_backend_tensor_set(px, pxHost.data(), 0, pxCount * sizeof(float));
@@ -1668,9 +1665,9 @@ int32_t runText(
   const int nkv = h.text_num_kv_heads;
   const int nTok = h.tokens_per_image * in.n_cameras;
 
-  GraphCtx g(K_TEXT_GRAPH_SIZE);
+  GraphCtx g(TEXT_GRAPH_SIZE);
   ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, K_TEXT_GRAPH_SIZE, false);
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, TEXT_GRAPH_SIZE, false);
   std::vector<Readback> rb;
   auto want = [&](const std::string& name, ggml_tensor* t) {
     if (in.capture.count(name) != 0) {
@@ -1776,7 +1773,7 @@ int32_t runText(
         ggml_view_2d(ctx, x, td, 1, x->nb[1], x->nb[1] * (s - 1));
     ggml_tensor* logits =
         textMulMat(ctx, m.lm_head, rmsNorm(ctx, last, m.output_norm, eps));
-    if (in.capture.count(K_DEPTH_LOGITS_CAPTURE) != 0) {
+    if (in.capture.count(DEPTH_LOGITS_CAPTURE) != 0) {
       markOut(gf, rb, "depth.step_0.logits", logits);
     }
     nextToken = ggml_argmax(ctx, logits);
@@ -1905,9 +1902,9 @@ void runDepthDecode(
 
   // One graph serves every step: the attention spans the whole cache and the
   // mask hides the rows not written yet.
-  GraphCtx g(K_TEXT_GRAPH_SIZE);
+  GraphCtx g(TEXT_GRAPH_SIZE);
   ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, K_TEXT_GRAPH_SIZE, false);
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, TEXT_GRAPH_SIZE, false);
   ggml_tensor* tok = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1);
   setInput(tok, "depth_token");
   ggml_tensor* pos = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1);
@@ -1986,7 +1983,7 @@ void runDepthDecode(
 
   std::vector<float> maskHost(cap, -INFINITY);
   std::fill_n(maskHost.begin(), s, 0.0f);
-  const bool wantLogits = in.capture.count(K_DEPTH_LOGITS_CAPTURE) != 0;
+  const bool wantLogits = in.capture.count(DEPTH_LOGITS_CAPTURE) != 0;
   const Readback logitsRb{
       "", logits, 0, static_cast<size_t>(h.text_vocab_size)};
   int32_t cur = firstToken;
@@ -2301,11 +2298,10 @@ void runExpertGraph(
   const int td = h.expert_timestep_embed_dim;
 
   const size_t graphSize =
-      K_EXPERT_NODES_FIXED +
-      static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK +
+      EXPERT_NODES_FIXED + static_cast<size_t>(nl) * EXPERT_NODES_PER_BLOCK +
       static_cast<size_t>(nSteps) *
-          (K_EXPERT_NODES_PER_STEP +
-           static_cast<size_t>(nl) * K_EXPERT_NODES_PER_BLOCK_STEP);
+          (EXPERT_NODES_PER_STEP +
+           static_cast<size_t>(nl) * EXPERT_NODES_PER_BLOCK_STEP);
   // A capturing call builds a throwaway graph; either way, a new graph
   // reallocates sched_expert, so the cached one is dropped.
   const bool capture = !in.capture.empty();
@@ -2370,7 +2366,7 @@ void runExpertGraph(
     return v;
   };
   const std::vector<float> onePlusBlockHost = onePlus(
-      ModBlockChunks, K_BLOCK_SCALE_CHUNKS.data(), K_BLOCK_SCALE_CHUNKS.size());
+      ModBlockChunks, BLOCK_SCALE_CHUNKS.data(), BLOCK_SCALE_CHUNKS.size());
   const int finalScale = ModFinalScale;
   const std::vector<float> onePlusFinalHost =
       onePlus(ModFinalChunks, &finalScale, 1);
@@ -2442,14 +2438,13 @@ MolmoAct2NormSelection molmoact2ResolveNormTag(
         });
     if (it == tags.end()) {
       throw std::invalid_argument(
-          std::string(K_RESOLVE_WHO) + " unknown norm tag '" + request.tag +
-          "'");
+          std::string(RESOLVE_WHO) + " unknown norm tag '" + request.tag + "'");
     }
     sel.index = static_cast<size_t>(it - tags.begin());
   }
   if (sel.index >= tags.size()) {
     throw std::invalid_argument(
-        std::string(K_RESOLVE_WHO) + " no norm tag is loaded");
+        std::string(RESOLVE_WHO) + " no norm tag is loaded");
   }
   const MolmoAct2NormTag& tag = tags[sel.index];
   sel.num_cameras =
@@ -2458,7 +2453,7 @@ MolmoAct2NormSelection molmoact2ResolveNormTag(
   // checkpoint), so the limit has to come from the caller.
   if (sel.num_cameras <= 0) {
     throw std::invalid_argument(
-        std::string(K_RESOLVE_WHO) + " norm tag '" + tag.tag +
+        std::string(RESOLVE_WHO) + " norm tag '" + tag.tag +
         "' stores no camera count, pass numCameras with it");
   }
   return sel;
@@ -2471,7 +2466,7 @@ MolmoAct2Model::MolmoAct2Model(
     : impl_(loadModel(
           ggufPath, forceCpu, backendsDir, backendOverride, embodiment)) {
   const MolmoAct2Hparams& h = impl_->hp;
-  hparams_.architecture = K_ARCH;
+  hparams_.architecture = ARCH;
   hparams_.max_action_dim = h.max_action_dim;
   hparams_.vision_image_size = h.vision_image_size;
   hparams_.state_input_mode = VlaHparamsGeneric::StateInputMode::Discrete;
@@ -2505,7 +2500,7 @@ MolmoAct2PrefillOutput
 MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
   const MolmoAct2Hparams& h = impl_->hp;
   if (input.pixel_values == nullptr || input.token_ids == nullptr ||
-      input.n_cameras <= 0 || input.n_cameras > K_MAX_CAMERAS ||
+      input.n_cameras <= 0 || input.n_cameras > MAX_CAMERAS ||
       input.n_tokens <= 0 || input.n_tokens > impl_->max_position_embeddings) {
     throw std::invalid_argument("MolmoAct2::prefill: invalid input sizes");
   }
@@ -2664,8 +2659,8 @@ bool MolmoAct2Model::infer(
   const MolmoAct2Hparams& h = impl_->hp;
   if (images == nullptr || langTokens == nullptr || noise == nullptr ||
       actionsOut == nullptr || nActionsOut == nullptr || nImages < 1 ||
-      nImages > K_MAX_CAMERAS || langLen < 1 ||
-      imgWidth != h.vision_image_size || imgHeight != h.vision_image_size) {
+      nImages > MAX_CAMERAS || langLen < 1 || imgWidth != h.vision_image_size ||
+      imgHeight != h.vision_image_size) {
     return false;
   }
   for (int c = 0; c < nImages; ++c) {

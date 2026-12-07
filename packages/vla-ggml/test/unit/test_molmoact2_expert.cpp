@@ -140,7 +140,7 @@ TEST(MolmoAct2ExpertHelpers, ResolveNormTagSelectsByTagOnly) {
   constexpr int droidCameras = 3;
   constexpr int bridgeCameras = 1;
   constexpr int cameraOverride = 2;
-  // Above K_MAX_CAMERAS (16) in molmoact2.cpp.
+  // Above MAX_CAMERAS (16) in molmoact2.cpp.
   constexpr int tooManyCameras = 17;
   constexpr size_t droid = 0;
   constexpr size_t bridge = 1;
