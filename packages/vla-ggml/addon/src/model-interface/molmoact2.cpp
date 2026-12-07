@@ -48,12 +48,21 @@ constexpr const char* DEPTH_LOGITS_CAPTURE = "depth.logits";
 // runExpert() capture of the per-layer depth gates the expert graph computed.
 constexpr const char* DEPTH_GATE_CAPTURE = "expert.depth_gate";
 
-// Upper bounds on graph nodes per phase: about 35 nodes per ViT block and 45
-// per text block, with headroom for the connector, captures and leaves.
-constexpr size_t VISION_GRAPH_SIZE = 4096;
-constexpr size_t TEXT_GRAPH_SIZE = 8192;
-// Tensor-struct slots in each graph's no_alloc context.
+// Graph nodes per phase: about 35 nodes per ViT block and 45 per text block,
+// so the per-block budget leaves headroom, and the fixed part covers the
+// connector, embeddings, captures and leaves. The size grows with the layer
+// count, so a GGUF with more layers than the shipped 36-block model gets a
+// big enough graph instead of a GGML_ASSERT at graph build. The MIN values
+// are the fixed sizes that model used.
+constexpr size_t PHASE_NODES_PER_BLOCK = 64;
+constexpr size_t PHASE_NODES_FIXED = 2048;
+constexpr size_t VISION_GRAPH_MIN = 4096;
+constexpr size_t TEXT_GRAPH_MIN = 8192;
+// Tensor-struct slots in each graph's no_alloc context: views and reshapes
+// add tensors that are not graph nodes, so phases keep two slots per node
+// (16384 for the 8192-node text graph).
 constexpr size_t GRAPH_TENSOR_SLOTS = 16384;
+constexpr size_t TENSOR_SLOTS_PER_NODE = 2;
 // The expert graph unrolls every flow step. Measured 73 nodes per block per
 // step for the 36-block model; the bounds leave headroom, and the fixed part
 // covers the context projection, time MLP, per-step embed and final layer,
@@ -417,6 +426,17 @@ struct PhaseSched {
 
 // Graph context sized for struct space only (no_alloc); the allocator places
 // the data.
+size_t phaseGraphSize(int numLayers, size_t minSize) {
+  return std::max(
+      minSize,
+      PHASE_NODES_FIXED +
+          static_cast<size_t>(numLayers) * PHASE_NODES_PER_BLOCK);
+}
+
+size_t phaseTensorSlots(size_t graphSize) {
+  return std::max(GRAPH_TENSOR_SLOTS, graphSize * TENSOR_SLOTS_PER_NODE);
+}
+
 struct GraphCtx {
   std::vector<uint8_t> mem;
   ggml_context* ctx = nullptr;
@@ -1545,9 +1565,11 @@ std::vector<float> runVision(
   const int nTok = h.tokens_per_image * nc;
   const int grid = h.vision_image_size / h.vision_patch_size;
 
-  GraphCtx g(VISION_GRAPH_SIZE);
+  const size_t graphSize =
+      phaseGraphSize(h.vision_num_layers, VISION_GRAPH_MIN);
+  GraphCtx g(graphSize, phaseTensorSlots(graphSize));
   ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, VISION_GRAPH_SIZE, false);
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, graphSize, false);
   std::vector<Readback> rb;
   auto wantCam = [&](const std::string& stem, ggml_tensor* t) {
     for (int c = 0; c < nc; ++c) {
@@ -1854,9 +1876,10 @@ int32_t runText(
   const int kvd = nkv * hd;
   const int nTok = h.tokens_per_image * in.n_cameras;
 
-  GraphCtx g(TEXT_GRAPH_SIZE);
+  const size_t graphSize = phaseGraphSize(h.text_num_layers, TEXT_GRAPH_MIN);
+  GraphCtx g(graphSize, phaseTensorSlots(graphSize));
   ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, TEXT_GRAPH_SIZE, false);
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, graphSize, false);
   std::vector<Readback> rb;
   auto want = [&](const std::string& name, ggml_tensor* t) {
     if (in.capture.count(name) != 0) {
@@ -2032,9 +2055,10 @@ void runDepthDecode(
   // mask hides the rows not written yet. A step writes its K and V twice:
   // into `k` and `v` for the expert, and into `attn_k` and `attn_v`, which
   // its own attention then reads without a copy.
-  GraphCtx g(TEXT_GRAPH_SIZE);
+  const size_t graphSize = phaseGraphSize(h.text_num_layers, TEXT_GRAPH_MIN);
+  GraphCtx g(graphSize, phaseTensorSlots(graphSize));
   ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, TEXT_GRAPH_SIZE, false);
+  ggml_cgraph* gf = ggml_new_graph_custom(ctx, graphSize, false);
   ggml_tensor* tok = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1);
   setInput(tok, "depth_token");
   ggml_tensor* pos = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1);
