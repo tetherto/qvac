@@ -10,8 +10,9 @@
   CUDA flash attention also compiles the `q8_0-q4_0`, `f16-q8_0`, `f16-q4_0`
   and `q4_1-q4_1` K/V pairs, where other pairs convert K and V to f16 first;
   the Windows x64 CUDA module builds NVRTC fusion, as Linux does; and the port
-  gains the opt-in `coreml-ffn` feature. The Windows CUDA module now loads
-  `nvrtc64_*.dll` from `%CUDA_PATH%\bin\x64`; without it the module is skipped
+  gains the opt-in `coreml-ffn` feature. The Windows CUDA module now also needs
+  `nvrtc64_*.dll` in the CUDA toolkit's `bin\x64` (`CUDA_PATH` or
+  `CUDA_PATH_V*`), where it finds cudart; without it the module does not load
   and backend selection falls back to Vulkan.
 
 ### Added
