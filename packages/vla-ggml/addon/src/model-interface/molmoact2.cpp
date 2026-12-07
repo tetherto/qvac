@@ -1694,20 +1694,21 @@ std::vector<float> runVision(
 
 // ── K/V store ───────────────────────────────────────────────────────────────
 
-// Spare rows a store may keep past the prefix: the decode budget with depth
+// Rows a store holds past the prompt: the decode budget with depth
 // reasoning, none without.
-int kvStoreMaxSpare(const MolmoAct2Hparams& h) {
+int kvStoreSpare(const MolmoAct2Hparams& h) {
   return h.depth_enabled ? h.depth_max_decode_steps : 0;
 }
 
-// Makes the store hold `rows` prefix rows. One that fits with no more spare
-// rows than kvStoreMaxSpare is kept, so the expert graph built on it is too;
-// otherwise both are dropped and the store is allocated for `capacity` rows.
-void ensureKvStore(MolmoAct2ModelInternal& m, int rows, int capacity) {
+// Keeps a store whose capacity is within [minCapacity, maxCapacity], and
+// with it the expert graph built on it; otherwise drops both and allocates
+// the store for `capacity` rows.
+void ensureKvStore(
+    MolmoAct2ModelInternal& m, int minCapacity, int maxCapacity, int capacity) {
   KvStore& c = m.kv_store;
   const MolmoAct2Hparams& h = m.hp;
-  const int spare = c.capacity - rows;
-  if (c.buf != nullptr && spare >= 0 && spare <= kvStoreMaxSpare(h)) {
+  if (c.buf != nullptr && c.capacity >= minCapacity &&
+      c.capacity <= maxCapacity) {
     return;
   }
   m.expert_graph = ExpertGraph{};
@@ -2008,6 +2009,10 @@ void runDepthDecode(
   const int kvd = nkv * hd;
   const KvStore& store = m.kv_store;
   const int cap = store.capacity;
+  if (cap < s + h.depth_max_decode_steps) {
+    throw std::runtime_error(
+        "MolmoAct2: K/V store too small for the depth decode");
+  }
 
   // One graph serves every step: the attention spans the whole store and the
   // mask hides the rows not written yet. A step writes its K and V twice:
@@ -2458,8 +2463,8 @@ void buildExpertGraph(
 int hostPrefixCapacity(
     const MolmoAct2Hparams& h, const MolmoAct2PrefillOutput& p) {
   const int decoded =
-      std::min(static_cast<int>(p.depth_tokens.size()), kvStoreMaxSpare(h));
-  return p.n_tokens - decoded + kvStoreMaxSpare(h);
+      std::min(static_cast<int>(p.depth_tokens.size()), kvStoreSpare(h));
+  return p.n_tokens - decoded + kvStoreSpare(h);
 }
 
 // Host inputs of the depth gate nodes for one prefix, see buildExpertGraph.
@@ -2543,8 +2548,10 @@ void runExpertGraph(
   // reallocates sched_expert, so the cached one is dropped.
   const bool capture = !in.capture.empty();
   if (!pre.kv_on_device) {
-    // Drops the cached graph when the store has to be reallocated.
-    ensureKvStore(m, s, hostPrefixCapacity(h, pre));
+    // A host prefix fits any store with room for it and no more spare rows
+    // than the decode budget, so one decoded to another length keeps the
+    // store and the cached graph.
+    ensureKvStore(m, s, s + kvStoreSpare(h), hostPrefixCapacity(h, pre));
     writeKvStore(m.kv_store, pre);
   }
   const int cap = m.kv_store.capacity;
@@ -2772,7 +2779,7 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
         std::to_string(input.n_cameras) + " cameras");
   }
 
-  const int capacity = input.n_tokens + kvStoreMaxSpare(h);
+  const int capacity = input.n_tokens + kvStoreSpare(h);
   if (capacity > impl_->max_position_embeddings) {
     throw std::invalid_argument(
         "MolmoAct2::prefill: prompt too long for depth reasoning");
@@ -2781,7 +2788,9 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
   MolmoAct2PrefillOutput out;
   out.n_tokens = input.n_tokens;
   out.kv_dim = h.text_num_kv_heads * h.text_head_dim;
-  ensureKvStore(*impl_, input.n_tokens, capacity);
+  // Exactly the prompt plus the decode budget: the decode writes up to the
+  // last row, and the expert graph stays keyed on the prompt length.
+  ensureKvStore(*impl_, capacity, capacity, capacity);
   // The text graph rewrites the rows: an earlier output that points at the
   // store is stale from here on.
   out.kv_epoch = ++impl_->kv_store.epoch;

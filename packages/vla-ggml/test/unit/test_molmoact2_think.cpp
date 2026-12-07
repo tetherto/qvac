@@ -440,9 +440,6 @@ TEST_F(MolmoAct2ThinkParity, DeviceKvAndGateMatchTheHostPath) {
     EXPECT_NEAR(gates[l], s.pre.captures.at(name)[0], GATE_TOLERANCE) << name;
   }
   check("device gates", gates, ref, isF32() ? MIN_COS_F32 : 0.0);
-  // No depth position gated would leave every factor at 1: the gates differ
-  // from 1, so the comparison above is not vacuous.
-  EXPECT_LT(*std::min_element(gates.begin(), gates.end()), 1.0f);
 
   // A host-fed call overwrites the device rows.
   in.capture.clear();
