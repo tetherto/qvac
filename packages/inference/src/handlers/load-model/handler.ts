@@ -70,11 +70,9 @@ export async function handleLoadModel(
 
   const requestId = request.requestId ?? generateRandomRequestId()
   const sessionId = resolveSessionId(request)
-  // The handler `modelId` is derived from the config hash below — it
-  // isn't known until after `resolveConfig` runs. The registry context
-  // is opened with `modelId: undefined` so a cancel-by-modelId fired
-  // before the load completes is a clean no-op (rather than matching a
-  // half-built entry). Cancel-by-`requestId` works from `begin(...)` on.
+  // The registry context is opened without a `modelId`, so a cancel by
+  // model ID fired before the load completes is a no-op instead of matching
+  // a half-built entry. Cancel by `requestId` works from `begin(...)` on.
   await using ctx = await getRequestRegistry().begin({
     requestId,
     sessionId,

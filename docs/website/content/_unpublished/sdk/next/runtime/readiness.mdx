@@ -62,7 +62,7 @@ The SDK does not retry, restart the worker or reload models on its own.
 
 Every state names the runtime it describes with `runtimeId`. A new runtime starts with a new `runtimeId` and no models, so a stored state whose `runtimeId` differs from the current one no longer applies, even when a model ID repeats.
 
-When the worker ends, `watchReadiness()` yields one last state with `runtime.state: 'stopped'`, the reason and the error code, every capability `registered` and every model that was loading or ready `unloaded`, and then ends. If the worker fails to start, the call throws `WorkerStartupError` instead. Aborting the watch's `signal` ends it without a `stopped` state.
+When the worker ends, `watchReadiness()` from `@qvac/sdk` yields one last state with `runtime.state: 'stopped'`, the reason and the error code, every capability `registered` and every model that was loading or ready `unloaded`, and then ends. If the worker fails to start, the call throws `WorkerStartupError` instead. Aborting the watch's `signal` ends it without a `stopped` state.
 
 ## Hosts
 
@@ -70,7 +70,9 @@ When the worker ends, `watchReadiness()` yields one last state with `runtime.sta
 | --- | --- |
 | Node.js, Electron, Pear | The worker runs in a child process. A crash or `close()` ends the watch with a `stopped` state. |
 | React Native and Expo | The worker runs as a worklet in the app. A worklet that stops ends the watch the same way. |
-| Bare | The SDK client is not available. Use `getReadiness()` and `watchReadiness()` from `@qvac/inference`, which report the same states. The engine's `close()` ends the watch without a `stopped` state, because the caller closed it, and the next call starts a runtime with a new `runtimeId`. |
+| Python | `watch_readiness()` reports no `stopped` state. When the worker ends, the watch raises `WorkerCrashedError`, or `WorkerShutdownError` after `close()`. |
+| Kotlin | `watchReadiness()` reports no `stopped` state. When the worker ends, the flow fails with an exception. |
+| Bare | `@qvac/sdk` is not available. Use `getReadiness()` and `watchReadiness()` from `@qvac/inference`, which report the same states. The engine's `close()` ends the watch without a `stopped` state, because the caller closed it, and the next call starts a runtime with a new `runtimeId`. |
 
 ## Example
 

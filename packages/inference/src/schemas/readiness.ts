@@ -9,7 +9,7 @@ export const readinessReasonSchema = z
       '`load-cancelled`: the load was cancelled or hit its deadline. `unloaded`: the last lease was released. ' +
       '`runtime-crashed`: the runtime that held the model stopped unexpectedly. ' +
       '`runtime-shutdown`: the runtime that held the model was closed. ' +
-      'The SDK client reports the two runtime reasons when it sees its worker end.'
+      '`@qvac/sdk` reports the two runtime reasons when it sees its worker end.'
   )
 
 export const runtimeStateSchema = z.enum([...lifecycleStateSchema.options, 'stopped'])
@@ -23,7 +23,7 @@ export const runtimeReadinessSchema = z.object({
     ),
   state: runtimeStateSchema.describe(
     'Lifecycle state. Work runs only while `active`; while suspended no capability is ready. ' +
-      '`stopped` is reported only by the SDK client, in the last state of a watch whose worker ended; ' +
+      '`stopped` is reported only by `@qvac/sdk`, in the last state of a watch whose worker ended; ' +
       'the next call starts a runtime with a new `runtimeId`.'
   ),
   reason: readinessReasonSchema
