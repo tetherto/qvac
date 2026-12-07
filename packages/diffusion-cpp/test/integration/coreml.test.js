@@ -7,7 +7,7 @@ const proc = require('bare-process')
 const test = require('brittle')
 const binding = require('../../binding')
 const ImgStableDiffusion = require('../../index')
-const { assessFit } = require('../../fit')
+const { assessFit } = require('../../index')
 const { ensureModelPath, loadManifest, verifyModelFileOnce, isPng } = require('./utils')
 const { waitForLogEvidence } = require('./abot-guards')
 

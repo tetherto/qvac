@@ -51,11 +51,13 @@ void indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
   const int half_dim = dModel / 2;
 
   for (int table_pos = 0; table_pos < maxLen; table_pos++) {
+    float* row =
+        data + static_cast<size_t>(table_pos) * static_cast<size_t>(dModel);
     for (int i = 0; i < half_dim; i++) {
       float freq = powf(10000.0F, -((float)i / (half_dim - 1)));
       float angle = table_pos * freq;
-      data[table_pos * dModel + i] = sinf(angle);
-      data[table_pos * dModel + (i + half_dim)] = cosf(angle);
+      row[i] = sinf(angle);
+      row[i + half_dim] = cosf(angle);
     }
   }
 }
@@ -681,18 +683,20 @@ bool nmtDecodeGraph(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
       max_pos = std::max(max_pos, static_cast<int>(batch.pos[i]));
     }
     const int table_size = max_pos + offset + 1;
+    const size_t dim = static_cast<size_t>(d_model);
+    const size_t row = static_cast<size_t>(max_pos + offset);
 
-    std::vector<float> pos_table(d_model * table_size);
+    std::vector<float> pos_table(dim * (row + 1));
     indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
         pos_table.data(), d_model, table_size);
 
-    std::vector<float> pos_embeds(static_cast<size_t>(d_model) * n_tokens);
+    std::vector<float> pos_embeds(dim * static_cast<size_t>(n_tokens));
     for (int i = 0; i < n_tokens; ++i) {
-      const int actual_pos = batch.pos[i] + offset;
+      const size_t pos_row = static_cast<size_t>(batch.pos[i] + offset);
       std::copy(
-          pos_table.begin() + actual_pos * d_model,
-          pos_table.begin() + (actual_pos + 1) * d_model,
-          pos_embeds.begin() + static_cast<size_t>(i) * d_model);
+          pos_table.begin() + pos_row * dim,
+          pos_table.begin() + (pos_row + 1) * dim,
+          pos_embeds.begin() + static_cast<size_t>(i) * dim);
     }
 
     ggml_backend_tensor_set(
@@ -710,8 +714,7 @@ bool nmtDecodeGraph(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
         kq_mask, mask.data(), 0, sizeof(float) * mask.size());
   }
 
-  // Use optimal thread count based on available CPU cores
-  return ggml_graph_compute_helper(sched, gf, get_optimal_thread_count());
+  return ggml_graph_compute_helper(sched, gf);
 }
 
 bool nmtDecodeInternal(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {

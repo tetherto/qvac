@@ -193,6 +193,13 @@ See the [API reference](docs/api.md) for every method and output payload, and
 
 ## Development
 
+From the repository root, run `pnpm install --ignore-scripts` to link the local
+`decoder-audio` used by the decoding examples. Build and stage the host
+`@qvac/fabric` platform package before building ASR in the workspace.
+
+For a standalone ASR build using published npm dependencies, run the following
+from `packages/asr-ggml`.
+
 ```bash
 git submodule update --init --recursive
 npm install

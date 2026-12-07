@@ -163,6 +163,8 @@ class VideoStableDiffusion {
             // Image-only sidecars and tiny-autoencoder overrides stay disabled in video mode.
             taesdPath: '',
             coremlUnetPath: '',
+            coremlDiffusionPath: '',
+            coremlTextEncoderPath: '',
             coremlTaeDecoderPath: '',
             clipVisionPath: this._files.clipVision || '',
             esrganPath: this._files.esrgan || '',

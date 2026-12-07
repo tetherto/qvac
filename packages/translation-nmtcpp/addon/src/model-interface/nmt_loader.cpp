@@ -992,7 +992,7 @@ static bool nmt_model_load(struct nmt_model_loader* loader, nmt_context& ctx) {
       const int d_model = hparams.n_text_state;           // 512
       const int max_pos = model.m_encoder_pos_emb->ne[1]; // 1024
 
-      std::vector<float> pos_emb_data(d_model * max_pos);
+      std::vector<float> pos_emb_data(static_cast<size_t>(d_model) * max_pos);
       indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
           pos_emb_data.data(), d_model, max_pos);
       size_t bytes_to_copy = pos_emb_data.size() * sizeof(float);

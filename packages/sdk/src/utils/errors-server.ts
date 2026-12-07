@@ -1222,4 +1222,8 @@ export class ModelRegistryModelNotFoundError extends QvacErrorBase {
   }
 }
 
-export { RpcServerOperationError, ModelRegistryBusyError } from '@qvac/inference/surface'
+export {
+  RpcServerOperationError,
+  ModelRegistryBusyError,
+  CleanupStorageFailedError
+} from '@qvac/inference/surface'

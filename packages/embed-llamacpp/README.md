@@ -494,6 +494,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // one row per device the model is assigned to, then the host CPU
 fit.devices[0] // { id, name, unified, usedBytes, freeBytes, totalBytes }
 fit.stats // { ctxSize, gpuLayers }
+fit.reason // set when `unknown`, e.g. 'cpu-load'
 ```
 
 Each device row gives the memory the load takes on that device, as `usedBytes`, and the device's free and total memory. `id` is the PCI bus ID when the backend reports one, and the device name otherwise. `unified` is true for memory the host owns: the CPU, an integrated GPU, a GPU that shares the host's memory, Android's OpenCL GPU, and a device that reports no memory of its own, which takes the host's figures. With `load_mode: 'mmap'`, the host row leaves out the mapped weights, which the OS can evict.
@@ -502,7 +503,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 
 `stats` is the load as the fit resolved it. On `fits`, `ctxSize` and `gpuLayers` are the context and GPU layer count the fitter settled on, which can be smaller than the load asked for. On `does-not-fit` they are the ones the load asked for.
 
-`status` is `unknown` for a load the fitter cannot project: one placed on the CPU, one with a LoRA adapter or a `projectionModel`, one with `fit` turned off, or one the fitter cannot break down per device, the host CPU included. `devices` is then empty and `stats` is `{}`. Projector options without a `projectionModel` reject, as the load refuses them.
+`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a `projectionModel`, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, and `host-device-unavailable` when there is no host CPU row to report. `devices` is then empty and `stats` is `{}`. Projector options without a `projectionModel` reject, as the load refuses them.
 
 The projection reads the model's vocabulary, and llama asserts on a vocabulary it finds inconsistent. An assert aborts the process instead of rejecting, so take the model from a source you trust, or call `assessFit` behind a process boundary.
 
@@ -510,9 +511,14 @@ The projection reads the model's vocabulary, and llama asserts on a vocabulary i
 
 Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices the load claimed, so the answer is for that exact placement. Leave it unset for a projection that can place the model itself.
 
-The projection applies the embedding load's own normalization: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+`kind` names the model class the load runs, and the projection applies that class's own context setup, with the code that load runs:
 
-`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
+* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+* `rerank`, for `Reranker`: one pass scores the whole batch, so the context and micro-batch both follow `batch-size`, with rank pooling and a unified KV cache.
+
+Each kind rejects a model its load would refuse: `embedding` one with rank pooling, from `pooling: 'rank'` or the GGUF, such as a reranker, and `rerank` an embedding model. A `rerank` request takes that load's own config keys and no `projectionModel`.
+
+`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. The fitter only reduces a context of 0, and a rerank context is always the batch size, so `minCtxSize` has no effect on a `rerank` fit. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within this addon.
 

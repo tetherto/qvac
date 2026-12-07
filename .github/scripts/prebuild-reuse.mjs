@@ -35,7 +35,11 @@ export const INPUTS = [
 
 export function legKey(row, tree) {
   const buildsWeb = row.slug === 'llm-llamacpp' && row.config === 'linux-x64'
-  const native = tree([row.dir, ...(row.providers ?? []).map((p) => `packages/${p}`)])
+  const nativeDirs = [row.dir, ...(row.providers ?? []).map((p) => `packages/${p}`)]
+  // TTS desktop tests use a checkout-built ASR addon from the same artifact.
+  if (row.slug === 'tts-ggml' && /^(linux|darwin|win32)-/.test(row.config))
+    nativeDirs.push('packages/asr-ggml')
+  const native = tree(nativeDirs)
     .split('\n')
     .filter((line) => {
       const path = line.split('\t')[1] ?? ''

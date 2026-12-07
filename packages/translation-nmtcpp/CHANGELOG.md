@@ -7,19 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Bergamot `target_prefix` config (camelCase alias `targetPrefix`, also
-  accepted in `pivotConfig`) ([#6037](https://github.com/tetherto/qvac/pull/6037)).
-  Multilingual models such as TranslatePsy-EuroNano en-xx pick their output
-  language from a tag (`##DE`). Bergamot decodes each sentence and each wrapped
-  segment of a long sentence on its own, so a tag written once at the start of
-  an input only reached its first piece. With `target_prefix` set, the addon
-  splits and wraps inputs itself and tags every piece. An input that starts
-  with its own tag of the same form keeps it, so one batch can mix targets.
-  `load()` rejects a prefix with whitespace or one too long for a Bergamot
-  segment.
-
 ### Changed
 
 - Beam search decodes all live beams in one decoder graph per step. The beams
@@ -43,6 +30,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   threads are always joined, and a scoring error is reported after they finish
   instead of ending the process.
 
+## [0.30.0] - 2026-12-04
+
+### Fixed
+
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- This package needed no code change for the new fabric.
+- Use registry ports `bergamot-translator >= 1.0.2#1` and `marian-dev >= 1.0.0#3`
+  so both honor the shared Windows CRT selection. Remove the temporary port
+  overlays and the older Marian override while keeping registry baselines unchanged
+  ([#5882](https://github.com/tetherto/qvac/pull/5882)).
+
+## [0.29.0] - 2026-12-02
+
+### Added
+
+- Bergamot `target_prefix` config (camelCase alias `targetPrefix`, also
+  accepted in `pivotConfig`) ([#6037](https://github.com/tetherto/qvac/pull/6037)).
+  Multilingual models such as TranslatePsy-EuroNano en-xx pick their output
+  language from a tag (`##DE`). Bergamot decodes each sentence and each wrapped
+  segment of a long sentence on its own, so a tag written once at the start of
+  an input only reached its first piece. With `target_prefix` set, the addon
+  splits and wraps inputs itself and tags every piece. An input that starts
+  with its own tag of the same form keeps it, so one batch can mix targets.
+  `load()` rejects a prefix with whitespace or one too long for a Bergamot
+  segment.
+
 ### Fixed
 
 - en→pt (Firefox Translations) put `>>por<<` only on the first sentence of an
@@ -53,6 +86,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   translations for the whole batch. Each blank entry now translates to `''` in
   its own place and the other entries are translated
   ([#6037](https://github.com/tetherto/qvac/pull/6037)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
 
 ## [0.28.1] - 2026-11-27
 

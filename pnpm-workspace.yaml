@@ -1,8 +1,5 @@
 packages:
   - "packages/*"
-  # ASR consumers need the published native platform packages. Build the local
-  # addon separately with its package-owned tooling instead of workspace linking.
-  - "!packages/asr-ggml"
   # infer-base commits its .ts sources next to the generated .d.ts files, and
   # TypeScript resolves `./src/QvacResponse` to the .ts source. Linked into the
   # workspace, every package that compiles against it (inference through
@@ -23,8 +20,8 @@ packages:
   - "packages/registry-server/shared"
   - "plugins/*"
 
-# Plain semver everywhere, no workspace:. Falls back to registry when local
-# version doesn't satisfy the range.
+# Plain semver in package manifests. Falls back to the registry when the local
+# version doesn't satisfy the range, except for the source-test overrides below.
 linkWorkspacePackages: true
 
 # Fabric resolves #host-addon from its own directory, so a linked workspace fabric finds the consumers'
@@ -45,9 +42,12 @@ fetchTimeout: 300000
 fetchRetries: 5
 fetchRetryMaxtimeout: 120000
 
-# hyper-instrument's own lockfile points bare-v8 at a local link: path that
-# doesn't exist in this workspace; pin it to a real registry version instead.
 overrides:
+  # Source tests use the same checkout across decoder, ASR and TTS version bumps.
+  # Standalone npm installs use the ranges in each package manifest.
+  "@qvac/asr-ggml>@qvac/decoder-audio": "workspace:*"
+  "@qvac/tts-ggml>@qvac/asr-ggml": "workspace:*"
+  # hyper-instrument's lockfile points bare-v8 at a local path outside this workspace.
   hyper-instrument>bare-v8: "^1.0.1"
   # 2.2+ builds Android with the LLVM runtime clang instead of the NDK's, which
   # makes ggml's CPU backend ~20x slower on device; .github/bare-toolchain locks 2.1.2.
@@ -79,11 +79,11 @@ overrides:
   # `npm run link:platform`. Older published fallbacks used by workspace
   # consumers still need their own desktop packages. Update this selector
   # alongside the workspace addon's version.
-  "@qvac/diffusion-cpp@0.38.2>@qvac/diffusion-cpp-linux-x64": "-"
-  "@qvac/diffusion-cpp@0.38.2>@qvac/diffusion-cpp-linux-arm64": "-"
-  "@qvac/diffusion-cpp@0.38.2>@qvac/diffusion-cpp-darwin-arm64": "-"
-  "@qvac/diffusion-cpp@0.38.2>@qvac/diffusion-cpp-darwin-x64": "-"
-  "@qvac/diffusion-cpp@0.38.2>@qvac/diffusion-cpp-win32-x64": "-"
+  "@qvac/diffusion-cpp@0.38.3>@qvac/diffusion-cpp-linux-x64": "-"
+  "@qvac/diffusion-cpp@0.38.3>@qvac/diffusion-cpp-linux-arm64": "-"
+  "@qvac/diffusion-cpp@0.38.3>@qvac/diffusion-cpp-darwin-arm64": "-"
+  "@qvac/diffusion-cpp@0.38.3>@qvac/diffusion-cpp-darwin-x64": "-"
+  "@qvac/diffusion-cpp@0.38.3>@qvac/diffusion-cpp-win32-x64": "-"
   # bare-make's LLVM resource packages find their own directory (clang's
   # resource dir) through require-asset, which needs 1.2.4 and a
   # bare-module-resolve with directory support (1.12.6). Older pins resolve it
@@ -155,11 +155,8 @@ allowBuilds:
   # From plugins/openclaw's `openclaw` dev dependency. Unlisted, an install with
   # scripts fails with ERR_PNPM_IGNORED_BUILDS.
   "@google/genai": false
-  koffi: false
-  msgpackr-extract: false
   openclaw: false
   protobufjs: false
-  tree-sitter-bash: false
 
 minimumReleaseAgeExclude:
   - '@qvac/*'
@@ -171,7 +168,9 @@ minimumReleaseAgeExclude:
   - bare-assert
   - bare-buffer
   - bare-bundle
+  - bare-bundle-compress
   - bare-bundle-id
+  - bare-bundle-lower
   - bare-channel
   - bare-console
   - bare-cov

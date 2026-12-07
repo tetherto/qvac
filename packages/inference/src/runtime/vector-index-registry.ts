@@ -12,8 +12,14 @@ import { getConfiguredCacheDir } from '@/runtime/state'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
 import { getEngineLogger } from '@/logging/index'
-import type { VectorIdWire, VectorIndexIvfSettings, VectorIndexStorage } from '@/schemas/index'
+import type {
+  VectorIdWire,
+  VectorIndexHit,
+  VectorIndexIvfSettings,
+  VectorIndexStorage
+} from '@/schemas/index'
 import {
+  RequestValidationFailedError,
   VectorIndexFailedError,
   VectorIndexInvalidVectorsError,
   VectorIndexNotFoundError,
@@ -240,13 +246,32 @@ export async function searchVectors(
     queries: number[][]
     k: number
     nProbe?: number | undefined
+    allowedIds?: VectorIdWire[] | undefined
   },
   signal?: AbortSignal
 ) {
   const index = getIndex(params.indexId)
   const queries = flattenRows(params.queries, index.dim, 'queries')
+  const { allowedIds } = params
+  if (allowedIds === undefined) {
+    const results = await runBackend(
+      () => index.search(queries, params.k, params.nProbe, signal),
+      signal
+    )
+    return { results }
+  }
+  // A filtered search never probes IVF lists, so nProbe would be silently
+  // ignored; that is a bad request rather than an index failure.
+  if (params.nProbe !== undefined) {
+    throw new RequestValidationFailedError('nProbe does not apply to a search with allowedIds')
+  }
+  // Nothing can match an empty allow-list, so skip the queue and the native call.
+  if (allowedIds.length === 0) {
+    return { results: params.queries.map((): VectorIndexHit[] => []) }
+  }
+  const allowed = toNativeIds(allowedIds)
   const results = await runBackend(
-    () => index.search(queries, params.k, params.nProbe, signal),
+    () => index.searchFiltered(queries, params.k, allowed, signal),
     signal
   )
   return { results }
