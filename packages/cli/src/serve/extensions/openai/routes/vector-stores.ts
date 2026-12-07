@@ -1,14 +1,18 @@
 import type { FastifyReply } from 'fastify'
+import { embedBatch } from '@qvac/sdk'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { HttpError } from '@/serve/lib/http-error'
 import {
   vectorStoreIdParams,
+  vectorStoreFileParams,
+  vectorStoreFilesListQuery,
   vectorStoreCreateBody,
   vectorStoreUpdateBody,
   vectorStoreSearchBody,
   vectorStoreAttachBody,
   parseExpiresAfter,
   parseMetadata,
+  chunkingFromStrategy,
   InvalidExpiresAfterError,
   InvalidMetadataError
 } from '@/serve/extensions/openai/schemas/vector-stores'
@@ -20,13 +24,20 @@ import {
   type VectorStoreMeta
 } from '@/serve/core/stores/vector-stores'
 import {
+  ChunkTooLargeError,
   EmbeddingModelChangedError,
   VectorStoreInUseError,
-  type EmbeddingModelRef
+  type AttachOptions,
+  type EmbeddingModelRef,
+  type ModelSource,
+  type VectorStoreFileInfo
 } from '@/serve/extensions/openai/adapters/rag-backend'
 import {
   vectorStoreToOpenAI,
+  vectorStoreFileToOpenAI,
+  vectorStoreFilesPage,
   searchResultsToOpenAI,
+  UnknownCursorError,
   type VectorStoreRagInfo
 } from '@/serve/extensions/openai/adapters/vector-stores-shape'
 import type { ResolvedModelEntry, ServeConfig } from '@/serve/core/config/types'
@@ -36,6 +47,7 @@ import { openaiState } from '@/serve/extensions/openai/state'
 
 const SYNTHETIC_TIMESTAMP = 0
 const DEFAULT_SEARCH_RESULTS = 5
+const DEFAULT_FILES_PAGE = 20
 
 const descriptions = {
   list: 'Merge of in-memory metadata records and the stores that hold ingested files on disk. Stores with no local metadata appear as synthetics (`createdAt: 0`).',
@@ -47,8 +59,13 @@ is created on the first \`POST /v1/vector_stores/{id}/files\`.
 \`POST /v1/vector_stores/{id}/files\` after uploading them through
 \`POST /v1/files\`.
 
-**\`chunking_strategy\`** is logged as ignored — files are chunked with the
-\`@qvac/rag\` defaults (256 tokens, 50 overlap).
+**\`chunking_strategy\`** becomes the default for files attached to the store
+without their own. \`auto\` uses the \`@qvac/rag\` defaults (256 tokens, 50
+overlap); \`static\` takes \`max_chunk_size_tokens\` (100-4096) and
+\`chunk_overlap_tokens\` (at most half the chunk size). Chunks must also fit
+the embedding model's input, which attach checks. The store keeps it
+once its first file is attached. An invalid strategy fails with
+\`invalid_chunking_strategy\` (400).
 
 \`expires_after\` accepts only \`{ anchor: 'last_active_at', days: <positive int> }\`.
 `.trim(),
@@ -86,11 +103,59 @@ vector store. Attaching the same \`file_id\` again replaces its chunks.
 (catches PDF/PNG/DOCX/etc.). Empty-after-trim text is rejected with
 \`empty_file\`.
 
+**\`chunking_strategy\`** applies to this file only; without it the file gets
+the store's strategy. Same rules as on store create, and an invalid one fails
+with \`invalid_chunking_strategy\` (400). A chunk size the embedding model
+cannot take in one input (the smaller of its context and \`batchSize\`), or an
+ingest whose chunk comes out too long for it, fails with
+\`chunk_size_too_large\` (400). \`attributes\` is logged as ignored.
+
 **Side effects**: on success the file is removed from the ephemeral-files
 store and the store's \`embeddingAlias\` is recorded.
 
 Same embedding-model resolution + mismatch rules as
 \`POST /v1/vector_stores/{id}/search\`.
+
+**Errors**: \`vector_store_not_found\` (404), \`file_not_found\` (404),
+\`unsupported_file_type\` (400), \`empty_file\` (400),
+\`invalid_chunking_strategy\` (400), \`chunk_size_too_large\` (400),
+\`no_embedding_model_configured\` (400), \`ambiguous_embedding_model\` (400),
+\`embedding_model_mismatch\` (400), \`vector_store_in_use\` (409),
+\`vector_store_ingest_failed\` (500).
+`.trim(),
+  listFiles: `
+List the files attached to the vector store, newest first by default. Cursor
+pagination via \`limit\` (1-100, default 20), \`order\` (\`asc\` / \`desc\`),
+and \`after\` / \`before\` (file ids). Order follows ingest order; attaching a
+file again moves it to the end. Every listed file is \`completed\`, so a
+\`filter\` other than \`completed\` returns an empty page.
+
+Listing reads the store's record and does not load the embedding model. Only
+a store written before attach order was recorded needs it once, with the same
+resolution + mismatch rules as \`POST /v1/vector_stores/{id}/search\`.
+
+**Errors**: \`vector_store_not_found\` (404), \`invalid_limit\` /
+\`invalid_order\` / \`invalid_filter\` (400), \`invalid_cursor\` (400, the cursor
+names a file the store does not have), \`no_embedding_model_configured\` (400),
+\`ambiguous_embedding_model\` (400), \`embedding_model_mismatch\` (400),
+\`vector_store_in_use\` (409), \`vector_store_files_failed\` (500).
+`.trim(),
+  getFile: `
+Get one file attached to the vector store. \`chunking_strategy\` reports the
+chunk size and overlap the file was chunked with, as a \`static\` strategy.
+
+**Errors**: \`vector_store_not_found\` (404), \`file_not_found\` (404), plus
+the embedding-model and \`vector_store_in_use\` errors of
+\`GET /v1/vector_stores/{id}/files\`, and \`vector_store_files_failed\` (500).
+`.trim(),
+  deleteFile: `
+Remove a file's chunks from the vector store. The store itself stays, even when
+it holds no files afterwards. The uploaded bytes are already gone: they leave
+\`/v1/files\` when the file is attached.
+
+**Errors**: \`vector_store_not_found\` (404), \`file_not_found\` (404), plus
+the embedding-model and \`vector_store_in_use\` errors of
+\`GET /v1/vector_stores/{id}/files\`, and \`vector_store_file_delete_failed\` (500).
 `.trim()
 }
 
@@ -150,9 +215,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         )
       }
       if (body.chunking_strategy !== undefined) {
-        ctx.logger.warn(
-          'Ignoring "chunking_strategy": files are chunked with the @qvac/rag defaults.'
-        )
+        input.chunking = chunkingFromStrategy(body.chunking_strategy)
       }
 
       let meta: VectorStoreMeta
@@ -360,6 +423,9 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       const ctx = app.qvac
       const id = decodeId(req.params.id)
       const fileId = req.body.file_id
+      if (req.body.attributes !== undefined) {
+        ctx.logger.warn('Ignoring unsupported vector_store file param: attributes')
+      }
 
       const ragInfo = await safeListStores(ctx)
       let meta = openai.vectorStores.get(id)
@@ -417,14 +483,27 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         `  vector_store files attach id=${id} file_id=${fileId} bytes=${record.data.length} embed=${embedding.entry.alias}`
       )
 
+      const options: AttachOptions = { storeChunking: meta.chunking }
+      if (req.body.chunking_strategy !== undefined) {
+        options.chunking = chunkingFromStrategy(req.body.chunking_strategy)
+      }
+      const model: EmbeddingModelRef = {
+        ...embeddingModelRef(embedding),
+        maxInputTokens: await embedInputLimit(embedding)
+      }
+      let attached: VectorStoreFileInfo
       try {
-        await openai.ragBackend.attach(id, embeddingModelRef(embedding), {
-          fileId,
-          fileName: record.fileName,
-          text
-        })
+        attached = await openai.ragBackend.attach(
+          id,
+          model,
+          { fileId, fileName: record.fileName, text, usageBytes: record.data.length },
+          options
+        )
       } catch (err) {
         if (err instanceof EmbeddingModelChangedError) throwModelChanged(err)
+        if (err instanceof ChunkTooLargeError) {
+          throw new HttpError(400, 'chunk_size_too_large', err.message)
+        }
         if (err instanceof VectorStoreInUseError) {
           throw new HttpError(409, 'vector_store_in_use', err.message)
         }
@@ -440,17 +519,174 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       openai.vectorStores.setEmbedding(id, embedding.entry.alias)
       ctx.files.remove(fileId)
 
-      return {
-        id: fileId,
-        object: 'vector_store.file' as const,
-        created_at: Math.floor(Date.now() / 1000),
-        vector_store_id: meta.id,
-        status: 'completed' as const,
-        last_error: null,
-        usage_bytes: record.data.length
+      return vectorStoreFileToOpenAI(attached, meta.id)
+    }
+  )
+
+  // Unlike the store listing, a record that cannot be read fails the file
+  // routes rather than reading as a store with no files.
+  async function storeForFiles(id: string): Promise<{ meta: VectorStoreMeta; onDisk: boolean }> {
+    let onDisk: boolean
+    try {
+      onDisk = await openai.ragBackend.exists(id)
+    } catch (err) {
+      throwBackendError(app.qvac, err, id, 'vector_store_files_failed', 'reading')
+    }
+    const meta =
+      openai.vectorStores.get(id) ?? syntheticFromWorkspace(id, onDisk ? [{ name: id }] : [])
+    if (!meta) {
+      throw new HttpError(404, 'vector_store_not_found', `Vector store "${id}" not found.`)
+    }
+    return { meta, onDisk }
+  }
+
+  // Listing and reading files only needs the model for a record that has to
+  // be migrated, so `model` resolves it on demand. It is null when the store
+  // has nothing on disk.
+  async function storeWithFiles(
+    id: string,
+    reply: FastifyReply
+  ): Promise<{ meta: VectorStoreMeta; model: ModelSource | null }> {
+    const ctx = app.qvac
+    const { meta, onDisk } = await storeForFiles(id)
+    if (!onDisk) return { meta, model: null }
+
+    const recorded = meta.embeddingAlias
+    async function model(): Promise<EmbeddingModelRef> {
+      const embedding = await resolveEmbeddingModel(ctx, reply)
+      if (!embedding.ok) throw new HttpError(embedding.status, embedding.code, embedding.message)
+      await assertSameEmbedding(openai, id, recorded, embedding.entry.alias)
+      return embeddingModelRef(embedding)
+    }
+    return { meta, model }
+  }
+
+  async function listStoreFiles(
+    id: string,
+    reply: FastifyReply
+  ): Promise<{ meta: VectorStoreMeta; files: VectorStoreFileInfo[] }> {
+    const { meta, model } = await storeWithFiles(id, reply)
+    if (!model) return { meta, files: [] }
+    try {
+      return { meta, files: await openai.ragBackend.listFiles(id, model) }
+    } catch (err) {
+      throwBackendError(app.qvac, err, id, 'vector_store_files_failed', 'listing the files of')
+    }
+  }
+
+  app.get(
+    '/v1/vector_stores/:id/files',
+    {
+      schema: {
+        params: vectorStoreIdParams,
+        querystring: vectorStoreFilesListQuery,
+        tags: ['Vector Stores'],
+        summary: 'List vector store files',
+        description: descriptions.listFiles
+      }
+    },
+    async (req, reply) => {
+      const id = decodeId(req.params.id)
+      const q = req.query
+      const { meta, files } = await listStoreFiles(id, reply)
+      try {
+        return vectorStoreFilesPage(files, meta.id, {
+          limit: q.limit ?? DEFAULT_FILES_PAGE,
+          order: q.order ?? 'desc',
+          ...(q.filter !== undefined ? { filter: q.filter } : {}),
+          ...(q.after !== undefined ? { after: q.after } : {}),
+          ...(q.before !== undefined ? { before: q.before } : {})
+        })
+      } catch (err) {
+        if (err instanceof UnknownCursorError) {
+          throw new HttpError(400, 'invalid_cursor', err.message)
+        }
+        throw err
       }
     }
   )
+
+  app.get(
+    '/v1/vector_stores/:id/files/:file_id',
+    {
+      schema: {
+        params: vectorStoreFileParams,
+        tags: ['Vector Stores'],
+        summary: 'Get a vector store file',
+        description: descriptions.getFile
+      }
+    },
+    async (req, reply) => {
+      const id = decodeId(req.params.id)
+      const fileId = req.params.file_id
+      const { meta, model } = await storeWithFiles(id, reply)
+      let file: VectorStoreFileInfo | null = null
+      if (model) {
+        try {
+          file = await openai.ragBackend.getFile(id, model, fileId)
+        } catch (err) {
+          throwBackendError(app.qvac, err, id, 'vector_store_files_failed', 'reading a file of')
+        }
+      }
+      if (!file) throw fileNotInStore(id, fileId)
+      return vectorStoreFileToOpenAI(file, meta.id)
+    }
+  )
+
+  app.delete(
+    '/v1/vector_stores/:id/files/:file_id',
+    {
+      schema: {
+        params: vectorStoreFileParams,
+        tags: ['Vector Stores'],
+        summary: 'Delete a vector store file',
+        description: descriptions.deleteFile
+      }
+    },
+    async (req, reply) => {
+      const ctx = app.qvac
+      const id = decodeId(req.params.id)
+      const fileId = req.params.file_id
+      const { meta, onDisk } = await storeForFiles(id)
+      if (!onDisk) throw fileNotInStore(id, fileId)
+
+      const embedding = await resolveEmbeddingModel(ctx, reply)
+      if (!embedding.ok) throw new HttpError(embedding.status, embedding.code, embedding.message)
+      await assertSameEmbedding(openai, id, meta.embeddingAlias, embedding.entry.alias)
+
+      let deleted: boolean
+      try {
+        deleted = await openai.ragBackend.deleteFile(id, embeddingModelRef(embedding), fileId)
+      } catch (err) {
+        throwBackendError(ctx, err, id, 'vector_store_file_delete_failed', 'deleting a file of')
+      }
+      if (!deleted) throw fileNotInStore(id, fileId)
+      openai.vectorStores.touch(id)
+      ctx.logger.info(`  vector_store files delete id=${id} file_id=${fileId}`)
+      return { id: fileId, object: 'vector_store.file.deleted' as const, deleted: true }
+    }
+  )
+}
+
+function fileNotInStore(id: string, fileId: string): HttpError {
+  return new HttpError(404, 'file_not_found', `File "${fileId}" is not in vector store "${id}".`)
+}
+
+function throwBackendError(
+  ctx: QvacContext,
+  err: unknown,
+  id: string,
+  code: string,
+  doing: string
+): never {
+  if (err instanceof HttpError) throw err
+  if (err instanceof EmbeddingModelChangedError) throwModelChanged(err)
+  if (err instanceof VectorStoreInUseError) {
+    throw new HttpError(409, 'vector_store_in_use', err.message)
+  }
+  const message = err instanceof Error ? err.message : String(err)
+  ctx.logger.error(`Failed ${doing} vector store "${id}": ${message}`)
+  throw new HttpError(500, code, `An internal error occurred while ${doing} the vector store.`)
 }
 
 function decodeId(raw: string): string {
@@ -564,7 +800,8 @@ export function syntheticFromWorkspace(
     expiresAfter: null,
     expiresAt: null,
     lastActiveAt: SYNTHETIC_TIMESTAMP,
-    embeddingAlias: null
+    embeddingAlias: null,
+    chunking: null
   }
 }
 
@@ -615,6 +852,38 @@ function embeddingModelRef(embedding: EmbeddingResolutionOk): EmbeddingModelRef 
     revision: typeof src === 'string' ? '' : src.sha256Checksum,
     config: vectorConfigJson(embedding.entry.config)
   }
+}
+
+// The SDK's embedding batch size when the config sets none.
+const DEFAULT_EMBED_BATCH_SIZE = 1024
+const inputLimits = new Map<string, number>()
+
+/**
+ * Most tokens one embedding input takes: the loaded context (the embed stats
+ * report it), and the batch size, which bounds each input too.
+ */
+export function embedInputTokenLimit(
+  config: Record<string, unknown>,
+  ctxSize: number | undefined
+): number {
+  const configured = config['batchSize'] ?? config['batch_size']
+  const batch = typeof configured === 'number' ? configured : DEFAULT_EMBED_BATCH_SIZE
+  return ctxSize === undefined ? batch : Math.min(ctxSize, batch)
+}
+
+async function embedInputLimit(embedding: EmbeddingResolutionOk): Promise<number> {
+  const cached = inputLimits.get(embedding.sdkModelId)
+  if (cached !== undefined) return cached
+  let ctxSize: number | undefined
+  try {
+    const { stats } = await embedBatch({ modelId: embedding.sdkModelId, inputs: ['probe'] })
+    ctxSize = stats?.ctxSize
+  } catch {
+    // The attach itself reports a model that cannot embed.
+  }
+  const limit = embedInputTokenLimit(embedding.entry.config, ctxSize)
+  if (ctxSize !== undefined) inputLimits.set(embedding.sdkModelId, limit)
+  return limit
 }
 
 function stableJson(value: unknown): string {
