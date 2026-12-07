@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -108,6 +109,10 @@ constexpr int K_MAX_DIM = 65536;
 constexpr int K_MAX_VOCAB = 1 << 22;
 constexpr int K_MAX_CAMERAS = 16;
 constexpr int K_MAX_FLOW_STEPS = 1000;
+// Keeps grid * grid (grid = image_size / patch_size, at most image_size) in
+// int range. MolmoAct2 uses 378.
+constexpr int K_MAX_IMAGE_SIZE = 4096;
+constexpr int K_MAX_PATCHES = K_MAX_IMAGE_SIZE * K_MAX_IMAGE_SIZE;
 
 // PUBLIC ERROR-CODE CONTRACT: the JS wrapper matches this prefix to report
 // INVALID_CONFIG for a rejected embodiment request (see NATIVE_ERR_MARKERS in
@@ -826,6 +831,14 @@ void readNormTags(MolmoAct2ModelInternal& m) {
   }
 }
 
+// Floats per camera in a processor patch buffer: num_patches *
+// patch_size^2 * 3 (RGB). In int64 so a crafted GGUF cannot wrap it.
+int64_t imagePatchElems(const MolmoAct2Hparams& h) {
+  constexpr int64_t rgbChannels = 3;
+  return static_cast<int64_t>(h.vision_num_patches) * h.vision_patch_size *
+         h.vision_patch_size * rgbChannels;
+}
+
 void validateHparams(const MolmoAct2Hparams& h) {
   auto inRange = [](int v, int hi) { return v > 0 && v <= hi; };
   const int grid =
@@ -838,6 +851,9 @@ void validateHparams(const MolmoAct2Hparams& h) {
       inRange(h.vision_hidden_size, K_MAX_DIM) &&
       inRange(h.vision_num_heads, K_MAX_DIM) &&
       inRange(h.vision_patch_size, K_MAX_DIM) &&
+      inRange(h.vision_image_size, K_MAX_IMAGE_SIZE) &&
+      inRange(h.vision_num_patches, K_MAX_PATCHES) &&
+      imagePatchElems(h) <= std::numeric_limits<int>::max() &&
       inRange(h.text_hidden_size, K_MAX_DIM) &&
       inRange(h.text_num_heads, K_MAX_DIM) &&
       inRange(h.text_num_kv_heads, K_MAX_DIM) &&
@@ -2462,8 +2478,8 @@ MolmoAct2Model::MolmoAct2Model(
   // The processor's resize, normalisation and patchify stay with the caller,
   // as for GR00T: prefill() consumes its `pixel_values` unchanged.
   hparams_.image_input_mode = VlaHparamsGeneric::ImageInputMode::Patches;
-  hparams_.image_patch_elems =
-      h.vision_num_patches * h.vision_patch_size * h.vision_patch_size * 3;
+  // validateHparams bounded this to int range.
+  hparams_.image_patch_elems = static_cast<int>(imagePatchElems(h));
   hparams_.depth_reasoning = h.depth_enabled;
   applyNormTag(
       impl_->norm_tags[impl_->active_tag], impl_->active_num_cameras, hparams_);
