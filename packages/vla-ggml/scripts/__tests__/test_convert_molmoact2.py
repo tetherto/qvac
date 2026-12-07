@@ -467,6 +467,18 @@ class SyntheticCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single shared gate"):
             converter.convert(other, self.dir / "w.gguf", "f32")
 
+    def test_depth_reasoning_without_gate_is_rejected(self):
+        cfg = tiny_think_config()
+        cfg["action_expert_depth_gate"] = False
+        tensors = {k: v for k, v in tiny_think_tensors().items()
+                   if not k.startswith("model.action_expert_depth_gate.")}
+        other = self.dir / "ckpt7"
+        other.mkdir()
+        write_tiny_checkpoint(other, tensors, cfg)
+        with self.assertRaisesRegex(ValueError, "without action_expert_depth_gate"):
+            converter.convert(other, self.dir / "u.gguf", "f32")
+        self.assertFalse((self.dir / "u.gguf").exists())
+
     def test_depth_gate_layer_count_must_match_llm_layers(self):
         tensors = tiny_think_tensors()
         for n in ("weight", "bias"):

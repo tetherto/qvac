@@ -398,6 +398,10 @@ def _check_supported(hp: Hparams, ckpt: SafetensorsCheckpoint | None = None) -> 
             if gate_layers != set(range(hp.llm_layers)):
                 unsupported.append(f"depth gate stores layers {sorted(gate_layers)}, "
                                    f"expected one per LLM layer (0..{hp.llm_layers - 1})")
+    if cfg.get("enable_depth_reasoning") and not cfg.get("action_expert_depth_gate"):
+        # The runtime gates the decoded depth K/V per layer and needs the gate
+        # tensors and expert.depth_gate_token_ids whenever depth is enabled.
+        unsupported.append("enable_depth_reasoning=true without action_expert_depth_gate")
     if txt.get("norm_after"):
         unsupported.append("text_config.norm_after=true (post-norm decoder)")
     if txt.get("rope_scaling_layers") is not None:
