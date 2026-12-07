@@ -28,8 +28,8 @@ type imports so the CI check runs it without a build.
 `packages/registry-server/data/models.prod.json` or the model constants. It
 reads the GGUF header of each completion model they add over HTTP Range
 requests, and resolves the dialect with the engine's tables. A change to
-`@qvac/llm-llamacpp` in inference or the SDK, or to `dialect-match.ts`, checks
-every constant.
+`@qvac/llm-llamacpp` in inference or the SDK, or to `dialect-match.ts`, also
+checks every constant.
 
 The check goes red when:
 
