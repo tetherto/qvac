@@ -15,7 +15,7 @@ const { ensureMessageCacheDirectories } = require('./browser/cache-files.js')
 const createEngine = require('./browser/create-engine.js')
 const fileLifecycle = require('./browser/file-lifecycle.js')
 const { isFatalWasmError } = fileLifecycle
-const { validateFitBudget, validateFitRequest } = require('./browser/fit.js')
+const { absent, validateFitRequest } = require('./browser/fit.js')
 const { checkLoadFiles, mountLoadFiles } = require('./browser/load-config.js')
 const { mountModelFiles, unmountModelFiles } = require('./browser/model-files.js')
 const { hasOpfs, pathParts } = require('./browser/persistent-files.js')
@@ -858,16 +858,6 @@ function finetune(handle, params) {
   })
 }
 
-// Indexed by qvac_web_validate_fit's return value.
-const FIT_UNKNOWN_REASONS = [
-  // WebGPU reports no device memory, so no load can be broken down per device.
-  'measurement-failed',
-  'cpu-load',
-  'lora-adapter',
-  'projector',
-  'fit-disabled'
-]
-
 function assessFit(request) {
   try {
     validateFitRequest(request)
@@ -890,16 +880,21 @@ function assessFit(request) {
         { path: request.modelPath, projectionPath: '', config: request.config ?? {} },
         (filePath) => mount(engine.module, handle, filePath)
       )
-      const reason =
-        FIT_UNKNOWN_REASONS[
-          await call(
-            handle,
-            'qvac_web_validate_fit',
-            ['string', 'string'],
-            [files.modelPath, JSON.stringify(files.config)]
-          )
+      // The engine checks the load and the budget as natively and names the
+      // reason, so a new native check or reason needs no change here.
+      const budget = (key) => [absent(request[key]) ? 0 : 1, request[key] ?? 0]
+      await call(
+        handle,
+        'qvac_web_validate_fit',
+        ['string', 'string', 'number', 'number', 'number', 'number'],
+        [
+          files.modelPath,
+          JSON.stringify(files.config),
+          ...budget('minCtxSize'),
+          ...budget('marginBytes')
         ]
-      if (reason !== 'lora-adapter' && reason !== 'projector') validateFitBudget(request)
+      )
+      const { reason } = JSON.parse(engine.module.ccall('qvac_web_result', 'string'))
       return { status: 'unknown', devices: [], stats: {}, reason }
     } catch (error) {
       primaryError = error

@@ -25,10 +25,12 @@ function fitValidationEngine() {
     ccall(name, _returnType, _types, args) {
       if (name === 'qvac_web_validate_fit') {
         return (async () => {
-          // Mirrors binding.cpp: the reasons come after the config is
-          // validated. binding.browser.js answers a cpu load itself.
+          // Mirrors binding.cpp and fitUnknownReason (FitLoadParams.hpp): the
+          // config is validated, then the reason is put in qvac_web_result().
+          // binding.browser.js answers a cpu load itself.
           const file = mounted.get(args[0])
           const config = JSON.parse(args[1])
+          const [, , hasMinCtx, minCtx, hasMargin, margin] = args
           const header = new Uint8Array(await file.slice(0, 8).arrayBuffer())
           if (header.byteLength < 8 || String.fromCharCode(...header.slice(0, 4)) !== 'GGUF') {
             result = JSON.stringify({ error: 'invalid GGUF header', code: 'INVALID_ARGUMENT' })
@@ -38,9 +40,23 @@ function fitValidationEngine() {
             result = JSON.stringify({ error: 'invalid ctx_size', code: 'INVALID_ARGUMENT' })
             return -1
           }
-          if (config.lora) return 2
-          if (config.fit === 'off') return 4
-          return 0
+          const answer = (reason) => {
+            result = JSON.stringify({ reason })
+            return 0
+          }
+          if (config.lora) return answer('lora-adapter')
+          for (const [has, value, key, unit] of [
+            [hasMinCtx, minCtx, 'minCtxSize', 'count'],
+            [hasMargin, margin, 'marginBytes', 'byte count']
+          ]) {
+            if (has && (!Number.isFinite(value) || value < 0)) {
+              const error = `assessFit: ${key} must be a non-negative ${unit}`
+              result = JSON.stringify({ error, code: 'INVALID_ARGUMENT' })
+              return -1
+            }
+          }
+          if (config.fit === 'off') return answer('fit-disabled')
+          return answer('measurement-failed')
         })()
       }
       if (name === 'qvac_web_result') return result
@@ -203,6 +219,48 @@ test('a fatal error in mount cleanup is not hidden by the failure before it', as
   }
 })
 
+test('browser assessFit hands the engine the budget and returns its reason as is', async (t) => {
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([
+    ['/models/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
+  ])
+  const calls = []
+  binding._setEngineFactoryForTest(() => {
+    const engine = fitValidationEngine()
+    engine.ccall = (name, _returnType, _types, args) => {
+      if (name === 'qvac_web_validate_fit') {
+        calls.push(args.slice(2))
+        return 0
+      }
+      // A reason the browser has never heard of, as a future native one.
+      if (name === 'qvac_web_result') return JSON.stringify({ reason: 'some-new-reason' })
+      return 0
+    }
+    return engine
+  })
+  try {
+    for (const [request, budget] of [
+      [{}, [0, 0, 0, 0]],
+      [{ minCtxSize: 512, marginBytes: 0 }, [1, 512, 1, 0]],
+      [{ minCtxSize: -1, marginBytes: Infinity }, [1, -1, 1, Infinity]],
+      // As natively, null reads as absent.
+      [{ minCtxSize: null, marginBytes: null, config: null }, [0, 0, 0, 0]]
+    ]) {
+      const result = await binding
+        .assessFit({ modelPath: '/models/model.gguf', ...request })
+        .catch((error) => error)
+      t.alike(
+        result,
+        { status: 'unknown', devices: [], stats: {}, reason: 'some-new-reason' },
+        `reason passed through ${JSON.stringify(budget)}`
+      )
+      t.alike(calls.pop(), budget, `budget handed over as is ${JSON.stringify(budget)}`)
+    }
+  } finally {
+    globalThis[MOUNTED_FILES_KEY] = previous
+  }
+})
+
 test('browser assessFit validates through the engine and reports unknown', async (t) => {
   const previous = globalThis[MOUNTED_FILES_KEY]
   const mounted = new Map()
@@ -258,27 +316,8 @@ test('browser assessFit validates through the engine and reports unknown', async
       { status: 'unknown', devices: [], stats: {}, reason: 'cpu-load' },
       'a cpu load is answered before its budget is checked'
     )
-    t.alike(
-      await binding
-        .assessFit({
-          modelPath: '/models/model.gguf',
-          marginBytes: -1,
-          config: { lora: '/models/model.gguf' }
-        })
-        .catch((error) => error),
-      { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' },
-      'a LoRA load is answered before its budget is checked'
-    )
-    await t.exception.all(
-      () =>
-        binding.assessFit({
-          modelPath: '/models/model.gguf',
-          marginBytes: -1,
-          config: { fit: 'off' }
-        }),
-      /marginBytes must be a non-negative byte count/,
-      'the budget is checked before fit-disabled is answered'
-    )
+    // The order of the reasons and the budget is fitUnknownReason's, tested in
+    // test_fit_unknown_reason.cpp; here the engine's verdict is passed through.
     await t.exception.all(
       () =>
         binding.assessFit({
