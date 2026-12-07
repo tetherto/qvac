@@ -204,6 +204,18 @@ describe('openai coverage default router (real repo routes)', () => {
     assert.ok(implementedKeys.includes('POST /v1/files'))
     assert.ok(implementedKeys.includes('GET /v1/files/{file_id}'))
   })
+
+  it('maps vector store file routes to the spec param names', () => {
+    const implementedKeys = parseRouter(DEFAULT_ROUTER)
+    for (const key of [
+      'GET /v1/vector_stores/{vector_store_id}/files',
+      'POST /v1/vector_stores/{vector_store_id}/files',
+      'GET /v1/vector_stores/{vector_store_id}/files/{file_id}',
+      'DELETE /v1/vector_stores/{vector_store_id}/files/{file_id}'
+    ]) {
+      assert.ok(implementedKeys.includes(key), key)
+    }
+  })
 })
 
 describe('openai coverage parse-spec', () => {
