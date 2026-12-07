@@ -3147,7 +3147,7 @@ List jobs, newest first. Cursor pagination via `after` and `limit` (default `20`
 
 #### `GET /v1/fine_tuning/jobs/:id/events`
 
-Status changes (`type: "message"`) and one `type: "metrics"` event per training step, newest first, paged with `after` / `limit`. Metrics carry `data.step`, `data.epoch` and either `train_loss` / `train_mean_token_accuracy` or `valid_loss` / `valid_mean_token_accuracy`. The last 1000 events per job are kept.
+Status changes (`type: "message"`) and one `type: "metrics"` event per training step, newest first, paged with `after` / `limit`. Metrics carry `data.step`, `data.epoch` and either `train_loss` / `train_mean_token_accuracy` or `full_valid_loss` / `full_valid_mean_token_accuracy`. The last 1000 events per job are kept.
 
 #### Pause, resume and cancel
 

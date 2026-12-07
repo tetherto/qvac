@@ -842,6 +842,7 @@ function fixtureMeta(overrides: Partial<VectorStoreMeta> = {}): VectorStoreMeta 
     expiresAt: null,
     lastActiveAt: 1_700_000_000_000,
     embeddingAlias: null,
+    chunking: null,
     ...overrides
   }
 }

@@ -627,7 +627,7 @@ importers:
         specifier: ^8.5.2
         version: 8.5.2(@types/node@25.9.5)
       '@qvac/rag':
-        specifier: ^0.11.0 || ^0.12.0
+        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0
         version: link:../rag
       '@qvac/sdk':
         specifier: ^0.26.0
