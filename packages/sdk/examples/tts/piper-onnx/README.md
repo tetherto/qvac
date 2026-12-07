@@ -4,16 +4,24 @@ Run a local, single-speaker Piper VITS voice through QVAC’s `loadModel`, `text
 
 This optional example is an independently installable npm package. It does not enable an engine in the SDK’s default configuration. An app-specific lesson cache, speech player, model weights, eSpeak and converted decoder plans are outside the provider.
 
-## Build and install on Linux x86_64
+## Run the tests
 
-Use Node 22 or newer (tested on 24), Python 3.11+, CMake 3.25+, Ninja and a C++17 compiler. Start in this directory. Commands fetch the pinned public build inputs. Inference subsequently runs offline.
+From the repository root, install this standalone package’s locked dependencies, including Zod and the Bare test runtime. The unit tests run without a native build or voice download. Use Node 22 or newer (tested on 24).
 
 ```sh
+cd packages/sdk/examples/tts/piper-onnx
 npm ci --ignore-scripts
+npm test
+```
+
+## Build and install on Linux x86_64
+
+Continue in the same directory with Python 3.11+, CMake 3.25+, Ninja and a C++17 compiler. These commands fetch the pinned public build inputs. Inference subsequently runs offline.
+
+```sh
 npm run build:native
 python3 scripts/artifacts.py
 node scripts/make-test-graphs.mjs
-npm test
 mkdir -p dist
 npm pack --pack-destination dist
 ```

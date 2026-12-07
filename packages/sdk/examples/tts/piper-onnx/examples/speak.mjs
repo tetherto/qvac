@@ -1,7 +1,7 @@
 // Run with Bare. Supply a local Piper voice and its .onnx.json sidecar.
 // The stock English fixture uses /həloʊ/ (hello), already phonemized.
 import fs from 'bare-fs'
-import { plugins } from '@qvac/inference'
+import { close, plugins } from '@qvac/inference'
 import { PIPER_MODEL_TYPE, pcm16Wav } from 'qvac-tts-piper'
 import piper from 'qvac-tts-piper/plugin'
 
@@ -21,8 +21,11 @@ async function speak () {
     fs.writeFileSync(output, pcm16Wav(samples, info.sampleRate))
     console.log(JSON.stringify({ sampleRate: info.sampleRate, samples: samples.length, coldLoadMs: ready - started, newTextMs: Date.now() - requested }))
   } finally {
-    if (modelId) await sdk.unloadModel({ modelId })
-    await sdk.close?.()
+    try {
+      if (modelId) await sdk.unloadModel({ modelId })
+    } finally {
+      await close()
+    }
   }
 }
 
@@ -30,6 +33,6 @@ try {
   await speak()
   Bare.exit(0)
 } catch (error) {
-  console.error(error.message)
+  console.error('✖', error?.message ?? error)
   Bare.exit(1)
 }
