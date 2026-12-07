@@ -104,14 +104,14 @@ export function markModelLoadSettled(modelId: string, error?: unknown): void {
   notifyReadinessChanged()
 }
 
-/** Called by the model registry when a model is registered. */
+/** Called by the `loadModel` op once the model is registered. */
 export function markModelReady(modelId: string): void {
   ended.delete(modelId)
   readySince.set(modelId, Date.now())
   notifyReadinessChanged()
 }
 
-/** Called by the model registry when a model leaves memory. */
+/** Called by the `unloadModel` op when a model leaves memory. */
 export function markModelUnloaded(modelId: string, modelType: string): void {
   readySince.delete(modelId)
   recordEnded(modelId, { modelType, state: 'unloaded', reason: 'unloaded', changedAt: Date.now() })

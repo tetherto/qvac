@@ -31,6 +31,7 @@ test('a fresh worker is active with every contract registered and no model', asy
   delete process.env['QVAC_WORKER_PATH']
 
   const { getReadiness } = await import('@/client/api/readiness')
+  const { getRuntimeCapabilities } = await import('@/client/api/get-runtime-capabilities')
   const { openSession } = await import('@/client/session')
   const { close } = await import('@/client/rpc/rpc-client')
   const { resetSessionRegistry } = await import('@/client/session-registry')
@@ -43,7 +44,12 @@ test('a fresh worker is active with every contract registered and no model', asy
   t.is(readiness.runtime.state, 'active')
   t.ok(readiness.runtime.runtimeId.length > 0)
   t.alike(readiness.models, [])
-  t.is(readiness.capabilities.length, 19)
+  const declared = await getRuntimeCapabilities()
+  t.alike(
+    readiness.capabilities.map((c) => `${c.id}@${c.version}`),
+    declared.map((c) => `${c.id}@${c.version}`),
+    'readiness lists every contract the worker declares'
+  )
   t.ok(
     readiness.capabilities.every((c) => c.state === 'registered' && c.modelIds.length === 0),
     'a declared contract is not ready before a model provides it'
