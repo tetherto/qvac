@@ -227,17 +227,19 @@ Current plugin-friendly defaults:
 - `qwen3.5-4b` — smaller/faster fallback.
 - `qwen3.5-2b`, `qwen3.5-0.8b` — smoke tests/low-memory use, not ideal for real agent work.
 
-Important raw constants to mention when relevant:
+Larger friendly ids to mention when relevant:
 
-- `GPT_OSS_20B_INST_Q4_K_M` — larger local text/code model for demanding agent work.
-- `GEMMA4_31B_MULTIMODAL_Q4_K_M` — larger Gemma4 model; requires enough memory.
+- `gpt-oss-20b` — larger local text/code model for demanding agent work.
+- `gemma4-31b` — larger Gemma4 model; requires enough memory.
+
+The plugin README's model table lists every friendly id. Use a raw constant in an example only for a model that has no friendly id.
 
 When adding a new friendly id:
 
 1. Confirm the SDK constant exists in generated model constants.
 2. Add a `qvacCatalog` entry in `packages/ai-sdk-provider/src/models/catalog.ts`.
 3. Add/update catalog tests for id uniqueness and constant existence.
-4. Add matching models.dev TOML if it is meant for external catalog discovery.
+4. Add the matching models.dev TOML. The scheduled models.dev check fails on an id that only one side lists.
 5. Update plugin README/docs model-selection guidance if it changes recommendations.
 
 ## Implementing a new feature

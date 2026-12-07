@@ -101,6 +101,9 @@ Friendly ids are easier to read and match the model picker. A raw constant
 reaches any other SDK chat model that has no friendly id yet, and appears in
 OpenCode under that name, for example `qvac/GEMMA4_2B_MULTIMODAL_Q4_K_M`.
 
+The first run downloads the model and has `readyTimeoutMs` (30 minutes by
+default) to finish. Raise it for the larger downloads.
+
 ## Options
 
 Set from any of these sources (lowest to highest precedence): built-in defaults,

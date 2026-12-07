@@ -40,7 +40,7 @@ const CHECKS = {
       `Scheduled models.dev catalog check failed.`,
       ``,
       `- Run: ${url}`,
-      `- Triage: the failed step lists the ids present on one side only.`,
+      `- Triage: the failed step lists the ids present on one side only. If it reports an install or fetch error instead, npm or models.dev was unreachable and the lists were not compared.`,
       `- An id missing from models.dev needs a pull request to \`providers/qvac/models/\` in \`anomalyco/models.dev\`.`,
       `- An id missing from the provider was removed or renamed upstream, or \`qvacCatalog\` in \`packages/ai-sdk-provider\` has not been released yet.`
     ]

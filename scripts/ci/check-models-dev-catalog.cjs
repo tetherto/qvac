@@ -61,7 +61,9 @@ async function main () {
   const drift = formatDrift(compareCatalogIds(catalogIds, modelsDevIds))
   if (drift.length) {
     for (const line of drift) console.error(line)
-    process.exit(1)
+    // A pull request changes neither published list, so its run reports a difference without failing on it.
+    if (process.env.MODELS_DEV_REPORT_ONLY !== '1') process.exit(1)
+    return
   }
   console.log(`models.dev lists the same ${catalogIds.length} QVAC model ids as @qvac/ai-sdk-provider`)
 }

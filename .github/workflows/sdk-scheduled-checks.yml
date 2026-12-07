@@ -1,9 +1,10 @@
 name: SDK scheduled checks
 
-# Daily tripwires on what users install from npm, not on this repository's code: @qvac/sdk@latest from the public
-# registry (06:00 UTC), the latest OpenCode with the latest @qvac/opencode-plugin and the models.dev QVAC model list
-# against @qvac/ai-sdk-provider@latest (07:00), and the latest OpenClaw with the latest @qvac/openclaw-plugin (07:30,
-# and on PRs that change its smoke). A scheduled failure opens or updates an issue.
+# Tripwires on what users install from npm, not on this repository's code. Daily: @qvac/sdk@latest from the public
+# registry (06:00 UTC), the latest OpenCode with the latest @qvac/opencode-plugin (07:00), and the latest OpenClaw
+# with the latest @qvac/openclaw-plugin (07:30, and on PRs that change its smoke). Mondays at 08:00: the models.dev
+# QVAC model list against @qvac/ai-sdk-provider@latest (and on PRs that change the check, where a difference is only
+# reported). A scheduled failure opens or updates an issue.
 on:
   pull_request:
     branches: [main]
@@ -18,6 +19,7 @@ on:
     - cron: "0 6 * * *"
     - cron: "0 7 * * *"
     - cron: "30 7 * * *"
+    - cron: "0 8 * * 1"
   workflow_dispatch:
     inputs:
       check:
@@ -119,7 +121,7 @@ jobs:
 
   # models.dev has no sync for QVAC, so its model list only follows the provider catalog when someone opens a PR there.
   models-dev-catalog:
-    if: github.event_name == 'pull_request' || github.event.schedule == '0 7 * * *' || inputs.check == 'models-dev-catalog'
+    if: github.event_name == 'pull_request' || github.event.schedule == '0 8 * * 1' || inputs.check == 'models-dev-catalog'
     name: "models.dev QVAC models = @qvac/ai-sdk-provider@latest"
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -145,6 +147,8 @@ jobs:
           npm init -y > /dev/null
           npm install --no-fund --no-audit --ignore-scripts "@qvac/ai-sdk-provider@latest"
       - name: Compare model ids with models.dev
+        env:
+          MODELS_DEV_REPORT_ONLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: |
           cd "$RUNNER_TEMP/models-dev-catalog"
           node "$GITHUB_WORKSPACE/scripts/ci/check-models-dev-catalog.cjs"
