@@ -18,7 +18,7 @@ import { audioGenPlugin } from '@qvac/inference/audiogen-ggml/plugin'
 import { vlaPlugin } from '@qvac/inference/ggml-vla/plugin'
 import { classificationPlugin } from '@qvac/inference/ggml-classification/plugin'
 
-export default function start(ipc: Duplex, ready: () => void) {
+export default function start({ ipc }: { ipc: Duplex }, ready: () => void) {
   return startWorker(ipc, ready, {
     plugins: [
       llmPlugin,

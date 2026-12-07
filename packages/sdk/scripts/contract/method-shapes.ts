@@ -23,6 +23,7 @@ export const methodShapes = {
   closeSession: 'reply',
   completionOrchestrate: 'duplex',
   completionStream: 'stream',
+  cleanupStorage: 'reply',
   deleteCache: 'reply',
   diffusionStream: 'stream',
   downloadAsset: 'reply',

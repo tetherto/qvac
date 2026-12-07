@@ -92,15 +92,15 @@
             "forwardAllArgs": false
           },
           {
-            "command": "npx --no-install bare-make generate -D BUILD_TESTING=OFF",
+            "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
             "forwardAllArgs": true
           },
           {
-            "command": "npx --no-install bare-make build",
+            "command": "pnpm exec bare-make build",
             "forwardAllArgs": false
           },
           {
-            "command": "npx --no-install bare-make install",
+            "command": "pnpm exec bare-make install",
             "forwardAllArgs": false
           }
         ]
@@ -117,15 +117,15 @@
               "forwardAllArgs": false
             },
             {
-              "command": "npx --no-install bare-make generate -D BUILD_TESTING=OFF",
+              "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
               "forwardAllArgs": true
             },
             {
-              "command": "npx --no-install bare-make build",
+              "command": "pnpm exec bare-make build",
               "forwardAllArgs": false
             },
             {
-              "command": "npx --no-install bare-make install",
+              "command": "pnpm exec bare-make install",
               "forwardAllArgs": false
             },
             {
@@ -145,15 +145,15 @@
               "forwardAllArgs": false
             },
             {
-              "command": "npx --no-install bare-make generate -D BUILD_TESTING=OFF",
+              "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
               "forwardAllArgs": true
             },
             {
-              "command": "npx --no-install bare-make build",
+              "command": "pnpm exec bare-make build",
               "forwardAllArgs": false
             },
             {
-              "command": "npx --no-install bare-make install",
+              "command": "pnpm exec bare-make install",
               "forwardAllArgs": false
             },
             {
@@ -230,7 +230,7 @@
         "parallel": false,
         "commands": [
           {
-            "command": "node ../../scripts/ci/cpp-lint-changed.mjs --base {args.diff-base} --generate \"npx --no-install bare-make generate\"",
+            "command": "node ../../scripts/ci/cpp-lint-changed.mjs --base {args.diff-base} --generate \"pnpm exec bare-make generate\"",
             "forwardAllArgs": false
           }
         ]
