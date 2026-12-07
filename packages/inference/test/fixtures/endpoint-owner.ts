@@ -13,7 +13,7 @@
 //   both outcomes and the files left in the socket directory, and exits.
 import fs from 'bare-fs'
 import path from 'bare-path'
-import { close, connectSession, mintSessionToken, registerPlugins } from '@/index'
+import { close, connectSession, heartbeat, mintSessionToken, registerPlugins } from '@/index'
 import { setConfig } from '@/runtime/state'
 import { initialize } from '@/runtime/lifecycle'
 import { registerModel, type AnyModel } from '@/runtime/model-registry'
@@ -69,6 +69,9 @@ async function run(): Promise<void> {
 }
 
 async function closeWhileMinting(): Promise<void> {
+  // Starts the runtime first, so close() interrupts the listener's start and
+  // not the runtime's, which refuses every request waiting on it.
+  await heartbeat()
   const minting = mintSessionToken({ grant: [] })
   await close()
   let mint: Record<string, unknown>
