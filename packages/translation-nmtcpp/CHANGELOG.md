@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.30.0] - 2026-12-04
 
+### Fixed
+
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time.
+
 ### Changed
 
 - `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
