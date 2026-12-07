@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -319,6 +320,54 @@ ggml_tensor* resBlock(
   return ggml_add(ctx, out, skip);
 }
 
+struct DpGraphRun {
+  ggml_context* ctx = nullptr;
+  ggml_gallocr_t allocr = nullptr;
+  ggml_backend_sched_t sched = nullptr;
+  DpGraphRun() = default;
+  DpGraphRun(const DpGraphRun&) = delete;
+  DpGraphRun& operator=(const DpGraphRun&) = delete;
+  ~DpGraphRun() {
+    if (sched != nullptr) {
+      ggml_backend_sched_free(sched);
+    }
+    if (allocr != nullptr) {
+      ggml_gallocr_free(allocr);
+    }
+    if (ctx != nullptr) {
+      ggml_free(ctx);
+    }
+  }
+};
+
+struct DpCameraGraph {
+  ggml_tensor* patches = nullptr;
+  ggml_tensor* cls = nullptr; // [D, frames]
+  std::vector<std::pair<std::string, ggml_tensor*>> stages;
+};
+
+// Every shape comes from the hparams, so the encoder and U-Net graphs are
+// built and allocated on the first infer() and reused after it, with only
+// their inputs rewritten. Calls that capture a trace build their own.
+struct DpEncoderGraph {
+  DpGraphRun run;
+  ggml_cgraph* gf = nullptr;
+  std::vector<DpCameraGraph> cams;
+  std::vector<std::string> fallbackOps;
+};
+
+// ConditionalUnet1D graph, computed once per DDIM step.
+struct DpUnetGraph {
+  DpGraphRun run;
+  ggml_cgraph* gf = nullptr;
+  ggml_tensor* sample = nullptr; // [T, action dim]
+  ggml_tensor* t_sin = nullptr;  // [step_embed_dim]
+  ggml_tensor* cond = nullptr;   // [global_cond_dim]
+  ggml_tensor* out = nullptr;    // [T, action dim]
+  std::vector<std::pair<std::string, ggml_tensor*>> stages;
+  std::vector<std::string> fallbackOps;
+};
+
 } // namespace
 
 struct DiffusionPolicyInternal {
@@ -342,8 +391,26 @@ struct DiffusionPolicyInternal {
 
   std::vector<std::string> lastFallbackOps;
   std::vector<std::string> lastDenoiseFallbackOps;
+  // Graphs already named in the "ops off backend" warning.
+  std::set<std::string> warnedFallback;
+
+  // Built lazily by the first encodeObs and denoise; their schedulers hold
+  // backend buffers.
+  std::unique_ptr<DpEncoderGraph> encoderGraph;
+  std::unique_ptr<DpUnetGraph> unetGraph;
+
+  DiffusionPolicyInternal() = default;
+  DiffusionPolicyInternal(const DiffusionPolicyInternal&) = delete;
+  DiffusionPolicyInternal& operator=(const DiffusionPolicyInternal&) = delete;
+
+  // Must run before the backends are freed.
+  void freeGraphs() {
+    encoderGraph.reset();
+    unetGraph.reset();
+  }
 
   ~DiffusionPolicyInternal() {
+    freeGraphs();
     if (bufW != nullptr) {
       ggml_backend_buffer_free(bufW);
     }
@@ -1039,31 +1106,8 @@ void patchifyFrame(
   }
 }
 
-struct DpGraphRun {
-  ggml_context* ctx = nullptr;
-  ggml_gallocr_t allocr = nullptr;
-  ggml_backend_sched_t sched = nullptr;
-  ~DpGraphRun() {
-    if (sched != nullptr) {
-      ggml_backend_sched_free(sched);
-    }
-    if (allocr != nullptr) {
-      ggml_gallocr_free(allocr);
-    }
-    if (ctx != nullptr) {
-      ggml_free(ctx);
-    }
-  }
-};
-
-struct DpCameraGraph {
-  ggml_tensor* patches = nullptr;
-  ggml_tensor* cls = nullptr; // [D, frames]
-  std::vector<std::pair<std::string, ggml_tensor*>> stages;
-};
-
 // Allocates `gf` on the GPU scheduler or the CPU allocator and returns the op
-// names the scheduler placed off the GPU.
+// names the scheduler placed off the GPU. Warns once per graph kind and model.
 std::vector<std::string> allocGraph(
     DiffusionPolicyInternal& m, DpGraphRun& run, ggml_cgraph* gf, int maxNodes,
     const char* what) {
@@ -1089,7 +1133,7 @@ std::vector<std::string> allocGraph(
           ops.insert(ggml_op_desc(node));
         }
       }
-      if (!ops.empty()) {
+      if (!ops.empty() && m.warnedFallback.insert(what).second) {
         std::string list;
         for (const auto& op : ops) {
           list += (list.empty() ? "" : ", ") + op;
@@ -1134,18 +1178,6 @@ std::vector<float> fetchTensor(ggml_tensor* t) {
 void setTensor(ggml_tensor* t, const std::vector<float>& v) {
   ggml_backend_tensor_set(t, v.data(), 0, v.size() * sizeof(float));
 }
-
-// ConditionalUnet1D graph, built and allocated once and computed once per
-// DDIM step.
-struct DpUnetGraph {
-  DpGraphRun run;
-  ggml_cgraph* gf = nullptr;
-  ggml_tensor* sample = nullptr; // [T, action dim]
-  ggml_tensor* t_sin = nullptr;  // [step_embed_dim]
-  ggml_tensor* cond = nullptr;   // [global_cond_dim]
-  ggml_tensor* out = nullptr;    // [T, action dim]
-  std::vector<std::pair<std::string, ggml_tensor*>> stages;
-};
 
 void buildUnetGraph(DiffusionPolicyInternal& m, DpUnetGraph& g, bool capture) {
   const DpUnetHparams& u = m.hp.unet;
@@ -1230,7 +1262,7 @@ void buildUnetGraph(DiffusionPolicyInternal& m, DpUnetGraph& g, bool capture) {
   }
   ggml_build_forward_expand(g.gf, g.out);
 
-  m.lastDenoiseFallbackOps = allocGraph(m, g.run, g.gf, maxNodes, "U-Net");
+  g.fallbackOps = allocGraph(m, g.run, g.gf, maxNodes, "U-Net");
 }
 
 // (rows, cols) row-major to (cols, rows) row-major.
@@ -1296,6 +1328,100 @@ double elapsedMs(std::chrono::steady_clock::time_point since) {
       .count();
 }
 
+// One ViT per camera, all frames of a camera batched. Inputs: each camera's
+// `patches`; outputs: each camera's `cls`, plus the stages when `capture`.
+void buildEncoderGraph(
+    DiffusionPolicyInternal& m, DpEncoderGraph& g, bool capture) {
+  const DpVitHparams& v = m.hp.vit;
+  const DpObsHparams& o = m.hp.obs;
+  const int64_t d = v.embed_dim;
+  const int64_t kPatch =
+      static_cast<int64_t>(o.image_channels) * v.patch_size * v.patch_size;
+  const int maxNodes =
+      GRAPH_NODES_FIXED +
+      static_cast<int>(o.rgb_keys.size()) *
+          (GRAPH_NODES_FIXED + v.num_blocks * GRAPH_NODES_PER_VIT_BLOCK);
+  ggml_init_params ip{
+      ggml_tensor_overhead() * maxNodes +
+          ggml_graph_overhead_custom(maxNodes, false),
+      nullptr,
+      /*no_alloc=*/true};
+  g.run.ctx = ggml_init(ip);
+  if (g.run.ctx == nullptr) {
+    throw std::runtime_error(std::string(WHO) + ": ggml_init failed");
+  }
+  ggml_context* ctx = g.run.ctx;
+  g.gf = ggml_new_graph_custom(ctx, maxNodes, false);
+  ggml_cgraph* gf = g.gf;
+
+  std::vector<DpCameraGraph>& cams = g.cams;
+  cams.resize(o.rgb_keys.size());
+  for (size_t c = 0; c < cams.size(); ++c) {
+    const DpVitWeights& w = m.vits[c];
+    const int64_t nf = o.rgb_horizons[c];
+    DpCameraGraph& cg = cams[c];
+    const std::string pre = c == 0 ? "" : "cam" + std::to_string(c) + ".";
+    auto stage = [&](const std::string& name, ggml_tensor* t) {
+      if (capture) {
+        ggml_set_output(t);
+        cg.stages.emplace_back(pre + name, t);
+      }
+    };
+
+    cg.patches =
+        ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kPatch, v.num_patches, nf);
+    ggml_set_input(cg.patches);
+    ggml_tensor* x = ggml_mul_mat(
+        ctx, ggml_reshape_2d(ctx, w.patch_w, kPatch, d), cg.patches);
+    stage("vit.patch_embed_out", x);
+
+    ggml_tensor* cls =
+        ggml_repeat_4d(ctx, toF32(ctx, w.cls_token), d, 1, nf, 1);
+    x = ggml_concat(ctx, cls, x, 1); // [D, T, frames], CLS first
+    x = ggml_add(ctx, x, toF32(ctx, w.pos_embed));
+    x = layerNorm(ctx, x, w.norm_pre_w, w.norm_pre_b, v.layer_norm_eps);
+    stage("vit.pos_embed_cls_norm_pre_out", x);
+
+    for (int i = 0; i < v.num_blocks; ++i) {
+      x = vitBlock(ctx, x, w.blocks[i], v);
+      stage("vit.blk_" + std::to_string(i) + ".out", x);
+    }
+    x = layerNorm(ctx, x, w.norm_w, w.norm_b, v.layer_norm_eps);
+    stage("vit.final_norm_out", x);
+
+    cg.cls = ggml_cont(ctx, ggml_view_2d(ctx, x, d, nf, x->nb[2], 0));
+    ggml_set_output(cg.cls);
+    if (capture) {
+      cg.stages.emplace_back(pre + "encoder.cls_per_frame", cg.cls);
+    }
+    for (auto& s : cg.stages) {
+      ggml_build_forward_expand(gf, s.second);
+    }
+    ggml_build_forward_expand(gf, cg.cls);
+  }
+
+  g.fallbackOps = allocGraph(m, g.run, gf, maxNodes, "encoder");
+}
+
+// A failed build leaves no cache behind, so the next call retries.
+DpEncoderGraph& cachedEncoderGraph(DiffusionPolicyInternal& m) {
+  if (m.encoderGraph == nullptr) {
+    auto g = std::make_unique<DpEncoderGraph>();
+    buildEncoderGraph(m, *g, false);
+    m.encoderGraph = std::move(g);
+  }
+  return *m.encoderGraph;
+}
+
+DpUnetGraph& cachedUnetGraph(DiffusionPolicyInternal& m) {
+  if (m.unetGraph == nullptr) {
+    auto g = std::make_unique<DpUnetGraph>();
+    buildUnetGraph(m, *g, false);
+    m.unetGraph = std::move(g);
+  }
+  return *m.unetGraph;
+}
+
 } // namespace
 
 DiffusionPolicyModel::DiffusionPolicyModel(
@@ -1321,7 +1447,8 @@ DiffusionPolicyModel::DiffusionPolicyModel(
 
   if (!loadWeights(m, ggufPath)) {
     if (!m.hasGpu) {
-      throw std::runtime_error(std::string(WHO) + ": weight load failed on CPU");
+      throw std::runtime_error(
+          std::string(WHO) + ": weight load failed on CPU");
     }
     if (vla_backend_selection::backendOverrideIsStrict(backendOverride)) {
       throw std::runtime_error(
@@ -1338,13 +1465,15 @@ DiffusionPolicyModel::DiffusionPolicyModel(
     // starts from a tensor bound to a GPU buffer, and before the backend
     // that owns that buffer is freed.
     unwireTensors(m);
+    m.freeGraphs();
     ggml_backend_free(m.backend);
     m.backend = m.backendCpu;
     m.hasGpu = false;
     const char* cpuName = ggml_backend_name(m.backendCpu);
     m.backendName = cpuName != nullptr ? cpuName : "CPU";
     if (!loadWeights(m, ggufPath)) {
-      throw std::runtime_error(std::string(WHO) + ": weight load failed on CPU");
+      throw std::runtime_error(
+          std::string(WHO) + ": weight load failed on CPU");
     }
   }
   readNormalizers(m);
@@ -1402,73 +1531,16 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
         " low-dim floats, got " + std::to_string(lowDimLen));
   }
   const bool capture = trace != nullptr;
-  const int64_t d = v.embed_dim;
   const int64_t kPatch =
       static_cast<int64_t>(o.image_channels) * v.patch_size * v.patch_size;
 
-  DpGraphRun run;
-  const int maxNodes =
-      GRAPH_NODES_FIXED +
-      static_cast<int>(o.rgb_keys.size()) *
-          (GRAPH_NODES_FIXED + v.num_blocks * GRAPH_NODES_PER_VIT_BLOCK);
-  ggml_init_params ip{
-      ggml_tensor_overhead() * maxNodes +
-          ggml_graph_overhead_custom(maxNodes, false),
-      nullptr,
-      /*no_alloc=*/true};
-  run.ctx = ggml_init(ip);
-  if (run.ctx == nullptr) {
-    throw std::runtime_error(std::string(WHO) + ": ggml_init failed");
+  DpEncoderGraph captureGraph;
+  DpEncoderGraph& g = capture ? captureGraph : cachedEncoderGraph(m);
+  if (capture) {
+    buildEncoderGraph(m, g, true);
   }
-  ggml_context* ctx = run.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, maxNodes, false);
-
-  std::vector<DpCameraGraph> cams(o.rgb_keys.size());
-  for (size_t c = 0; c < cams.size(); ++c) {
-    const DpVitWeights& w = m.vits[c];
-    const int64_t nf = o.rgb_horizons[c];
-    DpCameraGraph& cg = cams[c];
-    const std::string pre = c == 0 ? "" : "cam" + std::to_string(c) + ".";
-    auto stage = [&](const std::string& name, ggml_tensor* t) {
-      if (capture) {
-        ggml_set_output(t);
-        cg.stages.emplace_back(pre + name, t);
-      }
-    };
-
-    cg.patches =
-        ggml_new_tensor_3d(ctx, GGML_TYPE_F32, kPatch, v.num_patches, nf);
-    ggml_set_input(cg.patches);
-    ggml_tensor* x = ggml_mul_mat(
-        ctx, ggml_reshape_2d(ctx, w.patch_w, kPatch, d), cg.patches);
-    stage("vit.patch_embed_out", x);
-
-    ggml_tensor* cls =
-        ggml_repeat_4d(ctx, toF32(ctx, w.cls_token), d, 1, nf, 1);
-    x = ggml_concat(ctx, cls, x, 1); // [D, T, frames], CLS first
-    x = ggml_add(ctx, x, toF32(ctx, w.pos_embed));
-    x = layerNorm(ctx, x, w.norm_pre_w, w.norm_pre_b, v.layer_norm_eps);
-    stage("vit.pos_embed_cls_norm_pre_out", x);
-
-    for (int i = 0; i < v.num_blocks; ++i) {
-      x = vitBlock(ctx, x, w.blocks[i], v);
-      stage("vit.blk_" + std::to_string(i) + ".out", x);
-    }
-    x = layerNorm(ctx, x, w.norm_w, w.norm_b, v.layer_norm_eps);
-    stage("vit.final_norm_out", x);
-
-    cg.cls = ggml_cont(ctx, ggml_view_2d(ctx, x, d, nf, x->nb[2], 0));
-    ggml_set_output(cg.cls);
-    if (capture) {
-      cg.stages.emplace_back(pre + "encoder.cls_per_frame", cg.cls);
-    }
-    for (auto& s : cg.stages) {
-      ggml_build_forward_expand(gf, s.second);
-    }
-    ggml_build_forward_expand(gf, cg.cls);
-  }
-
-  m.lastFallbackOps = allocGraph(m, run, gf, maxNodes, "encoder");
+  m.lastFallbackOps = g.fallbackOps;
+  std::vector<DpCameraGraph>& cams = g.cams;
 
   std::vector<float> patches;
   int frame = 0;
@@ -1487,7 +1559,7 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
         cams[c].patches, patches.data(), 0, patches.size() * sizeof(float));
   }
 
-  computeGraph(m, run, gf, "encoder");
+  computeGraph(m, g.run, g.gf, "encoder");
 
   std::vector<float> cond;
   cond.reserve(o.global_cond_dim);
@@ -1539,8 +1611,12 @@ std::vector<float> DiffusionPolicyModel::predictNoise(
     throw std::invalid_argument(
         std::string(WHO) + ": null sample or negative timestep");
   }
-  DpUnetGraph g;
-  buildUnetGraph(m, g, trace != nullptr);
+  DpUnetGraph captureGraph;
+  DpUnetGraph& g = trace != nullptr ? captureGraph : cachedUnetGraph(m);
+  if (trace != nullptr) {
+    buildUnetGraph(m, g, true);
+  }
+  m.lastDenoiseFallbackOps = g.fallbackOps;
   return runUnet(m, g, globalCond, sample, timestep, trace);
 }
 
@@ -1592,8 +1668,12 @@ std::vector<float> DiffusionPolicyModel::denoise(
   const size_t n = static_cast<size_t>(m.hp.action.horizon) * dim;
   const bool capture = trace != nullptr;
 
-  DpUnetGraph g;
-  buildUnetGraph(m, g, capture);
+  DpUnetGraph captureGraph;
+  DpUnetGraph& g = capture ? captureGraph : cachedUnetGraph(m);
+  if (capture) {
+    buildUnetGraph(m, g, true);
+  }
+  m.lastDenoiseFallbackOps = g.fallbackOps;
   std::vector<float> x(noise, noise + n);
   for (size_t k = 0; k < s.timesteps.size(); ++k) {
     const int t = s.timesteps[k];

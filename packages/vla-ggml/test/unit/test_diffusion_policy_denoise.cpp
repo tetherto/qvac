@@ -5,6 +5,8 @@
 // step 0, then unet_out and x_next of every step.
 // FreeRunningChainMatchesPytorch runs infer() from the fixture obs and noise,
 // so encoder and per-step errors compound as they do in use.
+// RepeatedInferMatchesFreshModel checks that the graphs cached by the first
+// infer() give, for new inputs, what a freshly loaded model gives.
 // InferLatency prints p50/p95 of infer() and runs only with DP_TEST_BENCH=1.
 //
 // DP_TEST_DIR layout: dp_test_support.hpp. A case skips when its files are
@@ -47,6 +49,10 @@ constexpr int BENCH_WARMUP_RUNS = 3;
 constexpr int BENCH_TIMED_RUNS = 10;
 constexpr double P50 = 0.50;
 constexpr double P95 = 0.95;
+// Second input set for the cache test: pixels mirrored inside [0, 1], low-dim
+// obs shifted by an arbitrary amount, noise negated.
+constexpr float PIXEL_MAX = 1.0f;
+constexpr float LOW_DIM_SHIFT = 0.25f;
 
 bool isF32(const Case& tc) { return std::string(tc.precision) == "f32"; }
 
@@ -109,6 +115,31 @@ double percentile(std::vector<double> v, double q) {
 }
 
 class DiffusionPolicyDenoiseParity : public testing::TestWithParam<Case> {};
+
+std::vector<float> runInfer(
+    DiffusionPolicyModel& model, dp_test::Obs& obs,
+    const std::vector<float>& noise) {
+  const auto& hp = model.dpHparams();
+  std::vector<float> action(
+      static_cast<size_t>(hp.action.horizon) * hp.action.dim);
+  int nActions = 0;
+  EXPECT_TRUE(model.infer(
+      obs.frames.data(),
+      static_cast<int>(obs.frames.size()),
+      hp.vit.image_size,
+      hp.vit.image_size,
+      obs.lowDim.data(),
+      static_cast<int>(obs.lowDim.size()),
+      nullptr,
+      nullptr,
+      0,
+      noise.data(),
+      action.data(),
+      &nActions,
+      nullptr));
+  EXPECT_EQ(nActions, hp.action.horizon);
+  return action;
+}
 
 TEST_P(DiffusionPolicyDenoiseParity, TeacherForcedStepsMatchPytorch) {
   const Case& tc = GetParam();
@@ -256,6 +287,53 @@ TEST_P(DiffusionPolicyDenoiseParity, FreeRunningChainMatchesPytorch) {
   EXPECT_GT(timing.vision_ms, 0.0);
   EXPECT_GT(timing.ode_ms, 0.0);
   EXPECT_GE(timing.total_ms, timing.vision_ms);
+}
+
+TEST_P(DiffusionPolicyDenoiseParity, RepeatedInferMatchesFreshModel) {
+  const Case& tc = GetParam();
+  dp_test::Paths paths;
+  const std::string skip = dp_test::resolve(tc, paths);
+  if (!skip.empty()) {
+    GTEST_SKIP() << skip;
+  }
+  DiffusionPolicyModel model(
+      paths.gguf.string(),
+      /*forceCpu=*/!tc.gpu,
+      "",
+      dp_test::backendOverride());
+  const auto& hp = model.dpHparams();
+  qvac_vla_safetensors_lite::Reader fixture;
+  ASSERT_NO_THROW(fixture.open(paths.fixture.string()));
+  dp_test::Obs obsA;
+  ASSERT_NO_FATAL_FAILURE(dp_test::loadObs(fixture, hp, obsA));
+  const std::vector<float> noiseA = fixture.readF32("fixture.noise");
+
+  dp_test::Obs obsB;
+  ASSERT_NO_FATAL_FAILURE(dp_test::loadObs(fixture, hp, obsB));
+  for (float& px : obsB.rgb) {
+    px = PIXEL_MAX - px;
+  }
+  for (float& x : obsB.lowDim) {
+    x += LOW_DIM_SHIFT;
+  }
+  std::vector<float> noiseB = noiseA;
+  for (float& x : noiseB) {
+    x = -x;
+  }
+
+  const std::vector<float> firstA = runInfer(model, obsA, noiseA);
+  const std::vector<float> cachedB = runInfer(model, obsB, noiseB);
+  const std::vector<float> againA = runInfer(model, obsA, noiseA);
+  EXPECT_NE(firstA, cachedB) << "the second input set did not move the action";
+  EXPECT_EQ(firstA, againA);
+
+  DiffusionPolicyModel fresh(
+      paths.gguf.string(),
+      /*forceCpu=*/!tc.gpu,
+      "",
+      dp_test::backendOverride());
+  const std::vector<float> freshB = runInfer(fresh, obsB, noiseB);
+  EXPECT_EQ(cachedB, freshB) << "max abs diff " << maxAbsDiff(cachedB, freshB);
 }
 
 TEST_P(DiffusionPolicyDenoiseParity, InferLatency) {
