@@ -13,7 +13,8 @@ const {
   opfsDirectory,
   opfsHasName,
   opfsWrite,
-  snapshotStoreName
+  snapshotStoreName,
+  writeCommittedCheckpoint
 } = require('../mocks/browser-opfs.js')
 
 test('browser binding retries only failed exact checkpoint callbacks 20x', async (t) => {
@@ -204,6 +205,68 @@ test('failed pause-checkpoint deletion is retried before unload 20x', async (t) 
         `unload retried pause deletion ${iteration + 1}`
       )
       t.is(module.destroyCalls, destroyCallsBefore + 1, `native destroyed once ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a pause checkpoint whose copy and deletion failed is not copied again before unload 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const root = opfs.root
+  binding._setEngineFactoryForTest(checkpointRetryEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpointRoot = `/uncopied-cleanup-${iteration}`
+      await opfsWrite(root, `${checkpointRoot}/pause_checkpoint_step_1/state.bin`, Uint8Array.of(0))
+      const pauseDirectory = await opfsDirectory(
+        root,
+        `${checkpointRoot}/pause_checkpoint_step_1`,
+        false
+      )
+      // Every copy of the pause checkpoint fails until the job has ended.
+      let copiesFail = true
+      pauseDirectory.failDescendantFile = {
+        get enabled() {
+          return copiesFail
+        },
+        set enabled(_value) {},
+        error: fsError('QuotaExceededError')
+      }
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      await binding.finetune(handle, {
+        trainDatasetDir: `/uncopied-cleanup-train-${iteration}.jsonl`,
+        outputParametersDir: `/uncopied-cleanup-output-${iteration}`,
+        checkpointSaveDir: checkpointRoot,
+        checkpointKind: 'pause_checkpoint'
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      copiesFail = false
+      t.ok(
+        errors.some((error) => /QuotaExceededError/.test(error?.message)),
+        `checkpoint copy failure reported ${iteration + 1}`
+      )
+      const directory = await opfsDirectory(root, checkpointRoot, false)
+      directory.failRemove = fsError('NoModificationAllowedError')
+      await t.exception.all(
+        () => binding.cancel(handle, 0),
+        /NoModificationAllowedError/,
+        `cleanup failure surfaced ${iteration + 1}`
+      )
+      directory.failRemove = null
+      await binding.destroyInstance(handle)
+      t.absent(
+        directory.children.get('pause_checkpoint_step_1'),
+        `unload removed the pause checkpoint ${iteration + 1}`
+      )
     }
   } finally {
     opfs.restore()
@@ -465,6 +528,134 @@ test('completed browser finetune removes stale pause checkpoints but keeps perio
         `completed memory pause checkpoint absent ${iteration + 1}`
       )
       await binding.destroyInstance(handle)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a completed finetune whose output write fails leaves no pause checkpoint to resume 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const root = opfs.root
+  const resumed = []
+  binding._setEngineFactoryForTest((options) => {
+    const module = completedFinetuneEngine(options)
+    const ccall = module.ccall
+    module.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_finetune') {
+        const { checkpointSaveDir } = JSON.parse(args[2])
+        resumed.push(module.FS.exists(`${checkpointSaveDir}/pause_checkpoint_step_1/state.bin`))
+      }
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return module
+  })
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpointSaveDir = `/failed-output-checkpoints-${iteration}`
+      const output = `/failed-output-${iteration}`
+      await writeCommittedCheckpoint(root, `${checkpointSaveDir}/pause_checkpoint_step_1`, {
+        'state.bin': Uint8Array.of(0)
+      })
+      await opfsWrite(root, `${output}/adapter.gguf`, Uint8Array.of(0))
+      const adapter = (await opfsDirectory(root, output, false)).children.get('adapter.gguf')
+      adapter.failWrite = fsError('QuotaExceededError')
+      const errors = []
+      const first = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(first)
+      resumed.length = 0
+      await binding.finetune(first, {
+        trainDatasetDir: `/failed-output-train-${iteration}.txt`,
+        outputParametersDir: output,
+        checkpointSaveDir
+      })
+      await eventually(() => binding.activeJobs(first) === 0)
+      t.ok(
+        errors.some((error) => /QuotaExceededError/.test(error?.message)),
+        `output write failure reported ${iteration + 1}`
+      )
+      const checkpoints = await opfsDirectory(root, checkpointSaveDir, false)
+      t.absent(
+        checkpoints.children.get('pause_checkpoint_step_1'),
+        `pause checkpoint removed ${iteration + 1}`
+      )
+      const second = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        () => {}
+      )
+      await binding.activate(second)
+      await binding.finetune(second, {
+        trainDatasetDir: `/failed-output-train-${iteration}.txt`,
+        outputParametersDir: `${output}-second`,
+        checkpointSaveDir
+      })
+      await eventually(() => binding.activeJobs(second) === 0)
+      t.alike(resumed, [true, false], `another handle starts fresh ${iteration + 1}`)
+      await binding.destroyInstance(second)
+      adapter.failWrite = null
+      await binding.destroyInstance(first)
+      t.alike(adapter.bytes, Uint8Array.of(7, 8, 9), `output persisted at unload ${iteration + 1}`)
+    }
+  } finally {
+    opfs.restore()
+  }
+})
+
+test('a completed finetune output is persisted at unload while pause cleanup keeps failing 20x', async (t) => {
+  const opfs = installOpfsRoot()
+  const root = opfs.root
+  binding._setEngineFactoryForTest(completedFinetuneEngine)
+  try {
+    for (let iteration = 0; iteration < 20; iteration++) {
+      const checkpointSaveDir = `/stuck-cleanup-checkpoints-${iteration}`
+      const output = `/stuck-cleanup-output-${iteration}`
+      await writeCommittedCheckpoint(root, `${checkpointSaveDir}/pause_checkpoint_step_1`, {
+        'state.bin': Uint8Array.of(0)
+      })
+      await opfsWrite(root, `${output}/adapter.gguf`, Uint8Array.of(0))
+      const adapter = (await opfsDirectory(root, output, false)).children.get('adapter.gguf')
+      adapter.failWrite = fsError('QuotaExceededError')
+      const checkpoints = await opfsDirectory(root, checkpointSaveDir, false)
+      checkpoints.failRemove = fsError('NoModificationAllowedError')
+      const errors = []
+      const handle = binding.createInstance(
+        {},
+        { path: '', projectionPath: '', config: {} },
+        (_owner, event, _data, error) => {
+          if (event === 'Error') errors.push(error)
+        }
+      )
+      await binding.activate(handle)
+      await binding.finetune(handle, {
+        trainDatasetDir: `/stuck-cleanup-train-${iteration}.txt`,
+        outputParametersDir: output,
+        checkpointSaveDir
+      })
+      await eventually(() => binding.activeJobs(handle) === 0)
+      t.ok(
+        errors.some((error) => /QuotaExceededError/.test(error?.message)),
+        `output error kept ${iteration + 1}`
+      )
+      adapter.failWrite = null
+      await t.exception.all(
+        () => binding.destroyInstance(handle),
+        /NoModificationAllowedError/,
+        `unload reports the cleanup ${iteration + 1}`
+      )
+      t.alike(adapter.bytes, Uint8Array.of(7, 8, 9), `output persisted ${iteration + 1}`)
+      checkpoints.failRemove = null
+      await binding.destroyInstance(handle)
+      t.absent(
+        checkpoints.children.get('pause_checkpoint_step_1'),
+        `pause checkpoint removed ${iteration + 1}`
+      )
     }
   } finally {
     opfs.restore()

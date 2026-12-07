@@ -226,11 +226,21 @@ async function clearPauseCheckpoints(module, files, root) {
   files.pendingCheckpointCleanups.delete(key)
 }
 
+// Outputs first, and each step runs even when the other fails, so a cleanup
+// that keeps failing cannot strand a pending output.
 async function retryPendingWrites(module, files) {
-  for (const root of [...files.pendingCheckpointCleanups]) {
-    await clearPauseCheckpoints(module, files, root)
+  let failure = null
+  const hold = (error) => {
+    if (isFatalWasmError(error)) throw error
+    failure ??= error
   }
-  await persistPendingFinetuneState(module, files)
+  // A pause checkpoint pending removal is never copied again.
+  for (const root of files.pendingCheckpointCleanups) forgetPauseCheckpointPaths(files, root)
+  await persistPendingFinetuneState(module, files).catch(hold)
+  for (const root of [...files.pendingCheckpointCleanups]) {
+    await clearPauseCheckpoints(module, files, root).catch(hold)
+  }
+  if (failure) throw failure
 }
 
 function admitFinetune(files, paths, checkpointSaveDir) {
@@ -292,23 +302,32 @@ async function persistJob(module, files, job, outcome, warn) {
       deferWrite(warn, !failed && own, error, `Cache write for ${path} failed and will be retried`)
     }
   }
-  for (const path of job.finetunePaths) {
-    let persisted
-    try {
-      persisted = await persistTree(module, path, snapshotStores(files.engine))
-    } catch (error) {
-      deferWrite(
-        warn,
-        !failed,
-        error,
-        `Finetune output write for ${path} failed and will be retried`
-      )
-      continue
+  // Native removes the pause checkpoint before it writes the output, so the
+  // cleanup still runs when an output write fails, which then settles the job as
+  // before. Otherwise any handle or engine could resume the stale OPFS copy.
+  let outputFailure = null
+  try {
+    for (const path of job.finetunePaths) {
+      let persisted
+      try {
+        persisted = await persistTree(module, path, snapshotStores(files.engine))
+      } catch (error) {
+        deferWrite(
+          warn,
+          !failed,
+          error,
+          `Finetune output write for ${path} failed and will be retried`
+        )
+        continue
+      }
+      files.pendingFinetunePaths.delete(path)
+      if (!persisted && hasOpfs() && completed) {
+        throw new Error(`Completed finetune output is unavailable: ${path}`)
+      }
     }
-    files.pendingFinetunePaths.delete(path)
-    if (!persisted && hasOpfs() && completed) {
-      throw new Error(`Completed finetune output is unavailable: ${path}`)
-    }
+  } catch (error) {
+    if (isFatalWasmError(error)) throw error
+    outputFailure = error
   }
   if ((completed || clearPauseCheckpoint) && job.checkpointSaveDir) {
     try {
@@ -316,12 +335,13 @@ async function persistJob(module, files, job, outcome, warn) {
     } catch (error) {
       deferWrite(
         warn,
-        !failed,
+        !failed && !outputFailure,
         error,
         `Pause checkpoint cleanup in ${job.checkpointSaveDir} failed and will be retried`
       )
     }
   }
+  if (outputFailure) throw outputFailure
 }
 
 // At unload: finish pending writes, let flush write the conversations native
