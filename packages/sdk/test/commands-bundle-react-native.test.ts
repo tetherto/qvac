@@ -149,7 +149,7 @@ async function stowBundle(
     pathToFileURL(outDir).href,
     { hosts: PHONES, compress: false, ...(targetOptions !== undefined && { targetOptions }) }
   )) {
-    if (artifact.base !== undefined) bundlePath = fileURLToPath(artifact.url.href)
+    if (artifact.type === 'bundle') bundlePath = fileURLToPath(artifact.url.href)
   }
   return readBundle(bundlePath!)
 }

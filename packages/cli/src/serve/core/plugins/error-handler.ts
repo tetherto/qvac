@@ -24,7 +24,8 @@ export interface ErrorHandlerOptions {
 const CORE_FIELD_CODES: Record<string, string> = {
   model: 'missing_model',
   limit: 'invalid_limit',
-  offset: 'invalid_offset'
+  offset: 'invalid_offset',
+  order: 'invalid_order'
 }
 
 // lunte-disable-next-line require-await
