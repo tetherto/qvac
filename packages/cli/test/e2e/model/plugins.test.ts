@@ -40,7 +40,7 @@ const echoPlugin = {
   }
 }
 
-export default function start(ipc, ready) {
+export default function start({ ipc }, ready) {
   return startWorker(ipc, ready, { plugins: [echoPlugin] })
 }
 `

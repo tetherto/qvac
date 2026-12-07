@@ -778,17 +778,20 @@ async function _runPi05EndToEnd(t, ggufPath, inputs, backend, quant) {
     // addon.test.js (which uses absolute max-abs < 0.6 on Vulkan).
     const isCpu = model.backendName.toLowerCase() === 'cpu'
     const cosBar = isCpu ? 0.999 : 0.99
-    // The most-aggressive quant on the CPU path lands ~0.053 rel_max on
-    // linux-x64 under GGML_BACKEND_DL (GGML_CPU_ALL_VARIANTS + repack kernels),
-    // but a single element of the 50×32 action chunk rounds differently across
-    // CPU ISAs — ~0.063 on arm64 (NEON) and ~0.067 on win32 (x86 repack) — so
-    // the tight bar only held on the architecture it was calibrated on. This is
-    // the same per-backend rounding spread the GPU bar already absorbs at 0.20;
-    // CPU is not pi05's primary route (GPU is) and cos still clears > 0.999
-    // everywhere, so the aggressive quant gets a cross-arch rel_max of 0.08 with
-    // cos as the real correctness gate. Every other quant keeps the 0.05 CPU bar.
+    // A single element of the 50×32 action chunk of the most-aggressive quant
+    // rounds differently across CPU ISAs, so rel_max on the CPU path gets a
+    // cross-arch bar with cos as the real correctness gate. CPU is not pi05's
+    // primary route (GPU is). Every other quant keeps the 0.05 CPU bar.
+    // Measured with qvac-fabric 12429.0.0: rel_max 0.095 / cos 0.99906 on
+    // linux-x64, 0.097 / 0.99908 on win32-x64 and 0.038 / 0.99960 on
+    // linux-arm64 (12032.2.0: 0.057 / 0.99940 on linux-x64, 0.063 on arm64).
+    // The x86 shift comes with upstream ggml 12ab597986 (#31854), which
+    // keeps F16 x F32 matmuls in F32 on CPU (new AVX/F16C dot and llamafile
+    // sgemm F16 x F32 kernels; arm64 takes a different path), plus
+    // 7f24aacde3 (#29810), F32 flash-attention V accumulation. 0.12 leaves
+    // headroom over the x86 values; the x86 cos margin is now ~0.00006.
     const isAggressive = /aggressive/i.test(quant)
-    const relBar = isCpu ? (isAggressive ? 0.08 : 0.05) : 0.2
+    const relBar = isCpu ? (isAggressive ? 0.12 : 0.05) : 0.2
     t.ok(cos > cosBar, `[${tag}] cos sim ${cos} > ${cosBar} (${isCpu ? 'CPU' : 'GPU-class'} bar)`)
     t.ok(rel < relBar, `[${tag}] rel max diff ${rel} < ${relBar}`)
 
