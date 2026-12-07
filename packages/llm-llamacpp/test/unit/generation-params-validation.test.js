@@ -199,3 +199,61 @@ test('named reasoning effort is validated and forwarded with a token budget', as
   t.is(params.reasoning_effort, 'low')
   t.is(params.reasoning_budget, 128)
 })
+
+test('continue_final_message must be a boolean and needs a final assistant message', async (t) => {
+  const model = createModel()
+  const user = { role: 'user', content: 'Which agent?' }
+  const assistant = { role: 'assistant', content: '{"agent": "' }
+  const tool = { type: 'function', name: 'lookup', parameters: { type: 'object' } }
+
+  await t.exception.all(
+    () => model.run([user, assistant], { generationParams: { continue_final_message: 'true' } }),
+    /continue_final_message must be a boolean/
+  )
+  await t.exception.all(
+    () => model.run([user], { generationParams: { continue_final_message: true } }),
+    /requires the last message to be an assistant message/
+  )
+  await t.exception.all(
+    () => model.run([assistant, user], { generationParams: { continue_final_message: true } }),
+    /requires the last message to be an assistant message/
+  )
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  await model.run([user, assistant, tool], { generationParams: { continue_final_message: true } })
+  t.is(model.addon.runJob.lastArgs[0][0].generationParams.continue_final_message, true)
+  await model.run([user], { generationParams: { continue_final_message: false } })
+  t.is(model.addon.runJob.callCount, 2)
+})
+
+test('continue_final_message is refused with an output grammar or a demanded tool call', async (t) => {
+  const model = createModel()
+  const prompt = [
+    { role: 'user', content: 'Which agent?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ]
+  const tool = { type: 'function', name: 'lookup', parameters: { type: 'object' } }
+  for (const constraint of [
+    { json_schema: { type: 'object' } },
+    { grammar: 'root ::= "a"' },
+    { tool_choice: 'required' },
+    { tool_choice: 'lookup' }
+  ]) {
+    await t.exception.all(
+      () =>
+        model.run([...prompt, tool], {
+          generationParams: { continue_final_message: true, ...constraint }
+        }),
+      /continue_final_message cannot be combined with generationParams.grammar/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  await model.run(prompt, {
+    generationParams: { continue_final_message: false, json_schema: { type: 'object' } }
+  })
+  await model.run([...prompt, tool], {
+    generationParams: { continue_final_message: true, tool_choice: 'auto' }
+  })
+  t.is(model.addon.runJob.callCount, 2)
+})

@@ -464,6 +464,23 @@ const prompt = await model.calcTokens({
   - Other invalid input, media included, rejects with an error whose `code` is `InvalidArgument` and whose message starts with `calcTokens:`.
   - A conversation the chat template cannot render at all fails as it would in `run()`.
 
+#### Continuing a reply
+
+`generationParams.continue_final_message: true` leaves the last message, which must be an assistant message, open, so generation continues right after its `content`:
+
+```javascript
+const response = await model.run(
+  [
+    { role: 'user', content: 'Which agent should answer: "fix my Java build"?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ],
+  { generationParams: { continue_final_message: true, predict: 4, reasoning_budget: 0 } }
+)
+const agent = (await response.await()).join('')
+```
+
+It is rejected when the last message is not an assistant message or carries `tool_calls`, and when the chat template forces the reasoning channel open (set `reasoning_budget: 0`).
+
 ### 7. Release Resources
 
 Unload the model when finished:

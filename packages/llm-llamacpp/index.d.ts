@@ -611,6 +611,16 @@ declare namespace LlmLlamacpp {
          * which levels are supported. Omit to use its default.
          */
         reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+        /**
+         * Leave the last message, which must be an assistant message, open and
+         * generate its continuation right after its `content`, like Hugging
+         * Face's `continue_final_message`. The output holds only the new text.
+         * Rejected when the chat template forces the reasoning channel open (set
+         * `reasoning_budget: 0`), on gpt-oss and Inkling chat templates, on a
+         * message with `tool_calls`, and together with `grammar`, `json_schema`
+         * or a `tool_choice` that demands a call.
+         */
+        continue_final_message?: boolean;
     }
     interface RunOptions {
         /**

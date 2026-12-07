@@ -114,3 +114,39 @@ safeTest(
     t.is(defaultTokens, 32, `default run tokens (${defaultTokens}) should be 32`)
   }
 )
+
+const ROUTER_PROMPT = [
+  {
+    role: 'system',
+    content:
+      'Pick the agent that should answer the user. Agents: coding, research, writing. ' +
+      'Reply with JSON like {"agent": "<name>"}.'
+  },
+  { role: 'user', content: 'Fix the null pointer exception in my Java code.' },
+  { role: 'assistant', content: '{"agent": "' }
+]
+
+const ROUTER_PARAMS = {
+  continue_final_message: true,
+  predict: 1,
+  temp: 0,
+  reasoning_budget: 0
+}
+
+safeTest(
+  'generationParams | continue_final_message continues the assistant text',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t)
+
+    const continued = await collectResponse(
+      await model.run(ROUTER_PROMPT, {
+        generationParams: { ...ROUTER_PARAMS, predict: 6 }
+      })
+    )
+    t.ok(continued.length > 0, `continued with ${JSON.stringify(continued)}`)
+    t.absent(continued.trimStart().startsWith('{'), 'the reply does not restart the JSON object')
+    t.ok(/^[a-z]/i.test(continued), 'the reply goes on with the agent name')
+    t.absent(continued.includes('"agent"'), 'the prefix is not repeated')
+  }
+)

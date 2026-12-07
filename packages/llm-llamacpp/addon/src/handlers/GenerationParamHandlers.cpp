@@ -90,6 +90,13 @@ const GenerationParamHandlerList GENERATION_PARAM_HANDLERS = {
      [](const GenerationParamSource& src, GenerationParams& p) {
        readNonEmptyStrInto(src, "reasoning_effort", p.reasoning_effort);
      }},
+    {"continue_final_message",
+     [](const GenerationParamSource& src, GenerationParams& p) {
+       auto value = src.boolean("continue_final_message");
+       if (value.has_value()) {
+         p.continue_final_message = *value;
+       }
+     }},
 };
 
 void applyGenerationParamHandlers(
@@ -102,6 +109,18 @@ void applyGenerationParamHandlers(
         qvac_errors::general_error::InvalidArgument,
         "generationParams.grammar and generationParams.json_schema are "
         "mutually exclusive");
+  }
+  // The grammar would constrain the continuation from its start.
+  const bool demandsToolCall = params.tool_choice &&
+                               *params.tool_choice != "auto" &&
+                               *params.tool_choice != "none";
+  if (params.continue_final_message.value_or(false) &&
+      (params.grammar || params.json_schema || demandsToolCall)) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.continue_final_message cannot be combined with "
+        "generationParams.grammar, generationParams.json_schema or a "
+        "tool_choice of \"required\" or a function name");
   }
 }
 

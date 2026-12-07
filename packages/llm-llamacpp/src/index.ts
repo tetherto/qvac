@@ -159,6 +159,15 @@ function promptToAddonMessages(
   const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } =
     normalizeRunOptions(runOptions);
 
+  if (generationParams?.continue_final_message === true) {
+    const turns = prompt.filter((message) => message?.type !== "function");
+    if (turns.at(-1)?.role !== "assistant") {
+      throw new TypeError(
+        "generationParams.continue_final_message requires the last message to be an assistant message",
+      );
+    }
+  }
+
   // Only ever JSON-serialized into the addon's text message: a byte-buffer
   // media part reaches the native side path-less, bound to the hoisted buffer
   // by position, so the wire shape is wider than the public `Message` type.
@@ -232,6 +241,7 @@ const GENERATION_PARAM_KEYS: ReadonlySet<string> = new Set([
   "parallel_tool_calls",
   "reasoning_budget",
   "reasoning_effort",
+  "continue_final_message",
 ]);
 
 const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -304,6 +314,13 @@ function normalizeGenerationParams(
     );
   }
 
+  if (
+    sanitized.continue_final_message !== undefined &&
+    typeof sanitized.continue_final_message !== "boolean"
+  ) {
+    throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+  }
+
   const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
   const hasJsonSchema =
     sanitized.json_schema !== undefined &&
@@ -330,6 +347,14 @@ function normalizeGenerationParams(
     throw new TypeError(
       'generationParams.tool_choice "required" or a function name cannot be combined with ' +
         "generationParams.grammar or generationParams.json_schema",
+    );
+  }
+
+  // The grammar would constrain the continuation from its start, not from after the kept text.
+  if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+    throw new TypeError(
+      "generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+        'generationParams.json_schema or a tool_choice of "required" or a function name',
     );
   }
 
@@ -1733,6 +1758,16 @@ namespace LlmLlamacpp {
      * which levels are supported. Omit to use its default.
      */
     reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+    /**
+     * Leave the last message, which must be an assistant message, open and
+     * generate its continuation right after its `content`, like Hugging
+     * Face's `continue_final_message`. The output holds only the new text.
+     * Rejected when the chat template forces the reasoning channel open (set
+     * `reasoning_budget: 0`), on gpt-oss and Inkling chat templates, on a
+     * message with `tool_calls`, and together with `grammar`, `json_schema`
+     * or a `tool_choice` that demands a call.
+     */
+    continue_final_message?: boolean;
   }
 
   export interface RunOptions {

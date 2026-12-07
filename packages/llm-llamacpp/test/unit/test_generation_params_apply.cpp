@@ -84,6 +84,46 @@ TEST(GenerationParamsApplyTest, EmptyNativeReasoningEffortIsUnset) {
   EXPECT_EQ(params.reasoning_effort, "low");
 }
 
+TEST(
+    GenerationParamsApplyTest,
+    ContinueFinalMessageRefusesAnOutputGrammarOrDemandedCall) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  std::string constraint;
+  bool continueFinal = true;
+  const GenerationParamSource source{
+      .number = [](const char*) { return std::nullopt; },
+      .string =
+          [&constraint](std::string_view key) -> std::optional<std::string> {
+        if (key != constraint) {
+          return std::nullopt;
+        }
+        if (key == "tool_choice") {
+          return "required";
+        }
+        return key == "grammar" ? R"(root ::= "a")" : R"({"type":"object"})";
+      },
+      .boolean = [&continueFinal](std::string_view key) -> std::optional<bool> {
+        if (key == "continue_final_message") {
+          return continueFinal;
+        }
+        return std::nullopt;
+      }};
+  for (const char* key : {"grammar", "json_schema", "tool_choice"}) {
+    constraint = key;
+    GenerationParams params;
+    EXPECT_THROW(
+        applyGenerationParamHandlers(source, params), qvac_errors::StatusError)
+        << key;
+  }
+  continueFinal = false;
+  constraint = "json_schema";
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_TRUE(params.json_schema.has_value());
+}
+
 TEST(TemplateDerivedSamplingTest, ToolGrammarTaggedAsToolCalls) {
   common_params params = paramsWithoutReasoningBudget();
   EXPECT_TRUE(configureTemplateDerivedSampling(
