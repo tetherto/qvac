@@ -58,7 +58,7 @@
     },
     "diffusion-policy-umi-cup-vitl-f16.gguf": {
       "s3Path": "qvac_models_compiled/vla/diffusion-policy-umi-cup-vitl/2026-12-04/diffusion-policy-umi-cup-vitl-f16.gguf",
-      "dest": "test/dp-oracle/gguf/dp-vitl-f16.gguf",
+      "dest": "model/vla/diffusion-policy/dp-vitl-f16.gguf",
       "bytes": 763960224,
       "sha256": "df70e232369b78c18c8e977a074c3fed238298a94aba71ddfb4962a8ff1f8e9e",
       "targets": ["test:integration", "cpp:tests"],
@@ -82,7 +82,7 @@
     },
     "diffusion-policy-vitb-test-f16.gguf": {
       "s3Path": "qvac_models_compiled/vla/diffusion-policy-vitb-test/2026-12-04/diffusion-policy-vitb-test-f16.gguf",
-      "dest": "test/dp-oracle/gguf/dp-vitb-f16.gguf",
+      "dest": "model/vla/diffusion-policy/dp-vitb-f16.gguf",
       "bytes": 343245504,
       "sha256": "65564956173aa595b59d1c31cc56cd44225a6fe930f904699647126ed64a1c18",
       "targets": ["cpp:tests"],

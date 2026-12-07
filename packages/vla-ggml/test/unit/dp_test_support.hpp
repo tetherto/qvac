@@ -9,6 +9,10 @@
 //   <variant>/activations.safetensors
 // with <variant> vitl or vitb.
 //
+// DP_TEST_GGUF_DIR optionally holds the GGUFs instead of DP_TEST_DIR/gguf.
+// CI stages them under model/vla/diffusion-policy/ like every other model
+// and only the oracle dumps under test/dp-oracle/.
+//
 // DP_TEST_BACKEND optionally names the GPU family for the GPU cases, in the
 // `backend` config syntax ("vulkan" forces Vulkan on an NVIDIA host, where the
 // default order picks CUDA). Unset keeps the default order.
@@ -93,7 +97,12 @@ inline std::string resolve(const Case& tc, Paths& out) {
     return "Set DP_TEST_DIR to run the Diffusion Policy parity tests.";
   }
   const std::filesystem::path dir(dirEnv);
-  out.gguf = dir / "gguf" /
+  const char* ggufDirEnv = std::getenv("DP_TEST_GGUF_DIR");
+  const std::filesystem::path ggufDir =
+      ggufDirEnv != nullptr && ggufDirEnv[0] != '\0'
+          ? std::filesystem::path(ggufDirEnv)
+          : dir / "gguf";
+  out.gguf = ggufDir /
              (std::string("dp-") + tc.variant + "-" + tc.precision + ".gguf");
   out.fixture = dir / tc.variant / "fixture.safetensors";
   out.activations = dir / tc.variant / "activations.safetensors";

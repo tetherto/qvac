@@ -11,7 +11,7 @@
 // Skips cleanly when none of the env vars are set, fails when some are set but
 // point at missing files (CI sets them, so a silent skip would hide a broken
 // download):
-//   DP_TEST_GGUF        - dp-vitl-f16.gguf
+//   DP_TEST_GGUF        - dp-vitl-f16.gguf (CI: model/vla/diffusion-policy/)
 //   DP_TEST_FIXTURE     - fixture.safetensors from the same checkpoint
 //   DP_TEST_ACTIVATIONS - activations.safetensors from the same checkpoint
 //
