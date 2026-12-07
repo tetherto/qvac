@@ -42,6 +42,8 @@ constexpr int MAX_MLP_DIM = 65536;
 constexpr int MAX_FRAMES = 64;
 constexpr int MAX_LOW_DIM_TOTAL = 65536;
 constexpr int MAX_COND_DIM = 1 << 20;
+// UMI uses a kernel of 5.
+constexpr int MAX_KERNEL_SIZE = 255;
 
 // The converter only maps RGB ViTs.
 constexpr int RGB_CHANNELS = 3;
@@ -65,6 +67,9 @@ constexpr int RES_BLOCKS_PER_LEVEL = 2;
 constexpr int MID_BLOCKS = 2;
 // diffusion_step_encoder widens the sinusoidal embedding by 4 before Mish.
 constexpr int STEP_ENC_HIDDEN_MULT = 4;
+// SinusoidalPosEmb splits step_embed_dim into sin and cos halves and spaces
+// the frequencies by log(max_period) / (half - 1), so half must be at least 2.
+constexpr int MIN_STEP_EMBED_DIM = 4;
 // UMI builds final_conv's Conv1dBlock without n_groups, so it keeps the
 // Conv1dBlock default instead of unet.n_groups.
 constexpr int FINAL_CONV_GROUPS = 8;
@@ -399,8 +404,10 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   if (v.image_size <= 0 || v.image_size > MAX_IMAGE_SIZE || v.patch_size <= 0 ||
       v.image_size % v.patch_size != 0 || v.num_blocks <= 0 ||
       v.num_blocks > MAX_VIT_BLOCKS || v.embed_dim <= 0 ||
-      v.embed_dim > MAX_EMBED_DIM || v.num_heads <= 0 || v.head_dim <= 0 ||
-      v.num_heads * v.head_dim != v.embed_dim || v.mlp_dim <= 0 ||
+      v.embed_dim > MAX_EMBED_DIM || v.num_heads <= 0 ||
+      v.num_heads > MAX_EMBED_DIM || v.head_dim <= 0 ||
+      v.head_dim > MAX_EMBED_DIM ||
+      int64_t{v.num_heads} * v.head_dim != v.embed_dim || v.mlp_dim <= 0 ||
       v.mlp_dim > MAX_MLP_DIM || !(v.layer_norm_eps > 0.0f)) {
     fail("vit hparams out of range");
   }
@@ -446,6 +453,11 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
     }
     o.low_dim_total += o.low_dim_dims[i] * o.low_dim_horizons[i];
   }
+  // Every UMI DiffusionUnetTimmPolicy conditions on low-dim obs, and the JS
+  // wrapper rejects an empty state, so a GGUF without them could never run.
+  if (o.low_dim_total == 0) {
+    fail("obs.low_dim_keys is empty; Diffusion Policy needs low-dim obs");
+  }
   if (o.low_dim_total > MAX_LOW_DIM_TOTAL) {
     fail("obs low-dim total out of range");
   }
@@ -467,9 +479,13 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   u.cond_predict_scale =
       ggufRequireBool(g, key("unet.cond_predict_scale"), WHO);
   u.cond_dim = u32("unet.cond_dim");
-  if (u.down_dims.empty() || u.input_dim <= 0 || u.kernel_size <= 0 ||
-      u.n_groups <= 0 || u.step_embed_dim <= 0 || u.cond_dim > MAX_COND_DIM ||
-      u.cond_dim != u.step_embed_dim + o.global_cond_dim) {
+  // input_dim is the U-Net's input channel count, hence the U-Net width cap.
+  if (u.down_dims.empty() || u.input_dim <= 0 || u.input_dim > MAX_UNET_DIM ||
+      u.kernel_size <= 0 || u.kernel_size > MAX_KERNEL_SIZE ||
+      u.n_groups <= 0 || u.step_embed_dim <= 0 ||
+      u.step_embed_dim > MAX_EMBED_DIM || u.cond_dim <= 0 ||
+      u.cond_dim > MAX_COND_DIM ||
+      int64_t{u.cond_dim} != int64_t{u.step_embed_dim} + o.global_cond_dim) {
     fail("unet hparams out of range or cond_dim mismatch");
   }
   if (!u.cond_predict_scale) {
@@ -478,7 +494,7 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   // An even kernel would not keep the length with padding k/2, and the
   // sinusoidal frequencies divide by step_embed_dim / 2 - 1.
   if (u.kernel_size % 2 == 0 || u.step_embed_dim % 2 != 0 ||
-      u.step_embed_dim < 4 || !(u.group_norm_eps > 0.0f) ||
+      u.step_embed_dim < MIN_STEP_EMBED_DIM || !(u.group_norm_eps > 0.0f) ||
       !(u.sinusoidal_max_period > 1.0f) ||
       static_cast<int>(u.down_dims.size()) > MAX_UNET_LEVELS) {
     fail("unet kernel/step-embed/eps/levels out of range");
@@ -531,6 +547,11 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
       s.num_inference_steps <= 0 ||
       static_cast<int>(s.timesteps.size()) != s.num_inference_steps) {
     fail("scheduler arrays do not match their step counts");
+  }
+  // DDIM steps by num_train_timesteps / num_inference_steps; more inference
+  // steps than train steps makes that 0 and returns the noise unchanged.
+  if (s.num_inference_steps > s.num_train_timesteps) {
+    fail("scheduler.num_inference_steps exceeds num_train_timesteps");
   }
   for (int t : s.timesteps) {
     if (t < 0 || t >= s.num_train_timesteps) {
