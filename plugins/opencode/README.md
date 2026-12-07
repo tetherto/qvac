@@ -85,7 +85,7 @@ sensitive to model quality than short chatbots are.
 | `gpt-oss-20b`                             | You want a larger local text/code model for more demanding agent work.         | 12 GB download.                                                   |
 | `qwen3.6-27b`, `qwen3.8-27b`              | You want a stronger Qwen model and have the memory for it.                     | About 18 GB each.                                                 |
 | `qwen3.6-35b-a3b`                         | You want the larger Qwen3.6 mixture-of-experts model.                          | Needs more memory than the 27B models.                            |
-| `qwen4-35b-a3b`                           | You want the newest Qwen mixture-of-experts model.                             | 36 GB download. Needs `@qvac/cli` newer than 0.21.0.              |
+| `qwen4-35b-a3b`                           | You want the newest Qwen mixture-of-experts model.                             | 36 GB download. Not yet tested with the plugin.                   |
 | `inkling-2-mini`                          | You want a 26B mixture-of-experts model.                                       | 17 GB download.                                                   |
 | `kat-coder-v2.5-dev`                      | You want a coding fine-tune of Qwen3.6 35B A3B.                                | 21 GB download.                                                   |
 | `ternary-bonsai-2.5-27b`                  | You want a 27B-class model in a ternary build that fits less memory.           | 8 GB download.                                                    |
@@ -197,12 +197,12 @@ nothing is torn down when OpenCode exits.
 
 - OpenCode 2.x. The plugin uses the V2 plugin API (`@opencode/plugin`) and does
   not load in OpenCode 1.x.
-- [`@qvac/ai-sdk-provider@^0.13.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
+- [`@qvac/ai-sdk-provider@^0.14.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
   for managed mode (AI SDK 7). The host proxies on behalf of the managed serve,
   so it needs the provider's `ManagedQvacProvider.apiKey` getter — see
   [Provider compatibility](#provider-compatibility).
-- [`@qvac/cli@^0.21.0`](https://www.npmjs.com/package/@qvac/cli) available so the
-  host can run `qvac serve` (SDK 0.25 runtime). `--api-key-file`, which keeps the
+- [`@qvac/cli@^0.22.0`](https://www.npmjs.com/package/@qvac/cli) available so the
+  host can run `qvac serve` (SDK 0.26 runtime). `--api-key-file`, which keeps the
   managed serve's bearer key out of the process command line, has been accepted
   since CLI 0.11.0.
 - Node.js 22 or newer.
