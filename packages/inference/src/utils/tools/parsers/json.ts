@@ -1,6 +1,7 @@
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
 import {
   acceptToolCall,
+  isBrokenJsonCall,
   isValidToolCall,
   splitJsonObjects,
   withObjectArguments,
@@ -57,19 +58,31 @@ function parseCallObject(text: string) {
 
 // One bare `{"name": …, "arguments": …}` call, or several separated by `;`
 // or `,` as Llama 3.x writes parallel calls. Llama's `"parameters"` is read as
-// `"arguments"`.
+// `"arguments"`. A malformed call among them is an error beside the others.
+// Several objects are calls only when each names a declared tool, as the
+// streaming normalizer decides it; a lone call to an unknown tool is reported.
 export function parseLlamacppFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
 
   const objects = splitJsonObjects(text)
-  const calls = objects?.map((raw) => ({ raw, item: parseCallObject(raw) }))
-  if (!calls || calls.some((c) => c.item === undefined)) {
+  const calls = objects?.map((raw) => ({ raw, item: parseCallObject(raw) })) ?? []
+  const several = calls.length > 1
+  const notCalls = calls.some(({ raw, item }) =>
+    item === undefined
+      ? !isBrokenJsonCall(raw, tools)
+      : several && !tools.some((tool) => tool.name === item.name)
+  )
+  if (calls.length === 0 || notCalls) {
     return { matched: false, toolCalls, errors }
   }
 
   for (const { raw, item } of calls) {
-    const accepted = acceptToolCall(item!, tools, calls.length === 1 ? text : raw)
+    if (item === undefined) {
+      errors.push({ code: 'PARSE_ERROR', message: 'Tool call is not valid JSON', raw })
+      continue
+    }
+    const accepted = acceptToolCall(item, tools, calls.length === 1 ? text : raw)
     if (accepted.error) errors.push(accepted.error)
     else toolCalls.push(accepted.call)
   }

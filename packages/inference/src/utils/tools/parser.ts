@@ -105,8 +105,16 @@ export function parseToolCalls(
     return { toolCalls: [], errors: [] }
   }
 
-  const cleaned = stripThinkingBlocks(text)
   const formatParsers = pickFormatParsers(dialect)
+
+  // An answer that is only bare JSON calls is read whole: `<think>` or a frame
+  // marker inside one of its strings is part of the argument.
+  if (formatParsers.includes(parseLlamacppFormat) && text.trimStart().startsWith('{')) {
+    const bare = parseLlamacppFormat(text, tools)
+    if (bare.matched) return { toolCalls: bare.toolCalls, errors: bare.errors }
+  }
+
+  const cleaned = stripThinkingBlocks(text)
 
   for (const parser of formatParsers) {
     const result = parser(cleaned, tools)

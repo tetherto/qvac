@@ -2114,3 +2114,73 @@ test('bare JSON streaming: a call is held while its start is still undecided', (
     t.alike(texts(pushAll(n, [...text]), 'contentDelta'), [], text)
   }
 })
+
+test('bare JSON streaming: a call followed by reasoning and prose is an example', (t) => {
+  const call = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    const example = replayCalls(
+      `${call}<think>Explain it.</think> is how you would call it.`,
+      'hermes',
+      size
+    )
+    t.alike(example.calls, [], `size=${size}`)
+    t.alike(example.errors, [], `size=${size}`)
+    t.is(example.content, `${call} is how you would call it.`, `size=${size}`)
+    t.is(example.thinking, 'Explain it.', `size=${size}`)
+
+    const made = replayCalls(`${call}<think>Done.</think>`, 'hermes', size)
+    t.alike(made.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
+    t.is(made.content, '', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: a malformed call does not drop the calls beside it', (t) => {
+  const good = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  const bad = '{"name": "get_weather", "parameters": {"city": }}'
+  for (const size of PIECE_SIZES) {
+    for (const text of [`${good}; ${bad}`, `${bad}; ${good}`]) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}: ${text}`)
+      t.is(out.errors.length, 1, `size=${size}: ${text}`)
+      t.is(out.content, '', `size=${size}: ${text}`)
+    }
+    const alone = replayCalls(bad, 'hermes', size)
+    t.alike(alone.calls, [], `size=${size}`)
+    t.is(alone.errors.length, 1, `size=${size}`)
+    t.is(alone.content, bad, `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: frame markers inside a string argument are part of it', (t) => {
+  const msg = 'wrap reasoning in <think>…</think> and calls in <tool_call>…</tool_call>'
+  const text = JSON.stringify({ name: 'echo', parameters: { msg } })
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(out.calls, [['echo', { msg }]], `size=${size}`)
+    t.alike(out.errors, [], `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+    t.is(out.thinking, '', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: a call beside one to an undeclared tool stays text', (t) => {
+  const good = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  const unknown = '{"name": "get_forecast", "parameters": {"city": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    for (const text of [`${good}; ${unknown}`, `${unknown}; ${good}`]) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [], `size=${size}: ${text}`)
+      t.alike(out.errors, [], `size=${size}: ${text}`)
+      t.is(out.content, text, `size=${size}: ${text}`)
+    }
+  }
+})
+
+test('bare JSON streaming: a tool name written with escapes is still a call', (t) => {
+  const text = '{"name": "get_\\u0077eather", "parameters": {"city": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
+})

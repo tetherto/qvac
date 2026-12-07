@@ -29,15 +29,15 @@ function coerceBySchemaType(raw: string, type: string): unknown {
   return value
 }
 
+// A string keeps its whitespace: the template adds none around a value.
 function coerceArgValue(raw: string, schema: unknown): unknown {
-  const value = raw.trim()
-  if (value === 'null' && parameterAllowsNull(schema)) return null
+  if (raw.trim() === 'null' && parameterAllowsNull(schema)) return null
   const types = parameterTypes(schema)
-  if (types.length > 0) return coerceByParameterTypes(value, types, coerceBySchemaType)
+  if (types.length > 0) return coerceByParameterTypes(raw, types, coerceBySchemaType)
   try {
-    return JSON.parse(value)
+    return JSON.parse(raw)
   } catch {
-    return value
+    return raw
   }
 }
 

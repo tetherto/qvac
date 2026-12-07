@@ -20,7 +20,13 @@ import {
   INKLING_TOOL_JSON
 } from '@/utils/tools/parsers/inkling'
 import { createHeldToolCalls } from '@/utils/held-tool-calls'
-import { isValidToolCall, jsonObjectEnd, withObjectArguments } from '@/utils/tools/shared'
+import {
+  decodeJsonStringBody,
+  isBrokenJsonCall,
+  isValidToolCall,
+  jsonObjectEnd,
+  withObjectArguments
+} from '@/utils/tools/shared'
 
 type NormalizerState =
   | 'content'
@@ -223,9 +229,10 @@ const CALL_FIRST_KEYS = new Set(['name', 'arguments', 'parameters', 'id', 'type'
 const MAX_CALL_HEAD = 256
 const STRING_BODY = '(?:[^"\\\\]|\\\\.)*'
 const FIRST_KEY = new RegExp(`^\\{\\s*"(${STRING_BODY})"\\s*:\\s*`)
-const PARTIAL_FIRST_KEY = new RegExp(`^\\{\\s*(?:"${STRING_BODY}(?:"\\s*)?)?$`)
+// A partial string may end on the backslash of an escape still arriving.
+const PARTIAL_FIRST_KEY = new RegExp(`^\\{\\s*(?:"${STRING_BODY}(?:\\\\|"\\s*)?)?$`)
 const STRING_VALUE = new RegExp(`^"(${STRING_BODY})"`)
-const PARTIAL_STRING_VALUE = new RegExp(`^(?:"${STRING_BODY})?$`)
+const PARTIAL_STRING_VALUE = new RegExp(`^(?:"${STRING_BODY}\\\\?)?$`)
 
 // What the start of an unclosed object says: 'ok' when it opens like a call to
 // a declared tool, 'text' when it cannot be one, 'undecided' until then.
@@ -237,8 +244,10 @@ function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
   const rest = obj.slice(key[0].length)
   const value = STRING_VALUE.exec(rest)
   if (value) {
+    // Compared decoded, as the parser will read it (`"get_weather"`).
+    const text = decodeJsonStringBody(value[1]!)
     const isCall =
-      key[1] === 'type' ? value[1] === 'function' : tools.some((tool) => tool.name === value[1])
+      key[1] === 'type' ? text === 'function' : tools.some((tool) => tool.name === text)
     return isCall ? 'ok' : 'text'
   }
   return PARTIAL_STRING_VALUE.test(rest) && rest.length < MAX_CALL_HEAD ? 'undecided' : 'text'
@@ -247,9 +256,9 @@ function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
 type BareJsonScan = { kind: 'calls' | 'pending' | 'undecided' | 'text'; openAt: number }
 
 // Whether text that opens an answer is bare JSON calls: 'calls' when it is only
-// calls to declared tools separated by whitespace, `;` or `,`; 'pending' while
-// an open object, starting at `openAt`, starts like a call; 'undecided' while
-// not even that is known; 'text' otherwise.
+// calls to declared tools, well-formed or not, separated by whitespace, `;` or
+// `,`; 'pending' while an open object, starting at `openAt`, starts like a
+// call; 'undecided' while not even that is known; 'text' otherwise.
 function scanBareJsonCalls(text: string, tools: readonly { name: string }[]): BareJsonScan {
   let calls = 0
   let i = 0
@@ -266,7 +275,10 @@ function scanBareJsonCalls(text: string, tools: readonly { name: string }[]): Ba
       const head = checkOpenCallHead(text.slice(i), tools)
       return { kind: head === 'ok' ? 'pending' : head, openAt: i }
     }
-    if (!isDeclaredJsonCall(text.slice(i, end), tools)) return { kind: 'text', openAt: -1 }
+    const object = text.slice(i, end)
+    if (!isDeclaredJsonCall(object, tools) && !isBrokenJsonCall(object, tools)) {
+      return { kind: 'text', openAt: -1 }
+    }
     calls++
     i = end
   }
@@ -889,7 +901,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     for (const { call, made } of deferredCalls) if (made) emitStreamedToolCall(events, call)
     deferredCalls = []
     activeThinkingFrame = null
-    trimAfterThinking = contentParts.length === 0
+    // Held calls shown as examples would be the text before this block.
+    trimAfterThinking = contentParts.length === 0 && !trailingCalls.active
     state = 'content'
   }
 
@@ -1022,6 +1035,11 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       if (hit) {
         emitContent(events, buf.slice(0, hit.idx))
         buf = buf.slice(hit.idx + hit.marker.length)
+        // A marker inside a string of a held bare JSON call is part of the argument.
+        if (bareJsonOpenObject?.inString) {
+          emitContent(events, hit.marker)
+          continue
+        }
         // Held text goes out before the frame, and a call frame ends a bare-JSON answer.
         const opensCall =
           hit.marker === toolHeader || markerToEntry.get(hit.marker)?.kind === 'tool'
@@ -1129,6 +1147,11 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     const { toolCalls, errors } = made.trim()
       ? parseToolCalls(made, config.tools, dialect)
       : { toolCalls: [], errors: [] }
+    // More of the turn follows: reasoning keeps the calls held, text after them
+    // makes them examples.
+    if (!atEnd && scan.kind === 'calls' && toolCalls.length > 0 && errors.length === 0) {
+      return trailingCalls.hold(raw, toolCalls)
+    }
     for (const call of toolCalls) emitStreamedToolCall(events, call)
     // A call that failed beside made ones still reports its error.
     const madeKind = cut ? scanBareJsonCalls(made, config.tools).kind : scan.kind

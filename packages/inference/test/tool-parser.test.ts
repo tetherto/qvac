@@ -2253,3 +2253,37 @@ test('parseToolCalls: JSON calls followed by prose or mixed with other JSON are 
 test('matchToolDialectFromName: GLM 4.5 vision variants → glm', (t) => {
   t.is(matchToolDialectFromName(undefined, '/cache/abc_GLM-4.5V-Q4_K_M.gguf'), 'glm')
 })
+
+test('parseToolCalls(dialect=glm): a string value keeps its whitespace', (t) => {
+  const code = '    return 1\n'
+  const text = glmCall('book', { place: code, guests: 2 })
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { place: code, guests: 2 })
+})
+
+test('parseToolCalls: a malformed bare call beside a valid one is a PARSE_ERROR', (t) => {
+  const text =
+    '{"name": "get_weather", "parameters": {"city": "Paris"}}; {"name": "get_weather", "parameters": {"city": }}'
+  for (const dialect of ['hermes', 'json', undefined] as const) {
+    const { toolCalls, errors } = parseToolCalls(text, [getWeatherTool], dialect)
+    t.alike(
+      toolCalls.map((c) => c.arguments),
+      [{ city: 'Paris' }],
+      String(dialect)
+    )
+    t.is(errors[0]?.code, 'PARSE_ERROR', String(dialect))
+  }
+})
+
+test('parseToolCalls: a bare call beside one to an undeclared tool is not calls', (t) => {
+  const good = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  const unknown = '{"name": "get_forecast", "parameters": {"city": "Paris"}}'
+  for (const text of [`${good}; ${unknown}`, `${unknown}; ${good}`]) {
+    const { toolCalls, errors } = parseToolCalls(text, [getWeatherTool], 'hermes')
+    t.alike(toolCalls, [], text)
+    t.alike(errors, [], text)
+  }
+  const alone = parseToolCalls(unknown, [getWeatherTool], 'json')
+  t.is(alone.errors[0]?.code, 'UNKNOWN_TOOL')
+})

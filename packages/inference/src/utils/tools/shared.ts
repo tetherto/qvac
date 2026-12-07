@@ -159,6 +159,32 @@ export function jsonObjectEnd(text: string, start: number): number {
   return -1
 }
 
+// The text of a JSON string from what is between its quotes, escapes decoded.
+export function decodeJsonStringBody(body: string): string {
+  try {
+    return JSON.parse(`"${body}"`) as string
+  } catch {
+    return body
+  }
+}
+
+const NAMED_CALL_HEAD = /^\{\s*"name"\s*:\s*"((?:[^"\\]|\\.)*)"/
+
+// A closed object that opens as a call to a declared tool but is not valid
+// JSON: a failed call attempt, not an answer.
+export function isBrokenJsonCall(raw: string, tools: readonly { name: string }[]) {
+  const body = NAMED_CALL_HEAD.exec(raw)?.[1]
+  if (body === undefined) return false
+  const name = decodeJsonStringBody(body)
+  if (!tools.some((tool) => tool.name === name)) return false
+  try {
+    JSON.parse(raw)
+    return false
+  } catch {
+    return true
+  }
+}
+
 export function isValidToolCall(obj: unknown): obj is {
   name: string
   arguments: Record<string, unknown>
