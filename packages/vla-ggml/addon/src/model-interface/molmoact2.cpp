@@ -1382,7 +1382,7 @@ linear(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w, ggml_tensor* b) {
 // the flag.
 ggml_tensor* mulMatF32(ggml_context* ctx, ggml_tensor* w, ggml_tensor* x) {
   ggml_tensor* y = ggml_mul_mat(ctx, w, x);
-  ggml_mul_mat_set_prec(y, GGML_PREC_F32);
+  ggml_prec_set_acc(y, GGML_PREC_F32);
   return y;
 }
 
@@ -1434,7 +1434,7 @@ ggml_tensor* visionBlock(
         scale,
         0.0f,
         0.0f);
-    ggml_flash_attn_ext_set_prec(o, GGML_PREC_F32);
+    ggml_prec_set_acc(o, GGML_PREC_F32);
   } else {
     q = ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3)); // [hd, np, nh, nc]
     k = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
