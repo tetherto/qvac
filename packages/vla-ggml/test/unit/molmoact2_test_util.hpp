@@ -13,6 +13,10 @@
 
 namespace molmoact2_test {
 
+// Cosine floors against the PyTorch reference dump, per GGUF weight type.
+constexpr double MIN_COS_F32 = 0.9999;
+constexpr double MIN_COS_F16 = 0.999;
+
 inline const char* envOrNull(const char* n) {
   const char* v = std::getenv(n);
   return (v != nullptr && v[0] != '\0') ? v : nullptr;

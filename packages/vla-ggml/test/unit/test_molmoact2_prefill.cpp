@@ -38,12 +38,12 @@ namespace {
 using molmoact2_test::Cmp;
 using molmoact2_test::compare;
 using molmoact2_test::envOrNull;
+using molmoact2_test::MIN_COS_F16;
+using molmoact2_test::MIN_COS_F32;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
 
-constexpr double MIN_COS_F32 = 0.9999;
-constexpr double MIN_COS_F16 = 0.999;
 constexpr int BENCH_WARMUP = 1;
 constexpr int BENCH_RUNS = 3;
 
