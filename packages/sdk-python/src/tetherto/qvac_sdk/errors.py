@@ -727,15 +727,15 @@ class EndpointConnectionLostError(QvacError):
 
 class EndpointConnectFailedError(QvacError):
     """Connecting failed. `reason` is "timeout" (the handshake did not finish
-    in time; recoverable), "unreachable" (nothing listens at the address, or the
-    runtime closed the connection during the handshake, as it does at its
-    connection limit) or
+    in time; recoverable), "capacity" (the runtime holds its maximum number
+    of caller connections; recoverable), "unreachable" (nothing listens at
+    the address, or the connection closed during the handshake) or
     "wrong-runtime" (the process at the address did not prove that it holds
     the token)."""
 
     def __init__(self, reason: str, details: str, *, cause: Any = None) -> None:
         self.reason = reason
-        self.recoverable = reason == "timeout"
+        self.recoverable = reason in ("timeout", "capacity")
         super().__init__(
             f"Could not connect to the runtime ({reason}): {details}",
             name="ENDPOINT_CONNECT_FAILED",
@@ -1104,6 +1104,15 @@ def _reconstruct_session_token_rejected(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_endpoint_connect_failed(response: dict[str, Any]) -> QvacError:
+    reason = _typed_fields(response).get("reason")
+    return EndpointConnectFailedError(
+        reason if isinstance(reason, str) else "unreachable",
+        "the runtime refused the connection",
+        cause=response.get("cause"),
+    )
+
+
 def _reconstruct_session_endpoint_unavailable(
     response: dict[str, Any],
 ) -> QvacError:
@@ -1131,6 +1140,7 @@ _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
     "SESSION_GRANT_INVALID": _reconstruct_session_grant_invalid,
     "ENDPOINT_PROTOCOL_INCOMPATIBLE": _reconstruct_endpoint_protocol_incompatible,
     "SESSION_TOKEN_REJECTED": _reconstruct_session_token_rejected,
+    "ENDPOINT_CONNECT_FAILED": _reconstruct_endpoint_connect_failed,
     "SESSION_ENDPOINT_UNAVAILABLE": _reconstruct_session_endpoint_unavailable,
     "MODEL_RECONFIGURED": _reconstruct_model_reconfigured,
     "INFERENCE_CANCELLED": _reconstruct_inference_cancelled,

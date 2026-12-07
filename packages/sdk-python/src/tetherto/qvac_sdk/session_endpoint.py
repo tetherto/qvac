@@ -125,8 +125,6 @@ async def _handshake_call(rpc: bare_rpc.RPC, body: dict[str, Any]) -> dict[str, 
     except bare_rpc.RPCRemoteError:
         raise
     except (bare_rpc.RPCError, OSError, ConnectionError) as err:
-        # The runtime closes a connection beyond its connection limit on
-        # accept. The token stays unused, so a later connect can redeem it.
         raise EndpointConnectFailedError(
             "unreachable",
             "the runtime closed the connection during the handshake",
@@ -342,8 +340,9 @@ async def connect_session(
     `SessionTokenRejectedError` when the token is unknown, expired or already
     used, and `EndpointConnectFailedError` when nothing listens at the address
     ("unreachable"), the handshake takes longer than `timeout` seconds
-    ("timeout"), or the process at the address is not the runtime that minted
-    the token ("wrong-runtime")."""
+    ("timeout"), the runtime holds its maximum number of caller connections
+    ("capacity"; recoverable), or the process at the address is not the
+    runtime that minted the token ("wrong-runtime")."""
     parsed = parse_session_descriptor(descriptor)
     try:
         return await asyncio.wait_for(_connect(parsed, client), timeout)

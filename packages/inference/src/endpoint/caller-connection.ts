@@ -1,6 +1,10 @@
 import type RPC from 'bare-rpc'
 import type { Duplex } from 'bare-stream'
-import { EndpointProtocolIncompatibleError, SessionTokenRejectedError } from '@/errors/index'
+import {
+  EndpointConnectFailedError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError
+} from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { handleCloseSession } from '@/handlers/session'
 import { createWorkerRpc } from '@/endpoint/rpc-utils'
@@ -173,4 +177,32 @@ export function serveCallerConnection(
       stream.destroy()
     }
   }
+}
+
+/**
+ * Answers the first request of a connection the runtime has no slot for with
+ * `EndpointConnectFailedError('capacity')`, then ends it. The caller's token
+ * stays unused, so connecting again can succeed once a connection has ended.
+ */
+export function refuseCallerConnection(
+  stream: Duplex,
+  options: { onClosed(): void }
+): ServedCallerConnection {
+  const timer = setTimeout(() => stream.destroy(), ENDPOINT_CONNECT_TIMEOUT_MS)
+  createWorkerRpc(stream, (req) => {
+    sendErrorResponse(
+      req,
+      new EndpointConnectFailedError(
+        'capacity',
+        'the runtime already holds its maximum number of caller connections'
+      )
+    )
+    stream.end()
+  })
+  stream.on('error', (error: unknown) => logger.debug('Refused caller connection error:', error))
+  stream.on('close', () => {
+    clearTimeout(timer)
+    options.onClosed()
+  })
+  return { abandon: () => stream.destroy() }
 }

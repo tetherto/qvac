@@ -6,6 +6,7 @@ import Pipe from 'bare-pipe'
 import { spawn, type Subprocess } from 'bare-subprocess'
 import { connectSession } from '@/index'
 import { encodeSessionDescriptor, parseSessionDescriptor } from '@/endpoint/protocol'
+import { refuseCallerConnection } from '@/endpoint/caller-connection'
 import { ERROR_CODES } from '@/schemas/errors'
 import { embeddingOf } from './fixtures/endpoint-plugin'
 
@@ -355,6 +356,28 @@ test('a connection that breaks the contract is refused and spends no token', asy
   })
 })
 
+test('a runtime at its connection limit refuses a caller with reason capacity', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ startOwner, startCaller }) => {
+    const { access } = await startOwner()
+    const full = await resultOf(
+      startCaller('full', access['unused']!).resultFile,
+      'the caller to fill the runtime'
+    )
+    const atLimit = full['atLimit'] as Json
+    t.is(atLimit['connected'], false)
+    t.is(errorOf(atLimit)['code'], ERROR_CODES.ENDPOINT_CONNECT_FAILED)
+    t.is(errorOf(atLimit)['reason'], 'capacity')
+    t.is(errorOf(atLimit)['recoverable'], true)
+    t.is(
+      (full['afterOneEnded'] as Json)['connected'],
+      true,
+      'the same token connects once a connection has ended'
+    )
+  })
+})
+
 test('an owner that closes its runtime ends the connections and removes the socket', async (t) => {
   t.timeout(60_000)
 
@@ -443,10 +466,32 @@ test('connecting fails within the time limit when the handshake does not finish'
   }
 })
 
-test('a connection the runtime closes on accept fails as unreachable', async (t) => {
+test('a connection the runtime refuses past its connection limit fails as capacity', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-'))
   const address = path.join(dir, 'full')
-  // Closes every connection as it accepts it, as the listener does past its connection limit.
+  // Refuses every connection, as the listener does past its connection limit.
+  const server = Pipe.createServer((pipe) => {
+    refuseCallerConnection(pipe, { onClosed: () => {} })
+  })
+  await new Promise<void>((resolve) => server.listen(address, () => resolve()))
+  t.teardown(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  const descriptor = encodeSessionDescriptor({ address, token: 'ab'.repeat(32), runtimeId: 'r' })
+  const error = (await connectSession(descriptor, { timeoutMs: 2000 }).catch(
+    (caught: unknown) => caught
+  )) as { code?: number; reason?: string; recoverable?: boolean }
+  t.is(error.code, ERROR_CODES.ENDPOINT_CONNECT_FAILED, 'an EndpointConnectFailedError')
+  t.is(error.reason, 'capacity')
+  t.is(error.recoverable, true, 'the token is unused, so connecting again can succeed')
+})
+
+test('a connection closed on accept fails as unreachable', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-'))
+  const address = path.join(dir, 'full')
+  // Closes every connection as it accepts it, without a refusal.
   const server = Pipe.createServer((pipe) => {
     pipe.on('error', () => {})
     pipe.destroy()
@@ -463,6 +508,7 @@ test('a connection the runtime closes on accept fails as unreachable', async (t)
   )) as { code?: number; reason?: string }
   t.is(error.code, ERROR_CODES.ENDPOINT_CONNECT_FAILED, 'an EndpointConnectFailedError')
   t.is(error.reason, 'unreachable')
+  t.is((error as { recoverable?: boolean }).recoverable, false)
 })
 
 test('a socket that opens after the time limit sends no handshake', async (t) => {

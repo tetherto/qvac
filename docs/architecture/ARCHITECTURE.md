@@ -241,7 +241,7 @@ The contract JSON and generated client sources are build outputs. The Python and
 | Worker crashes or is killed | The client rejects in-flight calls and invalidates runtime handles. A native fault in an embedded worker can terminate the app process |
 | Runtime ends under a connected caller | Calls in flight reject with `EndpointConnectionLostError`; later calls fail in the caller with `SessionInvalidatedError` (`disconnected`) |
 | Token unknown, expired or used | `connectSession` rejects with `SessionTokenRejectedError` |
-| Runtime unreachable when connecting | `connectSession` rejects with `EndpointConnectFailedError` within its time limit, 5 seconds by default; only a timed-out connect is `recoverable` |
+| Runtime unreachable when connecting | `connectSession` rejects with `EndpointConnectFailedError` within its time limit, 5 seconds by default; only a timed-out connect, or one refused at the connection limit, is `recoverable` |
 | Plugin absent from the worker | Dispatch reports a missing plugin or handler |
 | Reload attempted while another caller holds a lease | The engine rejects the reload and preserves the existing model |
 

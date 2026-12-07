@@ -88,6 +88,57 @@ test('a connect that times out before its socket opens leaves the token unused',
   await session.close()
 })
 
+test('a runtime at its connection limit refuses a caller with reason capacity', async function (t) {
+  t.timeout(60_000)
+
+  delete process.env['QVAC_WORKER_PATH']
+
+  const net = await import('node:net')
+  const { MAX_ENDPOINT_CONNECTIONS, parseSessionDescriptor } =
+    await import('@qvac/inference/surface')
+  const { mintSessionToken } = await import('@/client/api')
+  const { connectSession } = await import('@/client/connect-session')
+  const { close } = await import('@/client/rpc/rpc-client')
+  const { resetSessionRegistry } = await import('@/client/session-registry')
+  const { EndpointConnectFailedError } = await import('@/utils/errors-server')
+
+  const held: import('node:net').Socket[] = []
+  t.teardown(async () => {
+    for (const socket of held) socket.destroy()
+    resetSessionRegistry()
+    await close()
+  })
+
+  const access = await mintSessionToken({ grant: [] })
+  const { address } = parseSessionDescriptor(access.descriptor)
+  // Connections that never send `hello` still hold a slot until the handshake time limit.
+  for (let i = 0; i < MAX_ENDPOINT_CONNECTIONS; i++) {
+    const socket = net.createConnection(address)
+    socket.on('error', () => {})
+    await new Promise<void>((resolve) => socket.once('connect', () => resolve()))
+    held.push(socket)
+  }
+
+  const refused = await connectSession(access.descriptor).catch((error: unknown) => error)
+  t.ok(refused instanceof EndpointConnectFailedError, 'the connect fails')
+  const failure = refused as InstanceType<typeof EndpointConnectFailedError>
+  t.is(failure.reason, 'capacity')
+  t.is(failure.recoverable, true)
+
+  held.pop()!.destroy()
+  let session = await connectSession(access.descriptor).catch((error: unknown) => error)
+  for (let i = 0; i < 40 && session instanceof EndpointConnectFailedError; i++) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    session = await connectSession(access.descriptor).catch((error: unknown) => error)
+  }
+  t.is(
+    (session as { sessionId?: string }).sessionId,
+    access.sessionId,
+    'the same descriptor opens its session once a connection has ended'
+  )
+  await (session as { close(): Promise<void> }).close()
+})
+
 test('a caller loses its session when the owner closes the worker', async function (t) {
   t.timeout(60_000)
 

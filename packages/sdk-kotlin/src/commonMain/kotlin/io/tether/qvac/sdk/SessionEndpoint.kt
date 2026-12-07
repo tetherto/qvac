@@ -51,10 +51,12 @@ import kotlinx.serialization.json.jsonPrimitive
  * @throws QvacKnownException.ServerSessionTokenRejected when the token is
  *   unknown, expired or already used.
  * @throws QvacKnownException.ServerEndpointConnectFailed when nothing accepts
- *   connections at the address or the runtime closes the connection during
- *   the handshake, as it does at its connection limit (`unreachable`), connecting takes longer than
- *   [timeout] (`timeout`), or the process at the address does not prove that
- *   it holds the token (`wrong-runtime`); see its `reason`.
+ *   connections at the address or the connection closes during the handshake
+ *   (`unreachable`), connecting takes longer than [timeout] (`timeout`), the
+ *   runtime holds its maximum number of caller connections (`capacity`), or
+ *   the process at the address does not prove that it holds the token
+ *   (`wrong-runtime`); see its `reason`. `timeout` and `capacity` are
+ *   recoverable: the token is still unused.
  * @throws UnsupportedOperationException on a JVM older than 16, and on Android.
  */
 suspend fun connectSession(
@@ -148,8 +150,8 @@ internal class EndpointConnection private constructor(
         }
         val type = response["type"]?.jsonPrimitive?.contentOrNull
         // The runtime answers a refusal with an error response, then ends the
-        // connection; SESSION_TOKEN_REJECTED and ENDPOINT_PROTOCOL_INCOMPATIBLE
-        // arrive as their generated types.
+        // connection; SESSION_TOKEN_REJECTED, ENDPOINT_PROTOCOL_INCOMPATIBLE and
+        // ENDPOINT_CONNECT_FAILED (reason `capacity`) arrive as their generated types.
         if (type == "error") throw QvacException.from(response)
         if (type != expectedType) {
             throw QvacWorkerProtocolException("the runtime answered $expectedType with \"$type\"")

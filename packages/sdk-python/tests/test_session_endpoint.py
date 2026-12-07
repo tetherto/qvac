@@ -27,6 +27,7 @@ from tetherto.qvac_sdk.errors import (
     OwnerOnlyError,
     SessionInvalidatedError,
     SessionTokenRejectedError,
+    reconstruct_error,
 )
 
 TOKEN = bytes(range(32))
@@ -146,7 +147,7 @@ async def test_a_runtime_that_closes_the_connection_on_accept_fails_as_unreachab
         pytest.skip("asyncio cannot serve a Unix socket on this platform")
 
     async def full(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-        # As the runtime's listener does past its connection limit.
+        # Closes without a refusal.
         writer.close()
 
     server = await asyncio.start_unix_server(full, socket_path)
@@ -154,9 +155,25 @@ async def test_a_runtime_that_closes_the_connection_on_accept_fails_as_unreachab
         with pytest.raises(EndpointConnectFailedError) as info:
             await asyncio.wait_for(ep.connect_session(_descriptor(socket_path)), 5)
         assert info.value.reason == "unreachable"
+        assert info.value.recoverable is False
     finally:
         server.close()
         await server.wait_closed()
+
+
+def test_a_capacity_refusal_becomes_a_recoverable_connect_failure():
+    error = reconstruct_error(
+        {
+            "type": "error",
+            "name": "ENDPOINT_CONNECT_FAILED",
+            "code": 53631,
+            "message": "Could not connect to the runtime (capacity): full",
+            "typedFields": {"reason": "capacity", "recoverable": True},
+        }
+    )
+    assert isinstance(error, EndpointConnectFailedError)
+    assert error.reason == "capacity"
+    assert error.recoverable is True
 
 
 class _Owner:
@@ -214,10 +231,79 @@ _OWNER_FIXTURE = _INFERENCE / "test/dist/test/fixtures/endpoint-owner.js"
 _BARE = _INFERENCE / "node_modules/.bin/bare"
 
 
-@pytest.mark.skipif(
+_needs_inference_build = pytest.mark.skipif(
     not (_OWNER_FIXTURE.exists() and _BARE.exists()),
     reason="needs `npm run build:test` in packages/inference",
 )
+
+
+async def _start_owner(
+    home: str,
+) -> tuple[subprocess.Popen[bytes], Path, dict[str, Any]]:
+    result = Path(home) / "owner.json"
+    owner = subprocess.Popen(
+        [str(_BARE), str(_OWNER_FIXTURE), home, str(result)],
+        cwd=_INFERENCE,
+        stdout=subprocess.DEVNULL,
+    )
+    for _ in range(600):
+        if result.exists() and result.stat().st_size > 0:
+            break
+        await asyncio.sleep(0.025)
+    return owner, result, json.loads(result.read_text())
+
+
+def _stop_owner(owner: subprocess.Popen[bytes], result: Path, home: str) -> None:
+    # `.bin/bare` is a Node launcher whose kill would leave the runtime
+    # process running, so the owner is asked to close its runtime.
+    Path(f"{result}.close").write_text("")
+    try:
+        owner.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        owner.kill()
+        owner.wait()
+    shutil.rmtree(Path(home) / ".qvac", ignore_errors=True)
+
+
+@_needs_inference_build
+async def test_a_runtime_at_its_connection_limit_refuses_with_capacity():
+    if not hasattr(asyncio, "open_unix_connection"):
+        pytest.skip("asyncio cannot open a Unix socket on this platform")
+    with tempfile.TemporaryDirectory(prefix="qv-") as home:
+        owner, result, minted = await _start_owner(home)
+        held: list[asyncio.StreamWriter] = []
+        try:
+            assert minted["ok"] is True
+            descriptor = minted["access"]["unused"]["descriptor"]
+            address = ep.parse_session_descriptor(descriptor).address
+            # Connections that never send hello still hold a slot until the
+            # handshake time limit.
+            for _ in range(16):
+                _reader, writer = await asyncio.open_unix_connection(address)
+                held.append(writer)
+            with pytest.raises(EndpointConnectFailedError) as info:
+                await ep.connect_session(descriptor)
+            assert info.value.reason == "capacity"
+            assert info.value.recoverable is True
+
+            held.pop().close()
+            for _ in range(40):
+                try:
+                    session = await ep.connect_session(descriptor)
+                    break
+                except EndpointConnectFailedError as err:
+                    assert err.reason == "capacity"
+                    await asyncio.sleep(0.05)
+            else:
+                pytest.fail("no slot came free after a connection ended")
+            await session.close()
+        finally:
+            for writer in held:
+                writer.close()
+            _stop_owner(owner, result, home)
+
+
+@_needs_inference_build
 async def test_a_runtime_of_inference_accepts_this_client():
     """The owner fixture of the inference tests runs the engine with an
     addon-free plugin and mints tokens; this client connects with them."""

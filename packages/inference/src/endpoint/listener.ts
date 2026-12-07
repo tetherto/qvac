@@ -3,20 +3,23 @@ import { SessionEndpointUnavailableError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { prepareEndpointAddress, releaseEndpointAddress } from '@/endpoint/address'
 import { bareEndpointCrypto } from '@/endpoint/bare-crypto'
-import { serveCallerConnection, type ServedCallerConnection } from '@/endpoint/caller-connection'
+import { MAX_ENDPOINT_CONNECTIONS } from '@/endpoint/protocol'
+import {
+  refuseCallerConnection,
+  serveCallerConnection,
+  type ServedCallerConnection
+} from '@/endpoint/caller-connection'
 import { getRuntimeId } from '@/runtime/runtime-id'
 import { isRuntimeOpen } from '@/runtime/lifecycle'
 import type { SessionEndpoint } from '@/runtime/session-endpoint'
 
 const logger = getEngineLogger()
 
-/** Connections open at once, with or without a session. Further ones are closed on accept. */
-export const MAX_ENDPOINT_CONNECTIONS = 16
-
 interface Listening {
   server: Pipe.PipeServer
   address: string
   connections: Set<ServedCallerConnection>
+  refusals: Set<ServedCallerConnection>
 }
 
 let listening: Listening | null = null
@@ -28,9 +31,15 @@ const closedError = () =>
 async function open(): Promise<string> {
   const address = prepareEndpointAddress(getRuntimeId())
   const connections = new Set<ServedCallerConnection>()
+  const refusals = new Set<ServedCallerConnection>()
   const server = Pipe.createServer({ allowHalfOpen: false }, (pipe) => {
     if (connections.size >= MAX_ENDPOINT_CONNECTIONS) {
-      pipe.destroy()
+      if (refusals.size >= MAX_ENDPOINT_CONNECTIONS) {
+        pipe.destroy()
+        return
+      }
+      const refusal = refuseCallerConnection(pipe, { onClosed: () => refusals.delete(refusal) })
+      refusals.add(refusal)
       return
     }
     const connection = serveCallerConnection(pipe, {
@@ -60,7 +69,7 @@ async function open(): Promise<string> {
     throw closedError()
   }
   server.on('error', (error) => logger.warn('Session endpoint listener error:', error))
-  listening = { server, address, connections }
+  listening = { server, address, connections, refusals }
   logger.info(`Session endpoint listening on ${address}`)
   return address
 }
@@ -96,6 +105,7 @@ async function closeSessionListener(): Promise<void> {
   // The engine drops every session itself when it shuts down, so the
   // connections end without closing their sessions one by one.
   for (const connection of closing.connections) connection.abandon()
+  for (const refusal of closing.refusals) refusal.abandon()
   await new Promise<void>((resolve) => closing.server.close(() => resolve()))
   releaseEndpointAddress(closing.address)
   logger.info('Session endpoint closed')

@@ -1280,12 +1280,13 @@ export class EndpointConnectionLostError extends QvacErrorBase {
  * Why connecting failed. `timeout`: the runtime did not finish the handshake in
  * time, and the token is still unused if the runtime never saw the proof.
  * `unreachable`: nothing accepts connections at the descriptor's address, or
- * the runtime closed the connection before the handshake finished, as it does
- * when it already holds its maximum number of connections.
+ * the connection closed before the handshake finished.
+ * `capacity`: the runtime already holds its maximum number of caller
+ * connections; the token is still unused.
  * `wrong-runtime`: the process at the address could not prove that it holds
  * the token, so it is not the runtime that minted it.
  */
-export type EndpointConnectFailure = 'timeout' | 'unreachable' | 'wrong-runtime'
+export type EndpointConnectFailure = 'timeout' | 'unreachable' | 'capacity' | 'wrong-runtime'
 
 export class EndpointConnectFailedError extends QvacErrorBase {
   readonly reason: EndpointConnectFailure
@@ -1294,7 +1295,7 @@ export class EndpointConnectFailedError extends QvacErrorBase {
   constructor(reason: EndpointConnectFailure, details: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECT_FAILED, [reason, details], cause))
     this.reason = reason
-    this.recoverable = reason === 'timeout'
+    this.recoverable = reason === 'timeout' || reason === 'capacity'
   }
 
   toErrorResponseFields(): Record<string, unknown> {

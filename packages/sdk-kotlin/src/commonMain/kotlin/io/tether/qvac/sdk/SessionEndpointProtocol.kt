@@ -168,9 +168,10 @@ internal fun parseSessionDescriptor(text: String): SessionDescriptor {
 }
 
 /**
- * Why connecting failed: `timeout` (worth a retry), `unreachable`, or
- * `wrong-runtime` when the process at the address did not prove that it holds
- * the token.
+ * Why connecting failed: `timeout` or `capacity` (the runtime holds its
+ * maximum number of caller connections), both worth a retry with the same
+ * descriptor; `unreachable`; or `wrong-runtime` when the process at the
+ * address did not prove that it holds the token.
  */
 val QvacKnownException.ServerEndpointConnectFailed.reason: String?
     get() = (payload["typedFields"] as? JsonObject)?.get(REASON)?.jsonPrimitive?.contentOrNull
@@ -205,7 +206,7 @@ internal fun protocolIncompatible(offered: String): QvacKnownException.ServerEnd
 internal fun connectFailed(reason: String, details: String): QvacKnownException.ServerEndpointConnectFailed {
     val code = ErrorCodes.SERVER_ENDPOINT_CONNECT_FAILED
     val message = "Could not connect to the runtime ($reason): $details"
-    val fields = mapOf(REASON to JsonPrimitive(reason), "recoverable" to JsonPrimitive(reason == "timeout"))
+    val fields = mapOf(REASON to JsonPrimitive(reason), "recoverable" to JsonPrimitive(reason == "timeout" || reason == "capacity"))
     return QvacKnownException.ServerEndpointConnectFailed(
         message,
         errorPayload("ENDPOINT_CONNECT_FAILED", code, message, fields),

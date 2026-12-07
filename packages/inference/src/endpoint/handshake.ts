@@ -34,9 +34,9 @@ export interface ConnectedSession {
   runtimeId: string
 }
 
-// A refusal during the handshake arrives as an error response. Its two
-// expected kinds come back as their classes; anything else as an Error with
-// the response's name, code and message.
+// A refusal during the handshake arrives as an error response. Its expected
+// kinds come back as their classes; anything else as an Error with the
+// response's name, code and message.
 function handshakeError(response: ErrorResponse): Error {
   if (response.code === ERROR_CODES.SESSION_TOKEN_REJECTED) return new SessionTokenRejectedError()
   if (response.code === ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE) {
@@ -44,6 +44,15 @@ function handshakeError(response: ErrorResponse): Error {
     return new EndpointProtocolIncompatibleError(
       typeof offered === 'string' ? offered : 'unknown',
       ENDPOINT_PROTOCOL_VERSIONS
+    )
+  }
+  if (
+    response.code === ERROR_CODES.ENDPOINT_CONNECT_FAILED &&
+    response.typedFields?.['reason'] === 'capacity'
+  ) {
+    return new EndpointConnectFailedError(
+      'capacity',
+      'the runtime already holds its maximum number of caller connections'
     )
   }
   return Object.assign(new Error(response.message), {
@@ -59,8 +68,6 @@ async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknow
     req.send(JSON.stringify(body), 'utf-8')
     reply = await req.reply('utf-8')
   } catch (cause) {
-    // The runtime closes a connection beyond its connection limit on accept.
-    // The token stays unused, so a later connect can still redeem it.
     throw new EndpointConnectFailedError(
       'unreachable',
       'the runtime closed the connection during the handshake',
@@ -83,7 +90,9 @@ async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknow
  * @throws {EndpointProtocolIncompatibleError} When the runtime does not speak
  *   this protocol version.
  * @throws {EndpointConnectFailedError} With reason `wrong-runtime` when the
- *   runtime's proof does not match the token.
+ *   runtime's proof does not match the token, `capacity` when the runtime
+ *   holds its maximum number of connections, `unreachable` when the
+ *   connection closes during the handshake.
  */
 export async function handshakeAsCaller(
   rpc: RPC,

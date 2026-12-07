@@ -100,6 +100,49 @@ class SessionEndpointTest {
     }
 
     @Test
+    fun aRuntimeAtItsConnectionLimitFailsWithReasonCapacity() = withRuntime(
+        answer = { body ->
+            if (body.type() == ENDPOINT_HELLO) {
+                buildJsonObject {
+                    put("type", "error")
+                    put("name", "ENDPOINT_CONNECT_FAILED")
+                    put("code", 53631)
+                    put("message", "Could not connect to the runtime (capacity): full")
+                    put("typedFields", buildJsonObject { put("reason", "capacity"); put("recoverable", true) })
+                }
+            } else {
+                null
+            }
+        },
+    ) { runtime ->
+        val error = assertFailsWith<QvacKnownException.ServerEndpointConnectFailed> { connectSession(runtime.descriptor) }
+
+        assertEquals("capacity", error.reason)
+        assertEquals("true", (error.payload["typedFields"] as JsonObject).text("recoverable"))
+        assertEquals(listOf(ENDPOINT_HELLO), runtime.received.map { it.type() })
+    }
+
+    @Test
+    fun aConnectionClosedOnAcceptFailsWithReasonUnreachable() = runBlocking {
+        val directory = Files.createTempDirectory("qe")
+        val address = directory.resolve("1.shut").toString()
+        val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX).apply {
+            bind(UnixDomainSocketAddress.of(address))
+        }
+        val closer = launch(Dispatchers.IO) { while (true) runCatching { server.accept().close() }.onFailure { return@launch } }
+        try {
+            val error = assertFailsWith<QvacKnownException.ServerEndpointConnectFailed> {
+                connectSession(descriptorText(address, ByteArray(32)))
+            }
+            assertEquals("unreachable", error.reason)
+        } finally {
+            server.close()
+            closer.join()
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun noAnswerWithinTheTimeLimitFailsWithReasonTimeout() = withRuntime(
         answer = { awaitCancellation() },
     ) { runtime ->

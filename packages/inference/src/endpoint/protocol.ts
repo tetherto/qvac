@@ -23,6 +23,14 @@ export const ENDPOINT_PROVE = '__endpointProve'
 /** Connecting, with the handshake, completes or fails within this time by default. */
 export const ENDPOINT_CONNECT_TIMEOUT_MS = 5000
 
+/**
+ * Caller connections a runtime keeps open at once, with or without a session.
+ * It answers the first request of a further one with
+ * `EndpointConnectFailedError` (reason `capacity`) and ends it; while as many
+ * refusals are pending, it closes a further one on accept.
+ */
+export const MAX_ENDPOINT_CONNECTIONS = 16
+
 const hexSchema = z.string().regex(/^[0-9a-f]+$/)
 
 export const helloRequestSchema = z.object({

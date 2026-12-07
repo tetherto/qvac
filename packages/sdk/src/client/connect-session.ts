@@ -34,8 +34,9 @@ export interface ConnectSessionOptions {
  * @throws {EndpointProtocolIncompatibleError} When the descriptor or the
  *   runtime uses a protocol version this SDK does not speak.
  * @throws {EndpointConnectFailedError} When nothing listens at the address,
- *   the handshake takes longer than `timeoutMs`, or the process at the address
- *   is not the runtime that minted the token.
+ *   the handshake takes longer than `timeoutMs`, the runtime already holds its
+ *   maximum number of caller connections (reason `capacity`, recoverable), or
+ *   the process at the address is not the runtime that minted the token.
  * @throws {SessionConnectUnavailableError} In React Native JavaScript and on
  *   Bare, which connect with `connectSession` of `@qvac/inference`.
  *

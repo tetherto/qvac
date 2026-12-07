@@ -27,6 +27,8 @@
 //              Completes `hello`, sends a proof made without the token, then
 //              connects again with the same token.
 //   relayed    Connects through <extra>, another path to the runtime's socket.
+//   full       Holds MAX_ENDPOINT_CONNECTIONS connections in the handshake,
+//              connects, ends one of them and connects again.
 // Every mode writes its outcomes to <resultFile> and exits.
 import fs from 'bare-fs'
 import Pipe from 'bare-pipe'
@@ -38,6 +40,7 @@ import {
   ENDPOINT_PROTOCOL,
   ENDPOINT_PROTOCOL_VERSION,
   ENDPOINT_PROVE,
+  MAX_ENDPOINT_CONNECTIONS,
   NONCE_BYTES,
   computeProof,
   deriveTokenKeys,
@@ -348,12 +351,44 @@ async function runWrongProof(text: string): Promise<Json> {
   return { runtimeProved, refused, closedAfterRefusal, retry: await connectOutcome(text) }
 }
 
+async function runFull(text: string): Promise<Json> {
+  const descriptor = parseSessionDescriptor(text)
+  const held: RawConnection[] = []
+  for (let i = 0; i < MAX_ENDPOINT_CONNECTIONS; i++) {
+    const connection = rawConnection(descriptor.address)
+    // An answer to `hello` means the runtime counts the connection.
+    await rawCall(
+      connection.rpc,
+      hello(descriptor, {}, toHex(bareEndpointCrypto.randomBytes(NONCE_BYTES)))
+    )
+    held.push(connection)
+  }
+  const atLimit = await connectOutcome(text)
+  const freed = held.pop()!
+  freed.pipe.destroy()
+  await freed.closed
+  // The runtime frees the slot when it sees the close, which can come after
+  // this side's close; `capacity` is recoverable, so a caller retries.
+  let afterOneEnded = await connectOutcome(text)
+  for (
+    let i = 0;
+    i < 40 && (afterOneEnded['error'] as Json | undefined)?.['reason'] === 'capacity';
+    i++
+  ) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    afterOneEnded = await connectOutcome(text)
+  }
+  for (const connection of held) connection.pipe.destroy()
+  return { atLimit, afterOneEnded }
+}
+
 async function run(): Promise<void> {
   const text = fs.readFileSync(descriptorFile!, 'utf8') as unknown as string
 
   if (mode === 'connect') return report(await connectOutcome(text))
   if (mode === 'wrong-version') return report(await runWrongVersion(text))
   if (mode === 'wrong-proof') return report(await runWrongProof(text))
+  if (mode === 'full') return report(await runFull(text))
   if (mode === 'relayed') {
     // The alias reaches the runtime's socket, as a process that passes the
     // messages on would. The runtime's proof covers the address it listens on.
