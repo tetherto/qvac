@@ -210,6 +210,10 @@ struct MolmoAct2ExpertOutput {
   double expert_ms = 0.0;
 };
 
+// Throws std::runtime_error when the hparams are out of range or
+// inconsistent, before any allocation is sized from them.
+void molmoact2ValidateHparams(const MolmoAct2Hparams& h);
+
 // Sinusoidal timestep embedding, [sin | cos] with frequencies
 // exp(-ln(maxPeriod) * i / (dim / 2 - 1)), as SinusoidalTimeEmbedding in the
 // reference.

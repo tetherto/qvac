@@ -148,7 +148,8 @@ double msSince(std::chrono::steady_clock::time_point t0) {
 
 std::vector<int32_t>
 molmoact2BuildPoolingIndices(int gridSize, int poolH, int poolW) {
-  if (gridSize <= 0 || poolH <= 0 || poolW <= 0) {
+  if (gridSize <= 0 || poolH <= 0 || poolW <= 0 || poolH > gridSize ||
+      poolW > gridSize) {
     throw std::invalid_argument("molmoact2BuildPoolingIndices: bad geometry");
   }
   const int outH = (gridSize + poolH - 1) / poolH;
@@ -870,12 +871,18 @@ int64_t imagePatchElems(const MolmoAct2Hparams& h) {
          h.vision_patch_size * rgbChannels;
 }
 
-void validateHparams(const MolmoAct2Hparams& h) {
+} // namespace
+
+void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
   auto inRange = [](int v, int hi) { return v > 0 && v <= hi; };
+  // Products of two GGUF ints, in int64 so a crafted value cannot wrap them.
+  auto mul = [](int a, int b) { return int64_t{a} * b; };
   const int grid =
       h.vision_patch_size > 0 ? h.vision_image_size / h.vision_patch_size : 0;
-  const int pooledH = h.pool_h > 0 ? (grid + h.pool_h - 1) / h.pool_h : 0;
-  const int pooledW = h.pool_w > 0 ? (grid + h.pool_w - 1) / h.pool_w : 0;
+  const int64_t pooledH =
+      h.pool_h > 0 ? (int64_t{grid} + h.pool_h - 1) / h.pool_h : 0;
+  const int64_t pooledW =
+      h.pool_w > 0 ? (int64_t{grid} + h.pool_w - 1) / h.pool_w : 0;
   bool ok =
       inRange(h.vision_num_layers, MAX_LAYERS) &&
       inRange(h.text_num_layers, MAX_LAYERS) &&
@@ -891,22 +898,27 @@ void validateHparams(const MolmoAct2Hparams& h) {
       inRange(h.text_head_dim, MAX_DIM) &&
       inRange(h.text_embd_rows, MAX_VOCAB) && inRange(h.pool_h, MAX_DIM) &&
       inRange(h.pool_w, MAX_DIM) && inRange(h.pool_num_heads, MAX_DIM) &&
+      // A window wider than the grid pools to one token whatever its size,
+      // so tokens_per_image alone cannot bound pool_h * pool_w.
+      h.pool_h <= grid && h.pool_w <= grid &&
       h.vision_image_size % h.vision_patch_size == 0 &&
       grid * grid == h.vision_num_patches &&
-      h.vision_num_heads * h.vision_head_dim == h.vision_hidden_size &&
-      h.pool_num_heads * h.pool_head_dim == h.pool_hidden_size &&
+      mul(h.vision_num_heads, h.vision_head_dim) == h.vision_hidden_size &&
+      mul(h.pool_num_heads, h.pool_head_dim) == h.pool_hidden_size &&
       pooledH * pooledW == h.tokens_per_image &&
       h.text_num_heads % h.text_num_kv_heads == 0 &&
-      static_cast<int>(h.vision_feature_layers.size()) * h.vision_hidden_size ==
+      mul(h.text_num_heads, h.text_head_dim) <= MAX_DIM &&
+      static_cast<int64_t>(h.vision_feature_layers.size()) *
+              h.vision_hidden_size ==
           h.pool_input_dim &&
       h.connector_out_dim == h.text_hidden_size &&
       // The action expert block i cross-attends to LLM layer i's K/V.
       h.expert_num_layers == h.text_num_layers &&
-      h.expert_context_kv_dim == h.text_num_kv_heads * h.text_head_dim &&
+      h.expert_context_kv_dim == mul(h.text_num_kv_heads, h.text_head_dim) &&
       inRange(h.expert_hidden_size, MAX_DIM) &&
       inRange(h.expert_num_heads, MAX_DIM) &&
       inRange(h.expert_ffn_length, MAX_DIM) &&
-      h.expert_num_heads * h.expert_head_dim == h.expert_hidden_size &&
+      mul(h.expert_num_heads, h.expert_head_dim) == h.expert_hidden_size &&
       // Half-split RoPE and the [sin | cos] time embedding need even dims.
       h.expert_head_dim % 2 == 0 && h.expert_timestep_embed_dim % 2 == 0 &&
       inRange(h.expert_timestep_embed_dim / 2 - 1, MAX_DIM) &&
@@ -927,6 +939,8 @@ void validateHparams(const MolmoAct2Hparams& h) {
         "MolmoAct2: GGUF hparams are out of range or inconsistent");
   }
 }
+
+namespace {
 
 ggml_tensor* mustGet(
     MolmoAct2ModelInternal& m, const std::string& name, int64_t ne0,
@@ -1320,7 +1334,7 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
         "'");
   }
   readHparams(*m);
-  validateHparams(m->hp);
+  molmoact2ValidateHparams(m->hp);
   readNormTags(*m);
   // Resolved before the weights are read, so an unknown tag does not cost a
   // multi-GB load.

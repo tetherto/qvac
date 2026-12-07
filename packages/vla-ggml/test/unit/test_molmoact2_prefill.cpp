@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,7 @@ using molmoact2_test::compare;
 using molmoact2_test::envOrNull;
 using molmoact2_test::MIN_COS_F16;
 using molmoact2_test::MIN_COS_F32;
+using qvac_lib_infer_vla_ggml::MolmoAct2Hparams;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
@@ -53,6 +55,69 @@ constexpr int GRID = 27;
 constexpr int POOL = 2;
 constexpr int POOLED = (GRID + POOL - 1) / POOL;
 constexpr int WINDOW = POOL * POOL;
+
+// Smallest hparams set molmoact2ValidateHparams accepts: 28 px / patch 14 is a
+// 2x2 grid that one 2x2 window pools to a single token.
+constexpr int TINY_IMAGE = 28;
+constexpr int TINY_PATCH = 14;
+constexpr int TINY_GRID = TINY_IMAGE / TINY_PATCH;
+constexpr int TINY_HEADS = 2;
+constexpr int TINY_HEAD_DIM = 4;
+constexpr int TINY_DIM = TINY_HEADS * TINY_HEAD_DIM;
+constexpr int TINY_FFN = 2 * TINY_DIM;
+constexpr int TINY_TEXT_KV_HEADS = 1;
+constexpr int TINY_VOCAB = 16;
+constexpr int TINY_TIME_EMBED_DIM = 8;
+constexpr float TINY_MAX_PERIOD = 100.0f;
+constexpr int TINY_ACTION_DIM = 2;
+constexpr int TINY_HORIZON = 2;
+// Smallest int whose square is past INT_MAX (46341^2 = 2147488281).
+constexpr int WRAPPING_POOL = 46341;
+// The validator's per-dimension cap (MAX_DIM in molmoact2.cpp); two heads of
+// that width exceed it.
+constexpr int MAX_DIM_FOR_TEST = 65536;
+constexpr int WIDE_HEAD_FACTOR = 2;
+
+MolmoAct2Hparams tinyConsistentHparams() {
+  MolmoAct2Hparams h;
+  h.vision_image_size = TINY_IMAGE;
+  h.vision_patch_size = TINY_PATCH;
+  h.vision_num_patches = TINY_GRID * TINY_GRID;
+  h.vision_hidden_size = TINY_DIM;
+  h.vision_num_heads = TINY_HEADS;
+  h.vision_head_dim = TINY_HEAD_DIM;
+  h.vision_ffn_length = TINY_FFN;
+  h.vision_num_layers = 1;
+  h.vision_feature_layers = {0};
+  h.pool_h = TINY_GRID;
+  h.pool_w = TINY_GRID;
+  h.pool_input_dim = TINY_DIM;
+  h.pool_hidden_size = TINY_DIM;
+  h.pool_num_heads = TINY_HEADS;
+  h.pool_head_dim = TINY_HEAD_DIM;
+  h.proj_ffn_length = TINY_FFN;
+  h.connector_out_dim = TINY_DIM;
+  h.tokens_per_image = 1;
+  h.text_num_layers = 1;
+  h.text_hidden_size = TINY_DIM;
+  h.text_num_heads = TINY_HEADS;
+  h.text_num_kv_heads = TINY_TEXT_KV_HEADS;
+  h.text_head_dim = TINY_HEAD_DIM;
+  h.text_ffn_length = TINY_FFN;
+  h.text_embd_rows = TINY_VOCAB;
+  h.expert_num_layers = 1;
+  h.expert_context_kv_dim = TINY_TEXT_KV_HEADS * TINY_HEAD_DIM;
+  h.expert_hidden_size = TINY_DIM;
+  h.expert_num_heads = TINY_HEADS;
+  h.expert_head_dim = TINY_HEAD_DIM;
+  h.expert_ffn_length = TINY_FFN;
+  h.expert_timestep_embed_dim = TINY_TIME_EMBED_DIM;
+  h.expert_timestep_max_period = TINY_MAX_PERIOD;
+  h.max_action_dim = TINY_ACTION_DIM;
+  h.max_action_horizon = TINY_HORIZON;
+  h.flow_num_steps = 1;
+  return h;
+}
 
 } // namespace
 
@@ -79,6 +144,48 @@ TEST(MolmoAct2Helpers, PoolingIndicesPadTheOddEdge) {
   EXPECT_EQ(idx[last + 1], -1);
   EXPECT_EQ(idx[last + 2], -1);
   EXPECT_EQ(idx[last + 3], -1);
+}
+
+TEST(MolmoAct2Helpers, PoolingIndicesRejectAWindowWiderThanTheGrid) {
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2BuildPoolingIndices(
+          GRID, GRID + 1, POOL),
+      std::invalid_argument);
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2BuildPoolingIndices(
+          GRID, POOL, GRID + 1),
+      std::invalid_argument);
+}
+
+TEST(MolmoAct2Hparams, AcceptsAConsistentSet) {
+  EXPECT_NO_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(
+          tinyConsistentHparams()));
+}
+
+TEST(MolmoAct2Hparams, RejectsAPoolWindowWiderThanTheGrid) {
+  // A window wider than the grid pools to one token, so tokens_per_image 1
+  // stays consistent and only the grid bound rejects it.
+  MolmoAct2Hparams h = tinyConsistentHparams();
+  h.pool_h = TINY_GRID + 1;
+  h.pool_w = TINY_GRID + 1;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
+  // pool_h * pool_w past INT_MAX: the window size the vision graph sizes its
+  // pooling buffers from.
+  h.pool_h = WRAPPING_POOL;
+  h.pool_w = WRAPPING_POOL;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
+}
+
+TEST(MolmoAct2Hparams, RejectsAQueryWidthPastTheDimLimit) {
+  MolmoAct2Hparams h = tinyConsistentHparams();
+  h.text_num_heads = TINY_TEXT_KV_HEADS * WIDE_HEAD_FACTOR;
+  h.text_head_dim = MAX_DIM_FOR_TEST;
+  h.expert_context_kv_dim = TINY_TEXT_KV_HEADS * MAX_DIM_FOR_TEST;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
 }
 
 TEST(MolmoAct2Helpers, PrefillMaskIsCausalExceptImageBlock) {
