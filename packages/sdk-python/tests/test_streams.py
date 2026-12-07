@@ -96,9 +96,8 @@ async def test_diffusion_sends_init_image_bytes_as_bare_base64(
             {"type": "diffusionStream", "done": True},
         )
     )
-    run = streams.diffusion(
-        transport, model_id="m", prompt="p", **{image_key: b"\xff\xd8\xff"}
-    )
+    image: dict[str, Any] = {image_key: b"\xff\xd8\xff"}
+    run = streams.diffusion(transport, model_id="m", prompt="p", **image)
     await run.result
     assert transport.sent[0]["initImage"] == b64(b"\xff\xd8\xff")
 
@@ -108,9 +107,8 @@ async def test_diffusion_sends_init_image_bytes_as_bare_base64(
             {"type": "diffusionStream", "done": True},
         )
     )
-    run = streams.diffusion(
-        transport, model_id="m", prompt="p", **{images_key: [b"\x89PNG", b"\xff\xd8"]}
-    )
+    images: dict[str, Any] = {images_key: [b"\x89PNG", b"\xff\xd8"]}
+    run = streams.diffusion(transport, model_id="m", prompt="p", **images)
     await run.result
     assert transport.sent[0]["initImages"] == [b64(b"\x89PNG"), b64(b"\xff\xd8")]
 
