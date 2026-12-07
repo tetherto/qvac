@@ -182,8 +182,9 @@ clients expecting raw completion semantics may see template-shaped output.
 
 **\`stop\`**: a string or an array of up to 4 strings. Generation ends at the first
 match, the match is cut from \`text\`, and \`finish_reason\` is \`stop\`. Matching
-is case-sensitive and runs on the raw output, so a reasoning model's
-\`<think>\` text can match too.
+is case-sensitive and runs on the text the SDK returns, so a reasoning model's
+\`<think>\` text can match when the SDK leaves it in that text. Reasoning the
+SDK removes, such as GPT-OSS's, is not matched.
 
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\` (>1),
 \`user\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`.
