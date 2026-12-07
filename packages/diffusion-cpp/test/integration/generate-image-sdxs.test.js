@@ -16,9 +16,11 @@ const PNG_HEADER_BYTES = 24
 const BASE_TIMEOUT_MS = 600000
 const SLOW_TIMEOUT_FACTOR = 2
 const INFO_VERBOSITY = 2
+const DEBUG_VERBOSITY = 3
 const ADRENO_GPU_LOG = 'Backend selection: Adreno -> GPU'
-const OPENCL_PREFERENCE_LOG =
-  'Backend selection: Adreno with OpenCL backend available -> prefer OpenCL'
+const DENOISER_RUNTIME_LOG = /Diffusion model runtime backend: (\S+)/
+const OPENCL_DEVICE = /^(?:GPU)?OpenCL$/i
+const UNKNOWN_DEVICE = 'unknown'
 const BACKEND_LOG_MARKERS = ['Backend selection:', '-> compute ']
 
 const RUN_PARAMS = {
@@ -51,13 +53,15 @@ function captureNativeLogs() {
   binding.setLogger((priority, message) => {
     const line = String(message)
     lines.push(line)
-    console.log(`[C++ ${priority}] ${line}`)
+    if (priority <= INFO_VERBOSITY || DENOISER_RUNTIME_LOG.test(line)) {
+      console.log(`[C++ ${priority}] ${line}`)
+    }
   })
   return lines
 }
 
 function modelConfig() {
-  const config = { verbosity: INFO_VERBOSITY }
+  const config = { verbosity: DEBUG_VERBOSITY }
   if (useCpu) config.device = 'cpu'
   return config
 }
@@ -85,6 +89,14 @@ function commentBackendLines(t, lines) {
   }
 }
 
+function denoiserDevice(lines) {
+  for (const line of lines) {
+    const match = DENOISER_RUNTIME_LOG.exec(line)
+    if (match) return match[1]
+  }
+  return UNKNOWN_DEVICE
+}
+
 function collectOutput(data, images) {
   if (data instanceof Uint8Array) images.push(data)
 }
@@ -104,24 +116,28 @@ function assertImage(t, images) {
   t.alike(pngSize(image), { width: IMAGE_SIZE, height: IMAGE_SIZE }, 'the image is 512x512')
 }
 
-function assertAdrenoUsesOpenCl(t, lines) {
+function assertAdrenoUsesOpenCl(t, lines, device) {
   if (!hasLine(lines, ADRENO_GPU_LOG)) {
-    t.comment('no Adreno GPU selected; OpenCL preference not applicable')
+    t.comment('no Adreno GPU selected')
     return
   }
-  t.ok(hasLine(lines, OPENCL_PREFERENCE_LOG), 'Adreno GPU runs on the OpenCL backend')
+  t.ok(OPENCL_DEVICE.test(device), `Adreno denoiser runs on OpenCL (found ${device})`)
 }
 
-function reportLatency(t, result) {
+function reportLatency(t, result, device) {
+  const backend = OPENCL_DEVICE.test(device) ? 'opencl' : device.toLowerCase()
+  const ranOnCpu = device === UNKNOWN_DEVICE ? useCpu : backend === 'cpu'
+  const provider = ranOnCpu ? 'cpu' : 'gpu'
   t.comment(`first request wall time: ${result.wallMs} ms`)
   t.comment(
     recordPerformance(
-      `[SDXS-512 Q8_0 one step 512x512] [${useCpu ? 'CPU' : 'GPU'}]`,
+      `[SDXS-512 Q8_0 one step 512x512] [${provider.toUpperCase()}]`,
       result.stats,
       {
         scenario: 'txt2img-one-step',
         model: 'sdxs-512-tinySDdistilled_Q8_0',
-        execution_provider: useCpu ? 'cpu' : 'gpu'
+        execution_provider: provider,
+        backend
       }
     )
   )
@@ -134,10 +150,11 @@ safeTest('SDXS-512 one-step README example generates a 512x512 image', { timeout
   try {
     await model.load()
     const result = await runFirstRequest(model)
+    const device = denoiserDevice(logs)
     commentBackendLines(t, logs)
-    assertAdrenoUsesOpenCl(t, logs)
+    assertAdrenoUsesOpenCl(t, logs, device)
     assertImage(t, result.images)
-    reportLatency(t, result)
+    reportLatency(t, result, device)
   } finally {
     await model.unload().catch(() => {})
   }

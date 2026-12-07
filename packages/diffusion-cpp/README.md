@@ -332,7 +332,13 @@ try {
     prompt: 'a red fox in a snowy forest',
     width: 512, height: 512, steps: 1, cfg_scale: 1, seed: 42
   })
-  await response.onUpdate((image) => { /* save image bytes */ }).await()
+  await response
+    .onUpdate((data) => {
+      if (data instanceof Uint8Array) {
+        // Save PNG bytes here.
+      }
+    })
+    .await()
 } finally {
   await model.unload()
 }
