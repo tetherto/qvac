@@ -5,8 +5,10 @@
 
 #include <ggml-alloc.h>
 #include <gtest/gtest.h>
+#include <inference-addon-cpp/Errors.hpp>
 
 #include "model-interface/GgmlBackend.hpp"
+#include "model-interface/cleanpose/CleanPoseModel.hpp"
 #include "model-interface/cleanpose/CleanPosePoints.hpp"
 #include "model-interface/cleanpose/CleanPoseRgb.hpp"
 
@@ -58,8 +60,15 @@ TEST(CleanPoseTest, InterpolationUsesTheFirstThreeEquidistantPoints) {
   ASSERT_EQ(ggml_backend_graph_compute(device, graph), GGML_STATUS_SUCCESS);
   std::array<float, 2> result{};
   ggml_backend_tensor_get(out, result.data(), 0, sizeof(result));
-  EXPECT_FLOAT_EQ(result[0], 6.0f);
-  EXPECT_FLOAT_EQ(result[1], 17.25f);
+  EXPECT_FLOAT_EQ(result[0], (values[1] + values[16] + values[32]) / 3.0f);
+  // Squared distances 1, 4 and 4 give weights 1, 1/4 and 1/4.
+  EXPECT_FLOAT_EQ(
+      result[1], (values[48] + 0.25f * (values[1] + values[16])) / 1.5f);
+}
+
+TEST(CleanPoseTest, AllocatedBuffersRequiresLoadedModel) {
+  const cp::CleanPoseModel model({"", "", "CPU", 4});
+  EXPECT_THROW((void)model.allocatedBuffers(), qvac_errors::StatusError);
 }
 
 TEST(CleanPoseTest, BilinearTapsMatchClampedPixelCenters) {

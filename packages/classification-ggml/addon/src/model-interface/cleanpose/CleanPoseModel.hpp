@@ -14,6 +14,10 @@
 
 namespace classification_ggml::cleanpose {
 
+inline constexpr int BANK_SAMPLE_COUNT = 12;
+inline constexpr int64_t INFERENCE_TENSOR_COUNT = 691;
+inline constexpr int64_t RECONSTRUCTION_TENSOR_COUNT = 16;
+
 struct Config {
   std::string modelPath;
   std::string backendsDir;

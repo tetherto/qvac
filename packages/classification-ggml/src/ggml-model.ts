@@ -37,9 +37,10 @@ export interface GgmlRuntimeStats {
   backend_id?: number;
   cpu_fallback_nodes?: number;
   weight_bytes?: number;
+  compute_bytes?: number;
 }
 
-const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes"] as const;
+const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes"] as const;
 /** Upper bound for the `threads` option. */
 const MAX_THREADS = 1024;
 

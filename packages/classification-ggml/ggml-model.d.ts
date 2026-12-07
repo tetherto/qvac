@@ -22,6 +22,7 @@ export interface GgmlRuntimeStats {
     backend_id?: number;
     cpu_fallback_nodes?: number;
     weight_bytes?: number;
+    compute_bytes?: number;
 }
 /**
  * Lifecycle shared by MegaLoc and BridgeDepth: option checks, lazy native load,
@@ -50,6 +51,7 @@ export declare abstract class GgmlModel {
         backend_id?: number;
         cpu_fallback_nodes?: number;
         weight_bytes?: number;
+        compute_bytes?: number;
     };
     load(): Promise<void>;
     /**

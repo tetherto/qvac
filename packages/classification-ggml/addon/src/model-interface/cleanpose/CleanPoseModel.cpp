@@ -30,10 +30,7 @@ using qvac_errors::general_error::InternalError;
 using qvac_errors::general_error::InvalidArgument;
 
 constexpr int KEYPOINT_COUNT = 96;
-constexpr int BANK_SAMPLE_COUNT = 12;
 constexpr int CATEGORY_ROWS = 3 * 64;
-constexpr int64_t INFERENCE_TENSOR_COUNT = 691;
-constexpr int64_t RECONSTRUCTION_TENSOR_COUNT = 16;
 
 struct WeightFile {
   std::ifstream stream;
@@ -150,6 +147,7 @@ struct CleanPoseModel::Impl {
       weightBuffer{nullptr, ggml_backend_buffer_free};
   std::unique_ptr<ggml_gallocr, decltype(&ggml_gallocr_free)> allocator{
       nullptr, ggml_gallocr_free};
+  uint64_t computeBytes = 0;
   ggml_cgraph* graph = nullptr;
   ggml_tensor* rgb = nullptr;
   ggml_tensor* points = nullptr;
@@ -340,6 +338,7 @@ void CleanPoseModel::Impl::load(const std::string& path) {
       ggml_backend_get_default_buffer_type(backends.device())));
   if (!allocator || !ggml_gallocr_alloc_graph(allocator.get(), graph))
     throw StatusError(InternalError, "CleanPose graph allocation failed");
+  computeBytes = allocatedCtxBytes(ctx.get());
   const auto* table = ggml_get_tensor(model.get(), "rgb.pos_embed");
   std::vector<float> stored(ggml_nelements(table));
   ggml_backend_tensor_get(table, stored.data(), 0, ggml_nbytes(table));
@@ -498,7 +497,7 @@ std::any CleanPoseModel::process(const std::any& input) {
 BufferFootprint CleanPoseModel::allocatedBuffers() const {
   std::scoped_lock lock(mutex_);
   if (!impl_)
-    return {};
+    throw StatusError(InternalError, "CleanPose is not loaded");
   return {
       allocatedCtxBytes(impl_->model.get()),
       allocatedCtxBytes(impl_->ctx.get()),
@@ -521,6 +520,8 @@ CleanPoseModel::runtimeStats() const {
         "weight_bytes",
         static_cast<int64_t>(
             ggml_backend_buffer_get_size(impl_->weightBuffer.get())));
+    stats.emplace_back(
+        "compute_bytes", static_cast<int64_t>(impl_->computeBytes));
   }
   return stats;
 }

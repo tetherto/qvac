@@ -135,10 +135,13 @@ if (!isMobile) {
             t.is(stats.backend_id, backendIds[backend], 'requested backend ran')
             t.is(stats.cpu_fallback_nodes, 0, 'no CPU fallback')
             t.ok(stats.weight_bytes > 0, 'weights loaded')
-            t.ok(
-              fit.devices[0]?.usedBytes > stats.weight_bytes,
-              'fit includes the inference buffer alongside the loaded weights'
-            )
+            t.ok(stats.compute_bytes > 0, 'compute buffer allocated')
+            const allocatedBytes = stats.weight_bytes + stats.compute_bytes
+            if (backend === 'CPU') {
+              t.ok(fit.devices[0]?.usedBytes >= allocatedBytes, 'host fit covers loaded buffers')
+            } else {
+              t.is(fit.devices[0]?.usedBytes, allocatedBytes, 'GPU fit matches loaded buffers')
+            }
             t.ok(stats.total_time_ms > 0, 'inference time recorded')
             t.comment(JSON.stringify(stats))
             const repeated = await model.infer(input)
