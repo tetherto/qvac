@@ -15,7 +15,7 @@
     },
     {
       "name": "stable-diffusion-cpp",
-      "version>=": "2026-11-01#6",
+      "version>=": "2026-11-01#7",
       "features": [
         {
           "name": "coreml",
