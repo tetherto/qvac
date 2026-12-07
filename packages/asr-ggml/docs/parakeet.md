@@ -221,7 +221,7 @@ await response
 ```
 
 ASR streaming segments also carry `id`, `tokenIds`, `isFinal`, `chunkIndex`
-and `eotConfidence`; diarization streaming segments carry `isFinal` and
+and `eotConfidence`; diarization streaming segments carry `id`, `isFinal` and
 `chunkIndex`. `id` numbers the segments of one streaming session from 0, one
 per emitted segment, partials included; a new session starts again at 0.
 Empty final markers are delivered, so use `isFinal` rather
