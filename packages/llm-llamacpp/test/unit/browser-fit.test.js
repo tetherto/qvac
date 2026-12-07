@@ -505,7 +505,13 @@ test('browser assessFit hands the engine the mounted asset paths', async (t) => 
   try {
     const result = await binding.assessFit({
       modelPath: '/fit/model.gguf',
-      config: { lora: '/fit/a,b.gguf', spec_draft_model: '/fit/draft.gguf', ctx_size: '256' }
+      config: {
+        device: 'gpu',
+        lora: '/fit/a,b.gguf',
+        'spec-type': 'draft-dflash',
+        spec_draft_model: '/fit/draft.gguf',
+        ctx_size: '256'
+      }
     })
     t.alike(result, {
       status: 'unknown',
@@ -531,23 +537,32 @@ test('browser assessFit names a LoRA adapter that is not downloaded yet, as nati
   globalThis[MOUNTED_FILES_KEY] = new Map([
     ['/fit/model.gguf', fileBytes('model.gguf', Uint8Array.from([71, 71, 85, 70, 3, 0, 0, 0]))]
   ])
-  binding._setEngineFactoryForTest(fitValidationEngine)
+  const configs = []
+  binding._setEngineFactoryForTest(() => {
+    const engine = fitValidationEngine()
+    const ccall = engine.ccall
+    engine.ccall = function (name, returnType, types, args) {
+      if (name === 'qvac_web_validate_fit') configs.push(JSON.parse(args[1]))
+      return ccall.call(this, name, returnType, types, args)
+    }
+    return engine
+  })
   try {
-    t.alike(
-      await binding
-        .assessFit({ modelPath: '/fit/model.gguf', config: { lora: '/fit/missing-adapter.gguf' } })
-        .catch((error) => error),
-      { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' }
-    )
-    // Native never parses the adapter path either.
-    for (const lora of ['adapter.gguf', '/fit/adapter-00002-of-00003.gguf', ',']) {
+    // Native neither opens nor parses the adapter path.
+    for (const [lora, passed] of [
+      ['/fit/missing-adapter.gguf', '/fit/missing-adapter.gguf'],
+      ['adapter.gguf', 'adapter.gguf'],
+      ['/fit/adapter-00002-of-00003.gguf', '/fit/adapter-00002-of-00003.gguf'],
+      [',', '","']
+    ]) {
       t.alike(
         await binding
-          .assessFit({ modelPath: '/fit/model.gguf', config: { lora } })
+          .assessFit({ modelPath: '/fit/model.gguf', config: { device: 'gpu', lora } })
           .catch((error) => error),
         { status: 'unknown', devices: [], stats: {}, reason: 'lora-adapter' },
         lora
       )
+      t.is(configs.pop()?.lora, passed, `${lora} reaches the engine unmounted`)
     }
   } finally {
     opfs.restore()
@@ -577,6 +592,7 @@ test('browser CPU assessFit checks only the model, as natively', async (t) => {
     const config = {
       device: 'cpu',
       lora: '/fit/missing-adapter.gguf',
+      'spec-type': 'draft-dflash',
       spec_draft_model: '/fit/missing-draft.gguf'
     }
     t.alike(

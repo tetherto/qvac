@@ -471,9 +471,8 @@ async function prepareFinishedJob(handle, id, fallbackError = null) {
     job.ended = true
     job.terminals = [{ event: 'Error', data: null, error }]
   }
-  // A job finished after its engine was retired reports the retirement, never
-  // a listener error or a success: none of its files reached OPFS, and the
-  // model must be loaded again.
+  // Report engine retirement even after a success or listener error. Some
+  // output may still be missing from OPFS, and the model must be loaded again.
   if (handle.failure) {
     const fatal = job.terminals.find(
       ({ event, error }) => event === 'Error' && isFatalWasmError(error)
