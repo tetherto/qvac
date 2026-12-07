@@ -2,7 +2,8 @@
 """Reference values for the ``preprocessMolmoAct2Image`` unit test.
 
 Runs the image processor shipped in the allenai/MolmoAct2 checkpoint
-(``image_processing_molmoact2.py``, loaded with ``trust_remote_code``) on
+(``image_processing_molmoact2.py``, loaded with ``trust_remote_code``, so the
+script refuses to run without ``--trust-remote-code``) on
 synthetic images and writes one checksum per case to
 ``test/unit/fixtures/molmoact2-preprocess-reference.json``. The unit test
 rebuilds the same images in JS, runs ``preprocessMolmoAct2Image`` and compares
@@ -19,7 +20,7 @@ ties these checksums to the dump the C++ parity tests use.
 Usage:
 
     python3 generate_molmoact2_preprocess_reference.py \\
-      --checkpoint ~/models/molmoact2/weights \\
+      --checkpoint ~/models/molmoact2/weights --trust-remote-code \\
       --dump-dir   ~/models/molmoact2/dump \\
       --out        ../test/unit/fixtures/molmoact2-preprocess-reference.json
 
@@ -34,7 +35,6 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -107,17 +107,19 @@ def main() -> None:
     ap.add_argument("--checkpoint", required=True, type=Path, help="HF snapshot directory of allenai/MolmoAct2")
     ap.add_argument("--dump-dir", type=Path, help="reference dump directory, to cross-check the processor")
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--trust-remote-code", action="store_true",
+                    help="allow loading the checkpoint's image processor, which runs its Python code")
     args = ap.parse_args()
+    if not args.trust_remote_code:
+        ap.error("--checkpoint loads the checkpoint's own image processor and runs its Python code. "
+                 "Pass --trust-remote-code only for a checkpoint you trust (the official "
+                 "allenai/MolmoAct2 release or a copy of it)")
 
     import torch
     import torchvision
     import transformers
     from transformers import AutoImageProcessor
 
-    # trust_remote_code runs the checkpoint's own Python: use only a trusted
-    # snapshot (the official allenai/MolmoAct2 release or a copy of it).
-    print(f"warning: loading {args.checkpoint} with trust_remote_code=True runs its Python code; "
-          "use a trusted checkpoint only", file=sys.stderr)
     processor = AutoImageProcessor.from_pretrained(str(args.checkpoint), trust_remote_code=True)
 
     def run(image: np.ndarray) -> np.ndarray:
