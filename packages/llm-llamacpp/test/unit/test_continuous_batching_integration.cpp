@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <any>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -213,6 +214,163 @@ TEST_F(ContinuousBatchingIntegrationTest, TwoPromptsReturnExpectedAnswers) {
   EXPECT_TRUE(containsCaseInsensitive(outputs[1], "Moon"))
       << "expected 'Moon' in: " << outputs[1];
   EXPECT_NE(outputs[0], outputs[1]);
+}
+
+TEST_F(
+    ContinuousBatchingIntegrationTest,
+    CooperativeDriveReturnsOrderedConcurrentResults) {
+  REQUIRE_MODEL(model_);
+  auto model = loadModel();
+  auto* scheduler = LlamaModelTestPeer::scheduler(*model);
+  ASSERT_NE(scheduler, nullptr);
+  ContinuousBatchSchedulerTestPeer::useCooperativeDrive(*scheduler);
+
+  std::vector<std::string> streamed(2);
+  std::vector<LlamaModel::Prompt> prompts{
+      makePrompt("What is the capital of France? Answer in one word."),
+      makePrompt(
+          "What is the natural satellite that orbits Earth? "
+          "Answer in one word.")};
+  for (size_t index = 0; index < prompts.size(); ++index) {
+    prompts[index].outputCallback = [&streamed,
+                                     index](const std::string& token) {
+      streamed[index].append(token);
+    };
+  }
+
+  constexpr qvac_lib_inference_addon_cpp::JobId kJobId = 7001;
+  model->submitCooperative(prompts, kJobId);
+  std::optional<std::vector<std::string>> outputs;
+  for (size_t step = 0; step < 10000 && !outputs.has_value(); ++step) {
+    (void)model->stepCooperative();
+    outputs = model->takeCooperative(kJobId);
+  }
+
+  ASSERT_TRUE(outputs.has_value());
+  ASSERT_EQ(outputs->size(), 2u);
+  EXPECT_EQ(*outputs, streamed);
+  EXPECT_TRUE(containsCaseInsensitive((*outputs)[0], "Paris"));
+  EXPECT_TRUE(containsCaseInsensitive((*outputs)[1], "Moon"));
+  const auto stats = model->consumeJobStats(kJobId);
+  EXPECT_GT(test_common::getStatValue(stats, "avgConcurrentSeq"), 1.0);
+  EXPECT_GT(test_common::getStatValue(stats, "ppTPS"), 0.0);
+  EXPECT_EQ(model->activeSlots(), 0u);
+}
+
+TEST_F(
+    ContinuousBatchingIntegrationTest,
+    CooperativeDrivePropagatesDecodeFailureAndReleasesSlots) {
+  REQUIRE_MODEL(model_);
+  auto model = loadModel();
+  auto* scheduler = LlamaModelTestPeer::scheduler(*model);
+  ASSERT_NE(scheduler, nullptr);
+  ContinuousBatchSchedulerTestPeer::useCooperativeDrive(*scheduler);
+  ContinuousBatchSchedulerTestPeer::setDecodeFunc(
+      *scheduler, [](llama_context*, llama_batch&) -> int { return 1; });
+
+  constexpr qvac_lib_inference_addon_cpp::JobId kJobId = 7002;
+  model->submitCooperative(
+      {makePrompt("What is the capital of France? Answer in one word.")},
+      kJobId);
+  (void)model->stepCooperative();
+  EXPECT_THROW((void)model->takeCooperative(kJobId), qvac_errors::StatusError);
+  EXPECT_EQ(model->activeSlots(), 0u);
+}
+
+TEST_F(
+    ContinuousBatchingIntegrationTest,
+    CooperativeCallbackCanCancelItsOwnJobWithoutDeadlock) {
+  REQUIRE_MODEL(model_);
+  config_["n_predict"] = "128";
+  auto model = loadModel();
+  auto* scheduler = LlamaModelTestPeer::scheduler(*model);
+  ASSERT_NE(scheduler, nullptr);
+  ContinuousBatchSchedulerTestPeer::useCooperativeDrive(*scheduler);
+
+  constexpr qvac_lib_inference_addon_cpp::JobId kJobId = 7003;
+  size_t callbackCount = 0;
+  auto prompt =
+      makePrompt("Write a detailed essay about the history of mathematics.");
+  prompt.outputCallback = [&model, &callbackCount](const std::string&) {
+    ++callbackCount;
+    if (callbackCount == 1) {
+      model->cancelById(kJobId);
+    }
+  };
+  model->submitCooperative({std::move(prompt)}, kJobId);
+
+  std::optional<std::vector<std::string>> output;
+  size_t steps = 0;
+  for (; steps < 10000 && !output.has_value(); ++steps) {
+    (void)model->stepCooperative();
+    output = model->takeCooperative(kJobId);
+  }
+
+  ASSERT_EQ(callbackCount, 1u)
+      << "the cancellation callback must run exactly once";
+  ASSERT_TRUE(output.has_value());
+  ASSERT_EQ(output->size(), 1u);
+  EXPECT_LT(steps, 128u)
+      << "the job ran to its generation cap instead of applying cancellation";
+  EXPECT_EQ(model->activeSlots(), 0u);
+}
+
+TEST_F(
+    ContinuousBatchingIntegrationTest,
+    CooperativeSaveRunsBeforeQueuedSuccessorOnSameKey) {
+  REQUIRE_MODEL(model_);
+  config_["n_predict"] = "64";
+  auto model = loadModel();
+  auto* scheduler = LlamaModelTestPeer::scheduler(*model);
+  ASSERT_NE(scheduler, nullptr);
+  ContinuousBatchSchedulerTestPeer::useCooperativeDrive(*scheduler);
+
+  const fs::path cachePath =
+      fs::temp_directory_path() /
+      ("cooperative-save-order-" + uniqueTestId() + ".bin");
+  auto first = makePrompt("Write a short sentence about oceans.");
+  first.cacheKey = cachePath.string();
+  auto second = makePrompt("Now write one about mountains.");
+  second.cacheKey = cachePath.string();
+
+  constexpr qvac_lib_inference_addon_cpp::JobId kFirstJob = 7101;
+  constexpr qvac_lib_inference_addon_cpp::JobId kSecondJob = 7102;
+  model->submitCooperative({std::move(first)}, kFirstJob);
+  (void)model->stepCooperative();
+  model->submitCooperative({std::move(second)}, kSecondJob);
+  auto saved = model->enqueueCooperativeCache(cachePath.string(), false);
+
+  std::optional<std::vector<std::string>> firstOutput;
+  std::optional<std::vector<std::string>> secondOutput;
+  bool saveCompletedBeforeSecond = false;
+  for (size_t step = 0; step < 10000 && !secondOutput.has_value(); ++step) {
+    (void)model->stepCooperative();
+    if (!firstOutput.has_value())
+      firstOutput = model->takeCooperative(kFirstJob);
+    if (!secondOutput.has_value())
+      secondOutput = model->takeCooperative(kSecondJob);
+    if (saved.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      saveCompletedBeforeSecond = !secondOutput.has_value();
+      break;
+    }
+  }
+
+  ASSERT_TRUE(firstOutput.has_value());
+  ASSERT_TRUE(saveCompletedBeforeSecond)
+      << "saveCache was delayed behind the queued successor on the same key";
+  const auto outcome = saved.get();
+  model->completeCooperativeCache(cachePath.string(), false, outcome);
+  ASSERT_TRUE(fs::exists(cachePath));
+
+  for (size_t step = 0; step < 10000 && !secondOutput.has_value(); ++step) {
+    (void)model->stepCooperative();
+    secondOutput = model->takeCooperative(kSecondJob);
+  }
+  ASSERT_TRUE(secondOutput.has_value());
+  EXPECT_EQ(model->activeSlots(), 0u);
+
+  std::error_code ec;
+  fs::remove(cachePath, ec);
 }
 
 TEST_F(ContinuousBatchingIntegrationTest, TwoPromptBatchReportsAvgConcurrency) {
@@ -1877,9 +2035,8 @@ public:
   void captureHistoryCheckpoint(llama_pos pos) override {
     inner_->captureHistoryCheckpoint(pos);
   }
-  void
-  onPrefillComplete(llama_pos currentPos, size_t prefillTokenCount) override {
-    inner_->onPrefillComplete(currentPos, prefillTokenCount);
+  void onPrefillComplete(llama_pos currentPos, size_t prefillKvCells) override {
+    inner_->onPrefillComplete(currentPos, prefillKvCells);
   }
   void syncPosition(llama_pos currentPos) override {
     inner_->syncPosition(currentPos);
@@ -2544,6 +2701,75 @@ std::vector<uint8_t> readElephantImage() {
 
 } // namespace
 
+TEST_F(
+    ContinuousBatchingIntegrationTest,
+    ImagePromptCountsKvCellsLikeTheSinglePromptPath) {
+  const std::string vlmPath =
+      test_common::BaseTestModelPath::get("Qwen3.5-0.8B-Q8_0.gguf");
+  const std::string mmprojPath =
+      test_common::BaseTestModelPath::get("mmproj-Qwen3.5-0.8B-F16.gguf");
+  if (!fs::exists(vlmPath) || !fs::exists(mmprojPath)) {
+    GTEST_SKIP() << "Qwen3.5 M-RoPE fixture not found";
+  }
+  const std::vector<uint8_t> image = readElephantImage();
+  ASSERT_FALSE(image.empty()) << "elephant.jpg media fixture not found";
+
+  const auto loadVlm = [&](const std::string& parallel) {
+    std::string path = vlmPath;
+    std::string projection = mmprojPath;
+    auto cfg = config_;
+    cfg["ctx_size"] = "16384";
+    cfg["parallel"] = parallel;
+    cfg["n_predict"] = "8";
+    auto model = std::make_unique<LlamaModel>(
+        std::move(path), std::move(projection), std::move(cfg));
+    model->waitForLoadInitialization();
+    return model;
+  };
+  const auto imagePrompt = [&image] {
+    LlamaModel::Prompt prompt;
+    prompt.input = R"([{"role":"user","type":"media","content":""},)"
+                   R"({"role":"user","content":"What animal is this?"}])";
+    prompt.media.push_back(image);
+    prompt.generationParams.reasoning_budget = 0;
+    return prompt;
+  };
+  const auto stat = [](const auto& stats, const char* key) {
+    return test_common::getStatValue(stats, key);
+  };
+
+  auto single = loadVlm("1");
+  ASSERT_TRUE(single->isLoaded());
+  single->processPrompt(imagePrompt());
+  const auto singleStats = single->runtimeStats();
+  single.reset();
+
+  auto parallel = loadVlm("2");
+  ASSERT_TRUE(parallel->isLoaded());
+  ASSERT_NE(LlamaModelTestPeer::scheduler(*parallel), nullptr);
+  const qvac_lib_inference_addon_cpp::JobId job{1};
+  parallel->process(std::any(imagePrompt()), job);
+  const auto jobStats = parallel->consumeJobStats(job);
+  ASSERT_FALSE(jobStats.empty());
+
+  EXPECT_NEAR(
+      stat(singleStats, "CacheTokens") - stat(singleStats, "generatedTokens"),
+      stat(singleStats, "promptTokens"),
+      1.0);
+  EXPECT_NEAR(
+      stat(jobStats, "CacheTokens") - stat(jobStats, "generatedTokens"),
+      stat(jobStats, "promptTokens"),
+      1.0)
+      << "promptTokens and CacheTokens must count the image the same way";
+  EXPECT_NEAR(
+      stat(jobStats, "promptTokens"), stat(singleStats, "promptTokens"), 1.0)
+      << "the parallel path must count the image like the single-prompt path";
+  EXPECT_DOUBLE_EQ(
+      stat(parallel->runtimeStats(), "CacheTokens"),
+      stat(jobStats, "CacheTokens"))
+      << "the whole-model figure must count KV cells like the job does";
+}
+
 /// A media-segment eval that throws mid-batch must fail only its own
 /// request and leave the scheduler servicing everything else.
 /// serviceNextMediaSegmentLocked wraps evalMediaSegment in try/catch and
@@ -2734,7 +2960,29 @@ TEST_F(ContinuousBatchingIntegrationTest, BatchMtmdMRopeCacheRoundTrip) {
   bool saveThrew = false;
   std::string saveErr;
   try {
-    saveModel->processPromptBatch(savePrompts);
+    constexpr qvac_lib_inference_addon_cpp::JobId jobId = 1;
+    static_cast<void>(saveModel->process(std::any(savePrompts), jobId));
+    const auto jobStats = saveModel->consumeJobStats(jobId);
+    const auto modelStats = saveModel->runtimeStats();
+    const auto parked =
+        LlamaModelTestPeer::scheduler(*saveModel)->parkedSeqIds();
+    ASSERT_EQ(parked.size(), 1u);
+    const auto cells = llama_memory_seq_token_count(
+        llama_get_memory(saveModel->getContext()),
+        static_cast<llama_seq_id>(parked.front()));
+    ASSERT_GT(cells, 0);
+    const double prefillMs = test_common::getStatValue(modelStats, "TTFT");
+    ASSERT_GT(prefillMs, 0.0);
+    // This isolated prefill has the same timed steps as runtimeStats().
+    // Its terminal rate counts the M-RoPE media tokens fed into the cache.
+    EXPECT_NEAR(
+        test_common::getStatValue(jobStats, "ppTPS") * prefillMs / 1000.0,
+        static_cast<double>(cells),
+        1e-6);
+    EXPECT_NEAR(
+        test_common::getStatValue(modelStats, "ppTPS") * prefillMs / 1000.0,
+        static_cast<double>(cells),
+        1e-6);
     saveModel->saveCache(cachePath.string());
   } catch (const std::exception& e) {
     saveThrew = true;

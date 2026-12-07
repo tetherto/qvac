@@ -21,7 +21,11 @@ export interface HyperDBStream<T> extends AsyncIterable<T> {
 
 export interface HyperDBReader {
   get<T = unknown>(collection: string, query: object): Promise<T | null>
-  find<T = unknown>(collection: string, query?: object): HyperDBStream<T>
+  find<T = unknown>(
+    collection: string,
+    query?: object,
+    options?: { limit?: number }
+  ): HyperDBStream<T>
   close(): Promise<void>
 }
 
@@ -32,6 +36,8 @@ export interface HyperDBTransaction extends HyperDBReader {
 }
 
 export interface HyperDBInstance {
+  // The core's session; `closing` is set once it, or its Corestore, closes.
+  readonly core?: { closing?: unknown; closed?: boolean } | null
   ready(): Promise<void>
   close(): Promise<void>
   snapshot(): HyperDBReader

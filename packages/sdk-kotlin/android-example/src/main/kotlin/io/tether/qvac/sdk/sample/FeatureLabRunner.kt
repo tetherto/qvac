@@ -7,8 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.Base64
 import io.tether.qvac.sdk.QvacClient
-import io.tether.qvac.sdk.QvacAttachment
 import io.tether.qvac.sdk.QvacCompletionOptions
+import io.tether.qvac.sdk.QvacContentPart
 import io.tether.qvac.sdk.QvacDataInput
 import io.tether.qvac.sdk.QvacGenerationOptions
 import io.tether.qvac.sdk.QvacMessage
@@ -116,7 +116,7 @@ class FeatureLabRunner(
     private suspend fun runOcr(progress: (String) -> Unit): String {
         val image = createOcrImage()
         return try {
-            withModel(Models.OCR_DOCTR, null, progress) { modelId ->
+            withModel(Models.OCR_DOCTR_RECOGNIZER, null, progress) { modelId ->
                 val text = client.vision.ocr(
                     modelId = modelId,
                     image = QvacDataInput.FilePath(image.absolutePath),
@@ -216,10 +216,13 @@ class FeatureLabRunner(
         return client.completion.run(
             modelId = modelId,
             history = listOf(
-                QvacMessage.user(
-                    content = prompt,
-                    attachments = attachment?.let { listOf(QvacAttachment(it.absolutePath)) }.orEmpty(),
-                ),
+                if (attachment == null) {
+                    QvacMessage.user(prompt)
+                } else {
+                    QvacMessage.user(
+                        listOf(QvacContentPart.Media(attachment.absolutePath), QvacContentPart.Text(prompt)),
+                    )
+                },
             ),
             options = QvacCompletionOptions(
                 captureThinking = true,

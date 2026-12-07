@@ -5,13 +5,13 @@ import type { completion, CompletionRun, CompletionStats, ToolCall } from '@qvac
 import { createServer } from '../helpers/server.js'
 import { JSON_HEADERS, assertStatusAndError, collectSSE } from '../helpers/http.js'
 import { openaiState } from '@/serve/extensions/openai/state'
-import { responsesKvCacheRetention } from '@/serve/lib/responses-kv-cache'
+import { namedKvCacheRetention } from '@/serve/lib/named-kv-cache'
 
 function server(t: Parameters<typeof createServer>[0]) {
   // The real retention works in the user's cache folder: it would leave lease
   // files there and could delete their expired caches.
-  t.mock.method(responsesKvCacheRetention, 'acquire', () => Promise.resolve(() => {}))
-  t.mock.method(responsesKvCacheRetention, 'maybeSweep', () => {})
+  t.mock.method(namedKvCacheRetention, 'acquire', () => Promise.resolve(() => {}))
+  t.mock.method(namedKvCacheRetention, 'maybeSweep', () => {})
   return createServer(t, {
     cors: true,
     corsOrigins: ['http://localhost:3000'],
@@ -21,7 +21,7 @@ function server(t: Parameters<typeof createServer>[0]) {
           'test-llm': {
             model: 'QWEN3_600M_INST_Q4',
             preload: false,
-            config: { ctx_size: 2048, tools: true }
+            config: { ctxSize: 2048, tools: true }
           }
         }
       }
@@ -106,6 +106,7 @@ describe('serve: Responses KV cache', () => {
           : res.json()
         assert.deepEqual(body.usage, {
           input_tokens: 144,
+          input_tokens_details: { cached_tokens: 0 },
           qvac_cache_tokens: 128,
           output_tokens: 2,
           total_tokens: 146
@@ -135,7 +136,12 @@ describe('serve: Responses KV cache', () => {
             )?.data as { response: Record<string, unknown> }
           ).response
         : res.json()
-      assert.deepEqual(body.usage, { input_tokens: 0, output_tokens: 1, total_tokens: 1 })
+      assert.deepEqual(body.usage, {
+        input_tokens: 0,
+        input_tokens_details: { cached_tokens: 0 },
+        output_tokens: 1,
+        total_tokens: 1
+      })
     })
 
     it(
@@ -228,7 +234,7 @@ describe('serve: Responses KV cache', () => {
       const waitStarted = new Promise<void>((resolve) => {
         waiting = resolve
       })
-      t.mock.method(responsesKvCacheRetention, 'acquire', async () => {
+      t.mock.method(namedKvCacheRetention, 'acquire', async () => {
         waiting()
         await deletion
         return () => {}

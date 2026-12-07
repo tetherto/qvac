@@ -8,6 +8,7 @@ import type { ModelFitPolicy } from '@qvac/sdk/schemas'
 import type { ModelRegistry } from '@/serve/core/model-registry'
 import type { Logger } from '@/logger'
 import { isLifecycleBlockedError } from '@/serve/core/lifecycle'
+import { isLoopbackHost } from '@/serve/core/cors'
 
 /** SDK loader, overridable in tests. `@qvac/sdk`'s `loadModel` is heavily
  * overloaded; this is the shape serve calls it with (free-form `modelType`
@@ -18,6 +19,7 @@ export type LoadModelFn = (opts: {
   modelType: string
   modelConfig: Record<string, unknown>
   modelFitPolicy?: ModelFitPolicy
+  fallbackSrc?: string
 }) => Promise<string>
 
 export const defaultLoadFn: LoadModelFn = (opts) => sdkLoadModel(opts)
@@ -48,6 +50,28 @@ export interface LoadManagerOptions {
   /** Per-load deadline; on expiry the SDK load is cancelled and the load
    * rejects with {@link ModelLoadTimeoutError}. `null` = unbounded. */
   timeoutMs: number | null
+  /** Load LLMs with `cacheShareAcrossKeys: true` unless their config sets it. */
+  shareKvCacheAcrossKeys?: boolean
+}
+
+const LLM_SDK_TYPES = new Set(['llm', 'llamacpp-completion'])
+
+// Sharing lets a client probe, via `cached_tokens` or timing, whether another
+// client sent a prompt prefix. Default it on only for an unauthenticated
+// loopback bind, the single-user setup; an API key means a proxy or several
+// clients are expected.
+export function shareKvCacheByDefault(host: string, apiKey: string | undefined): boolean {
+  return isLoopbackHost(host) && apiKey === undefined
+}
+
+export function loadModelConfig(
+  sdkType: string,
+  config: Record<string, unknown>,
+  shareKvCacheAcrossKeys: boolean
+): Record<string, unknown> {
+  if (!shareKvCacheAcrossKeys || !LLM_SDK_TYPES.has(sdkType)) return config
+  if (config['cacheShareAcrossKeys'] !== undefined) return config
+  return { ...config, cacheShareAcrossKeys: true }
 }
 
 export interface LoadManager {
@@ -152,11 +176,17 @@ export function createLoadManager(
       logger.info(`Loading model "${alias}" from ${displaySrc}...`)
       registry.setLoading(alias)
 
+      const modelConfig = loadModelConfig(
+        entry.sdkType,
+        entry.config,
+        options.shareKvCacheAcrossKeys === true
+      )
       const loaded = getLoadFn()({
         modelSrc: entry.modelSrc,
         modelType: entry.sdkType,
-        modelConfig: entry.config,
-        ...(entry.modelFitPolicy !== undefined && { modelFitPolicy: entry.modelFitPolicy })
+        modelConfig,
+        ...(entry.modelFitPolicy !== undefined && { modelFitPolicy: entry.modelFitPolicy }),
+        ...(entry.fallbackSrc !== undefined && { fallbackSrc: entry.fallbackSrc })
       }) as Promise<string> & { requestId?: string }
       rec.requestId = loaded.requestId ?? null
       // A cancel that raced ahead of the requestId: apply it now.
@@ -190,7 +220,9 @@ export function createLoadManager(
       if (rec.cancelRequested || rec.timedOut) {
         throw new Error(`Load of "${alias}" was cancelled`)
       }
-      registry.setReady(alias, sdkModelId)
+      registry.setReady(alias, sdkModelId, {
+        kvCacheShared: modelConfig['cacheShareAcrossKeys'] === true
+      })
       logger.info(`Model "${alias}" loaded (SDK modelId: ${sdkModelId}).`)
     } catch (err) {
       // A timeout or a client-disconnect cancel is not a fault: reset to IDLE

@@ -41,7 +41,7 @@ function echoDuplex(req) {
   report('opened:duplex')
 }
 
-export default function start(ipc) {
+export default function start({ ipc }) {
   new RPC(ipc, onRequest, { AbortController })
 }
 

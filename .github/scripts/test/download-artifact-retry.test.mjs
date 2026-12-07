@@ -7,16 +7,11 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const RETRY_ACTION = '.github/actions/download-artifact-retry/action.yml'
 const MATERIALIZE_ACTION = '.github/actions/prebuild-artifact-materialize/action.yml'
-const RAW_DOWNLOAD = 'uses: actions/download-artifact@'
+const RAW_DOWNLOAD = /uses: (actions|tetherto\/qvac-actions)\/download-artifact@/
 const RETRY_USES = 'uses: ./.github/actions/download-artifact-retry'
 const PINNED_RETRY_USES = /uses: tetherto\/qvac\/\.github\/actions\/download-artifact-retry@[0-9a-f]{40}\n/
 const STEP_SEPARATOR = '\n    - name: '
 const WORKFLOW_STEP_SEPARATOR = '\n      - name: '
-const WORKFLOW_DOWNLOADS = [
-  ['.github/workflows/integration-test-audiogen-ggml.yml', 'Download prebuilds from artifact'],
-  ['.github/workflows/integration-test-nx.yml', 'Download fabric-prebuilds for overlay']
-]
-
 const FIRST = 'Download artifact'
 const FIRST_WAIT = 'Wait before the first retry'
 const SECOND = 'Download artifact (first retry)'
@@ -47,18 +42,13 @@ function findWorkflowStep(src, name) {
   return step
 }
 
-function assertPinnedRetry([workflow, name]) {
-  const step = findWorkflowStep(readRepoFile(workflow), name)
-  assert.match(step, PINNED_RETRY_USES, `${workflow} "${name}" must use the SHA-pinned retry action`)
-}
-
 function withBlock(step) {
   return step.slice(step.indexOf('with:')).trimEnd()
 }
 
 function downloadStepNames(src) {
   return splitSteps(src)
-    .filter((step) => step.includes(RAW_DOWNLOAD))
+    .filter((step) => RAW_DOWNLOAD.test(step))
     .map(stepName)
 }
 
@@ -94,10 +84,6 @@ test('every attempt forwards the same inputs', () => {
 
 test('prebuild materialization downloads through the retry action', () => {
   const materializeSrc = readRepoFile(MATERIALIZE_ACTION)
-  assert.ok(!materializeSrc.includes(RAW_DOWNLOAD), 'materialize must not call download-artifact directly')
+  assert.ok(!RAW_DOWNLOAD.test(materializeSrc),'materialize must not call download-artifact directly')
   assert.match(findStep(materializeSrc, 'Download prebuilds bundle'), new RegExp(RETRY_USES.replaceAll('.', '\\.')))
-})
-
-test('workflows loaded from main download through the SHA-pinned retry action', () => {
-  WORKFLOW_DOWNLOADS.forEach(assertPinnedRetry)
 })

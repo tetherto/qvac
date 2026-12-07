@@ -67,9 +67,6 @@ export function loadTrain (name, catalog, nxJson) {
   if (unknown.length) {
     throw new Error(`Train '${name}': unknown checks ${unknown.join(', ')}; known: ${CHECK_KINDS.join(', ')}`)
   }
-  if (checks.includes('package-checks') && !train.packageChecks) {
-    throw new Error(`Train '${name}': package-checks needs packageChecks, the per-package check config`)
-  }
   // The Kotlin Maven zips attach to the sdk-v<version> release.
   if (checks.includes('sdk-kotlin') && train.githubRelease?.project !== '@qvac/sdk') {
     throw new Error(`Train '${name}': sdk-kotlin needs the @qvac/sdk GitHub release, which its Maven zips attach to`)
@@ -80,7 +77,6 @@ export function loadTrain (name, catalog, nxJson) {
     anchorProjects,
     githubRelease: train.githubRelease ?? null,
     checks,
-    packageChecks: train.packageChecks ?? null,
   }
 }
 
@@ -317,6 +313,22 @@ export function shasumMismatches (moved, published, servedShasum, builtShasum) {
   return moved
     .filter((project) => publishedNames.has(project.name) && servedShasum(project) !== builtShasum(project))
     .map((project) => `${project.name}@${project.version} on npm has sha1 ${servedShasum(project)}; the built tarball has ${builtShasum(project)}`)
+}
+
+// What a publish job is about to publish against what the checks ran on.
+// `packedShasum` packs the package where the job stands and throws when it
+// cannot, which is reported the same way: either means the job must not publish.
+export function repackMismatches (projects, packedShasum, builtShasum) {
+  return projects.flatMap((project) => {
+    let packed
+    try {
+      packed = packedShasum(project)
+    } catch (error) {
+      return [`${project.name}@${project.version}: ${error.message}`]
+    }
+    const built = builtShasum(project)
+    return packed === built ? [] : [`${project.name}@${project.version} packs to sha1 ${packed} in this job; the built tarball has ${built}`]
+  })
 }
 
 // A consumer install that resolves every train package from its tarball, as it

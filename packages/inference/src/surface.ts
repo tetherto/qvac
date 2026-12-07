@@ -34,7 +34,6 @@ export {
   type ImageEmbeddingConfig,
   type ImageEmbeddingStats,
   VERBOSITY,
-  type Attachment,
   type HistoryContent,
   type HistoryContentPart,
   type TranscribeStreamSession,
@@ -45,7 +44,6 @@ export {
   type EndOfTurnEvent,
   type TranscribeSegment,
   type TranscribeToken,
-  type BciConfig,
   type BciTranscribeClientParams,
   type BciTranscribeStreamClientParams,
   type BciTranscribeStreamSession,
@@ -57,20 +55,7 @@ export {
   type TextToSpeechStreamClientParams,
   type CompletionParams,
   type ToolDialect,
-  type RagSearchResult,
-  type RagSaveEmbeddingsResult,
-  type RagReindexResult,
-  type RagEmbeddedDoc,
-  type RagDoc,
-  type RagWorkspaceInfo,
-  type RagCloseWorkspaceParams,
-  type RagDeleteWorkspaceParams,
-  type RagIngestStage,
-  type RagReindexStage,
-  type RagSaveStage,
   ERROR_CODES,
-  RAG_ERROR_CODES,
-  type QvacConfig,
   type ModelInfo,
   type GetModelInfoParams,
   type GetLoadedModelInfoParams,
@@ -92,6 +77,14 @@ export {
   type GPUResourceSample,
   type SystemResourceSample,
   type SystemResources,
+  CAPABILITY_CONTRACTS,
+  type CapabilityContract,
+  type CapabilityDeclaration,
+  type RuntimeCapability,
+  capabilityPermissions,
+  RUNTIME_PERMISSION_OPERATIONS,
+  type RuntimePermissionOperation,
+  type SessionGrant,
   type LoadedInstance,
   type CacheFileInfo,
   toolSchema,
@@ -102,10 +95,18 @@ export {
   type OCROptions,
   type ClassifyClientParams,
   type ClassificationResult,
-  type DiffusionClientParams,
+  stereoDepthConfigSchema,
+  estimateDisparityClientParamsSchema,
+  estimateDisparityResponseSchema,
+  decodeFloat32Base64,
+  type StereoDepthConfig,
+  type StereoDepthStats,
+  type EstimateDisparityClientParams,
+  type EstimateDisparityRequest,
+  type EstimateDisparityResponse,
+  type DisparityMap,
   type DiffusionStreamResponse,
   type DiffusionStats,
-  type VideoClientParams,
   type VideoStreamResponse,
   type VideoStats,
   type UpscaleClientParams,
@@ -129,6 +130,7 @@ export {
   PLUGIN_LLM,
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
+  PLUGIN_STEREO_DEPTH,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_NMT,
@@ -151,6 +153,33 @@ export {
   type FinetuneResult,
   MODEL_TYPES,
   ModelType
+} from '@/schemas/index'
+
+// Public request and config types that also take their deprecated keys. These
+// names win over the camelCase-only types of the same name in the barrel below.
+export type {
+  LegacyDiffusionClientParams as DiffusionClientParams,
+  LegacyVideoClientParams as VideoClientParams,
+  LegacyAudioGenClientParams as AudioGenClientParams,
+  LegacyAudioEditClientParams as AudioEditClientParams,
+  LegacyDecisionConfig as DecisionConfig,
+  LegacyRerankConfig as RerankConfig,
+  LegacyBciPublicConfig as BciConfig,
+  LegacyAudioGenConfig as AudioGenConfig,
+  LegacyTtsParlerLoadConfig as TtsParlerLoadConfig,
+  LegacyTtsChatterboxLoadConfig as TtsChatterboxLoadConfig,
+  LegacyTtsSupertonicLoadConfig as TtsSupertonicLoadConfig,
+  LegacyTtsMossLoadConfig as TtsMossLoadConfig,
+  LegacyTtsMossSoundEffectLoadConfig as TtsMossSoundEffectLoadConfig,
+  LegacyTtsMossSpeechLoadConfig as TtsMossSpeechLoadConfig,
+  LegacyQvacConfig as QvacConfig
+} from '@/schemas/legacy-keys'
+
+// The camelCase-only forms, for code that handles requests and config after the
+// deprecated keys are renamed.
+export type {
+  VideoClientParams as CamelCaseVideoClientParams,
+  QvacConfig as CamelCaseQvacConfig
 } from '@/schemas/index'
 
 export { type ToolInput, type ToolHandler } from '@/utils/tool-helpers'
@@ -197,6 +226,8 @@ export * from '@/models/registry/index'
 
 export { SUPPORTED_AUDIO_FORMATS } from '@/constants/audio'
 
+export { getAppFolderName } from '@/utils/cache/layout'
+
 // Error classes consumers need for `instanceof` checks: on rejected promises,
 // and on the synchronous throws of `plugins()` / `registerPlugin` (the plugin
 // group below).
@@ -209,16 +240,19 @@ export {
   RequestIdConflictError,
   RequestNotFoundError,
   RequestRejectedByPolicyError,
+  DeadlineExceededError,
   RequestValidationFailedError,
   SessionIdConflictError,
   SessionNotOpenError,
   ModelLeasedError,
   ModelReconfiguredError,
   OwnerOnlyError,
-  RAGWorkspaceBusyError,
+  CapabilityNotGrantedError,
+  SessionGrantInvalidError,
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
+  CleanupStorageFailedError,
   TranslationFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,

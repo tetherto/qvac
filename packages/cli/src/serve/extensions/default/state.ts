@@ -23,6 +23,19 @@ export interface DefaultState {
   cancelOverride?: typeof sdk.cancel
   worldCreateSceneOverride?: typeof sdk.worldCreateScene
   worldStepOverride?: typeof sdk.worldStep
+  vlaOverride?: typeof sdk.vla
+  vlaHparamsOverride?: typeof sdk.vlaHparams
+  vlaSetEmbodimentOverride?: typeof sdk.vlaSetEmbodiment
+  bciTranscribeOverride?: typeof sdk.bciTranscribe
+  bciTranscribeStreamOverride?: typeof sdk.bciTranscribeStream
+  transcribeStreamOverride?: typeof sdk.transcribeStream
+  textToSpeechStreamOverride?: typeof sdk.textToSpeechStream
+  audioStreamLimitsOverride?: {
+    maxInputBytes?: number
+    idleTimeoutMs?: number
+    outputHighWaterBytes?: number
+    outputStallTimeoutMs?: number
+  }
 }
 
 declare module '@/serve/core/context' {

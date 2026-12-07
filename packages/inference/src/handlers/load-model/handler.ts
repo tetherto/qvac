@@ -5,6 +5,7 @@ import type {
   ReloadConfigRequest
 } from '@/schemas/index'
 import {
+  modelConfigIdentity,
   normalizeModelType,
   PROFILING_KEY,
   OPERATION_EVENT_KEY,
@@ -12,10 +13,17 @@ import {
 } from '@/schemas/index'
 import { loadModel } from '@/plugins/ops/load-model'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
-import { createResolveSession } from '@/handlers/load-model/resolve-session'
+import { createResolveSession, type ResolveSession } from '@/handlers/load-model/resolve-session'
+import { attachModelFileHolds } from '@/runtime/model-file-holds'
 import { nowMs, generateProfileId } from '@/profiling/clock'
 import { getModelEntry, updateModelConfig } from '@/runtime/model-registry'
-import { generateShortHash, canonicalConfigString, transformConfigForReload } from '@/utils/index'
+import {
+  generateShortHash,
+  canonicalConfigString,
+  kvCacheIdentityConfig,
+  recordKvCacheDirId,
+  transformConfigForReload
+} from '@/utils/index'
 import { buildDownloadProfilingFields } from '@/handlers/load-model/types'
 import { readBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import {
@@ -26,11 +34,11 @@ import {
   ModelTypeMismatchError,
   ModelNotFoundError,
   ModelLoadFailedError,
-  ModelRegistryBusyError,
   PluginLoadConfigValidationFailedError,
   PluginNotFoundError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { withoutBackendsDir } from '@/utils/backends-dir'
 import { formatZodError } from '@/utils/zod-error'
 import { getPlugin } from '@/plugins/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
@@ -74,13 +82,16 @@ export async function handleLoadModel(
   const log = withRequestContext(getEngineLogger(), ctx)
   log.debug(`loadModel start modelSrc=${String(modelSrc ?? '')}`)
 
+  // Releases the file marks of a load that fails.
+  let resolveSession: ResolveSession | undefined
   try {
     const plugin = getPlugin(canonicalModelType)
     if (!plugin) {
       throw new PluginNotFoundError(canonicalModelType)
     }
 
-    let resolvedModelConfig = request.modelConfig ?? {}
+    const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
+    let resolvedModelConfig = requestModelConfig ?? {}
 
     const parseResult = plugin.loadConfigSchema.safeParse(resolvedModelConfig)
     if (!parseResult.success) {
@@ -106,6 +117,7 @@ export async function handleLoadModel(
       },
       security: { requireHttpChecksum, requireSecureTransport }
     })
+    resolveSession = session
 
     const primaryResolve = session.resolvePrimaryModelPath(modelSrc, fallbackSrc)
 
@@ -135,15 +147,22 @@ export async function handleLoadModel(
     // (`plugin.createModel(...)` / `model.load(false)`) does not accept
     // an abort signal, so cancel is honored at gates: here, if cancel
     // arrived during download / resolveConfig, and inside `loadModel`
-    // after its fit check. Both surface `InferenceCancelledError`
-    // before sinking time into the addon work.
+    // after its fit check and again after the native load, where the
+    // loaded model is unloaded instead of registered.
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
     }
+    ctx.startLoadDeadline()
 
-    const configStr = canonicalConfigString(request.modelConfig)
+    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
+    const configStr = canonicalConfigString(identityConfig)
     const modelHashInput = `${request.modelType}:${modelSrc}:${configStr}`
     const modelId = generateShortHash(modelHashInput)
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
+    await recordKvCacheDirId(
+      modelId,
+      generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)
+    )
 
     let pluginArtifacts: Record<string, string> = {}
     if (pluginResolveResult) {
@@ -184,16 +203,9 @@ export async function handleLoadModel(
         sessionId
       }
     )
+    // Held while the model is loaded, so a removal from any process of this app skips it.
+    if (getModelEntry(modelId)) attachModelFileHolds(modelId, session.takeFileHolds())
 
-    // Load phase soft-cancel limitation: `plugin.createModel(...)` and
-    // `model.load(false)` ran without a signal. A cancel that arrived
-    // during the load phase has just landed in the registry but the
-    // model is now loaded and registered. Surface
-    // `InferenceCancelledError` so the caller's promise rejects
-    // consistently — even though the model state is the "loaded"
-    // post-condition. The orphan-model edge case is a known
-    // limitation that requires a per-load cancel surface on the addon
-    // to fix end-to-end.
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
     }
@@ -250,14 +262,14 @@ export async function handleLoadModel(
       throw error
     }
     if (error instanceof ModelReconfiguredError) throw error
-    // Typed so callers can tell another process has the registry.
-    if (error instanceof ModelRegistryBusyError) throw error
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
+  } finally {
+    resolveSession?.releaseFileHolds()
   }
 }
 
@@ -271,6 +283,8 @@ async function handleConfigReload(request: ReloadConfigRequest): Promise<LoadMod
     sessionId: resolveSessionId(request),
     kind: 'loadModel'
   })
+  // A reload downloads nothing, so its load deadline covers all of it.
+  ctx.startLoadDeadline()
   try {
     // Under the same lock as a load of this id: a session loading the same
     // configuration waits until the reload is done instead of taking a lease
@@ -327,7 +341,7 @@ async function reloadConfig(request: ReloadConfigRequest): Promise<LoadModelResp
 
   const mergedConfig = {
     ...(currentConfig as Record<string, unknown>),
-    ...(modelConfig as Record<string, unknown>)
+    ...withoutBackendsDir((modelConfig ?? {}) as Record<string, unknown>)
   }
 
   const nativeConfig = transformConfigForReload(storedModelType, mergedConfig)

@@ -6,6 +6,7 @@ import {
   type CreateVectorIndexParams,
   type LoadVectorIndexParams,
   type RPCOptions,
+  type VectorId,
   type VectorIndexAddParams,
   type VectorIndexHit,
   type VectorIndexIdsParams,
@@ -98,13 +99,12 @@ export interface VectorIndex {
    * Turns IVF search on or off. With settings, it groups the entries into
    * `nLists` lists now, and `search()` scans only the `nProbe` lists nearest
    * each query. On a large F32 index that can be many times faster than a
-   * full scan. TurboVec storage scores vectors in blocks, so probing a few
-   * lists saves little work and IVF can be slower than a full scan. Either
-   * way it can miss true nearest entries. A higher `nProbe` misses fewer and costs more; `nProbe >= nLists` scans
+   * full scan. On TurboVec storage the gain varies with the index, so measure
+   * it on your data. Either way it can miss true nearest entries. A higher `nProbe` misses fewer and costs more; `nProbe >= nLists` scans
    * every entry. `nLists` is an upper bound: an index with fewer entries
    * builds one list per entry, while `ivf.nLists` keeps the requested value.
-   * `nIter` sets the k-means passes of the build, and the default 0 keeps the
-   * initial centroids. Null turns IVF off. The build blocks the worker until
+   * `nIter` sets the clustering passes of the build, and the default 0 keeps
+   * the initial centroids. Null turns IVF off. The build blocks the worker until
    * it finishes, and its cost grows with `nIter`, `nLists`, the entry count
    * and `dim`. A `timeout` only stops the wait: the build still finishes, and
    * `ivf` updates when its reply arrives. To see whether a build is still
@@ -138,10 +138,18 @@ export interface VectorIndex {
    * when the index holds fewer entries. With built IVF lists it scans only
    * the nearest ones. `nProbe` overrides the setting for this call and
    * rejects while IVF is off.
+   *
+   * With `allowedIds`, only entries under those ids can be hits. It scores
+   * only the allowed entries and never probes IVF lists. Staged search, when
+   * on, still applies to the allowed entries, so with it off the hits match a
+   * full scan restricted to those ids. Ids the index does not hold are
+   * ignored, and an empty list returns no hits without querying the index.
+   * It rejects `nProbe`, and a non-empty list on providers without
+   * filtered search.
    * @overloadLabel "Single query"
    */
   search(
-    params: { query: number[]; k: number; nProbe?: number },
+    params: { query: number[]; k: number; nProbe?: number; allowedIds?: VectorId[] },
     options?: RPCOptions
   ): VectorIndexOperation<VectorIndexHit[]>
 
@@ -150,7 +158,7 @@ export interface VectorIndex {
    * @overloadLabel "Multiple queries"
    */
   search(
-    params: { queries: number[][]; k: number; nProbe?: number },
+    params: { queries: number[][]; k: number; nProbe?: number; allowedIds?: VectorId[] },
     options?: RPCOptions
   ): VectorIndexOperation<VectorIndexHit[][]>
 
@@ -268,7 +276,10 @@ export function createVectorIndexClient(transport: typeof send) {
             indexId,
             queries,
             k: params.k,
-            ...(params.nProbe !== undefined && { nProbe: params.nProbe })
+            ...(params.nProbe !== undefined && { nProbe: params.nProbe }),
+            ...(params.allowedIds !== undefined && {
+              allowedIds: toWireVectorIds(params.allowedIds)
+            })
           },
           requestId,
           options

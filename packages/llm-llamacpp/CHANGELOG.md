@@ -1,6 +1,337 @@
 # Changelog
 
-## [Unreleased]
+## [0.77.0] - 2026-12-04
+
+### Added
+
+- Browser builds take raw media inputs with projection models, and run
+  batch and concurrent inference when loaded with `parallel >= 2`, with
+  per-response cancellation and live batch streaming as in the native addon
+  ([#5907](https://github.com/tetherto/qvac/pull/5907)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- The memory fit, the draft model's included, calls the `b12429` fit API,
+  which takes the model paths as a list (`paths_model`) and reports
+  `hp_ngl_skip`.
+- With `spec-type: 'auto'`, `b12429` detects every DFlash-family draft,
+  DSpark included, as `draft-dflash`, and the draft's head picks the DSpark
+  driver at load; the load logs `draft-dflash`. The draft model path is now
+  set before the default draft length is chosen, so a DSpark draft keeps
+  DSpark's default instead of DFlash's 5.
+- PIC images are rejected with the unknown-dimensions error: the fabric's
+  `stb_image` v2.32 has no PIC decoder. Small PIC images used to load.
+- The browser build compiles the fabric from the `v12429.0.0` tag.
+
+## [0.76.1] - 2026-12-03
+
+### Fixed
+
+- Finetuning no longer aborts the process on its last optimizer step when
+  `lrMin` is left at its default of 0. The cosine and linear schedules ended
+  exactly at `lrMin`, and ggml rejects a learning rate of 0; the decay now
+  stops one step short of `lrMin`, so `lrMin: 1e-8` is no longer needed as a
+  workaround ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+- The finetuning learning-rate schedule spans every optimizer step when
+  `batchSize` is below `contextLength`. It budgeted one step per sample, but
+  training takes `contextLength / batchSize` steps per sample, so the steps
+  past that budget all ran at the last decay step's near-zero rate and the
+  adapter came out mostly untrained
+  ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+
+## [0.76.0] - 2026-12-02
+
+### Added
+
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `FitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.75.0] - 2026-12-01
+
+### Added
+
+- Set `generationParams.reasoning_effort` to choose a named reasoning level
+  for one request on models with compatible chat templates. Leave it out to
+  use the template’s default. An explicit unsupported level returns an error.
+  The separate `reasoning_budget` setting can cap reasoning tokens
+  ([#6052](https://github.com/tetherto/qvac/pull/6052)).
+
+### Documentation
+
+- The README's XDNA NPU note lists the weight types the fused decode layers
+  take, and says that a model outside them loads and decodes on the host CPU,
+  instead of failing at the first decode
+  ([#5640](https://github.com/tetherto/qvac/pull/5640)).
+
+## [0.74.1] - 2026-11-30
+
+### Fixed
+
+- Generated text keeps the special tokens the chat template marks as
+  preserved, with or without tools, as llama-server does. Inkling 2 lost its
+  `<|message_model|>`, `<|content_thinking|>`, `<|content_text|>`,
+  `<|content_invoke_tool_json|>` and `<|end_message|>` markers, so its
+  reasoning, answer and tool calls arrived as one unmarked string. Gemma 4's
+  `<|turn>` now shows too when the model emits it. A preserved
+  end-of-generation token is still not emitted. An assistant message in the
+  history is not split into reasoning and answer when its template's thinking
+  close also ends a user message (Inkling's `<|end_message|>`), so a replayed
+  Inkling answer keeps its text. Pass earlier Inkling turns as `content`,
+  `reasoning_content` and `tool_calls`: raw output sent back as `content`
+  keeps its markers inside the template's own block
+  ([#6055](https://github.com/tetherto/qvac/pull/6055)).
+
+## [0.74.0] - 2026-11-27
+
+### Fixed
+
+- On a load with `parallel >= 2`, a job's `CacheTokens` reports the KV cells of
+  its own slot (summed over its own requests for a batch). It reported every
+  slot that finished since the scheduler was last idle, so a request that
+  overlapped another one counted both, and it read positions where media on
+  M-RoPE models takes more cells than positions
+  ([#5986](https://github.com/tetherto/qvac/pull/5986)).
+- On a load with `parallel >= 2`, `promptTokens`, the whole-model
+  `CacheTokens` and the prompt tokens behind `ppTPS` count an image by the KV
+  cells it fills, as the single-prompt path does. They counted its positions,
+  so a cold image prompt reported fewer prompt tokens than its cache held
+  ([#5986](https://github.com/tetherto/qvac/pull/5986)).
+- On a load with `parallel >= 2`, a job's `ppTPS` reports how quickly its
+  prompt was processed. The measurement excludes queue wait and includes time
+  spent in shared batches that processed the job's prompt
+  ([#5998](https://github.com/tetherto/qvac/pull/5998)).
+
+## [0.73.1] - 2026-11-27
+
+### Added
+
+- The browser build loads multimodal projection models, LoRA adapters,
+  external speculative draft models, and sharded main and draft GGUF models
+  ([#5901](https://github.com/tetherto/qvac/pull/5901)). Media input in
+  the browser is not supported yet.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.33.0` -> `^0.34.0`, which carries
+  `qvac-fabric` `12032.0.1` -> `12032.2.0`
+  ([#6016](https://github.com/tetherto/qvac/pull/6016)): Inkling 2 and
+  Inkling 2 Mini with the DSpark and DFlash2 speculative drafters, qwen4exp
+  sparse attention over per-token K/V rows, and Vulkan fusions and RDNA3 and
+  RDNA4 matmul tuning. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.34.0` with it.
+- `@qvac/fabric` 0.34 changes the RPC protocol from 118 to 119 and the
+  `common.h` structs, so it is not ABI-compatible with 0.33.x. Every addon
+  loaded in one process must resolve the same `@qvac/fabric` minor.
+  A 118 and a 119 RPC peer cannot connect, so `@qvac/llm-llamacpp` and
+  `@qvac/ggml-rpc-server` must move together.
+  This is a patch release, so existing caret ranges pick it up: mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.34.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.73.0] - 2026-11-23
+
+### Breaking
+
+Loads with `parallel >= 2` change as follows:
+
+- The KV cache is unified, as llama-server's `--kv-unified`: the slots share
+  one KV buffer instead of one each, and the addon limits each slot to its
+  share of the pool. It is not configurable
+  ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+- A slot gets `ctx_size` (rounded up to a multiple of 256) divided by
+  `parallel`, where its share used to be rounded up to a multiple of 256
+  ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+- With `ctx_size` unset or `0`, auto-fit picks the context of the whole pool,
+  where it used to pick each slot's. Each slot gets the trained context
+  divided by `parallel`: with `parallel: '4'`, a model trained on 32768
+  tokens gives each slot 8192 instead of 32768. When memory is short and
+  `ctx_size` is unset, fit's lower bound (`fit-ctx`, 4096 by default) also
+  applies to the whole pool, so with `parallel: '4'` a slot can get 1024
+  tokens where it kept at least 4096. To keep a slot size, set `ctx_size` to
+  `parallel x` that size ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+- On Vulkan, with flash attention off, or on CUDA older than Turing, decoding
+  can be slower, because each slot's attention spans the shared buffer
+  ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+- MiniMax-M3 turns sparse attention off
+  ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+- Known issues until fabric gets the slot limit: DeepSeek V4 and V4.1 size
+  each per-sequence cache to the whole buffer, so those caches take
+  `parallel` times the memory and a load that fit before can run out of
+  memory; models with long RoPE factors (for example Phi-3) use the long
+  factors whenever `ctx_size` exceeds the model's original context, so their
+  output changes ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+- Cache files saved with `parallel >= 2` now hold one KV stream (DeepSeek V4
+  and V4.1 keep one per slot), which earlier versions cannot restore. Files
+  saved by earlier versions with `parallel >= 2` still load. A file longer
+  than the slot limit fails its request with `ContextLengthExeeded`; raise the
+  limit or delete it. Any other file that fails to load fails its request with
+  `UnableToLoadSessionFile`; delete it, and the next request on that
+  `cacheKey` runs without it
+  ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+
+### Added
+
+- Browser build: `LlmLlamacpp` runs in browsers on WebGPU. The addon's engine
+  sources are compiled to WebAssembly with Emscripten and fabric 12032.0.0's
+  WebGPU backend, and `prebuilds/web` ships wasm32 and Memory64 engines; the
+  runtime loads one in a Dedicated Worker and reads models from OPFS without
+  copying them into WebAssembly memory. See `docs/browser.md`
+  ([#5890](https://github.com/tetherto/qvac/pull/5890)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.31.0` -> `^0.33.0`, which carries
+  `qvac-fabric` `11739.5.0` -> `12032.0.0`
+  ([#5923](https://github.com/tetherto/qvac/pull/5923)): fabric rebased onto
+  upstream b12032, faster few-row CUDA and Vulkan mat-muls, CUTLASS FP4 matmuls
+  for compute capability 12.x GPUs, and WebGPU fixes. It also brings 0.32's
+  Linux x64 CUDA package split
+  ([#5824](https://github.com/tetherto/qvac/pull/5824)), which installs CUDA
+  automatically. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.33.0` with it.
+- `@qvac/fabric` 0.33 changes the RPC protocol from 117 to 118 and the
+  `common.h` and `mtmd` structs, so it is not ABI-compatible with 0.31.x or
+  0.32.x. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.33.0` together.
+- RPC protocol 118: `@qvac/ggml-rpc-server` and `@qvac/llm-llamacpp` must
+  both be on `@qvac/fabric` 0.33; a server and a client on different
+  protocols cannot connect.
+- `spec-type: 'draft-dflash'` drafts 5 tokens per step when
+  `spec-draft-n-max` is not set, instead of 3, as llama-server does with
+  fabric 0.33; so does `spec-type: 'auto'` when it detects a DFlash model.
+  `spec-draft-n-min` is checked against that default. Other spec types keep 3.
+
+### Fixed
+
+- Loading a cached prompt longer than a slot's limit (`ctx_size / parallel`)
+  now fails with `ContextLengthExeeded` when the cache loads, as documented.
+  The check compared against the whole context, and now also counts the KV
+  cells a multimodal prompt takes
+  ([#5832](https://github.com/tetherto/qvac/pull/5832)).
+
+## [0.72.1] - 2026-11-23
+
+### Changed
+
+- `image-max-megapixels` is also passed to fabric's mtmd-helper, which checks it
+  against the size its own decoder reads
+  ([#5783](https://github.com/tetherto/qvac/pull/5783)). The header check before
+  the prompt is processed stays, so an oversized image is still rejected before
+  the session cache changes, and formats stb_image cannot read (WebP, video) are
+  still rejected rather than handed to ffmpeg.
+
+### Fixed
+
+- `assessFit` accepts `image-max-megapixels` (and `image_max_megapixels`), and
+  rejects an invalid value as the load does. Before, it rejected the key as an
+  unknown argument ([#5783](https://github.com/tetherto/qvac/pull/5783)).
+
+## [0.72.0] - 2026-11-18
+
+### Added
+
+- DSpark speculative decoding (`spec-type: 'draft-dspark'` with
+  `spec-draft-model`) and `spec-type: 'auto'`, which reads the type from the
+  draft model's header, as llama-server's `--spec-type draft-dspark -md` and
+  `-md` without `--spec-type`
+  ([#5694](https://github.com/tetherto/qvac/pull/5694)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.30.1` -> `^0.31.0`, which carries
+  `qvac-fabric` `11739.3.0#1` -> `11739.4.0`
+  ([#5831](https://github.com/tetherto/qvac/pull/5831)): opt-in WebGPU builds,
+  mtmd-helper decode limits, Core ML FFN prefill for Qwen3.5 0.8B and 2B,
+  OpenCL fixes for device-side uploads, GROUP_NORM and long flash-attention
+  chunks, the XDNA fused decode and host-decode fallback, and TurboVec IVF
+  lists stored contiguously. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.31.0` with it.
+- `@qvac/fabric` 0.31 adds fields to `common_params_speculative_draft` and the
+  `mtmd_helper_*` structs, so it is not ABI-compatible with 0.30.x. The RPC
+  protocol stays at 117. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.31.0` together.
+- This package needed no code change for the new fabric.
+- `qvac-lib-inference-addon-cpp` dependency floor raised `1.5.0` -> `1.7.0`
+  ([#5812](https://github.com/tetherto/qvac/pull/5812)). 1.6.0 lets runtime
+  stat values be strings (`RuntimeStatValue`), and 1.7.0 adds
+  `JsAsyncTask::runOn` for running async work on an addon-owned executor.
+  Compile-time only; no API or runtime behaviour change for this package.
+- `assessFit` refuses a draft model or MTP head made for another model with
+  fabric's `common_speculative_draft_mismatch`, as the load does:
+  `the draft model does not match the model: <reason>`. It covers DFlash and
+  DSpark drafters too, not only external MTP heads.
+
+## [0.71.0] - 2026-11-16
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.29.0` -> `^0.30.1`, which carries
+  `qvac-fabric` `11739.2.1` -> `11739.3.0#1`
+  ([#5781](https://github.com/tetherto/qvac/pull/5781),
+  [#5787](https://github.com/tetherto/qvac/pull/5787)): the fused Flux RoPE,
+  logical buffer-capacity queries with a Vulkan provider, DSpine draft models,
+  Metal `IM2COL_3D`, OpenCL (Adreno) ops for the speech engines, and fixes for
+  the RPC device's ragged ops, the CPU AMX matmul and CPU `IM2COL_3D`. 0.30.0
+  was not published for every platform, so the range starts at `0.30.1`. The
+  mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.30.1` with it.
+- `@qvac/fabric` 0.30 shifts the `common_params` layout and moves the RPC
+  protocol from 116 to 117, so it is not ABI-compatible with 0.29.x. Every
+  addon loaded in one process must resolve the same `@qvac/fabric` minor.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.30.1` together.
+- A draft model or MTP head made for another model now fails to load with
+  `the draft model '<path>' does not match the model: <reason>`, from
+  fabric's `common_speculative_draft_mismatch`. Fabric 0.30 refuses the
+  mismatch inside its own load, before the addon's MTP-head check runs, so the
+  error no longer reads `the MTP head '<path>' does not match the model`.
+- RPC peers must match the new protocol: use `@qvac/ggml-rpc-server` 0.10.0 or
+  newer.
+- The addon no longer sets `LLAMA_RS_RAGGED=0` at backend init. Fabric 0.30
+  checks each layer's device and falls back to the equal ubatch split when any
+  of them lacks the ragged ops, an RPC server included, so qwen35 recurrent
+  layers use ragged ubatches only where every device supports them. Set
+  `LLAMA_RS_RAGGED=0` to keep the equal split everywhere.
 
 ### Fixed
 
