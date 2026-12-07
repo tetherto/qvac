@@ -1151,6 +1151,11 @@ bool loadWeightsAllocCopy(MolmoAct2ModelInternal& m, const std::string& path) {
   ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(
       m.ctx_w, ggml_backend_get_default_buffer_type(m.backend));
   if (buf == nullptr) {
+    // The weights are split into ranges of the buft max size (1 GiB on
+    // Vulkan). When a later range fails, ggml-alloc frees the earlier buffers
+    // but leaves their tensors pointing into them, so the CPU retry would
+    // abort in ggml_backend_tensor_alloc or reuse freed memory.
+    unwireTensors(m);
     return false;
   }
   ggml_backend_buffer_set_usage(buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
@@ -1290,6 +1295,10 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
     QLOG_IF(
         Priority::WARNING,
         "MolmoAct2: GPU weight load failed, falling back to CPU");
+    // Every failure path already unwires; repeated here so the CPU load
+    // never starts from a tensor still bound to a GPU buffer, and before the
+    // GPU backend that owns those buffers is freed.
+    unwireTensors(*m);
     ggml_backend_free(m->backend);
     m->backend = m->backend_cpu;
     m->has_gpu = false;
