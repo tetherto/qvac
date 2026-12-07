@@ -95,7 +95,9 @@ public:
     bool produced = false;
     {
       EngineCancellation::EngineCall call(
-          cancellation_, [this] { engine_.cancel(); }, [this] {
+          cancellation_,
+          [this] { engine_.cancel(); },
+          [this] {
             engine_.cancel();
             (void)engine_.generate();
           });
