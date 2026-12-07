@@ -28,7 +28,7 @@ Every step is mandatory. Do **not** ask the user whether to do `CHANGELOG_LLM.md
 
 If the user doesn't specify, ask which SDK pod package they want to generate a changelog for.
 
-Package slugs match git tags (`sdk`, `inference`, `sdk-tools`, `ai-sdk-provider`, `opencode-plugin`, `openclaw-plugin`, …). Directory resolution (including `plugins/*`) is in `scripts/sdk/package-paths.cjs`, along with the `cli` tags and `packages/cli` history that `sdk-tools` falls back to until it has a tag of its own.
+Package slugs match git tags (`sdk`, `inference`, `sdk-tools`, `ai-sdk-provider`, `opencode-plugin`, `openclaw-plugin`, …). Directory resolution (including `plugins/*`) is in `scripts/sdk/package-paths.cjs`, along with the `cli-v0.22.0` tag and `packages/cli` history that `sdk-tools` falls back to until it has a tag of its own.
 
 **On a release train** (`qv-release-train`), run this once per train package;
 the changelogs land on the one train branch. Step 7 differs
@@ -107,7 +107,9 @@ git log --first-parent --format='%s' <prev-lockstep-.0-backmerge>..<patch-backme
   Cutting a patch behind current needs `--base-version` passed explicitly. A
   previous `.0` still includes main-only work in the patch window; drop PR
   numbers already in `changelog/<patch>/` if they re-list. If no tags exist,
-  ask for `--base-commit` and `--base-version`.
+  ask for `--base-commit` and `--base-version`. The first `sdk-tools` release
+  passes `--base-commit=$(git merge-base cli-v0.22.0 upstream/main)
+  --base-version=0.22.0`: `cli-v0.22.0` is not an ancestor of `main`.
 
 `--base-commit` is only the generate range. The published-version audit after
 generate is the consumer delta, for every package.
@@ -186,6 +188,9 @@ git diff "$LAST" HEAD -- "$DIR"
 ```
 
 `<base-version>` is Step 2's `--base-version` (the version this cut supersedes).
+For the first `sdk-tools` release the base is `@qvac/cli@0.22.0`: use that for
+`PKG@<base-version>`, and diff `packages/cli` from `$LAST` to the parent of the
+commit that created `packages/sdk-tools`, then `packages/sdk-tools` from that commit on.
 Do not `npm view "$PKG" version`: that is dist-tag `latest`, which is a
 different line when you cut a patch behind current.
 

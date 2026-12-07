@@ -21,7 +21,8 @@ const { execSync } = require("child_process");
 const {
   getPackageDir,
   getChangelogScanDirs,
-  getTagPrefixes,
+  getHistoryScopes,
+  getPreviousTag,
 } = require("./sdk/package-paths.cjs");
 
 /**
@@ -85,12 +86,11 @@ function getGitHubToken() {
  * @returns {string|null} - e.g., "sdk-v0.8.0" or null
  */
 function getLatestTag(packageName, releaseType = "minor") {
-  // A renamed package falls back to the tags it released under before.
-  for (const prefix of getTagPrefixes(packageName)) {
-    const tag = getLatestTagWithPrefix(prefix, releaseType);
-    if (tag) return tag;
-  }
-  return null;
+  // A renamed package starts from its last release under the old name.
+  return (
+    getLatestTagWithPrefix(packageName, releaseType) ||
+    getPreviousTag(packageName)
+  );
 }
 
 function getLatestTagWithPrefix(packageName, releaseType) {
@@ -184,11 +184,12 @@ function extractPRNumberFromSubject(line) {
  * @param {string|null} baseRef - Tag, commit SHA, or null for all commits
  * @param {string|string[]} packagePaths - e.g., "packages/sdk" or
  *   ["packages/sdk", "packages/inference"]
+ * @param {string} [range] - git log range; defaults to baseRef..HEAD
  * @returns {number[]}
  */
-function getPRNumbers(baseRef, packagePaths) {
+function getPRNumbers(baseRef, packagePaths, range) {
   try {
-    const range = baseRef ? `${baseRef}..HEAD` : "HEAD";
+    range = range || (baseRef ? `${baseRef}..HEAD` : "HEAD");
     const paths = Array.isArray(packagePaths) ? packagePaths : [packagePaths];
     // Use :(top) pathspec to resolve from repo root regardless of CWD.
     // Multiple pathspecs union: a commit touching any of them is included.
@@ -444,7 +445,15 @@ async function generateChangelog(options) {
   // Get PR numbers scoped to the package's changelog scan dirs. For sdk this
   // also covers packages/inference, whose engine ships out of the sdk package.
   console.log("🔍 Finding merged PRs...");
-  const prNumbers = getPRNumbers(baseRef, getChangelogScanDirs(packageName));
+  const prNumbers = [
+    ...new Set(
+      getHistoryScopes(packageName, baseRef, {
+        dirs: getChangelogScanDirs(packageName),
+      }).flatMap((scope) =>
+        getPRNumbers(baseRef, scope.dirs, scope.range),
+      ),
+    ),
+  ].sort((a, b) => a - b);
 
   if (prNumbers.length === 0) {
     console.log("No PRs found to generate changelog");

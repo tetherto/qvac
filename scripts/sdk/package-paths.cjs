@@ -29,14 +29,15 @@ const CHANGELOG_EXTRA_SCAN_DIRS = Object.freeze({
 })
 
 /**
- * The tag prefix and directory a package released under before it was renamed.
- * Until it has a tag of its own, its changelog and release plan start from the
- * newest old tag, and they also scan the old directory, because git log does
- * not follow a directory rename.
- * @type {Readonly<Record<string, Readonly<{ tagPrefix: string, dir: string }>>>}
+ * The last release tag and the directory a package had before it was renamed.
+ * Until it has a tag of its own, its changelog and release plan start from that
+ * exact tag. Commits under the old directory count only up to the commit that
+ * created the new one, because git log does not follow a directory rename and
+ * the old directory can be reused by another package afterwards.
+ * @type {Readonly<Record<string, Readonly<{ lastTag: string, dir: string }>>>}
  */
 const PREVIOUS_NAMES = Object.freeze({
-  'sdk-tools': Object.freeze({ tagPrefix: 'cli', dir: 'packages/cli' })
+  'sdk-tools': Object.freeze({ lastTag: 'cli-v0.22.0', dir: 'packages/cli' })
 })
 
 function getPackageDir (packageName) {
@@ -46,36 +47,65 @@ function getPackageDir (packageName) {
   return PACKAGE_DIR_OVERRIDES[packageName] || `packages/${packageName}`
 }
 
-/**
- * Release tag prefixes for a package, its own first.
- * @param {string} packageName
- * @returns {string[]}
- */
-function getTagPrefixes (packageName) {
-  const previous = PREVIOUS_NAMES[packageName]
-  return previous ? [packageName, previous.tagPrefix] : [packageName]
+function runGit (args) {
+  return require('node:child_process').execFileSync('git', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  }).trim()
 }
 
 /**
- * The package's own dir plus the dir it had before a rename.
+ * The tag a renamed package released under last, or null when the package has
+ * no previous name or that tag is not in this clone.
  * @param {string} packageName
- * @returns {string[]}
+ * @returns {string|null}
  */
-function getHistoryDirs (packageName) {
-  const own = getPackageDir(packageName)
+function getPreviousTag (packageName) {
   const previous = PREVIOUS_NAMES[packageName]
-  return previous ? [own, previous.dir] : [own]
+  if (!previous) return null
+  try {
+    runGit(['rev-parse', '--verify', '--quiet', `refs/tags/${previous.lastTag}`])
+    return previous.lastTag
+  } catch {
+    return null
+  }
 }
 
 /**
  * All directories whose commits count toward a package's changelog: the
- * package's history dirs plus any CHANGELOG_EXTRA_SCAN_DIRS entries.
+ * package dir plus any CHANGELOG_EXTRA_SCAN_DIRS entries.
  * @param {string} packageName
  * @returns {string[]}
  */
 function getChangelogScanDirs (packageName) {
   const extra = CHANGELOG_EXTRA_SCAN_DIRS[packageName] || []
-  return [...getHistoryDirs(packageName), ...extra]
+  return [getPackageDir(packageName), ...extra]
+}
+
+/**
+ * The git log ranges and directories whose commits count toward a package
+ * since baseRef: `dirs` (default: the package dir) over baseRef..headRef, and,
+ * for a renamed package, the old dir up to the commit that created the new one.
+ * That second range is empty once baseRef is past the rename.
+ * @param {string} packageName
+ * @param {string|null} baseRef
+ * @param {{ headRef?: string, dirs?: string[] }} [options]
+ * @returns {Array<{ range: string, dirs: string[] }>}
+ */
+function getHistoryScopes (packageName, baseRef, options = {}) {
+  const own = getPackageDir(packageName)
+  const headRef = options.headRef || 'HEAD'
+  const range = baseRef ? `${baseRef}..${headRef}` : headRef
+  const scopes = [{ range, dirs: options.dirs || [own] }]
+  const previous = PREVIOUS_NAMES[packageName]
+  if (!previous || !baseRef) return scopes
+  let created = ''
+  try {
+    // log.follow would report the rename as R and find the old dir's first add instead.
+    created = runGit(['-c', 'log.follow=false', 'log', '-n1', '--diff-filter=A', '--format=%H', headRef, '--', `:(top)${own}/package.json`]) || ''
+  } catch {}
+  scopes.push({ range: `${baseRef}..${created || headRef}`, dirs: [previous.dir] })
+  return scopes
 }
 
 function getNpmName (packageName) {
@@ -87,8 +117,8 @@ module.exports = {
   CHANGELOG_EXTRA_SCAN_DIRS,
   PREVIOUS_NAMES,
   getPackageDir,
-  getTagPrefixes,
-  getHistoryDirs,
   getChangelogScanDirs,
+  getPreviousTag,
+  getHistoryScopes,
   getNpmName
 }

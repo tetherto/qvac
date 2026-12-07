@@ -19,7 +19,7 @@ import {
 } from '../../../../.github/scripts/lib/release-train.mjs'
 
 const require = createRequire(import.meta.url)
-const { getPackageDir, getNpmName, getTagPrefixes, getHistoryDirs } = require(
+const { getPackageDir, getNpmName, getPreviousTag, getHistoryScopes } = require(
   '../../../../scripts/sdk/package-paths.cjs'
 )
 
@@ -167,24 +167,29 @@ function npmView (name, fields) {
   }
 }
 
-// A renamed package falls back to the tags it released under before.
+// A renamed package starts from its last release under the old name.
 function latestTag (slug) {
-  for (const prefix of getTagPrefixes(slug)) {
-    const out = git(['tag', '--list', `${prefix}-v*`, '--sort=-v:refname'], {
-      allowFail: true
-    })
-    if (out) return out.split('\n')[0]
-  }
-  return null
-}
-
-function outstandingCommits (tag, packageDirs, baseRef) {
-  if (!tag) return { subjects: [], meaningful: [] }
-  const out = git(['log', '--oneline', `${tag}..${baseRef}`, '--', ...packageDirs], {
+  const out = git(['tag', '--list', `${slug}-v*`, '--sort=-v:refname'], {
     allowFail: true
   })
-  if (!out) return { subjects: [], meaningful: [] }
-  const subjects = out.split('\n').filter(Boolean)
+  return out ? out.split('\n')[0] : getPreviousTag(slug)
+}
+
+function outstandingCommits (slug, tag, baseRef) {
+  if (!tag) return { subjects: [], meaningful: [] }
+  const seen = new Set()
+  const subjects = []
+  for (const scope of getHistoryScopes(slug, tag, { headRef: baseRef })) {
+    const out = git(['log', '--oneline', scope.range, '--', ...scope.dirs], {
+      allowFail: true
+    })
+    for (const line of out.split('\n').filter(Boolean)) {
+      const sha = line.split(' ')[0]
+      if (seen.has(sha)) continue
+      seen.add(sha)
+      subjects.push(line)
+    }
+  }
   const meaningful = subjects.filter((line) => {
     const subject = line.replace(/^[0-9a-f]+\s+/i, '')
     return !NOISE_SUBJECT.test(subject)
@@ -373,7 +378,7 @@ function inspectPackage (spec, ctx) {
   const localPkg = readPkgAtRef(ctx.root, ctx.baseRef, dir)
   const npmName = getNpmName(spec.slug)
   const tag = latestTag(spec.slug)
-  const commits = outstandingCommits(tag, getHistoryDirs(spec.slug), ctx.baseRef)
+  const commits = outstandingCommits(spec.slug, tag, ctx.baseRef)
 
   let published = null
   if (ctx.npm) {

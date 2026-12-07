@@ -35,7 +35,7 @@ hijacked `reply.raw` SSE writes, including `[DONE]`).
 
 ### 2. Spawned real binary, via `helpers/cli.ts` — for commands, lifecycle, transport fidelity
 
-Spawns `node dist/index.js` (= `npx qvac-sdk`). Use when `app.inject` can't reach it:
+Spawns `node dist/index.js` (= `npx @qvac/sdk-tools`). Use when `app.inject` can't reach it:
 
 - **CLI commands** (`runCli`): `version`/`help`, `verify deps`, `verify bundle`,
   `bundle sdk`, `doctor`, `openai spec` — assert stdout/stderr/exit code.

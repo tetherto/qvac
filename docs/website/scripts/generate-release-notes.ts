@@ -75,7 +75,7 @@ import {
   seriesName,
 } from "./lib/release-shared.js";
 
-const SDK_POD_PACKAGES = ["sdk", "cli", "rag", "logging", "error"] as const;
+const SDK_POD_PACKAGES = ["sdk", "sdk-tools", "rag", "logging", "error"] as const;
 
 function parseOverrides(filePath: string): OverrideSection[] {
   if (!existsSync(filePath)) return [];
