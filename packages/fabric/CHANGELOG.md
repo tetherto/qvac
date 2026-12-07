@@ -5,21 +5,23 @@
 ### Changed
 
 - `qvac-fabric` dependency bumped `12429.1.0` -> `12429.1.0#1`, the same
-  `v12429.1.0` source with three build changes
+  `v12429.1.0` source with two CUDA build changes and the `coreml-ffn`
+  feature below
   ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)):
   CUDA flash attention also compiles the `q8_0-q4_0`, `f16-q8_0`, `f16-q4_0`
   and `q4_1-q4_1` K/V pairs, where other pairs convert K and V to f16 first;
-  the Windows x64 CUDA module builds NVRTC fusion, as Linux does; and the port
-  gains the opt-in `coreml-ffn` feature. The Windows CUDA module now also needs
-  `nvrtc64_*.dll` in the CUDA toolkit's `bin\x64` (`CUDA_PATH` or
-  `CUDA_PATH_V*`), where it finds cudart; without it the module does not load
-  and backend selection falls back to Vulkan.
+  and the Windows x64 CUDA module builds NVRTC fusion, as Linux does. The
+  Windows CUDA module now also needs `nvrtc64_*.dll` in the CUDA toolkit's
+  `bin\x64` (`CUDA_PATH` or `CUDA_PATH_V*`), where it finds cudart; without it
+  the module does not load and backend selection falls back to Vulkan.
 
 ### Added
 
 - macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
-  `coreml-ffn: true` runs the Core ML FFN sidecar instead of falling back to
-  Metal.
+  `coreml-ffn: true` can run the Core ML FFN sidecar for Qwen3.5-0.8B to 9B
+  and Qwen3.8-27B on macOS 15+ and iOS 18+, for prompt batches of 256 or more
+  tokens. Other models, older OS versions and Intel Macs still log a warning
+  and run on Metal.
 
 ## [0.37.0] - 2026-12-07
 
