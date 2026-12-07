@@ -14,46 +14,49 @@ private text or metadata; these warnings do not copy that content into server lo
 
 ## Endpoints
 
-| Method   | Path                             | Notes                                                                                                       |
-| -------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/v1/models`                     | Lists **all configured** models (loaded or not)                                                             |
-| `GET`    | `/v1/models/{id}`                | Model metadata                                                                                              |
-| `DELETE` | `/v1/models/{id}`                | Unload (reversible — the alias reloads on the next request)                                                 |
-| `GET`    | `/v1/models/catalog`             | **Browse** models the SDK provides, by capability (not an OpenAI route — see below)                         |
-| `GET`    | `/v1/models/catalog/{id}`        | A single catalog entry                                                                                      |
-| `POST`   | `/v1/chat/completions`           | Chat                                                                                                        |
-| `POST`   | `/v1/completions`                | Legacy text completions (single + multi-prompt; blocking + SSE)                                             |
-| `POST`   | `/v1/responses`                  | Responses API (blocking + SSE streaming); volatile, see below                                               |
-| `GET`    | `/v1/responses/{id}`             | Retrieve a stored response                                                                                  |
-| `DELETE` | `/v1/responses/{id}`             | Delete a stored response                                                                                    |
-| `GET`    | `/v1/responses/{id}/input_items` | Paginate the original input items                                                                           |
-| `POST`   | `/v1/decisions`                  | Typed decisions with local text models. See [Decisions](#post-v1decisions).                                 |
-| `POST`   | `/v1/embeddings`                 | Embeddings                                                                                                  |
-| `POST`   | `/v1/audio/transcriptions`       | Speech-to-text (source language)                                                                            |
-| `POST`   | `/v1/audio/translations`         | Speech-to-text **into English** (Whisper translate task)                                                    |
-| `POST`   | `/v1/audio/speech`               | Text-to-speech (Chatterbox / Supertonic; `wav` + `pcm`, plus `mp3` / `opus` / `aac` / `flac` with `ffmpeg`) |
-| `GET`    | `/v1/audio/voices`               | List configured TTS voices                                                                                  |
-| `GET`    | `/v1/audio/models`               | List READY text-to-speech models                                                                            |
-| `POST`   | `/v1/images/generations`         | Diffusion txt2img (blocking + SSE)                                                                          |
-| `POST`   | `/v1/images/edits`               | Diffusion img2img (multipart; blocking + SSE)                                                               |
-| `POST`   | `/v1/videos`                     | Async video generation — txt2vid (JSON) or img2vid (JSON with `input_reference`); returns a queued job      |
-| `GET`    | `/v1/videos`                     | List video generation jobs                                                                                  |
-| `GET`    | `/v1/videos/{id}`                | Get video job status and progress                                                                           |
-| `GET`    | `/v1/videos/{id}/content`        | Download rendered video (`video/mp4` or `video/avi`)                                                        |
-| `DELETE` | `/v1/videos/{id}`                | Cancel and remove a video job                                                                               |
-| `POST`   | `/v1/fine_tuning/jobs`           | Fine-tuning jobs and their `/{id}` routes, admin-only; see [below](#fine-tuning-jobs-v1fine_tuningjobs)     |
-| `POST`   | `/v1/files`                      | Upload a file into the in-memory store (used by image URL responses + vector stores)                        |
-| `GET`    | `/v1/files`                      | List files, including fine-tuning results                                                                   |
-| `GET`    | `/v1/files/{id}`                 | File metadata                                                                                               |
-| `GET`    | `/v1/files/{id}/content`         | Stream the bytes (image `response_format=url`, fine-tuning adapters)                                        |
-| `DELETE` | `/v1/files/{id}`                 | Delete a file                                                                                               |
-| `GET`    | `/v1/vector_stores`              | List vector stores                                                                                          |
-| `POST`   | `/v1/vector_stores`              | Create a vector store                                                                                       |
-| `GET`    | `/v1/vector_stores/{id}`         | Retrieve a vector store                                                                                     |
-| `POST`   | `/v1/vector_stores/{id}`         | Update a vector store                                                                                       |
-| `DELETE` | `/v1/vector_stores/{id}`         | Delete a vector store                                                                                       |
-| `POST`   | `/v1/vector_stores/{id}/search`  | Semantic search over a store (needs a loaded `embedding` model)                                             |
-| `POST`   | `/v1/vector_stores/{id}/files`   | Attach + embed a previously-uploaded file                                                                   |
+| Method   | Path                                     | Notes                                                                                                       |
+| -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/v1/models`                             | Lists **all configured** models (loaded or not)                                                             |
+| `GET`    | `/v1/models/{id}`                        | Model metadata                                                                                              |
+| `DELETE` | `/v1/models/{id}`                        | Unload (reversible — the alias reloads on the next request)                                                 |
+| `GET`    | `/v1/models/catalog`                     | **Browse** models the SDK provides, by capability (not an OpenAI route — see below)                         |
+| `GET`    | `/v1/models/catalog/{id}`                | A single catalog entry                                                                                      |
+| `POST`   | `/v1/chat/completions`                   | Chat                                                                                                        |
+| `POST`   | `/v1/completions`                        | Legacy text completions (single + multi-prompt; blocking + SSE)                                             |
+| `POST`   | `/v1/responses`                          | Responses API (blocking + SSE streaming); volatile, see below                                               |
+| `GET`    | `/v1/responses/{id}`                     | Retrieve a stored response                                                                                  |
+| `DELETE` | `/v1/responses/{id}`                     | Delete a stored response                                                                                    |
+| `GET`    | `/v1/responses/{id}/input_items`         | Paginate the original input items                                                                           |
+| `POST`   | `/v1/decisions`                          | Typed decisions with local text models. See [Decisions](#post-v1decisions).                                 |
+| `POST`   | `/v1/embeddings`                         | Embeddings                                                                                                  |
+| `POST`   | `/v1/audio/transcriptions`               | Speech-to-text (source language)                                                                            |
+| `POST`   | `/v1/audio/translations`                 | Speech-to-text **into English** (Whisper translate task)                                                    |
+| `POST`   | `/v1/audio/speech`                       | Text-to-speech (Chatterbox / Supertonic; `wav` + `pcm`, plus `mp3` / `opus` / `aac` / `flac` with `ffmpeg`) |
+| `GET`    | `/v1/audio/voices`                       | List configured TTS voices                                                                                  |
+| `GET`    | `/v1/audio/models`                       | List READY text-to-speech models                                                                            |
+| `POST`   | `/v1/images/generations`                 | Diffusion txt2img (blocking + SSE)                                                                          |
+| `POST`   | `/v1/images/edits`                       | Diffusion img2img (multipart; blocking + SSE)                                                               |
+| `POST`   | `/v1/videos`                             | Async video generation — txt2vid (JSON) or img2vid (JSON with `input_reference`); returns a queued job      |
+| `GET`    | `/v1/videos`                             | List video generation jobs                                                                                  |
+| `GET`    | `/v1/videos/{id}`                        | Get video job status and progress                                                                           |
+| `GET`    | `/v1/videos/{id}/content`                | Download rendered video (`video/mp4` or `video/avi`)                                                        |
+| `DELETE` | `/v1/videos/{id}`                        | Cancel and remove a video job                                                                               |
+| `POST`   | `/v1/fine_tuning/jobs`                   | Fine-tuning jobs and their `/{id}` routes, admin-only; see [below](#fine-tuning-jobs-v1fine_tuningjobs)     |
+| `POST`   | `/v1/files`                              | Upload a file into the in-memory store (used by image URL responses + vector stores)                        |
+| `GET`    | `/v1/files`                              | List files, including fine-tuning results                                                                   |
+| `GET`    | `/v1/files/{id}`                         | File metadata                                                                                               |
+| `GET`    | `/v1/files/{id}/content`                 | Stream the bytes (image `response_format=url`, fine-tuning adapters)                                        |
+| `DELETE` | `/v1/files/{id}`                         | Delete a file                                                                                               |
+| `GET`    | `/v1/vector_stores`                      | List vector stores                                                                                          |
+| `POST`   | `/v1/vector_stores`                      | Create a vector store                                                                                       |
+| `GET`    | `/v1/vector_stores/{id}`                 | Retrieve a vector store                                                                                     |
+| `POST`   | `/v1/vector_stores/{id}`                 | Update a vector store                                                                                       |
+| `DELETE` | `/v1/vector_stores/{id}`                 | Delete a vector store                                                                                       |
+| `POST`   | `/v1/vector_stores/{id}/search`          | Semantic search over a store (needs a loaded `embedding` model)                                             |
+| `POST`   | `/v1/vector_stores/{id}/files`           | Attach + embed a previously-uploaded file                                                                   |
+| `GET`    | `/v1/vector_stores/{id}/files`           | List a store's files (`limit` / `order` / `after` / `before`)                                               |
+| `GET`    | `/v1/vector_stores/{id}/files/{file_id}` | Retrieve one file of a store                                                                                |
+| `DELETE` | `/v1/vector_stores/{id}/files/{file_id}` | Remove a file's chunks from a store                                                                         |
 
 Other OpenAI routes may be added over time; this file is updated when they ship.
 
@@ -1177,3 +1180,53 @@ LoRA adapter rather than a hosted `fine_tuned_model` (always `null`).
 | 409  | `job_not_cancellable` / `job_not_pausable` / `job_not_resumable` | The job's status does not allow the action                              |
 | 409  | `job_pausing`                                                    | The pause call has not finished yet; retry the resume shortly           |
 | 429  | `too_many_jobs`                                                  | The store holds 256 jobs and none has finished                          |
+
+## Vector stores
+
+Vector stores run on `@qvac/rag`, on disk next to the model cache. Attach,
+search and file delete embed with the default `embedding` model under
+`serve.models`; a store keeps the embedding model it was first ingested with.
+Listing and reading files only read the store's record and need no model.
+Attach takes UTF-8 text uploaded through `POST /v1/files`.
+
+### Chunking
+
+`chunking_strategy` on `POST /v1/vector_stores` sets the store's default; on
+`POST /v1/vector_stores/{id}/files` it applies to that file only.
+
+| `type`   | Chunks                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| `auto`   | `@qvac/rag` defaults: 256 tokens, 50 overlap (OpenAI's `auto` is 800 / 400)                    |
+| `static` | `max_chunk_size_tokens` (100-4096) and `chunk_overlap_tokens` (at most half of the chunk size) |
+
+A store keeps the default it had when its first file was attached. File objects
+report the chunking they were cut with as a `static` strategy.
+
+Each chunk must also fit one input of the embedding model: the smaller of its
+loaded context and its `batchSize` (default 1024). A 512-token model such as
+GTE-large takes chunks below 512; EmbeddingGemma below 1024. Attach refuses a
+larger chunk size with `chunk_size_too_large`, and so does an ingest whose chunk
+still comes out too long for the model.
+
+### Deviations from the OpenAI spec
+
+- `file_ids` on create is ignored; attach files one at a time.
+- `GET /v1/vector_stores/{id}/files` lists in ingest order; attaching a file again moves it to the end. Every file is `completed`.
+- File delete needs the store's embedding model when the store holds files.
+- `attributes`, search `filters`, `ranking_options` and `rewrite_query` are ignored (logged). There is no `file_batches` route.
+
+### Errors
+
+| HTTP | `error.code`                                                                                                                  | When                                                            |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 400  | `invalid_chunking_strategy`                                                                                                   | Unknown `type`, or `static` values outside the limits above     |
+| 400  | `invalid_limit` / `invalid_order` / `invalid_filter`                                                                          | Bad list query parameter                                        |
+| 400  | `chunk_size_too_large`                                                                                                        | A chunk does not fit the embedding model's input                |
+| 400  | `invalid_cursor`                                                                                                              | `after` / `before` names a file the store does not have         |
+| 400  | `unsupported_file_type` / `empty_file`                                                                                        | Attached file is binary, or empty after trimming                |
+| 400  | `no_embedding_model_configured` / `ambiguous_embedding_model`                                                                 | No single default `embedding` model                             |
+| 400  | `embedding_model_mismatch`                                                                                                    | The store was ingested with another embedding model or config   |
+| 404  | `vector_store_not_found`                                                                                                      | Unknown store                                                   |
+| 404  | `file_not_found`                                                                                                              | Upload not found on attach, or the store does not have the file |
+| 409  | `vector_store_in_use`                                                                                                         | Another server on the same data directory has the store open    |
+| 500  | `vector_store_ingest_failed` / `vector_store_files_failed` / `vector_store_file_delete_failed` / `vector_store_search_failed` | Backend failure                                                 |
