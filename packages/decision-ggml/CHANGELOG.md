@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.1] - 2026-12-08
+
+The first published release; 0.1.0 was never published.
 
 ### Added
 
@@ -49,3 +51,12 @@
   - Laya checkpoints run in upstream format, converted from their Hugging Face
     checkpoints with upstream's converter. Fabric-format Laya files do not
     load.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.37.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.1.0`
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)): the same port, with
+  the runtime now exporting what `server-context` uses and recording the port
+  it is built from, which this addon checks when it configures and loads.
+  This package needed no code change for the new fabric.
