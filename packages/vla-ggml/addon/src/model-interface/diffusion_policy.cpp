@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -23,6 +22,13 @@
 #include "model-interface/gguf_helpers.hpp"
 #include "utils/BackendSelection.hpp"
 #include "utils/LoggingMacros.hpp"
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 using Priority = qvac_lib_inference_addon_cpp::logger::Priority;
 
@@ -330,6 +336,9 @@ struct DiffusionPolicyInternal {
   bool hasGpu = false;
   std::string backendName = "none";
   ggml_backend_buffer_t bufW = nullptr;
+  // The CPU weight mapping bufW wraps; unmapped after bufW is freed.
+  void* mmapAddr = nullptr;
+  size_t mmapSize = 0;
 
   std::vector<std::string> lastFallbackOps;
   std::vector<std::string> lastDenoiseFallbackOps;
@@ -338,6 +347,11 @@ struct DiffusionPolicyInternal {
     if (bufW != nullptr) {
       ggml_backend_buffer_free(bufW);
     }
+#ifndef _WIN32
+    if (mmapAddr != nullptr) {
+      munmap(mmapAddr, mmapSize);
+    }
+#endif
     if (gguf != nullptr) {
       gguf_free(gguf);
     }
@@ -594,26 +608,116 @@ readF32Tensor(const ggml_tensor* t, const std::string& name) {
     throw std::runtime_error(std::string(WHO) + ": " + name + " must be F32");
   }
   std::vector<float> out(static_cast<size_t>(ggml_nelements(t)));
-  if (t->buffer != nullptr) {
-    ggml_backend_tensor_get(t, out.data(), 0, ggml_nbytes(t));
-  } else {
-    // CPU path: data points into the mmap'd GGUF.
-    std::memcpy(out.data(), t->data, ggml_nbytes(t));
-  }
+  ggml_backend_tensor_get(t, out.data(), 0, ggml_nbytes(t));
   return out;
 }
 
-// GPU weights: allocate one device buffer for ctxW and read every tensor
-// from the file into it.
-bool loadWeightsToBackend(DiffusionPolicyInternal& m, const std::string& path) {
+// Drops every weight tensor's binding and frees bufW, so a retry on another
+// backend starts clean. ggml-alloc splits a large context into several
+// buffers and, when a later one fails, frees the earlier ones while their
+// tensors still point into them.
+void unwireTensors(DiffusionPolicyInternal& m) {
+  const int64_t n = gguf_get_n_tensors(m.gguf);
+  for (int64_t i = 0; i < n; ++i) {
+    ggml_tensor* t = ggml_get_tensor(m.ctxW, gguf_get_tensor_name(m.gguf, i));
+    if (t != nullptr) {
+      t->data = nullptr;
+      t->buffer = nullptr;
+    }
+  }
+  if (m.bufW != nullptr) {
+    ggml_backend_buffer_free(m.bufW);
+    m.bufW = nullptr;
+  }
+}
+
+#ifndef _WIN32
+// CPU weights: mmap the file and point every tensor into the mapping, so the
+// GGUF stays in the page cache instead of a heap copy. Same scheme as
+// MolmoAct2 and smolvla. Returns false, leaving no state behind, when the
+// device or the file layout does not allow it.
+bool tryLoadWeightsMmap(DiffusionPolicyInternal& m, const std::string& path) {
+  ggml_backend_dev_t dev = ggml_backend_get_device(m.backend);
+  if (dev == nullptr) {
+    return false;
+  }
+  ggml_backend_dev_props props;
+  ggml_backend_dev_get_props(dev, &props);
+  if (!props.caps.buffer_from_host_ptr) {
+    return false;
+  }
+  const int fd = open(path.c_str(), O_RDONLY);
+  if (fd < 0) {
+    return false;
+  }
+  struct stat st{};
+  const size_t dataOffset = gguf_get_data_offset(m.gguf);
+  if (fstat(fd, &st) != 0 || st.st_size <= 0 ||
+      static_cast<uint64_t>(dataOffset) >= static_cast<uint64_t>(st.st_size)) {
+    close(fd);
+    return false;
+  }
+  const size_t fileSize = static_cast<size_t>(st.st_size);
+  void* addr = mmap(nullptr, fileSize, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (addr == MAP_FAILED) {
+    return false;
+  }
+  char* base = static_cast<char*>(addr) + dataOffset;
+  const size_t region = fileSize - dataOffset;
+  const size_t alignment =
+      ggml_backend_buft_get_alignment(ggml_backend_dev_buffer_type(dev));
+  const int64_t n = gguf_get_n_tensors(m.gguf);
+  bool ok =
+      alignment == 0 || reinterpret_cast<uintptr_t>(base) % alignment == 0;
+  for (int64_t i = 0; ok && i < n; ++i) {
+    ggml_tensor* t = ggml_get_tensor(m.ctxW, gguf_get_tensor_name(m.gguf, i));
+    const size_t off = gguf_get_tensor_offset(m.gguf, i);
+    ok = t != nullptr && off <= region && ggml_nbytes(t) <= region - off &&
+         (alignment == 0 || off % alignment == 0);
+  }
+  if (!ok) {
+    munmap(addr, fileSize);
+    return false;
+  }
+  madvise(addr, fileSize, MADV_WILLNEED);
+  m.bufW = ggml_backend_dev_buffer_from_host_ptr(
+      dev, base, region, ggml_get_max_tensor_size(m.ctxW));
+  if (m.bufW == nullptr) {
+    munmap(addr, fileSize);
+    return false;
+  }
+  for (int64_t i = 0; i < n; ++i) {
+    ggml_tensor* t = ggml_get_tensor(m.ctxW, gguf_get_tensor_name(m.gguf, i));
+    if (ggml_backend_tensor_alloc(
+            m.bufW, t, base + gguf_get_tensor_offset(m.gguf, i)) !=
+        GGML_STATUS_SUCCESS) {
+      unwireTensors(m);
+      munmap(addr, fileSize);
+      return false;
+    }
+  }
+  ggml_backend_buffer_set_usage(m.bufW, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+  m.mmapAddr = addr;
+  m.mmapSize = fileSize;
+  return true;
+}
+#endif
+
+// GPU weights, and CPU weights on Windows or when the mmap path refuses:
+// allocate one backend buffer for ctxW and read every tensor from the file
+// into it. Unwires on failure.
+bool loadWeightsAllocCopy(DiffusionPolicyInternal& m, const std::string& path) {
   m.bufW = ggml_backend_alloc_ctx_tensors_from_buft(
       m.ctxW, ggml_backend_get_default_buffer_type(m.backend));
   if (m.bufW == nullptr) {
+    unwireTensors(m);
     return false;
   }
   ggml_backend_buffer_set_usage(m.bufW, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
   FILE* f = std::fopen(path.c_str(), "rb");
   if (f == nullptr) {
+    unwireTensors(m);
     return false;
   }
   const size_t dataOffset = gguf_get_data_offset(m.gguf);
@@ -638,13 +742,27 @@ bool loadWeightsToBackend(DiffusionPolicyInternal& m, const std::string& path) {
     }
   }
   std::fclose(f);
+  if (!ok) {
+    unwireTensors(m);
+  }
   return ok;
 }
 
+// GPUs keep the copy into device memory; the mapping is used and measured on
+// the CPU backend only.
+bool loadWeights(DiffusionPolicyInternal& m, const std::string& path) {
+#ifndef _WIN32
+  if (!m.hasGpu && tryLoadWeightsMmap(m, path)) {
+    return true;
+  }
+#endif
+  return loadWeightsAllocCopy(m, path);
+}
+
+// Reads metadata only; loadWeights binds the tensor data on every backend.
 void openGguf(DiffusionPolicyInternal& m, const std::string& path) {
   gguf_init_params gp{};
-  // GPU: tensors get a device buffer below. CPU: mmap, no heap copy.
-  gp.no_alloc = m.hasGpu;
+  gp.no_alloc = true;
   gp.ctx = &m.ctxW;
   m.gguf = gguf_init_from_file(path.c_str(), gp);
   if (m.gguf == nullptr) {
@@ -861,8 +979,22 @@ void bindWeights(DiffusionPolicyInternal& m) {
       w.blocks.push_back(bw);
     }
     m.vits.push_back(std::move(w));
-    m.rgbNorm.push_back(
-        readNormalizer(m, o.rgb_keys[c], o.image_channels, true));
+  }
+  std::vector<std::string> normKeys = o.rgb_keys;
+  normKeys.insert(normKeys.end(), o.low_dim_keys.begin(), o.low_dim_keys.end());
+  normKeys.emplace_back("action");
+  for (const std::string& k : normKeys) {
+    mustGet(m, "normalizer." + k + ".scale");
+    mustGet(m, "normalizer." + k + ".offset");
+  }
+  bindUnet(m);
+}
+
+// Normalizers are copied to the host, so this runs after loadWeights.
+void readNormalizers(DiffusionPolicyInternal& m) {
+  const DpObsHparams& o = m.hp.obs;
+  for (const std::string& key : o.rgb_keys) {
+    m.rgbNorm.push_back(readNormalizer(m, key, o.image_channels, true));
   }
   for (size_t i = 0; i < o.low_dim_keys.size(); ++i) {
     m.lowDimNorm.push_back(
@@ -876,7 +1008,6 @@ void bindWeights(DiffusionPolicyInternal& m) {
           std::string(WHO) + ": normalizer.action.scale has a zero entry");
     }
   }
-  bindUnet(m);
 }
 
 // Host patchify: [K = C*p*p, num_patches] per frame, K ordered (c, kh, kw)
@@ -1185,8 +1316,13 @@ DiffusionPolicyModel::DiffusionPolicyModel(
         arch + "'");
   }
   m.hp = readHparams(m.gguf);
+  // Names and shapes only, so a bad file fails before the weights are read.
+  bindWeights(m);
 
-  if (m.hasGpu && !loadWeightsToBackend(m, ggufPath)) {
+  if (!loadWeights(m, ggufPath)) {
+    if (!m.hasGpu) {
+      throw std::runtime_error(std::string(WHO) + ": weight load failed on CPU");
+    }
     if (vla_backend_selection::backendOverrideIsStrict(backendOverride)) {
       throw std::runtime_error(
           std::string(WHO) + ": " +
@@ -1198,22 +1334,20 @@ DiffusionPolicyModel::DiffusionPolicyModel(
     QLOG_IF(
         Priority::WARNING,
         "DiffusionPolicyModel: GPU weight load failed, falling back to CPU");
-    if (m.bufW != nullptr) {
-      ggml_backend_buffer_free(m.bufW);
-      m.bufW = nullptr;
-    }
-    gguf_free(m.gguf);
-    m.gguf = nullptr;
-    ggml_free(m.ctxW);
-    m.ctxW = nullptr;
+    // loadWeightsAllocCopy already unwound; repeated so the CPU load never
+    // starts from a tensor bound to a GPU buffer, and before the backend
+    // that owns that buffer is freed.
+    unwireTensors(m);
     ggml_backend_free(m.backend);
     m.backend = m.backendCpu;
     m.hasGpu = false;
     const char* cpuName = ggml_backend_name(m.backendCpu);
     m.backendName = cpuName != nullptr ? cpuName : "CPU";
-    openGguf(m, ggufPath);
+    if (!loadWeights(m, ggufPath)) {
+      throw std::runtime_error(std::string(WHO) + ": weight load failed on CPU");
+    }
   }
-  bindWeights(m);
+  readNormalizers(m);
 
   const DiffusionPolicyHparams& hp = m.hp;
   hparams_.architecture = "diffusion_policy";
