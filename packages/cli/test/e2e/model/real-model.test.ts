@@ -806,6 +806,122 @@ describe('vector stores', () => {
   it('invalid id returns 400 invalid_vector_store_id', async () => {
     assertError(await get('/v1/vector_stores/bad%2Fid'), 'invalid_vector_store_id')
   })
+
+  it('chunking_strategy, list, retrieve and delete files', async () => {
+    async function upload(name: string, text: string): Promise<string> {
+      const res = await server().inject({
+        method: 'POST',
+        url: '/v1/files',
+        ...multipart([
+          { name: 'file', filename: name, contentType: 'text/plain', data: textFile(text) },
+          { name: 'purpose', value: 'assistants' }
+        ])
+      })
+      return (res.json() as any).id
+    }
+    const long = Array.from({ length: 120 }, (_, i) => `Planet ${i} has a small moon.`).join(' ')
+    const vs = (
+      (
+        await post('/v1/vector_stores', {
+          name: 'files',
+          chunking_strategy: {
+            type: 'static',
+            static: { max_chunk_size_tokens: 100, chunk_overlap_tokens: 20 }
+          }
+        })
+      ).json() as any
+    ).id
+    const planets = await upload('planets.txt', long)
+    const bread = await upload('bread.txt', 'Bake the bread in a hot oven for forty minutes.')
+
+    const first = (await post(`/v1/vector_stores/${vs}/files`, { file_id: planets })).json() as any
+    assert.deepEqual(first.chunking_strategy, {
+      type: 'static',
+      static: { max_chunk_size_tokens: 100, chunk_overlap_tokens: 20 }
+    })
+    const second = (
+      await post(`/v1/vector_stores/${vs}/files`, {
+        file_id: bread,
+        chunking_strategy: { type: 'auto' }
+      })
+    ).json() as any
+    assert.deepEqual(second.chunking_strategy.static, {
+      max_chunk_size_tokens: 256,
+      chunk_overlap_tokens: 50
+    })
+
+    const list = (await get(`/v1/vector_stores/${vs}/files`)).json() as any
+    assert.equal(list.object, 'list')
+    assert.deepEqual(
+      list.data.map((f: any) => f.id),
+      [bread, planets]
+    )
+    assert.ok(list.data.every((f: any) => f.status === 'completed' && f.vector_store_id === vs))
+    const page = (await get(`/v1/vector_stores/${vs}/files?order=asc&limit=1`)).json() as any
+    assert.deepEqual(
+      page.data.map((f: any) => f.id),
+      [planets]
+    )
+    assert.equal(page.has_more, true)
+
+    const one = (await get(`/v1/vector_stores/${vs}/files/${planets}`)).json() as any
+    assert.equal(one.id, planets)
+    assert.equal(one.object, 'vector_store.file')
+    assert.ok(one.usage_bytes > 0)
+
+    const del = (
+      await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${vs}/files/${planets}` })
+    ).json() as any
+    assert.deepEqual(del, { id: planets, object: 'vector_store.file.deleted', deleted: true })
+    assertStatusAndError(
+      await get(`/v1/vector_stores/${vs}/files/${planets}`),
+      404,
+      'file_not_found'
+    )
+    const after = (await get(`/v1/vector_stores/${vs}/files`)).json() as any
+    assert.deepEqual(
+      after.data.map((f: any) => f.id),
+      [bread]
+    )
+    const search = (
+      await post(`/v1/vector_stores/${vs}/search`, { query: 'planet moon', max_num_results: 5 })
+    ).json() as any
+    assert.ok(search.data.every((hit: any) => hit.file_id === bread))
+
+    await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${vs}` })
+  })
+
+  // EmbeddingGemma at the default batch size takes at most 1024 tokens per input.
+  it('accepts chunks the embedding model fits and refuses larger ones', async () => {
+    const vs = ((await post('/v1/vector_stores', { name: 'fit' })).json() as any).id
+    const text = Array.from({ length: 400 }, (_, i) => `Comet ${i} crosses the sky.`).join(' ')
+    async function attach(size: number) {
+      const up = await server().inject({
+        method: 'POST',
+        url: '/v1/files',
+        ...multipart([
+          { name: 'file', filename: 'comets.txt', contentType: 'text/plain', data: textFile(text) },
+          { name: 'purpose', value: 'assistants' }
+        ])
+      })
+      return post(`/v1/vector_stores/${vs}/files`, {
+        file_id: (up.json() as any).id,
+        chunking_strategy: {
+          type: 'static',
+          static: { max_chunk_size_tokens: size, chunk_overlap_tokens: 0 }
+        }
+      })
+    }
+    const fits = await attach(512)
+    assert.equal(fits.statusCode, 200, fits.payload)
+    assert.equal((fits.json() as any).status, 'completed')
+    for (const size of [1024, 4096]) {
+      const res = await attach(size)
+      assertStatusAndError(res, 400, 'chunk_size_too_large')
+      assert.match((res.json() as any).error.message, new RegExp(`${size} tokens`))
+    }
+    await server().inject({ method: 'DELETE', url: `/v1/vector_stores/${vs}` })
+  })
 })
 
 describe('responses API', () => {

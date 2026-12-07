@@ -22,6 +22,15 @@ const RULES: Rule[] = [
     }
   },
   {
+    match:
+      /^translation-(indictrans|bergamot)-.+-(long-text|short-text|question|numbers|special-chars|empty-text|batch-multiple|batch-array|cache-reload)$/,
+    skip: {
+      reason:
+        'Input variants exercise the NMT engine, not the client or its packaging: the Python, Kotlin desktop, Electron and Snap legs keep the basic, streaming, stats, batch and pivot cases, and the JS desktop legs run the rest.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'electron', 'snap']
+    }
+  },
+  {
     match: /^tts-moss-/,
     skip: {
       reason:

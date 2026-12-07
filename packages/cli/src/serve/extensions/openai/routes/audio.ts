@@ -26,15 +26,18 @@ import {
 import { resolveModelAlias } from '@/serve/core/config/models'
 import { openaiOptions } from '@/serve/extensions/openai/config'
 import {
-  buildStreamingWavHeader,
-  buildWavBuffer,
-  int16SamplesToBuffer,
   mapResponseFormat,
   pcmContentType,
-  resolveSampleRate,
   speechAliasKey,
   speechInstructFor
 } from '@/serve/extensions/openai/audio'
+import {
+  buildStreamingWavHeader,
+  buildWavBuffer,
+  int16SamplesToBuffer,
+  resolveSampleRate
+} from '@/serve/lib/pcm'
+import { BATCH_ONLY_TTS_ENGINES } from '@/serve/lib/audio-stream-sessions'
 import {
   transcodeWav,
   AudioEncodeFailedError,
@@ -45,9 +48,6 @@ import type { ResolvedModelEntry } from '@/serve/core/config/types'
 import { openaiState, type OpenAIState } from '@/serve/extensions/openai/state'
 
 type SpeechMatchMode = 'voice_map' | 'hyphen' | 'model'
-
-// The SDK's textToSpeechStream session rejects these engines.
-const BATCH_ONLY_TTS_ENGINES = new Set(['moss-sfx', 'moss-speech'])
 
 const SUPPORTED_TRANSCRIPTION_FORMATS = new Set(['json', 'text', 'srt', 'vtt', 'verbose_json'])
 

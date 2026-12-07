@@ -12,6 +12,7 @@ import { mergeDownloadStats } from '@/handlers/load-model/download-stats'
 import { getRegistryModelPlatformRefusal } from '@/handlers/load-model/coreml-sidecars'
 import { ModelLoadFailedError } from '@/errors/index'
 import { getRuntimeContext } from '@/runtime/state'
+import type { ModelFilesHold } from '@/utils/cache/model-links'
 
 export interface ResolveSessionOptions {
   progressCallback?: ((update: ModelProgressUpdate) => void) | undefined
@@ -49,6 +50,10 @@ export interface ResolveSession {
   createResolveContext(modelSrc: string, modelType: string, modelName?: string): ResolveContext
   getAggregateResult(): ResolveResult | undefined
   cancelAll(): void
+  /** The in-use marks on every model file resolved so far, handed to the caller. */
+  takeFileHolds(): ModelFilesHold[]
+  /** Release the marks still here, and any a resolve still running takes later. */
+  releaseFileHolds(): void
 }
 
 export function createResolveSession(options: ResolveSessionOptions): ResolveSession {
@@ -56,10 +61,16 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
   let primaryResult: ResolveResult | undefined
   const resolveResults: ResolveResult[] = []
   const activeDownloadKeys = new Set<string>()
+  let fileHolds: ModelFilesHold[] = []
+  let holdsReleased = false
 
   const downloadHooks: DownloadHooks = {
     onDownloadKey(key: string) {
       activeDownloadKeys.add(key)
+    },
+    onModelFilesHeld(hold: ModelFilesHold) {
+      if (holdsReleased) hold.release()
+      else fileHolds.push(hold)
     },
     ...(requestBinding !== undefined && { requestBinding })
   }
@@ -146,10 +157,23 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
     activeDownloadKeys.clear()
   }
 
+  function takeFileHolds() {
+    const taken = fileHolds
+    fileHolds = []
+    return taken
+  }
+
+  function releaseFileHolds() {
+    holdsReleased = true
+    for (const hold of takeFileHolds()) hold.release()
+  }
+
   return {
     resolvePrimaryModelPath,
     createResolveContext,
     getAggregateResult,
-    cancelAll
+    cancelAll,
+    takeFileHolds,
+    releaseFileHolds
   }
 }
