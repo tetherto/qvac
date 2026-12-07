@@ -1432,6 +1432,63 @@ export const allModels = [
     endpointCategory: 'chat'
   } as const,
   {
+    name: 'MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16',
+    src: `registry://hf/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf`,
+    registryPath:
+      'ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
+    blobBlockOffset: 7875898,
+    blobBlockLength: 13776,
+    blobByteOffset: 516120554179,
+    modelId: 'mmproj-Qwen4-35B-A3B-BF16.gguf',
+    addon: 'llm',
+    expectedSize: 902822368,
+    sha256Checksum: '1beaf1fe78ba5a6adfbcf3dd58e40997562f015bb1c126253d55fd11f4d186ab',
+    engine: 'llamacpp-completion',
+    quantization: 'bf16',
+    params: '35B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
+    name: 'QWEN4_35B_A3B_MTP_Q8_0',
+    src: `registry://hf/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf`,
+    registryPath:
+      'ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
+    blobBlockOffset: 7845094,
+    blobBlockLength: 30803,
+    blobByteOffset: 514101885187,
+    modelId: 'mtp-Qwen4-35B-A3B-Q8_0.gguf',
+    addon: 'llm',
+    expectedSize: 2018664448,
+    sha256Checksum: '2e991bee633773a690a43043c212d24e92baff78075b1c76254e04e7b45c4f9c',
+    engine: 'llamacpp-completion',
+    quantization: 'q8_0',
+    params: '35B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
+    name: 'QWEN4_35B_A3B_MULTIMODAL_Q4_K_M',
+    src: `registry://hf/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/Qwen4-35B-A3B-Q4_K_M.gguf`,
+    registryPath:
+      'ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/Qwen4-35B-A3B-Q4_K_M.gguf',
+    registrySource: 'hf',
+    blobCoreKey: 'dcfc2187d23e3a82212144211b94d1bd2f521cc21e18ca66bea8a1f7749bc7a1',
+    blobBlockOffset: 7295655,
+    blobBlockLength: 549438,
+    blobByteOffset: 478093910083,
+    modelId: 'Qwen4-35B-A3B-Q4_K_M.gguf',
+    addon: 'llm',
+    expectedSize: 36007915136,
+    sha256Checksum: '064e8f1ca0dd253ca8e6ee0120824aec43c005163654e69f7f770bf640197dea',
+    engine: 'llamacpp-completion',
+    quantization: 'q4_k_m',
+    params: '35B-A3B',
+    endpointCategory: 'chat'
+  } as const,
+  {
     name: 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16',
     src: `registry://hf/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF/resolve/ccd7aae53bcb1997355c2f094959e72b3642ce17/mmproj-SmolVLM2-500M-Video-Instruct-f16.gguf`,
     registryPath:
@@ -22253,417 +22310,420 @@ export const SALAMANDRATA_2B_INST_Q8: ModelConstant<'chat'> = allModels[66]
 export const MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[67]
 export const INKLING2_MINI_26B_A3B_MULTIMODAL_NVFP4: ModelConstant<'chat'> = allModels[68]
 export const QWEN3_8_27B_MULTIMODAL_NVFP4: ModelConstant<'chat'> = allModels[69]
-export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[70]
-export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[71]
-export const SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[72]
-export const SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[73]
-export const SMOLLM2_360M_INST_Q8: ModelConstant<'chat'> = allModels[74]
-export const QWEN3_8_27B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[75]
-export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[76]
-export const LASER_DOLPHIN_2X7B_INST_Q2_K: ModelConstant<'chat'> = allModels[77]
-export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[78]
-export const AFRICAN_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[79]
-export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[80]
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[81]
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[82]
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[83]
-export const OCR_0_6B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[84]
-export const MMPROJ_OCR_0_6B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[85]
-export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[86]
-export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0: ModelConstant<'chat'> = allModels[87]
-export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0: ModelConstant<'chat'> = allModels[88]
-export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0: ModelConstant<'chat'> = allModels[89]
-export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0: ModelConstant<'chat'> = allModels[90]
-export const BITNET_B1_58_3B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[91]
-export const BITNET_0_7B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[92]
-export const BITNET_1B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[93]
-export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[94]
-export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD: ModelConstant<'chat'> = allModels[95]
-export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS: ModelConstant<'chat'> = allModels[96]
-export const GPT_OSS_120B_INST_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[97]
-export const GPT_OSS_120B_INST_Q4_K_M_TENSORS: ModelConstant<'chat'> = allModels[98]
-export const LLAMA_3_2_1B_INST_Q4_0_SHARD: ModelConstant<'chat'> = allModels[99]
-export const LLAMA_3_2_1B_INST_Q4_0_TENSORS: ModelConstant<'chat'> = allModels[100]
-export const MEDGEMMA_4B_IT_Q4_1_SHARD: ModelConstant<'chat'> = allModels[101]
-export const MEDGEMMA_4B_IT_Q4_1_TENSORS: ModelConstant<'chat'> = allModels[102]
-export const MEDGEMMA_4B_IT_Q8_0_SHARD: ModelConstant<'chat'> = allModels[103]
-export const QWEN3_1_7B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[104]
-export const QWEN3_1_7B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[105]
-export const QWEN3_4B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[106]
-export const QWEN3_4B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[107]
-export const QWEN3_4B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[108]
-export const SALAMANDRATA_2B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[109]
-export const SALAMANDRATA_2B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[110]
-export const SALAMANDRATA_2B_INST_Q8_SHARD: ModelConstant<'chat'> = allModels[111]
-export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[112]
-export const BOTPSY_0_8B_TOOL_CALLING_BF16: ModelConstant<'chat'> = allModels[113]
-export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M: ModelConstant<'chat'> = allModels[114]
-export const BOTPSY_0_8B_TOOL_CALLING_Q8_0: ModelConstant<'chat'> = allModels[115]
-export const HEALTHCARE_1_7B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[116]
-export const HEALTHCARE_1_7B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[117]
-export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[118]
-export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[119]
-export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[120]
-export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[121]
-export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[122]
-export const HEALTHCARE_1_7B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[123]
-export const HEALTHCARE_4B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[124]
-export const HEALTHCARE_4B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[125]
-export const HEALTHCARE_4B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[126]
-export const HEALTHCARE_4B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[127]
-export const HEALTHCARE_4B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[128]
-export const HEALTHCARE_4B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[129]
-export const HEALTHCARE_4B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[130]
-export const HEALTHCARE_4B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[131]
-export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[132]
-export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[133]
-export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[134]
-export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[135]
-export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[136]
-export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[137]
+export const MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[70]
+export const QWEN4_35B_A3B_MTP_Q8_0: ModelConstant<'chat'> = allModels[71]
+export const QWEN4_35B_A3B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[72]
+export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[73]
+export const MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[74]
+export const SMOLVLM2_500M_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[75]
+export const SMOLVLM2_500M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[76]
+export const SMOLLM2_360M_INST_Q8: ModelConstant<'chat'> = allModels[77]
+export const QWEN3_8_27B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[78]
+export const QWEN3_8_FLASH_NEXT_177B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[79]
+export const LASER_DOLPHIN_2X7B_INST_Q2_K: ModelConstant<'chat'> = allModels[80]
+export const INKLING2_MINI_26B_A3B_DFLASH2_Q8_0: ModelConstant<'chat'> = allModels[81]
+export const AFRICAN_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[82]
+export const LLAMA_TOOL_CALLING_1B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[83]
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[84]
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[85]
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[86]
+export const OCR_0_6B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[87]
+export const MMPROJ_OCR_0_6B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[88]
+export const MMPROJ_TERNARY_BONSAI_2_27B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[89]
+export const TERNARY_BONSAI_2_27B_MULTIMODAL_PQ2_0: ModelConstant<'chat'> = allModels[90]
+export const TERNARY_BONSAI_2_27B_MULTIMODAL_PTQ1_0: ModelConstant<'chat'> = allModels[91]
+export const TERNARY_BONSAI_2_5_27B_MTP_Q2_0: ModelConstant<'chat'> = allModels[92]
+export const TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0: ModelConstant<'chat'> = allModels[93]
+export const BITNET_B1_58_3B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[94]
+export const BITNET_0_7B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[95]
+export const BITNET_1B_BASE_TQ2_0: ModelConstant<'chat'> = allModels[96]
+export const DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[97]
+export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_SHARD: ModelConstant<'chat'> = allModels[98]
+export const DOLPHIN_MIXTRAL_2X7B_MOE_Q2_K_TENSORS: ModelConstant<'chat'> = allModels[99]
+export const GPT_OSS_120B_INST_Q4_K_M_SHARD: ModelConstant<'chat'> = allModels[100]
+export const GPT_OSS_120B_INST_Q4_K_M_TENSORS: ModelConstant<'chat'> = allModels[101]
+export const LLAMA_3_2_1B_INST_Q4_0_SHARD: ModelConstant<'chat'> = allModels[102]
+export const LLAMA_3_2_1B_INST_Q4_0_TENSORS: ModelConstant<'chat'> = allModels[103]
+export const MEDGEMMA_4B_IT_Q4_1_SHARD: ModelConstant<'chat'> = allModels[104]
+export const MEDGEMMA_4B_IT_Q4_1_TENSORS: ModelConstant<'chat'> = allModels[105]
+export const MEDGEMMA_4B_IT_Q8_0_SHARD: ModelConstant<'chat'> = allModels[106]
+export const QWEN3_1_7B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[107]
+export const QWEN3_1_7B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[108]
+export const QWEN3_4B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[109]
+export const QWEN3_4B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[110]
+export const QWEN3_4B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[111]
+export const SALAMANDRATA_2B_INST_Q4_SHARD: ModelConstant<'chat'> = allModels[112]
+export const SALAMANDRATA_2B_INST_Q4_TENSORS: ModelConstant<'chat'> = allModels[113]
+export const SALAMANDRATA_2B_INST_Q8_SHARD: ModelConstant<'chat'> = allModels[114]
+export const MMPROJ_OCR_3B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[115]
+export const BOTPSY_0_8B_TOOL_CALLING_BF16: ModelConstant<'chat'> = allModels[116]
+export const BOTPSY_0_8B_TOOL_CALLING_Q4_K_M: ModelConstant<'chat'> = allModels[117]
+export const BOTPSY_0_8B_TOOL_CALLING_Q8_0: ModelConstant<'chat'> = allModels[118]
+export const HEALTHCARE_1_7B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[119]
+export const HEALTHCARE_1_7B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[120]
+export const HEALTHCARE_1_7B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[121]
+export const HEALTHCARE_1_7B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[122]
+export const HEALTHCARE_1_7B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[123]
+export const HEALTHCARE_1_7B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[124]
+export const HEALTHCARE_1_7B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[125]
+export const HEALTHCARE_1_7B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[126]
+export const HEALTHCARE_4B_MEDICAL_BF16: ModelConstant<'chat'> = allModels[127]
+export const HEALTHCARE_4B_MEDICAL_IQ3_M: ModelConstant<'chat'> = allModels[128]
+export const HEALTHCARE_4B_MEDICAL_IQ3_XXS: ModelConstant<'chat'> = allModels[129]
+export const HEALTHCARE_4B_MEDICAL_IQ4_NL: ModelConstant<'chat'> = allModels[130]
+export const HEALTHCARE_4B_MEDICAL_IQ4_XS: ModelConstant<'chat'> = allModels[131]
+export const HEALTHCARE_4B_MEDICAL_Q4_K_M: ModelConstant<'chat'> = allModels[132]
+export const HEALTHCARE_4B_MEDICAL_Q5_K_M: ModelConstant<'chat'> = allModels[133]
+export const HEALTHCARE_4B_MEDICAL_Q8_0: ModelConstant<'chat'> = allModels[134]
+export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[135]
+export const TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[136]
+export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[137]
+export const TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[138]
+export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q4_K_M: ModelConstant<'chat'> = allModels[139]
+export const TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0: ModelConstant<'chat'> = allModels[140]
 export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> =
-  allModels[138]
-export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M: ModelConstant<'chat'> = allModels[139]
-export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> = allModels[140]
-export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[141]
-export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M: ModelConstant<'chat'> = allModels[142]
-export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[143]
-export const QWEN3_8B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[144]
-export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[145]
-export const QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[146]
-export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD: ModelConstant<'chat'> = allModels[147]
-export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[148]
-export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[149]
-export const GPT_OSS_20B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[150]
-export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[151]
-export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M: ModelConstant<'chat'> = allModels[152]
-export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[153]
-export const LLAMA_3_2_1B_INST_Q4_0: ModelConstant<'chat'> = allModels[154]
-export const MEDGEMMA_4B_IT_Q4_1: ModelConstant<'chat'> = allModels[155]
-export const MEDGEMMA_4B_IT_Q8_0: ModelConstant<'chat'> = allModels[156]
-export const QWEN3_600M_INST_Q4: ModelConstant<'chat'> = allModels[157]
-export const QWEN3_1_7B_INST_Q4: ModelConstant<'chat'> = allModels[158]
-export const QWEN3_4B_Q4_K_M: ModelConstant<'chat'> = allModels[159]
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[160]
-export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[161]
-export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[162]
-export const QWEN3_5_0_8B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[163]
-export const QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[164]
-export const QWEN3_5_0_8B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[165]
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[166]
-export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[167]
-export const QWEN3_5_2B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[168]
-export const QWEN3_5_2B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[169]
-export const QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[170]
-export const QWEN3_5_2B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[171]
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[172]
-export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[173]
-export const QWEN3_5_4B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[174]
-export const QWEN3_5_4B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[175]
-export const QWEN3_5_4B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[176]
-export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[177]
-export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[178]
-export const QWEN3_5_9B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[179]
-export const QWEN3_5_9B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[180]
-export const QWEN3_5_9B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[181]
-export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[182]
-export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[183]
-export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL: ModelConstant<'chat'> = allModels[184]
-export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[185]
-export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[186]
-export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[187]
-export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[188]
-export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[189]
-export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[190]
-export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL: ModelConstant<'chat'> = allModels[191]
-export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL: ModelConstant<'chat'> = allModels[192]
-export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[193]
+  allModels[141]
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M: ModelConstant<'chat'> = allModels[142]
+export const VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0: ModelConstant<'chat'> = allModels[143]
+export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[144]
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M: ModelConstant<'chat'> = allModels[145]
+export const VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0: ModelConstant<'chat'> = allModels[146]
+export const QWEN3_8B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[147]
+export const MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[148]
+export const QWEN3VL_2B_MULTIMODAL_Q4_K: ModelConstant<'chat'> = allModels[149]
+export const DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD: ModelConstant<'chat'> = allModels[150]
+export const DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[151]
+export const MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[152]
+export const GPT_OSS_20B_INST_Q4_K_M: ModelConstant<'chat'> = allModels[153]
+export const INKLING2_MINI_26B_A3B_DSPARK_Q8_0: ModelConstant<'chat'> = allModels[154]
+export const INKLING2_MINI_26B_A3B_MULTIMODAL_UD_Q4_K_M: ModelConstant<'chat'> = allModels[155]
+export const MMPROJ_INKLING2_MINI_26B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[156]
+export const LLAMA_3_2_1B_INST_Q4_0: ModelConstant<'chat'> = allModels[157]
+export const MEDGEMMA_4B_IT_Q4_1: ModelConstant<'chat'> = allModels[158]
+export const MEDGEMMA_4B_IT_Q8_0: ModelConstant<'chat'> = allModels[159]
+export const QWEN3_600M_INST_Q4: ModelConstant<'chat'> = allModels[160]
+export const QWEN3_1_7B_INST_Q4: ModelConstant<'chat'> = allModels[161]
+export const QWEN3_4B_Q4_K_M: ModelConstant<'chat'> = allModels[162]
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[163]
+export const MMPROJ_QWEN3_5_0_8B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[164]
+export const QWEN3_5_0_8B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[165]
+export const QWEN3_5_0_8B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[166]
+export const QWEN3_5_0_8B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[167]
+export const QWEN3_5_0_8B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[168]
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[169]
+export const MMPROJ_QWEN3_5_2B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[170]
+export const QWEN3_5_2B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[171]
+export const QWEN3_5_2B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[172]
+export const QWEN3_5_2B_MULTIMODAL_Q8_0: ModelConstant<'chat'> = allModels[173]
+export const QWEN3_5_2B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[174]
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[175]
+export const MMPROJ_QWEN3_5_4B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[176]
+export const QWEN3_5_4B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[177]
+export const QWEN3_5_4B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[178]
+export const QWEN3_5_4B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[179]
+export const MMPROJ_QWEN3_5_9B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[180]
+export const MMPROJ_QWEN3_5_9B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[181]
+export const QWEN3_5_9B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[182]
+export const QWEN3_5_9B_MULTIMODAL_Q6_K: ModelConstant<'chat'> = allModels[183]
+export const QWEN3_5_9B_MTP_Q4_K_M: ModelConstant<'chat'> = allModels[184]
+export const MMPROJ_QWEN3_6_27B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[185]
+export const MMPROJ_QWEN3_6_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[186]
+export const QWEN3_6_27B_MULTIMODAL_Q4_K_XL: ModelConstant<'chat'> = allModels[187]
+export const QWEN3_6_27B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[188]
+export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_BF16: ModelConstant<'chat'> = allModels[189]
+export const MMPROJ_QWEN3_6_35B_A3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[190]
+export const QWEN3_6_35B_A3B_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = allModels[191]
+export const QWEN3_6_35B_A3B_MULTIMODAL_Q6_K_XL: ModelConstant<'chat'> = allModels[192]
+export const MMPROJ_QWEN3_8_27B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[193]
+export const QWEN3_8_27B_MULTIMODAL_UD_Q4_K_XL: ModelConstant<'chat'> = allModels[194]
+export const QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL: ModelConstant<'chat'> = allModels[195]
+export const MMPROJ_QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[196]
 export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q2_K_XL_SHARD: ModelConstant<'chat'> =
-  allModels[194]
+  allModels[197]
 export const QWEN3_8_FLASH_NEXT_177B_MULTIMODAL_UD_Q4_K_XL_SHARD: ModelConstant<'chat'> =
-  allModels[195]
-export const MMPROJ_OCR_3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[196]
-export const OCR_3B_MULTIMODAL_Q4_0: ModelConstant<'chat'> = allModels[197]
-export const BERGAMOT_AR_EN: ModelConstant<'translation'> = allModels[200]
-export const BERGAMOT_AZ_EN: ModelConstant<'translation'> = allModels[204]
-export const BERGAMOT_BE_EN: ModelConstant<'translation'> = allModels[208]
-export const BERGAMOT_BG_EN: ModelConstant<'translation'> = allModels[212]
-export const BERGAMOT_BN_EN: ModelConstant<'translation'> = allModels[216]
-export const BERGAMOT_BS_EN: ModelConstant<'translation'> = allModels[220]
-export const BERGAMOT_CA_EN: ModelConstant<'translation'> = allModels[224]
-export const BERGAMOT_CS_EN: ModelConstant<'translation'> = allModels[228]
-export const BERGAMOT_DA_EN: ModelConstant<'translation'> = allModels[232]
-export const BERGAMOT_DE_EN: ModelConstant<'translation'> = allModels[236]
-export const BERGAMOT_EL_EN: ModelConstant<'translation'> = allModels[240]
-export const BERGAMOT_EN_AR: ModelConstant<'translation'> = allModels[244]
-export const BERGAMOT_EN_AZ: ModelConstant<'translation'> = allModels[248]
-export const BERGAMOT_EN_BG: ModelConstant<'translation'> = allModels[252]
-export const BERGAMOT_EN_BN: ModelConstant<'translation'> = allModels[256]
-export const BERGAMOT_EN_BS: ModelConstant<'translation'> = allModels[260]
-export const BERGAMOT_EN_CA: ModelConstant<'translation'> = allModels[264]
-export const BERGAMOT_EN_CS: ModelConstant<'translation'> = allModels[268]
-export const BERGAMOT_EN_DA: ModelConstant<'translation'> = allModels[272]
-export const BERGAMOT_EN_DE: ModelConstant<'translation'> = allModels[276]
-export const BERGAMOT_EN_EL: ModelConstant<'translation'> = allModels[280]
-export const BERGAMOT_EN_ES: ModelConstant<'translation'> = allModels[284]
-export const BERGAMOT_EN_ET: ModelConstant<'translation'> = allModels[288]
-export const BERGAMOT_EN_FA: ModelConstant<'translation'> = allModels[292]
-export const BERGAMOT_EN_FI: ModelConstant<'translation'> = allModels[296]
-export const BERGAMOT_EN_FR: ModelConstant<'translation'> = allModels[300]
-export const BERGAMOT_EN_GU: ModelConstant<'translation'> = allModels[304]
-export const BERGAMOT_EN_HE: ModelConstant<'translation'> = allModels[308]
-export const BERGAMOT_EN_HI: ModelConstant<'translation'> = allModels[312]
-export const BERGAMOT_EN_HR: ModelConstant<'translation'> = allModels[316]
-export const BERGAMOT_EN_HU: ModelConstant<'translation'> = allModels[320]
-export const BERGAMOT_EN_ID: ModelConstant<'translation'> = allModels[324]
-export const BERGAMOT_EN_IS: ModelConstant<'translation'> = allModels[328]
-export const BERGAMOT_EN_IT: ModelConstant<'translation'> = allModels[332]
-export const BERGAMOT_EN_JA: ModelConstant<'translation'> = allModels[336]
-export const BERGAMOT_EN_KN: ModelConstant<'translation'> = allModels[341]
-export const BERGAMOT_EN_KO: ModelConstant<'translation'> = allModels[345]
-export const BERGAMOT_EN_LT: ModelConstant<'translation'> = allModels[350]
-export const BERGAMOT_EN_LV: ModelConstant<'translation'> = allModels[354]
-export const BERGAMOT_EN_ML: ModelConstant<'translation'> = allModels[358]
-export const BERGAMOT_EN_MS: ModelConstant<'translation'> = allModels[362]
-export const BERGAMOT_EN_NB: ModelConstant<'translation'> = allModels[366]
-export const BERGAMOT_EN_NL: ModelConstant<'translation'> = allModels[370]
-export const BERGAMOT_EN_NO: ModelConstant<'translation'> = allModels[374]
-export const BERGAMOT_EN_PL: ModelConstant<'translation'> = allModels[378]
-export const BERGAMOT_EN_PT: ModelConstant<'translation'> = allModels[382]
-export const BERGAMOT_EN_RO: ModelConstant<'translation'> = allModels[386]
-export const BERGAMOT_EN_RU: ModelConstant<'translation'> = allModels[390]
-export const BERGAMOT_EN_SK: ModelConstant<'translation'> = allModels[394]
-export const BERGAMOT_EN_SL: ModelConstant<'translation'> = allModels[398]
-export const BERGAMOT_EN_SQ: ModelConstant<'translation'> = allModels[402]
-export const BERGAMOT_EN_SR: ModelConstant<'translation'> = allModels[406]
-export const BERGAMOT_EN_SV: ModelConstant<'translation'> = allModels[410]
-export const BERGAMOT_EN_TA: ModelConstant<'translation'> = allModels[414]
-export const BERGAMOT_EN_TE: ModelConstant<'translation'> = allModels[418]
-export const BERGAMOT_EN_TH: ModelConstant<'translation'> = allModels[422]
-export const BERGAMOT_EN_TR: ModelConstant<'translation'> = allModels[426]
-export const BERGAMOT_EN_UK: ModelConstant<'translation'> = allModels[430]
-export const BERGAMOT_EN_VI: ModelConstant<'translation'> = allModels[434]
-export const BERGAMOT_EN_ZH: ModelConstant<'translation'> = allModels[438]
-export const BERGAMOT_ES_EN: ModelConstant<'translation'> = allModels[443]
-export const BERGAMOT_ET_EN: ModelConstant<'translation'> = allModels[447]
-export const BERGAMOT_FA_EN: ModelConstant<'translation'> = allModels[451]
-export const BERGAMOT_FI_EN: ModelConstant<'translation'> = allModels[455]
-export const BERGAMOT_FR_EN: ModelConstant<'translation'> = allModels[459]
-export const BERGAMOT_GU_EN: ModelConstant<'translation'> = allModels[463]
-export const BERGAMOT: ModelConstant<'translation'> = allModels[467]
-export const BERGAMOT_HE_EN: ModelConstant<'translation'> = allModels[471]
-export const BERGAMOT_HI_EN: ModelConstant<'translation'> = allModels[475]
-export const BERGAMOT_HR_EN: ModelConstant<'translation'> = allModels[479]
-export const BERGAMOT_HU_EN: ModelConstant<'translation'> = allModels[483]
-export const BERGAMOT_ID_EN: ModelConstant<'translation'> = allModels[487]
-export const BERGAMOT_IS_EN: ModelConstant<'translation'> = allModels[491]
-export const BERGAMOT_IT_EN: ModelConstant<'translation'> = allModels[495]
-export const BERGAMOT_JA_EN: ModelConstant<'translation'> = allModels[499]
-export const BERGAMOT_KN_EN: ModelConstant<'translation'> = allModels[503]
-export const BERGAMOT_KO_EN: ModelConstant<'translation'> = allModels[507]
-export const BERGAMOT_LT_EN: ModelConstant<'translation'> = allModels[511]
-export const BERGAMOT_LV_EN: ModelConstant<'translation'> = allModels[515]
-export const BERGAMOT_ML_EN: ModelConstant<'translation'> = allModels[519]
-export const BERGAMOT_MS_EN: ModelConstant<'translation'> = allModels[523]
-export const BERGAMOT_MT_EN: ModelConstant<'translation'> = allModels[527]
-export const BERGAMOT_NB_EN: ModelConstant<'translation'> = allModels[531]
-export const BERGAMOT_NL_EN: ModelConstant<'translation'> = allModels[535]
-export const BERGAMOT_NN_EN: ModelConstant<'translation'> = allModels[539]
-export const BERGAMOT_NO_EN: ModelConstant<'translation'> = allModels[543]
-export const BERGAMOT_PL_EN: ModelConstant<'translation'> = allModels[547]
-export const BERGAMOT_PT_EN: ModelConstant<'translation'> = allModels[551]
-export const BERGAMOT_RO_EN: ModelConstant<'translation'> = allModels[555]
-export const BERGAMOT_RU_EN: ModelConstant<'translation'> = allModels[559]
-export const BERGAMOT_SK_EN: ModelConstant<'translation'> = allModels[563]
-export const BERGAMOT_SL_EN: ModelConstant<'translation'> = allModels[567]
-export const BERGAMOT_SQ_EN: ModelConstant<'translation'> = allModels[571]
-export const BERGAMOT_SR_EN: ModelConstant<'translation'> = allModels[575]
-export const BERGAMOT_SV_EN: ModelConstant<'translation'> = allModels[579]
-export const BERGAMOT_TA_EN: ModelConstant<'translation'> = allModels[583]
-export const BERGAMOT_TE_EN: ModelConstant<'translation'> = allModels[587]
-export const BERGAMOT_TH_EN: ModelConstant<'translation'> = allModels[591]
-export const BERGAMOT_TR_EN: ModelConstant<'translation'> = allModels[595]
-export const BERGAMOT_UK_EN: ModelConstant<'translation'> = allModels[599]
-export const BERGAMOT_VI_EN: ModelConstant<'translation'> = allModels[603]
-export const BERGAMOT_ZH_EN: ModelConstant<'translation'> = allModels[607]
-export const MARIAN_EN_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[609]
-export const MARIAN_EN_HI_INDIC_200M_F16: ModelConstant<'translation'> = allModels[610]
-export const MARIAN_HI_EN_INDIC_1B_F16: ModelConstant<'translation'> = allModels[611]
-export const MARIAN_HI_EN_INDIC_200M_F16: ModelConstant<'translation'> = allModels[612]
-export const MARIAN_HI_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[613]
-export const MARIAN_HI_HI_INDIC_320M_F16: ModelConstant<'translation'> = allModels[614]
-export const MARIAN_EN_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[615]
-export const MARIAN_EN_HI_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[616]
-export const MARIAN_HI_EN_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[617]
-export const MARIAN_HI_EN_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[618]
-export const MARIAN_HI_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[619]
-export const MARIAN_HI_HI_INDIC_320M_Q4_0: ModelConstant<'translation'> = allModels[620]
-export const TRANSLATEPSY_AFRINANO_EN_XX_BASE: ModelConstant<'translation'> = allModels[622]
-export const TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY: ModelConstant<'translation'> = allModels[625]
-export const TRANSLATEPSY_AFRINANO_EN_XX_TINY: ModelConstant<'translation'> = allModels[628]
-export const TRANSLATEPSY_AFRINANO_XX_EN_BASE: ModelConstant<'translation'> = allModels[631]
-export const TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY: ModelConstant<'translation'> = allModels[634]
-export const TRANSLATEPSY_AFRINANO_XX_EN_TINY: ModelConstant<'translation'> = allModels[637]
-export const TRANSLATEPSY_EURONANO_EN_XX_BASE: ModelConstant<'translation'> = allModels[640]
-export const TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY: ModelConstant<'translation'> = allModels[643]
-export const TRANSLATEPSY_EURONANO_EN_XX_TINY: ModelConstant<'translation'> = allModels[646]
-export const TRANSLATEPSY_EURONANO_XX_EN_BASE: ModelConstant<'translation'> = allModels[649]
-export const TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY: ModelConstant<'translation'> = allModels[652]
-export const TRANSLATEPSY_EURONANO_XX_EN_TINY: ModelConstant<'translation'> = allModels[655]
-export const OCR_DOCTR_RECOGNIZER: ModelConstant<'ocr'> = allModels[657]
-export const OCR_DOCTR_DETECTOR: ModelConstant<'ocr'> = allModels[658]
-export const OCR_CRAFT: ModelConstant<'ocr'> = allModels[659]
-export const OCR_LATIN: ModelConstant<'ocr'> = allModels[660]
-export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0: ModelConstant<'transcription'> = allModels[661]
-export const PARAKEET_CTC_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[662]
-export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0: ModelConstant<'transcription'> = allModels[663]
-export const PARAKEET_SORTFORMER_4SPK_V1_Q4_0: ModelConstant<'transcription'> = allModels[664]
-export const PARAKEET_CTC_0_6B_F16: ModelConstant<'transcription'> = allModels[665]
-export const PARAKEET_CTC_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[666]
-export const PARAKEET_SORTFORMER_4SPK_V1_F16: ModelConstant<'transcription'> = allModels[667]
-export const PARAKEET_SORTFORMER_4SPK_V2_1_F16: ModelConstant<'transcription'> = allModels[668]
-export const PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0: ModelConstant<'transcription'> = allModels[669]
-export const PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0: ModelConstant<'transcription'> = allModels[670]
-export const PARAKEET_INDIC_CONFORMER_600M_F16: ModelConstant<'transcription'> = allModels[671]
-export const PARAKEET_INDIC_CONFORMER_600M_Q4_0: ModelConstant<'transcription'> = allModels[672]
-export const PARAKEET_INDIC_CONFORMER_600M_Q8_0: ModelConstant<'transcription'> = allModels[673]
-export const PARAKEET_NEMOTRON_0_6B_F16: ModelConstant<'transcription'> = allModels[674]
-export const PARAKEET_NEMOTRON_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[675]
-export const PARAKEET_NEMOTRON_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[676]
-export const PARAKEET_EOU_120M_V1_F16: ModelConstant<'transcription'> = allModels[677]
-export const PARAKEET_EOU_120M_V1_Q4_0: ModelConstant<'transcription'> = allModels[678]
-export const PARAKEET_EOU_120M_V1_Q8_0: ModelConstant<'transcription'> = allModels[679]
-export const PARAKEET_TDT_0_6B_V3_F16: ModelConstant<'transcription'> = allModels[680]
-export const PARAKEET_TDT_0_6B_V3_Q4_0: ModelConstant<'transcription'> = allModels[681]
-export const PARAKEET_TDT_0_6B_V3_Q8_0: ModelConstant<'transcription'> = allModels[682]
-export const PARAKEET_TDT_1_1B_F16: ModelConstant<'transcription'> = allModels[683]
-export const PARAKEET_TDT_1_1B_Q8_0: ModelConstant<'transcription'> = allModels[684]
-export const PARAKEET_UNIFIED_0_6B_F16: ModelConstant<'transcription'> = allModels[685]
-export const PARAKEET_UNIFIED_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[686]
-export const PARAKEET_UNIFIED_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[687]
-export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K: ModelConstant<'transcription'> = allModels[688]
+  allModels[198]
+export const MMPROJ_OCR_3B_MULTIMODAL_F16: ModelConstant<'chat'> = allModels[199]
+export const OCR_3B_MULTIMODAL_Q4_0: ModelConstant<'chat'> = allModels[200]
+export const BERGAMOT_AR_EN: ModelConstant<'translation'> = allModels[203]
+export const BERGAMOT_AZ_EN: ModelConstant<'translation'> = allModels[207]
+export const BERGAMOT_BE_EN: ModelConstant<'translation'> = allModels[211]
+export const BERGAMOT_BG_EN: ModelConstant<'translation'> = allModels[215]
+export const BERGAMOT_BN_EN: ModelConstant<'translation'> = allModels[219]
+export const BERGAMOT_BS_EN: ModelConstant<'translation'> = allModels[223]
+export const BERGAMOT_CA_EN: ModelConstant<'translation'> = allModels[227]
+export const BERGAMOT_CS_EN: ModelConstant<'translation'> = allModels[231]
+export const BERGAMOT_DA_EN: ModelConstant<'translation'> = allModels[235]
+export const BERGAMOT_DE_EN: ModelConstant<'translation'> = allModels[239]
+export const BERGAMOT_EL_EN: ModelConstant<'translation'> = allModels[243]
+export const BERGAMOT_EN_AR: ModelConstant<'translation'> = allModels[247]
+export const BERGAMOT_EN_AZ: ModelConstant<'translation'> = allModels[251]
+export const BERGAMOT_EN_BG: ModelConstant<'translation'> = allModels[255]
+export const BERGAMOT_EN_BN: ModelConstant<'translation'> = allModels[259]
+export const BERGAMOT_EN_BS: ModelConstant<'translation'> = allModels[263]
+export const BERGAMOT_EN_CA: ModelConstant<'translation'> = allModels[267]
+export const BERGAMOT_EN_CS: ModelConstant<'translation'> = allModels[271]
+export const BERGAMOT_EN_DA: ModelConstant<'translation'> = allModels[275]
+export const BERGAMOT_EN_DE: ModelConstant<'translation'> = allModels[279]
+export const BERGAMOT_EN_EL: ModelConstant<'translation'> = allModels[283]
+export const BERGAMOT_EN_ES: ModelConstant<'translation'> = allModels[287]
+export const BERGAMOT_EN_ET: ModelConstant<'translation'> = allModels[291]
+export const BERGAMOT_EN_FA: ModelConstant<'translation'> = allModels[295]
+export const BERGAMOT_EN_FI: ModelConstant<'translation'> = allModels[299]
+export const BERGAMOT_EN_FR: ModelConstant<'translation'> = allModels[303]
+export const BERGAMOT_EN_GU: ModelConstant<'translation'> = allModels[307]
+export const BERGAMOT_EN_HE: ModelConstant<'translation'> = allModels[311]
+export const BERGAMOT_EN_HI: ModelConstant<'translation'> = allModels[315]
+export const BERGAMOT_EN_HR: ModelConstant<'translation'> = allModels[319]
+export const BERGAMOT_EN_HU: ModelConstant<'translation'> = allModels[323]
+export const BERGAMOT_EN_ID: ModelConstant<'translation'> = allModels[327]
+export const BERGAMOT_EN_IS: ModelConstant<'translation'> = allModels[331]
+export const BERGAMOT_EN_IT: ModelConstant<'translation'> = allModels[335]
+export const BERGAMOT_EN_JA: ModelConstant<'translation'> = allModels[339]
+export const BERGAMOT_EN_KN: ModelConstant<'translation'> = allModels[344]
+export const BERGAMOT_EN_KO: ModelConstant<'translation'> = allModels[348]
+export const BERGAMOT_EN_LT: ModelConstant<'translation'> = allModels[353]
+export const BERGAMOT_EN_LV: ModelConstant<'translation'> = allModels[357]
+export const BERGAMOT_EN_ML: ModelConstant<'translation'> = allModels[361]
+export const BERGAMOT_EN_MS: ModelConstant<'translation'> = allModels[365]
+export const BERGAMOT_EN_NB: ModelConstant<'translation'> = allModels[369]
+export const BERGAMOT_EN_NL: ModelConstant<'translation'> = allModels[373]
+export const BERGAMOT_EN_NO: ModelConstant<'translation'> = allModels[377]
+export const BERGAMOT_EN_PL: ModelConstant<'translation'> = allModels[381]
+export const BERGAMOT_EN_PT: ModelConstant<'translation'> = allModels[385]
+export const BERGAMOT_EN_RO: ModelConstant<'translation'> = allModels[389]
+export const BERGAMOT_EN_RU: ModelConstant<'translation'> = allModels[393]
+export const BERGAMOT_EN_SK: ModelConstant<'translation'> = allModels[397]
+export const BERGAMOT_EN_SL: ModelConstant<'translation'> = allModels[401]
+export const BERGAMOT_EN_SQ: ModelConstant<'translation'> = allModels[405]
+export const BERGAMOT_EN_SR: ModelConstant<'translation'> = allModels[409]
+export const BERGAMOT_EN_SV: ModelConstant<'translation'> = allModels[413]
+export const BERGAMOT_EN_TA: ModelConstant<'translation'> = allModels[417]
+export const BERGAMOT_EN_TE: ModelConstant<'translation'> = allModels[421]
+export const BERGAMOT_EN_TH: ModelConstant<'translation'> = allModels[425]
+export const BERGAMOT_EN_TR: ModelConstant<'translation'> = allModels[429]
+export const BERGAMOT_EN_UK: ModelConstant<'translation'> = allModels[433]
+export const BERGAMOT_EN_VI: ModelConstant<'translation'> = allModels[437]
+export const BERGAMOT_EN_ZH: ModelConstant<'translation'> = allModels[441]
+export const BERGAMOT_ES_EN: ModelConstant<'translation'> = allModels[446]
+export const BERGAMOT_ET_EN: ModelConstant<'translation'> = allModels[450]
+export const BERGAMOT_FA_EN: ModelConstant<'translation'> = allModels[454]
+export const BERGAMOT_FI_EN: ModelConstant<'translation'> = allModels[458]
+export const BERGAMOT_FR_EN: ModelConstant<'translation'> = allModels[462]
+export const BERGAMOT_GU_EN: ModelConstant<'translation'> = allModels[466]
+export const BERGAMOT: ModelConstant<'translation'> = allModels[470]
+export const BERGAMOT_HE_EN: ModelConstant<'translation'> = allModels[474]
+export const BERGAMOT_HI_EN: ModelConstant<'translation'> = allModels[478]
+export const BERGAMOT_HR_EN: ModelConstant<'translation'> = allModels[482]
+export const BERGAMOT_HU_EN: ModelConstant<'translation'> = allModels[486]
+export const BERGAMOT_ID_EN: ModelConstant<'translation'> = allModels[490]
+export const BERGAMOT_IS_EN: ModelConstant<'translation'> = allModels[494]
+export const BERGAMOT_IT_EN: ModelConstant<'translation'> = allModels[498]
+export const BERGAMOT_JA_EN: ModelConstant<'translation'> = allModels[502]
+export const BERGAMOT_KN_EN: ModelConstant<'translation'> = allModels[506]
+export const BERGAMOT_KO_EN: ModelConstant<'translation'> = allModels[510]
+export const BERGAMOT_LT_EN: ModelConstant<'translation'> = allModels[514]
+export const BERGAMOT_LV_EN: ModelConstant<'translation'> = allModels[518]
+export const BERGAMOT_ML_EN: ModelConstant<'translation'> = allModels[522]
+export const BERGAMOT_MS_EN: ModelConstant<'translation'> = allModels[526]
+export const BERGAMOT_MT_EN: ModelConstant<'translation'> = allModels[530]
+export const BERGAMOT_NB_EN: ModelConstant<'translation'> = allModels[534]
+export const BERGAMOT_NL_EN: ModelConstant<'translation'> = allModels[538]
+export const BERGAMOT_NN_EN: ModelConstant<'translation'> = allModels[542]
+export const BERGAMOT_NO_EN: ModelConstant<'translation'> = allModels[546]
+export const BERGAMOT_PL_EN: ModelConstant<'translation'> = allModels[550]
+export const BERGAMOT_PT_EN: ModelConstant<'translation'> = allModels[554]
+export const BERGAMOT_RO_EN: ModelConstant<'translation'> = allModels[558]
+export const BERGAMOT_RU_EN: ModelConstant<'translation'> = allModels[562]
+export const BERGAMOT_SK_EN: ModelConstant<'translation'> = allModels[566]
+export const BERGAMOT_SL_EN: ModelConstant<'translation'> = allModels[570]
+export const BERGAMOT_SQ_EN: ModelConstant<'translation'> = allModels[574]
+export const BERGAMOT_SR_EN: ModelConstant<'translation'> = allModels[578]
+export const BERGAMOT_SV_EN: ModelConstant<'translation'> = allModels[582]
+export const BERGAMOT_TA_EN: ModelConstant<'translation'> = allModels[586]
+export const BERGAMOT_TE_EN: ModelConstant<'translation'> = allModels[590]
+export const BERGAMOT_TH_EN: ModelConstant<'translation'> = allModels[594]
+export const BERGAMOT_TR_EN: ModelConstant<'translation'> = allModels[598]
+export const BERGAMOT_UK_EN: ModelConstant<'translation'> = allModels[602]
+export const BERGAMOT_VI_EN: ModelConstant<'translation'> = allModels[606]
+export const BERGAMOT_ZH_EN: ModelConstant<'translation'> = allModels[610]
+export const MARIAN_EN_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[612]
+export const MARIAN_EN_HI_INDIC_200M_F16: ModelConstant<'translation'> = allModels[613]
+export const MARIAN_HI_EN_INDIC_1B_F16: ModelConstant<'translation'> = allModels[614]
+export const MARIAN_HI_EN_INDIC_200M_F16: ModelConstant<'translation'> = allModels[615]
+export const MARIAN_HI_HI_INDIC_1B_F16: ModelConstant<'translation'> = allModels[616]
+export const MARIAN_HI_HI_INDIC_320M_F16: ModelConstant<'translation'> = allModels[617]
+export const MARIAN_EN_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[618]
+export const MARIAN_EN_HI_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[619]
+export const MARIAN_HI_EN_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[620]
+export const MARIAN_HI_EN_INDIC_200M_Q4_0: ModelConstant<'translation'> = allModels[621]
+export const MARIAN_HI_HI_INDIC_1B_Q4_0: ModelConstant<'translation'> = allModels[622]
+export const MARIAN_HI_HI_INDIC_320M_Q4_0: ModelConstant<'translation'> = allModels[623]
+export const TRANSLATEPSY_AFRINANO_EN_XX_BASE: ModelConstant<'translation'> = allModels[625]
+export const TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY: ModelConstant<'translation'> = allModels[628]
+export const TRANSLATEPSY_AFRINANO_EN_XX_TINY: ModelConstant<'translation'> = allModels[631]
+export const TRANSLATEPSY_AFRINANO_XX_EN_BASE: ModelConstant<'translation'> = allModels[634]
+export const TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY: ModelConstant<'translation'> = allModels[637]
+export const TRANSLATEPSY_AFRINANO_XX_EN_TINY: ModelConstant<'translation'> = allModels[640]
+export const TRANSLATEPSY_EURONANO_EN_XX_BASE: ModelConstant<'translation'> = allModels[643]
+export const TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY: ModelConstant<'translation'> = allModels[646]
+export const TRANSLATEPSY_EURONANO_EN_XX_TINY: ModelConstant<'translation'> = allModels[649]
+export const TRANSLATEPSY_EURONANO_XX_EN_BASE: ModelConstant<'translation'> = allModels[652]
+export const TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY: ModelConstant<'translation'> = allModels[655]
+export const TRANSLATEPSY_EURONANO_XX_EN_TINY: ModelConstant<'translation'> = allModels[658]
+export const OCR_DOCTR_RECOGNIZER: ModelConstant<'ocr'> = allModels[660]
+export const OCR_DOCTR_DETECTOR: ModelConstant<'ocr'> = allModels[661]
+export const OCR_CRAFT: ModelConstant<'ocr'> = allModels[662]
+export const OCR_LATIN: ModelConstant<'ocr'> = allModels[663]
+export const PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0: ModelConstant<'transcription'> = allModels[664]
+export const PARAKEET_CTC_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[665]
+export const PARAKEET_SORTFORMER_4SPK_V1_Q8_0: ModelConstant<'transcription'> = allModels[666]
+export const PARAKEET_SORTFORMER_4SPK_V1_Q4_0: ModelConstant<'transcription'> = allModels[667]
+export const PARAKEET_CTC_0_6B_F16: ModelConstant<'transcription'> = allModels[668]
+export const PARAKEET_CTC_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[669]
+export const PARAKEET_SORTFORMER_4SPK_V1_F16: ModelConstant<'transcription'> = allModels[670]
+export const PARAKEET_SORTFORMER_4SPK_V2_1_F16: ModelConstant<'transcription'> = allModels[671]
+export const PARAKEET_SORTFORMER_4SPK_V2_1_Q4_0: ModelConstant<'transcription'> = allModels[672]
+export const PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0: ModelConstant<'transcription'> = allModels[673]
+export const PARAKEET_INDIC_CONFORMER_600M_F16: ModelConstant<'transcription'> = allModels[674]
+export const PARAKEET_INDIC_CONFORMER_600M_Q4_0: ModelConstant<'transcription'> = allModels[675]
+export const PARAKEET_INDIC_CONFORMER_600M_Q8_0: ModelConstant<'transcription'> = allModels[676]
+export const PARAKEET_NEMOTRON_0_6B_F16: ModelConstant<'transcription'> = allModels[677]
+export const PARAKEET_NEMOTRON_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[678]
+export const PARAKEET_NEMOTRON_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[679]
+export const PARAKEET_EOU_120M_V1_F16: ModelConstant<'transcription'> = allModels[680]
+export const PARAKEET_EOU_120M_V1_Q4_0: ModelConstant<'transcription'> = allModels[681]
+export const PARAKEET_EOU_120M_V1_Q8_0: ModelConstant<'transcription'> = allModels[682]
+export const PARAKEET_TDT_0_6B_V3_F16: ModelConstant<'transcription'> = allModels[683]
+export const PARAKEET_TDT_0_6B_V3_Q4_0: ModelConstant<'transcription'> = allModels[684]
+export const PARAKEET_TDT_0_6B_V3_Q8_0: ModelConstant<'transcription'> = allModels[685]
+export const PARAKEET_TDT_1_1B_F16: ModelConstant<'transcription'> = allModels[686]
+export const PARAKEET_TDT_1_1B_Q8_0: ModelConstant<'transcription'> = allModels[687]
+export const PARAKEET_UNIFIED_0_6B_F16: ModelConstant<'transcription'> = allModels[688]
+export const PARAKEET_UNIFIED_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[689]
+export const PARAKEET_UNIFIED_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[690]
+export const PARAKEET_NEMOTRON_3_DIARIZATION_Q4_K: ModelConstant<'transcription'> = allModels[691]
 export const PARAKEET_MOSAIC_COMPACT_Q4_0_Q8_0_Q3_K_IQ3_S: ModelConstant<'transcription'> =
-  allModels[689]
-export const PARAKEET_MOSAIC_Q4_0_Q8_0: ModelConstant<'transcription'> = allModels[690]
-export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0: ModelConstant<'transcription'> = allModels[691]
-export const PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0: ModelConstant<'transcription'> =
   allModels[692]
-export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0: ModelConstant<'transcription'> = allModels[693]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX: ModelConstant<'speech'> = allModels[694]
-export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[695]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[696]
-export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[697]
-export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[698]
-export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[704]
-export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[705]
-export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[706]
-export const TTS_CODEC_ENCODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[707]
-export const TTS_LM_MULTILINGUAL_AUDIO8_FP16: ModelConstant<'speech'> = allModels[708]
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[709]
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0: ModelConstant<'speech'> = allModels[710]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[711]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[712]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[713]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[714]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[715]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[716]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[717]
-export const TTS_S3GEN_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[718]
-export const TTS_S3GEN_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[719]
-export const TTS_S3GEN_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[720]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[721]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[722]
-export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[723]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[724]
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[725]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[726]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[727]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[728]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[729]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[730]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[731]
-export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[732]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[733]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[734]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[735]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16: ModelConstant<'speech'> = allModels[736]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[737]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[738]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[739]
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[740]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[741]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0: ModelConstant<'speech'> = allModels[742]
-export const TTS_ENHANCER_LAVASR_FP16: ModelConstant<'speech'> = allModels[743]
-export const TTS_ENHANCER_LAVASR_FP32: ModelConstant<'speech'> = allModels[744]
-export const TTS_DENOISER_LAVASR_FP16: ModelConstant<'speech'> = allModels[745]
-export const TTS_DENOISER_LAVASR_FP32: ModelConstant<'speech'> = allModels[746]
-export const TTS_CODEC_DECODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[747]
-export const TTS_CODEC_ENCODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[748]
-export const TTS_DELAY_LLM_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[749]
-export const TTS_MOSS_SPEECH_BF16: ModelConstant<'speech'> = allModels[750]
-export const TTS_CODEC_MOSS_SPEECH_F16: ModelConstant<'speech'> = allModels[751]
-export const TTS_MOSS_SPEECH_Q8_0: ModelConstant<'speech'> = allModels[752]
-export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16: ModelConstant<'speech'> = allModels[753]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[754]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[755]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[756]
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[757]
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[758]
-export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[759]
-export const TTS_MINI_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[760]
-export const TTS_MINI_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[761]
-export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[762]
-export const TTS_EN_SUPERTONIC_Q4_0: ModelConstant<'speech'> = allModels[763]
-export const TTS_EN_SUPERTONIC_Q8_0: ModelConstant<'speech'> = allModels[764]
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0: ModelConstant<'speech'> = allModels[765]
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0: ModelConstant<'speech'> = allModels[766]
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP16: ModelConstant<'speech'> = allModels[767]
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP32: ModelConstant<'speech'> = allModels[768]
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0: ModelConstant<'speech'> = allModels[769]
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0: ModelConstant<'speech'> = allModels[770]
-export const WHISPER_BASE_Q8_0: ModelConstant<'transcription'> = allModels[771]
-export const WHISPER_BASE_Q0F16: ModelConstant<'transcription'> = allModels[772]
-export const WHISPER_EN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[773]
-export const WHISPER_EN_BASE_Q0F16: ModelConstant<'transcription'> = allModels[774]
-export const WHISPER_LARGE_V3_TURBO: ModelConstant<'transcription'> = allModels[775]
-export const WHISPER_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[776]
-export const WHISPER_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[777]
-export const WHISPER_EN_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[778]
-export const WHISPER_EN_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[779]
-export const WHISPER_TINY_Q8_0: ModelConstant<'transcription'> = allModels[780]
-export const WHISPER_TINY: ModelConstant<'transcription'> = allModels[781]
-export const WHISPER_EN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[782]
-export const WHISPER_EN_TINY_Q0F16: ModelConstant<'transcription'> = allModels[783]
-export const VAD_SILERO_5_1_2: ModelConstant<'transcription'> = allModels[784]
-export const WHISPER_FRENCH_BASE_F16: ModelConstant<'transcription'> = allModels[785]
-export const WHISPER_FRENCH_BASE_Q8_0: ModelConstant<'transcription'> = allModels[786]
-export const WHISPER_FRENCH_TINY_F16: ModelConstant<'transcription'> = allModels[787]
-export const WHISPER_FRENCH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[788]
-export const WHISPER_GERMAN_BASE_F16: ModelConstant<'transcription'> = allModels[789]
-export const WHISPER_GERMAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[790]
-export const WHISPER_GERMAN_TINY_F16: ModelConstant<'transcription'> = allModels[791]
-export const WHISPER_GERMAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[792]
-export const WHISPER_ITALIAN_BASE_F16: ModelConstant<'transcription'> = allModels[793]
-export const WHISPER_ITALIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[794]
-export const WHISPER_ITALIAN_TINY_F16: ModelConstant<'transcription'> = allModels[795]
-export const WHISPER_ITALIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[796]
-export const WHISPER_JAPANESE_BASE_F16: ModelConstant<'transcription'> = allModels[797]
-export const WHISPER_JAPANESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[798]
-export const WHISPER_JAPANESE_TINY_F16: ModelConstant<'transcription'> = allModels[799]
-export const WHISPER_JAPANESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[800]
-export const WHISPER_NORWEGIAN_TINY: ModelConstant<'transcription'> = allModels[801]
-export const WHISPER_PORTUGUESE_BASE_F16: ModelConstant<'transcription'> = allModels[802]
-export const WHISPER_PORTUGUESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[803]
-export const WHISPER_PORTUGUESE_TINY_F16: ModelConstant<'transcription'> = allModels[804]
-export const WHISPER_PORTUGUESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[805]
-export const WHISPER_RUSSIAN_BASE_F16: ModelConstant<'transcription'> = allModels[806]
-export const WHISPER_RUSSIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[807]
-export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModels[808]
-export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[809]
-export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[810]
-export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[811]
-export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[812]
-export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[813]
+export const PARAKEET_MOSAIC_Q4_0_Q8_0: ModelConstant<'transcription'> = allModels[693]
+export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0: ModelConstant<'transcription'> = allModels[694]
+export const PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0: ModelConstant<'transcription'> =
+  allModels[695]
+export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0: ModelConstant<'transcription'> = allModels[696]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX: ModelConstant<'speech'> = allModels[697]
+export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[698]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[699]
+export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[700]
+export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[701]
+export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[707]
+export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[708]
+export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[709]
+export const TTS_CODEC_ENCODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[710]
+export const TTS_LM_MULTILINGUAL_AUDIO8_FP16: ModelConstant<'speech'> = allModels[711]
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[712]
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0: ModelConstant<'speech'> = allModels[713]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[714]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[715]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[716]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[717]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[718]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[719]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[720]
+export const TTS_S3GEN_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[721]
+export const TTS_S3GEN_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[722]
+export const TTS_S3GEN_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[723]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[724]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[725]
+export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[726]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[727]
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[728]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[729]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[730]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[731]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[732]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[733]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[734]
+export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[735]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[736]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[737]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[738]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16: ModelConstant<'speech'> = allModels[739]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[740]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[741]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[742]
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[743]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[744]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0: ModelConstant<'speech'> = allModels[745]
+export const TTS_ENHANCER_LAVASR_FP16: ModelConstant<'speech'> = allModels[746]
+export const TTS_ENHANCER_LAVASR_FP32: ModelConstant<'speech'> = allModels[747]
+export const TTS_DENOISER_LAVASR_FP16: ModelConstant<'speech'> = allModels[748]
+export const TTS_DENOISER_LAVASR_FP32: ModelConstant<'speech'> = allModels[749]
+export const TTS_CODEC_DECODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[750]
+export const TTS_CODEC_ENCODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[751]
+export const TTS_DELAY_LLM_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[752]
+export const TTS_MOSS_SPEECH_BF16: ModelConstant<'speech'> = allModels[753]
+export const TTS_CODEC_MOSS_SPEECH_F16: ModelConstant<'speech'> = allModels[754]
+export const TTS_MOSS_SPEECH_Q8_0: ModelConstant<'speech'> = allModels[755]
+export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16: ModelConstant<'speech'> = allModels[756]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[757]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[758]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[759]
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[760]
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[761]
+export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[762]
+export const TTS_MINI_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[763]
+export const TTS_MINI_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[764]
+export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[765]
+export const TTS_EN_SUPERTONIC_Q4_0: ModelConstant<'speech'> = allModels[766]
+export const TTS_EN_SUPERTONIC_Q8_0: ModelConstant<'speech'> = allModels[767]
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0: ModelConstant<'speech'> = allModels[768]
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0: ModelConstant<'speech'> = allModels[769]
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP16: ModelConstant<'speech'> = allModels[770]
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP32: ModelConstant<'speech'> = allModels[771]
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0: ModelConstant<'speech'> = allModels[772]
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0: ModelConstant<'speech'> = allModels[773]
+export const WHISPER_BASE_Q8_0: ModelConstant<'transcription'> = allModels[774]
+export const WHISPER_BASE_Q0F16: ModelConstant<'transcription'> = allModels[775]
+export const WHISPER_EN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[776]
+export const WHISPER_EN_BASE_Q0F16: ModelConstant<'transcription'> = allModels[777]
+export const WHISPER_LARGE_V3_TURBO: ModelConstant<'transcription'> = allModels[778]
+export const WHISPER_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[779]
+export const WHISPER_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[780]
+export const WHISPER_EN_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[781]
+export const WHISPER_EN_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[782]
+export const WHISPER_TINY_Q8_0: ModelConstant<'transcription'> = allModels[783]
+export const WHISPER_TINY: ModelConstant<'transcription'> = allModels[784]
+export const WHISPER_EN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[785]
+export const WHISPER_EN_TINY_Q0F16: ModelConstant<'transcription'> = allModels[786]
+export const VAD_SILERO_5_1_2: ModelConstant<'transcription'> = allModels[787]
+export const WHISPER_FRENCH_BASE_F16: ModelConstant<'transcription'> = allModels[788]
+export const WHISPER_FRENCH_BASE_Q8_0: ModelConstant<'transcription'> = allModels[789]
+export const WHISPER_FRENCH_TINY_F16: ModelConstant<'transcription'> = allModels[790]
+export const WHISPER_FRENCH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[791]
+export const WHISPER_GERMAN_BASE_F16: ModelConstant<'transcription'> = allModels[792]
+export const WHISPER_GERMAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[793]
+export const WHISPER_GERMAN_TINY_F16: ModelConstant<'transcription'> = allModels[794]
+export const WHISPER_GERMAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[795]
+export const WHISPER_ITALIAN_BASE_F16: ModelConstant<'transcription'> = allModels[796]
+export const WHISPER_ITALIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[797]
+export const WHISPER_ITALIAN_TINY_F16: ModelConstant<'transcription'> = allModels[798]
+export const WHISPER_ITALIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[799]
+export const WHISPER_JAPANESE_BASE_F16: ModelConstant<'transcription'> = allModels[800]
+export const WHISPER_JAPANESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[801]
+export const WHISPER_JAPANESE_TINY_F16: ModelConstant<'transcription'> = allModels[802]
+export const WHISPER_JAPANESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[803]
+export const WHISPER_NORWEGIAN_TINY: ModelConstant<'transcription'> = allModels[804]
+export const WHISPER_PORTUGUESE_BASE_F16: ModelConstant<'transcription'> = allModels[805]
+export const WHISPER_PORTUGUESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[806]
+export const WHISPER_PORTUGUESE_TINY_F16: ModelConstant<'transcription'> = allModels[807]
+export const WHISPER_PORTUGUESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[808]
+export const WHISPER_RUSSIAN_BASE_F16: ModelConstant<'transcription'> = allModels[809]
+export const WHISPER_RUSSIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[810]
+export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModels[811]
+export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[812]
+export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[813]
+export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[814]
+export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[815]
+export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[816]
 
 /** @deprecated Use `WAN2_1_I2V_14B_480P_Q4_K_M`. Loads the same model. */
 export const WAN2_1_I2V_14B_Q4_K_M: ModelConstant<'image'> = {
@@ -22679,114 +22739,114 @@ export const WAN2_1_I2V_14B_Q4_K_M_1: ModelConstant<'image'> = {
 
 /** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
 export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = {
-  ...allModels[138],
+  ...allModels[141],
   name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M: ModelConstant<'chat'> = {
-  ...allModels[139],
+  ...allModels[142],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0: ModelConstant<'chat'> = {
-  ...allModels[140],
+  ...allModels[143],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0'
 }
 
 /** @deprecated Use `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
 export const MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = {
-  ...allModels[141],
+  ...allModels[144],
   name: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1: ModelConstant<'chat'> = {
-  ...allModels[142],
+  ...allModels[145],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1'
 }
 
 /** @deprecated Use `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`. Loads the same model. */
 export const VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1: ModelConstant<'chat'> = {
-  ...allModels[143],
+  ...allModels[146],
   name: 'VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1'
 }
 
 /** @deprecated Use `OCR_DOCTR_RECOGNIZER`. Loads the same model. */
-export const OCR_DOCTR: ModelConstant<'ocr'> = { ...allModels[657], name: 'OCR_DOCTR' }
+export const OCR_DOCTR: ModelConstant<'ocr'> = { ...allModels[660], name: 'OCR_DOCTR' }
 
 /** @deprecated Use `OCR_DOCTR_DETECTOR`. Loads the same model. */
-export const OCR_DOCTR_1: ModelConstant<'ocr'> = { ...allModels[658], name: 'OCR_DOCTR_1' }
+export const OCR_DOCTR_1: ModelConstant<'ocr'> = { ...allModels[661], name: 'OCR_DOCTR_1' }
 
 /** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`. Loads the same model. */
 export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE: ModelConstant<'speech'> = {
-  ...allModels[727],
+  ...allModels[730],
   name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`. Loads the same model. */
 export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1: ModelConstant<'speech'> = {
-  ...allModels[728],
+  ...allModels[731],
   name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE: ModelConstant<'speech'> = {
-  ...allModels[729],
+  ...allModels[732],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE_1: ModelConstant<'speech'> = {
-  ...allModels[730],
+  ...allModels[733],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE_2: ModelConstant<'speech'> = {
-  ...allModels[731],
+  ...allModels[734],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2'
 }
 
 /** @deprecated Use `WHISPER_TINY_ACFT_Q8_0`. Loads the same model. */
 export const WHISPER_Q8_0: ModelConstant<'transcription'> = {
-  ...allModels[812],
+  ...allModels[815],
   name: 'WHISPER_Q8_0'
 }
 
 /** @deprecated Use `WHISPER_TINY_EN_ACFT_Q8_0`. Loads the same model. */
 export const WHISPER_Q8_0_1: ModelConstant<'transcription'> = {
-  ...allModels[813],
+  ...allModels[816],
   name: 'WHISPER_Q8_0_1'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_1: ModelConstant<'speech'> = {
-  ...allModels[699],
+  ...allModels[702],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_1'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_2: ModelConstant<'speech'> = {
-  ...allModels[700],
+  ...allModels[703],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_2'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_3: ModelConstant<'speech'> = {
-  ...allModels[701],
+  ...allModels[704],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_3'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_4: ModelConstant<'speech'> = {
-  ...allModels[702],
+  ...allModels[705],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_4'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_5: ModelConstant<'speech'> = {
-  ...allModels[703],
+  ...allModels[706],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_5'
 }

@@ -67,6 +67,7 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'cancel',
   'closeSession',
   'deleteCache',
+  'cleanupStorage',
   'getLoadedModelInfo',
   'getModelInfo',
   'getRuntimeCapabilities',

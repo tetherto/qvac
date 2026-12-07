@@ -3,7 +3,8 @@ import { unlinkSync, type Dirent } from 'node:fs'
 import { mkdir, readdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { deleteCache } from '@qvac/sdk'
+import { deleteCache, getAppFolderName } from '@qvac/sdk'
+import { CLI_APP_NAME } from '@/app-name'
 
 // Every cache key this server names starts with this, so retention can tell
 // them apart. `/v1/responses` and `/v1/chat/completions` share it: one quota
@@ -122,7 +123,9 @@ export function createNamedKvCacheRetention(
   opts: NamedKvCacheRetentionOptions
 ): NamedKvCacheRetention {
   // The same home the Node SDK gives its worker: Snap's HOME can be revision-scoped.
-  const dir = opts.dir ?? join(process.env['SNAP_USER_COMMON'] || homedir(), '.qvac', 'kv-cache')
+  // Resolved on first use: the server sets its app name after this module loads.
+  let resolvedDir: string | undefined
+  const kvDir = () => (resolvedDir ??= opts.dir ?? defaultKvCacheDir())
   const maxBytes = opts.maxBytes ?? 4 * GiB
   const idleTtlMs = opts.idleTtlMs ?? 24 * HOUR_MS
   const sweepIntervalMs = opts.sweepIntervalMs ?? 5 * 60 * 1000
@@ -131,7 +134,7 @@ export function createNamedKvCacheRetention(
     opts.deleteKey ?? ((kvCacheKey: string) => deleteCache({ kvCacheKey }).then(() => undefined))
   const pid = opts.pid ?? process.pid
   const isAlive = opts.isAlive ?? processAlive
-  const leases = join(dir, '.responses-leases')
+  const leasesDir = () => join(kvDir(), '.responses-leases')
   const leaseStaleMs = opts.leaseStaleMs ?? 2 * 60 * 1000
   let leaseSeq = 0
   const keyShape = new RegExp(`^${opts.prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[0-9a-f]{64}$`)
@@ -149,7 +152,7 @@ export function createNamedKvCacheRetention(
   // directory so nothing ever removes a folder another process is writing into.
   async function liveFiles(key: string, kind: 'lease' | 'sweep'): Promise<string[]> {
     const prefix = `${key}.${kind}-`
-    const names = (await gone(() => readdir(leases))) ?? []
+    const names = (await gone(() => readdir(leasesDir()))) ?? []
     const live: string[] = []
     for (const name of names) {
       if (name.startsWith(prefix) && (await keepIfLive(name))) live.push(name)
@@ -160,24 +163,24 @@ export function createNamedKvCacheRetention(
   // Removes the file unless its process is alive and refreshed it recently.
   async function keepIfLive(name: string): Promise<boolean> {
     const owner = Number(/\.(?:lease|sweep)-(\d+)/.exec(name)?.[1])
-    const info = await gone(() => stat(join(leases, name)))
+    const info = await gone(() => stat(join(leasesDir(), name)))
     if (!info) return false
     if (isAlive(owner) && now() - info.mtimeMs <= leaseStaleMs) return true
-    await unlink(join(leases, name)).catch(() => undefined)
+    await unlink(join(leasesDir(), name)).catch(() => undefined)
     return false
   }
 
   // A crashed request can leave a lease on a key that never got a cache
   // folder, which no later lookup or sweep of that key would reach.
   async function pruneLeases(): Promise<void> {
-    for (const name of (await gone(() => readdir(leases))) ?? []) await keepIfLive(name)
+    for (const name of (await gone(() => readdir(leasesDir()))) ?? []) await keepIfLive(name)
   }
 
   async function acquire(key: string): Promise<() => void> {
     while (deleting.has(key)) await deleting.get(key)!.catch(() => undefined)
     inUse.set(key, (inUse.get(key) ?? 0) + 1)
     owned.add(key)
-    const lease = join(leases, `${key}.lease-${pid}-${leaseSeq++}`)
+    const lease = join(leasesDir(), `${key}.lease-${pid}-${leaseSeq++}`)
     let stopRefresh: (() => void) | undefined
     const release = (): void => {
       stopRefresh?.()
@@ -191,7 +194,7 @@ export function createNamedKvCacheRetention(
       else inUse.delete(key)
     }
     try {
-      await mkdir(leases, { recursive: true })
+      await mkdir(leasesDir(), { recursive: true })
       await writeFile(lease, '')
       stopRefresh = keepFresh(lease)
       // Another process may be deleting this key; wait until it has finished.
@@ -221,8 +224,8 @@ export function createNamedKvCacheRetention(
   // Marks the key as being deleted by this process. Null when a live process
   // holds a lease on it or another process is already sweeping it.
   async function claim(key: string): Promise<(() => Promise<void>) | null> {
-    const marker = join(leases, `${key}.sweep-${pid}`)
-    await mkdir(leases, { recursive: true })
+    const marker = join(leasesDir(), `${key}.sweep-${pid}`)
+    await mkdir(leasesDir(), { recursive: true })
     try {
       await writeFile(marker, '', { flag: 'wx' })
     } catch {
@@ -250,7 +253,7 @@ export function createNamedKvCacheRetention(
   async function entries(): Promise<CacheEntry[]> {
     let dirents: Dirent[]
     try {
-      dirents = await readdir(dir, { withFileTypes: true })
+      dirents = await readdir(kvDir(), { withFileTypes: true })
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []
       throw err
@@ -258,7 +261,7 @@ export function createNamedKvCacheRetention(
     const out: CacheEntry[] = []
     for (const dirent of dirents) {
       if (!dirent.isDirectory() || !keyShape.test(dirent.name)) continue
-      const usage = await folderUsage(join(dir, dirent.name))
+      const usage = await folderUsage(join(kvDir(), dirent.name))
       if (usage) out.push({ key: dirent.name, ...usage })
     }
     return out
@@ -278,7 +281,7 @@ export function createNamedKvCacheRetention(
     const present = new Set(caches.map((entry) => entry.key))
     for (const key of [...owned]) {
       if (present.has(key) || inUse.has(key)) continue
-      const exists = await gone(() => stat(join(dir, key)))
+      const exists = await gone(() => stat(join(kvDir(), key)))
       if (!exists && !inUse.has(key)) owned.delete(key)
     }
     // The quota covers only this server's caches, the ones it can evict: other
@@ -293,7 +296,7 @@ export function createNamedKvCacheRetention(
       // A request may have taken or refreshed the key while an earlier deletion
       // awaited, so decide on what the cache looks like now.
       if (inUse.has(entry.key)) continue
-      const current = await folderUsage(join(dir, entry.key))
+      const current = await folderUsage(join(kvDir(), entry.key))
       const mine = owned.has(entry.key)
       if (!current) {
         if (mine) total -= entry.bytes
@@ -308,7 +311,7 @@ export function createNamedKvCacheRetention(
       if (!release) continue
       // Another server may have used the key before the marker was down;
       // with it down no new turn can start, so this check is final.
-      const claimed = await folderUsage(join(dir, entry.key)).catch(async (err: unknown) => {
+      const claimed = await folderUsage(join(kvDir(), entry.key)).catch(async (err: unknown) => {
         await release()
         throw err
       })
@@ -385,6 +388,16 @@ async function gone<T>(read: () => Promise<T>): Promise<T | null> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
   }
+}
+
+/**
+ * The KV cache folder of the app this server runs as: the same home the Node SDK
+ * gives its worker (Snap's HOME can be revision-scoped), and the app name it sends.
+ */
+export function defaultKvCacheDir(): string {
+  const home = process.env['SNAP_USER_COMMON'] || homedir()
+  const appName = process.env['QVAC_APP_NAME']?.trim() || CLI_APP_NAME
+  return join(home, '.qvac', 'apps', getAppFolderName(appName), 'kv-cache')
 }
 
 export const namedKvCacheRetention = createNamedKvCacheRetention({
