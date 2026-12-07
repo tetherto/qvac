@@ -22,7 +22,7 @@
           "platform": "linux & x64"
         }
       ],
-      "version>=": "12429.1.0"
+      "version>=": "12429.2.0"
     },
     {
       "name": "qvac-lint-cpp",
