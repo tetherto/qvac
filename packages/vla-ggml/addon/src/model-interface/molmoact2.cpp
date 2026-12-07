@@ -2989,6 +2989,12 @@ bool MolmoAct2Model::infer(
     const bool* /*langMask*/, int langLen, const float* noise,
     float* actionsOut, int* nActionsOut, VlaTimingGeneric* timingOut) {
   const MolmoAct2Hparams& h = impl_->hp;
+  // Cleared first so a failed run never leaves the previous frame's map to be
+  // read as this one's.
+  {
+    const std::lock_guard<std::mutex> guard(depth_bins_mutex_);
+    last_depth_bins_.clear();
+  }
   if (images == nullptr || langTokens == nullptr || noise == nullptr ||
       actionsOut == nullptr || nActionsOut == nullptr || nImages < 1 ||
       nImages > MAX_CAMERAS || langLen < 1 || imgWidth != h.vision_image_size ||

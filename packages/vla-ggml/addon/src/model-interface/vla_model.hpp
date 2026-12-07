@@ -129,9 +129,9 @@ public:
         "setEmbodiment: this model does not support embodiment selection");
   }
 
-  // Depth codes the last successful infer() decoded, row-major over the depth
-  // grid. Empty for models without depth reasoning (hparams().depth_reasoning)
-  // and before the first run.
+  // Depth codes the last infer() decoded, row-major over the depth grid.
+  // Empty for models without depth reasoning (hparams().depth_reasoning),
+  // before the first run and after a run that failed.
   virtual std::vector<int32_t> lastDepthBins() const { return {}; }
 
   // Run a single inference. Returns true on success. On failure, the

@@ -175,7 +175,8 @@ if (model.hparams.depthReasoning) {
 
 `lastDepthBins()` returns an `Int32Array` with one code per depth cell,
 row-major over the depth grid (100 codes, each in `0..127`, for the released
-checkpoint). It is empty before the first run and replaced by each later run.
+checkpoint). It is empty before the first run and after a run that failed,
+and replaced by each later run.
 It returns `null` on a model without depth reasoning or before `load()`.
 `stats.depth_ms` is the time spent decoding the depth tokens (0 on other
 models). The converter writes the extra Think tensors and keys on its own, see
@@ -250,7 +251,7 @@ runs by passing only the real views. Check `hparams.numCameras` /
 | `padState(state, targetDim)` | Zero-pad a robot-state vector to the model's `maxStateDim`. |
 | `preprocessMolmoAct2Image(pixels, w, h)` | Turn one RGB `Uint8Array` frame (`h x w x 3`) into a MolmoAct2 patch buffer: stretch to 378x378, normalize to `[-1, 1]`, patchify to `729 x 588`. |
 | `MOLMOACT2_IMAGE_SIZE`, `MOLMOACT2_PATCH_SIZE` | MolmoAct2 input image side (378) and vision patch side (14), the sizes `preprocessMolmoAct2Image` uses. |
-| `model.lastDepthBins()` | MolmoAct2-Think only: the depth map the last completed `run()` decoded, an `Int32Array` of depth codes. Empty before the first run, `null` on other models or before `load()`. |
+| `model.lastDepthBins()` | MolmoAct2-Think only: the depth map the last `run()` decoded, an `Int32Array` of depth codes. Empty before the first run and after a failed run, `null` on other models or before `load()`. |
 Full TypeScript types in [`index.d.ts`](./index.d.ts).
 
 ## Backend Selection

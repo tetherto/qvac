@@ -762,11 +762,11 @@ class VlaModel {
     return this._backendName;
   }
 
-  // The depth map the last completed run() decoded on a MolmoAct2-Think
-  // model (`hparams.depthReasoning`): one depth code per cell, row-major over
-  // the grid. Empty before the first run, null for a model without depth
-  // reasoning or before load. Read it after awaiting run(); a later run()
-  // replaces it.
+  // The depth map the last run() decoded on a MolmoAct2-Think model
+  // (`hparams.depthReasoning`): one depth code per cell, row-major over the
+  // grid. Empty before the first run and after a run that failed, null for a
+  // model without depth reasoning or before load. Read it after awaiting
+  // run(); a later run() replaces it.
   lastDepthBins(): Int32Array | null {
     if (!this._handle) {
       return null;
