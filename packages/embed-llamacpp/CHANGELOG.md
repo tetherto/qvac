@@ -9,8 +9,11 @@
   `laya.d.ts` entry and the native `createLayaInstance`. Laya runs in
   `@qvac/decision-ggml`, through `DecisionEngine`, which needs GGUFs from
   upstream llama.cpp's converter: the fabric-format Laya files this package
-  loaded (`general.architecture` `laya`) do not load there
-  ([#6203](https://github.com/tetherto/qvac/pull/6203)).
+  loaded (`general.architecture` `laya`) do not load there. Its answers have
+  no `answer_confidence` or `action` (`action.act_probability`), so code that
+  reads either must change; `confidence` is still reported. See
+  [Laya models](../decision-ggml/README.md#laya-models) in the decision-ggml
+  README ([#6203](https://github.com/tetherto/qvac/pull/6203)).
 
 ## [0.63.0] - 2026-12-08
 

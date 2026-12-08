@@ -18,10 +18,8 @@ interface AddonDocs {
 const ADDON_DOCS: Record<string, AddonDocs> = {
   llm: { url: `${BASE}/addons/llm-llamacpp/`, configAnchor: '#4-create-the-config-obj' },
   embeddings: { url: `${BASE}/addons/embed-llamacpp/`, configAnchor: '#4-create-config' },
-  'llamacpp-decision': {
-    url: `${BASE}/addons/embed-llamacpp/`,
-    configAnchor: '#4-create-config'
-  },
+  // Decision models run in @qvac/decision-ggml, which has no addon page.
+  'llamacpp-decision': { url: `${BASE}/sdk/ai-capabilities/decisions/` },
   whisper: {
     url: `${BASE}/addons/transcription-whispercpp/`,
     configAnchor: '#2-configure-transcription-parameters'
