@@ -44,15 +44,40 @@ function expoBareKitBareStowDir(dir: string): string {
   return path.dirname(createRequire(path.join(dir, 'package.json')).resolve('bare-stow/package'))
 }
 
-function assertExpoBareKitSupported(dir: string) {
+/**
+ * The minimum bare-stow expo-bare-kit links Bare Kit with. expo-bare-kit
+ * minifies the worker, and only Bare 1.40 and later read every name a minified
+ * CommonJS module exports. bare-stow 0.4.0 and 0.4.1 accept bare-kit-swift
+ * 2.5.0, which runs Bare 1.39; 0.4.2 requires 2.6.0.
+ */
+const MIN_EXPO_BARE_KIT_BARE_STOW_VERSION = '0.4.2'
+
+function packageVersion(dir: string): unknown {
   const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
     version?: unknown
   }
-  if (typeof version === 'string' && semver.gte(version, MIN_EXPO_BARE_KIT_VERSION)) return
-  throw new Error(
-    `QVAC: expo-bare-kit ${String(version)} is installed, but @qvac/sdk/expo-plugin needs ` +
-      `${MIN_EXPO_BARE_KIT_VERSION} or later to add the SDK worker to it. Upgrade expo-bare-kit.`
-  )
+  return version
+}
+
+function assertExpoBareKitSupported(dir: string, bareStowDir: string) {
+  const version = packageVersion(dir)
+  if (typeof version !== 'string' || semver.lt(version, MIN_EXPO_BARE_KIT_VERSION)) {
+    throw new Error(
+      `QVAC: expo-bare-kit ${String(version)} is installed, but @qvac/sdk/expo-plugin needs ` +
+        `${MIN_EXPO_BARE_KIT_VERSION} or later to add the SDK worker to it. Upgrade expo-bare-kit.`
+    )
+  }
+  const bareStowVersion = packageVersion(bareStowDir)
+  if (
+    typeof bareStowVersion !== 'string' ||
+    semver.lt(bareStowVersion, MIN_EXPO_BARE_KIT_BARE_STOW_VERSION)
+  ) {
+    throw new Error(
+      `QVAC: expo-bare-kit links Bare Kit with bare-stow ${String(bareStowVersion)}, which ` +
+        `accepts a bare-kit-swift that cannot load the SDK worker. Update bare-stow to ` +
+        `${MIN_EXPO_BARE_KIT_BARE_STOW_VERSION} or later, for example by refreshing the lockfile.`
+    )
+  }
 }
 
 /**
@@ -66,11 +91,9 @@ function withExpoBareKit(
   options: MobileBundleOptions & { projectRoot: string; expoBareKitDir: string }
 ): ExpoConfig {
   const { projectRoot, expoBareKitDir, ...bundleOptions } = options
-  assertExpoBareKitSupported(expoBareKitDir)
-  const linker = {
-    name: 'expo-bare-kit',
-    bareStowDir: expoBareKitBareStowDir(expoBareKitDir)
-  } as const
+  const bareStowDir = expoBareKitBareStowDir(expoBareKitDir)
+  assertExpoBareKitSupported(expoBareKitDir, bareStowDir)
+  const linker = { name: 'expo-bare-kit', bareStowDir } as const
 
   config = withPlugins(config, [
     [

@@ -2282,9 +2282,9 @@ importers:
       apache-arrow:
         specifier: ^18.1.0
         version: 18.1.0
-      bare-module:
-        specifier: ^7.2.1
-        version: 7.2.1(bare-buffer@3.6.2)
+      bare-module-lexer:
+        specifier: ^1.8.0
+        version: 1.8.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-readline:
         specifier: ^1.2.0
         version: 1.3.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
@@ -7387,16 +7387,8 @@ packages:
   bare-mime@1.0.0:
     resolution: {integrity: sha512-lUOswzBkfqham4zjLDueKOd4Qj3gS56BiZ3q2f0g0adoFhF+HFNupvTUfZBWoicl7fWJ7Hp2RUZjmkY47dxxOQ==}
 
-  bare-module-lexer@1.6.3:
-    resolution: {integrity: sha512-NQY7cnPV3GZlHJphX4nXmPdNPER/Tp17pVi9/he2ODw/GNZ7FXzrZlrS7WMF8zbtWigqW/NMc9aQc2BH8UJXqA==}
-    peerDependencies:
-      bare-buffer: '*'
-    peerDependenciesMeta:
-      bare-buffer:
-        optional: true
-
-  bare-module-lexer@1.7.0:
-    resolution: {integrity: sha512-LD5eiVhDyiMRfMtxK3E+0SeL95nkLNl37YUccXWEaErmfkJi596OECtUoH3X+YPomthwW2oQEch9c7aOOJ4ePA==}
+  bare-module-lexer@1.8.0:
+    resolution: {integrity: sha512-675b/nRMRQWKzm6NqNW/o14W+tkurkncCcJd/IgGJONePT7f26nvGLbFt+BBitUPwdJrYBgb9RH0dZbJ/cx5/w==}
     engines: {bare: '>=1.0.0', node: ^22.21.0 || >=24.9.0}
     peerDependencies:
       bare-buffer: '*'
@@ -7417,17 +7409,6 @@ packages:
     peerDependencies:
       bare-url: '*'
     peerDependenciesMeta:
-      bare-url:
-        optional: true
-
-  bare-module-traverse@2.5.9:
-    resolution: {integrity: sha512-cAkJxUYfdaBvYS1N8g8evHmNNDtJD+PbZYXLBxF9Plg8EantwmUMwFe2EGFw96+VcVo2ot/8aIX+4aedH44NCg==}
-    peerDependencies:
-      bare-buffer: '*'
-      bare-url: '*'
-    peerDependenciesMeta:
-      bare-buffer:
-        optional: true
       bare-url:
         optional: true
 
@@ -7476,15 +7457,6 @@ packages:
   bare-module@6.4.0:
     resolution: {integrity: sha512-Yn4V5g5EqGQL4LYUOmt7fjKzj2JPWyJOqE3lPoeZwfUH5rk4CKUfZj6JhDwbzhBYCqqmUgjgQ5aY8cihAPILLA==}
     engines: {bare: '>=1.29.4'}
-    peerDependencies:
-      bare-buffer: '*'
-    peerDependenciesMeta:
-      bare-buffer:
-        optional: true
-
-  bare-module@7.2.1:
-    resolution: {integrity: sha512-7Mup6QLZCqhc0m72YnQvplwrB8tfWLjgTlrfmEH+FaUsYGheD7hF8T8dw0Gmv2jfZw48hWDB89U6mg4DRKN2FQ==}
-    engines: {bare: '>=1.32.0'}
     peerDependencies:
       bare-buffer: '*'
     peerDependenciesMeta:
@@ -19065,15 +19037,7 @@ snapshots:
 
   bare-mime@1.0.0: {}
 
-  bare-module-lexer@1.6.3(bare-buffer@3.6.2)(bare-url@2.5.4):
-    dependencies:
-      require-addon: 1.2.0(bare-url@2.5.4)
-    optionalDependencies:
-      bare-buffer: 3.6.2
-    transitivePeerDependencies:
-      - bare-url
-
-  bare-module-lexer@1.7.0(bare-buffer@3.6.2)(bare-url@2.4.6):
+  bare-module-lexer@1.8.0(bare-buffer@3.6.2)(bare-url@2.4.6):
     dependencies:
       require-addon: 1.2.0(bare-url@2.4.6)
     optionalDependencies:
@@ -19081,7 +19045,7 @@ snapshots:
     transitivePeerDependencies:
       - bare-url
 
-  bare-module-lexer@1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4):
+  bare-module-lexer@1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4):
     dependencies:
       require-addon: 1.2.0(bare-url@2.5.4)
     optionalDependencies:
@@ -19113,22 +19077,12 @@ snapshots:
     optionalDependencies:
       bare-url: 2.5.4
 
-  bare-module-traverse@2.5.9(bare-buffer@3.6.2)(bare-url@2.5.4):
-    dependencies:
-      bare-addon-resolve: 1.10.1(bare-url@2.5.4)
-      bare-mime: 1.0.0
-      bare-module-lexer: 1.6.3(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-resolve: 1.12.4(bare-url@2.5.4)
-    optionalDependencies:
-      bare-buffer: 3.6.2
-      bare-url: 2.5.4
-
   bare-module-traverse@2.7.1(bare-buffer@3.6.2)(bare-url@2.5.4):
     dependencies:
       bare-addon-resolve: 1.10.1(bare-url@2.5.4)
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-mime: 1.0.0
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-module-resolve: 1.12.4(bare-url@2.5.4)
     optionalDependencies:
       bare-buffer: 3.6.2
@@ -19139,7 +19093,7 @@ snapshots:
       bare-addon-resolve: 1.11.1(bare-url@2.5.4)
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-mime: 1.0.0
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-module-resolve: 1.12.4(bare-url@2.5.4)
     optionalDependencies:
       bare-buffer: 3.6.2
@@ -19151,7 +19105,7 @@ snapshots:
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-host-parser: 1.0.0
       bare-mime: 1.0.0
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.4.6)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-module-resolve: 1.12.6(bare-url@2.4.6)
     optionalDependencies:
       bare-buffer: 3.6.2
@@ -19163,7 +19117,7 @@ snapshots:
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-host-parser: 1.0.0
       bare-mime: 1.0.0
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-module-resolve: 1.12.6(bare-url@2.5.4)
     optionalDependencies:
       bare-buffer: 3.6.2
@@ -19172,7 +19126,7 @@ snapshots:
   bare-module@5.0.3(bare-buffer@3.6.2):
     dependencies:
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-lexer: 1.6.3(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-module-resolve: 1.12.4(bare-url@2.5.4)
       bare-path: 3.1.2
       bare-url: 2.5.4
@@ -19182,31 +19136,18 @@ snapshots:
   bare-module@6.4.0(bare-buffer@3.6.2):
     dependencies:
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-lexer: 1.6.3(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-module-resolve: 1.12.4(bare-url@2.5.4)
       bare-path: 3.1.1
       bare-type-stripper: 0.1.4(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-url: 2.5.4
-    optionalDependencies:
-      bare-buffer: 3.6.2
-
-  bare-module@7.2.1(bare-buffer@3.6.2):
-    dependencies:
-      bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-resolve: 1.12.4(bare-url@2.5.4)
-      bare-module-traverse: 2.5.9(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-path: 3.1.1
-      bare-type-stripper: 0.1.4(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-url: 2.5.4
-      promaphore: 1.0.0
     optionalDependencies:
       bare-buffer: 3.6.2
 
   bare-module@7.5.0(bare-buffer@3.6.2):
     dependencies:
       bare-bundle: 1.11.0(bare-buffer@3.6.2)(bare-url@2.5.4)
-      bare-module-lexer: 1.7.0(bare-buffer@3.6.2)(bare-url@2.5.4)
+      bare-module-lexer: 1.8.0(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-module-resolve: 1.12.6(bare-url@2.5.4)
       bare-module-traverse: 2.7.1(bare-buffer@3.6.2)(bare-url@2.5.4)
       bare-path: 3.1.1
