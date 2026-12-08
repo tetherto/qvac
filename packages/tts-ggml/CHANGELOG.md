@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The speech engines move from `cbba0e2ef` to
+  [`ee2b8a9a1`](https://github.com/tetherto/qvac-fabric-llm.cpp/commit/ee2b8a9a138d4ae77942f97d895aa2687e75839a),
+  the commit of the `qvac-fabric-llm.cpp` tag `v12032.5.0`. A tag commit stays
+  available if the `temp-12032` branch is rewritten.
+- With `QVAC_COREML_CACHE_DIR` set, macOS 15 or later builds the Supertonic
+  1, 2 and 3 vocoder Core ML sidecar from the GGUF's own vocoder weights, for
+  every quantisation tier, when no `<model>-vocoder.mlmodelc` sits next to the
+  GGUF ([qvac-fabric-llm.cpp#633](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/633)).
+  The vocoder runs on ggml until the sidecar is ready, and the sidecar is kept
+  in that directory for later loads. Max and Ultra chips skip generation,
+  because their GPU runs the ggml vocoder faster. This package passes no Core
+  ML options yet, so the variable is the only way to turn generation on.
+- A prebuilt `<model>-vocoder.mlmodelc` next to a Supertonic GGUF now loads in
+  the background: on macOS a call runs the vocoder on ggml until the sidecar
+  is ready, on iOS it waits for it.
+- With `QVAC_COREML_CACHE_DIR` set, the engine's fit charges the generated
+  Parler DAC 969 MiB of Core ML memory (was 963 MiB), and a cold Neural Engine
+  load of it waits for 1,436 MiB of free memory (was 1,027 MiB). Both follow
+  the largest values measured on the fabric macOS CI runners.
+
 ## [0.20.0] - 2026-12-08
 
 ### Changed
