@@ -70,6 +70,8 @@ const kvCacheSchema = z.union([
   z.string().min(1, 'KV cache key cannot be empty string')
 ])
 
+export const reasoningEffortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
 export const generationParamsSchema = z
   .object({
     temperature: z.number().optional().describe('Sampling temperature (typically 0–2).'),
@@ -98,8 +100,7 @@ export const generationParamsSchema = z
       .describe(
         "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
       ),
-    reasoningEffort: z
-      .enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+    reasoningEffort: reasoningEffortSchema
       .optional()
       .describe(
         "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
@@ -535,6 +536,7 @@ export const toolCallbackResultSchema = z.object({
   error: z.string().optional()
 })
 
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>
 export type GenerationParams = z.infer<typeof generationParamsSchema>
 export type CompletionParams = z.infer<typeof completionParamsSchema>
 export type ToolDialect = z.infer<typeof toolDialectSchema>

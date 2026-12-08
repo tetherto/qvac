@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TOOL_SEARCH_NAME, type Tool } from '@qvac/sdk'
+import { reasoningEffortSchema, type ReasoningEffort } from '@qvac/sdk/schemas'
 
 // ─── Wire-shape zod building blocks ────────────────────────────────────
 
@@ -18,11 +19,9 @@ export const modelObject = z.object({
   owned_by: z.string()
 })
 
-export const reasoningEffort = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-
 // OpenAI accepts `none`, but the SDK has no such level. The server turns
 // `none` into `reasoningBudget: 0`, which switches reasoning off.
-export const requestReasoningEffort = z.enum(['none', ...reasoningEffort.options])
+export const requestReasoningEffort = z.enum(['none', ...reasoningEffortSchema.options])
 
 export const responseFormat = z.union([
   z.object({ type: z.literal('text') }),
@@ -171,7 +170,7 @@ export interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: -1 | 0
-  reasoningEffort?: z.infer<typeof reasoningEffort>
+  reasoningEffort?: ReasoningEffort
   /** `auto` | `none` | `required` | a declared tool's name. */
   toolChoice?: string
   parallelToolCalls?: boolean
