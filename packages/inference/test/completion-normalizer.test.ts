@@ -2548,6 +2548,20 @@ test('bare JSON streaming: braces inside a long open call do not force rescans',
   t.is(events.filter((e) => e.type === 'toolCall').length, 1)
 })
 
+test('bare JSON streaming: finished calls are not rescanned as more arrive', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL], toolDialect: 'hermes' })
+  )
+  const started = Date.now()
+  const events: CompletionEvent[] = []
+  for (let i = 0; i < 5_000; i++) {
+    events.push(...n.push('{"name": "echo", "arguments": {"msg": "hi"}}'), ...n.push('; '))
+  }
+  events.push(...n.finish({ stopReason: 'eos' }))
+  t.ok(Date.now() - started < 1000, 'linear in the number of calls')
+  t.is(events.filter((e) => e.type === 'toolCall').length, 5_000)
+})
+
 test('bare JSON streaming: a call opening with "type" is held however it is split', (t) => {
   const text = '{"type": "function", "name": "get_weather", "parameters": {"city": "Paris"}}'
   for (const size of PIECE_SIZES) {

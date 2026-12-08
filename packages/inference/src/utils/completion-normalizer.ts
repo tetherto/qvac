@@ -344,7 +344,12 @@ type BareJsonScan = {
   kind: 'calls' | 'pending' | 'undecided' | 'text'
   openAt: number
   textAt?: number
+  // Where the last finished call ends, and the calls up to there: a later scan
+  // of the same text, grown at the end, resumes there.
+  scanned: BareJsonProgress
 }
+
+type BareJsonProgress = { at: number; calls: number }
 
 // Leading whitespace and call separators, as text that follows earlier calls has.
 const LEADING_SEPARATORS = /^[\s;,]+/
@@ -358,31 +363,36 @@ function scanBareJsonCalls(
   text: string,
   tools: readonly Tool[],
   envelopes: boolean,
-  followsCalls = false
+  followsCalls = false,
+  from: BareJsonProgress = { at: 0, calls: 0 }
 ): BareJsonScan {
-  let calls = 0
-  let i = 0
+  let calls = from.calls
+  let i = from.at
+  let scanned = from
   while (i < text.length) {
     const ch = text[i]!
     if (/\s/.test(ch) || ((calls > 0 || followsCalls) && (ch === ';' || ch === ','))) {
       i++
       continue
     }
-    if (ch !== '{') return { kind: 'text', openAt: -1, ...(calls > 0 && { textAt: i }) }
+    if (ch !== '{') {
+      return { kind: 'text', openAt: -1, scanned, ...(calls > 0 && { textAt: i }) }
+    }
     const end = jsonObjectEnd(text, i)
     if (end === -1) {
-      if (text.length - i > MAX_TOOL_FRAME_CHARS) return { kind: 'text', openAt: -1 }
+      if (text.length - i > MAX_TOOL_FRAME_CHARS) return { kind: 'text', openAt: -1, scanned }
       const head = checkOpenCallHead(text.slice(i), tools, envelopes)
-      return { kind: head === 'ok' ? 'pending' : head, openAt: i }
+      return { kind: head === 'ok' ? 'pending' : head, openAt: i, scanned }
     }
     const object = text.slice(i, end)
     if (!isDeclaredJsonCall(object, tools, envelopes) && !isBrokenJsonCall(object, tools)) {
-      return { kind: 'text', openAt: -1 }
+      return { kind: 'text', openAt: -1, scanned }
     }
     calls++
     i = end
+    scanned = { at: end, calls }
   }
-  return { kind: calls > 0 ? 'calls' : 'undecided', openAt: -1 }
+  return { kind: calls > 0 ? 'calls' : 'undecided', openAt: -1, scanned }
 }
 
 // Bracket depth of an object still open, kept as text arrives so a long call
@@ -466,6 +476,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // The answer so far, held while it may be bare JSON calls.
   let bareJsonBuffer = ''
   let bareJsonOpenObject: OpenObject | null = null
+  // How far `bareJsonBuffer` was scanned; reset whenever it is not only grown.
+  let bareJsonScanned: BareJsonProgress | undefined
   // Bare calls were followed by reasoning: more bare calls may come after it.
   let bareJsonResumes = false
   // Reasoning not captured streams as text, `<think>` and all; the answer after
@@ -586,6 +598,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           const keep = trailingPartialMarkerLen(rest, [THINK_CLOSE])
           pushRawThinking(events, rest.slice(0, rest.length - keep))
           bareJsonBuffer = rest.slice(rest.length - keep)
+          bareJsonScanned = undefined
           return ''
         }
         pushRawThinking(events, rest.slice(0, close + THINK_CLOSE.length))
@@ -595,6 +608,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       const start = rest.trimStart()
       if (start.length < THINK_OPEN.length && THINK_OPEN.startsWith(start)) {
         bareJsonBuffer = rest
+        bareJsonScanned = undefined
         return ''
       }
       if (!start.startsWith(THINK_OPEN)) {
@@ -626,6 +640,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     if (bareJsonPossible && rawThinkingPasses && contentParts.length === rawThinkingParts) {
       const held = bareJsonBuffer
       bareJsonBuffer = ''
+      bareJsonScanned = undefined
       normalized = passRawThinking(events, held + normalized)
       if (!normalized) return
     }
@@ -640,7 +655,14 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       let scan: BareJsonScan['kind'] = 'text'
       if (opensAnswer && stillOpen) scan = 'pending'
       else if (opensAnswer) {
-        const result = scanBareJsonCalls(held, config.tools, envelopeCalls, bareJsonResumes)
+        const result = scanBareJsonCalls(
+          held,
+          config.tools,
+          envelopeCalls,
+          bareJsonResumes,
+          bareJsonScanned
+        )
+        bareJsonScanned = result.scanned
         scan = result.kind
         bareJsonOpenObject = result.kind === 'pending' ? trackOpenObject(held, result.openAt) : null
         const after = result.textAt === undefined ? '' : held.slice(result.textAt)
@@ -655,6 +677,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           }
           // Reasoning after calls, as text: the calls stay held across it.
           bareJsonBuffer = held.slice(0, result.textAt)
+          bareJsonScanned = undefined
           const attempted = settleBareJsonCalls(events, false)
           bareJsonResumes = attempted || trailingCalls.active
           bareJsonPossible = bareJsonResumes
@@ -671,6 +694,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       bareJsonResumes = false
       bareJsonOpenObject = null
       bareJsonBuffer = ''
+      bareJsonScanned = undefined
       normalized = held
     }
     if (trailingCalls.active) {
@@ -1305,6 +1329,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           // Whitespace before a reasoning block stays before it; the answer after can still be calls.
           pushContent(events, bareJsonBuffer)
           bareJsonBuffer = ''
+          bareJsonScanned = undefined
           rawThinkingParts = contentParts.length
         }
 
@@ -1406,6 +1431,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     const raw = bareJsonBuffer
     const resumed = bareJsonResumes
     bareJsonBuffer = ''
+    bareJsonScanned = undefined
     bareJsonPossible = false
     bareJsonResumes = false
     bareJsonOpenObject = null
