@@ -79,12 +79,18 @@ declare namespace VlaModel {
         chunkSize: number;
         actionDim: number;
         maxActionDim: number;
+        /**
+         * Longest `state` the model takes. For Diffusion Policy it is the exact
+         * packed low-dim obs length, and `state` must have that length.
+         */
         maxStateDim: number;
         tokenizerMaxLength: number;
         visionImageSize: number;
         /**
          * Number of camera views the model accepts. 2 for SmolVLA, up to 3 for
-         * π₀.₅. Optional for back-compat — older addon builds may omit it.
+         * π₀.₅. For Diffusion Policy it is the number of image buffers, one per
+         * obs frame of every camera. Optional for back-compat, older addon builds
+         * may omit it.
          */
         numCameras?: number;
         /**
