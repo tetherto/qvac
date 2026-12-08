@@ -13,6 +13,7 @@ const { readWavAsFloat32, createWav, resampleLinear } = require('../utils/wav-he
 const { TTS_TEST_THREADS } = require('../utils/testThreads')
 const { NO_GPU, GPU_ONLY_USE_GPU } = require('../utils/gpuOnly')
 const { assertMossBackend } = require('../utils/mossBackend')
+const { requireFixture } = require('../utils/requiredFixtures')
 const {
   createMossGpuValidation,
   ENCODER_RE,
@@ -36,7 +37,11 @@ const INT16_FULL_SCALE = 32767
 const PINNED_GPU_BACKEND = (proc.env && proc.env.TTS_CPP_GPU_BACKEND) || ''
 
 const modelDir = (proc.env && proc.env[MODEL_DIR_ENV]) || ''
-const skipWithoutModels = modelDir === ''
+const skipWithoutModels = !requireFixture(
+  'moss',
+  modelDir !== '',
+  `set ${MODEL_DIR_ENV} to the MOSS-TTS bundle`
+)
 const sourceAudio = resolveRefWavPath({})
 const validation = createMossGpuValidation(proc.env || {}, sourceAudio, GPU_ONLY_USE_GPU)
 

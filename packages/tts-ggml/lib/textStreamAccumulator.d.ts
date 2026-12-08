@@ -6,6 +6,11 @@ export interface TextStreamAccumulatorOptions {
     maxBufferScalars?: number;
     flushAfterMs?: number;
     language?: string;
+    /**
+     * Stops the accumulator: the source is no longer pulled, buffered text and
+     * the idle flush are dropped, and the stream ends.
+     */
+    signal?: AbortSignal;
 }
 export declare function splitGraphemeHead(value: string, count: number): {
     head: string;
