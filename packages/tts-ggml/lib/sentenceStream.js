@@ -440,11 +440,14 @@ class SentenceStreamer {
         });
         // Dispatch may fail before the completion promise is awaited.
         void done.catch(() => { });
-        await this.host.dispatchJob({
+        const started = await this.host.dispatchJob({
             type: "text",
             input: text,
             ...(context.jobFields ?? {}),
-        });
+        }, () => context !== this.ctx);
+        // A stream stopped while the chunk waited dispatches nothing more.
+        if (!started)
+            return;
         await done;
     }
 }

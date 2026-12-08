@@ -1793,6 +1793,15 @@ async function ensureLavaSRDenoiserGguf(options = {}) {
   return { success: false, path: null, targetDir: requestedDir }
 }
 
+// A file the mobile test app bundled from test/mobile/testAssets, or null.
+function bundledMobileAsset(fileName) {
+  if (!isMobile || typeof global === 'undefined' || !global.assetPaths) return null
+  const asset = global.assetPaths[`../../testAssets/${fileName}`]
+  if (!asset) return null
+  const assetPath = String(asset).replace('file://', '')
+  return fs.existsSync(assetPath) ? assetPath : null
+}
+
 // Minimum plausible size of a real Cangjie5_TC TSV (the full table is ~1 MB;
 // 400 KB guards against a truncated / placeholder download).
 const CANGJIE_TSV_MIN_BYTES = 400000
@@ -1892,15 +1901,24 @@ async function ensureCangjieTsv(options = {}) {
   const cangjieJsonUrl =
     'https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5/Cangjie5_TC.json'
 
-  console.log(' Downloading Cangjie5_TC.json...')
-  const dl = await ensureFileDownloaded(cangjieJsonUrl, jsonPath)
-  if (!dl.success || !fs.existsSync(jsonPath)) {
-    console.log(' Cangjie JSON download failed.')
-    return { success: false, path: null, targetDir: requestedDir }
+  // The mobile test app bundles the pinned table (ci/prepare-mobile.mjs), so a
+  // device converts that copy instead of downloading it.
+  let jsonSource = bundledMobileAsset('Cangjie5_TC.json')
+  if (jsonSource) {
+    console.log(` ✓ using bundled Cangjie JSON at ${jsonSource}`)
+  } else {
+    console.log(' Downloading Cangjie5_TC.json...')
+    const dl = await ensureFileDownloaded(cangjieJsonUrl, jsonPath)
+    if (!dl.success || !fs.existsSync(jsonPath)) {
+      console.log(' Cangjie JSON download failed.')
+      return { success: false, path: null, targetDir: requestedDir }
+    }
+    jsonSource = jsonPath
   }
 
   try {
-    const jsonBody = fs.readFileSync(jsonPath, 'utf8')
+    if (!fs.existsSync(requestedDir)) fs.mkdirSync(requestedDir, { recursive: true })
+    const jsonBody = fs.readFileSync(jsonSource, 'utf8')
     writeCangjieJsonArrayToTsv(jsonBody, tsvPath)
     const size = fs.statSync(tsvPath).size
     if (size >= CANGJIE_TSV_MIN_BYTES) {

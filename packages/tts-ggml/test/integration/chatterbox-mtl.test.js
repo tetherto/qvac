@@ -248,8 +248,9 @@ test(
       return
     }
 
-    // The test:integration model manifest stages the table, so a missing one
-    // fails: a pass here would report Chinese synthesis that never ran.
+    // The model manifest stages the table for test:integration and the mobile
+    // test app bundles it, so a missing one fails: a pass here would report
+    // Chinese synthesis that never ran.
     const cangjie = await ensureCangjieTsv({ targetDir: path.join(baseDir, 'models') })
     if (!cangjie.success) {
       t.fail(

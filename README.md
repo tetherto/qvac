@@ -282,7 +282,7 @@ The response comes back as a single JSON payload with the model's answer. Add `"
 | **Transcription** | Speech-to-text via Whisper, NVIDIA Parakeet, or MOSS-Transcribe-Diarize. | [`@qvac/asr-ggml`](packages/asr-ggml) |
 | **Speaker diarization** | Speaker turns and speaker-labelled transcripts. | [`@qvac/asr-ggml`](packages/asr-ggml) |
 | **Audio decoding** | Audio decoding to streaming PCM via FFmpeg. | [`@qvac/decoder-audio`](packages/decoder-audio) |
-| **Text-to-Speech** | Speech synthesis, voice cloning, speech-to-speech replies, and sound-effect generation. | [`@qvac/tts-ggml`](packages/tts-ggml) |
+| **Text-to-Speech** | Batch and streaming speech synthesis that an `AbortSignal` can cancel, voice cloning, speech-to-speech replies, and sound-effect generation. | [`@qvac/tts-ggml`](packages/tts-ggml) |
 | **Translation** | Neural machine translation via Fabric LLM and [Bergamot](https://browser.mt). | [`@qvac/translation-nmtcpp`](packages/translation-nmtcpp) |
 | **BCI** | Brain–computer interface transcription of neural signals to text via a Whisper backend. | [`@qvac/bci-whispercpp`](packages/bci-whispercpp) |
 | **VLA** | Vision-language-action for robot control. | [`@qvac/vla-ggml`](packages/vla-ggml) |

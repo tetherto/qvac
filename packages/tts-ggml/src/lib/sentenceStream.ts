@@ -404,7 +404,11 @@ function lowestReported(previous: number | undefined, value: number): number {
 export interface SentenceStreamHost {
   /** Opens the response the whole stream reports through; `signal` fails it on abort. */
   startJob(signal?: AbortSignal): SentenceStreamResponse;
-  dispatchJob(job: TTSJobData): Promise<void>;
+  /**
+   * Starts the chunk's native job unless `cancelled()` turns true while it
+   * waits for an earlier abort to settle; resolves to whether it started.
+   */
+  dispatchJob(job: TTSJobData, cancelled?: () => boolean): Promise<boolean>;
   endJob(stats: RuntimeStats | NativeStats): void;
   failJob(error: string | Error): void;
   /**
@@ -616,11 +620,16 @@ export class SentenceStreamer {
     });
     // Dispatch may fail before the completion promise is awaited.
     void done.catch(() => {});
-    await this.host.dispatchJob({
-      type: "text",
-      input: text,
-      ...(context.jobFields ?? {}),
-    });
+    const started = await this.host.dispatchJob(
+      {
+        type: "text",
+        input: text,
+        ...(context.jobFields ?? {}),
+      },
+      () => context !== this.ctx,
+    );
+    // A stream stopped while the chunk waited dispatches nothing more.
+    if (!started) return;
     await done;
   }
 }

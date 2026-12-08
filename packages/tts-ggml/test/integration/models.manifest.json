@@ -251,7 +251,8 @@
       "bytes": 1920163,
       "sha256": "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c",
       "targets": [
-        "test:integration"
+        "test:integration",
+        "test:mobile"
       ],
       "skip": [
         "darwin-x64"

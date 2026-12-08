@@ -14,7 +14,7 @@ import {
   createJobHandler,
   getApiDefinition as inferGetApiDefinition,
   type JobHandler,
-  type QvacResponse,
+  QvacResponse,
 } from "@qvac/infer-base";
 
 import {
@@ -131,6 +131,8 @@ class TTSGgml {
    * dispatched and native reports are not routed.
    */
   private _abortSettling: Promise<void> | null = null;
+  /** The last non-Pocket reload; the next one starts after it has settled. */
+  private _reloading: Promise<void> = Promise.resolve();
   private readonly _nativeJobs = new NativeJobTracker();
   /** Everything resolved from the constructor options; reload rewrites parts of it. */
   private readonly _setup: EngineSetup;
@@ -162,7 +164,7 @@ class TTSGgml {
     this._setup = resolveEngineSetup(options);
     this._sentenceStream = new SentenceStreamer({
       startJob: (signal) => this._startJob(signal) as SentenceStreamResponse,
-      dispatchJob: (job) => this._dispatchJob(job),
+      dispatchJob: (job, cancelled) => this._dispatchJob(job, cancelled),
       endJob: (stats) => this._events.endJob(stats),
       failJob: (error) => this._job.fail(error),
       // Audio8 and MOSS report `tokensPerSecond` as codec frames per second,
@@ -335,6 +337,8 @@ class TTSGgml {
         flushAfterMs: streamOptions.flushAfterMs,
         sentenceDelimiter: streamOptions.sentenceDelimiter,
         language: this._setup.config.language,
+        // An abort stops the accumulator from pulling and buffering the source.
+        signal: options?.signal,
       });
     }
     return this._startExclusive(() => {
@@ -360,10 +364,15 @@ class TTSGgml {
 
   /**
    * Opens the job's response. An abort fails it with the signal's reason and
-   * stops the native work it started.
+   * stops the native work it started. An already-aborted request gets a
+   * response of its own, so it never replaces the active one.
    */
   private _startJob(signal: AbortSignal | undefined): QvacResponse<unknown> {
-    if (!signal || signal.aborted) return this._job.start({ signal });
+    if (signal?.aborted) {
+      // Nothing native ever runs for it, so its cancel has nothing to stop.
+      return new QvacResponse({ cancelHandler: () => Promise.resolve(), signal });
+    }
+    if (!signal) return this._job.start();
     const opened: { response?: QvacResponse<unknown> } = {};
     // Registered before the response's own listener, so it still sees the
     // response active; the cancel runs once the response has failed.
@@ -495,6 +504,9 @@ class TTSGgml {
     this._pocket?.checkRequest();
     const jobFields = resolveJobFields(this._setup, input, "run");
     const signal = input?.signal;
+    if (signal?.aborted) {
+      return this._startJob(signal) as QvacResponse<TTSOutputChunk>;
+    }
     // Pocket keeps the signal to itself: the abort fails the response with
     // the caller's reason and stops native work behind the completion barrier.
     const pocketSignal =
@@ -504,14 +516,16 @@ class TTSGgml {
         ? this._job.start({ signal: pocketSignal ? undefined : signal })
         : this._startJob(signal)
     ) as QvacResponse<TTSOutputChunk>;
-    if (signal?.aborted) return response;
     if (pocketSignal) this._pocket?.attachAbort(response, pocketSignal);
     try {
-      await this._dispatchJob({
-        type: input.type || "text",
-        input: input.input,
-        ...(jobFields ?? {}),
-      });
+      await this._dispatchJob(
+        {
+          type: input.type || "text",
+          input: input.input,
+          ...(jobFields ?? {}),
+        },
+        () => signal?.aborted === true,
+      );
     } catch (error) {
       this._job.fail(normalizeError(error));
       throw error;
@@ -532,17 +546,30 @@ class TTSGgml {
     this._nativeJobs.observe(data, error);
   }
 
-  private async _dispatchJob(input: TTSJobData): Promise<void> {
+  /**
+   * Starts the native job unless `cancelled()` reports that its request was
+   * aborted while it waited. Resolves to whether the job was started.
+   */
+  private async _dispatchJob(
+    input: TTSJobData,
+    cancelled: () => boolean = () => false,
+  ): Promise<boolean> {
     // Without exclusiveRun a request can start before an earlier one's abort
     // has cancelled its native job; the cancel must not reach this job.
-    if (this._abortSettling !== null) await this._abortSettled();
+    if (this._abortSettling !== null) {
+      await this._abortSettled();
+      // The request may have been aborted during the wait. Its abort found no
+      // native job to cancel, so starting one now would run unstoppable.
+      if (cancelled()) return false;
+    }
     const addon = this._requireAddon();
-    return this._nativeJobs.track(() => {
+    await this._nativeJobs.track(() => {
       if (this._setup.engineType === ENGINE_AUDIO8 && this._sentenceStream.ctx) {
         return addon.runJob({ ...input, streamOutput: true });
       }
       return this._pocket ? this._pocket.runJob(addon, input) : addon.runJob(input);
     });
+    return true;
   }
 
   async warmUp(text: string): Promise<void> {
@@ -571,6 +598,15 @@ class TTSGgml {
       newConfig,
     );
     if (this._pocket) return this._pocket.reload(newConfig);
+    // One reload at a time: each one releases the addon and installs its own,
+    // and a failed one rolls the configuration back to its own snapshot, which
+    // must not undo a reload that started after it.
+    const reloading = this._reloading.then(() => this._reloadModel(newConfig));
+    this._reloading = reloading.catch(() => {});
+    return reloading;
+  }
+
+  private async _reloadModel(newConfig: Record<string, unknown>): Promise<void> {
     if (this.state.destroyed) {
       throw new QvacErrorAddonTTSGgml({
         code: ERR_CODES.FAILED_TO_LOAD,

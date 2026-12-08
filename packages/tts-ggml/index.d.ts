@@ -1,4 +1,4 @@
-import { type QvacResponse } from "@qvac/infer-base";
+import { QvacResponse } from "@qvac/infer-base";
 import * as errorModule from "./lib/error";
 import type * as Fit from "./lib/fit";
 import { type EngineType } from "./lib/engineIds";
@@ -43,6 +43,8 @@ declare class TTSGgml {
      * dispatched and native reports are not routed.
      */
     private _abortSettling;
+    /** The last non-Pocket reload; the next one starts after it has settled. */
+    private _reloading;
     private readonly _nativeJobs;
     /** Everything resolved from the constructor options; reload rewrites parts of it. */
     private readonly _setup;
@@ -85,7 +87,8 @@ declare class TTSGgml {
     private _startExclusive;
     /**
      * Opens the job's response. An abort fails it with the signal's reason and
-     * stops the native work it started.
+     * stops the native work it started. An already-aborted request gets a
+     * response of its own, so it never replaces the active one.
      */
     private _startJob;
     private _nativeIdle;
@@ -105,10 +108,15 @@ declare class TTSGgml {
     private _withPocketLifecycle;
     private _runInternal;
     private _addonOutputCallback;
+    /**
+     * Starts the native job unless `cancelled()` reports that its request was
+     * aborted while it waited. Resolves to whether the job was started.
+     */
     private _dispatchJob;
     warmUp(text: string): Promise<void>;
     cancel(): Promise<void>;
     reload(newConfig?: Record<string, unknown>): Promise<void>;
+    private _reloadModel;
     static getModelKey(_params?: unknown): string;
     /**
      * tts-cpp's canonical emotion / pace vocabulary and each engine's supported

@@ -61,7 +61,11 @@ export declare function splitSentenceChunks(text: string, options: SentenceStrea
 export interface SentenceStreamHost {
     /** Opens the response the whole stream reports through; `signal` fails it on abort. */
     startJob(signal?: AbortSignal): SentenceStreamResponse;
-    dispatchJob(job: TTSJobData): Promise<void>;
+    /**
+     * Starts the chunk's native job unless `cancelled()` turns true while it
+     * waits for an earlier abort to settle; resolves to whether it started.
+     */
+    dispatchJob(job: TTSJobData, cancelled?: () => boolean): Promise<boolean>;
     endJob(stats: RuntimeStats | NativeStats): void;
     failJob(error: string | Error): void;
     /**

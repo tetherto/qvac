@@ -276,3 +276,119 @@ test('without exclusiveRun: a request started during an abort waits for the canc
   t.is(native.cancels, 1, 'the abort cancelled only the job in flight')
   await model.destroy()
 })
+
+test('without exclusiveRun: a request aborted while an earlier abort settles never starts native work', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const first = abortable()
+  const second = abortable(new Error('Second aborted'))
+  const aborted = await model.run({ input: 'First.', signal: first.signal })
+  t.alike(native.dispatched, ['First.'])
+  first.abort()
+  // Starts while the first job is still being cancelled, so it waits.
+  const pending = model.run({ input: 'Second.', signal: second.signal })
+  await tick()
+  second.abort()
+  t.is(await settle(aborted), 'Caller aborted')
+  // Long enough for the first job's cancel to report back and the wait to end.
+  await wait(10)
+  const waited = await pending
+  t.is(await settle(waited), 'Second aborted')
+  await tick()
+  t.alike(native.dispatched, ['First.'], 'the second request never reached runJob')
+  t.is(native.busy, false, 'nothing is left synthesizing without a cancel to stop it')
+  const next = await model.run({ input: 'Third.' })
+  native.finish()
+  t.is(await settle(next), 'ok', 'the addon is free for the next request')
+  await model.destroy()
+})
+
+test('without exclusiveRun: a stream aborted while an earlier abort settles dispatches no chunk', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const first = abortable()
+  const second = abortable(new Error('Second aborted'))
+  const aborted = await model.run({ input: 'First.', signal: first.signal })
+  first.abort()
+  const stream = await model.runStream('One. Two.', {
+    maxChunkScalars: SMALL_CHUNKS,
+    signal: second.signal
+  })
+  await tick()
+  second.abort()
+  t.is(await settle(aborted), 'Caller aborted')
+  t.is(await settle(stream), 'Second aborted')
+  await wait(10)
+  t.alike(native.dispatched, ['First.'], "the stream's first chunk never reached runJob")
+  t.is(native.busy, false)
+  t.is(model._sentenceStream.ctx, null)
+  await model.destroy()
+})
+
+test('without exclusiveRun: an already-aborted request leaves the active one running', async (t) => {
+  for (const start of [
+    (model, signal) => model.run({ input: 'Aborted.', signal }),
+    (model, signal) => model.run({ input: 'Aborted.', streamOutput: true, signal }),
+    (model, signal) => model.runStream('Aborted.', { signal }),
+    (model, signal) => model.runStreaming(['Aborted.'], { signal })
+  ]) {
+    const { model, native } = scriptedModel()
+    await model.load()
+    const active = await model.run({ input: 'Active.' })
+    const { signal, abort } = abortable()
+    abort()
+    const rejected = await start(model, signal)
+    t.is(await settle(rejected), 'Caller aborted')
+    native.finish()
+    t.is(await settle(active), 'ok', 'the active request was not replaced as stale')
+    t.alike(native.dispatched, ['Active.'], 'the aborted request dispatched nothing')
+    t.is(native.cancels, 0, 'the aborted request cancelled nothing')
+    await model.destroy()
+  }
+})
+
+test('streaming: an abort stops the sentence accumulator pulling a live source', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const { signal, abort } = abortable()
+  const source = {
+    pulls: 0,
+    closed: false,
+    waiting: [],
+    push(value) {
+      const next = source.waiting.shift()
+      if (next) next({ value, done: false })
+    },
+    [Symbol.asyncIterator]() {
+      return {
+        next() {
+          source.pulls++
+          return new Promise((resolve) => source.waiting.push(resolve))
+        },
+        return() {
+          source.closed = true
+          return Promise.resolve({ value: undefined, done: true })
+        }
+      }
+    }
+  }
+  const response = await model.runStreaming(source, { signal, flushAfterMs: 5 })
+  source.push('One.')
+  await tick()
+  await tick()
+  t.alike(native.dispatched, ['One.'], 'accumulation is on for an async iterable')
+  native.finish()
+  source.push('Two, still')
+  await tick()
+  abort()
+  t.is(await settle(response), 'Caller aborted')
+  const pullsAtAbort = source.pulls
+  t.ok(source.closed, 'the source is asked to close')
+  // A live source keeps producing after the abort; nothing pulls it now.
+  source.push(' going.')
+  source.push('Three.')
+  await wait(20)
+  t.is(source.pulls, pullsAtAbort, 'the source is not pulled after the abort')
+  t.alike(native.dispatched, ['One.'], 'the buffered fragment is not flushed by the idle timer')
+  await model.destroy()
+})

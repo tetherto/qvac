@@ -73,7 +73,9 @@ const generatedOutputs = [...new Set([...expectedOutputs, ...trackedGeneratedOut
 
 // The outputs are rebuilt from scratch, so a stale file cannot pass for a
 // generated one; until the build has written them, a copy stands by to put
-// back.
+// back. An output with no copy did not exist before the build, so a failed
+// build that emitted it anyway (tsc emits despite type errors) must not leave
+// it behind.
 const snapshotRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-ggml-generated-'))
 let built = false
 try {
@@ -98,8 +100,11 @@ if (!built) process.exit(process.exitCode || 1)
 function restoreOutputs () {
   for (const outputPath of generatedOutputs) {
     const snapshotFile = path.join(snapshotRoot, outputPath)
-    if (!fs.existsSync(snapshotFile)) continue
     const outputFile = path.join(packageRoot, outputPath)
+    if (!fs.existsSync(snapshotFile)) {
+      fs.rmSync(outputFile, { force: true })
+      continue
+    }
     fs.mkdirSync(path.dirname(outputFile), { recursive: true })
     fs.copyFileSync(snapshotFile, outputFile)
   }

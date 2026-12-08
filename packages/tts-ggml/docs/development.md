@@ -54,8 +54,10 @@ files are absent.  They cover, across the engines:
   `QVAC_TTS_GPU_SMOKE_RELAX=1` to downgrade the strict gate to a
   warning),
 * multilingual Chatterbox sweep (es/fr/de/pt) via `chatterbox-mtl.test.js`,
-  whose Chinese case needs the Cangjie5_TC table that the
-  `test:integration` model manifest stages (a missing table fails the case),
+  whose Chinese case needs the Cangjie5_TC table. The model manifest stages
+  the pinned table for `test:integration` and `test:mobile`; mobile
+  preparation bundles it into the test app, so neither path downloads it at
+  test time, and a missing table fails the case,
 * on darwin the Chatterbox English batch path is additionally verified
   for WER against the synthesized audio (whisper-small via the
   `@qvac/asr-ggml` development dependency).
@@ -97,6 +99,16 @@ Audio8 case are listed there. Locally, set `QVAC_TEST_MOSS_BACKBONE_GGUF` and
 `QVAC_TEST_MOSS_DECODER_GGUF` for the MOSS synthesis cases, or
 `QVAC_TEST_MOSS_SPEECH_GGUF` and `QVAC_TEST_MOSS_SPEECH_CODEC_GGUF` for a
 spoken turn; `ci/cpp-run.sh` lists the rest.
+
+`npm run check:generated` rebuilds the generated wrapper files from `src/`
+and fails when the committed ones differ. It runs npm without a shell, so it
+works on Windows. If the build fails, it puts the previous files back and
+removes any output the failed build emitted for a source file that had none.
+
+Mobile test preparation (`ci/prepare-mobile.mjs`) fails when
+`integration.auto.cjs` is stale or when a runner is in no shard and not listed
+in `test-groups.json` `excluded` with a reason. The mobile-bundle check fails on
+a literal `require` of a desktop-only package reachable from a mobile entry.
 
 To stress-test long inputs, set `INPUT_SENTENCES=medium` (or `long`)
 and re-run the integration suite — `addon.test.js` reads the env var to

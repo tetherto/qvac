@@ -15,14 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it dispatched has reported back. Before, the slot was released while
   synthesis was still running, and streaming used a separate queue.
 - Streaming requests honour `signal`. An already-aborted signal rejects without
-  native dispatch; an abort mid-stream fails the response with the signal's
-  reason, cancels the chunk in flight and dispatches no further chunks.
+  native dispatch and leaves any request in flight running; an abort
+  mid-stream fails the response with the signal's reason, cancels the chunk in
+  flight and dispatches no further chunks. With sentence accumulation, the
+  abort also stops reading the text stream and drops its buffered text.
   Without `exclusiveRun`, a request started while an abort is still cancelling
   waits to dispatch until the cancelled job has reported back, so the cancel
-  and the cancelled job's late report cannot reach it.
+  and the cancelled job's late report cannot reach it, and a request aborted
+  during that wait never starts its native job.
 - `reload()` after `destroy()` rejects instead of creating a new native
-  instance. A failed non-Pocket reload leaves the model unloaded with the
-  previous configuration restored, so a later `load()` uses it.
+  instance. Overlapping non-Pocket reloads run one after another, and a failed
+  one leaves the model unloaded with the previous configuration restored, so a
+  later `load()` uses it.
 - The published package includes the test helpers its packaged integration
   and benchmark tests import (`test/utils/kvCacheMatrix.js` among them, and
   `test/benchmark/`).
@@ -30,21 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The WER helper no longer names `@qvac/asr-ggml` in a literal `require`, so
-  bare-pack keeps the desktop-only ASR addon out of mobile bundles; the
-  mobile-bundle check now fails on a literal require of a desktop-only package
-  reachable from a mobile entry.
-- Mobile test preparation fails when `integration.auto.cjs` is stale or when a
-  runner is in no shard and not listed in `test-groups.json` `excluded` with a
-  reason.
-- `check:generated` and the package-contract test run npm without a shell, so
-  they work on Windows, and `check:generated` restores the generated files if
-  the build fails.
-- The C++ job stages the Parler, CosyVoice3, Audio8, LavaSR denoiser and
-  MOSS-SoundEffect fixtures and fails on any skipped test not listed in
-  `ci/cpp-allowed-skips.json`. `QVAC_TTS_GGML_REQUIRED_FIXTURES` turns the
-  MOSS, MOSS-Speech, MOSS-SoundEffect and Pocket integration skips into
-  failures, and the Chinese Chatterbox MTL case fails instead of passing when
-  the staged Cangjie5_TC table is missing.
+  bare-pack keeps the desktop-only ASR addon out of mobile bundles.
 
 ## [0.19.0] - 2026-12-04
 
