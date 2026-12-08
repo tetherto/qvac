@@ -1043,7 +1043,7 @@ function localReusableIsPrivileged(relativePath) {
     /secrets\.(?!GITHUB_TOKEN\b)/.test(source) ||
     /^\s*secrets:/m.test(source) ||
     /runs-on:.*\bqvac-/.test(source) ||
-    /uses:\s*actions\/checkout@/.test(source);
+    /uses:\s*(actions|tetherto\/qvac-actions)\/checkout@/.test(source);
 
   reusablePrivilege.set(relativePath, privileged);
   return privileged;
@@ -1058,7 +1058,7 @@ function jobRunsPrivilegedForkSurface(job) {
   // the target instead of guessing from the caller's own text.
   const delegated = job.text.match(/uses:\s*\.\/(\.github\/workflows\/\S+)/);
   if (delegated) return localReusableIsPrivileged(delegated[1]);
-  if (!/uses:\s*actions\/checkout@/.test(job.text)) return false;
+  if (!/uses:\s*(actions|tetherto\/qvac-actions)\/checkout@/.test(job.text)) return false;
   if (
     /ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/.test(
       job.text,
@@ -1893,6 +1893,7 @@ const ADVISORY_WORKFLOWS = new Map([
   ["sdk-e2e.yml", "SDK end-to-end suites."],
   ["sdk-scheduled-checks.yml", "Tripwires on what users install from npm."],
   ["test-inference-pear-e2e.yml", "Pear e2e for @qvac/inference; gates its release."],
+  ["tool-dialects.yml", "Flags new LLMs whose tool-call format the SDK does not know; advisory by design."],
   ["workflow-security.yml", "Org workflow-security audit, in shadow mode."],
 ]);
 
