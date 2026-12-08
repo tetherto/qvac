@@ -99,6 +99,13 @@ export async function safeFetch(
   response.headers.forEach((value, key) => {
     headers[key] = value
   })
+  // The browser ignores Accept-Encoding: identity and fetch() decodes the body,
+  // so Content-Length counts encoded bytes the stream never yields.
+  const encoding = headers['content-encoding']
+  if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity') {
+    delete headers['content-length']
+    delete headers['content-encoding']
+  }
 
   if ((options.method ?? 'GET') === 'GET' && !response.body) {
     options.signal?.removeEventListener('abort', onAbort)
