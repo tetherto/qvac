@@ -5,7 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Beam search decodes all live beams in one decoder graph per step. The beams
+  share one self-attention KV cache: each cell records the sequences that use
+  it, so a beam that continues another shares its prefix instead of copying
+  it, and a mask keeps each beam to its own history. This replaces the pool
+  of `2 * beam_size` caches and the one-graph-per-beam loop.
+- Decoder weight matrices and the output projection are placed with
+  `GGML_OP_MUL_MAT`, so on CPU they use the repacked `CPU_REPACK` layout. A
+  model whose output projection is tied to the decoder embeddings gets a
+  repacked copy of them (about 34 MB for IndicTrans2 200M q4_0); the
+  embeddings stay in place for the token lookup.
+- IndicTrans2 en-indic 200M q4_0, 4 beams, FLORES-200 en->hin on CPU: 2.6x to
+  3.6x faster per sentence across Apple M1 and M2, Neoverse-N2, AMD EPYC,
+  Intel Xeon and Windows x64, with BLEU within 0.2. Greedy decoding is 1.2x to
+  1.8x faster. On Intel Xeon 6975P the 4-beam gain needs the x86 repack
+  `vzeroupper` fix in `qvac-fabric-llm.cpp`; without it the 4-beam time there
+  stays about the same.
+- `setBeamSize` rejects a beam width whose beam search KV cache would not fit,
+  and decoding returns an error for one instead of allocating. Beam scoring
+  threads are always joined, and a scoring error is reported after they finish
+  instead of ending the process.
+
 ## [0.30.0] - 2026-12-04
+
+### Fixed
+
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time.
 
 ### Changed
 
