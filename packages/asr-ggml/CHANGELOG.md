@@ -14,6 +14,21 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ## [Unreleased]
 
+### Added
+
+- A process can exit while a Parakeet or diarizer Core ML compile or load runs
+  without crashing inside Apple's frameworks. `createInstance()` arms the
+  Parakeet engine's Core ML exit guard on the JS thread, so on the desktop
+  (Bare, Node), where that is the main thread, exit waits for the running Core
+  ML job (at most 15 s on macOS) before the process tears down, whichever
+  thread builds the engine.
+- `ASRGgml.coremlShutdownForExit(timeoutMs)`: stops new Parakeet Core ML work
+  for the rest of the process and resolves once no Core ML job is running
+  (`true`) or the timeout passes (`false`). For hosts whose JS thread is not
+  the main thread (a BareKit worklet), right before they exit. It is terminal;
+  see
+  [Exiting during a Core ML load](docs/gpu-and-backends.md#exiting-during-a-core-ml-load).
+
 ### Changed
 
 - ASR source installs omit the decoder package from npm. The decoding examples

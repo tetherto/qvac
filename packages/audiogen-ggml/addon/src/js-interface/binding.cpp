@@ -28,6 +28,8 @@ auto qvac_audiogen_ggml_exports(js_env_t* env, js_value_t* exports)
   // Async load wrapper (deferred multi-stage GGUF parse on a worker thread).
   V("activate", qvac::audiogenggml::addon_js::activate)
   V("assessFit", qvac::audiogenggml::addon_js::assessFit)
+  V("coremlShutdownForExit",
+    qvac::audiogenggml::addon_js::coremlShutdownForExit)
 
   V("loadWeights", qvac_lib_inference_addon_cpp::JsInterface::loadWeights)
   V("cancel", qvac_lib_inference_addon_cpp::JsInterface::cancel)

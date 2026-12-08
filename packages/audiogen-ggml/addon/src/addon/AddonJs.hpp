@@ -38,6 +38,7 @@
 #include <js.h>
 
 #include "addon/AppMemoryBudget.hpp"
+#include "addon/CoremlExit.hpp"
 #include "addon/FitResult.hpp"
 #include "js-interface/JSAdapter.hpp"
 #include "js-interface/RuntimeOptions.hpp"
@@ -590,6 +591,10 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   using namespace qvac_lib_inference_addon_cpp;
   using namespace std;
 
+  // The engines load on workers; arm the exit guard on this (the JS) thread
+  // so an exit during a Core ML load waits for it (see CoremlExit.hpp).
+  armCoremlExitGuard();
+
   JsArgsParser args(env, info);
   auto configurationParams = args.getJsObject(1, "configurationParams");
 
@@ -981,6 +986,28 @@ inline js_value_t* assessFit(js_env_t* env, js_callback_info_t* info) try {
       env,
       [work = fitWork(request)]() { return runFit(work); },
       fitResultObject);
+}
+JSCATCH
+
+// Instance-free and terminal: stops new Core ML work in audiogen-cpp for the
+// rest of the process, then waits on a worker thread up to timeoutMs for a
+// Core ML job still running. Resolves to true when none is running.
+inline js_value_t*
+coremlShutdownForExit(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  const int64_t timeoutMs = coremlExitTimeoutMs(
+      js::Number(env, args.get(0, "timeoutMs")).as<double>(env));
+
+  return js::JsAsyncTask::run(
+      env,
+      [timeoutMs]() {
+        return ::tts_cpp::acestep::coreml_shutdown_for_exit(timeoutMs);
+      },
+      [](js_env_t* jsEnv, const bool& drained) -> js_value_t* {
+        return js::Boolean::create(jsEnv, drained);
+      });
 }
 JSCATCH
 

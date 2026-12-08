@@ -20,6 +20,7 @@ for registry-hosted models, progress streaming, and targeted cancellation.
 | `cancel()`, `unload()`, `destroy()`               | Stop work and release the instance; see [Lifecycle](#lifecycle).                                                            |
 | `AudioGen.encode(pcm, formats, opts)`             | Static: encodes collected PCM bytes; see [Turning PCM into a file](#turning-pcm-into-a-file).                               |
 | `assessFit(request)`                              | Module export: memory preflight; see [Assessing fit](assessing-fit.md).                                                     |
+| `coremlShutdownForExit(timeoutMs)`                | Module export, terminal: stops Core ML work before exit; see [Exiting](gpu-and-backends.md#exiting-during-a-core-ml-load).  |
 
 ## Lifecycle
 

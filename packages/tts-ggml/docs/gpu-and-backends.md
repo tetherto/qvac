@@ -207,6 +207,29 @@ Engine-specific Core ML notes are in [Chatterbox](chatterbox.md#core-ml-sidecars
 [Supertonic](supertonic.md#core-ml-vocoder-sidecar),
 [Audio8](audio8.md#gpu-and-core-ml) and [LavaSR](lavasr.md#core-ml).
 
+### Exiting during a Core ML load
+
+A Core ML compile or load cannot be cancelled, and a process that exits while
+one runs can crash inside Apple's frameworks. Creating an instance arms
+tts-cpp's exit guard on the JS thread. When that thread is the process's main
+thread, as in Bare or Node on the desktop, exit first waits for the Core ML
+job tts-cpp is running (at most 15 s on macOS and 2 s on iOS), then the
+process tears down. Nothing more is needed there.
+
+A host whose JS thread is not the main thread, such as a BareKit worklet in an
+app, calls the static hook right before it exits:
+
+```js
+const drained = await TTSGgml.coremlShutdownForExit(5000)
+```
+
+It stops new Core ML work for the rest of the process, then waits up to
+`timeoutMs` for the job still running. It resolves to `true` when none is
+running and `false` on timeout. `0` only stops new work. The hook is
+terminal: later Core ML loads in the process do not start, even after the
+addon is reloaded, so never call it before an unload in a process that goes
+on. Off Apple platforms it resolves to `true` at once.
+
 ## The shared `@qvac/fabric` runtime
 
 The ggml runtime is the shared `@qvac/fabric` prebuild: the addon links it

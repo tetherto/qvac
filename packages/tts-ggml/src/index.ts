@@ -28,6 +28,7 @@ import { AddonEventRouter } from "./lib/addonEvents";
 import * as errorModule from "./lib/error";
 import type * as Fit from "./lib/fit";
 import { assessFit as assessFitImpl } from "./lib/fit";
+import { coremlShutdownForExit as coremlShutdownForExitImpl } from "./lib/coremlExit";
 import { accumulateTextStream } from "./lib/textStreamAccumulator";
 import {
   ENGINE_AUDIO8,
@@ -726,6 +727,7 @@ namespace TTSGgml {
   export type CosyvoiceFitRequest = Fit.CosyvoiceFitRequest;
 
   export const assessFit = assessFitImpl;
+  export const coremlShutdownForExit = coremlShutdownForExitImpl;
 }
 
 export = TTSGgml;

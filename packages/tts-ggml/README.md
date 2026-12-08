@@ -50,6 +50,10 @@ Use this package directly when you build against the addon-level Bare API.
 - **Core ML sidecars on Apple:** optional Core ML stages run when they are
   staged next to the model. See
   [Core ML sidecars on Apple](docs/gpu-and-backends.md#core-ml-sidecars-on-apple).
+  A process can exit while a Core ML load runs: exit waits for it, and
+  `TTSGgml.coremlShutdownForExit()` covers hosts whose JS thread is not the
+  main thread. See
+  [Exiting during a Core ML load](docs/gpu-and-backends.md#exiting-during-a-core-ml-load).
 - **Memory preflight:** `assessFit()` projects whether a load fits from GGUF
   metadata, before you download or load anything. See
   [Assessing fit](docs/assessing-fit.md).

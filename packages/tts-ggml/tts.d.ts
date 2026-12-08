@@ -56,6 +56,7 @@ export interface NativeVoiceControls {
 }
 export interface TTSBinding {
     getVoiceControls(): NativeVoiceControls;
+    coremlShutdownForExit(timeoutMs: number): Promise<boolean>;
     createInstance(owner: TTSInterface, configuration: TTSConfigurationParams, outputCallback: TTSOutputCallback | null): object;
     activate(handle: object | null): Promise<void>;
     runJob(handle: object | null, data: TTSJobData): boolean | void | Promise<boolean | void>;

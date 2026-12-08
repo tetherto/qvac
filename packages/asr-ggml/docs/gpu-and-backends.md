@@ -136,6 +136,30 @@ Each engine guide lists its sidecars and their limits:
 [Parakeet](parakeet.md#core-ml-encoder-sidecars-apple) and
 [MOSS-Transcribe-Diarize](moss-transcribe.md#core-ml-encoder-sidecars-apple).
 
+### Exiting during a Core ML load
+
+A Core ML compile or load cannot be cancelled, and a process that exits while
+one runs can crash inside Apple's frameworks. Parakeet and its diarizers load
+their Core ML models on a worker of their own. Creating an instance arms that
+engine's exit guard on the JS thread. When that thread is the process's main
+thread, as in Bare or Node on the desktop, exit first waits for the running
+Core ML job (at most 15 s on macOS and 2 s on iOS), then the process tears
+down. Nothing more is needed there.
+
+A host whose JS thread is not the main thread, such as a BareKit worklet in an
+app, calls the static hook right before it exits:
+
+```js
+const drained = await ASRGgml.coremlShutdownForExit(5000)
+```
+
+It stops new Parakeet Core ML work for the rest of the process, then waits up
+to `timeoutMs` for the job still running. It resolves to `true` when none is
+running and `false` on timeout. `0` only stops new work. The hook is
+terminal: later Parakeet Core ML loads in the process do not start, even after
+the addon is reloaded, so never call it before an unload in a process that
+goes on. Off Apple platforms it resolves to `true` at once.
+
 ## WebGPU and Hexagon
 
 The addon has no WebGPU build option of its own, and the `@qvac/fabric`
