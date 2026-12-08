@@ -1,8 +1,13 @@
 import test from 'brittle'
 import RPC from 'bare-rpc'
 import { decodeUtf8 } from '@/utils/encoding'
+import { createErrorResponse } from '@qvac/inference/surface'
 import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
-import { WorkerShutdownError } from '@/utils/errors-client'
+import {
+  RequestValidationFailedError,
+  WorkerShutdownError,
+  WorkerStartupError
+} from '@/utils/errors-client'
 
 class FakeWorker extends EventTarget {
   static instances: FakeWorker[] = []
@@ -69,7 +74,7 @@ class FakeWorker extends EventTarget {
               data: {
                 type: 'qvac:control-result',
                 id: control.id,
-                error: 'mount failed'
+                error: createErrorResponse(new Error('mount failed'))
               }
             })
           )
@@ -96,7 +101,7 @@ class FakeWorker extends EventTarget {
               data: {
                 type: 'qvac:control-result',
                 id: control.id,
-                error: 'persistence failed'
+                error: createErrorResponse(new Error('persistence failed'))
               }
             })
           )
@@ -299,4 +304,43 @@ test('browser RPC keeps mounted file names inside their generated directory', as
   t.absent(path.includes('/../'))
   t.ok(path.endsWith('/model.gguf'))
   await close()
+})
+
+test('browser RPC reports a worker that fails before it is ready as a startup failure, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    FakeWorker.nextInitDelayMs = 25
+    const starting = getRPC()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    const worker = FakeWorker.instances.at(-1)!
+    worker.crash()
+    const error = await starting.then(
+      () => null,
+      (caught: unknown) => caught
+    )
+    t.ok(error instanceof WorkerStartupError, `iteration ${iteration}: a startup failure`)
+    t.ok(/worker crashed/.test((error as Error).message), 'with the reason the worker gave')
+    t.ok(worker.terminated)
+    t.is(getWorkerLifeSignal(), null)
+  }
+})
+
+test('browser RPC refuses a mount that races a close, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    await getRPC()
+    const worker = FakeWorker.instances.at(-1)!
+    const mounting = mountBrowserFile(new File(['m'], 'race.gguf'))
+    const closing = close()
+    await t.exception(mounting, WorkerShutdownError, `iteration ${iteration}: refused`)
+    await closing
+    t.is(worker.mounted.size, 0, 'nothing was mounted into the closing worker')
+    t.ok(worker.terminated)
+  }
+})
+
+test('browser RPC rejects invalid mounts with a validation error', async (t) => {
+  await t.exception(mountBrowserFiles([]), RequestValidationFailedError)
+  await t.exception(
+    mountBrowserFiles([new File(['a'], 'same.gguf'), new File(['b'], 'same.gguf')]),
+    RequestValidationFailedError
+  )
 })

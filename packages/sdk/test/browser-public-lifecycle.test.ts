@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import RPC from 'bare-rpc'
 import { decodeUtf8 } from '@/utils/encoding'
+import { createErrorResponse } from '@qvac/inference/surface'
 import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
 
 interface Deferred {
@@ -108,7 +109,11 @@ class FakeWorker extends EventTarget {
     queueMicrotask(() =>
       this.dispatchEvent(
         new MessageEvent('message', {
-          data: { type: 'qvac:control-result', id, error }
+          data: {
+            type: 'qvac:control-result',
+            id,
+            ...(error && { error: createErrorResponse(new Error(error)) })
+          }
         })
       )
     )

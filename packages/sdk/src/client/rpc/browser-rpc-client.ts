@@ -1,16 +1,19 @@
 /* global Worker */
 
 import RPC from 'bare-rpc'
-import type { RuntimeContext } from '@qvac/inference/surface'
+import type { ErrorResponse, RuntimeContext } from '@qvac/inference/surface'
 import { initializeConfig } from '@/client/init-hooks'
 import { getClientLogger } from '@/logging'
 import {
   DEFAULT_WORKER_START_TIMEOUT_MS,
   rejectOnAbort,
   startDeadline,
+  workerStartupFailed,
   WORKER_SHUTDOWN_GRACE_MS
 } from '@/client/rpc/worker-failure'
+import { reconstructError } from '@/client/rpc/rpc-error'
 import {
+  RequestValidationFailedError,
   RPCConnectionFailedError,
   WorkerCrashedError,
   WorkerShutdownError,
@@ -115,18 +118,17 @@ async function ensureRPC(): Promise<RPC> {
   try {
     return await attempt
   } catch (error) {
-    if (startGeneration === generation) {
-      dropWorker(
-        error instanceof Error
+    // A worker that fails before it is ready did not start, it did not crash mid-request.
+    const failure =
+      error instanceof WorkerCrashedError
+        ? workerStartupFailed(
+            error.cause instanceof Error ? error.cause : new Error(String(error.cause ?? ''))
+          )
+        : error instanceof WorkerShutdownError || error instanceof WorkerStartupError
           ? error
-          : new WorkerStartupError(
-              'Browser worker initialization failed',
-              { exitCode: null, exitSignal: null, timedOut: false },
-              error
-            )
-      )?.terminate()
-    }
-    throw error
+          : workerStartupFailed(error)
+    if (startGeneration === generation) dropWorker(failure)?.terminate()
+    throw failure
   } finally {
     if (rpcPromise === attempt) rpcPromise = null
   }
@@ -139,7 +141,7 @@ export async function getRPC() {
 interface ControlResponse {
   type: 'qvac:control-result'
   id: number
-  error?: string
+  error?: ErrorResponse
 }
 
 async function sendControl(
@@ -170,7 +172,7 @@ async function sendControl(
       const response = event.data as Partial<ControlResponse> | null
       if (response?.type !== 'qvac:control-result' || response.id !== id) return
       cleanup()
-      if (response.error) reject(new Error(response.error))
+      if (response.error) reject(reconstructError(response.error))
       else resolve()
     }
     const cleanup = () => {
@@ -255,18 +257,24 @@ export async function createDuplexSession(payload: string, commandId: number) {
 /** Makes user-selected browser files available together to model-loading requests. */
 export async function mountBrowserFiles(files: readonly File[]): Promise<string[]> {
   const selected = Array.from(files)
-  if (selected.length === 0) throw new Error('At least one browser file is required.')
+  if (selected.length === 0) {
+    throw new RequestValidationFailedError('At least one browser file is required.')
+  }
   const names = selected.map((file) => {
     const sanitized = sanitizePathComponent(file.name)
     const name = sanitized.slice(sanitized.lastIndexOf('/') + 1)
-    if (!name || name === '.') throw new Error('The browser file name must not be empty.')
+    if (!name || name === '.') {
+      throw new RequestValidationFailedError('The browser file name must not be empty.')
+    }
     return name
   })
   if (new Set(names).size !== names.length) {
-    throw new Error('Browser files mounted together must have unique names.')
+    throw new RequestValidationFailedError('Browser files mounted together must have unique names.')
   }
 
   await ensureRPC()
+  // A worker that is closing would end with the mount, leaving paths to nothing.
+  if (closePromise) throw new WorkerShutdownError()
   const worker = workerInstance
   const controller = workerLifeController
   if (!worker || !controller) throw new WorkerCrashedError(null, null)

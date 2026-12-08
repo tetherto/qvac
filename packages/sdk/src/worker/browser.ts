@@ -1,4 +1,5 @@
 import { close as closeEngine } from '@qvac/inference/engine'
+import { createErrorResponse } from '@qvac/inference/surface'
 import { mountFile, prepareBrowserRuntime } from '@qvac/inference/browser'
 import { registerPlugins } from '@qvac/inference/plugins'
 import { llmPlugin } from '@qvac/inference/llamacpp-completion/plugin'
@@ -44,7 +45,7 @@ port.addEventListener('message', (event) => {
         {
           type: 'qvac:control-result',
           id: message.id,
-          error: error instanceof Error ? error.message : String(error)
+          error: createErrorResponse(error)
         },
         []
       )
