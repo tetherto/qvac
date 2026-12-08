@@ -100,6 +100,18 @@ export function generateStableToolCallId(name: string, args: Record<string, unkn
 
 type DeclaredTool = { name: string; parameters?: { properties?: object } }
 
+function isWrappedFunction(obj: object): obj is { function: { name: string } } {
+  if ('name' in obj || ('type' in obj && obj.type !== 'function')) return false
+  const fn = 'function' in obj ? obj.function : undefined
+  return (
+    !!fn &&
+    typeof fn === 'object' &&
+    !Array.isArray(fn) &&
+    'name' in fn &&
+    typeof fn.name === 'string'
+  )
+}
+
 // A tool definition echoed back, not a call: it has a description, or a JSON
 // Schema where a call has its arguments, unless the tool takes a `properties`
 // argument.
@@ -115,9 +127,14 @@ function isToolDefinition(obj: object, parameters: unknown, tools: readonly Decl
 }
 
 // OpenAI-style calls carry `arguments` as a JSON string; Llama 3.x names
-// them `parameters`.
+// them `parameters`, and may wrap the call as its template shows tools:
+// `{"type": "function", "function": {"name": …, "parameters": …}}`.
 export function withObjectArguments(obj: unknown, tools: readonly DeclaredTool[] = []): unknown {
   if (!obj || typeof obj !== 'object') return obj
+  if (isWrappedFunction(obj)) {
+    const outer = Object.entries(obj).filter(([key]) => key !== 'type' && key !== 'function')
+    return withObjectArguments({ ...Object.fromEntries(outer), ...obj.function }, tools)
+  }
   if (
     !('arguments' in obj) &&
     'parameters' in obj &&
@@ -205,17 +222,40 @@ export function skipScalarEntry(raw: string): string | null {
   return entry ? '{' + raw.slice(entry[0].length) : null
 }
 
+// The object without its leading scalar `id` entries; null when one is not scalar.
+function skipIdEntries(raw: string): string | null {
+  const entry = FIRST_ENTRY.exec(raw)
+  if (!entry || decodeJsonStringBody(entry[1]!) !== 'id') return raw
+  const rest = skipScalarEntry(raw)
+  return rest === null ? null : skipIdEntries(rest)
+}
+
 // An object's first key, and its value when that is a string, after any scalar
 // `id` entries: an `id` alone says nothing, so the key after it decides.
 export function firstEntryAfterId(raw: string): { key: string; value?: string } | undefined {
-  const entry = FIRST_ENTRY.exec(raw)
+  const rest = skipIdEntries(raw)
+  const entry = rest === null ? null : FIRST_ENTRY.exec(rest)
   if (!entry) return undefined
   const key = decodeJsonStringBody(entry[1]!)
-  if (key === 'id') {
-    const rest = skipScalarEntry(raw)
-    return rest === null ? undefined : firstEntryAfterId(rest)
-  }
   return entry[2] === undefined ? { key } : { key, value: decodeJsonStringBody(entry[2]) }
+}
+
+const WRAPPED_NAME = /^\s*\{\s*"function"\s*:\s*\{\s*"name"\s*:\s*"((?:[^"\\]|\\.)*)"/
+
+// The tool a bare call names: its `name`, or, after `"type": "function"`, the
+// `name` beside it or inside the `function` it wraps.
+export function calledToolName(raw: string): string | undefined {
+  const entry = firstEntryAfterId(raw)
+  if (entry?.key === 'name') return entry.value
+  if (entry?.key !== 'type' || entry.value !== 'function') return undefined
+  const head = skipIdEntries(raw)
+  const typeSkipped = head === null ? null : skipScalarEntry(head)
+  const rest = typeSkipped === null ? null : skipIdEntries(typeSkipped)
+  if (rest === null) return undefined
+  const wrapped = WRAPPED_NAME.exec(rest)
+  if (wrapped) return decodeJsonStringBody(wrapped[1]!)
+  const next = firstEntryAfterId(rest)
+  return next?.key === 'name' ? next.value : undefined
 }
 
 // Whether a bare JSON object opens like a call. The streaming normalizer shows
@@ -230,10 +270,8 @@ export function opensLikeCall(raw: string): boolean {
 // A closed object that opens as a call to a declared tool but is not valid
 // JSON: a failed call attempt, not an answer.
 export function isBrokenJsonCall(raw: string, tools: readonly { name: string }[]) {
-  const entry = firstEntryAfterId(raw)
-  if (entry?.key !== 'name' || entry.value === undefined) return false
-  const name = entry.value
-  if (!tools.some((tool) => tool.name === name)) return false
+  const name = calledToolName(raw)
+  if (name === undefined || !tools.some((tool) => tool.name === name)) return false
   try {
     JSON.parse(raw)
     return false

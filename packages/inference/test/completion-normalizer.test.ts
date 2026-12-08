@@ -2300,6 +2300,36 @@ test('bare JSON streaming: a cut-off or broken call opening with an id is a tool
   }
 })
 
+test('bare JSON streaming: a cut-off or broken wrapped call is a toolError', (t) => {
+  const cut = '{"type": "function", "function": {"name": "get_weather", "parameters": {"ci'
+  const broken =
+    '{"type": "function", "function": {"name": "get_weather", "parameters": {"city": "Paris",}}}'
+  for (const size of PIECE_SIZES) {
+    for (const text of [cut, broken]) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [], `size=${size}: ${text}`)
+      t.is(out.errors.length, 1, `size=${size}: ${text}`)
+      t.is(out.content, text, `size=${size}: ${text}`)
+    }
+  }
+})
+
+test('bare JSON streaming: a cut-off wrapped call to an undeclared tool is text', (t) => {
+  for (const text of [
+    '{"type": "function", "function": {"name": "nope", "parameters": {"ci',
+    '{"type": "function", "name": "nope", "parameters": {"ci',
+    '{"type": "function", "fun',
+    '{"name": "get_weather", "parameters": {"city": "Rome"}}; {"type": "function", "function": {"name": "nope", "parameters": {"ci'
+  ]) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [], `size=${size}: ${text}`)
+      t.alike(out.errors, [], `size=${size}: ${text}`)
+      t.is(out.content, text, `size=${size}: ${text}`)
+    }
+  }
+})
+
 test('bare JSON streaming: a held call goes out before a framed call that follows it', (t) => {
   const n = createCompletionNormalizer(
     baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
@@ -2546,6 +2576,25 @@ test('bare JSON streaming: braces inside a long open call do not force rescans',
   const events = [...n.push('"}}'), ...n.finish({ stopReason: 'eos' })]
   t.ok(Date.now() - started < 1000, 'linear in the answer length')
   t.is(events.filter((e) => e.type === 'toolCall').length, 1)
+})
+
+test('bare JSON streaming: Llama 3.x calls wrapped as {"type", "function"} are made', (t) => {
+  const text =
+    '{"type": "function", "function": {"name": "get_weather", "parameters": {"city": "Tokyo"}}}; ' +
+    '{"type": "function", "function": {"name": "echo", "parameters": {"msg": "Paris"}}}'
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(
+      out.calls,
+      [
+        ['get_weather', { city: 'Tokyo' }],
+        ['echo', { msg: 'Paris' }]
+      ],
+      `size=${size}`
+    )
+    t.alike(out.errors, [], `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
 })
 
 test('bare JSON streaming: finished calls are not rescanned as more arrive', (t) => {

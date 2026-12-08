@@ -2508,6 +2508,74 @@ test('parseToolCalls: Llama 3.x parallel calls separated by "; "', (t) => {
   }
 })
 
+test('parseToolCalls: a Llama 3.x call wrapped as {"type", "function"}', (t) => {
+  const wrapped = (city: string, key = 'parameters') =>
+    `{"type": "function", "function": {"name": "get_weather", "${key}": {"city": "${city}"}}}`
+  for (const dialect of ['hermes', 'json'] as const) {
+    const one = parseToolCalls(wrapped('Rome'), pythonicTools, dialect)
+    t.alike(one.errors, [], `dialect=${dialect}`)
+    t.alike(
+      one.toolCalls.map((c) => [c.name, c.arguments]),
+      [['get_weather', { city: 'Rome' }]],
+      `dialect=${dialect}`
+    )
+    const two = parseToolCalls(
+      `${wrapped('Oslo', 'arguments')}; {"type": "function", "name": "get_weather", "parameters": {"city": "Lima"}}`,
+      pythonicTools,
+      dialect
+    )
+    t.alike(two.errors, [], `dialect=${dialect}`)
+    t.alike(
+      two.toolCalls.map((c) => c.arguments),
+      [{ city: 'Oslo' }, { city: 'Lima' }],
+      `dialect=${dialect}`
+    )
+  }
+  const envelope = parseToolCalls(
+    '{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": "{\\"city\\": \\"Quito\\"}"}}]}',
+    pythonicTools,
+    'json'
+  )
+  t.alike(envelope.errors, [])
+  t.alike(
+    envelope.toolCalls.map((c) => [c.id, c.arguments]),
+    [['call_1', { city: 'Quito' }]]
+  )
+})
+
+test('parseToolCalls: a malformed call opening with "type": "function" is a PARSE_ERROR', (t) => {
+  for (const text of [
+    '{"type": "function", "function": {"name": "get_weather", "parameters": {"city": Rome}}}',
+    '{"id": "c1", "type": "function", "id": 2, "function": {"name": "get_weather", "parameters": {"city": }}}',
+    '{"type": "function", "name": "get_weather", "parameters": {"city": Rome}}'
+  ]) {
+    const { toolCalls, errors } = parseToolCalls(text, pythonicTools, 'hermes')
+    t.alike(toolCalls, [], text)
+    t.alike(
+      errors.map((e) => e.code),
+      ['PARSE_ERROR'],
+      text
+    )
+  }
+  const unknown = parseToolCalls(
+    '{"type": "function", "function": {"name": "nope", "parameters": {"city": Rome}}}',
+    pythonicTools,
+    'hermes'
+  )
+  t.alike(unknown.errors, [])
+})
+
+test('parseToolCalls: a wrapped tool definition, or another wrapper type, is not a call', (t) => {
+  const definition =
+    '{"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}}'
+  const other =
+    '{"type": "web_search", "function": {"name": "get_weather", "parameters": {"city": "Rome"}}}'
+  for (const text of [definition, other]) {
+    const { toolCalls } = parseToolCalls(text, pythonicTools, 'hermes')
+    t.alike(toolCalls, [], text)
+  }
+})
+
 test('parseToolCalls: "parameters" as a JSON string and inside hermes frames', (t) => {
   const stringArgs = parseToolCalls(
     '{"name":"get_weather","parameters":"{\\"city\\":\\"Lima\\"}"}',

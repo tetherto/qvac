@@ -24,8 +24,8 @@ import {
 import { createHeldToolCalls } from '@/utils/held-tool-calls'
 import {
   CALL_FIRST_KEYS,
+  calledToolName,
   decodeJsonStringBody,
-  firstEntryAfterId,
   isBrokenJsonCall,
   isValidToolCall,
   jsonObjectEnd,
@@ -1447,7 +1447,13 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       return false
     }
     const scan = scanBareJsonCalls(raw, config.tools, envelopeCalls, resumed)
-    const cut = atEnd && scan.openAt >= 0 && scan.kind !== 'text'
+    // An object opening with `"type": "function"` is held before its name
+    // arrives; one naming an undeclared tool was text, as a closed one is.
+    const cutName =
+      atEnd && scan.kind === 'pending' ? calledToolName(raw.slice(scan.openAt)) : undefined
+    const cutCall = cutName !== undefined && config.tools.some((tool) => tool.name === cutName)
+    const cut =
+      atEnd && scan.openAt >= 0 && scan.kind !== 'text' && (cutName === undefined || cutCall)
     const made = cut ? raw.slice(0, scan.openAt) : raw
     // The parser reads calls from the start of the text, so a separator left by
     // the calls before the reasoning comes off first.
@@ -1466,9 +1472,6 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       ? scanBareJsonCalls(made, config.tools, envelopeCalls, resumed).kind
       : scan.kind
     const reported = toolCalls.length > 0 || madeKind === 'calls' ? errors : []
-    const cutKey =
-      cut && scan.kind === 'pending' ? firstEntryAfterId(raw.slice(scan.openAt))?.key : undefined
-    const cutCall = cutKey === 'name' || cutKey === 'type'
     const rest = toolCalls.length > 0 ? raw.slice(made.length) : raw
     // A call attempt after held calls means they were made; other text makes them examples.
     if (toolCalls.length > 0 || reported.length > 0 || cut) releaseTrailingCalls(events)
