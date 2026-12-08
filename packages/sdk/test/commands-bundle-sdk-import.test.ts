@@ -35,12 +35,8 @@ import { linkDependency } from './fixtures/link-dependency'
 const SDK_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const HOST = `${process.platform}-${process.arch}`
 
-// The reader of bare-module, Bare's module system, which finds what a module
-// imports and exports.
-const requireFromBareModule = createRequire(
-  createRequire(import.meta.url).resolve('bare-module/package')
-)
-const lexBareModule = requireFromBareModule('bare-module-lexer') as (source: Buffer) => {
+// The reader Bare 1.40 uses to find what a module imports and exports.
+const lexBareModule = createRequire(import.meta.url)('bare-module-lexer') as (source: Buffer) => {
   exports: { name: string }[]
 }
 
@@ -408,7 +404,7 @@ describe('bundleSdk', () => {
     assert.equal(bundleTargetOf(result.bundlePath), 'bare-kit')
   })
 
-  it('keeps the names CommonJS exports readable to Bare in a bundle of ES modules', async (t) => {
+  it('minifies a bundle of ES modules only where Bare reads minified CommonJS exports', async (t) => {
     const { projectRoot, sdkPath, configPath } = fakeBundleSdkProject(t)
     // As bare-crypto exports randomUUID, which @qvac/inference imports by name:
     // after a call on `exports`, which minified runs into the next export.
@@ -428,19 +424,36 @@ describe('bundleSdk', () => {
         'export function startWorker(ipc, ready) { ready(); return async () => uuid() }\n'
     )
 
-    for (const target of ['bare-sidecar', 'bare-kit'] as const) {
+    linkDependency(projectRoot, 'react-native-bare-kit', SDK_DIR)
+    linkDependency(projectRoot, 'bare-stow-target-react-native', SDK_DIR)
+
+    for (const target of ['bare-sidecar', 'bare-kit', 'react-native'] as const) {
       const result = await bundleSdk({
         projectRoot,
         configPath,
         target,
         ...(target === 'bare-kit' && { languageOptions: { package: 'com.example.worker' } }),
+        // iOS on V8 keeps ES modules, as Android does.
+        ...(target === 'react-native' && {
+          hosts: ['android-arm64', 'ios-arm64'],
+          iosEngine: 'v8',
+          link: false,
+          network: false
+        }),
         outputDir: path.join(projectRoot, target),
         quiet: true
       })
       const bundle = await readBundle(result.bundlePath)
       const key = Object.keys(bundle.files).find((file) => file.endsWith('/cjs-exports/index.js'))
       assert.ok(key, `${target} bundles cjs-exports`)
-      const names = lexBareModule(bundle.read(key)).exports.map((entry) => entry.name)
+      const source = bundle.read(key)
+      // bare-sidecar runs Bare 1.39, whose reader misses names in minified code.
+      assert.equal(
+        source.toString().includes('exports.fillSync = function'),
+        target === 'bare-sidecar',
+        `${target}: only the bare-sidecar bundle stays unminified`
+      )
+      const names = lexBareModule(source).exports.map((entry) => entry.name)
       assert.ok(names.includes('uuid'), `${target}: Bare finds uuid among ${names.join(', ')}`)
     }
   })

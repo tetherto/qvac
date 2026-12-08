@@ -71,5 +71,22 @@ export const RECORDED_TOOL_OUTPUT: RecordedToolOutput[] = [
       thinking:
         "<|channel|>analysis<|message|>The user asks: \"Is 391 a prime number? Answer yes or no and why, briefly.\" So need to determine if 391 is prime. Let's check divisibility. 391 mod small primes: 391/7 = 55.857... 7*55=385, remainder 6. 391/17? 17*23=391. Actually 17*23 = 391. So 391 = 17*23. So not prime. So answer: no, it's composite because it's product of 17 and 23. Provide brief explanation.<|end|><|start|>assistant<|channel|>final<|message|>No. 391 = 17 × 23, so it has non‑trivial divisors and is not a prime number."
     }
+  },
+  {
+    file: 'Llama-3.2-1B-Instruct-Q4_0.gguf',
+    architecture: 'llama',
+    dialect: 'hermes',
+    addon: '@qvac/llm-llamacpp@0.77.0',
+    recordedOn: '2026-12-07',
+    platform: 'darwin-arm64',
+    parallelCalls: true,
+    reasons: false,
+    raw: {
+      toolCall: '{"name": "get_weather", "parameters": {"city": "Paris"}}',
+      parallelToolCalls:
+        '{"name": "get_weather", "parameters": {"city": "Tokyo"}}; {"name": "get_weather", "parameters": {"city": "Paris"}}',
+      thinking:
+        'No.\n\n391 is not a prime number because it has factors other than 1 and itself, specifically 17 and 23.'
+    }
   }
 ]

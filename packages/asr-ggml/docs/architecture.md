@@ -90,7 +90,7 @@ Parakeet speech recognition through one Bare-compatible JavaScript API.
 - `speech-cpp`: umbrella vcpkg dependency for whisper.cpp, parakeet-cpp, and shared ggml backends
 - `qvac-lib-inference-addon-cpp`: C++ addon framework
 - `@qvac/infer-base`: `createJobHandler` and `QvacResponse`
-- `@qvac/decoder-audio`: example audio decoding and sample-rate conversion
+- Local `decoder-audio`: audio decoding and sample-rate conversion for the checkout examples
 - `@qvac/error`: shared error code infrastructure
 - `@qvac/logging`: structured logging
 - Bare Runtime: JavaScript runtime
@@ -148,7 +148,7 @@ graph TB
 | Package | Type | Version | Purpose |
 |---------|------|---------|---------|
 | @qvac/infer-base | Framework | ^0.4.0 | `createJobHandler`, `exclusiveRunQueue`, QvacResponse |
-| @qvac/decoder-audio | Runtime | ^0.3.3 | Audio decoding and resampling |
+| decoder-audio | Checkout example | Same checkout | Audio decoding and resampling |
 | inference-addon-cpp | Native | ≥1.1.6 | C++ addon framework |
 | whisper.cpp | Native | =1.8.4.1 | Inference engine |
 | Bare Runtime | Runtime | ≥1.24.0 | JavaScript execution |

@@ -14,6 +14,53 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ## [Unreleased]
 
+### Changed
+
+- ASR source installs omit the decoder package from npm. The decoding examples
+  use the decoder built from the same checkout.
+
+## [0.17.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+- The RTF benchmark matrix exits non-zero when any configuration fails or
+  writes no usable report (one that parses and holds at least one run and a
+  mean RTF), after running every configuration, so CI still uploads the
+  reports that were written.
+- Mobile CI fails when the generated test bundle or device groups are stale.
+  The bundle now includes the fit, MOSS-Transcribe and Nemotron runners; fit
+  tests join the device groups, and the MOSS-Transcribe and Nemotron runners
+  are listed as excluded because their models are not in the mobile manifest.
+- `test:integration:gpu` runs the Parakeet GPU smoke tests as well as the
+  Whisper GPU tests; both check the backend the run selected. CI runs each on
+  every integration host.
+- The package contract test, `check:generated` and the benchmark runner run
+  npm without a shell, so they no longer fail with `EINVAL` on Windows; the
+  Windows integration host now runs the first two.
+
 ### Fixed
 
 - A request's audio source can no longer reach a later request. On every
@@ -58,23 +105,6 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A MOSS-Transcribe run started while a throwing `onProgress` callback's
   cancellation was still pending could have its own native job cancelled. It
   now waits for that cancellation to finish.
-
-### Changed
-
-- The RTF benchmark matrix exits non-zero when any configuration fails or
-  writes no usable report (one that parses and holds at least one run and a
-  mean RTF), after running every configuration, so CI still uploads the
-  reports that were written.
-- Mobile CI fails when the generated test bundle or device groups are stale.
-  The bundle now includes the fit, MOSS-Transcribe and Nemotron runners; fit
-  tests join the device groups, and the MOSS-Transcribe and Nemotron runners
-  are listed as excluded because their models are not in the mobile manifest.
-- `test:integration:gpu` runs the Parakeet GPU smoke tests as well as the
-  Whisper GPU tests; both check the backend the run selected. CI runs each on
-  every integration host.
-- The package contract test, `check:generated` and the benchmark runner run
-  npm without a shell, so they no longer fail with `EINVAL` on Windows; the
-  Windows integration host now runs the first two.
 
 ## [0.16.0] - 2026-12-04
 
