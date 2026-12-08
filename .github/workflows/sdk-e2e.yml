@@ -565,3 +565,66 @@ jobs:
           if [ "$FAILED" = "true" ]; then state=failure; description="A job failed or was cancelled"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context=qvac/sdk-e2e \
             -f description="$description" -f target_url="$RUN_URL" > /dev/null
+
+  # A release PR gets one SDK perf A/B against the newest release below its version once its desktop e2e has finished,
+  # passed or failed: a failure in another leg says nothing about speed.
+  perf:
+    needs: [context, desktop, mobile, report]
+    if: >-
+      !cancelled() && contains(fromJSON('["success","failure"]'), needs.desktop.result) &&
+      contains(fromJSON('["base","rerun"]'), needs.context.outputs.kind) && needs.context.outputs.fork != 'true' &&
+      (startsWith(needs.context.outputs.base-ref, 'release-train-sdk-') ||
+      startsWith(needs.context.outputs.base-ref, 'release-train-engine-') ||
+      startsWith(needs.context.outputs.base-ref, 'release-sdk-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+      statuses: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.context.outputs.pr }}
+          SHA: ${{ needs.context.outputs.sha }}
+          BASE_REF: ${{ needs.context.outputs.base-ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # The SDK's own release branches only: release-train-sdk-tools-<x.y.z> and release-sdk-kotlin-<x.y.z> are other
+          # packages'.
+          [[ $BASE_REF =~ ^(release-train-sdk|release-train-engine|release-sdk)-[0-9] ]] || {
+            echo "::notice::$BASE_REF is not an SDK release branch"
+            exit 0
+          }
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          [ "$head" = "$SHA" ] || { echo "::notice::PR moved from $SHA to $head; its own e2e dispatches the perf check"; exit 0; }
+          if ! err=$(gh api "repos/$GITHUB_REPOSITORY/contents/packages/sdk-e2e/perf/run.mjs?ref=$SHA" --silent 2>&1); then
+            [[ $err == *"HTTP 404"* ]] || { echo "$err"; exit 1; }
+            echo "::notice::$SHA predates the perf check"
+            exit 0
+          fi
+          # The SDK version the branch releases; the engine train's version is the SDK's.
+          version=$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+.*' <<< "$BASE_REF")
+          # One exact version: the newest release below the branch's.
+          baseline=$(npm view "@qvac/sdk@<$version" version --json | jq -re '[.] | flatten | sort_by(split(".") | map(tonumber)) | last')
+          # One run per head: a label re-run of e2e must not cancel the perf run already measuring it. A head whose
+          # measurement was cancelled, failed to start or was inconclusive is measured again.
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+            --jq '[.statuses[] | select(.context == "qvac/sdk-perf")][0] | "\(.state // "") \(.description // "")"')
+          if [[ $prev == pending* ]] || { [[ $prev == success* ]] && [[ $prev != *inconclusive* ]]; }; then
+            echo "::notice::qvac/sdk-perf on $SHA: $prev"
+            exit 0
+          fi
+          status() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$1" -f context=qvac/sdk-perf \
+              -f description="$2" > /dev/null
+          }
+          # Pending before the dispatch, so it never overwrites the result of a run that ends at once.
+          status pending "Queued after e2e"
+          gh workflow run sdk-perf.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
+            -f pr="$PR" -f sha="$SHA" -f baseline="$baseline" || {
+            status error "Dispatch failed: re-run the PR's e2e to measure again"
+            exit 1
+          }
