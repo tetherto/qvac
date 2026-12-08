@@ -22,9 +22,42 @@ export const STAGED_SUITES = [
     },
     stagedBy: 'DP_TEST_GGUF',
     required: /\[VLA QUALITY diffusion-policy\/cpu\]/,
-    missing: 'the Diffusion Policy parity test did not run'
+    missing: 'the Diffusion Policy parity test did not run',
+    // Quality-line tags of the GPU runs: `auto`, and `<tagPrefix>/<backend>` per extra backend.
+    autoTag: 'diffusion-policy/auto',
+    tagPrefix: 'diffusion-policy'
   }
 ]
+
+// No GPU expectation: the parity tests run `auto` and `cpu` only and assert nothing about `auto`.
+const NO_PARITY = { auto: '', extra: [] }
+
+// Per host, the backend `auto` must resolve to in the parity tests and the explicit backends they also run. Only
+// hosts whose runner always has that GPU: the CUDA box (which also has Vulkan) and Apple silicon.
+export function parityBackends(host, backend) {
+  if (backend === 'cuda') return { auto: 'cuda', extra: ['vulkan'] }
+  if (host === 'darwin-arm64') return { auto: 'mtl', extra: [] }
+  return NO_PARITY
+}
+
+// Errors for every staged suite missing a GPU quality line the host expects. The test itself asserts the backend
+// name; this catches the run not happening at all.
+export function gpuErrors({ log, env, parity, suites = STAGED_SUITES }) {
+  const errors = []
+  for (const s of suites) {
+    if (!env[s.stagedBy]) continue
+    const tags = [
+      ...(parity.auto ? [s.autoTag] : []),
+      ...parity.extra.map((b) => `${s.tagPrefix}/${b}`)
+    ]
+    for (const tag of tags) {
+      const line = `[VLA QUALITY ${tag}]`
+      if (!log.includes(line))
+        errors.push(`${s.name}: no ${line} line, its GPU parity run did not happen`)
+    }
+  }
+  return errors
+}
 
 export const MODELS = {
   QVAC_VLA_MODEL: 'smolvla-libero-vision-q8.gguf',
@@ -37,9 +70,9 @@ export const MODELS = {
   ...suiteModels(STAGED_SUITES)
 }
 
-// Errors for every staged suite whose parity test never ran.
-export function check({ log, env, suites = STAGED_SUITES }) {
-  return stagedErrors(log.split('\n'), env, suites)
+// Errors for every staged suite whose parity test never ran, on CPU or on the host's GPU.
+export function check({ log, env, parity = NO_PARITY, suites = STAGED_SUITES }) {
+  return [...stagedErrors(log.split('\n'), env, suites), ...gpuErrors({ log, env, parity, suites })]
 }
 
 // The suite's performance reports, into the run's step summary; passing or not, as the workflow step did.
@@ -74,7 +107,14 @@ export function expectedBackend(env, host, nvidia) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const host = `${process.platform}-${process.arch}`
   const backend = expectedBackend(process.env, host, hasNvidia)
-  const env = { ...process.env, ...modelEnv(MODELS), QVAC_VLA_EXPECTED_BACKEND: backend }
+  const parity = parityBackends(host, backend)
+  const env = {
+    ...process.env,
+    ...modelEnv(MODELS),
+    QVAC_VLA_EXPECTED_BACKEND: backend,
+    QVAC_VLA_PARITY_AUTO_BACKEND: parity.auto,
+    QVAC_VLA_PARITY_EXTRA_BACKENDS: parity.extra.join(',')
+  }
   const run = await tee('npm', ['run', 'test:integration', host], {
     cwd: PKG,
     env,
@@ -82,7 +122,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   })
   renderPerfSummary()
   if (run.code !== 0) process.exit(run.code)
-  const errors = check({ log: run.log, env })
+  const errors = check({ log: run.log, env, parity })
   if (errors.length) {
     for (const e of errors) console.log(`::error::${e}`)
     process.exit(1)

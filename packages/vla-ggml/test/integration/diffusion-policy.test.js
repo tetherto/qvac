@@ -43,6 +43,14 @@ const FRAME_ELEMS = IMAGE_CHANNELS * IMAGE_SIZE * IMAGE_SIZE
 // Metal, CUDA and Vulkan.
 const ACTION_COS_BAR = 0.999
 
+// Set per host by ci/run-integration.mjs: the backend `auto` must resolve to
+// (so a GPU host that silently falls back to CPU fails), and the extra
+// backends to run parity on, comma separated. Unset locally: no assertion.
+const PARITY_AUTO_BACKEND = process.env.QVAC_VLA_PARITY_AUTO_BACKEND || ''
+const PARITY_EXTRA_BACKENDS = (process.env.QVAC_VLA_PARITY_EXTRA_BACKENDS || '')
+  .split(',')
+  .filter(Boolean)
+
 // Fixture tensors keep the dump's batch dim: images are (1, frames, C, H, W),
 // low-dim obs are (1, horizon, dim).
 const LOW_DIM_RANK = 3
@@ -117,7 +125,11 @@ function loadSafetensors(file) {
         throw new Error(`safetensors: '${name}' is ${rec.dtype}, expected F32`)
       }
       const slice = buf.subarray(blobStart + rec.data_offsets[0], blobStart + rec.data_offsets[1])
-      return new Float32Array(slice.buffer, slice.byteOffset, slice.byteLength / Float32Array.BYTES_PER_ELEMENT)
+      return new Float32Array(
+        slice.buffer,
+        slice.byteOffset,
+        slice.byteLength / Float32Array.BYTES_PER_ELEMENT
+      )
     }
   }
 }
@@ -205,8 +217,12 @@ async function runParity(t, inputs, backend) {
     t.is(hp.numCameras, NUM_FRAMES, `[${tag}] num_cameras (obs frames)`)
     t.is(hp.stateInputMode, 'continuous', `[${tag}] state_input_mode`)
     t.is(hp.imageInputMode, 'pixels', `[${tag}] image_input_mode`)
-    if (backend === 'cpu') {
-      t.is(model.backendName.toLowerCase(), 'cpu', `[${tag}] backend name (cpu)`)
+    const expected = backend === 'auto' ? PARITY_AUTO_BACKEND : backend
+    if (expected) {
+      t.ok(
+        model.backendName.toLowerCase().includes(expected),
+        `[${tag}] backend ${model.backendName} is ${expected}`
+      )
     }
 
     const response = await model.run(baseInput(inputs))
@@ -268,7 +284,7 @@ test(
     t.is(inputs.noise.length, ACTION_ELEMS, 'noise length')
     t.is(inputs.expected.length, ACTION_ELEMS, 'expected actions length')
     // `auto` picks the GPU where there is one; `cpu` forces the baseline.
-    for (const backend of ['auto', 'cpu']) {
+    for (const backend of ['auto', 'cpu', ...PARITY_EXTRA_BACKENDS]) {
       await runParity(t, inputs, backend)
     }
   }
