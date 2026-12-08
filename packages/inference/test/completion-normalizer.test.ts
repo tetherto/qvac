@@ -2163,6 +2163,81 @@ test('bare JSON streaming: frame markers inside a string argument are part of it
   }
 })
 
+test('bare JSON streaming: markers inside a string argument survive reasoning around the call', (t) => {
+  const msg = '<think>keep</think>'
+  const call = JSON.stringify({ name: 'echo', parameters: { msg } })
+  for (const size of PIECE_SIZES) {
+    for (const text of [
+      `<think>reason</think>${call}`,
+      `<think>a</think>\n<think>b</think>\n${call}`,
+      `${call}<think>Done.</think>`,
+      `<think>a</think>${call}\n<think>b</think>\n`
+    ]) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [['echo', { msg }]], `size=${size}: ${text}`)
+      t.alike(out.errors, [], `size=${size}: ${text}`)
+      t.is(out.content, '', `size=${size}: ${text}`)
+    }
+  }
+})
+
+test('bare JSON streaming: calls separated by reasoning are all made, in order', (t) => {
+  const first = '{"name": "get_weather", "parameters": {"city": "Tokyo"}}'
+  const second = '{"name": "echo", "parameters": {"msg": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    for (const text of [
+      `${first}<think>Now the second.</think>${second}`,
+      `${first}\n<think>Now the second.</think>\n${second}\n<think>Done.</think>\n`,
+      `${first}<think>Now the second.</think>; ${second}`,
+      `${first}<think>One.</think>; <think>Two.</think>${second}`
+    ]) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(
+        out.calls,
+        [
+          ['get_weather', { city: 'Tokyo' }],
+          ['echo', { msg: 'Paris' }]
+        ],
+        `size=${size}: ${text}`
+      )
+      t.alike(out.errors, [], `size=${size}: ${text}`)
+      t.is(out.content, '', `size=${size}: ${text}`)
+    }
+
+    const example = replayCalls(
+      `${first}<think>One more.</think>${second} is how you would call them.`,
+      'hermes',
+      size
+    )
+    t.alike(example.calls, [], `size=${size}`)
+    t.is(example.content, `${first}${second} is how you would call them.`, `size=${size}`)
+
+    const cut = replayCalls(
+      `${first}<think>One more.</think>{"name": "echo", "param`,
+      'hermes',
+      size
+    )
+    t.alike(cut.calls, [['get_weather', { city: 'Tokyo' }]], `size=${size}`)
+    t.is(cut.errors.length, 1, `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: a call after a failed one and reasoning is made, not shown', (t) => {
+  const failed = '{"name": "get_weather", "parameters": {"country": "FR"}}'
+  const msg = '<think>keep</think>'
+  const second = JSON.stringify({ name: 'echo', parameters: { msg } })
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(`${failed}<think>Try the other.</think>${second}`, 'hermes', size)
+    t.alike(out.calls, [['echo', { msg }]], `size=${size}`)
+    t.is(out.errors.length, 1, `size=${size}`)
+    t.is(out.content, failed, `size=${size}`)
+
+    const prose = replayCalls(`${failed}<think>Hm.</think>Sorry about that.`, 'hermes', size)
+    t.alike(prose.calls, [], `size=${size}`)
+    t.is(prose.content, `${failed}Sorry about that.`, `size=${size}`)
+  }
+})
+
 test('bare JSON streaming: a call beside one to an undeclared tool stays text', (t) => {
   const good = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
   const unknown = '{"name": "get_forecast", "parameters": {"city": "Paris"}}'
@@ -2176,11 +2251,15 @@ test('bare JSON streaming: a call beside one to an undeclared tool stays text', 
   }
 })
 
-test('bare JSON streaming: a tool name written with escapes is still a call', (t) => {
-  const text = '{"name": "get_\\u0077eather", "parameters": {"city": "Paris"}}'
-  for (const size of PIECE_SIZES) {
-    const out = replayCalls(text, 'hermes', size)
-    t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
-    t.is(out.content, '', `size=${size}`)
+test('bare JSON streaming: a call written with escapes is still a call', (t) => {
+  for (const text of [
+    '{"name": "get_\\u0077eather", "parameters": {"city": "Paris"}}',
+    '{"n\\u0061me": "get_weather", "parameters": {"city": "Paris"}}'
+  ]) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}: ${text}`)
+      t.is(out.content, '', `size=${size}: ${text}`)
+    }
   }
 })

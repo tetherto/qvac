@@ -1,5 +1,5 @@
 import type { Tool, ToolCall, ToolCallError, ToolDialect } from '@/schemas/index'
-import { stripThinkingBlocks, type ParserResult } from '@/utils/tools/shared'
+import { jsonObjectEnd, stripThinkingBlocks, type ParserResult } from '@/utils/tools/shared'
 import {
   parseGemmaFormat,
   parseGenericFormat,
@@ -13,6 +13,38 @@ import { parseGemma4NativeFormat } from '@/utils/tools/parsers/gemma4native'
 import { parseDsmlFormat } from '@/utils/tools/parsers/dsml'
 import { parseInklingFormat } from '@/utils/tools/parsers/inkling'
 import { parseGlmFormat } from '@/utils/tools/parsers/glm'
+
+const THINKING_BLOCK_REGEX = /<think>[\s\S]*?<\/think>/iy
+
+// `text` without its `<think>` blocks, except one inside a top-level JSON
+// object: there the tags are part of a string argument.
+function stripThinkingOutsideJson(text: string): string {
+  let out = ''
+  let thinkingCloses = true
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]!
+    if (ch === '{') {
+      const end = jsonObjectEnd(text, i)
+      if (end === -1) break
+      out += text.slice(i, end)
+      i = end
+      continue
+    }
+    if (ch === '<' && thinkingCloses) {
+      THINKING_BLOCK_REGEX.lastIndex = i
+      if (THINKING_BLOCK_REGEX.test(text)) {
+        i = THINKING_BLOCK_REGEX.lastIndex
+        continue
+      }
+      // No close tag after an opener here means none after a later one.
+      thinkingCloses = !/^<think>/i.test(text.slice(i, i + 7))
+    }
+    out += ch
+    i++
+  }
+  return out + text.slice(i)
+}
 
 const NO_MATCH: ParserResult = { matched: false, toolCalls: [], errors: [] }
 
@@ -107,11 +139,14 @@ export function parseToolCalls(
 
   const formatParsers = pickFormatParsers(dialect)
 
-  // An answer that is only bare JSON calls is read whole: `<think>` or a frame
-  // marker inside one of its strings is part of the argument.
-  if (formatParsers.includes(parseLlamacppFormat) && text.trimStart().startsWith('{')) {
-    const bare = parseLlamacppFormat(text, tools)
-    if (bare.matched) return { toolCalls: bare.toolCalls, errors: bare.errors }
+  // An answer that is only bare JSON calls, around any reasoning, is read whole:
+  // `<think>` or a frame marker inside one of its strings is part of the argument.
+  if (formatParsers.includes(parseLlamacppFormat)) {
+    const answer = stripThinkingOutsideJson(text)
+    if (answer.trimStart().startsWith('{')) {
+      const bare = parseLlamacppFormat(answer, tools)
+      if (bare.matched) return { toolCalls: bare.toolCalls, errors: bare.errors }
+    }
   }
 
   const cleaned = stripThinkingBlocks(text)

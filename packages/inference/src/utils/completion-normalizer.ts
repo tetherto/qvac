@@ -239,15 +239,16 @@ const PARTIAL_STRING_VALUE = new RegExp(`^(?:"${STRING_BODY}\\\\?)?$`)
 function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
   const key = FIRST_KEY.exec(obj)
   if (!key) return PARTIAL_FIRST_KEY.test(obj) && obj.length < MAX_CALL_HEAD ? 'undecided' : 'text'
-  if (!CALL_FIRST_KEYS.has(key[1]!)) return 'text'
-  if (key[1] !== 'name' && key[1] !== 'type') return 'ok'
+  const keyName = decodeJsonStringBody(key[1]!)
+  if (!CALL_FIRST_KEYS.has(keyName)) return 'text'
+  if (keyName !== 'name' && keyName !== 'type') return 'ok'
   const rest = obj.slice(key[0].length)
   const value = STRING_VALUE.exec(rest)
   if (value) {
     // Compared decoded, as the parser will read it (`"get_weather"`).
     const text = decodeJsonStringBody(value[1]!)
     const isCall =
-      key[1] === 'type' ? text === 'function' : tools.some((tool) => tool.name === text)
+      keyName === 'type' ? text === 'function' : tools.some((tool) => tool.name === text)
     return isCall ? 'ok' : 'text'
   }
   return PARTIAL_STRING_VALUE.test(rest) && rest.length < MAX_CALL_HEAD ? 'undecided' : 'text'
@@ -255,16 +256,24 @@ function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
 
 type BareJsonScan = { kind: 'calls' | 'pending' | 'undecided' | 'text'; openAt: number }
 
+// Leading whitespace and call separators, as text that follows earlier calls has.
+const LEADING_SEPARATORS = /^[\s;,]+/
+
 // Whether text that opens an answer is bare JSON calls: 'calls' when it is only
 // calls to declared tools, well-formed or not, separated by whitespace, `;` or
 // `,`; 'pending' while an open object, starting at `openAt`, starts like a
-// call; 'undecided' while not even that is known; 'text' otherwise.
-function scanBareJsonCalls(text: string, tools: readonly { name: string }[]): BareJsonScan {
+// call; 'undecided' while not even that is known; 'text' otherwise. Text that
+// `followsCalls` may open with a separator.
+function scanBareJsonCalls(
+  text: string,
+  tools: readonly { name: string }[],
+  followsCalls = false
+): BareJsonScan {
   let calls = 0
   let i = 0
   while (i < text.length) {
     const ch = text[i]!
-    if (/\s/.test(ch) || (calls > 0 && (ch === ';' || ch === ','))) {
+    if (/\s/.test(ch) || ((calls > 0 || followsCalls) && (ch === ';' || ch === ','))) {
       i++
       continue
     }
@@ -365,6 +374,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // The answer so far, held while it may be bare JSON calls.
   let bareJsonBuffer = ''
   let bareJsonOpenObject: OpenObject | null = null
+  // Bare calls were followed by reasoning: more bare calls may come after it.
+  let bareJsonResumes = false
 
   // Set when a thinking frame closes before any content. Reasoning templates
   // put a blank line between the close marker and the answer; it belongs to
@@ -462,7 +473,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     if (!normalized) return
     if (bareJsonPossible) {
       const held = bareJsonBuffer + normalized
-      const opensAnswer = contentParts.length === 0 && !trailingCalls.active
+      const opensAnswer = bareJsonResumes || (contentParts.length === 0 && !trailingCalls.active)
       const stillOpen =
         bareJsonOpenObject !== null &&
         held.length <= MAX_TOOL_FRAME_CHARS &&
@@ -470,7 +481,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       let scan: BareJsonScan['kind'] = 'text'
       if (opensAnswer && stillOpen) scan = 'pending'
       else if (opensAnswer) {
-        const result = scanBareJsonCalls(held, config.tools)
+        const result = scanBareJsonCalls(held, config.tools, bareJsonResumes)
         scan = result.kind
         bareJsonOpenObject =
           result.kind === 'pending' ? trackOpenObject(held.slice(result.openAt)) : null
@@ -480,6 +491,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         return
       }
       bareJsonPossible = false
+      bareJsonResumes = false
       bareJsonOpenObject = null
       bareJsonBuffer = ''
       normalized = held
@@ -1043,8 +1055,15 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         // Held text goes out before the frame, and a call frame ends a bare-JSON answer.
         const opensCall =
           hit.marker === toolHeader || markerToEntry.get(hit.marker)?.kind === 'tool'
-        if (bareJsonBuffer.trim() || (bareJsonPossible && opensCall)) {
-          settleBareJsonCalls(events, false)
+        // A separator held after earlier calls waits for the call it announces.
+        const heldBody = bareJsonResumes
+          ? bareJsonBuffer.replace(LEADING_SEPARATORS, '')
+          : bareJsonBuffer.trim()
+        if (heldBody || (bareJsonPossible && opensCall)) {
+          const attempted = settleBareJsonCalls(events, false)
+          // Reasoning may sit between bare calls, so one after it is still a call.
+          bareJsonResumes = !opensCall && (attempted || trailingCalls.active)
+          bareJsonPossible = bareJsonResumes
         }
 
         if (hit.marker === toolHeader) {
@@ -1134,32 +1153,53 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // An answer that is only bare JSON calls made them; anything else was text.
   // At the end of the turn an object still open was cut off: the calls before
   // it were made, and one that opened as a call is reported like an open frame.
+  // True when the held text was a call attempt: calls held or made, or an error.
   function settleBareJsonCalls(events: CompletionEvent[], failed: boolean, atEnd = false) {
     const raw = bareJsonBuffer
+    const resumed = bareJsonResumes
     bareJsonBuffer = ''
     bareJsonPossible = false
+    bareJsonResumes = false
     bareJsonOpenObject = null
-    if (!raw) return
-    if (failed) return pushContent(events, raw)
-    const scan = scanBareJsonCalls(raw, config.tools)
+    if (!raw) return false
+    if (failed) {
+      demoteTrailingCalls(events)
+      pushContent(events, raw)
+      return false
+    }
+    const body = resumed ? raw.replace(LEADING_SEPARATORS, '') : raw.trim()
+    if (!body && trailingCalls.active) {
+      trailingCalls.pad(raw)
+      return false
+    }
+    const scan = scanBareJsonCalls(raw, config.tools, resumed)
     const cut = atEnd && scan.openAt >= 0
     const made = cut ? raw.slice(0, scan.openAt) : raw
-    const { toolCalls, errors } = made.trim()
-      ? parseToolCalls(made, config.tools, dialect)
+    // The parser reads calls from the start of the text, so a separator left by
+    // the calls before the reasoning comes off first.
+    const callText = resumed ? made.replace(LEADING_SEPARATORS, '') : made
+    const { toolCalls, errors } = callText.trim()
+      ? parseToolCalls(callText, config.tools, dialect)
       : { toolCalls: [], errors: [] }
     // More of the turn follows: reasoning keeps the calls held, text after them
     // makes them examples.
     if (!atEnd && scan.kind === 'calls' && toolCalls.length > 0 && errors.length === 0) {
-      return trailingCalls.hold(raw, toolCalls)
+      trailingCalls.hold(raw, toolCalls)
+      return true
     }
-    for (const call of toolCalls) emitStreamedToolCall(events, call)
     // A call that failed beside made ones still reports its error.
-    const madeKind = cut ? scanBareJsonCalls(made, config.tools).kind : scan.kind
-    if (toolCalls.length > 0 || madeKind === 'calls') {
-      for (const error of errors) events.push({ type: 'toolError', seq: nextSeq(), error })
-    }
-    const cutKey = cut && scan.kind === 'pending' ? FIRST_KEY.exec(raw.slice(scan.openAt))?.[1] : ''
-    if (cutKey === 'name' || cutKey === 'type') {
+    const madeKind = cut ? scanBareJsonCalls(made, config.tools, resumed).kind : scan.kind
+    const reported = toolCalls.length > 0 || madeKind === 'calls' ? errors : []
+    const cutHead = cut && scan.kind === 'pending' ? FIRST_KEY.exec(raw.slice(scan.openAt)) : null
+    const cutKey = cutHead ? decodeJsonStringBody(cutHead[1]!) : ''
+    const cutCall = cutKey === 'name' || cutKey === 'type'
+    const rest = toolCalls.length > 0 ? raw.slice(made.length) : raw
+    // A call attempt after held calls means they were made; other text makes them examples.
+    if (toolCalls.length > 0 || reported.length > 0 || cut) releaseTrailingCalls(events)
+    else if (rest.trim()) demoteTrailingCalls(events)
+    for (const call of toolCalls) emitStreamedToolCall(events, call)
+    for (const error of reported) events.push({ type: 'toolError', seq: nextSeq(), error })
+    if (cutCall) {
       events.push({
         type: 'toolError',
         seq: nextSeq(),
@@ -1170,7 +1210,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         }
       })
     }
-    pushContent(events, toolCalls.length > 0 ? raw.slice(made.length) : raw)
+    pushContent(events, rest)
+    return toolCalls.length > 0 || reported.length > 0
   }
 
   // The turn ended with the calls still held: they were made, unless it failed.

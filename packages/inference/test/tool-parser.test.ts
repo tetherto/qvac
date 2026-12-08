@@ -105,6 +105,27 @@ Let me call the weather tool.
   t.is(toolCalls.length, 0)
 })
 
+test('bare call beside reasoning keeps <think> text inside its string argument', (t) => {
+  const call = '{"name":"get_weather","parameters":{"city":"<think>keep</think>"}}'
+  for (const text of [
+    `<think>reason</think>${call}`,
+    `${call}<think>Done.</think>`,
+    `<think>a</think>${call}\n<THINK>b</THINK>\n`,
+    `${call}<think>between</think>${call}`
+  ]) {
+    const { toolCalls, errors } = parseToolCalls(text, [getWeatherTool])
+    t.ok(toolCalls.length > 0, text)
+    for (const made of toolCalls) t.alike(made.arguments, { city: '<think>keep</think>' }, text)
+    t.alike(errors, [], text)
+  }
+})
+
+test('bare call inside reasoning that never closes is not a call', (t) => {
+  const text = '<think>{"name":"get_weather","parameters":{"city":"Paris"}}'
+  const { toolCalls } = parseToolCalls(text, [getWeatherTool], 'hermes')
+  t.is(toolCalls.length, 0)
+})
+
 test('two distinct tool calls outside think → both parsed', (t) => {
   const text = `<think>
 Planning two calls.
