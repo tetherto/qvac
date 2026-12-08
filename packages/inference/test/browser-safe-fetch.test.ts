@@ -70,3 +70,15 @@ test('browser safeFetch: a response without an encoding keeps its length', async
   const response = await safeFetch('https://example.com/model.gguf')
   t.is(response.headers['content-length'], '16384')
 })
+
+test('browser safeFetch: a cross-origin body whose encoding CORS hides is not length-checked', async (t) => {
+  stubFetch(t, { 'content-length': '51' })
+  const response = await safeFetch('https://example.com/model.gguf')
+  t.is(response.headers['content-length'], '51', 'the visible length is all the page gets')
+  t.is(
+    response.endsOnlyWhenComplete,
+    true,
+    'fetch errors on a cut transfer, so a clean end is complete'
+  )
+  t.is(await bytesOf(response.body), decoded.length)
+})

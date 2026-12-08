@@ -482,7 +482,9 @@ async function performHttpDownload(
     throw error instanceof Error ? error : new Error(String(error))
   }
 
-  if (totalBytes > 0 && downloadedBytes !== totalBytes) {
+  // A 206 is measured against its Content-Range total, the whole file.
+  const lengthChecked = response.status === 206 || response.endsOnlyWhenComplete !== true
+  if (lengthChecked && totalBytes > 0 && downloadedBytes !== totalBytes) {
     throw new Error(
       `HTTP transfer ended early: expected ${totalBytes} bytes, received ${downloadedBytes}`
     )

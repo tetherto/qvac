@@ -100,7 +100,8 @@ export async function safeFetch(
     headers[key] = value
   })
   // The browser ignores Accept-Encoding: identity and fetch() decodes the body,
-  // so Content-Length counts encoded bytes the stream never yields.
+  // so Content-Length counts encoded bytes the stream never yields. When CORS
+  // hides the encoding, endsOnlyWhenComplete keeps the length from being checked.
   const encoding = headers['content-encoding']
   if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity') {
     delete headers['content-length']
@@ -120,6 +121,7 @@ export async function safeFetch(
       options.signal?.removeEventListener('abort', onAbort)
     ),
     finalUrl: finalUrl.href,
-    redirected: response.redirected
+    redirected: response.redirected,
+    endsOnlyWhenComplete: true
   }
 }

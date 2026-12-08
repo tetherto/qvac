@@ -207,6 +207,25 @@ test('downloadModelFromHttp: replaces a partial when the server ignores Range wi
   )
 })
 
+test('downloadModelFromHttp: resumes a range reply that ends short of its total instead of publishing it', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const url = `${server.base}/short-range-once`
+  const modelPath = await downloadModelFromHttp(url)
+  fs.rmSync(modelPath)
+  fs.writeFileSync(partialDownloadPath(modelPath), CONTENT.subarray(0, 50_000))
+  await downloadModelFromHttp(url)
+
+  t.is(server.shortRangeRequests(), 2, 'the short reply was resumed with a second range request')
+  t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the whole file was published')
+})
+
 test('downloadHttpFileToPath: resumes a range reply that ends short of its declared total', async (t) => {
   const cacheDir = useTestCacheDir()
   fs.rmSync(cacheDir, { recursive: true, force: true })
