@@ -52,7 +52,8 @@ export const capabilityReadinessSchema = z.object({
   reason: readinessReasonSchema
     .optional()
     .describe(
-      'Reason of the most recent model of this contract that failed to load or was lost. Absent when ready.'
+      'Reason of the most recent model of this contract that failed to load or was lost. Absent when ready, ' +
+        'and while a model of this contract is loaded.'
     ),
   errorCode: z
     .number()

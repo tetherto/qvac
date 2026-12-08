@@ -209,6 +209,20 @@ test('readiness: a suspended runtime reports no ready capability', async (t) => 
   t.is(embedding(await getReadiness())?.state, 'ready')
 })
 
+test('readiness: a suspended capability with a loaded model carries no reason of an ended model', async (t) => {
+  await setup(t, { fail: false })
+  const first = await load('suspend-first.bin')
+  await send({ type: 'unloadModel', modelId: first.modelId!, clearStorage: false })
+  await load('suspend-second.bin')
+  await suspendRuntime()
+  t.teardown(() => resumeRuntime())
+
+  const capability = embedding(await getReadiness())
+  t.is(capability?.state, 'registered')
+  t.is(capability?.reason, undefined, 'the unloaded model is not why the capability is not ready')
+  t.is(capability?.errorCode, undefined)
+})
+
 test('readiness: closing the runtime replaces its identity and drops its models', async (t) => {
   await setup(t, { fail: false })
   await load('replace.bin')

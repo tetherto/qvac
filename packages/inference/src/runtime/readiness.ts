@@ -187,7 +187,8 @@ export function getReadinessSnapshot(): Readiness {
       return { id, version, state: 'ready', modelIds: [...modelIds].sort() }
     }
     const capability: CapabilityReadiness = { id, version, state: 'registered', modelIds: [] }
-    const lost = endedByContract.get(key)
+    // A loaded model of the contract means a suspended runtime, not a lost model, is the cause.
+    const lost = modelIds.length > 0 ? undefined : endedByContract.get(key)
     if (lost?.reason !== undefined) capability.reason = lost.reason
     if (lost?.errorCode !== undefined) capability.errorCode = lost.errorCode
     return capability
