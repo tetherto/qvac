@@ -459,6 +459,25 @@ export function extractResponseFormat(body: Record<string, unknown>): ResponseFo
   )
 }
 
+export const stopParam = z
+  // The union's own issue is all a client sees, so it carries the cap.
+  .union([z.string(), z.array(z.string()).max(4)], {
+    error: 'Expected a string or an array of up to 4 strings.'
+  })
+  .nullable()
+  .optional()
+  .describe(
+    'A string or array of up to 4 strings that end generation. The first match is cut from the output and `finish_reason` is `stop`. Matched case-sensitively.'
+  )
+
+export function extractStopSequences(
+  stop: string | string[] | null | undefined
+): string[] | undefined {
+  if (stop === undefined || stop === null) return undefined
+  const sequences = (typeof stop === 'string' ? [stop] : stop).filter((s) => s.length > 0)
+  return sequences.length > 0 ? sequences : undefined
+}
+
 export function extractGenerationParams(
   body: Record<string, unknown>,
   altTokenField?: string

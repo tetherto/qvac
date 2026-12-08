@@ -872,6 +872,9 @@ The default export from `@qvac/diffusion-cpp/video` and the named
 | `temporal_tiling`                                            | LTX-only temporal VAE tiling to reduce peak VRAM                   |
 | `cache_mode`, `cache_preset`, `cache_threshold`              | Step-cache controls                                                |
 
+The engine selects the video cache mode when both `cache_mode` and
+`cache_preset` are omitted.
+
 Decoded `init_image`, `control_frames`, and `reference_images` together are
 limited to 128 Mi pixels per job by default; each image is limited to 64 Mi
 pixels by default. At 1920×1080, up to 64 control frames fit when there are
