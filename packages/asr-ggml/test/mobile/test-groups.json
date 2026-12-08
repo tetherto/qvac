@@ -6,6 +6,7 @@
       "runAudioCtxChunkingTest",
       "runColdStartTimingTest",
       "runCorruptedModelTest",
+      "runFitTest",
       "runGpuTest",
       "runLiveStreamSimulationTest",
       "runLongESTest",
@@ -17,6 +18,7 @@
       "runMobilePerfTinyGpuTest"
     ],
     "parakeet-perf": [
+      "runMossFitTest",
       "runParakeetAccuracyMultilangTest",
       "runParakeetAddonMultimodelTest",
       "runParakeetColdStartTimingTest",
@@ -50,6 +52,7 @@
       "runAudioCtxChunkingTest",
       "runColdStartTimingTest",
       "runCorruptedModelTest",
+      "runFitTest",
       "runGpuTest",
       "runLiveStreamSimulationTest",
       "runLongESTest",
@@ -61,6 +64,7 @@
       "runMobilePerfTinyGpuTest"
     ],
     "parakeet-perf": [
+      "runMossFitTest",
       "runParakeetAccuracyMultilangTest",
       "runParakeetAddonMultimodelTest",
       "runParakeetColdStartTimingTest",
@@ -87,5 +91,9 @@
       "runParakeetSortformerAoscStreamingTest",
       "runParakeetSortformerStreamingAliasTest"
     ]
+  },
+  "excluded": {
+    "runMossTranscribeTest": "Needs QVAC_TEST_MOSS_TRANSCRIBE_GGUF; MOSS-Transcribe models are not in the mobile model manifest, so on a device it could only skip.",
+    "runParakeetNemotronTest": "Needs QVAC_TEST_GGUF_NEMOTRON; Nemotron models are not in the mobile model manifest, so on a device it could only skip."
   }
 }

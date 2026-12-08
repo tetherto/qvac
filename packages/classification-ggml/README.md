@@ -35,12 +35,23 @@ await model.destroy()
 BridgeDepth weights are supplied separately; the package includes a local
 conversion script and does not download or redistribute the GGUF.
 
+## CleanPose object pose
+
+`CleanPose` estimates rotation, translation, and size from a preprocessed
+RGB crop and its corresponding depth points. Use a local CleanPose GGUF.
+See the [CleanPose guide](docs/cleanpose.md) for input formats and conversion.
+
 ## Check model fit
 
-`assessFit` checks whether a MobileNet, MegaLoc or BridgeDepth GGUF fits in the
+`assessFit` checks whether a MobileNet, MegaLoc, BridgeDepth or CleanPose GGUF fits in the
 memory that is free now. It reads only GGUF metadata: it builds the same
 graphs the load and one inference build and sizes their buffers without
 reading weight data or allocating them. The model kind comes from the file.
+
+For CleanPose, pass either local GGUF and the backend you would use for inference.
+The estimate covers one 224×224 crop with 1,024 points. It includes the model
+buffers, CPU workspace when applicable, and host staging. Driver and runtime
+overhead still needs headroom.
 
 ```js
 const { assessFit } = require('@qvac/classification-ggml')
