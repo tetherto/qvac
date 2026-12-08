@@ -328,7 +328,9 @@ jobs:
           #
           # A versions file changes only its `lines`, and every line it adds
           # or changes is pinned to this branch and commit; every line it had
-          # stays, as it was or pinned the same way. Each changed line is one
+          # stays, in its place, as it was or pinned the same way. At most one
+          # line is added, where update-pins.ts inserts it: before the first
+          # line of an older version. Each changed line is one
           # the pin job tagged (the tags come from update-pins.ts before the
           # build runs, and were checked above), so the package and the minor
           # it moves are the release's, and each tag is one changed line.
@@ -341,13 +343,19 @@ jobs:
             git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.json"
             git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.json"
             jq -e --arg ref "$BRANCH" --arg sha "$SHA" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
-              ($old[0]) as $o | .lines as $n
+              def minor: ltrimstr("v") | split(".") | map(tonumber);
+              ($old[0]) as $o | .lines as $n | [$o.lines[].version] as $had
+              | [$n[] | select(.version as $v | any($had[]; . == $v) | not)] as $added
               | (del(.lines) == ($o | del(.lines)))
                 and ([$n[].version] | unique | length) == ($n | length)
                 and all($n[]; . as $l
                   | any($o.lines[]; . == $l)
                     or $l == {version: $l.version, ref: $ref, sha: $sha})
-                and all($o.lines[]; .version as $v | any($n[]; .version == $v))
+                and [$n[].version | select(. as $v | any($had[]; . == $v))] == $had
+                and ($added | length) <= 1
+                and (($added | length) == 0
+                  or ([$n[].version] | to_entries | map(select(.value == $added[0].version)) | .[0].key)
+                    == ([$had[] | minor] | to_entries | map(select(.value < ($added[0].version | minor))) | .[0].key // ($had | length)))
             ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
               || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA}."
             # The tag each changed line needs, named as update-pins.ts pinTag

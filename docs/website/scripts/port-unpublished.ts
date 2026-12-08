@@ -52,11 +52,24 @@ function holds(commit: string, folder: string): boolean {
   }
 }
 
-/** The diff of the old folders, with every path rewritten to its new home. */
+/**
+ * The diff of the old folders, with each file's path rewritten to its new
+ * home. Only the header of each file's patch names paths; its hunks are page
+ * content, and a page may mention an old path, so they are left as they are.
+ */
 export function rewrittenDiff(diff: string): string {
-  let out = diff
-  for (const [from, to] of MOVES) out = out.split(from).join(to)
-  return out
+  let header = false
+  return diff
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('diff --git ')) header = true
+      else if (line.startsWith('@@') || line.startsWith('GIT binary patch') || line.startsWith('Binary files ')) header = false
+      if (!header) return line
+      let out = line
+      for (const [from, to] of MOVES) out = out.split(from).join(to)
+      return out
+    })
+    .join('\n')
 }
 
 function main(): void {

@@ -242,6 +242,11 @@ async function extractSnapshot(
   await fs.writeFile(stamp, stampText)
 }
 
+function isShallow(gitDir: string): boolean {
+  const result = spawnSync('git', ['-C', gitDir, 'rev-parse', '--is-shallow-repository'], { encoding: 'utf-8' })
+  return result.status === 0 && result.stdout.trim() === 'true'
+}
+
 /**
  * The git directory holding the line's commit, fetching it when absent. The
  * monorepo's own clone serves monorepo lines; another repository is fetched
@@ -265,7 +270,11 @@ async function ensureCommit(
     }
   }
   if (hasCommit(gitDir, source.sha)) return gitDir
-  const fetch = spawnSync('git', ['-C', gitDir, 'fetch', '--quiet', '--depth=1', url, source.sha], {
+  // `--depth=1` writes `.git/shallow`, which would turn a developer's full
+  // clone of the monorepo shallow; it is passed only to a cache or to a clone
+  // that is shallow already, such as a builder's.
+  const depth = source.repo || isShallow(gitDir) ? ['--depth=1'] : []
+  const fetch = spawnSync('git', ['-C', gitDir, 'fetch', '--quiet', ...depth, url, source.sha], {
     encoding: 'utf-8',
   })
   if (fetch.status !== 0 || !hasCommit(gitDir, source.sha)) {
