@@ -14,9 +14,11 @@
  *   DOCS_BUCKET_<NONPROD|PROD>_NAME
  *
  * Every file is stored under `<collection>/<version>/<id>/` with an explicit
- * `Content-Type` and an immutable `Cache-Control`; a page is stored under its
- * three keys (`scripts/lib/objects.ts`). A file outside the line's own paths
- * is refused before anything is written. `object.json` is written last and
+ * `Content-Type` and `Cache-Control`; a page is stored under its keys
+ * (`scripts/lib/objects.ts`). A manifest naming a file outside the line's own
+ * paths, or one that resolves outside the object's directory, is refused
+ * before anything is written: the manifest comes from a build of release
+ * content, and this job holds the bucket keys. `object.json` is written last and
  * marks the object complete: an object already carrying it is skipped, so a
  * re-run after success writes nothing, and a re-run after a failure finishes
  * the upload.
@@ -24,7 +26,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { S3Client } from 'bun';
-import { CACHE_CONTROL, MANIFEST_FILE, uploadPlan, type ObjectManifest } from './lib/objects';
+import { MANIFEST_FILE, uploadPlan, type ObjectManifest } from './lib/objects';
 
 const BUCKETS = { nonprod: 'NONPROD', prod: 'PROD' } as const;
 type Bucket = keyof typeof BUCKETS;
@@ -51,6 +53,15 @@ async function inBatches<T>(items: T[], size: number, run: (item: T) => Promise<
   }
 }
 
+/** Refuses any planned file that resolves, through a link or otherwise, outside `dir`. */
+async function assertInside(dir: string, files: string[]): Promise<void> {
+  const root = await fs.realpath(dir);
+  for (const file of new Set(files)) {
+    const resolved = await fs.realpath(path.join(root, file));
+    if (!resolved.startsWith(`${root}${path.sep}`)) throw new Error(`refusing ${file}: it resolves outside the object`);
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dir = args.find((arg) => !arg.startsWith('--') && args[args.indexOf(arg) - 1] !== '--bucket');
@@ -61,6 +72,7 @@ async function main(): Promise<void> {
 
   const manifest: ObjectManifest = JSON.parse(await fs.readFile(path.join(dir, MANIFEST_FILE), 'utf-8'));
   const plan = uploadPlan(manifest);
+  await assertInside(dir, plan.map(({ file }) => file));
   const s3 = client(bucket);
   const marker = plan[plan.length - 1].key;
 
@@ -70,8 +82,8 @@ async function main(): Promise<void> {
   }
 
   const writes = plan.slice(0, -1);
-  await inBatches(writes, 16, async ({ file, key, type }) => {
-    await s3.write(key, Bun.file(path.join(dir, file)), { type, cacheControl: CACHE_CONTROL } as never);
+  await inBatches(writes, 16, async ({ file, key, type, cacheControl }) => {
+    await s3.write(key, Bun.file(path.join(dir, file)), { type, cacheControl } as never);
   });
   await s3.write(marker, Bun.file(path.join(dir, MANIFEST_FILE)), { type: 'application/json' });
 

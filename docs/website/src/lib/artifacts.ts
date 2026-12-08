@@ -279,7 +279,9 @@ export function formatLineIndex(pages: Page[], depth: number): string[] {
   return lines;
 }
 
-/** How many slug segments a line's own prefix occupies. */
-export function lineDepth(line: Line): number {
-  return line.current ? 1 : 2;
-}
+/**
+ * How many slug segments a line's own prefix occupies: the collection and the
+ * version, `sdk/v0.26`, for every line, the latest included, since each is
+ * served under its version segment.
+ */
+export const LINE_DEPTH = 2;

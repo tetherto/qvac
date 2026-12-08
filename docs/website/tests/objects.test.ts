@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { belongsToLine, contentTypeOf, keysFor, objectId, uploadPlan, type ObjectManifest } from '../scripts/lib/objects'
+import {
+  belongsToLine,
+  cacheControlOf,
+  contentTypeOf,
+  IMMUTABLE,
+  keysFor,
+  objectId,
+  REVALIDATE,
+  uploadPlan,
+  type ObjectManifest,
+} from '../scripts/lib/objects'
 
 describe('an object id', () => {
   const inputs = { lineSource: 'abc:packages/sdk/docs/users', siteSource: 'def', latest: false }
@@ -32,6 +42,27 @@ describe('the keys of an object', () => {
     expect(belongsToLine('sdk/v0.24.md', '/sdk/v0.24')).toBe(true)
     expect(belongsToLine('sdk/v0.25/index.html', '/sdk/v0.24')).toBe(false)
     expect(belongsToLine('index.html', '/sdk/v0.24')).toBe(false)
+  })
+
+  it('never include a path that could step out of the object', () => {
+    for (const file of [
+      'sdk/v0.24/../../../../outside-file',
+      'sdk/v0.24/./index.html',
+      'sdk/v0.24//index.html',
+      '/sdk/v0.24/index.html',
+      'sdk/v0.24\\..\\outside',
+    ]) {
+      expect(belongsToLine(file, '/sdk/v0.24')).toBe(false)
+    }
+  })
+})
+
+describe('the cache policy of a key', () => {
+  it('keeps hashed assets for good and has everything served at a line URL revalidated', () => {
+    expect(cacheControlOf('sdk/v0.24/_next/static/chunks/a.js')).toBe(IMMUTABLE)
+    for (const file of ['sdk/v0.24/index.html', 'sdk/v0.24/urls.json', 'sdk/v0.24/llms.txt', 'sdk/v0.24/__next._tree.txt', 'sdk/v0.24.md']) {
+      expect(cacheControlOf(file)).toBe(REVALIDATE)
+    }
   })
 })
 
@@ -71,5 +102,14 @@ describe('the upload of an object', () => {
 
   it("refuses a file outside the line's paths before writing anything", () => {
     expect(() => uploadPlan({ ...manifest, files: [...manifest.files, 'llms.txt'] })).toThrow(/outside \/sdk\/v0\.24/)
+    expect(() => uploadPlan({ ...manifest, files: [...manifest.files, 'sdk/v0.24/../../../outside-file'] })).toThrow(
+      /outside \/sdk\/v0\.24/,
+    )
+  })
+
+  it('refuses a manifest whose id, software or line is not one an object has', () => {
+    expect(() => uploadPlan({ ...manifest, id: '../other' })).toThrow(/names no line object/)
+    expect(() => uploadPlan({ ...manifest, path: '/sdk/../x' })).toThrow(/names no line object/)
+    expect(() => uploadPlan({ ...manifest, version: 'v0.24/..' })).toThrow(/names no line object/)
   })
 })

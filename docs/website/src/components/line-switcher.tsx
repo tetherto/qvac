@@ -48,8 +48,10 @@ export function LineSwitcher({
     };
   }, [built?.path]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const collection = published ?? built;
-  if (!collection) return null;
+  // A result loaded for another collection is stale: the reader navigated
+  // away, client-side, before or after it arrived.
+  if (!built) return null;
+  const collection = published?.path === built.path ? published : built;
 
   const options = destinationsFor(collection, pathname).map(({ line, url }) => ({
     url,

@@ -35,8 +35,20 @@ export function previewSources(
     .filter((absolute) => existsSync(absolute))
 }
 
+/** The build target the preview renders: the shell with the unreleased lines. */
+const PREVIEW_ENV = { ...process.env, DOCS_BUILD_TARGET: 'shell', DOCS_INCLUDE_PREVIEW: 'true' }
+
+/**
+ * Puts the preview's images at the URLs its pages reference, as a build does
+ * before `next build` (`scripts/copy-line-images.ts`).
+ */
+function copyLineImages(): boolean {
+  return spawnSync('bun', ['run', 'scripts/copy-line-images.ts'], { stdio: 'inherit', env: PREVIEW_ENV }).status === 0
+}
+
 async function main(): Promise<void> {
   await materializeLines({ includeDev: true, previewOnly: true })
+  if (!copyLineImages()) process.exit(1)
   const examples = spawnSync('npm', ['run', 'prebuild:examples'], { stdio: 'inherit' })
   if (examples.status !== 0) process.exit(examples.status ?? 1)
 
@@ -52,6 +64,7 @@ async function main(): Promise<void> {
     running = true
     try {
       await materializeLines({ includeDev: true, previewOnly: true, log: () => {} })
+      if (!copyLineImages()) throw new Error('its images were not copied')
       console.log('[docs] preview refreshed')
     } catch (error) {
       console.error(`[docs] preview not refreshed: ${(error as Error).message}`)
@@ -74,7 +87,7 @@ async function main(): Promise<void> {
   // Published lines are objects; `npm run serve` shows them beside a build.
   const next = spawn('npx', ['next', 'dev', '--turbo', '-p', '3001'], {
     stdio: 'inherit',
-    env: { ...process.env, DOCS_BUILD_TARGET: 'shell', DOCS_INCLUDE_PREVIEW: 'true' },
+    env: PREVIEW_ENV,
   })
   const stop = () => next.kill('SIGINT')
   process.on('SIGINT', stop)

@@ -20,11 +20,12 @@
  */
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { readBuildTarget } from '../src/lib/build-target';
-import { declaredSoftware } from '../src/lib/versions';
 import { belongsToLine, MANIFEST_FILE, objectId, type ObjectManifest } from './lib/objects';
+import { SNAPSHOT_MARKER, SNAPSHOT_ROOT } from './materialize-lines';
 
 const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..');
 const MONOREPO_ROOT = path.resolve(WEBSITE_ROOT, '../..');
@@ -36,22 +37,36 @@ function git(...args: string[]): string {
 }
 
 /**
- * What the site's source is: the commit, and a digest of any uncommitted
- * change under the website, so a local build of edited code never reuses the
- * id of the committed code.
+ * What the site's source is: the commit, and a digest of every uncommitted
+ * change under the website, tracked or not, so a local build of edited code
+ * never reuses the id of the committed code or of another edit.
  */
 function siteSource(): string {
   const head = git('rev-parse', 'HEAD');
   const dirty = git('status', '--porcelain', '--', 'docs/website');
-  return dirty ? `${head}+${git('diff', 'HEAD', '--', 'docs/website').length}:${dirty}` : head;
+  if (!dirty) return head;
+  const digest = createHash('sha256').update(git('diff', 'HEAD', '--binary', '--', 'docs/website'));
+  for (const file of git('ls-files', '--others', '--exclude-standard', '--', 'docs/website').split('\n').filter(Boolean)) {
+    digest.update(`\0${file}\0`).update(readFileSync(path.join(MONOREPO_ROOT, file)));
+  }
+  return `${head}+${digest.digest('hex')}`;
 }
 
-/** What a line's source is: its pinned commit and documentation root. */
-function lineSource(slug: string, version: string): string {
-  const declaration = declaredSoftware().find((entry) => entry.declaration.path === `/${slug}`)?.declaration;
-  const line = declaration?.lines.find((entry) => entry.version === version);
-  if (!line) throw new Error(`${slug}@${version} is not declared in any versions file`);
-  return `${line.sha}:${line.root ?? declaration!.paths[0]}`;
+/**
+ * What a line's source is: a digest of its materialized snapshot, the pages
+ * and every other path its versions file declares, as the build read them.
+ * It covers a line rendered from an `--override` checkout as well as a
+ * pinned commit, so two builds of different content never share an id.
+ */
+async function lineSource(slug: string, version: string): Promise<string> {
+  const snapshot = path.join(SNAPSHOT_ROOT, slug, version);
+  if (!existsSync(snapshot)) throw new Error(`${slug}@${version} is not materialized: build the object first`);
+  const digest = createHash('sha256');
+  for (const file of await filesUnder(snapshot)) {
+    if (file === SNAPSHOT_MARKER) continue;
+    digest.update(`\0${file}\0`).update(await fs.readFile(path.join(snapshot, file)));
+  }
+  return digest.digest('hex');
 }
 
 async function filesUnder(dir: string): Promise<string[]> {
@@ -89,7 +104,7 @@ async function main(): Promise<void> {
   // 2 and 4. Only the object's paths, under its id.
   const files = (await filesUnder(OUT_DIR)).filter((file) => belongsToLine(file, linePath));
   const id = objectId({
-    lineSource: lineSource(slug, target.line.version),
+    lineSource: await lineSource(slug, target.line.version),
     siteSource: siteSource(),
     latest: target.line.current,
   });

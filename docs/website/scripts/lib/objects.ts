@@ -20,10 +20,22 @@ export function objectId(inputs: { lineSource: string; siteSource: string; lates
 }
 
 /**
+ * True for a relative path written the one way a file has: forward slashes,
+ * no leading slash, and no empty, `.` or `..` segment. A manifest is read by
+ * the job holding the bucket keys, so a path that could step out of the
+ * object's directory is never taken as one of its files.
+ */
+export function isCanonicalPath(relativePath: string): boolean {
+  if (relativePath === '' || relativePath.includes('\\') || relativePath.includes('\0')) return false;
+  return relativePath.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+/**
  * True for a path that belongs to a line's object: under the line's own path,
  * or the line root's Markdown twin, which sits beside it.
  */
 export function belongsToLine(relativePath: string, linePath: string): boolean {
+  if (!isCanonicalPath(relativePath)) return false;
   const line = linePath.replace(/^\//, '');
   return relativePath.startsWith(`${line}/`) || relativePath === `${line}.md`;
 }
@@ -93,11 +105,34 @@ export interface ObjectManifest {
 
 export const MANIFEST_FILE = 'object.json';
 
-/** Objects never change, so every key may be cached for as long as a client likes. */
-export const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+/** A file whose name carries its content hash: its URL never serves anything else. */
+export const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+/**
+ * Everything else is served at a URL that outlives the object: the shell
+ * proxies `/sdk/v0.24/` to whichever object the line is pinned to, so a
+ * client must revalidate it or keep a page, inventory or route payload of an
+ * object the line no longer serves. Sevalla applies the same split through
+ * `_headers`, since the store does not hand this header on.
+ */
+export const REVALIDATE = 'public, max-age=0, must-revalidate';
+
+/** The `Cache-Control` a file of the object is stored with. */
+export function cacheControlOf(relativePath: string): string {
+  return relativePath.includes('/_next/static/') ? IMMUTABLE : REVALIDATE;
+}
+
+const OBJECT_ID = /^[0-9a-f]{16}$/;
+const SOFTWARE_PATH = /^\/[a-z0-9-]+$/;
+const LINE_VERSION = /^v\d+\.\d+$/;
 
 /** Every write an object needs, in order, with the completion marker last. */
-export function uploadPlan(manifest: ObjectManifest): Array<{ file: string; key: string; type: string }> {
+export function uploadPlan(
+  manifest: ObjectManifest,
+): Array<{ file: string; key: string; type: string; cacheControl: string }> {
+  if (!OBJECT_ID.test(manifest.id) || !SOFTWARE_PATH.test(manifest.path) || !LINE_VERSION.test(manifest.version)) {
+    throw new Error(`refusing a manifest that names no line object: ${manifest.path}@${manifest.version} ${manifest.id}`);
+  }
   const linePath = `${manifest.path}/${manifest.version}`;
   const outside = manifest.files.filter((file) => !belongsToLine(file, linePath));
   if (outside.length > 0) {
@@ -105,7 +140,15 @@ export function uploadPlan(manifest: ObjectManifest): Array<{ file: string; key:
   }
   const prefix = objectPrefix(manifest.path, manifest.version, manifest.id);
   const writes = manifest.files.flatMap((file) =>
-    keysFor(file).map((key) => ({ file, key: `${prefix}/${key}`, type: contentTypeOf(file) })),
+    keysFor(file).map((key) => ({
+      file,
+      key: `${prefix}/${key}`,
+      type: contentTypeOf(file),
+      cacheControl: cacheControlOf(file),
+    })),
   );
-  return [...writes, { file: MANIFEST_FILE, key: `${prefix}/${MANIFEST_FILE}`, type: 'application/json' }];
+  return [
+    ...writes,
+    { file: MANIFEST_FILE, key: `${prefix}/${MANIFEST_FILE}`, type: 'application/json', cacheControl: REVALIDATE },
+  ];
 }

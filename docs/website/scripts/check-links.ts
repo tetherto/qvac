@@ -78,12 +78,16 @@ async function main(): Promise<void> {
 
   // The inventories of every line linked to that this build does not hold.
   const origin = process.env.DOCS_OBJECTS_ORIGIN?.trim() || undefined;
+  // Each line is asked for once: a line whose inventory cannot be read is not
+  // asked again for every other link into it.
   const inventories = new Map<string, Set<string>>();
+  const attempted = new Set<string>();
   for (const url of new Set([...links.values()].flat())) {
     const line = lineTargetOf(url);
     if (!line) continue;
     const key = `${line.software.path}@${line.version}`;
-    if (inventories.has(key) || served.has(`${line.software.path}/${line.version}/index.html`)) continue;
+    if (attempted.has(key) || served.has(`${line.software.path}/${line.version}/index.html`)) continue;
+    attempted.add(key);
     const source = inventoryUrlOf(line.software, line.version, origin);
     const inventory = source ? await fetchInventory(source) : null;
     if (inventory) inventories.set(key, inventory);

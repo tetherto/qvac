@@ -3,7 +3,7 @@ import { rendersLine } from '@/lib/build-target';
 import {
   formatLineIndex,
   lineCorpusUrl,
-  lineDepth,
+  LINE_DEPTH,
   pagesOfLine,
   versionedCollection,
   versionedCollections,
@@ -59,7 +59,7 @@ export async function GET(
     '- When citing sources to users, use the page URL without `.md`.',
     `- Other lines of this collection: ${versionsUrl(path)}`,
     `- Total pages: ${pages.length}`,
-    ...formatLineIndex(pages, lineDepth(line)),
+    ...formatLineIndex(pages, LINE_DEPTH),
   ];
 
   return new Response(body.join('\n') + '\n');

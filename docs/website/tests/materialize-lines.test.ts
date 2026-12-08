@@ -246,6 +246,21 @@ describe('overrides and the unreleased line', () => {
     expect(line.folder).toBe('v1.1')
   })
 
+  it("renders an override from the package's own root, over the pinned one", async () => {
+    const pinned = { version: 'v1.1', ref: 'release-demo-1.1.0', sha: newer, root: 'docs/website/content/docs/demo/v1.1' }
+    const [fromPackage] = planLines({ ...options(), files: demoFile([pinned]), overrides: { 'demo@v1.1': repo } })
+    expect(fromPackage.software.paths[0]).toBe('packages/demo/docs/users')
+
+    // A checkout laid out before the move keeps the pinned root.
+    const legacy = await fs.mkdtemp(path.join(tmpdir(), 'legacy-'))
+    try {
+      const [fromRoot] = planLines({ ...options(), files: demoFile([pinned]), overrides: { 'demo@v1.1': legacy } })
+      expect(fromRoot.software.paths[0]).toBe('docs/website/content/docs/demo/v1.1')
+    } finally {
+      await fs.rm(legacy, { recursive: true, force: true })
+    }
+  })
+
   it('refuses an override naming an undeclared line', () => {
     expect(() =>
       planLines({

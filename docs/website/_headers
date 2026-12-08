@@ -6,3 +6,23 @@
 # alias redirects there, so the link never names a release that goes stale.
 /*
   Link: </sdk/latest/reference/api/>; rel="service-doc"; type="text/html"; title="SDK API summary"
+
+# Revalidate every non-HTML file served at a URL that outlives its content.
+# A line's URL (`/sdk/v0.24/…`) is proxied to whichever object the line is
+# pinned to, and a deploy replaces the shell's own files in place: a line's
+# `urls.json`, which the version switcher reads, its route payloads, agent
+# files and Markdown twins, and the shell's `versions.json`. Sevalla keeps
+# non-HTML files in the browser for 30 days by default, so a pin move would
+# otherwise leave readers on the previous object's files. HTML already
+# revalidates by default, and hashed assets (`.js`, `.css`) keep the default.
+/*.json
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.txt
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.md
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.xml
+  Cache-Control: public, max-age=0, must-revalidate

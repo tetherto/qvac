@@ -55,7 +55,8 @@ import { packageManifestPath } from '../src/lib/remark-line-links'
 export const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..')
 export const MONOREPO_ROOT = path.resolve(WEBSITE_ROOT, '../..')
 export const SNAPSHOT_ROOT = path.join(WEBSITE_ROOT, '.lines')
-const MARKER = '.materialized'
+export const SNAPSHOT_MARKER = '.materialized'
+const MARKER = SNAPSHOT_MARKER
 const DEV_FOLDER = 'preview'
 const MONOREPO_URL = 'https://github.com/tetherto/qvac.git'
 const MONOREPO_REPO = 'tetherto/qvac'
@@ -152,7 +153,12 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       const source: LineSource = override
         ? resolveOverride(override, monorepoRoot, declaration.repo)
         : { kind: 'commit', sha: line.sha, repo: declaration.repo }
-      planned.push({ software: softwareForLine(declaration, line), current, slug, version: line.version, folder, source })
+      // A pinned root names where the line's pages sat at its pinned commit.
+      // An override renders other content — a release pull request, which
+      // keeps the pages in the package once the software has moved them — so
+      // the package's own root wins wherever the override source has it.
+      const pinned = override && hasPackageRoot(declaration, source, monorepoRoot) ? { ...line, root: undefined } : line
+      planned.push({ software: softwareForLine(declaration, pinned), current, slug, version: line.version, folder, source })
     })
 
     // The unreleased line exists only once the software keeps its
@@ -190,6 +196,14 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
     throw new Error(`--only names an undeclared line: ${options.only}`)
   }
   return planned.filter((line) => `${line.slug}@${line.version}` === options.only)
+}
+
+/** True when the override source holds the documentation root the software declares. */
+function hasPackageRoot(declaration: VersionsFile, source: LineSource, monorepoRoot: string): boolean {
+  const docsRoot = declaration.paths[0]
+  if (source.kind === 'tree') return existsSync(path.join(source.root, docsRoot))
+  if (source.repo) return true
+  return pathExistsAt(monorepoRoot, source.sha, docsRoot)
 }
 
 function resolveOverride(value: string, monorepoRoot: string, repo: string | null): LineSource {
