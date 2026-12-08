@@ -39,6 +39,7 @@
     "test:cpp:build": "bare-make generate -D BUILD_TESTING=ON -D BUILD_FUZZING=OFF -D USE_BERGAMOT=ON && bare-make build --target addon-test",
     "test:cpp:run": "npm run test:scripts && node scripts/run-cpp-tests.js",
     "test:cpp": "npm run test:cpp:build && npm run test:cpp:run",
+    "test:cpp:models": "bare ci/cpp-models.js --fetch",
     "fuzz:build": "bare-make generate -b build-fuzz -D BUILD_FUZZING=ON -D BUILD_TESTING=OFF -D FUZZTEST_FUZZING_MODE=OFF && bare-make build -b build-fuzz --target nmt-weight-header-fuzz",
     "fuzz:build:continuous": "bare-make generate -b build-fuzz -D BUILD_FUZZING=ON -D BUILD_TESTING=OFF -D FUZZTEST_FUZZING_MODE=ON && bare-make build -b build-fuzz --target nmt-weight-header-fuzz",
     "fuzz:run": "node scripts/run-cpp-fuzz.js --build-dir build-fuzz",
