@@ -220,8 +220,16 @@
       "inputs": [
         "default",
         "{workspaceRoot}/packages/asr-ggml/**/*",
-        "{workspaceRoot}/cmake/qvac-addon/**/*"
+        "{workspaceRoot}/cmake/qvac-addon/**/*",
+        { "env": "QVAC_CI_WORKSPACE_PREBUILD" }
       ],
+      "metadata": {
+        "workspaceInstall": {
+          "linux": ["@qvac/asr-ggml"],
+          "darwin": ["@qvac/asr-ggml"],
+          "win32": ["@qvac/asr-ggml"]
+        }
+      },
       "outputs": [
         "{projectRoot}/prebuilds",
         "{workspaceRoot}/packages/asr-ggml/build/tts-wer-asr"
