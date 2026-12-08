@@ -20,6 +20,7 @@ DP_FIXTURE_DIR layout:
     vitb/{policy_state_dict.safetensors,config.yaml,manifest.json,activations.safetensors}
 """
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -44,6 +45,36 @@ cfg = OmegaConf.to_container(OmegaConf.load(sys.argv[1]), resolve=True)
 del cfg["policy"]["shape_meta"]["action"]["rotation_rep"]
 OmegaConf.save(OmegaConf.create(cfg), sys.argv[2])
 """
+# argv: in cfg, out cfg, JSON list of [dotted key under policy, value]; a null
+# value deletes the key.
+EDIT_POLICY_CFG = """
+import json, sys
+from omegaconf import OmegaConf
+cfg = OmegaConf.to_container(OmegaConf.load(sys.argv[1]), resolve=True)
+for path, value in json.loads(sys.argv[3]):
+    *parents, last = path.split(".")
+    node = cfg["policy"]
+    for k in parents:
+        node = node[k]
+    if value is None:
+        del node[last]
+    else:
+        node[last] = value
+OmegaConf.save(OmegaConf.create(cfg), sys.argv[2])
+"""
+# Exit status of SystemExit with a message.
+CONVERTER_REFUSAL = 1
+# Keys the vitb cfg sets to the DiffusionUnetTimmPolicy.__init__ defaults, so
+# dropping them must not change the conversion. Its diffusion_step_embed_dim
+# (128) differs from the default (256), so it stays.
+UMI_DEFAULTED_KEYS = ["down_dims", "kernel_size", "n_groups", "cond_predict_scale"]
+# Values the runtime loader refuses, each with the key the refusal must name.
+RUNTIME_REFUSED = [
+    ("cond_predict_scale", False, "cond_predict_scale"),
+    ("noise_scheduler.prediction_type", "sample", "prediction_type"),
+    ("eta", 0.5, "eta"),
+    ("kernel_size", 4, "kernel_size"),
+]
 READ_ROTATION_REP = """
 import sys
 from gguf import GGUFReader
@@ -147,6 +178,39 @@ class ConvertDiffusionPolicyTests(unittest.TestCase):
                                   capture_output=True, text=True)
             self.assertEqual(read.returncode, 0, read.stderr)
             self.assertEqual(read.stdout.strip(), ROTATION_REP_DEFAULT)
+
+
+    def convert_vitb_with_edits(self, edits, extra_args=()):
+        reason = skip_reason("vitb")
+        if reason:
+            self.skipTest(reason)
+        vitb = Path(FIXTURE_DIR) / "vitb"
+        with tempfile.TemporaryDirectory(prefix="dp-convert-") as out_dir:
+            config = Path(out_dir) / "config.yaml"
+            edit = subprocess.run(
+                [PYTHON, "-c", EDIT_POLICY_CFG, str(vitb / "config.yaml"), str(config),
+                 json.dumps(edits)],
+                capture_output=True, text=True)
+            self.assertEqual(edit.returncode, 0, edit.stderr)
+            return subprocess.run(
+                [PYTHON, str(CONVERTER), "--state-dict", str(vitb / "policy_state_dict.safetensors"),
+                 "--config", str(config), "--outtype", "f32",
+                 "--out", str(Path(out_dir) / "vitb-f32.gguf"), *extra_args],
+                capture_output=True, text=True)
+
+    def test_missing_unet_keys_take_umi_defaults(self):
+        res = self.convert_vitb_with_edits([[k, None] for k in UMI_DEFAULTED_KEYS],
+                                           ["--verify", "--reference-dir",
+                                            str(Path(FIXTURE_DIR) / "vitb")])
+        self.assertEqual(res.returncode, 0, "converter failed:\n" + res.stdout + "\n" + res.stderr)
+        self.assertRegex(res.stdout, r"reference: (\d+)/\1 match")
+
+    def test_runtime_refused_values_abort_naming_the_key(self):
+        for path, value, key in RUNTIME_REFUSED:
+            with self.subTest(path=path):
+                res = self.convert_vitb_with_edits([[path, value]])
+                self.assertEqual(res.returncode, CONVERTER_REFUSAL, res.stdout + "\n" + res.stderr)
+                self.assertIn(key, res.stderr)
 
 
 if __name__ == "__main__":

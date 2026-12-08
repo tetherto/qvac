@@ -36,6 +36,13 @@ Unsupported configs abort instead of converting: unknown timm model name, a
 `beta_schedule` other than `squaredcos_cap_v2`, non-leading timestep spacing,
 thresholding, `share_rgb_model`, `inpaint_fixed_action_prefix`, unknown policy
 kwargs (they are passed to `scheduler.step`), or any unmapped state-dict key.
+Values the runtime loader would refuse abort here too, naming the key:
+`cond_predict_scale=false`, a `prediction_type` other than `epsilon`, a nonzero
+`eta`, an even `kernel_size`, `down_dims` that are not multiples of `n_groups`
+(and of 8 for the first), an odd or too small `diffusion_step_embed_dim`, an
+action horizon not divisible by `2^(len(down_dims) - 1)`, or more inference than
+train steps. U-Net keys missing from a trimmed cfg take the
+`DiffusionUnetTimmPolicy.__init__` defaults.
 
 ## KV metadata
 

@@ -84,6 +84,23 @@ DDIM_DEFAULT_CLIP_SAMPLE_RANGE = 1.0
 # SinusoidalPosEmb in UMI positional_embedding.py: log(10000) / (half_dim - 1).
 SINUSOIDAL_MAX_PERIOD = 10000.0
 
+# DiffusionUnetTimmPolicy.__init__ defaults in UMI
+# diffusion_policy/policy/diffusion_unet_timm_policy.py, used when a trimmed cfg
+# omits the key.
+UMI_DEFAULT_STEP_EMBED_DIM = 256
+UMI_DEFAULT_DOWN_DIMS = (256, 512, 1024)
+UMI_DEFAULT_KERNEL_SIZE = 5
+UMI_DEFAULT_N_GROUPS = 8
+UMI_DEFAULT_COND_PREDICT_SCALE = True
+# UMI final_conv builds its Conv1dBlock without n_groups, keeping this default.
+FINAL_CONV_GROUPS = 8
+# What the runtime's ddimStep implements; the loader rejects anything else.
+SUPPORTED_PREDICTION_TYPE = "epsilon"
+SUPPORTED_ETA = 0.0
+# SinusoidalPosEmb splits the embedding into sin and cos halves and divides by
+# half - 1, so the runtime needs an even size of at least this.
+MIN_STEP_EMBED_DIM = 4
+
 # State-dict keys that the inference path never reads.
 SKIP_PATTERNS = [
     # Zero-size parameter ModuleAttrMixin adds to find the module device.
@@ -281,6 +298,36 @@ def scheduler_arrays(sch: dict, num_inference_steps: int) -> tuple[list, float, 
     return acp.tolist(), final, ts.tolist()
 
 
+def check_runtime_support(down_dims: list[int], step_dim: int, kernel_size: int, n_groups: int,
+                          cond_predict_scale: bool, action_h: int, sch: dict, p: dict,
+                          num_inference_steps: int) -> None:
+    """Rejects values the runtime loader refuses, so a bad GGUF fails here, not on device."""
+    if not cond_predict_scale:
+        raise SystemExit("cond_predict_scale=false not supported")
+    if sch.get("prediction_type", SUPPORTED_PREDICTION_TYPE) != SUPPORTED_PREDICTION_TYPE:
+        raise SystemExit(f"noise_scheduler.prediction_type {sch['prediction_type']!r} not "
+                         f"supported, only {SUPPORTED_PREDICTION_TYPE!r}")
+    if float(p.get("eta", SUPPORTED_ETA)) != SUPPORTED_ETA:
+        raise SystemExit(f"eta={p['eta']!r} not supported, only {SUPPORTED_ETA}")
+    if kernel_size <= 0 or kernel_size % 2 == 0:
+        raise SystemExit(f"kernel_size={kernel_size} not supported, must be odd")
+    if step_dim < MIN_STEP_EMBED_DIM or step_dim % 2:
+        raise SystemExit(f"diffusion_step_embed_dim={step_dim} must be even and >= "
+                         f"{MIN_STEP_EMBED_DIM}")
+    if not down_dims or n_groups <= 0 or any(d <= 0 or d % n_groups for d in down_dims):
+        raise SystemExit(f"down_dims {down_dims} must be positive multiples of n_groups={n_groups}")
+    if down_dims[0] % FINAL_CONV_GROUPS:
+        raise SystemExit(f"down_dims[0]={down_dims[0]} must be a multiple of the final conv "
+                         f"groups {FINAL_CONV_GROUPS}")
+    # Every U-Net level but the last halves the horizon.
+    if action_h <= 0 or action_h % (1 << (len(down_dims) - 1)):
+        raise SystemExit(f"shape_meta.action.horizon={action_h} must be a multiple of "
+                         f"2^(len(down_dims) - 1)")
+    if num_inference_steps <= 0 or num_inference_steps > int(sch["num_train_timesteps"]):
+        raise SystemExit(f"num_inference_steps={num_inference_steps} must be in "
+                         f"[1, noise_scheduler.num_train_timesteps]")
+
+
 def collect_hparams(src: Source) -> dict[str, Any]:
     """Every KV the C++ graph reads, as (key -> python value)."""
     p = src.policy_cfg
@@ -320,8 +367,11 @@ def collect_hparams(src: Source) -> dict[str, Any]:
 
     action_dim = int(sm["action"]["shape"][0])
     action_h = int(sm["action"]["horizon"])
-    down_dims = [int(x) for x in p["down_dims"]]
-    step_dim = int(p["diffusion_step_embed_dim"])
+    down_dims = [int(x) for x in p.get("down_dims", UMI_DEFAULT_DOWN_DIMS)]
+    step_dim = int(p.get("diffusion_step_embed_dim", UMI_DEFAULT_STEP_EMBED_DIM))
+    kernel_size = int(p.get("kernel_size", UMI_DEFAULT_KERNEL_SIZE))
+    n_groups = int(p.get("n_groups", UMI_DEFAULT_N_GROUPS))
+    cond_predict_scale = bool(p.get("cond_predict_scale", UMI_DEFAULT_COND_PREDICT_SCALE))
     cond_dim = step_dim + global_cond
     film = sd["model.mid_modules.0.cond_encoder.1.weight"]
     if int(film.shape[1]) != cond_dim:
@@ -332,6 +382,8 @@ def collect_hparams(src: Source) -> dict[str, Any]:
         raise SystemExit("cfg.policy.num_inference_steps is missing (UMI defaults it to the "
                          "train step count; set it explicitly)")
     sch = p["noise_scheduler"]
+    check_runtime_support(down_dims, step_dim, kernel_size, n_groups, cond_predict_scale,
+                          action_h, sch, p, int(nis))
     acp, final_acp, timesteps = scheduler_arrays(sch, int(nis))
     if p.get("inpaint_fixed_action_prefix", False):
         raise SystemExit("inpaint_fixed_action_prefix=true not supported")
@@ -371,12 +423,12 @@ def collect_hparams(src: Source) -> dict[str, Any]:
         "vit.pixel_norm": "none",
         "unet.input_dim": action_dim,
         "unet.down_dims": down_dims,
-        "unet.kernel_size": int(p["kernel_size"]),
-        "unet.n_groups": int(p["n_groups"]),
+        "unet.kernel_size": kernel_size,
+        "unet.n_groups": n_groups,
         "unet.group_norm_eps": GROUP_NORM_EPS,
         "unet.step_embed_dim": step_dim,
         "unet.sinusoidal_max_period": SINUSOIDAL_MAX_PERIOD,
-        "unet.cond_predict_scale": bool(p["cond_predict_scale"]),
+        "unet.cond_predict_scale": cond_predict_scale,
         "unet.cond_dim": cond_dim,
         "action.horizon": action_h,
         "action.dim": action_dim,
@@ -391,7 +443,7 @@ def collect_hparams(src: Source) -> dict[str, Any]:
         "scheduler.clip_sample": bool(sch.get("clip_sample", True)),
         "scheduler.clip_sample_range": float(sch.get("clip_sample_range", DDIM_DEFAULT_CLIP_SAMPLE_RANGE)),
         "scheduler.set_alpha_to_one": bool(sch.get("set_alpha_to_one", True)),
-        "scheduler.prediction_type": sch.get("prediction_type", "epsilon"),
+        "scheduler.prediction_type": sch.get("prediction_type", SUPPORTED_PREDICTION_TYPE),
         "scheduler.eta": float(p.get("eta", 0.0)),
         "scheduler.alphas_cumprod": acp,
         "scheduler.final_alpha_cumprod": final_acp,
