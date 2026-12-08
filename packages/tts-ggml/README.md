@@ -53,8 +53,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **Memory preflight:** `assessFit()` projects whether a load fits from GGUF
   metadata, before you download or load anything. See
   [Assessing fit](docs/assessing-fit.md).
-- **Cancellation:** `cancel()`, or an `AbortSignal` on a batch run, stops
-  in-flight work. See [API](docs/api.md#methods).
+- **Cancellation:** `cancel()`, or an `AbortSignal` passed to `run()`,
+  `runStream()` or `runStreaming()`, stops in-flight work, batch and
+  streaming alike. See [API](docs/api.md#methods).
 
 ## Models
 
@@ -177,14 +178,21 @@ See the [API reference](docs/api.md) for methods and the response shape, and
 
 ## Development
 
+From the repository root, run `pnpm install --ignore-scripts` to use the local
+ASR addon for desktop quality checks. The desktop Nx build includes the ASR
+native prebuild. See [Development](docs/development.md#testing) for the test
+commands.
+
+For a standalone TTS build using published npm dependencies, run the following
+from `packages/tts-ggml`.
+
 ```bash
 npm install
 npm run build
 npm run test:unit
 ```
 
-Run these from `packages/tts-ggml` in a repository checkout. See
-[Development](docs/development.md) for the build prerequisites, the
+See [Development](docs/development.md) for the build prerequisites, the
 integration tests, fuzzing and troubleshooting.
 
 ## License

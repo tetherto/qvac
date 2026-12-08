@@ -113,15 +113,11 @@ std::vector<uint8_t> encodeFramesToAvi(
             std::to_string(channels) + " (only RGB=3 / RGBA=4 supported)");
   }
 
-  // -- Optional audio: validate + de-planarize -------------------------------
-  // The engine returns PLANAR channel-major float (all of channel 0's samples,
-  // then channel 1's, ...). AVI PCM needs interleaved frames (s0c0, s0c1, ...),
-  // so we repack into `audioInterleaved` here. We emit IEEE float (32-bit) so
-  // there is no quantization; VLC plays WAVE_FORMAT_IEEE_FLOAT AVI directly.
+  // -- Optional audio: validate interleaved float samples --------------------
+  // The engine supplies sample frames in AVI's channel order (s0c0, s0c1, ...).
   const bool hasAudio = audio != nullptr && audio->data != nullptr &&
                         audio->sample_count > 0 && audio->channels > 0 &&
                         audio->sample_rate > 0;
-  std::vector<float> audioInterleaved;
   uint32_t audioChannels = 0;
   uint32_t audioSampleRate = 0;
   uint64_t audioSampleCount = 0; // samples per channel
@@ -155,17 +151,6 @@ std::vector<uint8_t> encodeFramesToAvi(
               " samples) exceeds the AVI 1.0 uint32 chunk size limit");
     }
     audioByteSize = static_cast<uint32_t>(totalSamples * 4u);
-
-    audioInterleaved.resize(static_cast<size_t>(totalSamples));
-    const float* src = audio->data;
-    const size_t sc = static_cast<size_t>(audioSampleCount);
-    const size_t ch = static_cast<size_t>(audioChannels);
-    for (size_t s = 0; s < sc; ++s) {
-      for (size_t c = 0; c < ch; ++c) {
-        // planar src[c*sc + s] -> interleaved dst[s*ch + c]
-        audioInterleaved[s * ch + c] = src[c * sc + s];
-      }
-    }
   }
 
   // -- Build AVI in a single growable buffer ---------------------------------
@@ -430,8 +415,7 @@ std::vector<uint8_t> encodeFramesToAvi(
     appendU32LE(out, audioByteSize);
     audioEntry.offset = static_cast<uint32_t>(out.size() - 8 - moviSizePos - 4);
     audioEntry.size = audioByteSize;
-    const auto* bytes =
-        reinterpret_cast<const uint8_t*>(audioInterleaved.data());
+    const auto* bytes = reinterpret_cast<const uint8_t*>(audio->data);
     out.insert(out.end(), bytes, bytes + audioByteSize);
   }
 

@@ -22,6 +22,15 @@ const RULES: Rule[] = [
     }
   },
   {
+    match:
+      /^translation-(indictrans|bergamot)-.+-(long-text|short-text|question|numbers|special-chars|empty-text|batch-multiple|batch-array|cache-reload)$/,
+    skip: {
+      reason:
+        'Input variants exercise the NMT engine, not the client or its packaging: the Python, Kotlin desktop, Electron and Snap legs keep the basic, streaming, stats, batch and pivot cases, and the JS desktop legs run the rest.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'electron', 'snap']
+    }
+  },
+  {
     match: /^tts-moss-/,
     skip: {
       reason:
@@ -120,6 +129,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The packaged Electron pass, Snap included, skips the Gemma4 tool dialect: its 3.22 GiB model is desktop-only',
+      platforms: ['electron', 'snap']
+    }
+  },
+  {
+    match: ['tools-simple-function-pythonic'],
+    skip: {
+      reason:
+        'The pythonic tool dialect is checked once per client (Linux JS, Python, Kotlin desktop): the parse does not depend on the OS or the packaging',
       platforms: ['electron', 'snap']
     }
   },
@@ -504,6 +521,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The Gemma4 tool dialect is checked on the Linux JS leg and the Python leg only: the parse does not depend on the OS, and its model is 3.22 GiB',
+      platforms: ['desktop-macos', 'desktop-windows']
+    }
+  },
+  {
+    match: ['tools-simple-function-pythonic'],
+    skip: {
+      reason:
+        'The pythonic tool dialect is checked once per client (Linux JS, Python, Kotlin desktop): the parse does not depend on the OS',
       platforms: ['desktop-macos', 'desktop-windows']
     }
   },

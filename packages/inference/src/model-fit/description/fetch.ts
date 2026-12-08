@@ -100,10 +100,9 @@ async function defaultGetEntry(
   registrySource: string,
   signal?: AbortSignal
 ): Promise<FitStubEntry | null> {
-  const { acquireRegistryClient } = await import('@/runtime/registry-client')
-  await using lease = await acquireRegistryClient({ wait: 'query', signal })
-  // Awaited here: returning the promise would release the lease before the lookup ends.
-  return await lease.client.getModel(registryPath, registrySource)
+  const { getRegistryClient } = await import('@/runtime/registry-client')
+  const client = await getRegistryClient({ signal })
+  return await client.getModel(registryPath, registrySource)
 }
 
 async function defaultDownloadBlob(
@@ -111,9 +110,9 @@ async function defaultDownloadBlob(
   outputFile: string,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const { acquireRegistryClient } = await import('@/runtime/registry-client')
-  await using lease = await acquireRegistryClient({ wait: 'query', signal })
-  return await lease.client.downloadBlob(binding, {
+  const { getRegistryClient } = await import('@/runtime/registry-client')
+  const client = await getRegistryClient({ signal })
+  return await client.downloadBlob(binding, {
     outputFile,
     maxRetries: 1,
     ...(signal !== undefined && { signal })

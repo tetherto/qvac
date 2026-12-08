@@ -105,7 +105,7 @@ const modelId = await loadModel({
 });
 ```
 
-Advanced load-time controls (`inferenceSteps`, `shift`, `nGpuLayers`, `threads`, `backendsDir`) are ACE-Step's to tune; omit `inferenceSteps` and `shift` unless you need to override the addon's per-variant defaults. `inferenceSteps` is an integer from 0 to 1000 and `shift` is 0 or a positive float32 value; `0` keeps the per-variant default for both, and a generation or edit can override either for one run. `backendsDir` is needed on arm64, where the CPU backend ships as per-microarch modules.
+Advanced load-time controls (`inferenceSteps`, `shift`, `nGpuLayers`, `threads`) are ACE-Step's to tune; omit `inferenceSteps` and `shift` unless you need to override the addon's per-variant defaults. `inferenceSteps` is an integer from 0 to 1000 and `shift` is 0 or a positive float32 value; `0` keeps the per-variant default for both, and a generation or edit can override either for one run.
 
 For more about model constants and sources, see [SDK — Models](/sdk#models).
 

@@ -4,7 +4,7 @@ How the site publishes documentation at more than one version. What a documentat
 ## Requirements
 ### Requirement: Each versioned collection tracks one package
 
-Versioning SHALL be a property of a collection, not of the site. The SDK and CLI collections MUST be versioned; Ecosystem and Resources MUST NOT. A versioned collection MUST track exactly one package, and its line numbers MUST be that package's major and minor: the SDK tracks `@qvac/sdk`, and the CLI tracks `@qvac/cli`. A versioned collection MUST be named after the package it tracks, so that the thing being versioned and the thing being named are the same.
+Versioning SHALL be a property of a collection, not of the site. The SDK and CLI collections MUST be versioned; Ecosystem and Resources MUST NOT. A versioned collection MUST track exactly one package, and its line numbers MUST be that package's major and minor: the SDK tracks `@qvac/sdk`, and the CLI tracks `@qvac/sdk-tools`, which took over the commands it documents from `@qvac/cli` and continues its versions. A versioned collection MUST be named after the package it tracks, so that the thing being versioned and the thing being named are the same; the CLI collection keeps the name it had under `@qvac/cli`.
 
 #### Scenario: Versioned collections carry a line, unversioned ones do not
 

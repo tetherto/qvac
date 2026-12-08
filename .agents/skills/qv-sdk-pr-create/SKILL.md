@@ -119,16 +119,16 @@ Infer first, ask only if uncertain:
 
 Fill template sections based on the diff analysis. Delete sections that don't apply.
 
-## First-class product parity (CLI)
+## First-class product parity (SDK tools)
 
 **Trigger:** the diff touches `packages/sdk/server/bare/plugins/**`, `packages/sdk/client/api/**`, a plugin `*-config.ts` schema, or a request/sampling schema used by serve, **and** the change is a user-facing inference capability (new modality, new request field, new load-time `modelConfig` field). Native addon-only diffs skip this.
 
 See `packages/sdk/AGENTS.md`.
 
-If triggered and `packages/cli` is unchanged:
+If triggered and `packages/sdk-tools` is unchanged:
 
-1. ASK: "CLI not updated. Add CLI in this PR, mark library-only in the body, or skip?"
-2. Add CLI: stop until the CLI diff is present. Library-only: one-line why in the body. Skip: reminder at the end.
+1. ASK: "`@qvac/sdk-tools` not updated. Add SDK tools support in this PR, mark library-only in the body, or skip?"
+2. Add SDK tools support: stop until the `packages/sdk-tools` diff is present. Library-only: one-line why in the body. Skip: reminder at the end.
 
 ## Output Format
 
@@ -269,7 +269,7 @@ Before outputting the PR description, verify:
 - [ ] `[mod]` tag has Added/Removed models list
 - [ ] Description is concise - bullet points, no fluff
 - [ ] Generated helper notes, template instructions, and tool footers are removed from the PR body
-- [ ] If the diff is a user-facing SDK capability, CLI was updated in this PR, the body says library-only, or the skip reminder was emitted
+- [ ] If the diff is a user-facing SDK capability, `@qvac/sdk-tools` was updated in this PR, the body says library-only, or the skip reminder was emitted
 - [ ] If diff touches sdk's `version` / `@qvac/inference` range (or sdk's deps), `qv-sdk-inference-version` ran (or `--no-sync` was set with a reminder emitted), and the SDK and sdk-kotlin version checks pass
 - [ ] If base is `release-<pkg>-<x.y.z>` or `release-train-<train>-<x.y.z>`, the dual-PR flow ran (or `--no-backmerge` was set), and both PR URLs are reported
 - [ ] Release PRs: base is three-part `release-<pkg>-x.y.z`; org head is `chore/<pkg>-<x.y.z>-changelog` (or other non-`release-*` name)

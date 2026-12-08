@@ -54,9 +54,19 @@ files are absent.  They cover, across the engines:
   `QVAC_TTS_GPU_SMOKE_RELAX=1` to downgrade the strict gate to a
   warning),
 * multilingual Chatterbox sweep (es/fr/de/pt) via `chatterbox-mtl.test.js`,
+  whose Chinese case needs the Cangjie5_TC table. The model manifest stages
+  the pinned table for `test:integration` and `test:mobile`; mobile
+  preparation bundles it into the test app, so neither path downloads it at
+  test time, and a missing table fails the case,
 * on darwin the Chatterbox English batch path is additionally verified
   for WER against the synthesized audio (whisper-small via the
   `@qvac/asr-ggml` development dependency).
+
+For a workspace install, run `pnpm exec nx run @qvac/tts-ggml:test:integration`
+from the repository root to build and stage both native addons before the
+quality checks. The desktop Nx `benchmark` target uses the same local ASR build.
+TTS stages its ASR build under `packages/asr-ggml/build/tts-wer-asr` so a separate
+ASR build keeps its own prebuild and platform package.
 
 On CPU the suite keeps to brief inference: single short syntheses, plus
 Supertonic's sub-second multi-sentence checks and a few capped CPU-backend
@@ -67,16 +77,38 @@ Parler f16/large tests, where one CPU synthesis already takes about a minute;
 the CPU smokes in `gpu-smoke.test.js` still run everywhere. The multi-run
 Parler tests need Metal, so off Apple they are skipped too.
 
-The MOSS integration test (`moss.test.js`) does not download its GGUFs:
-set `QVAC_TEST_MOSS_MODEL_DIR` to a directory holding them, otherwise it is
-skipped.  The C++ suite runs its MOSS synthesis cases when
-`QVAC_TEST_MOSS_BACKBONE_GGUF` and `QVAC_TEST_MOSS_DECODER_GGUF` are set.  The
-MOSS-SoundEffect integration test (`moss-sfx.test.js`) likewise needs
-`QVAC_TEST_MOSS_SFX_MODEL_DIR`, and the C++ suite generates a short clip when
-`QVAC_TEST_MOSS_SFX_GGUF` is set.  The MOSS-Speech integration test
-(`moss-speech.test.js`) needs `QVAC_TEST_MOSS_SPEECH_MODEL_DIR` (the model and
-its codec), and the C++ suite answers a short spoken turn when
-`QVAC_TEST_MOSS_SPEECH_GGUF` and `QVAC_TEST_MOSS_SPEECH_CODEC_GGUF` are set.
+The MOSS, MOSS-Speech, MOSS-SoundEffect and Pocket integration tests do not
+download their models. Set `QVAC_TEST_MOSS_MODEL_DIR`,
+`QVAC_TEST_MOSS_SPEECH_MODEL_DIR` (the model and its codec),
+`QVAC_TEST_MOSS_SFX_MODEL_DIR` (plus `QVAC_TEST_MOSS_SFX_GGUF` for the fit
+test) and `QVAC_POCKET_MODEL_DIR`; without them those tests are reported as
+skipped. A lane that stages one of these engines lists it in
+`QVAC_TTS_GGML_REQUIRED_FIXTURES` (comma-separated: `moss`, `moss-speech`,
+`moss-sfx`, `pocket`). A listed fixture whose variable is unset then fails the
+run with a `<name> fixture is provisioned` test, so the lane cannot pass
+without exercising the engine. No PR lane stages these models yet.
+
+The C++ job runs the suite through `ci/cpp-run.sh`, which sets the variable of
+every real-model test whose fixture the job stages: `ci/cpp-models.sh` converts Chatterbox and
+Supertonic, and the `cpp:tests` entries of `test/integration/models.manifest.json`
+bring Parler, CosyVoice3, Audio8, the LavaSR denoiser and MOSS-SoundEffect from
+the registry. `scripts/check-cpp-skips.js` then fails the job on any skipped
+test that `ci/cpp-allowed-skips.json` does not list with its reason. The
+MOSS-TTS and MOSS-Speech cases (about 20 GB and 11 GB of GGUFs) and the Vulkan
+Audio8 case are listed there. Locally, set `QVAC_TEST_MOSS_BACKBONE_GGUF` and
+`QVAC_TEST_MOSS_DECODER_GGUF` for the MOSS synthesis cases, or
+`QVAC_TEST_MOSS_SPEECH_GGUF` and `QVAC_TEST_MOSS_SPEECH_CODEC_GGUF` for a
+spoken turn; `ci/cpp-run.sh` lists the rest.
+
+`npm run check:generated` rebuilds the generated wrapper files from `src/`
+and fails when the committed ones differ. It runs npm without a shell, so it
+works on Windows. If the build fails, it puts the previous files back and
+removes any output the failed build emitted for a source file that had none.
+
+Mobile test preparation (`ci/prepare-mobile.mjs`) fails when
+`integration.auto.cjs` is stale or when a runner is in no shard and not listed
+in `test-groups.json` `excluded` with a reason. The mobile-bundle check fails on
+a literal `require` of a desktop-only package reachable from a mobile entry.
 
 To stress-test long inputs, set `INPUT_SENTENCES=medium` (or `long`)
 and re-run the integration suite — `addon.test.js` reads the env var to

@@ -33,6 +33,7 @@ const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
 const { isDeepStrictEqual } = require('util')
+const { npmCommand } = require('./npm-cli.js')
 
 const RESULTS_DIR = path.resolve(__dirname, '..', 'benchmarks', 'results')
 const MODELS_DIR = path.resolve(__dirname, '..', 'models')
@@ -61,22 +62,9 @@ const ENGINES = {
   }
 }
 
-function getNpmCommand() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm'
-}
-
+// npm runs without a shell (see npm-cli.js), Windows included.
 function getSpawnOptions(pkgDir, env) {
-  const options = {
-    cwd: pkgDir,
-    env,
-    stdio: 'inherit'
-  }
-
-  if (process.platform === 'win32') {
-    options.shell = true
-  }
-
-  return options
+  return { cwd: pkgDir, env, stdio: 'inherit' }
 }
 
 function parseJsonArray(raw, envName) {
@@ -317,33 +305,74 @@ function buildParakeetEnv(entry, label) {
   return env
 }
 
-function listReportFiles() {
+// Report files and their modification times. Report names derive from the
+// benchmark settings alone, so an entry can overwrite a report already
+// there (a rerun, or a matching earlier entry): comparing times, not names,
+// still credits it with the report it wrote.
+function snapshotReports(dir = RESULTS_DIR) {
+  const reports = new Map()
+  let names = []
   try {
-    return new Set(
-      fs.readdirSync(RESULTS_DIR).filter((name) => /^rtf-benchmark-.*\.json$/.test(name))
-    )
+    names = fs.readdirSync(dir).filter((name) => /^rtf-benchmark-.*\.json$/.test(name))
   } catch {
-    return new Set()
+    return reports
   }
-}
-
-// Stamp `engine` into every report file the entry just produced (unless the
-// benchmark already wrote one). Best-effort: a malformed report is left alone
-// for the aggregator's shape-based fallback.
-function stampEngine(engine, before) {
-  for (const name of listReportFiles()) {
-    if (before.has(name)) continue
-    const filePath = path.join(RESULTS_DIR, name)
+  for (const name of names) {
     try {
-      const report = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-      if (report && typeof report === 'object' && !Array.isArray(report) && !report.engine) {
-        report.engine = engine
-        fs.writeFileSync(filePath, JSON.stringify(report, null, 2))
-      }
-    } catch (err) {
-      console.error(`[matrix-runner] could not stamp engine into ${name}: ${err.message}`)
+      reports.set(name, fs.statSync(path.join(dir, name)).mtimeMs)
+    } catch {
+      // Removed between the listing and the stat: not a report.
     }
   }
+  return reports
+}
+
+// Report files written since `before` was taken: new ones and rewritten ones.
+function reportsWrittenSince(before, dir = RESULTS_DIR) {
+  const written = []
+  for (const [name, mtimeMs] of snapshotReports(dir)) {
+    if (before.get(name) !== mtimeMs) written.push(name)
+  }
+  return written
+}
+
+// Reads a report the entry wrote and checks it holds a measurement: a JSON
+// object with at least one run and a finite mean RTF. A write that failed
+// part-way leaves a fresh file that is not one. Returns the report, or throws
+// with the reason.
+function readMeasuredReport(name) {
+  const report = JSON.parse(fs.readFileSync(path.join(RESULTS_DIR, name), 'utf8'))
+  if (!report || typeof report !== 'object' || Array.isArray(report)) {
+    throw new Error('not a JSON object')
+  }
+  if (!Array.isArray(report.runs) || report.runs.length === 0) {
+    throw new Error('no benchmark runs')
+  }
+  if (!Number.isFinite(report.summary?.rtf?.mean)) {
+    throw new Error('no mean RTF in summary.rtf')
+  }
+  return report
+}
+
+// Checks every report the entry produced and stamps `engine` into each
+// (unless the benchmark already wrote one). Returns the reasons the
+// unusable ones were rejected, keyed by file name.
+function checkAndStampReports(engine, written) {
+  const rejected = []
+  for (const name of written) {
+    let report
+    try {
+      report = readMeasuredReport(name)
+    } catch (err) {
+      rejected.push(`${name}: ${err.message}`)
+      continue
+    }
+    if (!report.engine) {
+      report.engine = engine
+      fs.writeFileSync(path.join(RESULTS_DIR, name), JSON.stringify(report, null, 2))
+    }
+  }
+  return rejected
 }
 
 function runBenchmarkEntry(pkgDir, entry, index) {
@@ -380,11 +409,13 @@ function runBenchmarkEntry(pkgDir, entry, index) {
   console.log(`  label:     ${label}`)
   console.log('='.repeat(70))
 
-  const before = listReportFiles()
+  const before = snapshotReports()
 
-  const result = spawnSync(getNpmCommand(), ['run', npmScript], getSpawnOptions(pkgDir, env))
+  const [npm, npmArgs] = npmCommand(['run', npmScript])
+  const result = spawnSync(npm, npmArgs, getSpawnOptions(pkgDir, env))
 
-  stampEngine(engine, before)
+  const written = reportsWrittenSince(before)
+  const rejected = checkAndStampReports(engine, written)
 
   if (result.error) {
     throw result.error
@@ -393,17 +424,28 @@ function runBenchmarkEntry(pkgDir, entry, index) {
   if (result.status !== 0) {
     throw new Error(`Benchmark entry failed for ${label} (exit ${result.status})`)
   }
+
+  // A benchmark that exits cleanly without its report (a skipped test, a
+  // model that never resolved) has not measured the configuration either.
+  if (written.length === 0) {
+    throw new Error(`Benchmark entry ${label} exited 0 but wrote no rtf-benchmark-*.json report`)
+  }
+  // The Parakeet benchmark catches its own write error, so a truncated
+  // report can follow a clean exit.
+  if (rejected.length > 0) {
+    throw new Error(`Benchmark entry ${label} wrote an unusable report: ${rejected.join('; ')}`)
+  }
 }
 
-function main() {
-  const pkgDir = path.resolve(__dirname, '..')
-  const matrix = parseMatrixConfig()
+// Runs every entry, even after a failure, so the configurations that do work
+// still produce their reports. Returns the failed and skipped entries.
+function runMatrix(matrix, runEntry) {
   const failures = []
   const skips = []
 
   for (let i = 0; i < matrix.length; i++) {
     try {
-      runBenchmarkEntry(pkgDir, matrix[i], i)
+      runEntry(matrix[i], i)
     } catch (err) {
       if (err instanceof SkipEntryError) {
         console.log(`\n[matrix-runner] entry ${i + 1} SKIPPED: ${err.message}\n`)
@@ -414,6 +456,13 @@ function main() {
       failures.push({ index: i + 1, message: err.message })
     }
   }
+  return { failures, skips }
+}
+
+function main() {
+  const pkgDir = path.resolve(__dirname, '..')
+  const matrix = parseMatrixConfig()
+  const { failures, skips } = runMatrix(matrix, (entry, i) => runBenchmarkEntry(pkgDir, entry, i))
 
   const attempted = matrix.length - skips.length
   console.log('')
@@ -427,11 +476,11 @@ function main() {
   if (failures.length > 0) {
     console.log(`${failures.length} failure(s):`)
     for (const f of failures) console.log(`  - entry ${f.index}: ${f.message}`)
-    // Don't fail the whole matrix: a single model/backend failure on a
-    // platform should still let the remaining configs' artifacts upload and be
-    // aggregated. The CI "Verify RTF benchmark output exists" step hard-fails
-    // only when NO artifacts landed; summarize renders whatever did.
-    process.exit(0)
+    // Every configuration has run by now, so the ones that work have written
+    // their reports, and the workflow uploads benchmarks/results on failure
+    // too: failing here loses no artifact, and a configuration that produced
+    // nothing can no longer leave the job green.
+    process.exit(1)
   }
 }
 

@@ -17,6 +17,7 @@
   "ownedPaths": [
     "packages/sdk/",
     "packages/sdk-e2e/",
+    "packages/sdk-tools/",
     "packages/cli/",
     "packages/rag/",
     "packages/logging/",
@@ -31,7 +32,7 @@
   "docPaths": [
     "docs/website/content/docs/",
     "packages/sdk/docs/users/",
-    "packages/cli/docs/users/",
+    "packages/sdk-tools/docs/users/",
     "packages/rag/docs/users/"
   ]
 }

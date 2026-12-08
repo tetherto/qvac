@@ -8,7 +8,8 @@
  *
  * The development line of the SDK, the CLI and RAG used to live in
  * `docs/website/content/_unpublished/{sdk,cli,rag}/next/`. It now lives in
- * each package's documentation root, `packages/{sdk,cli,rag}/docs/users/`. A
+ * each package's documentation root: `packages/sdk/docs/users/`,
+ * `packages/sdk-tools/docs/users/` and `packages/rag/docs/users/`. A
  * change made to the old folder between `<from>` and `<to>` is applied to the
  * new one with a three-way merge, so only a line both sides edited conflicts.
  *
@@ -26,7 +27,7 @@ import * as path from 'node:path'
 const MONOREPO = path.resolve(import.meta.dirname, '..', '..', '..')
 const MOVES: ReadonlyArray<[string, string]> = [
   ['docs/website/content/_unpublished/sdk/next/', 'packages/sdk/docs/users/'],
-  ['docs/website/content/_unpublished/cli/next/', 'packages/cli/docs/users/'],
+  ['docs/website/content/_unpublished/cli/next/', 'packages/sdk-tools/docs/users/'],
   ['docs/website/content/_unpublished/rag/next/', 'packages/rag/docs/users/'],
 ]
 
@@ -51,11 +52,24 @@ function holds(commit: string, folder: string): boolean {
   }
 }
 
-/** The diff of the old folders, with every path rewritten to its new home. */
+/**
+ * The diff of the old folders, with each file's path rewritten to its new
+ * home. Only the header of each file's patch names paths; its hunks are page
+ * content, and a page may mention an old path, so they are left as they are.
+ */
 export function rewrittenDiff(diff: string): string {
-  let out = diff
-  for (const [from, to] of MOVES) out = out.split(from).join(to)
-  return out
+  let header = false
+  return diff
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('diff --git ')) header = true
+      else if (line.startsWith('@@') || line.startsWith('GIT binary patch') || line.startsWith('Binary files ')) header = false
+      if (!header) return line
+      let out = line
+      for (const [from, to] of MOVES) out = out.split(from).join(to)
+      return out
+    })
+    .join('\n')
 }
 
 function main(): void {

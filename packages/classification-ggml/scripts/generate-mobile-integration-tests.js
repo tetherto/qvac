@@ -22,7 +22,7 @@ function getIntegrationFiles() {
 
   return fs
     .readdirSync(integrationDir)
-    .filter((entry) => entry.endsWith('.test.js'))
+    .filter((entry) => entry.endsWith('.test.js') && !entry.endsWith('.desktop.test.js'))
     .sort()
 }
 

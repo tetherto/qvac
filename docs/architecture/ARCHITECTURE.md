@@ -51,7 +51,7 @@ The worker bridge adapts the language-neutral RPC contract to the engine's `send
 
 The SDK's `bundleSdk` function reads the plugin list and optional RPC server provider from `qvac.config.{json,js,ts}`. It writes `qvac/worker.entry.mjs`, which imports the selected plugins and calls `startWorker` from `@qvac/sdk/worker`. Bare-stow packages the entry with a launcher and harness for the selected target and host language.
 
-`qvac bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`.
+`qvac-sdk bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`.
 
 | Target | Host and launcher | Native addon packaging |
 |---|---|---|
@@ -105,7 +105,7 @@ The worker registers its plugins and binds the RPC endpoint before the harness r
 
 A client timeout, cancellation, or early stream close can abort the corresponding request in the engine. `deadlines.capabilities` configures opt-in queue, idle, and run deadlines by capability ID. The separate `deadlines.load.loadMs` limit starts after the download. A call can supply an unset limit or shorten a configured one.
 
-During an orderly shutdown the harness sends `terminate`, and the worker closes the engine, draining work and releasing models, registry leases, and vector indexes. Host adapters supervise shutdown and stop an unresponsive worker.
+During an orderly shutdown the harness sends `terminate`, and the worker closes the engine, draining work and releasing models, the registry store, and vector indexes. Host adapters supervise shutdown and stop an unresponsive worker.
 
 ## Domain Model Diagram
 
@@ -157,7 +157,7 @@ Custom plugin packages expose their manifest through a `/plugin` subpath. Built-
 
 A plugin operation inherits the calling session and abort signal. The plugin can pass that context to nested engine operations so cancellation follows the whole request.
 
-`qvac serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/cli/src/serve/extensions/default/routes/plugins.ts).
+`qvac-sdk serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/sdk-tools/src/serve/extensions/default/routes/plugins.ts).
 
 ## Model Loading Flow
 
@@ -167,7 +167,9 @@ A plugin operation inherits the calling session and abort signal. The plugin can
 
 *The flow shows how the engine resolves artifacts and either reuses a loaded model or loads a new one.*
 
-The loader accepts local paths, source URIs, descriptors, and generated model constants shared across TypeScript, Python, and Kotlin. Downloads write to partial files and move them into place after verification. Per-resource file locks let processes sharing the models directory coordinate downloads and deletion. The runtime serializes loads by model ID. Reloading can change the loaded configuration while preserving the ID. If the loaded configuration differs from the original, a caller without a lease who requests the original configuration receives `ModelReconfiguredError`.
+The loader accepts local paths, source URIs, descriptors, and generated model constants shared across TypeScript, Python, and Kotlin. Downloads write to partial files and move them into place after verification. Per-resource file locks let processes sharing the models directory coordinate downloads and deletion.
+
+Model files are shared by every app on a machine under `<home>/.qvac/models`. Each app, named by `appName`, hard links the files it uses into `<home>/.qvac/apps/<app>/` and loads through those links, so a file leaves the disk only when no app links it. KV caches are kept per app, and registry and Hyperdrive stores per running process under `apps/<app>/run/<n>/`. Deletion, `unloadModel({ clearStorage: true })` and the `cleanupStorage` call share one removal path, which drops only the calling app's link and never removes a model any process of that app has loaded. See [Model Cache](../../packages/inference/docs/model-cache.md#storage-layout). The runtime serializes loads by model ID. Reloading can change the loaded configuration while preserving the ID. If the loaded configuration differs from the original, a caller without a lease who requests the original configuration receives `ModelReconfiguredError`.
 
 `assessModelFit` runs each supported addon's fitter in the engine process using a local file or a weightless registry description. It sums estimated allocations by memory pool, accounts for devices sharing memory even for a single model, and reports why a result is unknown. `qvac fit` and the HTTP model-fit endpoint use the same assessment. At load time the fitter uses the resolved files. `modelFitPolicy` can log the verdict, refuse an oversized load, or skip the check. See [Model Fit Assessment](../../packages/sdk/docs/contributors/assess-model-fit.md) and [Model Cache](../../packages/inference/docs/model-cache.md).
 
@@ -175,11 +177,11 @@ The loader accepts local paths, source URIs, descriptors, and generated model co
 
 The SDK provides embeddings and a session-owned vector index API. TurboVec runs index operations asynchronously on addon-owned threads. The engine serializes operations on each index and disposes that session's indexes when it closes.
 
-Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac serve --openai` uses that library directly for `/v1/vector_stores`. The CLI owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
+Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac-sdk serve --openai` uses that library directly for `/v1/vector_stores`. `@qvac/sdk-tools` owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
 
 ## Model Registry (Online Catalog)
 
-The engine owns the `@qvac/registry-client` integration. The SDK exposes catalog listing, search, and lookup, and returned descriptors can be passed to `loadModel()` or `downloadAsset()`. Multiple processes can take turns using the same registry Corestore. The engine holds the store while it has operation leases and hands it over between operations when another process is waiting.
+The engine owns the `@qvac/registry-client` integration. The SDK exposes catalog listing, search, and lookup, and returned descriptors can be passed to `loadModel()` or `downloadAsset()`. Each process opens its own registry Corestore in its run folder and keeps it open until the engine closes, so no process waits on another's registry work.
 
 ## Native GGML RPC
 
@@ -203,7 +205,7 @@ The contract JSON and generated client sources are build outputs. The Python and
 |---|---|
 | P2P model distribution | Hyperswarm encrypts connections with Noise |
 | Model integrity | SHA-256 verification when the source supplies a checksum |
-| Model cache | Paths are constrained to the cache layout. OS permissions govern on-disk access |
+| Model cache | Paths are constrained to the cache layout, and app names are mapped to safe folder names. OS permissions govern on-disk access |
 | Local worker IPC | The process pipe or worklet channel stays local to the trusted host |
 | Android service | A non-exported Binder service restricts binding to components under the owning application's UID |
 | Native GGML RPC | Trusted private network. Native inference traffic is unauthenticated and unencrypted, and a discovery topic supplies no peer identity |
@@ -252,7 +254,7 @@ On Linux x64, the Fabric platform package brings in a separate, version-matched 
 | [`packages/sdk-python`](../../packages/sdk-python) | Python client and worker distribution |
 | [`packages/sdk-kotlin`](../../packages/sdk-kotlin) | Kotlin client and BareKit hosts |
 | [`packages/sdk-e2e`](../../packages/sdk-e2e) | Client-neutral end-to-end catalog and JavaScript, Python, and Kotlin runners |
-| [`packages/cli`](../../packages/cli) | CLI, HTTP server, and worker build tooling |
+| [`packages/sdk-tools`](../../packages/sdk-tools) | CLI, HTTP server, and worker build tooling |
 | [`packages/registry-server`](../../packages/registry-server) | Model catalog, distribution service, and client |
 | [`packages/rag`](../../packages/rag) | Standalone document ingestion and retrieval |
 | [`packages/turbovec-ggml`](../../packages/turbovec-ggml) | Native vector index |

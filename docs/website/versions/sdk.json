@@ -10,6 +10,7 @@
     "packages/inference/examples"
   ],
   "retired": [
+    "v0.23",
     "v0.22",
     "v0.21",
     "v0.20",
@@ -18,25 +19,25 @@
   ],
   "lines": [
     {
+      "version": "v0.26",
+      "ref": "docs/sdk-v0.26-9dadffa65485",
+      "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
+      "root": "docs/website/content/docs/sdk/(v0.26)",
+      "object": "33f4946669a8c98f"
+    },
+    {
       "version": "v0.25",
-      "ref": "docs/sdk-v0.25-b3b896963cf5",
-      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "ref": "docs/sdk-v0.25-9dadffa65485",
+      "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/sdk/v0.25",
-      "object": "b2d7ac2f44374859"
+      "object": "3d94caf238100e2f"
     },
     {
       "version": "v0.24",
-      "ref": "docs/sdk-v0.24-b3b896963cf5",
-      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
+      "ref": "docs/sdk-v0.24-9dadffa65485",
+      "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/sdk/v0.24",
-      "object": "96c16bb228268b6d"
-    },
-    {
-      "version": "v0.23",
-      "ref": "docs/sdk-v0.23-b3b896963cf5",
-      "sha": "b3b896963cf52f0948dc7619a52d64eb3c8743d2",
-      "root": "docs/website/content/docs/sdk/v0.23",
-      "object": "5ee1665f627d80cf"
+      "object": "c222eb9663ec9067"
     }
   ]
 }

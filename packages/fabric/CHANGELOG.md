@@ -1,5 +1,224 @@
 # Changelog
 
+## [0.38.0] - 2026-12-08
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.1.0` -> `12429.2.0`
+  ([qvac-registry-vcpkg#530](https://github.com/tetherto/qvac-registry-vcpkg/pull/530)),
+  built with the port recipe of `12429.1.0#1`
+  ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)).
+  Consumers must rebuild against this release's headers.
+- RPC protocol 121 -> 122. `GGML_OP_FARTHEST_POINT_SAMPLE` is appended to
+  `ggml_op`, so `GGML_OP_COUNT` goes 131 -> 132; no existing op id moves. RPC
+  clients and servers must run the same release
+  ([qvac-fabric-llm.cpp#632](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/632)).
+- `common/fit.h`: `common_device_memory_data` gains `model_copied` and
+  `model_wrapped`
+  ([qvac-fabric-llm.cpp#679](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/679)).
+
+### Fixed
+
+- `ggml_gallocr` keeps a fused CUDA NVRTC group's inputs alive for callers that
+  plan graphs with it directly, such as the speech engines, so a graph's
+  fusions, and its output bits, no longer depend on which graph was planned
+  before it
+  ([qvac-fabric-llm.cpp#624](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/624)).
+
+### Changed
+
+- The memory fit counts the host weights a load keeps resident: CPU-repacked
+  weights, mapped weights next to a device that shares host memory, a weight
+  two devices map counted once, and Metal's overlapping buffer views. A default
+  mapped load next to discrete GPUs now charges less host memory, and one on
+  unified memory more
+  ([qvac-fabric-llm.cpp#679](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/679)).
+- CUDA flash attention also compiles the `q8_0-q4_0`, `f16-q8_0`, `f16-q4_0`
+  and `q4_1-q4_1` K/V pairs, where other pairs convert K and V to f16 first,
+  and the Windows x64 CUDA module builds NVRTC fusion, as Linux does
+  ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)).
+  The Windows CUDA module now also needs `nvrtc64_*.dll` in the CUDA toolkit's
+  `bin\x64` (`CUDA_PATH` or `CUDA_PATH_V*`), where it finds cudart; without it
+  the module does not load and backend selection falls back to Vulkan.
+- Qwen4 prefill with MTP runs the MTP head's `eh_proj` as one mat-mul over all
+  tokens
+  ([qvac-fabric-llm.cpp#676](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/676)).
+- No change to these packages from the diffusion engine, built only with
+  `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric-llm.cpp#666](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/666)),
+  `engines/speech`, built only with `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric-llm.cpp#664](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/664),
+  [qvac-fabric-llm.cpp#680](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/680),
+  [qvac-fabric-llm.cpp#688](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/688)),
+  or CI
+  ([qvac-fabric-llm.cpp#687](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/687)).
+
+### Added
+
+- `ggml_farthest_point_sample()` picks up to 1,024 well-spaced points per XYZ
+  cloud on CPU, CUDA, Metal and Vulkan, for CleanPose in classification-ggml.
+  The RPC server rejects it
+  ([qvac-fabric-llm.cpp#632](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/632)).
+- `ggml_rope_flux_ext(..., split_half)` runs split-half Flux RoPE directly on
+  CPU and CUDA; Metal and Vulkan reject split-half, and `ggml_rope_flux` is
+  unchanged
+  ([qvac-fabric-llm.cpp#662](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/662)).
+- macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
+  `coremlFfn: true` (the valueless `coreml-ffn` flag in llm-llamacpp's config)
+  can run the Core ML FFN sidecar for Qwen3.5-0.8B to 9B and Qwen3.8-27B on
+  macOS 15+ and iOS 18+, for prompt batches of 256 or more tokens. Other
+  models, older OS versions and Intel Macs still log a warning and run on
+  Metal.
+
+## [0.37.0] - 2026-12-07
+
+### Changed
+
+- Same `qvac-fabric` `12429.1.0` source as 0.36.1, with no header, struct or
+  RPC change (RPC protocol stays 121). Released as a minor because the
+  runtime exports more C++ symbols and the build records its port:
+  addons on `^0.36.0` stay on 0.36.1 until they move to `^0.37.0`.
+
+### Added
+
+- The runtime exports what upstream llama.cpp's `server-context` uses from
+  libcommon, for `@qvac/decision-ggml`, which links `server-context`
+  statically from its own build of the `qvac-fabric` port: four functions and
+  seven value classes' vtables and typeinfo of the `jinja` engine, named
+  exactly, plus `fs_validate_filename` and `glob_match`, and from the port's
+  vendored helpers `hash_sha256` and `httplib::hosted_at`, on ELF, Mach-O and
+  Windows. On ELF it also exports libcommon's `common_json::get<T>()`
+  specializations, which the existing `common_*` pattern missed there, and
+  `common_json_error`'s typeinfo and vtable. As the port defines its
+  destructor out of line since 0.35.0, the runtime holds the only copy, so an
+  addon catching it matches the type the runtime throws.
+  The Linux post-build check that an addon imports its C++ runtime from
+  ggml-base counts only std, cxxabi and fundamental types' typeinfo and
+  vtables as that runtime, so these classes', which the runtime exports
+  unversioned, pass it ([#5929](https://github.com/tetherto/qvac/pull/5929)).
+- The CMake config records the `qvac-fabric` port the runtime is built from, as
+  `QVAC_FABRIC_PORT_VERSION`; an addon that links code from the port itself is
+  checked against it when it configures. The runtime reports the same port from
+  the new `qvac_fabric_port_version()` (`qvac-fabric.h`), for the same check
+  when such an addon loads. `package.json` records the pinned port
+  as `qvac["qvac-fabric"]`, which `pr-checks.yml` now checks against the
+  `vcpkg.json` pins on every pull request; the build warns if it installed
+  another port ([#5929](https://github.com/tetherto/qvac/pull/5929)).
+
+## [0.36.1] - 2026-12-04
+
+### Changed
+
+- `qvac-fabric` dependency bumped `12429.0.0` -> `12429.1.0`. No header,
+  struct or RPC change (RPC protocol stays 121), so consumers on `^0.36.0`
+  pick it up without a rebuild.
+- No change to these packages from the Core ML FFN OS check
+  ([qvac-fabric-llm.cpp#658](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/658)),
+  which the port does not build, the Windows NVRTC builtins DLL load
+  ([qvac-fabric-llm.cpp#657](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/657)),
+  which needs NVRTC fusion and the port enables it on Linux only, or the speech
+  benchmark scripts
+  ([qvac-fabric-llm.cpp#665](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/665)).
+
+### Added
+
+- Qwen4: the `qwen4` pre-tokenizer, which Qwen4 GGUFs such as
+  `ggml-org/Qwen4-35B-A3B-GGUF` need to load, a dense qwen4exp FFN and the
+  Qwen4 chat template. The Qwen3-Coder chat parser also reads Qwen4's compact
+  `<think>…</think>` reasoning layout and `<|im_start|>tool` turn; templates of
+  other Qwen models are parsed as before
+  ([qvac-fabric-llm.cpp#667](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/667)).
+
+## [0.36.0] - 2026-12-04
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12032.4.0` -> `12429.0.0`, which moves the
+  fabric to upstream llama.cpp `b12429`
+  ([qvac-fabric-llm.cpp#560](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/560))
+  and includes the `12032.5.0` shared ggml core, never released on npm
+  ([qvac-fabric-llm.cpp#660](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/660)).
+  Consumers must rebuild against this release's headers.
+- RPC protocol 119 -> 121. Upstream removed `GGML_OP_ADD1`,
+  `GGML_OP_DIAG_MASK_INF` and `GGML_OP_DIAG_MASK_ZERO`, so `GGML_OP_COUNT` goes
+  134 -> 131 and every op id from `GGML_OP_ACC` on moves. RPC clients and
+  servers must run the same release.
+- `ggml.h` drops `ggml_add1*`, `ggml_diag_mask_*`, `ggml_flash_attn_ext_set_prec`,
+  `ggml_mul_mat_set_prec`, `ggml_rope_custom*`, `ggml_rope_yarn_corr_dims`,
+  `ggml_type_sizef` and `ggml_upscale_ext`. Precision is set with
+  `ggml_prec_set_acc` / `ggml_prec_set_src`.
+- `llama.h` drops the deprecated wrappers (`llama_n_vocab`, `llama_token_*`,
+  `llama_load_model_from_file`, `llama_new_context_with_model`,
+  `llama_free_model`, `llama_n_ctx_train`, ...). The fabric draft and NextN
+  functions (`llama_set_draft_vocab`, `llama_set_embeddings_layer_inp_pos_min`,
+  `llama_get_embeddings_nextn`, ...) move from `src/llama-ext.h` to
+  `include/llama.h`.
+- `common/fit.h` takes `std::vector<std::string> paths_model` instead of
+  `const char * path_model` in `common_fit_params`, `common_fit_measure`,
+  `common_get_device_memory_data` and `common_get_extra_device_memory_data`, and
+  the last two gain an `hp_ngl_skip` output.
+- Speculative decoding: `auto` resolves every DFlash-family draft, DSpark
+  included, to `draft-dflash`; the draft's head picks the DSpark driver at load.
+- mtmd cannot load PIC images: `stb_image` v2.32 removes the PIC decoder.
+- `tools/mtmd`: upstream folds clip into mtmd. `clip.h` is removed and
+  `clip-*.h` become `mtmd-*.h`; `mtmd_gen_audio_info` gains `n_voices`.
+- Chat: the Gemma 4 outdated-template rewrite and the Mistral `[TOOL_CALLS]`
+  template patch are removed.
+- Dynamic-backend builds on Linux, Windows and Android share ggml core libraries
+  between Fabric and its backends. Native addons must rebuild against the new
+  layout and ship with the matching Fabric version. Linux libc++ is provided by
+  the shared ggml core instead of the Fabric addon; Linux CUDA and XDNA retain
+  their existing C++ runtimes. macOS and iOS retain static ggml linkage.
+
+### Fixed
+
+- Speculative decoding on recurrent and hybrid models (Inkling 2, Qwen3.5,
+  LFM2, Nemotron-H, ...) keeps a sequence's rollback snapshots when a ubatch
+  moves its cell. Under concurrent load the rollback used to abort with
+  `failed to remove sequence`, or continue from another sequence's state
+  ([qvac-fabric-llm.cpp#643](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/643)).
+
+### Changed
+
+- Shared addon helpers link the core directly on Linux, Windows and Android,
+  propagate its compile definitions, and stage core/CRT DLLs for Windows native
+  tests. Linux validates libc++ imports against ggml-base; the old Fabric-only
+  consumer linkage path is removed.
+
+- Windows port dependencies and addon builds use the shared MSVC CRT (`/MD`,
+  `/MDd` for Debug). Fabric packages the Release runtime DLLs beside its entry
+  point; consumers must rebuild with matching CRT settings when adopting it.
+  Windows builds reject packaged CRT DLLs older than the selected build tools'
+  redistributables, including servicing updates. CRT updates require a new
+  owner package release and an updated consumer dependency floor.
+- Remove the obsolete Linux Fabric-owned libc++ export path. Fully instrumented
+  Fabric/shared-core ASan builds remain unsupported; consumer-only ASan and
+  standalone fuzz targets retain their existing coverage.
+- Windows platform packages declare sibling DLLs as Bare bundle assets, keeping
+  the shared ggml core and MSVC runtime beside the addon in relocated bundles.
+- Backend logging uses the shared core's callback directly, removing per-module
+  logger forwarding and keeping callback replacement consistent across modules.
+  This also removes the forwarding bridge's synchronous stderr echo of ERROR
+  and CONT lines. As with upstream ggml, an asynchronous callback may lose
+  queued diagnostic lines if the process aborts before delivering them.
+- No change to these packages from `engines/speech`, built only with
+  `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric-llm.cpp#633](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/633),
+  [qvac-fabric-llm.cpp#645](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/645)),
+  CI and tests
+  ([qvac-fabric-llm.cpp#648](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/648),
+  [qvac-fabric-llm.cpp#661](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/661)),
+  or the per-split `loading split-file` log line, which 0.35.0 already printed
+  ([qvac-fabric-llm.cpp#647](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/647)).
+
+### Added
+
+- Metal runs NVFP4 weights (mat-mul, `MUL_MAT_ID`, `GET_ROWS`, `CPY`) instead
+  of leaving them on the CPU, as in the Inkling 2 Mini UD quants' experts
+  ([qvac-fabric-llm.cpp#641](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/641)).
+- Regression coverage for allocation/free, logging and abort callbacks across
+  module boundaries, plus shared-core packaging and Linux runtime ownership.
+
 ## [0.35.0] - 2026-12-02
 
 ### Breaking

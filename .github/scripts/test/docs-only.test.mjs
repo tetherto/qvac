@@ -17,7 +17,7 @@ test('documentation roots of several packages, generated data and lock included,
       'packages/sdk/docs/users/index.mdx',
       'packages/sdk/docs/users/_generated/js-api.json',
       'packages/sdk/docs/users/api-bindings.lock.json',
-      'packages/cli/docs/users/http-server/index.mdx',
+      'packages/sdk-tools/docs/users/http-server/index.mdx',
     ]),
     true,
   )
@@ -46,8 +46,8 @@ test('an empty change is not documentation-only', () => {
 
 test('names each package whose documentation a change touches', () => {
   assert.deepEqual(
-    docsPackages(['packages/cli/docs/users/index.mdx', 'packages/sdk/docs/users/a.mdx', 'packages/sdk/src/x.ts', 'packages/sdk/docs/users/b.mdx']),
-    ['cli', 'sdk'],
+    docsPackages(['packages/sdk-tools/docs/users/index.mdx', 'packages/sdk/docs/users/a.mdx', 'packages/sdk/src/x.ts', 'packages/sdk/docs/users/b.mdx']),
+    ['sdk', 'sdk-tools'],
   )
 })
 

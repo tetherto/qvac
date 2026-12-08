@@ -1,55 +1,5 @@
-# One version node for the whole export surface. It is anonymous here and named
-# by the version-script block in CMakeLists.txt on the one link that embeds
-# libc++ and therefore exports the C++ ABI below. The name is an ABI tag, not
-# this package's version, and it is what pins a consumer to that runtime.
-#
-# Without it, -nostdlib++ does not give an addon *this* module's runtime. bare's
-# executable links GNU libstdc++.so.6, so libstdc++ sits in the process' global
-# lookup scope, which the dynamic linker searches before a dlopen'd module's own
-# DT_NEEDED chain. An addon resolved __cxa_throw, __gxx_personality_v0 and the
-# std:: typeinfo objects from libstdc++, while the libc++-only names libstdc++
-# cannot provide — std::__1::*, and std::rethrow_exception, whose mangled name
-# is identical in both libraries — still came from here. That split is silent
-# and fatal: libstdc++ captures a throw into an exception_ptr, libc++abi
-# re-raises it stamped CLNGC++, and GNU's personality routine may only match
-# catch (...) on a foreign exception class, so every typed handler in the addon
-# is skipped and JSCATCH reports "Unknown error".
-#
-# A named node makes the linker record a DT_VERNEED on this version in every
-# consumer, and libstdc++ cannot satisfy a versioned reference to a version it
-# does not define. It pins this module's own internal references too, which were
-# being interposed the same way. The node has to cover the llama/ggml API as
-# well as the spliced C++ ABI: an anonymous node cannot coexist with a named one
-# ("anonymous version tag cannot be combined with other version tags"), and the
-# C++ ABI block must stay inside this global list ahead of `local: *;` to keep
-# its precedence over the catch-all.
-#
-# The name stays out of this file so the links that must not carry it — Android
-# and the Linux ASan build, which share a libc++ shared library and export no
-# C++ ABI — use the file as written. There the DT_VERNEED a consumer records
-# guards an export set that does not exist, and on Android it costs the load:
-# an addon built against a named node fails its dlopen and bare reports
-# ADDON_NOT_FOUND before any model work.
-#
-# Not because bionic lacks versioning — it has had it since API 23 — but
-# because it resolves a version need through the DT_SONAME of the dependency
-# that declares it, and on device an addon's fabric dependency is not a file at
-# all: the APK stages it under another name, and it resolves only because bare
-# already loaded it. So either bionic finds no dependency matching the verneed
-# and fails the dlopen outright, or it finds no such version there and demotes
-# the requirement to unversioned definitions, which every export here has a
-# version for. Both end in a failed dlopen, and bare discards the dlerror that
-# would say which. What is measured is narrower: naming the node is the only
-# ELF difference, and consumers load without it and not with it.
-#
-# Renaming the node is a hard break — rebuild every consumer in the same
-# release. A consumer built against an unversioned fabric does not fail to load;
-# it silently goes back to resolving the runtime from libstdc++, which is worse
-# than before because this module's internals no longer follow it there.
-#
-# The marker below is where CMakeLists.txt splices the name in; keep the two
-# lines adjacent and unindented.
-# QVAC_FABRIC_ABI_NODE
+# Fabric exports its API. Linux C++ runtime exports and the named ABI node
+# live in the shared ggml-base library, not in this module.
 {
   global:
     # Bare / Node-API runtime entry points (required for the .bare module).
@@ -57,7 +7,8 @@
     napi_*;
     js_*;
 
-    # Fabric's own C API (include/qvac-fabric.h): backend discovery.
+    # Fabric's own C API (include/qvac-fabric.h): backend discovery and the
+    # port the runtime is built from.
     qvac_fabric_*;
 
     # llama.cpp public C API.
@@ -77,6 +28,65 @@
     # above cannot affect them.
     ggml_*;
     gguf_*;
+
+    # The parts of libcommon's jinja engine that upstream server-context uses
+    # from this runtime: @qvac/decision-ggml links server-context statically
+    # and resolves its libcommon references here. Exactly the symbols the
+    # archive leaves undefined, nothing more: four out-of-line functions, and
+    # the vtables and typeinfo of the value classes it constructs and catches.
+    # Listed as *mangled* names because vtable and typeinfo entries demangle
+    # with spaces ("vtable for jinja::..."), which an unquoted extern "C++"
+    # pattern cannot express. None mention a std type, so the names are the
+    # same with Android's libc++ (std::__ndk1) as elsewhere. Keep in step with
+    # exports.txt and cmake/generate-windows-def.cmake; the package contract
+    # test checks all three.
+    _ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_b;
+    _ZN5jinja6string6appendERKS0_;
+    _ZNK5jinja6string3strEv;
+    _ZNK5jinja9statement7executeERNS_7contextE;
+    _ZTIN5jinja11value_int_tE;
+    _ZTIN5jinja12value_bool_tE;
+    _ZTIN5jinja13value_array_tE;
+    _ZTIN5jinja13value_float_tE;
+    _ZTIN5jinja14value_string_tE;
+    _ZTVN5jinja11value_int_tE;
+    _ZTVN5jinja12value_bool_tE;
+    _ZTVN5jinja12value_none_tE;
+    _ZTVN5jinja13value_array_tE;
+    _ZTVN5jinja14value_object_tE;
+    _ZTVN5jinja14value_string_tE;
+
+    # libcommon's common_json_error, which libcommon throws and server-context
+    # catches (json_value() in its server-common.h). From the qvac-fabric port
+    # that defines its destructor out of line in json.cpp
+    # (tetherto/qvac-fabric-llm.cpp#497), its typeinfo and vtable are emitted
+    # only in this runtime, and an addon catches this type, not a local copy
+    # that an address comparison of typeinfo misses. Earlier ports emit weak
+    # copies, which these entries export to no effect. Listed for Android and
+    # the ASan build; the destructor matches common_* below, and Mach-O's
+    # *common_* matches the mangled names. Windows exports only the destructor
+    # (code): MSVC emits RTTI and vtables in each module and matches a catch by
+    # type name.
+    _ZTI17common_json_error;
+    _ZTS17common_json_error;
+    _ZTV17common_json_error;
+
+    # libcommon's common_json::get<T>() specializations, which server-context
+    # calls. The extern "C++" common_* below cannot match them: a function
+    # template demangles with its return type first ("double
+    # common_json::get<double>() const"). Mach-O and Windows match mangled or
+    # decorated names, where common_ already covers them.
+    _ZNK11common_json3getI*;
+
+    # Two functions from the port's vendored helpers that server-context calls
+    # since 12429.0.0: vendor-hash's hash_sha256 (server_tokens) and
+    # cpp-httplib's hosted_at (server_resolve_public_addr). The runtime links
+    # both libraries for common and mtmd but calls neither function, so
+    # exporting them is what keeps them in the module. hash_sha256 is matched
+    # mangled, as a demangled hash_sha256* would also match hash_sha256_hex;
+    # hosted_at below, as its mangled name spells the std namespace, which
+    # Android's libc++ names differently.
+    _Z11hash_sha256PKvm;
 
     # C++-linkage symbols consumed by the addons. Matched against *demangled*
     # names, so the patterns are the source-level names (no _Z mangling).
@@ -105,15 +115,12 @@
       set_process_priority*;
       postprocess_cpu_params*;
       metadata_handle_deleter*;
+      # libcommon helpers upstream server-context uses (decision addon).
+      fs_validate_filename*;
+      glob_match*;
+      # cpp-httplib's hosted_at overloads, for the same addon (see above).
+      httplib::hosted_at*;
     };
-
-    # When this module embeds libc++ it is also the process' one C++ runtime and
-    # exports the Itanium C++ ABI. That export set lives in
-    # symbols-linux-cxx-runtime.map and is spliced in at the marker below by the
-    # version-script block in CMakeLists.txt, which applies it to that build only
-    # — Android and the ASan build link a shared libc++ and must not get it.
-    # Keep the marker: the splice fails the build without it.
-    # QVAC_FABRIC_LINUX_CXX_RUNTIME
 
   local:
     *;

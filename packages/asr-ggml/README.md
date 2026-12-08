@@ -32,7 +32,10 @@ Use this package directly when you build against the addon-level Bare API.
   iterator. See [Audio input](docs/api.md#audio-input).
 - **Live streaming:** Whisper splits live audio into utterances with Silero
   VAD, and Parakeet keeps one native session open for the whole stream, with
-  native end-of-turn from EOU models. See [Streaming](docs/streaming.md).
+  native end-of-turn from EOU models. Whisper streaming timestamps and segment
+  ids count from the start of the session, not from each utterance. See
+  [Streaming](docs/streaming.md) and
+  [Whisper timestamps](docs/whisper.md#timestamps-and-segment-ids).
 - **Speaker diarization:** Sortformer (four speakers) and Nemotron 3
   Diarization (up to eight) run offline or streaming, Whisper tinydiarize marks
   speaker turns, and MOSS-Transcribe-Diarize labels every segment.
@@ -192,6 +195,13 @@ See the [API reference](docs/api.md) for every method and output payload, and
   [Parakeet](docs/PARAKEET-CHANGELOG.md) changelogs
 
 ## Development
+
+From the repository root, run `pnpm install --ignore-scripts` to link the local
+`decoder-audio` used by the decoding examples. Build and stage the host
+`@qvac/fabric` platform package before building ASR in the workspace.
+
+For a standalone ASR build using published npm dependencies, run the following
+from `packages/asr-ggml`.
 
 ```bash
 git submodule update --init --recursive

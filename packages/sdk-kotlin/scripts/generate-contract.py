@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from contract_types import TypeGraph, render_schema_methods
+from contract_types import TypeGraph, literal, render_schema_methods
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
@@ -150,8 +150,18 @@ def render_models_registry(catalog: dict) -> str:
     for name, type_name in fields:
         lines.append(f"    val {name}: {type_name},")
     lines.extend([")", "", "object Models {"])
+    has_aliases = False
     for constant_name in sorted(catalog):
         entry = catalog[constant_name]
+        if entry.get("deprecated"):
+            # A compatibility alias: a renamed model's constant kept under its
+            # old name. contract/models.json names the canonical replacement.
+            replacement = entry.get("replacedBy")
+            if replacement not in catalog or catalog[replacement].get("deprecated"):
+                raise ValueError(f"Deprecated model constant {constant_name} is not replaced by a canonical constant: {replacement!r}")
+            target = kotlin_identifier(replacement)
+            lines.append(f"    @Deprecated({literal(f'Use {target}. Loads the same model.')}, ReplaceWith({literal(target)}))")
+            has_aliases = True
         lines.append(f"    val {kotlin_identifier(constant_name)} = ModelConstant(")
         for field_name, _ in fields:
             value = entry[field_name]
@@ -161,6 +171,9 @@ def render_models_registry(catalog: dict) -> str:
                 rendered = str(value)
             lines.append(f"        {field_name} = {rendered},")
         lines.extend(["    )", ""])
+    # `all` still lists the aliases, so code that iterates it keeps working.
+    if has_aliases:
+        lines.append('    @Suppress("DEPRECATION")')
     lines.extend(["    val all: List<ModelConstant> = listOf("])
     for constant_name in sorted(catalog):
         lines.append(f"        {kotlin_identifier(constant_name)},")

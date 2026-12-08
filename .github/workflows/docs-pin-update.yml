@@ -132,7 +132,7 @@ jobs:
       # main, and nothing from the release branch runs as a script. No
       # credentials are persisted: the build below renders the release
       # branch's content.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: main
           fetch-depth: 0
@@ -236,7 +236,7 @@ jobs:
 
       - name: Hand the pin to the publish job
         if: steps.pins.outputs.moved != '0'
-        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: docs-pin
           path: ${{ runner.temp }}/pin
@@ -244,7 +244,7 @@ jobs:
 
       - name: Hand the objects to the upload job
         if: steps.pins.outputs.moved != '0'
-        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: docs-objects
           path: ${{ runner.temp }}/objects
@@ -264,7 +264,7 @@ jobs:
       ids: ${{ steps.upload.outputs.ids }}
     steps:
       # Main's scripts, never the release branch's: the objects are data.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ needs.pin.outputs.main }}
           persist-credentials: false
@@ -278,7 +278,7 @@ jobs:
         working-directory: docs/website
         run: bun install
 
-      - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: docs-objects
           path: ${{ runner.temp }}/objects
@@ -358,12 +358,12 @@ jobs:
       # The same main the pin job edited, so the patch applies as built. No
       # credentials are persisted: the untrusted patch is applied with no token
       # on disk, and only the push steps below are handed one.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ needs.pin.outputs.main }}
           persist-credentials: false
 
-      - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: docs-pin
           path: ${{ runner.temp }}/pin
@@ -454,8 +454,10 @@ jobs:
           #
           # A versions file changes only its `lines`. Every line it adds or
           # moves is pinned to this branch and commit with an object id; every
-          # line it had stays, as it was or with only its object id changed
-          # (the line a new minor pushes down, rebuilt). Each moved line is one
+          # line it had stays, in its place, as it was or with only its object
+          # id changed (the line a new minor pushes down, rebuilt). At most one
+          # line is added, where update-pins.ts inserts it: before the first
+          # line of an older version. Each moved line is one
           # the pin job tagged (the tags come from update-pins.ts before the
           # build runs, and were checked above), and every object id written
           # is one `upload` stored for that line.
@@ -468,7 +470,9 @@ jobs:
             git show "${MAIN}:${path}" > "$RUNNER_TEMP/pin/old.json"
             git show "HEAD:${path}" > "$RUNNER_TEMP/pin/new.json"
             jq -e --arg ref "$BRANCH" --arg sha "$SHA" --slurpfile old "$RUNNER_TEMP/pin/old.json" '
-              ($old[0]) as $o | .lines as $n
+              def minor: ltrimstr("v") | split(".") | map(tonumber);
+              ($old[0]) as $o | .lines as $n | [$o.lines[].version] as $had
+              | [$n[] | select(.version as $v | any($had[]; . == $v) | not)] as $added
               | (del(.lines) == ($o | del(.lines)))
                 and ([$n[].version] | unique | length) == ($n | length)
                 and all($n[]; . as $l
@@ -476,7 +480,11 @@ jobs:
                     or ((($l.object // "") | test("^[0-9a-f]{16}$"))
                       and (($l | del(.object)) == {version: $l.version, ref: $ref, sha: $sha}
                         or any($o.lines[]; del(.object) == ($l | del(.object))))))
-                and all($o.lines[]; .version as $v | any($n[]; .version == $v))
+                and [$n[].version | select(. as $v | any($had[]; . == $v))] == $had
+                and ($added | length) <= 1
+                and (($added | length) == 0
+                  or ([$n[].version] | to_entries | map(select(.value == $added[0].version)) | .[0].key)
+                    == ([$had[] | minor] | to_entries | map(select(.value < ($added[0].version | minor))) | .[0].key // ($had | length)))
             ' "$RUNNER_TEMP/pin/new.json" > /dev/null \
               || fail "The pin commit changes ${path} beyond pinning lines to ${BRANCH} at ${SHA} with their objects."
             # The tag each moved line needs, named as update-pins.ts pinTag

@@ -143,7 +143,7 @@ The tests materialize every published line before they run
 ## Publishing a documentation line
 
 The SDK and the CLI keep their documentation in their packages:
-`packages/sdk/docs/users/` and `packages/cli/docs/users/`. That folder on
+`packages/sdk/docs/users/` and `packages/sdk-tools/docs/users/`. That folder on
 `main` is the line being written; `npm run dev` previews it at
 `/<collection>/preview/`. No line is cut and no folder is copied.
 

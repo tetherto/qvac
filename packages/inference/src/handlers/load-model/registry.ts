@@ -10,10 +10,10 @@ import {
   generateShardFilenames,
   calculatePercentage
 } from '@/utils/index'
-import { getSingleFileCachePath, hasFileOfSize } from '@/utils/cache/paths'
+import { getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { getModelByPath, type RegistryItem } from '@/models/registry/index'
-import { acquireRegistryClient, type RegistryWait } from '@/runtime/registry-client'
+import { getRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 import {
   createRegistryCacheKey,
@@ -43,7 +43,6 @@ import {
 import {
   DownloadCancelledError,
   ModelNotFoundError,
-  ModelRegistryBusyError,
   RegistryDownloadFailedError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
@@ -60,8 +59,7 @@ const logger = getEngineLogger()
  */
 export async function findModelShards(
   registryPath: string,
-  signal?: AbortSignal,
-  wait: RegistryWait = 'download'
+  signal?: AbortSignal
 ): Promise<
   {
     path: string
@@ -81,14 +79,11 @@ export async function findModelShards(
 
   logger.info(`🔍 Finding shards with prefix: ${basePath}`)
 
-  let shards: QVACModelEntry[]
-  {
-    await using lease = await acquireRegistryClient({ wait, signal })
-    shards = await lease.client.findModels({
-      gte: { path: basePath },
-      lte: { path: basePath + '\uffff' }
-    })
-  }
+  const client = await getRegistryClient({ signal })
+  const shards: QVACModelEntry[] = await client.findModels({
+    gte: { path: basePath },
+    lte: { path: basePath + '\uffff' }
+  })
 
   const sortedShards = shards
     .filter((s) => {
@@ -334,13 +329,8 @@ export async function downloadModelFromRegistry(
           bundle: coremlBundle,
           downloadKey,
           findInRegistry: async () => {
-            // Released before the bundle downloads, which lease the client per file.
-            await using lease = await acquireRegistryClient({
-              wait: 'download',
-              signal: ctx.signal
-            })
-            // Await inside the scope so the lease outlives the lookup.
-            return await findRegistryCoremlBundleSet(lease.client, coremlBundle)
+            const client = await getRegistryClient({ signal: ctx.signal })
+            return await findRegistryCoremlBundleSet(client, coremlBundle)
           },
           progressCallback: ctx.broadcastProgress,
           signal: ctx.signal,
@@ -467,15 +457,8 @@ export async function downloadModelFromRegistry(
             })
           }
 
-          let coremlSet: Awaited<ReturnType<typeof findCoremlCompanionSet>>
-          {
-            // Released before the set downloads, which lease the client per file.
-            await using lease = await acquireRegistryClient({
-              wait: 'download',
-              signal: ctx.signal
-            })
-            coremlSet = await findCoremlCompanionSet(lease.client, modelMetadata, platform)
-          }
+          const client = await getRegistryClient({ signal: ctx.signal })
+          const coremlSet = await findCoremlCompanionSet(client, modelMetadata, platform)
           if (coremlSet) {
             const modelPath = await downloadCompanionSetFromRegistry({
               companionSet: coremlSet,
@@ -499,18 +482,6 @@ export async function downloadModelFromRegistry(
         } catch (error) {
           if (ctx.signal.aborted || error instanceof DownloadCancelledError) {
             throw new DownloadCancelledError()
-          }
-          // Unless the GGUF is already on disk, loading it needs the same
-          // registry and would wait just as long.
-          if (error instanceof ModelRegistryBusyError) {
-            const { expectedSize } = resolveRegistryDownloadMetadata(
-              modelMetadata,
-              explicitMetadata,
-              expectedChecksum
-            )
-            if (!(await hasFileOfSize(getSingleFileCachePath(registryPath), expectedSize))) {
-              throw error
-            }
           }
           logger.warn('Core ML sidecar unavailable; loading the GGUF without it', {
             registryPath,

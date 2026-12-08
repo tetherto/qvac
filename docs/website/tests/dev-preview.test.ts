@@ -32,7 +32,7 @@ describe('the preview sources', () => {
 
   it('cover the documentation root of every product the site declares', () => {
     const sources = previewSources()
-    for (const root of ['packages/sdk/docs/users', 'packages/cli/docs/users', 'packages/rag/docs/users']) {
+    for (const root of ['packages/sdk/docs/users', 'packages/sdk-tools/docs/users', 'packages/rag/docs/users']) {
       expect(sources).toContain(path.join(MONOREPO, root))
     }
   })

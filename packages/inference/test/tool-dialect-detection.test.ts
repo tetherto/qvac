@@ -6,15 +6,20 @@ import Buffer from 'bare-buffer'
 import { z } from 'zod'
 import { ARCHITECTURE_SCAN_BYTES, readGgufArchitecture } from '@/utils/gguf-architecture'
 import {
+  DEFAULT_DIALECT_ARCHITECTURES,
+  classifyToolDialect,
   matchToolDialectFromArchitecture,
   matchToolDialectFromName,
-  resolveToolDialect
+  resolveToolDialect,
+  resolveToolDialectMatch
 } from '@/utils/tools'
 import { detectToolDialect } from '@/utils/tool-integration'
 import { handleGetLoadedModelInfo } from '@/handlers/get-loaded-model-info'
 import { loadModel } from '@/plugins/ops/load-model'
 import { registerPlugin, unregisterPlugin } from '@/plugins/registry'
 import { unregisterModel } from '@/runtime/model-registry'
+import { getEngineLogger, LOG_ID } from '@/logging/index'
+import { registerLoggingStream, unregisterLoggingStream } from '@/runtime/logging-stream-registry'
 
 type Value =
   | { type: 'string'; value: string }
@@ -165,6 +170,10 @@ test('matchToolDialectFromArchitecture: maps llama.cpp architectures', (t) => {
     ['gpt-oss', 'harmony'],
     ['deepseek32', 'dsml'],
     ['deepseek4', 'dsml'],
+    ['deepseek41', 'dsml'],
+    ['glm4moe', 'glm'],
+    ['glm5-next', 'glm'],
+    ['glm4', undefined],
     ['lfm2', 'pythonic'],
     ['lfm2moe', 'pythonic'],
     ['inkling2', 'inkling'],
@@ -192,11 +201,74 @@ test('resolveToolDialect: a name match wins over the architecture', async (t) =>
 })
 
 test('resolveToolDialect: hermes for unknown architectures and unreadable headers', async (t) => {
-  const llama = tempFile(t, 'my-finetune.gguf', gguf([arch('llama')]))
-  t.is(await resolveToolDialect(undefined, llama), 'hermes', 'unknown architecture')
+  const unknown = tempFile(t, 'my-finetune.gguf', gguf([arch('newfamily7')]))
+  t.is(await resolveToolDialect(undefined, unknown), 'hermes', 'unknown architecture')
 
   const broken = tempFile(t, 'my-finetune.gguf', Buffer.from('garbage'))
   t.is(await resolveToolDialect(undefined, broken), 'hermes', 'unreadable header')
+})
+
+test('classifyToolDialect: says whether the name, the architecture or neither decided', (t) => {
+  t.alike(classifyToolDialect('GPT_OSS_20B', 'model.gguf', 'qwen3'), {
+    dialect: 'harmony',
+    source: 'name'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'inkling2_loop'), {
+    dialect: 'inkling',
+    source: 'architecture'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'qwen3'), {
+    dialect: 'hermes',
+    source: 'default'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'llama'), {
+    dialect: 'hermes',
+    source: 'default'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'glm5-next'), {
+    dialect: 'glm',
+    source: 'architecture'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'deepseek41'), {
+    dialect: 'dsml',
+    source: 'architecture'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', undefined), {
+    dialect: 'hermes',
+    source: 'unknown'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'constructor'), {
+    dialect: 'hermes',
+    source: 'unknown'
+  })
+})
+
+test('DEFAULT_DIALECT_ARCHITECTURES: no architecture is also mapped to a dialect', (t) => {
+  for (const architecture of DEFAULT_DIALECT_ARCHITECTURES) {
+    t.is(matchToolDialectFromArchitecture(architecture), undefined, architecture)
+  }
+})
+
+test('resolveToolDialectMatch: reports the architecture it read', async (t) => {
+  const unknown = tempFile(t, 'my-finetune.gguf', gguf([arch('newfamily7')]))
+  t.alike(await resolveToolDialectMatch(undefined, unknown), {
+    dialect: 'hermes',
+    source: 'unknown',
+    architecture: 'newfamily7'
+  })
+
+  const broken = tempFile(t, 'my-finetune.gguf', Buffer.from('garbage'))
+  t.alike(await resolveToolDialectMatch(undefined, broken), {
+    dialect: 'hermes',
+    source: 'unknown'
+  })
+
+  const named = tempFile(t, 'gpt-oss-20b.gguf', Buffer.from('garbage'))
+  t.alike(
+    await resolveToolDialectMatch(undefined, named),
+    { dialect: 'harmony', source: 'name' },
+    'a name match does not read the header'
+  )
 })
 
 function completionPlugin(modelType: string) {
@@ -222,7 +294,8 @@ function completionPlugin(modelType: string) {
 async function loadWith(
   t: { teardown(fn: () => void): void },
   modelPath: string,
-  modelName?: string
+  modelName?: string,
+  modelConfig: Record<string, unknown> = {}
 ) {
   const modelType = `dialect-test-${Math.random().toString(36).slice(2)}`
   const modelId = `${modelType}-model`
@@ -239,7 +312,7 @@ async function loadWith(
       type: 'loadModel',
       modelSrc: modelPath,
       modelType,
-      modelConfig: {},
+      modelConfig,
       modelFitPolicy: 'off'
     }
   } as never)
@@ -262,4 +335,48 @@ test('loadModel: an unreadable header still loads, with hermes', async (t) => {
   t.is(detectToolDialect(modelId), 'hermes')
   const { info } = handleGetLoadedModelInfo({ type: 'getLoadedModelInfo', modelId })
   t.is(info.toolDialect, 'hermes')
+})
+
+function captureWarnings(t: { teardown(fn: () => void): void }) {
+  const warnings: string[] = []
+  const logger = getEngineLogger()
+  const level = logger.getLevel()
+  logger.setLevel('warn')
+  const collect = (lvl: string, _namespace: string, message: string) => {
+    if (lvl === 'warn') warnings.push(message)
+  }
+  registerLoggingStream(LOG_ID, collect)
+  t.teardown(() => {
+    unregisterLoggingStream(LOG_ID, collect)
+    logger.setLevel(level)
+  })
+  return warnings
+}
+
+const unknownFormatWarning = (warnings: string[]) =>
+  warnings.filter((w) => w.includes('unknown tool-call format'))
+
+test('loadModel: warns when tools are on and the family is unknown', async (t) => {
+  const warnings = captureWarnings(t)
+  const file = tempFile(t, 'custom-finetune.gguf', gguf([arch('newfamily7')]))
+  await loadWith(t, file, 'CUSTOM_FINETUNE', { tools: true })
+
+  const [warning, ...rest] = unknownFormatWarning(warnings)
+  t.is(rest.length, 0, 'one warning')
+  t.ok(warning?.includes('architecture newfamily7'), 'names the architecture')
+  t.ok(warning?.includes('toolDialect'), 'names the override')
+})
+
+test('loadModel: no unknown-format warning without tools or for a known family', async (t) => {
+  const warnings = captureWarnings(t)
+  const unknown = tempFile(t, 'custom-finetune.gguf', gguf([arch('newfamily7')]))
+  await loadWith(t, unknown, 'CUSTOM_FINETUNE')
+
+  const qwen = tempFile(t, 'custom-finetune.gguf', gguf([arch('qwen2')]))
+  await loadWith(t, qwen, 'CUSTOM_FINETUNE', { tools: true })
+
+  const lfm = tempFile(t, 'custom-finetune.gguf', gguf([arch('lfm2')]))
+  await loadWith(t, lfm, 'CUSTOM_FINETUNE', { tools: true })
+
+  t.is(unknownFormatWarning(warnings).length, 0)
 })
