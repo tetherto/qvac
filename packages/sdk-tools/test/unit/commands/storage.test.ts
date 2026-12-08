@@ -4,8 +4,8 @@ import { formatApps, formatBytes, formatOutcome } from '@/storage/format'
 
 const apps = [
   {
-    appName: '@qvac/cli',
-    folder: 'qvac+cli',
+    appName: '@qvac/sdk-tools',
+    folder: 'qvac+sdk-tools',
     lastRunAt: '2026-12-01T10:00:00.000Z',
     running: true,
     current: true,
@@ -19,7 +19,7 @@ describe('storage: listing', () => {
     const text = formatApps(apps)
     assert.match(
       text,
-      /^@qvac\/cli \(this command, running\) — last ran 2026-12-01T10:00:00.000Z — 1 model, 1.5 KB$/m
+      /^@qvac\/sdk-tools \(this command, running\) — last ran 2026-12-01T10:00:00.000Z — 1 model, 1.5 KB$/m
     )
     assert.match(text, /^ +1.5 KB {2}abc_Qwen3-0.6B-Q4_0.gguf$/m)
     assert.match(text, /^old-app — 0 models, 0 B$/m)

@@ -43,7 +43,7 @@ is its own:
 - **App name.** `appName` in the config names the app. The SDK defaults it to
   the package name on Node and Electron, the entry script on Python and the jar
   or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which
-  is how tools such as `qvac serve` set their own. Without one it is `default`.
+  is how tools such as `qvac-sdk serve` set their own. Without one it is `default`.
   A lowercase package name is its own folder and `@scope/name` is stored as
   `scope+name`; any other name gets a readable prefix and a hash of the name,
   so names differing only in case or punctuation stay apart. Apps with the

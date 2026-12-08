@@ -142,10 +142,10 @@ describe('createNamedKvCacheRetention', () => {
     releaseB()
   })
 
-  it("looks in the CLI app's folder under SNAP_USER_COMMON when set, like the SDK", async (t) => {
+  it("looks in the sdk-tools app's folder under SNAP_USER_COMMON when set, like the SDK", async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'qvac-kv-snap-'))
     t.after(() => rm(home, { recursive: true, force: true }))
-    const kvDir = join(home, '.qvac', 'apps', 'qvac+cli', 'kv-cache')
+    const kvDir = join(home, '.qvac', 'apps', 'qvac+sdk-tools', 'kv-cache')
     await mkdir(join(kvDir, K.old, 'model'), { recursive: true })
     const file = join(kvDir, K.old, 'model', 'config.bin')
     await writeFile(file, Buffer.alloc(10))

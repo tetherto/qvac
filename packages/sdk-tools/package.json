@@ -1,7 +1,7 @@
 {
   "name": "@qvac/sdk-tools",
   "version": "0.22.0",
-  "description": "QVAC SDK command-line tools: OpenAI-compatible HTTP server, worker bundler, doctor, configure and verify",
+  "description": "QVAC SDK command-line tools: OpenAI-compatible HTTP server, worker bundler, model fit, storage cleanup, doctor, configure and verify",
   "author": "Tether",
   "license": "Apache-2.0",
   "type": "module",

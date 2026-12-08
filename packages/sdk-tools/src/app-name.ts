@@ -1,2 +1,2 @@
-/** The app name the CLI keeps its model links, KV caches and stores under. */
-export const CLI_APP_NAME = '@qvac/cli'
+// The app name sdk-tools keeps its model links, KV caches and stores under.
+export const SDK_TOOLS_APP_NAME = '@qvac/sdk-tools'

@@ -4,7 +4,7 @@ import { mkdir, readdir, stat, unlink, utimes, writeFile } from 'node:fs/promise
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { deleteCache, getAppFolderName } from '@qvac/sdk'
-import { CLI_APP_NAME } from '@/app-name'
+import { SDK_TOOLS_APP_NAME } from '@/app-name'
 
 // Every cache key this server names starts with this, so retention can tell
 // them apart. `/v1/responses` and `/v1/chat/completions` share it: one quota
@@ -396,7 +396,7 @@ async function gone<T>(read: () => Promise<T>): Promise<T | null> {
  */
 export function defaultKvCacheDir(): string {
   const home = process.env['SNAP_USER_COMMON'] || homedir()
-  const appName = process.env['QVAC_APP_NAME']?.trim() || CLI_APP_NAME
+  const appName = process.env['QVAC_APP_NAME']?.trim() || SDK_TOOLS_APP_NAME
   return join(home, '.qvac', 'apps', getAppFolderName(appName), 'kv-cache')
 }
 

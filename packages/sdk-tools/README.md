@@ -186,7 +186,9 @@ qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
 
 List the apps that keep QVAC storage on this machine, and remove what is no longer used.
 Model files are shared by every app. Each app links the models it uses, and a model
-leaves the disk only once no app links it. The CLI itself runs as the app `@qvac/cli`.
+leaves the disk only once no app links it. sdk-tools itself runs as the app `@qvac/sdk-tools`.
+`@qvac/cli` 0.22 and earlier ran as the app `@qvac/cli`, and its model links and KV caches
+stay there. Once nothing uses them, remove them with `qvac-sdk storage remove-app @qvac/cli`.
 
 ```bash
 qvac-sdk storage                          # every app with its models, then models no app links

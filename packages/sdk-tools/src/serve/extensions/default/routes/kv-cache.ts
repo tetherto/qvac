@@ -35,7 +35,7 @@ outside the retention policy and outside this endpoint. Use the SDK's
 \`deleteCache({ kvCacheKey })\` for those, or \`deleteCache({ all: true })\` to
 clear the directory wholesale.
 
-**Scope is the app, not this server.** The server runs as the app \`@qvac/cli\`
+**Scope is the app, not this server.** The server runs as the app \`@qvac/sdk-tools\`
 unless its config sets \`appName\`, and that app's cache directory is shared by
 every process of the app under the same home directory, so their automatic
 caches are reclaimed too — the same scope the automatic sweep acts on. Other
