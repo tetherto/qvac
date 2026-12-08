@@ -221,3 +221,13 @@ test('browser load: a name that only looks like a shard loads as one file and le
     t.is(await links.removeUnitForApp(unit), 'removed')
   }
 })
+
+test('browser load: a shard outside its stated count is still checked itself', async (t) => {
+  useTempHome(t)
+  const folder = `sharded/${unique('unit')}`
+  file(`${folder}/m-00001-of-00002.gguf`)
+  file(`${folder}/m-00002-of-00002.gguf`)
+  const stray = path.join(getConfiguredCacheDir(), ...folder.split('/'), 'm-00003-of-00002.gguf')
+  await t.exception(links.linkModelPath(stray), /was removed before it could be linked/)
+  t.absent(links.isUnitInUse(folder), 'and holds nothing')
+})

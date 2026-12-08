@@ -101,7 +101,7 @@ function filesToLoad(sharedPath: string, colocated: readonly string[]): string[]
     shard.isSharded && shard.totalShards
       ? generateShardFilenames(name).map((file) => path.join(path.dirname(sharedPath), file))
       : [sharedPath]
-  return [...new Set([...shards, ...colocated])]
+  return [...new Set([sharedPath, ...shards, ...colocated])]
 }
 
 export async function holdModelsWhileResolving(): Promise<() => void> {
