@@ -3,6 +3,7 @@ import QvacLogger = require('@qvac/logging');
 import { AudioEditOperationType, AudioGenInterface, RepaintMode } from './audiogen';
 import { type DitVariant } from './models';
 import { type EncodeOptions, type EncodedAudio, type OutputFormat } from './lib/audio-format';
+import { type AudiogenCoremlConfig, type AudiogenCoremlGroupResult, type AudiogenCoremlStatus, type AudiogenVaeBackend } from './lib/coreml';
 export declare const ENGINE_ACESTEP = "acestep";
 export declare const ENGINE_MINIMAX = "minimax";
 export declare const MINIMAX_FRAMES_PER_SECOND = 25;
@@ -29,8 +30,12 @@ export interface AudioGenFiles {
     /** Explicit VAE GGUF path. */
     vaeModel?: string;
 }
-/** Runtime knobs handed to the native engine. */
-export interface AudioGenRuntimeConfig {
+/**
+ * Runtime knobs handed to the native engine. `useCoreML`, `coremlCacheDir`
+ * and `coreml` (from `AudiogenCoremlConfig`) are ACE-Step only: the VAE
+ * decoder's Core ML sidecar.
+ */
+export interface AudioGenRuntimeConfig extends AudiogenCoremlConfig {
     /** 0 = engine auto-picks per DiT architecture (turbo 8 / sft 50). */
     inferenceSteps?: number;
     /** MiniMax flow classifier-free guidance scale; 0 uses the model default. */
@@ -444,6 +449,18 @@ export interface AudiogenStats {
      * (`AudiogenPcmChunk.metadata`). Absent for `understand()` and MiniMax.
      */
     metadata?: AudiogenGenerationMetadata;
+    /**
+     * ACE-Step: what the run's VAE decode ran on: `ggml`, a Core ML label
+     * (`coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`), or `mixed` when
+     * the decodes of an edit plan differed. Absent for `understand()` and
+     * MiniMax.
+     */
+    vaeBackend?: AudiogenVaeBackend;
+    /**
+     * ACE-Step: true when a decode ran on ggml only because the Core ML
+     * sidecar was not ready yet (still generating, compiling or loading).
+     */
+    coremlPending?: boolean;
 }
 /** Options accepted by `understand()`. */
 export interface UnderstandOptions {
@@ -522,6 +539,8 @@ export declare class AudioGen {
     private _cancelTerminalResolve;
     private _lastUnderstand;
     private _lastMetadata;
+    private _lastVaeBackend;
+    private _lastCoremlPending;
     constructor(options?: AudioGenOptions);
     /** Create the native engine and load its GGUF files. Idempotent. */
     load(): Promise<void>;
@@ -552,6 +571,22 @@ export declare class AudioGen {
     private _createAcestepJobData;
     cancel(): Promise<void>;
     private _cancelActiveResponse;
+    /**
+     * The ACE-Step VAE decoder's Core ML status: the cache directory, whether
+     * this host and build can generate, and the decoder's state, route,
+     * compute units, label, warm hint, timings and error. `null` for MiniMax.
+     * Called during `load()`, it resolves once the load finishes. Throws when
+     * nothing is loaded.
+     */
+    getCoremlStatus(): Promise<AudiogenCoremlStatus | null>;
+    /**
+     * The result of the Core ML group `load()` issued: with
+     * `coreml: { prewarm: 'all', wait: 'construct' }`, `success` means the VAE
+     * decoder was generated (when needed), loaded and warmed before `load()`
+     * returned. `null` for MiniMax. Throws when nothing is loaded.
+     */
+    getCoremlConstruction(): Promise<AudiogenCoremlGroupResult | null>;
+    private _readCoremlJson;
     unload(): Promise<void>;
     destroy(): Promise<void>;
     private _stop;
@@ -574,7 +609,8 @@ export type { DitVariant, ModelManifest, ModelSources, ResolveDitModelPathOption
 export { encodePcm, pcmToWav, SUPPORTED_FORMATS as OUTPUT_FORMATS } from './lib/audio-format';
 export type { OutputFormat, EncodeOptions, EncodedAudio } from './lib/audio-format';
 export { assessFit } from './lib/fit';
-export type { AudiogenFitRequest, AudiogenFitResult, AudiogenFitStatus, AudiogenFitDevice, AudiogenFitStats } from './lib/fit';
+export type { AudiogenFitCoreml, AudiogenFitRequest, AudiogenFitResult, AudiogenFitStatus, AudiogenFitDevice, AudiogenFitStats } from './lib/fit';
 export { ERR_CODE_RANGE, ERR_CODES, QvacErrorAudioGen } from './error';
+export type { AudiogenCoremlComputeUnits, AudiogenCoremlConfig, AudiogenCoremlGenerate, AudiogenCoremlGroupResult, AudiogenCoremlOptions, AudiogenCoremlPrewarm, AudiogenCoremlSlotStatus, AudiogenCoremlStatus, AudiogenCoremlUse, AudiogenCoremlWait, AudiogenVaeBackend } from './lib/coreml';
 export { AudioEditOperationType, RepaintMode } from './audiogen';
 export type { AudioGenConfigurationParams, AudioGenJobData, AudioGenBinding, AudioGenOutputCallback } from './audiogen';

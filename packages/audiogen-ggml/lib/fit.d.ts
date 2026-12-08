@@ -1,6 +1,13 @@
+import type { AudiogenCoremlConfig } from './coreml'
+
 export type AudiogenFitEngine = 'acestep' | 'minimax'
 
-export interface AudiogenFitRequest {
+/**
+ * `useCoreML`, `coremlCacheDir` and `coreml` (ACE-Step only) resolve as the
+ * load's config does, so the projection charges the VAE decoder's Core ML
+ * route the load would take. MiniMax rejects them.
+ */
+export interface AudiogenFitRequest extends AudiogenCoremlConfig {
   /**
    * Engine that would run the load. Defaults to `acestep`. `minimax` is
    * projected on desktop builds; on Android and iOS it rejects.
@@ -65,8 +72,9 @@ export interface AudiogenFitRequest {
 }
 
 /**
- * `unknown` is a load the fitter cannot size: MiniMax with Core ML stages, or
- * a failed measurement.
+ * `unknown` is a load the fitter cannot size: MiniMax with Core ML stages, an
+ * ACE-Step VAE with a prebuilt Core ML sidecar next to it, or a failed
+ * measurement.
  */
 export type AudiogenFitStatus = 'fits' | 'does-not-fit' | 'unknown'
 
@@ -87,6 +95,30 @@ export interface AudiogenFitDevice {
 
 export type AudiogenFitStats = Record<string, never>
 
+/**
+ * The ACE-Step VAE decoder's Core ML route. `status` and `devices` already
+ * follow the route the load takes: they include the decoder's envelope when
+ * it is generated, and are the ggml projection under memory-degrade.
+ */
+export interface AudiogenFitCoreml {
+  /** `generate` when the load would build the decoder's sidecar; `none` otherwise. */
+  route: 'generate' | 'none'
+  /** The Core ML-inclusive verdict: the ggml projection plus the decoder's envelope. */
+  fits: boolean
+  /** The decoder's envelope (resident plus one transient, with its margin); 0 for `none`. */
+  bytes: number
+  /** The envelope was measured for the resolved compute units. */
+  validated: boolean
+  /**
+   * `memory` when `coreml.memoryBudgetBytes` fits only the ggml projection,
+   * so the load resolves `use: 'off'` (memory-degrade). Pass it back as
+   * `coreml.memoryDegrade: true` to apply this fit's decision as is.
+   */
+  disabledReason?: 'memory'
+  /** The ggml-only verdict. */
+  ggmlOnlyFits: boolean
+}
+
 export interface AudiogenFitResult {
   status: AudiogenFitStatus
   /**
@@ -96,6 +128,8 @@ export interface AudiogenFitResult {
    */
   devices: AudiogenFitDevice[]
   stats: AudiogenFitStats
+  /** ACE-Step only, and absent when `unknown`. */
+  coreml?: AudiogenFitCoreml
 }
 
 export function assessFit(request: AudiogenFitRequest): Promise<AudiogenFitResult>

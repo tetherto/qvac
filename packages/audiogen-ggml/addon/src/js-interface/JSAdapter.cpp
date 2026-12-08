@@ -5,6 +5,7 @@
 
 #include "inference-addon-cpp/Errors.hpp"
 #include "js-interface/AudiogenConfigParse.hpp"
+#include "js-interface/CoremlOptionsParse.hpp"
 #include "js-interface/RuntimeOptions.hpp"
 
 namespace qvac::audiogenggml {
@@ -95,7 +96,64 @@ bool readRequiredBool(js::Object obj, js_env_t* env, const char* key) {
   return js::Boolean{env, raw}.as<bool>(env);
 }
 
+bool isAbsent(js_env_t* env, js_value_t* raw) {
+  return js::is<js::Undefined>(env, raw) || js::is<js::Null>(env, raw);
+}
+
+std::optional<std::string>
+readCoremlString(js::Object obj, js_env_t* env, const char* key) {
+  js_value_t* raw = obj.getProperty(env, key);
+  if (isAbsent(env, raw))
+    return std::nullopt;
+  if (!js::is<js::String>(env, raw))
+    throwInvalidCoreml(key, "a string");
+  return js::String::fromValue(raw).as<std::string>(env);
+}
+
+std::optional<double>
+readCoremlNumber(js::Object obj, js_env_t* env, const char* key) {
+  js_value_t* raw = obj.getProperty(env, key);
+  if (isAbsent(env, raw))
+    return std::nullopt;
+  if (!js::is<js::Number>(env, raw))
+    throwInvalidCoreml(key, "a number");
+  return js::Number::fromValue(raw).as<double>(env);
+}
+
+std::optional<bool>
+readCoremlBoolean(js::Object obj, js_env_t* env, const char* key) {
+  js_value_t* raw = obj.getProperty(env, key);
+  if (isAbsent(env, raw))
+    return std::nullopt;
+  if (!js::is<js::Boolean>(env, raw))
+    throwInvalidCoreml(key, "a boolean");
+  return js::Boolean{env, raw}.as<bool>(env);
+}
+
 } // namespace
+
+tts_cpp::acestep::CoremlOptions
+JSAdapter::readAcestepCoreml(js::Object parent, js_env_t* env) {
+  js_value_t* raw = parent.getProperty(env, "coreml");
+  if (isAbsent(env, raw))
+    return {};
+  if (!js::is<js::Object>(env, raw)) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument, "coreml must be an object");
+  }
+  js::Object object{env, raw};
+  CoremlFields fields;
+  fields.use = readCoremlString(object, env, "use");
+  fields.generate = readCoremlString(object, env, "generate");
+  fields.wait = readCoremlString(object, env, "wait");
+  fields.prewarm = readCoremlString(object, env, "prewarm");
+  fields.cacheDir = readCoremlString(object, env, "cacheDir");
+  fields.computeUnits = readCoremlString(object, env, "computeUnits");
+  fields.strictWaitMs = readCoremlNumber(object, env, "strictWaitMs");
+  fields.memoryBudgetBytes = readCoremlNumber(object, env, "memoryBudgetBytes");
+  fields.memoryDegrade = readCoremlBoolean(object, env, "memoryDegrade");
+  return toCoremlOptions(fields);
+}
 
 EngineType
 JSAdapter::readEngineType(js::Object configurationParams, js_env_t* env) {
@@ -148,6 +206,7 @@ JSAdapter::buildAcestepConfig(js::Object configurationParams, js_env_t* env) {
   // AcestepConfig::backendsDir). Empty when the host omits it; the addon then
   // scans its own.
   cfg.backendsDir = readOptionalString(configurationParams, env, "backendsDir");
+  cfg.coreml = readAcestepCoreml(configurationParams, env);
   return cfg;
 }
 

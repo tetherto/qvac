@@ -18,6 +18,8 @@ for registry-hosted models, progress streaming, and targeted cancellation.
 | `understand(pcm, opts)`                           | ACE-Step only: describes an audio clip; see [Audio understanding](ace-step.md#audio-understanding-the-pipeline-in-reverse). |
 | `edit(source)`                                    | ACE-Step only: starts an ordered edit chain; see [Ordered audio editing](ace-step.md#ordered-audio-editing).                |
 | `cancel()`, `unload()`, `destroy()`               | Stop work and release the instance; see [Lifecycle](#lifecycle).                                                            |
+| `getCoremlStatus()`                               | ACE-Step: the VAE decoder's Core ML status; see [Core ML status](#core-ml-status).                                          |
+| `getCoremlConstruction()`                         | ACE-Step: what `load()` prepared for Core ML; see [Core ML status](#core-ml-status).                                        |
 | `AudioGen.encode(pcm, formats, opts)`             | Static: encodes collected PCM bytes; see [Turning PCM into a file](#turning-pcm-into-a-file).                               |
 | `assessFit(request)`                              | Module export: memory preflight; see [Assessing fit](assessing-fit.md).                                                     |
 
@@ -54,6 +56,29 @@ half of the acquisition failed - no GPU device was enumerated, or one was and
 every attempt to initialise it failed. Name it with
 `audiogenGpuFallbackReason(stats.gpuFallbackReason)`.
 [`examples/generate-music.js`](../examples/generate-music.js) shows the pattern.
+
+ACE-Step stats also carry `vaeBackend`, what the run's VAE decode ran on
+(`ggml`, `coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`, or `mixed`
+when the decodes of an edit chain differed), and `coremlPending`, true when a
+decode ran on ggml only because the Core ML sidecar was not ready yet. See
+[Core ML VAE sidecar](ace-step.md#core-ml-vae-sidecar).
+
+### Core ML status
+
+`getCoremlStatus()` resolves with the VAE decoder's Core ML status, in the
+engine's own keys (schema 1): `cache_dir`, `generation` (`supported`, and the
+`reason` when it is not), and one entry in `stages` with the decoder's
+`state`, `route` (`none`, `prebuilt`, `cached`, `generated`),
+`compute_units`, `label`, warm `hint`, `timings_ms`, `bytes_on_disk` and
+`error`. `getCoremlConstruction()` resolves with the result of the group
+`load()` issued: `success`, `nothing_to_prepare` and the slots. With
+`coreml: { prewarm: 'all', wait: 'construct' }`, `success` means the decoder was
+generated (when needed), loaded and warmed before `load()` returned; a host
+with no Core ML route reports an empty, successful group
+(`nothing_to_prepare: true`).
+
+Both resolve with `null` for MiniMax, wait for a `load()` in progress, and
+reject when nothing is loaded.
 
 ### Generation metadata
 

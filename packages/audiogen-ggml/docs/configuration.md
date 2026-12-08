@@ -39,8 +39,33 @@ Runtime knobs:
 | `backend`, `lmBackend`                    | ACE-Step primary and independent LM backend names; empty/auto preserves native selection.                                                                                                                                        |
 | `dumpStagesDir`                           | ACE-Step existing directory for intermediate tensor dumps; omitted/empty disables dumps.                                                                                                                                         |
 | `coremlConditionerPath`                   | MiniMax compiled conditioner `.mlmodelc`; leaves other stages on the selected native device.                                                                                                                                     |
+| `useCoreML`                               | ACE-Step only: generate the VAE decoder's Core ML sidecar from the VAE GGUF into `coremlCacheDir` (macOS 15+) and decode on it once ready. Unset or `false` generates nothing; a prebuilt sidecar is still used.                 |
+| `coremlCacheDir`                          | ACE-Step only: where generated sidecars and warm-load hints are kept. Required with `useCoreML: true`.                                                                                                                           |
+| `coreml`                                  | ACE-Step only: advanced Core ML options; see [ACE-Step Core ML options](#ace-step-core-ml-options).                                                                                                                              |
 | `threads`                                 | CPU thread count (0 / unset = hardware default).                                                                                                                                                                                 |
 | `backendsDir`                             | Advanced; directory scanned, as given, for dlopen'd ggml backend modules. Unset uses the directory the `@qvac/fabric` runtime loads its own backends from (its platform package, or next to the runtime in a `bare-link`ed app). |
+
+### ACE-Step Core ML options
+
+`config.coreml` tunes the VAE decoder's Core ML sidecar (see
+[Core ML VAE sidecar](ace-step.md#core-ml-vae-sidecar)). Every field is
+optional; an unset one keeps the engine's default or its `ACESTEP_COREML_*`
+environment override.
+
+| Field               | Values                                          | Default                                                 | Meaning                                                                                                                                     |
+| ------------------- | ----------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `use`               | `auto`, `off`, `require`                        | `auto`                                                  | `off` keeps ggml; `require` fails a decode the sidecar cannot serve instead of falling back. `off` contradicts `useCoreML: true`.           |
+| `generate`          | `never`, `background`                           | `background` with `useCoreML: true`, otherwise `never`  | `never` keeps prebuilt sidecars only; `background` requires `useCoreML: true`.                                                              |
+| `wait`              | `none`, `construct`, `call`                     | engine default with `useCoreML: true`, otherwise `call` | `none` never blocks beyond a short, bounded wait; `construct` makes `load()` wait for what `prewarm` requests; `call` waits at each decode. |
+| `prewarm`           | `none`, `minimal`, `predicted`, `all`           | `predicted`                                             | `all` generates, loads and warms the decoder during `load()`; the others request it at the first decode.                                    |
+| `computeUnits`      | `all`, `cpu_and_ane`, `cpu_and_gpu`, `cpu_only` | the template's (`all`)                                  | Core ML compute units.                                                                                                                      |
+| `strictWaitMs`      | integer ≥ 0                                     | no limit                                                | Longest wait of a `use: 'require'` decode.                                                                                                  |
+| `memoryBudgetBytes` | integer ≥ 1                                     | none                                                    | The budget `assessFit()` was given; a budget only the ggml projection fits turns Core ML off (memory-degrade).                              |
+| `memoryDegrade`     | boolean                                         | the engine assesses fit itself                          | That fit's decision (`coreml.disabledReason === 'memory'`), applied as is. Requires `memoryBudgetBytes`.                                    |
+
+The engine's default `wait` is `none` on macOS and `call` on iOS. MiniMax
+rejects `useCoreML`, `coremlCacheDir` and `coreml`; it keeps
+`coremlProfileDir`, `coremlComputeUnits` and `coremlConditionerPath`.
 
 ### `logger`
 

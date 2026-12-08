@@ -29,6 +29,7 @@ engineOptions(const acestep::AcestepConfig& config) {
     options.lm_backend = config.lmBackend;
   }
   options.dump_stages_dir = config.dumpStagesDir;
+  options.coreml = config.coreml;
   return options;
 }
 

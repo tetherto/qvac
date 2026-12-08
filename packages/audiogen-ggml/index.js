@@ -24,6 +24,7 @@ const audiogen_1 = require("./audiogen");
 const models_1 = require("./models");
 const audio_format_1 = require("./lib/audio-format");
 const error_1 = require("./error");
+const coreml_1 = require("./lib/coreml");
 exports.ENGINE_ACESTEP = 'acestep';
 exports.ENGINE_MINIMAX = 'minimax';
 const SUPPORTED_ENGINES = [exports.ENGINE_ACESTEP, exports.ENGINE_MINIMAX];
@@ -373,6 +374,15 @@ function validateAcestepOptions(files, config) {
         throw invalidInput('coremlConditionerPath, coremlProfileDir and coremlComputeUnits are MiniMax-only options');
     }
 }
+/** The VAE decoder's native Core ML options; see `resolveCoremlOptions`. */
+function resolveAcestepCoreml(config) {
+    try {
+        return (0, coreml_1.resolveCoremlOptions)(config);
+    }
+    catch (error) {
+        throw invalidInput(errorMessage(error));
+    }
+}
 function validateRuntimeStrings(config) {
     for (const key of ['backend', 'lmBackend', 'dumpStagesDir', 'coremlConditionerPath']) {
         const value = config[key];
@@ -397,6 +407,9 @@ function validateMinimaxCoreMLConfig(config) {
 }
 function validateMinimaxConfig(config) {
     validateRuntimeStrings(config);
+    if ((0, coreml_1.hasCoremlConfig)(config)) {
+        throw invalidInput(`${coreml_1.COREML_CONFIG_KEYS.join(', ')} are ACE-Step options (MiniMax takes coremlProfileDir, coremlComputeUnits and coremlConditionerPath)`);
+    }
     if (config.backend !== undefined ||
         config.lmBackend !== undefined ||
         config.dumpStagesDir !== undefined) {
@@ -604,6 +617,8 @@ class AudioGen {
     _cancelTerminalResolve;
     _lastUnderstand;
     _lastMetadata;
+    _lastVaeBackend;
+    _lastCoremlPending;
     constructor(options = {}) {
         this._logger = new QvacLogger(options.logger);
         const files = options.files ?? {};
@@ -658,7 +673,8 @@ class AudioGen {
                 dumpStagesDir: config.dumpStagesDir,
                 nGpuLayers: requireFiniteNumber(config.nGpuLayers ?? 99, 'nGpuLayers', true),
                 threads,
-                backendsDir
+                backendsDir,
+                coreml: resolveAcestepCoreml(config)
             };
         }
         this.addon = null;
@@ -808,6 +824,8 @@ class AudioGen {
         this._lastLrc = undefined;
         this._lastUnderstand = undefined;
         this._lastMetadata = undefined;
+        this._lastVaeBackend = undefined;
+        this._lastCoremlPending = undefined;
         const response = this._job.start();
         let accepted;
         try {
@@ -1022,6 +1040,31 @@ class AudioGen {
             throw failedError;
         }
     }
+    /**
+     * The ACE-Step VAE decoder's Core ML status: the cache directory, whether
+     * this host and build can generate, and the decoder's state, route,
+     * compute units, label, warm hint, timings and error. `null` for MiniMax.
+     * Called during `load()`, it resolves once the load finishes. Throws when
+     * nothing is loaded.
+     */
+    async getCoremlStatus() {
+        return this._readCoremlJson((addon) => addon.coremlStatus());
+    }
+    /**
+     * The result of the Core ML group `load()` issued: with
+     * `coreml: { prewarm: 'all', wait: 'construct' }`, `success` means the VAE
+     * decoder was generated (when needed), loaded and warmed before `load()`
+     * returned. `null` for MiniMax. Throws when nothing is loaded.
+     */
+    async getCoremlConstruction() {
+        return this._readCoremlJson((addon) => addon.coremlConstruction());
+    }
+    async _readCoremlJson(read) {
+        if (this._engineType === exports.ENGINE_MINIMAX)
+            return null;
+        const json = await read(this._requireAddon());
+        return json.length === 0 ? null : JSON.parse(json);
+    }
     async unload() {
         await this._stop(new error_1.QvacErrorAudioGen({ code: error_1.ERR_CODES.MODEL_UNLOADED }));
     }
@@ -1125,6 +1168,9 @@ class AudioGen {
             this._lastLrc = typeof d.lrc === 'string' ? d.lrc : undefined;
             this._lastMetadata =
                 typeof d.metadata === 'object' && d.metadata !== null ? d.metadata : undefined;
+            this._lastVaeBackend =
+                typeof d.vaeBackend === 'string' ? d.vaeBackend : undefined;
+            this._lastCoremlPending = typeof d.coremlPending === 'boolean' ? d.coremlPending : undefined;
             this._job.output({
                 outputArray: d.outputArray,
                 sampleRate: d.sampleRate ?? 0,
@@ -1168,7 +1214,11 @@ class AudioGen {
                 ...(this._lastLrc !== undefined ? { lrc: this._lastLrc } : {}),
                 ...(typeof d.qualityScore === 'number' ? { qualityScore: d.qualityScore } : {}),
                 ...(this._lastUnderstand !== undefined ? { understand: this._lastUnderstand } : {}),
-                ...(this._lastMetadata !== undefined ? { metadata: this._lastMetadata } : {})
+                ...(this._lastMetadata !== undefined ? { metadata: this._lastMetadata } : {}),
+                ...(this._lastVaeBackend !== undefined ? { vaeBackend: this._lastVaeBackend } : {}),
+                ...(this._lastCoremlPending !== undefined
+                    ? { coremlPending: this._lastCoremlPending }
+                    : {})
             };
             this._job.end(stats, stats);
         }

@@ -59,6 +59,12 @@ public:
     int channels = 0;
     std::string lrc; // synchronized lyric timestamps; empty unless generateLrc
     std::optional<GenerationMetadata> metadata;
+    // What the VAE decode(s) ran on: "ggml", a Core ML label ("coreml-all",
+    // "coreml-ane", "coreml-gpu", "coreml-cpu"), or "mixed" across the
+    // decodes of an edit plan.
+    std::string vaeBackend = "ggml";
+    // A decode ran on ggml only because the Core ML sidecar was not ready yet.
+    bool coremlPending = false;
   };
 
   enum class AudioEditOperationType {
@@ -195,6 +201,12 @@ public:
 
   int sampleRate() const { return sampleRate_; }
   int channels() const { return channels_; }
+
+  // The VAE decoder's Core ML status (Engine::coreml_status) and the
+  // construction group's result (Engine::coreml_construction), as JSON.
+  // nullopt while no engine is loaded.
+  std::optional<std::string> coremlStatus() const;
+  std::optional<std::string> coremlConstruction() const;
 
 private:
   Output generate(const AnyInput& in);

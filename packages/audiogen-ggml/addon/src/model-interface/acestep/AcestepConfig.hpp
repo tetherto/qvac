@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include <audiogen-cpp/coreml_options.h>
+
 namespace qvac::audiogenggml::acestep {
 
 // Mirrors tts_cpp::acestep::EngineOptions, populated by JSAdapter from the JS
@@ -33,6 +35,10 @@ struct AcestepConfig {
   std::string backend;
   std::string lmBackend;
   std::string dumpStagesDir;
+
+  // The VAE decoder's Core ML options, as JS resolved them from useCoreML,
+  // coremlCacheDir and coreml{}. Unset fields keep the engine's resolution.
+  tts_cpp::acestep::CoremlOptions coreml;
 };
 
 } // namespace qvac::audiogenggml::acestep

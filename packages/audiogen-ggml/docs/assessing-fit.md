@@ -45,10 +45,42 @@ limit, and a load whose unified rows together take more than the limit less
 the margin does not fit. A limit of 0 means the app has none left.
 
 `status` is `unknown`, with no rows, for a load the fitter cannot size:
-MiniMax-Music3 with Core ML stages, or ACE-Step with an active Core ML VAE
-sidecar (the engine reports `coreml-memory-estimate-unavailable`), since Core ML
-stages have no memory estimate, or a load whose memory the engine fails to
-measure.
+MiniMax-Music3 with Core ML stages, or ACE-Step with a prebuilt Core ML VAE
+sidecar (the engine reports `coreml-memory-estimate-unavailable`), since those
+have no memory estimate, or a load whose memory the engine fails to measure.
+
+### ACE-Step Core ML
+
+An ACE-Step request takes the load's `useCoreML`, `coremlCacheDir` and
+`coreml` keys, resolved as the load resolves them, so the projection charges the
+VAE decoder route the load would take; a request without them projects a load
+that generates nothing. The result then carries `coreml`:
+
+```js
+const fit = await assessFit({
+  modelsDir: '/models/ace-step',
+  durationSeconds: 30,
+  useCoreML: true,
+  coremlCacheDir: '/path/to/app/cache/coreml',
+  coreml: { memoryBudgetBytes: 6 * 1024 ** 3 }
+})
+
+fit.coreml // { route, fits, bytes, validated, disabledReason?, ggmlOnlyFits }
+```
+
+- `route` is `generate` when the load would build the decoder's sidecar, and
+  `none` otherwise.
+- `bytes` is the decoder's Core ML envelope (resident plus one transient, with
+  its margin); `validated` says it was measured for the resolved compute units.
+- `fits` is the Core ML-inclusive verdict and `ggmlOnlyFits` the ggml-only one.
+- `disabledReason: 'memory'` means `coreml.memoryBudgetBytes` fits only the
+  ggml projection, so the load runs without Core ML (memory-degrade). Pass
+  `coreml.memoryDegrade: true` with the same budget to the load to apply this
+  decision as is.
+
+`status` and `devices` already follow the route the load takes: they include
+the envelope for a generated decoder, and are the ggml projection under
+memory-degrade. `coreml` is absent for MiniMax and when `status` is `unknown`.
 
 ## Options
 

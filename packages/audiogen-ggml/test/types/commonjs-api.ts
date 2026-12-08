@@ -17,7 +17,12 @@ import {
   type AudiogenMinimaxDevice,
   type AudiogenMinimaxCoreMLComputeUnits,
   type AudiogenOutputChunk,
-  type AudiogenStats
+  type AudiogenStats,
+  type AudiogenCoremlGroupResult,
+  type AudiogenCoremlOptions,
+  type AudiogenCoremlStatus,
+  type AudiogenFitCoreml,
+  type AudiogenVaeBackend
 } from '../../index'
 
 type InvalidEngineIsAllowed = 'invalid-engine' extends Parameters<typeof detectEngineType>[1]
@@ -156,3 +161,40 @@ void selectedAcestep
 void selectedFit
 void conditionerMinimax
 void conditionerFit
+
+const coremlOptions: AudiogenCoremlOptions = {
+  use: 'require',
+  generate: 'background',
+  wait: 'construct',
+  prewarm: 'all',
+  computeUnits: 'cpu_and_ane',
+  strictWaitMs: 0,
+  memoryBudgetBytes: 1024,
+  memoryDegrade: false
+}
+const generatedAcestep = new AudioGen({
+  files: { modelDir: '/models/acestep' },
+  config: { useCoreML: true, coremlCacheDir: '/cache/coreml', coreml: coremlOptions }
+})
+// @ts-expect-error compute units use the engine's lower-case vocabulary
+const invalidAcestepUnits: AudiogenCoremlOptions = { computeUnits: 'CPU_AND_NE' }
+async function coremlReport(): Promise<[AudiogenCoremlStatus | null, AudiogenCoremlGroupResult | null]> {
+  return [await generatedAcestep.getCoremlStatus(), await generatedAcestep.getCoremlConstruction()]
+}
+function vaeOf(stats: AudiogenStats): [AudiogenVaeBackend | undefined, boolean | undefined] {
+  return [stats.vaeBackend, stats.coremlPending]
+}
+async function coremlFit(): Promise<AudiogenFitCoreml | undefined> {
+  const fit = await assessFit({
+    modelsDir: '/models/acestep',
+    useCoreML: true,
+    coremlCacheDir: '/cache/coreml',
+    coreml: { memoryBudgetBytes: 1024 }
+  })
+  return fit.coreml
+}
+void generatedAcestep
+void invalidAcestepUnits
+void coremlReport
+void vaeOf
+void coremlFit

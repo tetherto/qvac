@@ -513,6 +513,14 @@ struct JsGenerationOutputHandler
                     "metadata",
                     createGenerationMetadata(this->env_, *out.metadata));
               }
+              result.setProperty(
+                  this->env_,
+                  "vaeBackend",
+                  js::String::create(this->env_, out.vaeBackend));
+              result.setProperty(
+                  this->env_,
+                  "coremlPending",
+                  js::Boolean::create(this->env_, out.coremlPending));
               return result;
             }) {}
 };
@@ -800,6 +808,10 @@ public:
     }
   }
 
+  tts_cpp::acestep::CoremlOptions acestepCoreml() {
+    return JSAdapter::readAcestepCoreml(request_, env_);
+  }
+
 private:
   static std::string qualified(const char* name) {
     return std::string("assessFit: ") + name;
@@ -827,6 +839,24 @@ inline js_value_t* fitResultObject(js_env_t* env, const FitResult& fit) {
   }
   result.setProperty(env, "devices", devices);
   result.setProperty(env, "stats", js::Object::create(env));
+  if (fit.coreml) {
+    const auto& coreml = *fit.coreml;
+    auto entry = js::Object::create(env);
+    entry.setProperty(env, "route", js::String::create(env, coreml.route));
+    entry.setProperty(env, "fits", js::Boolean::create(env, coreml.fits));
+    entry.setProperty(env, "bytes", js::Number::create(env, coreml.bytes));
+    entry.setProperty(
+        env, "validated", js::Boolean::create(env, coreml.validated));
+    if (!coreml.disabledReason.empty()) {
+      entry.setProperty(
+          env,
+          "disabledReason",
+          js::String::create(env, coreml.disabledReason));
+    }
+    entry.setProperty(
+        env, "ggmlOnlyFits", js::Boolean::create(env, coreml.ggmlOnlyFits));
+    result.setProperty(env, "coreml", entry);
+  }
   return result;
 }
 
@@ -857,6 +887,7 @@ inline tts_cpp::acestep::FitOptions acestepFitOptions(FitRequest& request) {
   request.readFloat("lmCfgScale", options.lm_cfg_scale);
   request.readFloat("guidanceScale", options.guidance_scale);
   request.readFlag("withSourceAudio", options.with_source_audio);
+  options.coreml = request.acestepCoreml();
   return options;
 }
 
@@ -924,6 +955,7 @@ inline tts_cpp::minimax::FitWorkload minimaxFitWorkload(FitRequest& request) {
 struct FitWork {
   std::function<tts_cpp::acestep::FitResult()> run;
   uint64_t marginBytes;
+  bool reportsCoreml; // ACE-Step: the VAE decoder's Core ML route
 };
 
 /// Reads the request on the JS thread. The returned work owns every value it
@@ -934,7 +966,8 @@ inline FitWork fitWork(FitRequest& request) {
     auto options = acestepFitOptions(request);
     return {
         [options]() { return tts_cpp::acestep::fit_params(options); },
-        options.margin_bytes};
+        options.margin_bytes,
+        true};
   }
 #ifdef AUDIOGEN_HAS_MINIMAX
   if (engine == K_FIT_ENGINE_MINIMAX) {
@@ -944,7 +977,8 @@ inline FitWork fitWork(FitRequest& request) {
         [options, workload]() {
           return tts_cpp::minimax::fit_params(options, workload);
         },
-        workload.margin_bytes};
+        workload.margin_bytes,
+        false};
   }
 #endif
   throw qvac_errors::StatusError(
@@ -958,7 +992,11 @@ inline FitWork fitWork(FitRequest& request) {
 inline FitResult runFit(const FitWork& work) {
   static std::mutex fitMutex;
   const std::lock_guard<std::mutex> lock(fitMutex);
-  FitResult result = toFitResult(work.run());
+  const tts_cpp::acestep::FitResult fit = work.run();
+  FitResult result = toFitResult(fit);
+  if (work.reportsCoreml && result.status != "unknown") {
+    result.coreml = toFitCoreml(fit.coreml);
+  }
 #if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
   // The margin the fitter held back on the device is held back from the app's
   // limit too.
@@ -981,6 +1019,46 @@ inline js_value_t* assessFit(js_env_t* env, js_callback_info_t* info) try {
       env,
       [work = fitWork(request)]() { return runFit(work); },
       fitResultObject);
+}
+JSCATCH
+
+// ── Core ML status ───────────────────────────────────────────────────────
+//
+// The ACE-Step VAE decoder's Core ML status and the construction group's
+// result, as JSON strings: empty for MiniMax and while no engine is loaded.
+// They run on a worker thread, because the model holds its lock for a whole
+// load, which can wait for a construction group.
+
+inline js_value_t* coremlJson(
+    js_env_t* env, js_callback_info_t* info,
+    std::optional<std::string> (AcestepModel::*read)() const) {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
+  return js::JsAsyncTask::run(
+      env,
+      [addonCpp = instance.addonCpp, read]() -> std::string {
+        const auto* model =
+            dynamic_cast<const AcestepModel*>(&addonCpp->model.get());
+        if (model == nullptr) {
+          return {};
+        }
+        return (model->*read)().value_or(std::string{});
+      },
+      [](js_env_t* jsEnv, const std::string& json) -> js_value_t* {
+        return js::String::create(jsEnv, json);
+      });
+}
+
+inline js_value_t* coremlStatus(js_env_t* env, js_callback_info_t* info) try {
+  return coremlJson(env, info, &AcestepModel::coremlStatus);
+}
+JSCATCH
+
+inline js_value_t*
+coremlConstruction(js_env_t* env, js_callback_info_t* info) try {
+  return coremlJson(env, info, &AcestepModel::coremlConstruction);
 }
 JSCATCH
 
