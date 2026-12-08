@@ -8,6 +8,7 @@ import AbortController from 'bare-abort-controller'
 import {
   downloadHttpFileToPath,
   downloadModelFromHttp,
+  transferEndedEarly,
   isResumableTransferError
 } from '@/handlers/load-model/http'
 import { partialDownloadPath } from '@/handlers/load-model/download-lock'
@@ -583,4 +584,19 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   t.absent(isResumableTransferError(new HTTPError(404, 'Not Found')))
   t.ok(isResumableTransferError(new HTTPError(0, 'Connection failed')))
   t.ok(isResumableTransferError(new Error('socket hang up')))
+})
+
+test('transferEndedEarly: a 206 is always measured; a body that ends only when complete is not', (t) => {
+  t.ok(transferEndedEarly({ status: 200 }, 100, 50), 'a short native 200')
+  t.absent(transferEndedEarly({ status: 200 }, 100, 100))
+  t.absent(transferEndedEarly({ status: 200 }, 0, 50), 'no total, nothing to measure')
+  t.absent(
+    transferEndedEarly({ status: 200, endsOnlyWhenComplete: true }, 51, 16384),
+    'a decoded browser body is not measured against an encoded length'
+  )
+  t.ok(
+    transferEndedEarly({ status: 206, endsOnlyWhenComplete: true }, 200000, 125000),
+    'a browser 206 short of its Content-Range total'
+  )
+  t.ok(transferEndedEarly({ status: 206 }, 200000, 125000))
 })

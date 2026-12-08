@@ -18,7 +18,7 @@ import {
   generateShardFilenames,
   hasValidGGUFHeader
 } from '@/utils/index'
-import { safeFetch } from '@/handlers/load-model/safe-fetch'
+import { safeFetch, type SafeFetchResponse } from '@/handlers/load-model/safe-fetch'
 import { completeMarkerPath } from '@/utils/cache/paths'
 import {
   shouldEnforceSecureTransport,
@@ -246,6 +246,20 @@ interface HttpDownloadMeta {
   hubSha256?: string | undefined
   // The size the server announced, when it did.
   totalBytes?: number | undefined
+}
+
+/**
+ * Whether a transfer that ended without an error is short of its total. A 206
+ * is measured against its Content-Range total, the whole file. A body that ends
+ * only when complete (browser fetch) is not measured against Content-Length.
+ */
+export function transferEndedEarly(
+  response: Pick<SafeFetchResponse, 'status' | 'endsOnlyWhenComplete'>,
+  totalBytes: number,
+  downloadedBytes: number
+): boolean {
+  const measured = response.status === 206 || response.endsOnlyWhenComplete !== true
+  return measured && totalBytes > 0 && downloadedBytes !== totalBytes
 }
 
 async function performHttpDownload(
@@ -482,9 +496,7 @@ async function performHttpDownload(
     throw error instanceof Error ? error : new Error(String(error))
   }
 
-  // A 206 is measured against its Content-Range total, the whole file.
-  const lengthChecked = response.status === 206 || response.endsOnlyWhenComplete !== true
-  if (lengthChecked && totalBytes > 0 && downloadedBytes !== totalBytes) {
+  if (transferEndedEarly(response, totalBytes, downloadedBytes)) {
     throw new Error(
       `HTTP transfer ended early: expected ${totalBytes} bytes, received ${downloadedBytes}`
     )
