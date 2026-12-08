@@ -18,12 +18,18 @@ if (env.PUBLISH_REGISTRY !== 'gpr') process.exit(0)
 
 const projects = JSON.parse(env.PUBLISH_PROJECTS || '[]')
 if (!projects.includes('@qvac/sdk-tools')) {
-  const range = JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).dependencies['@qvac/sdk-tools']
+  const range = JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).dependencies[
+    '@qvac/sdk-tools'
+  ]
   let published = ''
   try {
-    published = execFileSync('npm', ['view', `@qvac/sdk-tools@${range}`, 'version'], { encoding: 'utf8' }).trim()
+    published = execFileSync('npm', ['view', `@qvac/sdk-tools@${range}`, 'version'], {
+      encoding: 'utf8'
+    }).trim()
   } catch {}
-  if (!published) throw new Error(`no @qvac/sdk-tools@${range} on npm; publish @qvac/sdk-tools in the same run`)
+  if (!published) {
+    throw new Error(`no @qvac/sdk-tools@${range} on npm; publish @qvac/sdk-tools in the same run`)
+  }
   console.log('@qvac/sdk-tools does not publish in this run; the committed range stays')
   process.exit(0)
 }
