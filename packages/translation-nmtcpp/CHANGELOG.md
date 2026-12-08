@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   threads are always joined, and a scoring error is reported after they finish
   instead of ending the process.
 
+### Fixed
+
+- Loading a Bergamot model keeps the host process's `std::terminate` and Linux
+  `SIGSEGV`/`SIGFPE` handlers. Marian used to replace them, so a JVM host
+  (sdk-kotlin on Linux desktop) aborted on its own `SIGSEGV`. `bergamotInit`
+  now opts out of Marian's handlers explicitly; the `marian-dev` port this
+  package has required since 0.30.0 already leaves them alone by default.
+
 ## [0.30.0] - 2026-12-04
 
 ### Fixed

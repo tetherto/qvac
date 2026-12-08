@@ -1184,6 +1184,10 @@ The project includes C++ tests using Google Test framework.
 #### npm Commands (Recommended - Cross-Platform)
 
 ```bash
+# Stage the Bergamot en→it model the Bergamot tests load (models/unit-test/berg-en-it).
+# Run it once on a clean checkout: without the model those tests skip.
+npm run test:cpp:models
+
 # Build and run C++ tests
 npm run test:cpp:build     # Build C++ test suite (auto-detects platform)
 npm run test:cpp:run       # Run all C++ unit tests
