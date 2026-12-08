@@ -168,11 +168,15 @@ const NO_MTP_MODEL = 'Qwen3.5-0.8B-Q8_0.gguf'
 // Speculative decoding caps the outputs a batch holds logits for, so at the
 // default batch a plain load reserves a far larger output buffer than the
 // draft context adds; a small batch reserves about the same either way.
+// Reading the weights into memory keeps them in the host row, so a head's
+// weights and weights counted twice show in the figures; mapped host weights
+// count as evictable and are left out.
 const PINNED = {
   'ctx-size': '4096',
   'gpu-layers': '0',
   'batch-size': '16',
-  'ubatch-size': '16'
+  'ubatch-size': '16',
+  'load-mode': 'none'
 }
 
 async function localModel(modelName) {
