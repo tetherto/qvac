@@ -8,7 +8,7 @@ const QvacLogger = require("@qvac/logging");
 /* eslint-enable @typescript-eslint/no-require-imports */
 const infer_base_1 = require("@qvac/infer-base");
 const addon_1 = require("./addon");
-const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes"];
+const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes"];
 /** Upper bound for the `threads` option. */
 const MAX_THREADS = 1024;
 /**
