@@ -363,6 +363,11 @@ test(
       return
     }
 
+    // runStreaming() feeds the chunks as fast as the source yields them, and
+    // the addon drops the oldest pending audio once more than
+    // max_speech_duration_s of it waits. A 30 s cap dropped 15 s of the first
+    // utterance here, so the cap sits above the whole 46 s input: this test
+    // times every sample, and dropped audio has its own native timeline tests.
     const config = {
       engine: 'whisper',
       path: modelPath,
@@ -376,7 +381,7 @@ test(
           threshold: 0.5,
           min_silence_duration_ms: 300,
           min_speech_duration_ms: 250,
-          max_speech_duration_s: 30,
+          max_speech_duration_s: 60,
           speech_pad_ms: 30,
           samples_overlap: 0.1
         }
@@ -419,10 +424,22 @@ test(
         `the first segment starts after the leading silence (start=${segments[0].start})`
       )
       const secondUtteranceS = 2 * SILENCE_S + speechS
+      const secondStart = segments.find((segment) => segment.start >= secondUtteranceS - 1)
       t.ok(
-        segments.some((segment) => segment.start >= secondUtteranceS - 1),
+        secondStart,
         `the second utterance is timed from the session start (expected >= ${secondUtteranceS - 1} s)`
       )
+      // Both utterances are the same audio, so each starts the same distance
+      // into its own part of the session. Audio lost before or inside the
+      // first one moves its start away from the second's.
+      if (secondStart) {
+        const firstLeadS = segments[0].start - SILENCE_S
+        const secondLeadS = secondStart.start - secondUtteranceS
+        t.ok(
+          Math.abs(firstLeadS - secondLeadS) <= 1,
+          `both utterances start the same way into their audio (first +${firstLeadS.toFixed(2)} s, second +${secondLeadS.toFixed(2)} s)`
+        )
+      }
       for (let i = 1; i < segments.length; i++) {
         t.ok(
           segments[i].id > segments[i - 1].id,
