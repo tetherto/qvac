@@ -249,9 +249,9 @@ private:
     if (!in.noise.empty()) {
       const auto required =
           static_cast<size_t>(hp.chunk_size) * hp.max_action_dim;
-      if (in.noise.size() < required) {
+      if (in.noise.size() != required) {
         throw std::invalid_argument(
-            "VlaModel::run: noise buffer is shorter than chunk_size * "
+            "VlaModel::run: noise buffer length is not chunk_size * "
             "max_action_dim");
       }
     }
