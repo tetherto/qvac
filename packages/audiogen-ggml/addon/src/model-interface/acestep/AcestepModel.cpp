@@ -17,16 +17,20 @@
 namespace qvac::audiogenggml::acestep {
 
 namespace {
-class CancellationReset {
-public:
-  explicit CancellationReset(std::atomic_bool& requested)
-      : requested_(requested) {}
+EngineCancellation::Action
+cancelOf(const std::shared_ptr<tts_cpp::acestep::Engine>& engine) {
+  return [engine] { engine->cancel(); };
+}
 
-  ~CancellationReset() { requested_.store(false); }
-
-private:
-  std::atomic_bool& requested_;
-};
+// Spends a cancel the engine may have kept for its next call: arm it, then
+// generate, which returns at its first cancellation check and clears the flag.
+EngineCancellation::Action
+consumeCancelOf(const std::shared_ptr<tts_cpp::acestep::Engine>& engine) {
+  return [engine] {
+    engine->cancel();
+    (void)engine->generate(tts_cpp::acestep::GenerateParams{});
+  };
+}
 
 int16_t f32ToI16(float x, bool preserveInt16Scale = false) {
   const float scale = preserveInt16Scale && x < 0.0F ? 32768.0F : 32767.0F;
@@ -130,12 +134,7 @@ void AcestepModel::reload() {
   loadLocked();
 }
 
-void AcestepModel::cancel() const {
-  cancelRequested_.store(true);
-  std::lock_guard lk(engineMu_);
-  if (engine_)
-    engine_->cancel();
-}
+void AcestepModel::cancel() const { cancellation_.request(); }
 
 std::any AcestepModel::process(const std::any& input) {
   const auto& in = std::any_cast<const AnyInput&>(input);
@@ -153,8 +152,8 @@ std::shared_ptr<tts_cpp::acestep::Engine> AcestepModel::acquireEngine() {
 
 AcestepModel::UnderstandOutput
 AcestepModel::understandAudio(const AnyInput& in) {
-  CancellationReset cancellationReset(cancelRequested_);
-  if (cancelRequested_.load()) {
+  EngineCancellation::JobScope job(cancellation_, in.cancelTicket);
+  if (cancellation_.requested()) {
     throw std::runtime_error("ACE-Step understanding cancelled");
   }
   const auto t0 = std::chrono::steady_clock::now();
@@ -173,12 +172,16 @@ AcestepModel::understandAudio(const AnyInput& in) {
       [this](const std::string& stage, int step, int total) -> bool {
     if (progressSink_)
       progressSink_(AudioGenProgress{stage, step, total});
-    return !cancelRequested_.load();
+    return !cancellation_.requested();
   };
 
-  tts_cpp::acestep::UnderstandResult result =
-      engine->understand(params, progress);
-  if (cancelRequested_.load()) {
+  tts_cpp::acestep::UnderstandResult result;
+  {
+    EngineCancellation::EngineCall call(
+        cancellation_, cancelOf(engine), consumeCancelOf(engine));
+    result = engine->understand(params, progress);
+  }
+  if (cancellation_.requested()) {
     throw std::runtime_error("ACE-Step understanding cancelled");
   }
 
@@ -212,8 +215,8 @@ AcestepModel::understandAudio(const AnyInput& in) {
 }
 
 AcestepModel::Output AcestepModel::generate(const AnyInput& in) {
-  CancellationReset cancellationReset(cancelRequested_);
-  if (cancelRequested_.load()) {
+  EngineCancellation::JobScope job(cancellation_, in.cancelTicket);
+  if (cancellation_.requested()) {
     throw std::runtime_error("ACE-Step generation cancelled");
   }
   const auto t0 = std::chrono::steady_clock::now();
@@ -297,12 +300,22 @@ AcestepModel::Output AcestepModel::generate(const AnyInput& in) {
       [this](const std::string& stage, int step, int total) -> bool {
     if (progressSink_)
       progressSink_(AudioGenProgress{stage, step, total});
-    return !cancelRequested_.load();
+    return !cancellation_.requested();
   };
 
-  tts_cpp::acestep::GenerateResult result = engine->generate(params, progress);
-  if (cancelRequested_.load()) {
+  tts_cpp::acestep::GenerateResult result;
+  {
+    EngineCancellation::EngineCall call(
+        cancellation_, cancelOf(engine), consumeCancelOf(engine));
+    result = engine->generate(params, progress);
+  }
+  if (cancellation_.requested()) {
     throw std::runtime_error("ACE-Step generation cancelled");
+  }
+  // The engine returns no audio only when it was cancelled, so an empty
+  // result for a job nobody cancelled must not reach the caller as a success.
+  if (result.pcm.empty()) {
+    throw std::runtime_error("ACE-Step generation returned no audio");
   }
   hasLyricsScore_ = in.generateLrc;
   lyricsScore_ = result.metadata.lyrics_score;

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// tts's test:mobile, as main's tts mobile workflow prepared it: the advisory staleness check, the presigned
+// tts's test:mobile, as main's tts mobile workflow prepared it: the staleness check, the bundled test assets, the presigned
 // mobile model manifest from the US bucket, and the Device Farm host's pre-stage block (Android always, iOS on a
 // benchmark run). A benchmarks.yml run picks its matrix row in BENCHMARK_ARGS (engine, variant, use_gpu, enhancer,
 // enhancer_variant, denoiser), injects it into the mobile runtime, runs the perf tests only and turns on the report.
 
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -19,6 +19,19 @@ const DEFAULTS = {
   enhancer: 'none',
   enhancer_variant: 'f16',
   denoiser: 'none'
+}
+
+// Files the models manifest stages for test:mobile that the test app bundles as test assets, so the device reads
+// the pinned copy instead of downloading it: the Cangjie5_TC table Chatterbox MTL's Chinese case needs.
+const BUNDLED_ASSETS = [['models/Cangjie5_TC.json', 'test/mobile/testAssets/Cangjie5_TC.json']]
+
+export function bundleAssets(pkg = PKG) {
+  for (const [from, to] of BUNDLED_ASSETS) {
+    const source = join(pkg, from)
+    if (!existsSync(source))
+      throw new Error(`${from} is missing; the models manifest stages it for test:mobile`)
+    copyFileSync(source, join(pkg, to))
+  }
 }
 
 export function benchmarkRow(words) {
@@ -71,11 +84,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const words = (env.BENCHMARK_ARGS ?? '').split(/\s+/).filter(Boolean)
   const benchmark = words.length > 0
   const row = benchmarkRow(words)
-  try {
-    sh('npm', ['run', 'test:mobile:validate'])
-  } catch {
-    console.log('::warning::test:mobile:validate failed; the mobile tests may be stale')
-  }
+  // Stale runners or a runner no shard accounts for fail preparation: the
+  // device run would otherwise skip that module and still pass.
+  sh('node', ['scripts/validate-mobile-tests.js'])
+  bundleAssets()
   const android = env.PLATFORM === 'Android'
   if (android || benchmark) sh('node', ['scripts/generate-mobile-model-manifest.js'])
   if (benchmark) {

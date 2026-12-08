@@ -3,6 +3,7 @@
 const test = require('brittle')
 const process = require('bare-process')
 const TTSGgml = require('@qvac/tts-ggml')
+const { requireFixture } = require('../utils/requiredFixtures')
 
 function request(overrides = {}) {
   return {
@@ -31,7 +32,11 @@ test('MOSS sound-effect fit rejects unreadable models', async (t) => {
 test(
   'MOSS sound-effect fit projects real-model CPU workloads',
   {
-    skip: !process.env.QVAC_TEST_MOSS_SFX_GGUF
+    skip: !requireFixture(
+      'moss-sfx',
+      Boolean(process.env.QVAC_TEST_MOSS_SFX_GGUF),
+      'set QVAC_TEST_MOSS_SFX_GGUF to the MOSS-SFX GGUF'
+    )
   },
   async (t) => {
     const model = process.env.QVAC_TEST_MOSS_SFX_GGUF

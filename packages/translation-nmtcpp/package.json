@@ -1,6 +1,6 @@
 {
   "name": "@qvac/translation-nmtcpp",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "translation addon for qvac",
   "addon": true,
   "engines": {

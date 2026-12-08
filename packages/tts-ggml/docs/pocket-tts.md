@@ -164,7 +164,8 @@ Build the native addon with `npm run build:native`, then run `npm run lint`
 and `npm run test:unit` in `packages/tts-ggml`. Set `QVAC_POCKET_MODEL_DIR`
 to the converted bundle and run `npm run test:pocket` for real audio coverage.
 Set `QVAC_POCKET_AUDIO_OUTPUT` to save a WAV. The real-model test skips if
-its model variable is absent; pass it explicitly when validating synthesis.
+its model variable is absent; pass it explicitly when validating synthesis, and
+set `QVAC_TTS_GGML_REQUIRED_FIXTURES=pocket` so a missing bundle fails.
 
 The tests cover configuration, native streaming, first-audio statistics for
 both streaming APIs, cancellation/recovery, reload, resampling and the
