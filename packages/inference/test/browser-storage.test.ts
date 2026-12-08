@@ -1,0 +1,178 @@
+import test from 'brittle'
+import fs from 'bare-fs'
+import path from 'bare-path'
+import { getConfiguredCacheDir } from '@/runtime/state'
+import { getQvacPath } from '@/utils/qvac-paths'
+import * as appStorage from '@/browser/app-storage'
+import * as links from '@/browser/model-links'
+import * as cleanup from '@/browser/storage-cleanup'
+import { useTempHome } from './fixtures/app-home'
+
+// The browser build has one storage namespace per origin and no hard links:
+// a model loads from its resolved path, and a removal removes the files.
+
+let counter = 0
+
+function file(rel: string, content = 'model bytes'): string {
+  const target = path.join(getConfiguredCacheDir(), ...rel.split('/'))
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, content)
+  return target
+}
+
+function unique(name: string): string {
+  return `${Date.now()}-${counter++}-${name}`
+}
+
+test('the browser build swaps in the storage modules and stubs the native lock addon', async (t) => {
+  const { readFile } = await import('bare-fs/promises')
+  const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+  t.is(pkg.browser['./dist/runtime/app-storage.js'], './dist/browser/app-storage.js')
+  t.is(pkg.browser['./dist/utils/cache/model-links.js'], './dist/browser/model-links.js')
+  t.is(pkg.browser['./dist/utils/cache/storage-cleanup.js'], './dist/browser/storage-cleanup.js')
+  t.is(pkg.browser['fs-native-extensions'], './dist/browser/unsupported/fs-native-extensions.js')
+})
+
+test('browser app storage keeps the KV cache where the browser build kept it', (t) => {
+  useTempHome(t)
+  t.is(appStorage.getKvCacheRoot(), getQvacPath('kv-cache'))
+  t.is(appStorage.getKvCacheDirIdsRoot(), getQvacPath('kv-cache-dir-ids'))
+  t.is(appStorage.getRunDir(), getQvacPath('run'))
+  t.absent(appStorage.isAppStorageBeingRemoved())
+  const dir = appStorage.getRunPath('scratch')
+  t.ok(fs.statSync(dir).isDirectory(), 'a run subfolder is created')
+})
+
+test('browser cleanupStorage rejects every action, the default listing included', async (t) => {
+  const calls: Array<[string, () => Promise<unknown>]> = [
+    ['listAppStorage', () => cleanup.listAppStorage()],
+    ['listUnlinkedModels', () => cleanup.listUnlinkedModels([])],
+    ['removeAppStorage', () => cleanup.removeAppStorage('app')],
+    ['removeModelForAllApps', () => cleanup.removeModelForAllApps('model.gguf')],
+    ['removeIdlePartials', () => cleanup.removeIdlePartials()]
+  ]
+  for (const [name, call] of calls) {
+    await t.exception(
+      call().then(() => undefined),
+      /not available in the browser/,
+      `${name} rejects`
+    )
+  }
+})
+
+test('browser model links: a model loads from its own path and holds its unit', async (t) => {
+  useTempHome(t)
+  const shared = file(unique('single.gguf'))
+  const linked = await links.linkModelPath(shared)
+  t.is(linked.path, shared, 'no link is made')
+  t.alike(linked.hold.units, [links.sharedRelPath(shared)])
+  t.ok(links.isUnitInUse(links.sharedRelPath(shared)!))
+  t.is(links.sharedPathForLink(), null)
+  linked.hold.release()
+  linked.hold.release()
+  t.absent(links.isUnitInUse(links.sharedRelPath(shared)!), 'released once, however often called')
+})
+
+test('browser model links: a path outside the models folder holds nothing', async (t) => {
+  const home = useTempHome(t)
+  const outside = path.join(home, 'mine', 'model.gguf')
+  const linked = await links.linkModelPath(outside, [file(unique('beside.gguf'))])
+  t.is(linked.path, outside)
+  t.alike(linked.hold.units, [])
+})
+
+test('browser removal: a loaded model is kept, then removed once unloaded', async (t) => {
+  useTempHome(t)
+  const shared = file(unique('single.gguf'))
+  fs.writeFileSync(`${shared}.complete`, '')
+  const unit = links.sharedRelPath(shared)!
+  const first = await links.linkModelPath(shared)
+  const second = await links.linkModelPath(shared)
+
+  t.is(await links.removeUnitForApp(unit), 'in-use')
+  first.hold.release()
+  t.is(await links.removeUnitForApp(unit), 'in-use', 'a second load still holds it')
+  t.ok(fs.existsSync(shared), 'nothing is removed while in use')
+  second.hold.release()
+
+  t.is(await links.removeUnitForApp(unit), 'removed')
+  t.absent(fs.existsSync(shared), 'the model file is gone')
+  t.absent(fs.existsSync(`${shared}.complete`), 'and its completion marker')
+})
+
+test('browser removal: a folder unit keeps partial downloads unless asked', async (t) => {
+  useTempHome(t)
+  const folder = `sharded/${unique('unit')}`
+  file(`${folder}/m-00001-of-00002.gguf`)
+  file(`${folder}/m-00002-of-00002.gguf.part`)
+  const unit = links.unitOf(`${folder}/m-00001-of-00002.gguf`)
+  t.is(unit, folder)
+
+  t.is(await links.removeUnitForApp(unit), 'kept', 'a partial download is left')
+  const dir = path.join(getConfiguredCacheDir(), ...folder.split('/'))
+  t.absent(fs.existsSync(path.join(dir, 'm-00001-of-00002.gguf')), 'the complete shard is removed')
+  t.ok(fs.existsSync(path.join(dir, 'm-00002-of-00002.gguf.part')))
+
+  t.is(await links.removeUnitForApp(unit, { removePartials: true }), 'removed')
+  t.absent(fs.existsSync(dir), 'the folder is gone')
+})
+
+test('browser removal: a missing unit, and a link-only removal, change nothing', async (t) => {
+  useTempHome(t)
+  t.is(await links.removeUnitForApp(unique('missing.gguf')), 'removed')
+  const shared = file(unique('single.gguf'))
+  t.is(await links.removeUnitForApp(links.sharedRelPath(shared)!, { linkOnly: true }), 'kept')
+  t.ok(fs.existsSync(shared))
+  t.is(typeof links.claimModelsForCleanup(), 'function', 'a cleanup is never deferred to a resolve')
+})
+
+test('browser removal: 20 concurrent loads and removals of one unit never remove a held model', async (t) => {
+  useTempHome(t)
+  const shared = file(unique('single.gguf'))
+  const unit = links.sharedRelPath(shared)!
+  for (let round = 0; round < 20; round++) {
+    const held = await Promise.all(Array.from({ length: 5 }, () => links.linkModelPath(shared)))
+    const results = await Promise.all(Array.from({ length: 5 }, () => links.removeUnitForApp(unit)))
+    t.ok(
+      results.every((result) => result === 'in-use'),
+      `round ${round}: held`
+    )
+    t.ok(fs.existsSync(shared))
+    held.forEach((linked) => linked.hold.release())
+    t.absent(links.isUnitInUse(unit))
+  }
+  t.is(await links.removeUnitForApp(unit), 'removed')
+})
+
+test('browser removal started first: a load arriving meanwhile finds the files gone, 20x', async (t) => {
+  useTempHome(t)
+  const name = unique('single.gguf')
+  for (let round = 0; round < 20; round++) {
+    const shared = file(name)
+    const unit = links.sharedRelPath(shared)!
+    const removal = links.removeUnitForApp(unit)
+    const load = links.linkModelPath(shared).then(
+      (linked) => linked,
+      (error: unknown) => error
+    )
+    t.is(await removal, 'removed', `round ${round}: the removal runs`)
+    t.ok((await load) instanceof links.SharedFileGoneError, `round ${round}: the load is told`)
+    t.absent(links.isUnitInUse(unit), `round ${round}: and holds nothing`)
+    t.absent(fs.existsSync(shared))
+  }
+})
+
+test('browser load started first: a removal arriving meanwhile leaves the model, 20x', async (t) => {
+  useTempHome(t)
+  const shared = file(unique('single.gguf'))
+  const unit = links.sharedRelPath(shared)!
+  for (let round = 0; round < 20; round++) {
+    const load = links.linkModelPath(shared)
+    const removal = links.removeUnitForApp(unit)
+    const linked = await load
+    t.is(await removal, 'in-use', `round ${round}: the removal waits for the hold and keeps it`)
+    t.ok(fs.existsSync(shared))
+    linked.hold.release()
+  }
+  t.is(await links.removeUnitForApp(unit), 'removed')
+})

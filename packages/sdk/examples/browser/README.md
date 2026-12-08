@@ -66,3 +66,16 @@ const modelId = await loadModel({ modelSrc: paths[0], modelType: 'llamacpp-compl
 
 The same paths work for `projectionModelSrc`, `draftModelSrc`, `lora`, media parts
 (`{ type: 'media', path }`) and finetuning datasets.
+
+## Storage
+
+Every page of an origin shares one OPFS, so `appName` gives no isolation in the browser: models,
+KV caches and partial downloads are shared by every app of the origin.
+
+- `cleanupStorage()` rejects with `CleanupStorageFailedError` for every action, the default
+  listing included, since there is no per-app storage to list or clean up.
+- `deleteCache({ modelSrc })` and `unloadModel({ clearStorage: true })` remove the model's files
+  from OPFS. `deleteCache` refuses a model loaded in the same worker; a model loaded in another
+  tab or worker does not count.
+- Saved KV caches (`kvCache`) persist in OPFS across reloads. Sequence snapshots kept with
+  `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.

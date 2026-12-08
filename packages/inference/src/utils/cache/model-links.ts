@@ -17,18 +17,39 @@ import { generateShortHash } from '@/utils/formatting'
 import { SHARD_FILENAME_PATTERN } from '@/utils/cache/layout'
 import { getEngineLogger } from '@/logging/index'
 import { DownloadCancelledError, ModelLoadFailedError } from '@/errors/index'
+import {
+  FOLDER_UNITS,
+  SharedFileGoneError,
+  fromUnit,
+  managedRelPath,
+  sharedRelPath,
+  unitOf,
+  type LinkedModel,
+  type ModelFilesHold,
+  type RemoveUnitOptions,
+  type RemoveUnitResult
+} from '@/utils/cache/model-units'
+
+export {
+  SharedFileGoneError,
+  managedRelPath,
+  sharedRelPath,
+  unitOf,
+  unitsForSharedPaths,
+  type LinkedModel,
+  type ModelFilesHold,
+  type RemoveUnitOptions,
+  type RemoveUnitResult
+} from '@/utils/cache/model-units'
 
 const logger = getEngineLogger()
 
 // Model files live once in the shared models folder. Each app hard links the
 // files it uses into its own folder, at the same relative paths, and loads
 // through those links. The OS counts the links, so a shared file whose only
-// name left is its shared one is used by no app and can be removed.
-//
-// A unit is what is linked and removed together: a shard, companion-set or
-// legacy ONNX folder, whose files an addon finds side by side, or one file.
+// name left is its shared one is used by no app and can be removed. Units and
+// the paths the engine keeps are defined in model-units.
 
-const FOLDER_UNITS = new Set(['sharded', 'sets', 'onnx'])
 const PARTIAL_SUFFIX = '.part'
 const COMPLETE_SUFFIX = '.complete'
 const TEMP_LINK_SUFFIX = '.qvac-link'
@@ -46,36 +67,6 @@ const MARK_WAIT_MS = 5_000
 const MARK_POLL_MS = 50
 const LOCK_DIR_NAME = '.locks'
 const CLEANUP_LOCK_FILE = 'cleanup.lock'
-
-/** In-use marks on a model's units, held while the model is loaded. */
-export interface ModelFilesHold {
-  readonly units: readonly string[]
-  release(): void
-}
-
-export interface LinkedModel {
-  /** The path to load from: the app's link, or the shared path when it cannot link. */
-  path: string
-  hold: ModelFilesHold
-}
-
-export type RemoveUnitResult =
-  /** No app links the files any more and they are gone from disk. */
-  | 'removed'
-  /** This app's link is gone. Another app still links or loads the files. */
-  | 'kept'
-  /** A process of this app has the model loaded; nothing was changed. */
-  | 'in-use'
-
-/** Thrown when a shared file vanished between being resolved and being linked. */
-export class SharedFileGoneError extends Error {
-  readonly sharedPath: string
-  constructor(sharedPath: string) {
-    super(`${sharedPath} was removed before it could be linked`)
-    this.name = 'SharedFileGoneError'
-    this.sharedPath = sharedPath
-  }
-}
 
 class CannotWriteLinksError extends Error {
   constructor(cause: unknown) {
@@ -95,34 +86,6 @@ function temporaryName(link: string): string {
 }
 let restoring: Promise<void> | null = null
 
-/** A path's place in the shared folder, with `/` separators. `null` outside it. */
-export function sharedRelPath(
-  sharedPath: string,
-  modelsDir: string = getConfiguredCacheDir()
-): string | null {
-  const rel = path.relative(path.resolve(modelsDir), path.resolve(sharedPath))
-  if (rel === '' || path.isAbsolute(rel)) return null
-  const parts = rel.split(/[\\/]+/)
-  if (parts[0] === '..' || parts[0]!.startsWith('.')) return null
-  return parts.join('/')
-}
-
-/**
- * The place of a file the engine itself keeps in the shared folder: a single
- * model file at its top level, or a file of a folder unit. `null` for anything
- * else, such as a user's own model folder, which is loaded where it is.
- */
-export function managedRelPath(
-  sharedPath: string,
-  modelsDir: string = getConfiguredCacheDir()
-): string | null {
-  const rel = sharedRelPath(sharedPath, modelsDir)
-  if (rel === null) return null
-  const parts = rel.split('/')
-  if (parts.length === 1) return SHARD_FILENAME_PATTERN.test(rel) ? null : rel
-  return parts.length >= 3 && FOLDER_UNITS.has(parts[0]!) ? rel : null
-}
-
 /**
  * Whether `unit` names one model the engine keeps in the shared folder: not a
  * folder such as `sharded` that holds many, nor a user's own folder.
@@ -138,17 +101,6 @@ export function isModelUnit(unit: string, modelsDir: string = getConfiguredCache
   } catch {
     return true
   }
-}
-
-/** The unit a shared file belongs to. */
-export function unitOf(rel: string): string {
-  const parts = rel.split('/')
-  if (parts.length >= 3 && FOLDER_UNITS.has(parts[0]!)) return `${parts[0]}/${parts[1]}`
-  return rel
-}
-
-function fromUnit(base: string, unit: string): string {
-  return path.join(base, ...unit.split('/'))
 }
 
 /**
@@ -577,18 +529,6 @@ export function isUnitInUse(
   return lock === 'held'
 }
 
-export interface RemoveUnitOptions {
-  appFolder?: string | undefined
-  modelsDir?: string | undefined
-  /**
-   * Also remove `.part` files. Only for a caller that holds the model's
-   * download locks, so no download is writing them.
-   */
-  removePartials?: boolean | undefined
-  /** Drop only the app's link; the shared files stay for a later cleanup. */
-  linkOnly?: boolean | undefined
-}
-
 /**
  * The one removal path for deleteCache, unloadModel({ clearStorage }), GC and
  * the cleanup: drop the app's link to a unit, then remove each shared file no
@@ -817,19 +757,6 @@ async function listManagedFiles(modelsDir: string): Promise<string[]> {
     }
   }
   return files
-}
-
-/** The shared units under `modelsDir` that this path maps to, for callers given shared paths. */
-export function unitsForSharedPaths(
-  sharedPaths: readonly string[],
-  modelsDir: string = getConfiguredCacheDir()
-): string[] {
-  const units = new Set<string>()
-  for (const sharedPath of sharedPaths) {
-    const rel = sharedRelPath(sharedPath, modelsDir)
-    if (rel !== null) units.add(unitOf(rel))
-  }
-  return [...units]
 }
 
 /** The shared path a link of this app stands for, or `null` for any other path. */
