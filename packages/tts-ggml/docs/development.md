@@ -72,6 +72,7 @@ error rate checks, stage the local addon from the repository root. Use the same
 workspace install and native build prerequisites as the Nx targets.
 
 ```bash
+pnpm exec nx run @qvac/fabric:link:platform
 pnpm exec node packages/tts-ggml/ci/build-workspace-asr.mjs --stage
 ```
 
