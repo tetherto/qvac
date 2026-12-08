@@ -9,6 +9,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Beam search decodes all live beams in one decoder graph per step. The beams
+  share one self-attention KV cache: each cell records the sequences that use
+  it, so a beam that continues another shares its prefix instead of copying
+  it, and a mask keeps each beam to its own history. This replaces the pool
+  of `2 * beam_size` caches and the one-graph-per-beam loop.
+- Decoder weight matrices and the output projection are placed with
+  `GGML_OP_MUL_MAT`, so on CPU they use the repacked `CPU_REPACK` layout. A
+  model whose output projection is tied to the decoder embeddings gets a
+  repacked copy of them (about 34 MB for IndicTrans2 200M q4_0); the
+  embeddings stay in place for the token lookup.
+- IndicTrans2 en-indic 200M q4_0, 4 beams, FLORES-200 en->hin on CPU: 2.6x to
+  3.6x faster per sentence across Apple M1 and M2, Neoverse-N2, AMD EPYC,
+  Intel Xeon and Windows x64, with BLEU within 0.2. Greedy decoding is 1.2x to
+  1.8x faster. On Intel Xeon 6975P the 4-beam gain needs the x86 repack
+  `vzeroupper` fix in `qvac-fabric-llm.cpp`; without it the 4-beam time there
+  stays about the same.
+- `setBeamSize` rejects a beam width whose beam search KV cache would not fit,
+  and decoding returns an error for one instead of allocating. Beam scoring
+  threads are always joined, and a scoring error is reported after they finish
+  instead of ending the process.
+
+## [0.30.0] - 2026-12-04
+
+### Fixed
+
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- This package needed no code change for the new fabric.
 - Use registry ports `bergamot-translator >= 1.0.2#1` and `marian-dev >= 1.0.0#3`
   so both honor the shared Windows CRT selection. Remove the temporary port
   overlays and the older Marian override while keeping registry baselines unchanged

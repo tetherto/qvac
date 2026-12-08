@@ -22,6 +22,7 @@ import {
 import { hasFileOfSize } from '@/utils/cache/paths'
 import { findCachedLiveCoremlModelPath } from '@/handlers/load-model/coreml-sidecars'
 import { getDarwinMajor } from '@/utils/darwin-version'
+import { withoutBackendsDir } from '@/utils/backends-dir'
 import { generateShortHash } from '@/utils/formatting'
 import { joinWithinBase } from '@/utils/path-security'
 import { formatZodError } from '@/utils/zod-error'
@@ -220,7 +221,7 @@ export async function resolveLoadFromStubs(
   const plugin = getPlugin(load.modelType)
   if (!plugin) throw new PluginNotFoundError(load.modelType)
 
-  const parsed = plugin.loadConfigSchema.safeParse(load.modelConfig ?? {})
+  const parsed = plugin.loadConfigSchema.safeParse(withoutBackendsDir(load.modelConfig ?? {}))
   if (!parsed.success) {
     throw new PluginLoadConfigValidationFailedError(load.modelType, formatZodError(parsed.error))
   }

@@ -15,6 +15,14 @@ import {
   getShardedClearStorageTargets
 } from '@/utils/cache/paths'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
+import { releaseModelFileHolds } from '@/runtime/model-file-holds'
+import {
+  claimModelsForCleanup,
+  removeUnitForApp,
+  sharedPathForLink,
+  managedRelPath,
+  unitOf
+} from '@/utils/cache/model-links'
 
 const logger = getEngineLogger()
 
@@ -68,40 +76,16 @@ async function unloadModelLocked(params: UnloadModelParams): Promise<UnloadModel
   await getRequestRegistry().withModelDraining(modelId, async () => {
     clearFinetuneRuntimeState(modelId)
 
-    if (entry.local.model.unload) {
-      await entry.local.model.unload()
+    try {
+      if (entry.local.model.unload) {
+        await entry.local.model.unload()
+      }
+    } finally {
+      releaseModelFileHolds(modelId)
     }
 
     if (clearStorage && entry.local.path) {
-      const modelPath = entry.local.path
-      const modelFileName = path.basename(modelPath)
-      const shardInfo = detectShardedModel(modelFileName)
-
-      if (shardInfo.isSharded) {
-        // A local sharded model may sit in a folder with other files, so only
-        // its shards and tensors.txt go; a QVAC cache shard folder goes whole.
-        const modelFiles = [
-          ...generateShardFilenames(modelFileName),
-          `${shardInfo.baseFilename}.tensors.txt`
-        ]
-        for (const target of getShardedClearStorageTargets(modelPath, modelFiles)) {
-          await fsPromises.rm(target.path, {
-            recursive: target.kind === 'directory',
-            force: true
-          })
-          logger.info(`Sharded model storage cleared (${target.kind}): ${target.path}`)
-        }
-      } else {
-        const target = getClearStorageTarget(modelPath)
-        await fsPromises.rm(target.path, {
-          recursive: target.kind === 'directory',
-          force: true
-        })
-        if (target.kind === 'file') {
-          await fsPromises.rm(completeMarkerPath(target.path), { force: true })
-        }
-        logger.info(`Model storage cleared (${target.kind}): ${target.path}`)
-      }
+      await clearModelStorage(entry.local.path)
     }
 
     unregisterAddonLogger(modelId)
@@ -111,4 +95,49 @@ async function unloadModelLocked(params: UnloadModelParams): Promise<UnloadModel
   })
 
   return { released: true, unloaded: true }
+}
+
+async function clearModelStorage(modelPath: string): Promise<void> {
+  const rel = managedRelPath(sharedPathForLink(modelPath) ?? modelPath)
+  if (rel !== null) {
+    const unit = unitOf(rel)
+    // A download in progress has published files no app links yet, so only the link goes then.
+    const releaseModels = claimModelsForCleanup()
+    let result
+    try {
+      result = await removeUnitForApp(unit, { linkOnly: releaseModels === null })
+    } finally {
+      releaseModels?.()
+    }
+    if (result === 'in-use') {
+      logger.info(`Model storage kept: another process of this app has ${unit} loaded`)
+    } else if (result === 'kept') {
+      logger.info(
+        `Model storage released: another app or a download in progress still uses ${unit}`
+      )
+    } else {
+      logger.info(`Model storage cleared: ${unit}`)
+    }
+    return
+  }
+
+  const modelFileName = path.basename(modelPath)
+  const shardInfo = detectShardedModel(modelFileName)
+  if (shardInfo.isSharded) {
+    // A local sharded model may sit in a folder with other files, so only
+    // its shards and tensors.txt go.
+    const modelFiles = [
+      ...generateShardFilenames(modelFileName),
+      `${shardInfo.baseFilename}.tensors.txt`
+    ]
+    for (const target of getShardedClearStorageTargets(modelPath, modelFiles)) {
+      await fsPromises.rm(target.path, { recursive: target.kind === 'directory', force: true })
+      logger.info(`Sharded model storage cleared (${target.kind}): ${target.path}`)
+    }
+    return
+  }
+  const target = getClearStorageTarget(modelPath)
+  await fsPromises.rm(target.path, { recursive: target.kind === 'directory', force: true })
+  if (target.kind === 'file') await fsPromises.rm(completeMarkerPath(target.path), { force: true })
+  logger.info(`Model storage cleared (${target.kind}): ${target.path}`)
 }

@@ -250,6 +250,24 @@ export class BundleTargetNotInstalledError extends QvacErrorBase {
   }
 }
 
+export class BundleTargetUnsupportedError extends QvacErrorBase {
+  constructor(
+    target: string,
+    packageName: string,
+    installedVersion: string,
+    requiredRange: string,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_UNSUPPORTED,
+        [target, packageName, installedVersion, requiredRange],
+        cause
+      )
+    )
+  }
+}
+
 export class ReactNativeBareKitUnsupportedError extends QvacErrorBase {
   constructor(installedVersion: string, requiredRange: string, cause?: unknown) {
     super(
@@ -483,6 +501,18 @@ export class ModelLoadFailedError extends QvacErrorBase {
     super(
       createErrorOptions(
         SDK_SERVER_ERROR_CODES.MODEL_LOAD_FAILED,
+        details ? [details] : undefined,
+        cause
+      )
+    )
+  }
+}
+
+export class CleanupStorageFailedError extends QvacErrorBase {
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED,
         details ? [details] : undefined,
         cause
       )
