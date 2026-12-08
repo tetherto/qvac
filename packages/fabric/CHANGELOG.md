@@ -18,10 +18,11 @@
 ### Added
 
 - macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
-  `coreml-ffn: true` can run the Core ML FFN sidecar for Qwen3.5-0.8B to 9B
-  and Qwen3.8-27B on macOS 15+ and iOS 18+, for prompt batches of 256 or more
-  tokens. Other models, older OS versions and Intel Macs still log a warning
-  and run on Metal.
+  `coremlFfn: true` (the valueless `coreml-ffn` flag in llm-llamacpp's config)
+  can run the Core ML FFN sidecar for Qwen3.5-0.8B to 9B and Qwen3.8-27B on
+  macOS 15+ and iOS 18+, for prompt batches of 256 or more tokens. Other
+  models, older OS versions and Intel Macs still log a warning and run on
+  Metal.
 
 ## [0.37.0] - 2026-12-07
 
