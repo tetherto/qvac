@@ -137,13 +137,13 @@ const FLOW_MATCHING_NOISE = "flow matching needs a noise prior at t=1";
 // missing or empty buffer is rejected, and so is any other length, which
 // would otherwise read past the end of a short array. `why` finishes the
 // missing-noise message, saying what the model needs the noise for.
-function requireExactNoise(input, hparams, archName, why) {
+function requireExactNoise(input, hparams, architecture, why) {
     if (!input.noise ||
         !(input.noise instanceof Float32Array) ||
         input.noise.length === 0) {
         throw new QvacErrorAddonVla({
             code: ERR_CODES.INVALID_INPUT,
-            adds: `${archName} requires input.noise (Float32Array), ${why}`,
+            adds: `${architecture} requires input.noise (Float32Array), ${why}`,
         });
     }
     if (Number.isInteger(hparams.chunkSize) &&
