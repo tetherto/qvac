@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <inference-addon-cpp/ModelInterfaces.hpp>
@@ -93,8 +94,16 @@ public:
       const std::string& ggufPath, bool forceCpu = false,
       std::string backendsDir = {}, const VlaEmbodimentRequest& embodiment = {},
       const std::vector<std::string>& backendOverride = {})
-      : model_(createVlaModelFromGguf(
-            ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {
+      : VlaModel(createVlaModelFromGguf(
+            ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {}
+
+  // Wraps an already-built model. The GGUF constructor delegates here, and
+  // unit tests use it to drive process() with a fake IVlaModel.
+  explicit VlaModel(std::unique_ptr<IVlaModel> model)
+      : model_(std::move(model)) {
+    if (!model_) {
+      throw std::invalid_argument("VlaModel: model must not be null");
+    }
     // Canonical `backendDevice` encoding used across the inference addons
     // (LlamaModel, BertModel): 0 = CPU, 1 = GPU. Captured at load time so
     // `runtimeStats()` can report it without re-querying ggml.
