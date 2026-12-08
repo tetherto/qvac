@@ -8,13 +8,61 @@ import {
 } from '@/utils/tools/shared'
 import { parseHermesFormat } from '@/utils/tools/parsers/hermes'
 
-// A frame left open ends where the next one starts. Argument values are
-// skipped whole: GLM writes strings unescaped, markup included.
-const FRAME_REGEX =
-  /<tool_call>((?:<arg_value>[\s\S]*?<\/arg_value>|[\s\S])*?)(?:<\/tool_call>|(?=<tool_call>)|$)/g
+const OPEN_TAG = '<tool_call>'
 const ARG_KEY = '<arg_key>'
 const CLOSE_TAG = '</tool_call>'
+const VALUE_OPEN_REGEX = /<\/arg_key>\s*<arg_value>/g
+const VALUE_CLOSE = '</arg_value>'
+const NOT_GLM_BODY = /\s*[{<]/y
 const PAIR_REGEX = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/y
+
+type Frame = { match: string; body: string; closed: boolean }
+
+// Each `<tool_call>` frame; one left open ends where the next one starts. In a
+// GLM frame a value is skipped whole, as GLM writes strings unescaped, markup
+// included; a JSON or XML body has no values.
+function findFrames(text: string): Frame[] {
+  const frames: Frame[] = []
+  let at = text.indexOf(OPEN_TAG)
+  while (at !== -1) {
+    const from = at + OPEN_TAG.length
+    NOT_GLM_BODY.lastIndex = from
+    const glm = !NOT_GLM_BODY.test(text)
+    let i = from
+    let bodyEnd = text.length
+    let end = text.length
+    let closed = false
+    let close = -2
+    let next = -2
+    for (;;) {
+      // Searched again only once a skipped value passes them.
+      if (close !== -1 && close < i) close = text.indexOf(CLOSE_TAG, i)
+      if (next !== -1 && next < i) next = text.indexOf(OPEN_TAG, i)
+      VALUE_OPEN_REGEX.lastIndex = i
+      const value = glm ? VALUE_OPEN_REGEX.exec(text) : null
+      const stop = [close, next].filter((x) => x !== -1)
+      const first = stop.length > 0 ? Math.min(...stop) : -1
+      if (value && (first === -1 || value.index < first)) {
+        const valueEnd = text.indexOf(VALUE_CLOSE, VALUE_OPEN_REGEX.lastIndex)
+        // An unclosed value is left to the frame parser to report.
+        i = valueEnd === -1 ? VALUE_OPEN_REGEX.lastIndex : valueEnd + VALUE_CLOSE.length
+        continue
+      }
+      if (first === close && close !== -1) {
+        bodyEnd = close
+        end = close + CLOSE_TAG.length
+        closed = true
+      } else if (first !== -1) {
+        bodyEnd = next
+        end = next
+      }
+      break
+    }
+    frames.push({ match: text.slice(at, end), body: text.slice(from, bodyEnd), closed })
+    at = text.indexOf(OPEN_TAG, end)
+  }
+  return frames
+}
 
 // The template writes strings as they are and every other value as JSON.
 function coerceBySchemaType(raw: string, type: string): unknown {
@@ -90,12 +138,11 @@ export function parseGlmFormat(text: string, tools: Tool[]): ParserResult {
 
   // A frame cut off in its own close tag is complete; one cut off anywhere
   // else may be missing arguments.
-  const frames = Array.from(text.matchAll(FRAME_REGEX)).map((m) => {
-    const body = m[1]!
-    if (m[0].endsWith(CLOSE_TAG)) return { raw: m[0].trim(), body, complete: true }
+  const frames = findFrames(text).map(({ match, body, closed }) => {
+    if (closed) return { raw: match.trim(), body, complete: true }
     const tail = /<\/[a-z_]*$/.exec(body)?.[0] ?? ''
     return {
-      raw: m[0].trim(),
+      raw: match.trim(),
       body: body.slice(0, body.length - tail.length),
       complete: tail !== '' && CLOSE_TAG.startsWith(tail)
     }

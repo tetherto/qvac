@@ -2185,6 +2185,17 @@ test('a value with only const or enum in its schema keeps that type', (t) => {
   }
 })
 
+test('parseToolCalls(dialect=glm): a value tag inside a JSON frame does not swallow the next call', (t) => {
+  const json = '<tool_call>{"name":"get_weather","arguments":{"city":"<arg_value>"}}</tool_call>'
+  const text = json + glmCall('get_weather', { city: 'Paris' })
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(
+    toolCalls.map((c) => c.arguments),
+    [{ city: '<arg_value>' }, { city: 'Paris' }]
+  )
+})
+
 test('parseToolCalls(dialect=glm): arguments are repaired against the schema', (t) => {
   const tool: Tool = {
     type: 'function',
