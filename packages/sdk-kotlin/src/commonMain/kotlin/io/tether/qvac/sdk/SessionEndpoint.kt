@@ -82,6 +82,12 @@ suspend fun connectSession(
     )
 }
 
+/**
+ * How long [QvacSession.close] of a session from [connectSession] waits for the
+ * runtime to end its side of the connection before it closes the socket itself.
+ */
+internal val ENDPOINT_CLOSE_TIMEOUT: Duration = 2.seconds
+
 /** A connected byte stream to the socket a runtime listens on. */
 internal interface EndpointSocket {
     /** The bytes received. It ends or fails when the connection does. */
@@ -224,7 +230,10 @@ internal class EndpointConnection private constructor(
      * ends the connection, so a connect made right after finds the slot free.
      */
     override suspend fun close() {
-        if (!ended.value && runCatching { socket.endOutput() }.getOrDefault(false)) lostSignal.await()
+        if (!ended.value && runCatching { socket.endOutput() }.getOrDefault(false)) {
+            // A runtime that never ends its side would hold close() forever.
+            withTimeoutOrNull(ENDPOINT_CLOSE_TIMEOUT) { lostSignal.await() }
+        }
         abort()
     }
 

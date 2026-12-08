@@ -26,8 +26,10 @@ export const OWNER_HANDLE_ID = 'owner'
 export interface SessionConnection {
   readonly rpc: RPC
   /**
-   * Ends the connection and resolves once it has closed. The runtime closes
-   * the session and frees the connection's slot when the connection closes.
+   * Ends the connection and resolves once it has closed, or after
+   * `ENDPOINT_CLOSE_TIMEOUT_MS`, when it closes the socket itself. The runtime
+   * closes the session and frees the connection's slot when the connection
+   * closes.
    */
   end(): Promise<void>
   /** Resolves once the connection has errored or closed; the session has ended by then. */

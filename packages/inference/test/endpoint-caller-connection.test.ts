@@ -6,7 +6,7 @@ import Pipe from 'bare-pipe'
 import { connectSession, LOG_ID, type EndpointSession } from '@/index'
 import { bareEndpointCrypto } from '@/endpoint/bare-crypto'
 import { serveCallerConnection } from '@/endpoint/caller-connection'
-import { encodeSessionDescriptor } from '@/endpoint/protocol'
+import { ENDPOINT_CLOSE_TIMEOUT_MS, encodeSessionDescriptor } from '@/endpoint/protocol'
 import { handleCloseSession } from '@/handlers/session'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import {
@@ -33,17 +33,22 @@ interface Runtime {
   connect(grant?: string[]): Promise<EndpointSession>
 }
 
-async function startRuntime(t: {
-  teardown(fn: () => unknown, options?: { order?: number }): void
-}): Promise<Runtime> {
+async function startRuntime(
+  t: {
+    teardown(fn: () => unknown, options?: { order?: number }): void
+  },
+  allowHalfOpen = false
+): Promise<Runtime> {
   // Requests are served only once a plugin is registered.
   clearPlugins()
   registerPlugin(makeEndpointPlugin(() => {}))
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-'))
   const address = path.join(dir, 'rt')
   let open = 0
-  const server = Pipe.createServer({ allowHalfOpen: false }, (pipe) => {
+  const served: Pipe[] = []
+  const server = Pipe.createServer({ allowHalfOpen }, (pipe) => {
     open++
+    served.push(pipe)
     serveCallerConnection(pipe, {
       address,
       crypto: bareEndpointCrypto,
@@ -54,6 +59,7 @@ async function startRuntime(t: {
   const sessions: EndpointSession[] = []
   t.teardown(async () => {
     for (const session of sessions) await session.close()
+    for (const pipe of served) pipe.destroy()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     fs.rmSync(dir, { recursive: true, force: true })
     clearSessionTokens()
@@ -174,4 +180,14 @@ test('a caller connection ending mid-request leaves the other connections workin
   )
   t.is(runtime.open(), 1, 'the other connection keeps its slot')
   t.absent(otherEnded, 'the stream of the other connection keeps running')
+})
+
+test('close() closes the socket itself when the runtime never ends its side', async (t) => {
+  const runtime = await startRuntime(t, true)
+  const session = await runtime.connect()
+  const started = Date.now()
+  await within(session.close(), ENDPOINT_CLOSE_TIMEOUT_MS + 1000, 'close()')
+  t.ok(Date.now() - started >= ENDPOINT_CLOSE_TIMEOUT_MS - 50, 'close() waited for the runtime')
+  await within(session.closed, 1000, 'the socket to close')
+  t.pass('the socket is closed')
 })

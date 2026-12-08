@@ -5,7 +5,11 @@ import type { AbortSignalLike } from '@/schemas/abort-signal'
 import { responseSchema, type Request, type Response } from '@/schemas/index'
 import { bareEndpointCrypto } from '@/endpoint/bare-crypto'
 import { openCallerConnection, type CallerConnection } from '@/endpoint/handshake'
-import { ENDPOINT_CONNECT_TIMEOUT_MS, parseSessionDescriptor } from '@/endpoint/protocol'
+import {
+  ENDPOINT_CLOSE_TIMEOUT_MS,
+  ENDPOINT_CONNECT_TIMEOUT_MS,
+  parseSessionDescriptor
+} from '@/endpoint/protocol'
 
 export interface ConnectSessionOptions {
   /** Label of this program in the runtime's logs. */
@@ -231,7 +235,16 @@ function sessionOn({ socket: connection, rpc, session }: CallerConnection<Pipe>)
 
     async close() {
       connection.end()
-      await closed
+      // A runtime that never ends its side would hold close() forever.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const limit = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          connection.destroy()
+          resolve()
+        }, ENDPOINT_CLOSE_TIMEOUT_MS)
+      })
+      await Promise.race([closed, limit])
+      clearTimeout(timer)
     }
   }
 }

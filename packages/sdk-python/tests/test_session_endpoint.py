@@ -198,6 +198,36 @@ async def test_close_returns_once_the_runtime_has_ended_the_connection(
         await server.wait_closed()
 
 
+async def test_close_closes_the_socket_when_the_runtime_never_ends_its_side(
+    socket_path: str,
+):
+    if not hasattr(asyncio, "start_unix_server"):
+        pytest.skip("asyncio cannot serve a Unix socket on this platform")
+    served: list[asyncio.StreamWriter] = []
+
+    async def runtime(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        served.append(writer)
+        while await reader.read(65536):
+            pass
+
+    server = await asyncio.start_unix_server(runtime, socket_path)
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        transport = ep.EndpointTransport(reader, writer)
+        session = ep._session_on(transport, ep.ConnectedSession("s-1", (), "r1"))
+
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        await asyncio.wait_for(session.close(), ep.ENDPOINT_CLOSE_TIMEOUT + 1)
+        assert loop.time() - started >= ep.ENDPOINT_CLOSE_TIMEOUT - 0.05
+        assert writer.is_closing()
+    finally:
+        for peer in served:
+            peer.close()
+        server.close()
+        await server.wait_closed()
+
+
 def test_a_capacity_refusal_becomes_a_recoverable_connect_failure():
     error = reconstruct_error(
         {

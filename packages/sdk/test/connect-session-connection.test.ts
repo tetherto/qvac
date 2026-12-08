@@ -1,6 +1,7 @@
 import test from 'brittle'
 import net from 'node:net'
 import RPC from 'bare-rpc'
+import { ENDPOINT_CLOSE_TIMEOUT_MS } from '@qvac/inference/surface'
 import { connectionSessionRecord } from '@/client/connect-session'
 import { duplex, stream } from '@/client/rpc/rpc-client'
 import { createSessionHandle } from '@/client/session'
@@ -113,6 +114,16 @@ test('close() resolves only once the connection has closed', async function (t) 
   served.end()
   await within(closing, 2000, 'close() after the runtime ended the connection')
   t.ok(settled, 'close() resolves when the connection has closed')
+})
+
+test('close() closes the socket itself when the runtime never ends its side', async function (t) {
+  const listener = await startListener(t, true)
+  const { socket, session } = await connect(listener)
+
+  const started = Date.now()
+  await within(session.close(), ENDPOINT_CLOSE_TIMEOUT_MS + 1000, 'close()')
+  t.ok(Date.now() - started >= ENDPOINT_CLOSE_TIMEOUT_MS - 50, 'close() waited for the runtime')
+  t.ok(socket.destroyed, 'the socket is closed')
 })
 
 test('destroying or aborting one stream leaves the session and its connection working', async function (t) {

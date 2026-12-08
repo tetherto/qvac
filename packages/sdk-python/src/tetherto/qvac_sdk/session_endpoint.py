@@ -48,6 +48,9 @@ ENDPOINT_PROTOCOL = "qvac-runtime-endpoint"
 ENDPOINT_PROTOCOL_VERSION = 1
 ENDPOINT_CONNECT_TIMEOUT = 5.0
 """Seconds that connecting and the handshake get together by default."""
+ENDPOINT_CLOSE_TIMEOUT = 2.0
+"""Seconds `close()` waits for the runtime to end its side of the connection
+before it closes the socket itself."""
 
 _DESCRIPTOR_PREFIX = "qvac-session-"
 _NONCE_BYTES = 32
@@ -207,8 +210,9 @@ class EndpointTransport:
                 except OSError:
                     pass
                 else:
+                    # A runtime that never ends its side would hold close() forever.
                     with contextlib.suppress(Exception):
-                        await self.rpc.wait()
+                        await asyncio.wait_for(self.rpc.wait(), ENDPOINT_CLOSE_TIMEOUT)
         finally:
             await self.rpc.close()
 
@@ -398,6 +402,7 @@ async def mint_session_token(
 
 
 __all__ = [
+    "ENDPOINT_CLOSE_TIMEOUT",
     "ENDPOINT_CONNECT_TIMEOUT",
     "EndpointTransport",
     "SessionDescriptor",

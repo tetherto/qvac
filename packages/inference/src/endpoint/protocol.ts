@@ -24,6 +24,12 @@ export const ENDPOINT_PROVE = '__endpointProve'
 export const ENDPOINT_CONNECT_TIMEOUT_MS = 5000
 
 /**
+ * A caller's `close()` waits this long for the runtime to end its side of the
+ * connection, then closes the socket itself.
+ */
+export const ENDPOINT_CLOSE_TIMEOUT_MS = 2000
+
+/**
  * Caller connections a runtime keeps open at once, with or without a session.
  * It answers the first request of a further one with
  * `EndpointConnectFailedError` (reason `capacity`) and ends it; while as many

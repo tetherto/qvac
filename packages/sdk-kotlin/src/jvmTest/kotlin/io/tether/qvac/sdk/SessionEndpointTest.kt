@@ -15,6 +15,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -86,6 +88,20 @@ class SessionEndpointTest {
 
         runtime.dropConnection()
         closing.await()
+    }
+
+    @Test
+    fun closeClosesTheSocketItselfWhenTheRuntimeNeverEndsItsSide() = withRuntime(
+        holdOpen = CompletableDeferred(),
+    ) { runtime ->
+        val session = connectSession(runtime.descriptor)
+
+        val started = System.nanoTime()
+        withTimeout(ENDPOINT_CLOSE_TIMEOUT + 1.seconds) { session.close() }
+        val elapsed = (System.nanoTime() - started).nanoseconds
+        assertTrue(elapsed >= ENDPOINT_CLOSE_TIMEOUT - 50.milliseconds, "close() returned after $elapsed")
+        val error = assertFailsWith<QvacSessionClosedException> { session.call(buildJsonObject { put("type", "heartbeat") }) }
+        assertEquals("closed", error.reason)
     }
 
     @Test

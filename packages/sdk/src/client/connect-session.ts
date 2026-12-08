@@ -1,5 +1,6 @@
 import type RPC from 'bare-rpc'
 import {
+  ENDPOINT_CLOSE_TIMEOUT_MS,
   ENDPOINT_CONNECT_TIMEOUT_MS,
   openCallerConnection,
   parseSessionDescriptor
@@ -71,6 +72,7 @@ export async function connectSession(
 /** The socket of a caller connection, as `#rpc` opens it. */
 export interface EndpointSocket {
   end(): void
+  destroy(): void
   on(event: 'error', listener: (error: Error) => void): unknown
   once(event: 'close', listener: () => void): unknown
 }
@@ -94,9 +96,18 @@ export function connectionSessionRecord(
   })
   const record = createSessionRecord(sessionId, Promise.resolve(), {
     rpc,
-    end: () => {
+    end: async () => {
       socket.end()
-      return closed
+      // A runtime that never ends its side would hold close() forever.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const limit = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          socket.destroy()
+          resolve()
+        }, ENDPOINT_CLOSE_TIMEOUT_MS)
+      })
+      await Promise.race([closed, limit])
+      clearTimeout(timer)
     },
     lost
   })
