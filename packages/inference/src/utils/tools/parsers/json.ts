@@ -3,6 +3,7 @@ import {
   acceptToolCall,
   isBrokenJsonCall,
   isValidToolCall,
+  opensLikeCall,
   splitJsonObjects,
   withObjectArguments,
   type ParserResult
@@ -60,7 +61,8 @@ function parseCallObject(text: string, tools: Tool[]) {
 // or `,` as Llama 3.x writes parallel calls. Llama's `"parameters"` is read as
 // `"arguments"`. A malformed call among them is an error beside the others.
 // Several objects are calls only when each names a declared tool, as the
-// streaming normalizer decides it; a lone call to an unknown tool is reported.
+// streaming normalizer decides it. A lone call to an unknown tool is an error
+// here, but the stream shows it as text, as it does a framed one.
 export function parseLlamacppFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
@@ -71,7 +73,7 @@ export function parseLlamacppFormat(text: string, tools: Tool[]): ParserResult {
   const notCalls = calls.some(({ raw, item }) =>
     item === undefined
       ? !isBrokenJsonCall(raw, tools)
-      : several && !tools.some((tool) => tool.name === item.name)
+      : !opensLikeCall(raw) || (several && !tools.some((tool) => tool.name === item.name))
   )
   if (calls.length === 0 || notCalls) {
     return { matched: false, toolCalls, errors }

@@ -8,8 +8,10 @@ import {
 } from '@/utils/tools/shared'
 import { parseHermesFormat } from '@/utils/tools/parsers/hermes'
 
-// A frame left open ends where the next one starts.
-const FRAME_REGEX = /<tool_call>([\s\S]*?)(?:<\/tool_call>|(?=<tool_call>)|$)/g
+// A frame left open ends where the next one starts. Argument values are
+// skipped whole: GLM writes strings unescaped, markup included.
+const FRAME_REGEX =
+  /<tool_call>((?:<arg_value>[\s\S]*?<\/arg_value>|[\s\S])*?)(?:<\/tool_call>|(?=<tool_call>)|$)/g
 const ARG_KEY = '<arg_key>'
 const CLOSE_TAG = '</tool_call>'
 const PAIR_REGEX = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/y
@@ -63,7 +65,13 @@ function parseFrame(
     if (!pair) return { error: 'GLM tool call has an <arg_key> without a closed <arg_value>' }
     const key = pair[1]!.trim()
     try {
-      args[key] = coerceArgValue(pair[2]!, properties[key])
+      // Defined, not assigned: a `__proto__` key is an argument like any other.
+      Object.defineProperty(args, key, {
+        value: coerceArgValue(pair[2]!, properties[key]),
+        enumerable: true,
+        writable: true,
+        configurable: true
+      })
     } catch (err) {
       return { error: `${key}: ${err instanceof Error ? err.message : String(err)}` }
     }

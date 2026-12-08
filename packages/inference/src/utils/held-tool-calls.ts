@@ -16,6 +16,9 @@ export function createHeldToolCalls() {
     get active() {
       return calls.length > 0
     },
+    get size() {
+      return calls.length
+    },
     // A closed frame joins the group: its text and the calls parsed from it.
     hold(text: string, frameCalls: readonly ToolCall[]) {
       raw += text

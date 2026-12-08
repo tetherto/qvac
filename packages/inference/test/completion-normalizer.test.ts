@@ -1956,6 +1956,130 @@ test('GLM and DSML streaming: <think> text inside an argument value is kept', (t
   }
 })
 
+test('GLM streaming: frame markup inside a string argument is part of it', (t) => {
+  for (const msg of ['Use <tool_call> here', 'Close with </tool_call> then']) {
+    const text = `<tool_call>echo<arg_key>msg</arg_key><arg_value>${msg}</arg_value></tool_call>`
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, 'glm', size)
+      t.alike(out.calls, [['echo', { msg }]], `${msg} size=${size}`)
+      t.alike(out.errors, [], `${msg} size=${size}`)
+      t.is(out.content, '', `${msg} size=${size}`)
+    }
+  }
+})
+
+test('GLM streaming: a close tag inside a value is part of it under the hermes dialect', (t) => {
+  const msg = 'Close with </tool_call> then'
+  const text = `<tool_call>echo<arg_key>msg</arg_key><arg_value>${msg}</arg_value></tool_call>`
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(out.calls, [['echo', { msg }]], `size=${size}`)
+    t.alike(out.errors, [], `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
+})
+
+test('hermes streaming: a value tag inside a JSON frame string does not hide the close', (t) => {
+  const msg = 'Wrap it in <arg_value> tags'
+  const text = `<tool_call>{"name": "echo", "arguments": {"msg": "${msg}"}}</tool_call>\nDone.`
+  for (const dialect of ['hermes', 'glm'] as const) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, dialect, size)
+      const label = `${dialect} size=${size}`
+      if (dialect === 'hermes') {
+        t.alike(out.calls, [['echo', { msg }]], label)
+        t.is(out.content, '\nDone.', label)
+      } else {
+        // GLM ends the turn at a call, so text after one makes it an example.
+        t.alike(out.calls, [], label)
+        t.is(out.content, text, label)
+      }
+    }
+  }
+})
+
+test('hermes streaming: a value tag not after a key does not hide the close', (t) => {
+  const text = '<tool_call>echo {"msg": "Wrap it in <arg_value> tags"}</tool_call>\nDone.'
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.ok(out.content.endsWith('</tool_call>\nDone.'), `size=${size}`)
+    t.ok(
+      out.errors.every(
+        (e) =>
+          e.type === 'toolError' && e.error.message !== 'Incomplete tool call frame at stream end'
+      ),
+      `the frame closed at its close tag, size=${size}`
+    )
+  }
+})
+
+test('hermes streaming: a value tag inside a Qwen XML frame does not hide the close', (t) => {
+  const msg = 'Wrap it in <arg_value> tags'
+  const text = `<tool_call>\n<function=echo>\n<parameter=msg>\n${msg}\n</parameter>\n</function>\n</tool_call>\nDone.`
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(out.calls, [['echo', { msg }]], `size=${size}`)
+    t.is(out.content, '\nDone.', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: reasoning shown as text between calls stays between them', (t) => {
+  const call = (city: string) => `{"name": "get_weather", "parameters": {"city": "${city}"}}`
+  const text = `${call('a')}<think>r</think>${call('b')}<think>s</think>${call('c')}`
+  for (const size of PIECE_SIZES) {
+    const n = createCompletionNormalizer(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      })
+    )
+    const pieces: string[] = []
+    for (let i = 0; i < text.length; i += size) pieces.push(text.slice(i, i + size))
+    const events = [...pushAll(n, pieces), ...n.finish({ stopReason: 'eos' })]
+    const order = events.flatMap((e) =>
+      e.type === 'toolCall'
+        ? [String(e.call.arguments.city)]
+        : e.type === 'contentDelta'
+          ? [e.text]
+          : []
+    )
+    t.alike(order, ['a', '<think>r</think>', 'b', '<think>s</think>', 'c'], `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: an envelope with an undeclared call makes the declared one', (t) => {
+  const text =
+    '{"tool_calls": [{"name": "get_weather", "arguments": {"city": "Tokyo"}}, {"name": "nope", "arguments": {}}]}'
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'json', size)
+    t.alike(out.calls, [['get_weather', { city: 'Tokyo' }]], `size=${size}`)
+    t.is(out.errors.length, 1, `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: an object whose first key is not a call key is text however it is split', (t) => {
+  const text = '{"index": 0, "name": "get_weather", "arguments": {"city": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(text, 'hermes', size)
+    t.alike(out.calls, [], `size=${size}`)
+    t.is(out.content, text, `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: a call before reasoning the turn ends in is made', (t) => {
+  const text = '{"name": "get_weather", "parameters": {"city": "Paris"}}<think>more'
+  for (const captureThinking of [true, false]) {
+    const { toolCalls } = parseToolCalls(text, [GET_WEATHER_TOOL], 'hermes')
+    t.is(toolCalls.length, 1, `final parse, captureThinking=${captureThinking}`)
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, 'hermes', size, [GET_WEATHER_TOOL], captureThinking)
+      t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
+    }
+  }
+})
+
 test('Llama 3.x streaming: the json dialect holds bare calls too', (t) => {
   for (const size of PIECE_SIZES) {
     const out = replayCalls(TEMPLATE_CALLS[2]!.two, 'json', size)
@@ -2053,6 +2177,19 @@ test('bare JSON streaming: reasoning not captured after or between calls keeps t
       t.alike(example.calls, [], `size=${size}: ${text}`)
       t.is(example.content, text, `size=${size}: ${text}`)
     }
+  }
+})
+
+test('bare JSON streaming: a cut-off object after a call is a call only if its key can be', (t) => {
+  const call = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  for (const size of PIECE_SIZES) {
+    for (const tail of ['{"answer"', '{"ans', '{"answer": 4']) {
+      const out = replayCalls(call + tail, 'hermes', size)
+      t.alike(out.calls, [], `size=${size}: ${tail}`)
+      t.is(out.content, call + tail, `size=${size}: ${tail}`)
+    }
+    const cut = replayCalls(`${call}{"na`, 'hermes', size)
+    t.alike(cut.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
   }
 })
 
@@ -2212,6 +2349,27 @@ test('bare JSON streaming: a long open call is not rescanned on every token', (t
   const events = [...n.push('"}}'), ...n.finish({ stopReason: 'eos' })]
   t.ok(Date.now() - started < 1000, 'linear in the answer length')
   t.is(events.filter((e) => e.type === 'toolCall').length, 1)
+})
+
+test('bare JSON streaming: the frame size limit applies to each call, not to all held calls', (t) => {
+  const msg = 'a'.repeat(Math.ceil(MAX_TOOL_FRAME_CHARS * 0.6))
+  const call = `{"name": "echo", "arguments": {"msg": "${msg}"}}`
+  const out = replayCalls(`${call}; ${call}`, 'hermes', 65_536)
+  t.is(out.calls.length, 2)
+  t.is(out.content, '')
+})
+
+test('bare JSON streaming: a model-written id that is not a string is replaced', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const events = [
+    ...n.push('{"id": 7, "name": "get_weather", "arguments": {"city": "Paris"}}'),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+  const calls = events.flatMap((e) => (e.type === 'toolCall' ? [e.call] : []))
+  t.is(calls.length, 1)
+  t.is(typeof calls[0]!.id, 'string')
 })
 
 test('bare JSON streaming: braces inside a long open call do not force rescans', (t) => {

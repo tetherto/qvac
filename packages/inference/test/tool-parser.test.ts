@@ -171,6 +171,27 @@ test('bare call inside reasoning that never closes is not a call', (t) => {
   t.is(toolCalls.length, 0)
 })
 
+test('bare call before reasoning that never closes is a call', (t) => {
+  const text = '{"name":"get_weather","parameters":{"city":"Paris"}}<think>more'
+  const { toolCalls } = parseToolCalls(text, [getWeatherTool], 'hermes')
+  t.alike(
+    toolCalls.map((c) => c.arguments),
+    [{ city: 'Paris' }]
+  )
+})
+
+test('bare JSON object whose first key is not a call key is not a call', (t) => {
+  for (const text of [
+    '{"index": 0, "name": "get_weather", "arguments": {"city": "Paris"}}',
+    '{"type": "report", "name": "get_weather", "arguments": {"city": "Paris"}}'
+  ]) {
+    for (const dialect of ['hermes', 'json'] as const) {
+      const { toolCalls } = parseToolCalls(text, [getWeatherTool], dialect)
+      t.is(toolCalls.length, 0, `${dialect}: ${text}`)
+    }
+  }
+})
+
 test('two distinct tool calls outside think → both parsed', (t) => {
   const text = `<think>
 Planning two calls.
@@ -2107,6 +2128,60 @@ test('GLM call without arguments to a namespaced tool, under the hermes dialect'
       ['fs:list'],
       String(dialect)
     )
+  }
+})
+
+test('parseToolCalls(dialect=glm): frame markup inside a string argument is part of it', (t) => {
+  const echoTool: Tool = {
+    type: 'function',
+    name: 'echo',
+    description: 'Echo',
+    parameters: { type: 'object', properties: { msg: { type: 'string' } }, required: ['msg'] }
+  }
+  for (const msg of [
+    'Use <tool_call> here',
+    'Close with </tool_call> then',
+    '<tool_call>x</tool_call>'
+  ]) {
+    const text =
+      `<tool_call>echo<arg_key>msg</arg_key><arg_value>${msg}</arg_value></tool_call>\n` +
+      glmCall('get_weather', { city: 'Paris' })
+    const { toolCalls, errors } = parseToolCalls(text, [...glmTools, echoTool], 'glm')
+    t.alike(errors, [], msg)
+    t.alike(
+      toolCalls.map((c) => [c.name, c.arguments]),
+      [
+        ['echo', { msg }],
+        ['get_weather', { city: 'Paris' }]
+      ],
+      msg
+    )
+  }
+})
+
+test('a value with only const or enum in its schema keeps that type', (t) => {
+  const tool: Tool = {
+    type: 'function',
+    name: 'pick',
+    description: 'Pick',
+    parameters: {
+      type: 'object',
+      properties: { code: { const: '123' }, level: { enum: ['1', '2'] }, n: { const: 7 } },
+      required: ['code']
+    }
+  }
+  const args = { code: '123', level: '2', n: 7 }
+  const calls: Array<[ToolDialect, string]> = [
+    ['glm', glmCall('pick', args)],
+    [
+      'qwen35',
+      '<tool_call>\n<function=pick>\n<parameter=code>\n123\n</parameter>\n<parameter=level>\n2\n</parameter>\n<parameter=n>\n7\n</parameter>\n</function>\n</tool_call>'
+    ]
+  ]
+  for (const [dialect, text] of calls) {
+    const { toolCalls, errors } = parseToolCalls(text, [tool], dialect)
+    t.alike(errors, [], dialect)
+    t.alike(toolCalls[0]?.arguments, args, dialect)
   }
 })
 

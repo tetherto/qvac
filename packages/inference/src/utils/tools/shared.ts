@@ -7,8 +7,13 @@ export type ParserResult = {
   errors: ToolCallError[]
 }
 
+function jsonTypeOf(value: unknown) {
+  if (value === null) return 'null'
+  return Array.isArray(value) ? 'array' : typeof value
+}
+
 // A parameter's candidate types in declaration order, `null` excluded. Type
-// arrays and `anyOf`/`oneOf` branches are flattened; a branch with only `enum`
+// arrays and `anyOf`/`oneOf` branches are flattened; one with only `enum` or `const`
 // contributes the types of its values.
 export function parameterTypes(schema: unknown): string[] {
   if (!schema || typeof schema !== 'object') return []
@@ -29,7 +34,9 @@ export function parameterTypes(schema: unknown): string[] {
   else if (Array.isArray(anyOf) || Array.isArray(oneOf)) {
     types = ((Array.isArray(anyOf) ? anyOf : oneOf) as unknown[]).flatMap(parameterTypes)
   } else if (Array.isArray(enumValues)) {
-    types = enumValues.map((v) => (v === null ? 'null' : typeof v))
+    types = enumValues.map(jsonTypeOf)
+  } else if ('const' in schema) {
+    types = [jsonTypeOf((schema as { const: unknown }).const)]
   }
   const names = types.filter((t): t is string => typeof t === 'string' && t !== 'null')
   return [...new Set(names)]
@@ -176,6 +183,28 @@ export function decodeJsonStringBody(body: string): string {
   }
 }
 
+// Keys a bare call can open with; any other first key is an answer. Llama 3.x
+// sometimes opens with `"type": "function"`, so `type` must be that.
+export const CALL_FIRST_KEYS: ReadonlySet<string> = new Set([
+  'name',
+  'arguments',
+  'parameters',
+  'id',
+  'type',
+  'tool_calls'
+])
+const FIRST_ENTRY = /^\s*\{\s*"((?:[^"\\]|\\.)*)"\s*:\s*(?:"((?:[^"\\]|\\.)*)")?/
+
+// Whether a bare JSON object opens like a call. The streaming normalizer shows
+// any other object as text before it closes, so the parser must not make it.
+export function opensLikeCall(raw: string): boolean {
+  const entry = FIRST_ENTRY.exec(raw)
+  if (!entry) return false
+  const key = decodeJsonStringBody(entry[1]!)
+  if (key !== 'type') return CALL_FIRST_KEYS.has(key)
+  return entry[2] !== undefined && decodeJsonStringBody(entry[2]) === 'function'
+}
+
 const NAMED_CALL_HEAD = /^\{\s*"name"\s*:\s*"((?:[^"\\]|\\.)*)"/
 
 // A closed object that opens as a call to a declared tool but is not valid
@@ -227,7 +256,11 @@ export function acceptToolCall(
   if (!validation.isValid && validation.error) return { error: { ...validation.error, raw } }
   return {
     call: {
-      id: decoded.id || generateStableToolCallId(decoded.name, args),
+      // A model-written `id` can be any JSON value; only a string is kept.
+      id:
+        typeof decoded.id === 'string' && decoded.id
+          ? decoded.id
+          : generateStableToolCallId(decoded.name, args),
       name: decoded.name,
       arguments: args,
       raw

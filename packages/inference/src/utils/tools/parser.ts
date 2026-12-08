@@ -17,10 +17,10 @@ import { parseGlmFormat } from '@/utils/tools/parsers/glm'
 const THINKING_BLOCK_REGEX = /<think>[\s\S]*?<\/think>/iy
 
 // `text` without its `<think>` blocks, except one inside a top-level JSON
-// object: there the tags are part of a string argument.
+// object: there the tags are part of a string argument. Reasoning the turn
+// ended in goes too, as the stream keeps calls held across it.
 function stripThinkingOutsideJson(text: string): string {
   let out = ''
-  let thinkingCloses = true
   let i = 0
   while (i < text.length) {
     const ch = text[i]!
@@ -31,14 +31,13 @@ function stripThinkingOutsideJson(text: string): string {
       i = end
       continue
     }
-    if (ch === '<' && thinkingCloses) {
+    if (ch === '<') {
       THINKING_BLOCK_REGEX.lastIndex = i
       if (THINKING_BLOCK_REGEX.test(text)) {
         i = THINKING_BLOCK_REGEX.lastIndex
         continue
       }
-      // No close tag after an opener here means none after a later one.
-      thinkingCloses = !/^<think>/i.test(text.slice(i, i + 7))
+      if (/^<think>/i.test(text.slice(i, i + 7))) return out
     }
     out += ch
     i++
