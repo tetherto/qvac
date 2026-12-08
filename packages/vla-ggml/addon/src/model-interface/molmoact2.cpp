@@ -118,7 +118,7 @@ constexpr float U8_MAX = 255.0f;
 constexpr int MAX_LAYERS = 512;
 constexpr int MAX_DIM = 65536;
 constexpr int MAX_VOCAB = 1 << 22;
-constexpr int MAX_CAMERAS = 16;
+constexpr int MAX_CAMERAS = MOLMOACT2_MAX_CAMERAS;
 constexpr int MAX_FLOW_STEPS = 1000;
 // The frequency spacing divides by dim / 2 - 1, so dim / 2 must be at least 2.
 constexpr int MIN_TIME_EMBED_DIM = 4;

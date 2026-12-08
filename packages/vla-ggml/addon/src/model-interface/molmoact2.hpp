@@ -23,6 +23,10 @@
 
 namespace qvac_lib_infer_vla_ggml {
 
+// Most cameras one request may name or one infer() may take. A sanity bound
+// far above any MolmoAct2 embodiment; public so the tests can step past it.
+constexpr int MOLMOACT2_MAX_CAMERAS = 16;
+
 // Every value comes from the `molmoact2.*` GGUF KVs; a missing key fails the
 // load rather than falling back to a default.
 struct MolmoAct2Hparams {

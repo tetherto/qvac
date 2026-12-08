@@ -76,6 +76,8 @@ double percentile(std::vector<double> v, double p) {
 TEST(MolmoAct2ExpertHelpers, TimeEmbeddingIsSinThenCos) {
   constexpr int dim = 8;
   constexpr int half = dim / 2;
+  // AE_TIME_MAX_PERIOD in scripts/convert_molmoact2_to_gguf.py, the
+  // log(10000) of SinusoidalTimeEmbedding in modeling_molmoact2.py.
   constexpr float maxPeriod = 10000.0f;
   constexpr float t = 0.3f;
   const std::vector<float> emb =
@@ -152,8 +154,8 @@ TEST(MolmoAct2ExpertHelpers, ResolveNormTagSelectsByTagOnly) {
   constexpr int droidCameras = 3;
   constexpr int bridgeCameras = 1;
   constexpr int cameraOverride = 2;
-  // Above MAX_CAMERAS (16) in molmoact2.cpp.
-  constexpr int tooManyCameras = 17;
+  constexpr int tooManyCameras =
+      qvac_lib_infer_vla_ggml::MOLMOACT2_MAX_CAMERAS + 1;
   constexpr size_t droid = 0;
   constexpr size_t bridge = 1;
   constexpr size_t noCameraList = 2;
