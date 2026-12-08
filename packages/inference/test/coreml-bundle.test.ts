@@ -299,6 +299,21 @@ test('Core ML bundle: a folder needs whole chunks and nothing else', async (t) =
   )
 })
 
+test('Core ML bundle: a folder holds the chunks the engine loads, numbered from 1 without a gap', async (t) => {
+  const folder = getCoremlBundle('s3', `${FLUX_ROOT}klein4b_512/`)!
+  const chunk = (name: string) => entries(`${folder.bundlePath}/${name}`, CHUNK_COMPONENTS)
+  const staged = async (...names: string[]) =>
+    findRegistryCoremlBundleSet(client(names.flatMap(chunk)), folder)
+
+  t.ok(await staged('chunk1.mlmodelc', 'chunk2.mlmodelc', 'chunk3.mlmodelc'))
+  t.ok(await staged('klein_Chunk1.mlmodelc', 'klein_Chunk2.mlmodelc'), 'any one prefix, any case')
+  t.absent(await staged('chunk1.mlmodelc', 'chunk3.mlmodelc'), 'a missing middle chunk')
+  t.absent(await staged('chunk2.mlmodelc', 'chunk3.mlmodelc'), 'no chunk 1')
+  t.absent(await staged('chunk1.mlmodelc', 'chunk01.mlmodelc'), 'a chunk numbered twice')
+  t.absent(await staged('a_chunk1.mlmodelc', 'b_chunk2.mlmodelc'), 'chunks of two models')
+  t.absent(await staged('chunk1.mlmodelc', 'decoder.mlmodelc'), 'a bundle that is not a chunk')
+})
+
 test('Core ML bundle: the catalog lists the SDXL chunk folder', (t) => {
   const folder = getCoremlBundle(
     's3',
@@ -332,6 +347,14 @@ test('Core ML bundle: a staged folder is found again without the registry', asyn
   const wrongPrimary = { ...set!, primaryKey: 'chunk2.mlmodelc/coremldata.bin' }
   await writeCachedCoremlBundleSet(wrongPrimary, cacheDir)
   t.absent(await readCachedCoremlBundleSet(folder, cacheDir), 'the first chunk is the primary')
+
+  // Whole chunks, but the engine would refuse the folder at chunk 3.
+  const missingMiddle = {
+    ...set!,
+    files: set!.files.filter((file) => !file.key.startsWith('chunk3.mlmodelc/'))
+  }
+  await writeCachedCoremlBundleSet(missingMiddle, cacheDir)
+  t.absent(await readCachedCoremlBundleSet(folder, cacheDir), 'a missing middle chunk is refused')
 })
 
 test('Core ML bundle: the loader returns the bundle directory inside its set', (t) => {

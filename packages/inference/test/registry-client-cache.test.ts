@@ -29,6 +29,8 @@ import {
   startOrJoinDownload
 } from '@/handlers/load-model/download-manager'
 import { acquireDownloadLock } from '@/handlers/load-model/download-lock'
+import { createResolveSession } from '@/handlers/load-model/resolve-session'
+import { attachModelFileHolds, releaseModelFileHolds } from '@/runtime/model-file-holds'
 
 type DownloadOptions = { signal?: { aborted: boolean }; clearBlocksOnCancel?: () => boolean }
 
@@ -296,6 +298,83 @@ test('deleteCache({ modelSrc }): a downloaded folder of Core ML chunks leaves no
   t.is(response.success, true)
   t.absent(fs.existsSync(path.dirname(folderDir)), 'the folder and its saved listing are gone')
   t.alike(blockOffsets(cleared), [0, 1, 2, 3], 'cleared every chunk block')
+})
+
+test('deleteCache({ modelSrc }): a Core ML sidecar folder of a loaded model is kept until it unloads', async (t) => {
+  stubClient(t, {
+    findModels: async () => folderListing,
+    getModel: async () => null,
+    downloadBlob: async (blob: { blockOffset: number }, opts: { outputFile: string }) => {
+      fs.writeFileSync(opts.outputFile, componentBytes(FOLDER_COMPONENTS[blob.blockOffset]!))
+    },
+    clearBlob: async () => {}
+  })
+  const { diffusionPlugin } = await import('@/plugins/builtin/sdcpp-generation/plugin')
+
+  // The load handler resolves the sidecars through its session and keeps the
+  // session's marks with the loaded model until it unloads.
+  const session = createResolveSession({ profilingEnabled: false })
+  const resolved = await diffusionPlugin.resolveConfig!(
+    {
+      mode: 'diffusion',
+      prediction: 'flux2_flow',
+      // The source a caller writes: the plugin adds the folder's trailing slash.
+      coremlDiffusionModelSrc: `registry://s3/${FOLDER_PATH}`
+    },
+    {
+      ...session.createResolveContext('registry://hf/flux-2-klein-4b.gguf', 'sdcpp-generation'),
+      platform: 'darwin'
+    }
+  )
+  const folderDir = (resolved.artifacts as Record<string, string>)['coremlDiffusionModelPath']!
+  t.ok(fs.existsSync(path.join(folderDir, 'chunk1.mlmodelc', 'coremldata.bin')), 'staged')
+  attachModelFileHolds('flux-coreml-model', session.takeFileHolds())
+  t.teardown(() => releaseModelFileHolds('flux-coreml-model'))
+
+  const whileLoaded = await handleDeleteCache({
+    type: 'deleteCache',
+    modelSrc: `registry://s3/${FOLDER_PATH}/`
+  })
+  t.absent(whileLoaded.success, 'refused while the model is loaded')
+  t.ok(whileLoaded.error?.includes('is loaded'), whileLoaded.error)
+  t.ok(fs.existsSync(path.join(folderDir, 'chunk2.mlmodelc', 'coremldata.bin')), 'nothing removed')
+
+  releaseModelFileHolds('flux-coreml-model')
+  const afterUnload = await handleDeleteCache({
+    type: 'deleteCache',
+    modelSrc: `registry://s3/${FOLDER_PATH}/`
+  })
+  t.ok(afterUnload.success, afterUnload.error)
+  t.absent(fs.existsSync(folderDir), 'removed once unloaded')
+})
+
+test('downloadModelFromRegistry: a folder of Core ML chunks and a file of its name never share a download', async (t) => {
+  stubClient(t, {
+    findModels: async () => folderListing,
+    getModel: async () => null,
+    downloadBlob: async (blob: { blockOffset: number }, opts: { outputFile: string }) => {
+      fs.writeFileSync(opts.outputFile, componentBytes(FOLDER_COMPONENTS[blob.blockOffset]!))
+    }
+  })
+  const folderDir = getCoremlBundleDir(getCoremlBundle('s3', `${FOLDER_PATH}/`)!)
+  const request = (kind: 'folder' | 'file') =>
+    downloadModelFromRegistry(kind === 'folder' ? `${FOLDER_PATH}/` : FOLDER_PATH, 's3').then(
+      (resolved) => ({ kind, resolved }),
+      (error: Error) => ({ kind, error: error.message })
+    )
+
+  for (const order of [['folder', 'file'] as const, ['file', 'folder'] as const]) {
+    // Both start in the same tick, so a shared key would join them.
+    const results = await Promise.all(order.map(request))
+    const folder = results.find((result) => result.kind === 'folder')!
+    const file = results.find((result) => result.kind === 'file')!
+    t.is(
+      'resolved' in folder ? folder.resolved : folder.error,
+      folderDir,
+      `${order.join(' then ')}: the folder request stages the folder`
+    )
+    t.ok('error' in file, `${order.join(' then ')}: the file request does not get the folder`)
+  }
 })
 
 test('deleteCache({ modelSrc }): rejects a source that is not registry://', async (t) => {

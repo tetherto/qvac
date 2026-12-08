@@ -118,14 +118,18 @@ and `taesdModelPath` artifacts, which become the addon's `files.coremlDiffusion`
 `.mlmodelc` chunks, or the `registry://` address of one. The registry loader
 treats an address ending in `.mlmodelc` as a bundle and one ending in `/` as a
 folder whose entries must all be `<chunk>.mlmodelc/…` bundles with their root
-`coremldata.bin`; the plugin adds that slash to a sidecar address whose last
-segment has no extension, so `…/klein4b_512` names the folder. The loader stages
+`coremldata.bin`, named `<prefix>chunk<k>.mlmodelc` with one prefix and `k`
+numbered 1, 2, … without a gap, as the diffusion engine loads them; the plugin
+adds that slash to a sidecar address whose last segment has no extension, so
+`…/klein4b_512` names the folder. The loader stages
 every component with its layout, from the catalog's listing, the listing saved
 by an earlier download, or the live registry's, and returns the directory;
 `deleteCache` takes the same spelling. HTTP and `pear://` sidecar sources, the
 sidecars off macOS and iOS, a Core ML text encoder without `llmModelSrc` (whose
 GGUF still tokenizes the prompt), and all these sources outside image diffusion
-are refused before any download. The plugin never sets `prediction`, which
+are refused before any sidecar download. The primary model's download starts
+alongside these checks, so it may already be under way when they refuse a load;
+the refused load cancels it. The plugin never sets `prediction`, which
 belongs to the UNet export (`'eps'` for the SD 2.1-base sidecar on SD 2.1). A
 diffusion request with a `lora` is refused on a Core ML denoiser, and a load with
 any sidecar gets an `unknown` fit verdict without running the fitter. A FLUX.2

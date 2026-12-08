@@ -37,6 +37,9 @@ export type CoremlBundle = {
 const CACHE_METADATA_NAME = '.coreml-bundle.json'
 const ROOT_COMPONENT = 'coremldata.bin'
 const CHUNK_PATTERN = /^([^/]+\.mlmodelc)\/(.+)$/
+// How the diffusion engine names a folder's chunks (`sd_coreml::find_chunks`):
+// `<prefix>chunk<k>.mlmodelc`, case-insensitive, one prefix for the folder.
+const NATIVE_CHUNK_PATTERN = /^(.*)chunk([0-9]+)\.mlmodelc$/i
 const logger = getEngineLogger()
 
 const cachedFileSchema = z.object({
@@ -100,11 +103,38 @@ function componentOf(bundle: CoremlBundle, registryPath: string): string | undef
 type BundleFile = Omit<CompanionSetFile, 'key' | 'targetName'> & { component: string }
 
 /**
+ * A folder's chunks in the order the diffusion engine loads them, or
+ * `undefined` when it would refuse the folder: the engine opens chunk 1, 2, …
+ * of one prefix and fails on a gap, so a chunk that is missing, numbered twice,
+ * named otherwise or under a second prefix makes the folder unusable.
+ */
+function nativeChunkOrder(chunks: ReadonlySet<string>): string[] | undefined {
+  let prefix: string | undefined
+  const byNumber = new Map<number, string>()
+  for (const chunk of chunks) {
+    const match = NATIVE_CHUNK_PATTERN.exec(chunk)
+    if (!match || (prefix !== undefined && match[1] !== prefix)) return undefined
+    prefix = match[1]
+    const number = Number(match[2])
+    if (byNumber.has(number)) return undefined
+    byNumber.set(number, chunk)
+  }
+  const ordered: string[] = []
+  for (let number = 1; number <= byNumber.size; number++) {
+    const chunk = byNumber.get(number)
+    if (chunk === undefined) return undefined
+    ordered.push(chunk)
+  }
+  return ordered.length > 0 ? ordered : undefined
+}
+
+/**
  * The component Core ML opens the staged directory by, or `undefined` when
  * these components do not make a whole one: a bundle needs its root
  * `coremldata.bin`, and a folder needs every entry to sit in a `.mlmodelc`
- * chunk that has its own. A listing that fails this is a partial one, or a
- * folder of something else (a date directory holding several models).
+ * chunk that has its own, with the chunks named and numbered as the engine
+ * loads them. A listing that fails this is a partial one, or a folder of
+ * something else (a date directory holding several models).
  */
 function primaryComponentOf(
   bundle: Pick<CoremlBundle, 'kind'>,
@@ -119,8 +149,10 @@ function primaryComponentOf(
     if (chunk === undefined) return undefined
     chunks.add(chunk)
   }
-  const roots = [...chunks].sort().map((chunk) => `${chunk}/${ROOT_COMPONENT}`)
-  if (roots.length === 0 || !roots.every((root) => components.includes(root))) return undefined
+  const order = nativeChunkOrder(chunks)
+  if (order === undefined) return undefined
+  const roots = order.map((chunk) => `${chunk}/${ROOT_COMPONENT}`)
+  if (!roots.every((root) => components.includes(root))) return undefined
   return roots[0]
 }
 
