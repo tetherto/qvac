@@ -1,7 +1,7 @@
 name: SDK perf
 
 # SDK perf check (packages/sdk-e2e/perf/README.md): nightly A/B of main against @qvac/sdk@latest and an A/A of the
-# release. sdk-e2e.yml dispatches one A/B per SDK release PR, which gets the qvac/sdk-perf status.
+# release on each GPU pool. sdk-e2e.yml dispatches one A/B per SDK release PR, which gets the qvac/sdk-perf status.
 on:
   schedule:
     - cron: "0 1 * * *"
@@ -43,11 +43,22 @@ jobs:
     needs: runner_names
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         check: ${{ fromJSON(inputs.check && format('["{0}"]', inputs.check) || '["ab","aa"]') }}
-    name: ${{ matrix.check }} (macos)
-    runs-on: ${{ needs.runner_names.outputs.macos_arm64_gpu }}
+        os: [macos, linux, windows]
+        include:
+          - os: macos
+            runner: macos_arm64_gpu
+          - os: linux
+            runner: linux_ubuntu2204_x64_gpu
+          - os: windows
+            runner: win_2025_x64_gpu
+    name: ${{ matrix.check }} (${{ matrix.os }})
+    runs-on: ${{ needs.runner_names.outputs[matrix.runner] }}
+    # A run's A/B and A/A take turns on a pool; run.mjs retries a round when another run's job shares the machine.
+    concurrency:
+      group: sdk-perf-${{ matrix.os }}-${{ inputs.pr || format('{0}-{1}', github.event_name, github.ref) }}
+      cancel-in-progress: false
     # Setup ~15 min, 12 rounds ~25 min.
     timeout-minutes: 90
     defaults:
@@ -105,13 +116,32 @@ jobs:
         if: always()
         uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          name: sdk-perf-${{ matrix.check }}-macos
+          name: sdk-perf-${{ matrix.check }}-${{ matrix.os }}
           path: |
             src/packages/sdk-e2e/perf-out/*.json
             src/packages/sdk-e2e/perf-out/*.ndjson
             src/packages/sdk-e2e/perf-out/*.md
           retention-days: "90"
           if-no-files-found: warn
+
+      # As in _desktop.yml: a cancelled or timed-out run can orphan a worker that keeps the workspace busy.
+      - name: Stop processes left in the workspace
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 2
+        working-directory: .
+        shell: powershell
+        run: |
+          $ws = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd('\') + '\'
+          Get-CimInstance Win32_Process | Where-Object {
+            $_.ProcessId -ne $PID -and (
+              ("$($_.ExecutablePath)" -replace '/', '\').StartsWith($ws, [StringComparison]::OrdinalIgnoreCase) -or
+              ("$($_.CommandLine)" -replace '/', '\').IndexOf($ws, [StringComparison]::OrdinalIgnoreCase) -ge 0
+            )
+          } | ForEach-Object {
+            Write-Host "::warning::Stopping leftover $($_.Name) (PID $($_.ProcessId)): $($_.CommandLine)"
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+          }
 
   status:
     needs: perf
