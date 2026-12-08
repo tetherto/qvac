@@ -67,30 +67,31 @@ const size = Number(values.size)
 const prompt = positionals.join(' ') || 'a red fox in a snowy forest, photorealistic'
 const textEncoder = values['text-encoder'] === 'none' ? undefined : values['text-encoder']
 
-console.log('▸ Loading FLUX.2 [klein] 4B with Core ML sidecars...')
-const modelId = await loadModel({
-  modelSrc: FLUX_2_KLEIN_4B_Q4_0,
-  modelType: 'diffusion',
-  modelConfig: {
-    prediction: 'flux2_flow',
-    llmModelSrc: QWEN3_4B_Q4_K_M,
-    vaeModelSrc: FLUX_2_KLEIN_4B_VAE,
-    coremlDiffusionModelSrc: values.denoiser,
-    ...(textEncoder !== undefined && { coremlTextEncoderModelSrc: textEncoder }),
-    // The TAEF2 decoder sidecar needs the TAEF2 weights beside it.
-    ...(values.taef2 !== undefined && {
-      taesdModelSrc: values.taef2,
-      coremlTaeDecoderModelSrc: values.decoder
-    })
-  },
-  onProgress: (p) => {
-    const line = `▸ Downloading ${p.percentage.toFixed(0)}%`
-    process.stderr.write(process.stderr.isTTY ? `\r${line}` : `${line}\n`)
-    if (p.percentage >= 100) process.stderr.write('\n')
-  }
-})
-
+let modelId: string | undefined
 try {
+  console.log('▸ Loading FLUX.2 [klein] 4B with Core ML sidecars...')
+  modelId = await loadModel({
+    modelSrc: FLUX_2_KLEIN_4B_Q4_0,
+    modelType: 'diffusion',
+    modelConfig: {
+      prediction: 'flux2_flow',
+      llmModelSrc: QWEN3_4B_Q4_K_M,
+      vaeModelSrc: FLUX_2_KLEIN_4B_VAE,
+      coremlDiffusionModelSrc: values.denoiser,
+      ...(textEncoder !== undefined && { coremlTextEncoderModelSrc: textEncoder }),
+      // The TAEF2 decoder sidecar needs the TAEF2 weights beside it.
+      ...(values.taef2 !== undefined && {
+        taesdModelSrc: values.taef2,
+        coremlTaeDecoderModelSrc: values.decoder
+      })
+    },
+    onProgress: (p) => {
+      const line = `▸ Downloading ${p.percentage.toFixed(0)}%`
+      process.stderr.write(process.stderr.isTTY ? `\r${line}` : `${line}\n`)
+      if (p.percentage >= 100) process.stderr.write('\n')
+    }
+  })
+
   console.log(`▸ Generating: "${prompt}"`)
   const { progressStream, outputs, stats } = diffusion({
     modelId,
@@ -111,11 +112,27 @@ try {
   }
 
   const [png] = await outputs
+  if (!png) throw new Error('The model returned no image.')
   const outputPath = path.join(values.out, 'flux2_coreml.png')
-  fs.writeFileSync(outputPath, png!)
+  fs.writeFileSync(outputPath, png)
   console.log(`▸ Saved ${outputPath}`)
   console.log('▸ Stats:', await stats)
+} catch (error) {
+  console.error('✖', error)
+  process.exitCode = 1
 } finally {
-  await unloadModel({ modelId, clearStorage: false })
-  await close()
+  try {
+    if (modelId) await unloadModel({ modelId, clearStorage: false })
+  } catch (error) {
+    console.error('✖ Unload failed:', error)
+    process.exitCode = 1
+  }
+  try {
+    await close()
+  } catch (error) {
+    console.error('✖ Cleanup failed:', error)
+    process.exitCode = 1
+  }
 }
+
+if (!process.exitCode) console.log('▸ Done')
