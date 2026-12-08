@@ -37,8 +37,9 @@ namespace qvac_lib_infer_vla_ggml {
 
 namespace {
 
-// Prefix for GGUF load errors, so a missing key names the model.
-constexpr const char* LOAD_WHO = "MolmoAct2";
+// Prefix for GGUF load errors, so a missing key names the loader, as
+// grootLoadModel: does.
+constexpr const char* LOAD_WHO = "molmoact2LoadModel";
 
 constexpr const char* ARCH = "molmoact2";
 

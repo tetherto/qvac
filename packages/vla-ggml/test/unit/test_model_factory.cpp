@@ -207,6 +207,8 @@ namespace {
 // index.js maps these substrings to INVALID_CONFIG (NATIVE_ERR_MARKERS).
 constexpr const char* GROOT_ONLY_MARKER = "config.embodiment is GR00T-only";
 constexpr const char* MOLMOACT2_RESOLVE_MARKER = "molmoact2ResolveNormTag:";
+constexpr const char* MOLMOACT2_MISSING_KEY =
+    "molmoact2LoadModel: required GGUF key missing";
 
 // What the factory throws for `arch` given `request`, on a metadata-only GGUF.
 std::string
@@ -237,7 +239,7 @@ TEST(VlaModelFactory, DispatchesMolmoAct2ArchitectureToMolmoAct2Loader) {
   // The metadata-only GGUF has none of the molmoact2.* keys, so the loader
   // stops on the first one it requires.
   const std::string what = loadErrorFor("molmoact2", {});
-  EXPECT_TRUE(contains(what, "MolmoAct2")) << what;
+  EXPECT_TRUE(contains(what, MOLMOACT2_MISSING_KEY)) << what;
 }
 
 TEST(VlaModelFactory, EmbodimentStaysGrootOnlyForSingleEmbodimentArchs) {
@@ -262,7 +264,7 @@ TEST(VlaModelFactory, MolmoAct2TakesAnEmbodimentTagAtLoad) {
   const std::string what = loadErrorFor("molmoact2", request);
   EXPECT_FALSE(contains(what, GROOT_ONLY_MARKER)) << what;
   EXPECT_FALSE(contains(what, MOLMOACT2_RESOLVE_MARKER)) << what;
-  EXPECT_TRUE(contains(what, "MolmoAct2")) << what;
+  EXPECT_TRUE(contains(what, MOLMOACT2_MISSING_KEY)) << what;
 }
 
 TEST(VlaModelFactory, MolmoAct2RejectsCatIdAtLoad) {
