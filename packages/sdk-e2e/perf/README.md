@@ -50,7 +50,8 @@ Changed default model config and changed packages are listed under the tables; s
 of main against `@qvac/sdk@latest` in Node, Bare and Python, and an A/A of the release against itself whose results
 calibrate the pool's floors. A failed nightly comments on the open `SDK perf check failing on main` issue or opens one,
 with the A/B and A/A summaries. Each run keeps its records as the `sdk-perf-<check>-<os>` artifact for 90 days. Dispatch
-the workflow to compare another ref or baseline.
+the workflow to compare another ref or baseline; `platforms` (for example `linux` or `android,ios`) runs only those
+pools and phones.
 
 An SDK release PR, into `release-train-sdk-<x.y.z>`, `release-train-engine-<x.y.z>` or a `release-sdk-<x.y.z>` hotfix
 branch, gets one A/B once its desktop e2e has finished, passed or failed: `sdk-e2e.yml` dispatches it for the PR head
@@ -77,6 +78,43 @@ out up to 5% of the runs, and at least one: each step leaves out the runs that s
 together, choosing the step that lowers the floors most per run. A pool needs 14 A/A runs in that window before it has
 floors; until then its regressions are report only, and the run warns how many it has. A night whose A/A is missing or
 has too few clean pairs adds nothing, with a warning.
+
+## Mobile
+
+An A/B run also measures the candidate on an Android and an iOS phone on Device Farm, report only. One app holds one SDK
+version and two sessions can land on different phones, so the release is measured in its own session and kept as the
+`sdk-perf-mobile-baseline` artifact. Later scheduled runs reuse it while the release, the app (`perf/mobile/app`), its
+build config (`qvac-test.config.js` and the Metro config), the packages pinned in the release build and the test-suite
+source that builds it stay the same, and while its session ran every round. A night whose two sessions ran on a
+different device model or OS compares nothing, and the next scheduled run measures the release again.
+`SDK_PERF_ANDROID_DEVICE_FARM_POOLS` and `SDK_PERF_IOS_DEVICE_FARM_POOLS` list the Device Farm pools it runs on, in the
+format of `SDK_<PLATFORM>_DEVICE_FARM_POOLS`: one pool of one device model each, since the report compares the two
+versions only when both ran on the same model.
+
+The perf app (`perf/mobile`) is built apart from the e2e app and runs 13 rounds in one session: heartbeat, embeddings,
+and the Llama load, TTFT, inter-token latency and tokens/s, with the app's peak memory (PSS on Android, footprint on
+iOS) during each round. Round 0 is a warm-up. Each metric gets a ratio of medians and a 95% CI over rounds, with no
+regression state until a mobile A/A calibrates a floor: the two sessions often run on different units of the model. Peak
+memory is compared only when both sessions measured the same kind (Android falls back from PSS to USS). Cold start (one
+per session) and app size are listed without a CI.
+
+To run it on a phone, start the broker `run:local` uses (WebSockets on port 8080, see `../README.md`), then for each
+arm:
+
+```bash
+export MQTT_PROTOCOL=ws MQTT_PORT=8080 MQTT_PATH=
+# Android over USB
+adb reverse tcp:8080 tcp:8080
+MQTT_HOST=127.0.0.1 node perf/mobile/device.mjs build --platform android --arm baseline   # or --arm candidate
+adb install -r perf-out/mobile/baseline-android.apk
+# iOS on the same Wi-Fi, signed with your Apple Development team
+MQTT_HOST=<this machine's LAN IP> QVAC_IOS_TEAM_ID=<team> QVAC_IOS_BUNDLE_ID=io.tether.qvac-test-consumer-mobile-<you> \
+  node perf/mobile/device.mjs build --platform ios --arm baseline
+xcrun devicectl device install app --device <udid> perf-out/mobile/baseline-ios.ipa
+
+MQTT_HOST=127.0.0.1 node perf/mobile/device.mjs produce --platform <platform> --arm baseline # then open the app
+node perf/mobile/report.mjs                                                                 # once both arms have run
+```
 
 ## Triage
 
