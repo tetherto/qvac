@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import {
   extractGenerationParams,
+  extractStopSequences,
+  stopParam,
   type GenerationParams
 } from '@/serve/extensions/openai/schemas/common'
 
@@ -11,7 +13,8 @@ export const completionsBody = z
     stream: z.boolean().optional(),
     temperature: z.number().optional(),
     top_p: z.number().optional(),
-    max_tokens: z.number().int().optional()
+    max_tokens: z.number().int().optional(),
+    stop: stopParam
   })
   .passthrough()
 
@@ -19,14 +22,10 @@ export const COMPLETIONS_UNSUPPORTED_PARAMS = [
   'logit_bias',
   'n',
   'user',
-  'seed',
   'logprobs',
   'best_of',
   'echo',
   'suffix',
-  'frequency_penalty',
-  'presence_penalty',
-  'stop',
   'remove_thinking_from_context'
 ] as const
 
@@ -88,6 +87,7 @@ export type CompletionsBody = z.infer<typeof completionsBody>
 export interface SdkCompletionsArgs {
   prompt: LegacyPrompt
   generationParams: GenerationParams | undefined
+  stopSequences: string[] | undefined
   stream: boolean
 }
 
@@ -95,6 +95,7 @@ export function toSdkCompletionsArgs(body: CompletionsBody): SdkCompletionsArgs 
   return {
     prompt: parseLegacyPrompt(body.prompt),
     generationParams: extractGenerationParams(body as Record<string, unknown>),
+    stopSequences: extractStopSequences(body.stop),
     stream: Boolean(body.stream)
   }
 }

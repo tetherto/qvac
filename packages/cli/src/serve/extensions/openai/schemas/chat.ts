@@ -16,6 +16,8 @@ import {
   hoistInstructions,
   nameToolResults,
   withParallelToolCalls,
+  stopParam,
+  extractStopSequences,
   UnsupportedImageContentError,
   type GenerationParams,
   type ResponseFormat,
@@ -35,6 +37,7 @@ export const chatCompletionsBody = z
     temperature: z.number().optional(),
     top_p: z.number().optional(),
     max_tokens: z.number().int().optional(),
+    stop: stopParam,
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     prompt_cache_key: z
       .unknown()
@@ -48,12 +51,8 @@ export const CHAT_UNSUPPORTED_PARAMS = [
   'logit_bias',
   'n',
   'user',
-  'seed',
   'logprobs',
   'top_logprobs',
-  'frequency_penalty',
-  'presence_penalty',
-  'stop',
   'remove_thinking_from_context'
 ] as const
 
@@ -250,6 +249,7 @@ export interface SdkChatArgs {
   tools: Tool[] | undefined
   generationParams: GenerationParams | undefined
   responseFormat: ResponseFormat | undefined
+  stopSequences: string[] | undefined
   stream: boolean
 }
 
@@ -279,6 +279,7 @@ export function toSdkChatArgs(
       body.parallel_tool_calls
     ),
     responseFormat: responseFmt,
+    stopSequences: extractStopSequences(body.stop),
     stream: Boolean(body.stream)
   }
 }
