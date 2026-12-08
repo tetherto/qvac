@@ -168,6 +168,11 @@ export function planPin(declaration: VersionsFile, request: PinRequest): { move:
   if (!existing && declaration.retired.includes(version)) {
     return { move: { kind: 'unchanged', version, reason: 'retired' }, next: declaration }
   }
+  // A branch whose bump has not merged yet still reads an earlier version:
+  // declaring its minor would publish a line nobody released from it.
+  if (!existing && !request.releasesVersion) {
+    return { move: { kind: 'unchanged', version, reason: 'not the version this branch releases yet' }, next: declaration }
+  }
   if (!existing) {
     const index = lines.findIndex((line) => compareLineVersions(line.version, version) < 0)
     const nextLines = [...lines]

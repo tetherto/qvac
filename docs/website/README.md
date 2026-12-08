@@ -100,9 +100,11 @@ manifest every version-shaped surface reads, and no other module reads them.
   at `path` `/ecosystem/packages/<name>`; its lines work exactly like a
   collection's, current line and switcher included.
 - **No number of lines is imposed.** A line stays published until the team
-  stops supporting it. Retiring it is one edit: move its version from `lines`
-  to `retired`. The materializer then removes its folder, and its addresses
-  redirect to the current line.
+  stops supporting it. Retiring it is moving its version from `lines` to
+  `retired`, and its addresses then redirect to the current line. A pinned
+  line's folder is removed by the materializer. A line held in place keeps its
+  folder in git, so delete `content/docs/<collection>/<folder>/` in the same
+  change, or the structure test fails.
 - **The redirect rules of every line are generated.** `public/_redirects`
   holds two `# @generated …` markers; after `next build`,
   `scripts/write-line-redirects.ts` expands them in `out/_redirects` into the

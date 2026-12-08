@@ -211,7 +211,8 @@ retired.
 - **Currency**: the order of `lines`. Promoting a line is putting it first.
 - **Retirement**: a line stays published until the team stops supporting its
   version; retiring it is moving it to `retired`, and its addresses redirect to
-  the current line.
+  the current line. A line held in place also needs its folder deleted under
+  `content/docs/`; the materializer removes only a pinned line's.
 - **Everything else is derived**: the switcher, the sidebars, the canonical
   URLs, the agent artifacts, `versions.json`, the sitemap, the retrieval
   metadata, and the line redirect rules.
