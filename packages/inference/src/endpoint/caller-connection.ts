@@ -7,6 +7,7 @@ import {
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { handleCloseSession } from '@/handlers/session'
+import { onSessionClose } from '@/runtime/session-registry'
 import { createWorkerRpc } from '@/endpoint/rpc-utils'
 import { sendErrorResponse } from '@/endpoint/error-responses'
 import { handleRequest } from '@/endpoint/serve-request'
@@ -65,7 +66,8 @@ type Phase =
  * served as the owner's requests are, with the connection's session id put on
  * it, so the caller cannot act as another session or as the owner. When the
  * connection ends, the session is closed: its requests are cancelled and its
- * model leases released.
+ * model leases released. When the owner closes the session, the connection
+ * ends.
  */
 export function serveCallerConnection(
   stream: Duplex,
@@ -73,6 +75,8 @@ export function serveCallerConnection(
 ): ServedCallerConnection {
   let phase: Phase = { name: 'hello' }
   let abandoned = false
+  let closedByRuntime = false
+  let removeCloseListener = () => {}
 
   // A connection that has not proven a token within the time limit is ended,
   // so a client that never finishes the handshake holds no slot.
@@ -145,6 +149,12 @@ export function serveCallerConnection(
       // Quoted: the caller chooses the label, so it cannot add lines to the log.
       const client = phase.client === undefined ? '' : ` for client ${JSON.stringify(phase.client)}`
       phase = { name: 'open', sessionId: session.id }
+      // The owner closing the session ends its connection, which frees the
+      // connection's slot and tells the caller the session is gone.
+      removeCloseListener = onSessionClose(session.id, () => {
+        closedByRuntime = true
+        stream.end()
+      })
       logger.info(`Caller connection opened session ${session.id}${client}`)
       const response: ProveResponse = {
         type: ENDPOINT_PROVE,
@@ -162,8 +172,9 @@ export function serveCallerConnection(
   stream.on('error', (error: unknown) => logger.debug('Caller connection error:', error))
   stream.on('close', () => {
     clearTimeout(handshakeTimer)
+    removeCloseListener()
     options.onClosed()
-    if (abandoned || phase.name !== 'open') return
+    if (abandoned || closedByRuntime || phase.name !== 'open') return
     const sessionId = phase.sessionId
     handleCloseSession({ type: 'closeSession', sessionId }).then(
       () => logger.info(`Caller connection ended; session ${sessionId} closed`),
