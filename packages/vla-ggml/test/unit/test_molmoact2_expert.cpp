@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -99,6 +100,7 @@ TEST(MolmoAct2ExpertHelpers, TimeEmbeddingIsSinThenCos) {
 
 TEST(MolmoAct2ExpertHelpers, UnnormalizeClipsScalesAndPassesMaskedDims) {
   constexpr int stride = 4; // padded row width
+  constexpr int rows = 3;
   constexpr float lo = -2.0f;
   constexpr float hi = 6.0f;
   MolmoAct2NormTag tag;
@@ -123,17 +125,26 @@ TEST(MolmoAct2ExpertHelpers, UnnormalizeClipsScalesAndPassesMaskedDims) {
   };
   const std::vector<float> out =
       qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
-          traj.data(), stride, 1, 2, tag);
+          traj.data(), rows, stride, 1, 2, tag);
   const std::vector<float> expected = {
       lo, (lo + hi) / 2.0f, 0.5f, hi, hi, 1.0f};
   ASSERT_EQ(out.size(), expected.size());
   for (size_t i = 0; i < expected.size(); ++i) {
     EXPECT_FLOAT_EQ(out[i], expected[i]) << "element " << i;
   }
+  // Rows past the trajectory are refused, also when firstRow + nRows wraps.
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
+          traj.data(), rows, stride, 1, rows, tag),
+      std::invalid_argument);
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
+          traj.data(), rows, stride, std::numeric_limits<int>::max(), 2, tag),
+      std::invalid_argument);
   tag.action_mask.pop_back();
   EXPECT_THROW(
       qvac_lib_infer_vla_ggml::molmoact2UnnormalizeActions(
-          traj.data(), stride, 1, 2, tag),
+          traj.data(), rows, stride, 1, 2, tag),
       std::invalid_argument);
 }
 

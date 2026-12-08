@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -116,6 +117,7 @@ MolmoAct2Hparams tinyConsistentHparams() {
   h.max_action_dim = TINY_ACTION_DIM;
   h.max_action_horizon = TINY_HORIZON;
   h.flow_num_steps = 1;
+  h.n_obs_steps = 1;
   return h;
 }
 
@@ -177,6 +179,21 @@ TEST(MolmoAct2Hparams, RejectsAPoolWindowWiderThanTheGrid) {
   h.pool_w = WRAPPING_POOL;
   EXPECT_THROW(
       qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
+}
+
+TEST(MolmoAct2Hparams, RejectsObsStepsOutsideTheHorizon) {
+  // The chunk starts at row n_obs_steps - 1, so a value past the horizon
+  // would read past the trajectory.
+  MolmoAct2Hparams h = tinyConsistentHparams();
+  h.n_obs_steps = TINY_HORIZON;
+  EXPECT_NO_THROW(qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h));
+  for (int bad : {0, TINY_HORIZON + 1, std::numeric_limits<int>::max()}) {
+    h.n_obs_steps = bad;
+    EXPECT_THROW(
+        qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h),
+        std::runtime_error)
+        << "n_obs_steps " << bad;
+  }
 }
 
 TEST(MolmoAct2Hparams, RejectsAQueryWidthPastTheDimLimit) {

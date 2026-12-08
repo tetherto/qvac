@@ -332,11 +332,12 @@ std::vector<float> molmoact2TimeEmbedding(float t, int dim, float maxPeriod) {
 }
 
 std::vector<float> molmoact2UnnormalizeActions(
-    const float* trajectory, int rowStride, int firstRow, int nRows,
-    const MolmoAct2NormTag& tag) {
+    const float* trajectory, int trajectoryRows, int rowStride, int firstRow,
+    int nRows, const MolmoAct2NormTag& tag) {
   const int dim = tag.action_dim;
   if (trajectory == nullptr || dim <= 0 || dim > rowStride || firstRow < 0 ||
-      nRows <= 0 || static_cast<int>(tag.action_q01.size()) != dim ||
+      nRows <= 0 || int64_t{firstRow} + nRows > trajectoryRows ||
+      static_cast<int>(tag.action_q01.size()) != dim ||
       static_cast<int>(tag.action_q99.size()) != dim ||
       static_cast<int>(tag.action_mask.size()) != dim) {
     throw std::invalid_argument("molmoact2UnnormalizeActions: bad shapes");
@@ -871,7 +872,7 @@ void readNormTags(MolmoAct2ModelInternal& m) {
         t.action_horizon > 0 && t.action_horizon <= m.hp.max_action_horizon &&
         t.n_action_steps > 0 && m.hp.n_obs_steps > 0 && t.num_cameras >= 0 &&
         t.num_cameras <= MAX_CAMERAS &&
-        m.hp.n_obs_steps - 1 + t.n_action_steps <= t.action_horizon &&
+        int64_t{m.hp.n_obs_steps} - 1 + t.n_action_steps <= t.action_horizon &&
         t.action_q01.size() == dim && t.action_q99.size() == dim &&
         t.action_mask.size() == dim;
     if (!ok) {
@@ -947,6 +948,8 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
       h.expert_timestep_max_period > 0.0f &&
       inRange(h.max_action_dim, MAX_DIM) &&
       inRange(h.max_action_horizon, MAX_DIM) &&
+      // The chunk starts at row n_obs_steps - 1 of the horizon.
+      inRange(h.n_obs_steps, h.max_action_horizon) &&
       inRange(h.flow_num_steps, MAX_FLOW_STEPS);
   for (int l : h.vision_feature_layers) {
     ok = ok && l >= 0 && l < h.vision_num_layers;
@@ -2975,6 +2978,7 @@ MolmoAct2Model::runExpert(const MolmoAct2ExpertInput& input) {
   out.action_dim = tag.action_dim;
   out.actions = molmoact2UnnormalizeActions(
       out.trajectory.data(),
+      static_cast<int>(out.trajectory.size() / h.max_action_dim),
       h.max_action_dim,
       h.n_obs_steps - 1,
       tag.n_action_steps,

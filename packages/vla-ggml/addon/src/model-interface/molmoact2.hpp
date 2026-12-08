@@ -220,12 +220,13 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h);
 std::vector<float> molmoact2TimeEmbedding(float t, int dim, float maxPeriod);
 
 // Slice the trajectory to the robot's chunk and map it to robot units, as
-// predict_action does: rows [firstRow, firstRow + nRows), the first
-// tag.action_dim columns, clipped to [-1, 1] then scaled by q01/q99. Dims
-// with mask 0 keep the clipped value.
+// predict_action does: rows [firstRow, firstRow + nRows) of the
+// trajectoryRows rows, the first tag.action_dim columns, clipped to [-1, 1]
+// then scaled by q01/q99. Dims with mask 0 keep the clipped value. Throws
+// std::invalid_argument when the rows run past the trajectory.
 std::vector<float> molmoact2UnnormalizeActions(
-    const float* trajectory, int rowStride, int firstRow, int nRows,
-    const MolmoAct2NormTag& tag);
+    const float* trajectory, int trajectoryRows, int rowStride, int firstRow,
+    int nRows, const MolmoAct2NormTag& tag);
 
 // Pooling windows for one image, row-major over the patch grid. Each row holds
 // pool_h * pool_w patch indices into that image's own patches, -1 where the
