@@ -1,8 +1,8 @@
 // Runs the installed baseline and candidate alternately in fresh processes, in random order, and writes a record
-// per process of each round's kept attempt to <dir>/records.ndjson. Round 0 warms caches and is discarded by the
-// report.
+// per process of each round's kept attempt to <dir>/records.ndjson (or --records). Round 0 warms caches and is
+// discarded by the report.
 // Usage: node perf/run.mjs [--dir perf-out] [--rounds 12] [--runtimes node,bare[,python]] [--retries 12]
-//   [--seed-ms <ms>]
+//   [--seed-ms <ms>] [--records records.ndjson]
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -16,11 +16,12 @@ const { values: args } = parseArgs({
     rounds: { type: 'string', default: '12' },
     runtimes: { type: 'string', default: 'node,bare' },
     retries: { type: 'string', default: '12' },
-    'seed-ms': { type: 'string' }
+    'seed-ms': { type: 'string' },
+    records: { type: 'string', default: 'records.ndjson' }
   }
 })
 const dir = resolve(args.dir)
-const out = join(dir, 'records.ndjson')
+const out = join(dir, args.records)
 rmSync(out, { force: true })
 const setup = JSON.parse(readFileSync(join(dir, 'setup.json'), 'utf8'))
 // Bare runs only where setup.mjs installed the Bare runtime the arm's SDK worker runs, and Python where it installed
