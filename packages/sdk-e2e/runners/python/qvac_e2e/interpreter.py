@@ -684,6 +684,9 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "vectorIndexWrite": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="write"
     ),
+    "vectorIndexSync": _request(
+        VectorIndexRequest, "vectorIndex", vector_index, operation="sync"
+    ),
     "vectorIndexDispose": _vector_index_dispose,
     "vectorIndexSearch": _vector_index_search,
     # --- transcription sessions ---------------------------------------------
