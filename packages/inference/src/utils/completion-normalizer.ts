@@ -497,6 +497,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   let contentFramingTail = ''
   let afterThinkingToolTail = ''
   let afterToolTail = ''
+  // Inside a `<think>` block shown as text after held calls.
+  let afterToolThinking = false
+  // Whitespace held after that block, shown before the next one beside it.
+  let afterToolSpace = ''
   let toolHeaderTail = ''
 
   const streamedToolCallKeys = new Set<string>()
@@ -814,10 +818,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
     // Where the template does not end the turn at a call, a wrapped call is made
     // as soon as it closes. A bare block is always held: it may be an example.
-    // One with a failed call beside the parsed ones was an attempt, not an example.
     const holdCalls = frame.bare || dialectSpec.callEndsTurn
-    if (closed && toolCalls.length > 0 && errors.length === 0 && !openedInThinking && holdCalls) {
-      trailingCalls.hold(raw, toolCalls)
+    if (closed && toolCalls.length > 0 && !openedInThinking && holdCalls) {
+      trailingCalls.hold(raw, toolCalls, errors)
       state = 'afterTool'
       return
     }
@@ -916,18 +919,34 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function releaseTrailingCalls(events: CompletionEvent[]) {
     const reasoning = heldRawThinking
     heldRawThinking = []
+    afterToolSpace = ''
+    const { calls, errors } = trailingCalls.take()
     let shown = 0
-    for (const [i, call] of trailingCalls.take().calls.entries()) {
-      for (; shown < reasoning.length && reasoning[shown]!.after <= i; shown++) {
-        pushContent(events, reasoning[shown]!.text)
+    let reported = 0
+    // A frame's failed calls follow its parsed ones, and come before reasoning after it.
+    function catchUp(upTo: number) {
+      for (;;) {
+        const error = errors[reported]
+        const text = reasoning[shown]
+        if (error && error.after <= upTo && (!text || error.after <= text.after)) {
+          events.push({ type: 'toolError', seq: nextSeq(), error: error.error })
+          reported++
+        } else if (text && text.after <= upTo) {
+          pushContent(events, text.text)
+          shown++
+        } else return
       }
+    }
+    for (const [i, call] of calls.entries()) {
+      catchUp(i)
       emitStreamedToolCall(events, call)
     }
-    for (; shown < reasoning.length; shown++) pushContent(events, reasoning[shown]!.text)
+    catchUp(Infinity)
   }
 
   function demoteTrailingCalls(events: CompletionEvent[]) {
     heldRawThinking = []
+    afterToolSpace = ''
     const { raw, calls } = trailingCalls.take()
     for (const call of calls) demotedToolCallKeys.add(getToolCallKey(call))
     pushContent(events, normalizeContent(raw))
@@ -971,9 +990,24 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function stepAfterTool(events: CompletionEvent[], buf: string) {
     let rest = buf
     for (;;) {
+      // Reasoning shown as text keeps the calls held, as it does for bare JSON.
+      if (afterToolThinking) {
+        const close = rest.indexOf(THINK_CLOSE)
+        if (close === -1) {
+          const keep = trailingPartialMarkerLen(rest, [THINK_CLOSE])
+          pushRawThinking(events, rest.slice(0, rest.length - keep))
+          afterToolTail = rest.slice(rest.length - keep)
+          return ''
+        }
+        pushRawThinking(events, rest.slice(0, close + THINK_CLOSE.length))
+        rest = rest.slice(close + THINK_CLOSE.length)
+        afterToolThinking = false
+      }
       // Whitespace joins the held group as it arrives, so it is never rescanned.
       const trimmed = rest.trimStart()
-      trailingCalls.pad(rest.slice(0, rest.length - trimmed.length))
+      const space = rest.slice(0, rest.length - trimmed.length)
+      trailingCalls.pad(space)
+      afterToolSpace += space
       rest = trimmed
       if (!trimmed) return ''
       if (toolHeader && trimmed.startsWith(toolHeader)) {
@@ -993,6 +1027,14 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           continue
         }
       }
+      if (thinkTagsAreText && trimmed.startsWith(THINK_OPEN)) {
+        // Already in the held text, so it joins only the reasoning shown with the calls.
+        const last = heldRawThinking.at(-1)
+        if (last?.after === trailingCalls.size) last.text += afterToolSpace
+        afterToolSpace = ''
+        afterToolThinking = true
+        continue
+      }
       const opener = toolOpeners.find((m) => trimmed.startsWith(m))
       if (opener) {
         // The next frame joins the held group; the text after it decides them all.
@@ -1006,7 +1048,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         return rest
       }
       // A split opener (`<|channel|>comm…`) must not be taken for a protocol token.
-      if ([...toolOpeners, ...textFrameOpeners].some((m) => m.startsWith(trimmed))) {
+      if (
+        [...toolOpeners, ...textFrameOpeners].some((m) => m.startsWith(trimmed)) ||
+        (thinkTagsAreText && THINK_OPEN.startsWith(trimmed))
+      ) {
         afterToolTail = rest
         return ''
       }
@@ -1386,8 +1431,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       : { toolCalls: [], errors: [] }
     // More of the turn follows: reasoning keeps the calls held, text after them
     // makes them examples.
-    if (!atEnd && scan.kind === 'calls' && toolCalls.length > 0 && errors.length === 0) {
-      trailingCalls.hold(raw, toolCalls)
+    if (!atEnd && scan.kind === 'calls' && toolCalls.length > 0) {
+      trailingCalls.hold(raw, toolCalls, errors)
       return true
     }
     // A call that failed beside made ones still reports its error.
@@ -1426,9 +1471,15 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       const tail = afterToolTail
       afterToolTail = ''
       state = 'content'
-      const markup = isMarkupTail(tail, toolOpeners)
-      if (failed || !markup) demoteTrailingCalls(events)
-      if (!markup) emitContent(events, tail)
+      if (afterToolThinking) {
+        // A partial close tag inside reasoning the turn left open.
+        afterToolThinking = false
+        pushRawThinking(events, tail)
+      } else {
+        const markup = isMarkupTail(tail, toolOpeners)
+        if (failed || !markup) demoteTrailingCalls(events)
+        if (!markup) emitContent(events, tail)
+      }
     }
     if (failed) demoteTrailingCalls(events)
     else releaseTrailingCalls(events)
