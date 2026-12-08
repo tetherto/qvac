@@ -1,0 +1,62 @@
+---
+title: Browser
+icon: Globe
+description: Run LLM completion in a web page with the JS/TS SDK, on WebGPU or the CPU.
+schemaType: TechArticle
+---
+
+## Overview
+
+In a browser, `@qvac/sdk` runs its worker as a Dedicated Worker and the LLM engine as WebAssembly, on WebGPU when the browser exposes a compatible adapter and on the CPU otherwise. You call the same API as on other platforms: `loadModel`, `completion`, `cancel`, `batchCompletion`, `assessModelFit`, `finetune` and `close`.
+
+The browser runtime supports the `llamacpp-completion` model type only. Other model types, the peer-to-peer registry, delegated inference and `qvac.config` files are not available in a browser.
+
+## Requirements
+
+- A browser with WebGPU, `shader-f16` and the Origin Private File System (OPFS), Web Locks and module workers. Without a WebGPU adapter that has `shader-f16`, the engine runs on the CPU.
+- A bundler that serves the SDK's worker file, which the SDK loads with `new URL(..., import.meta.url)`. The SDK's browser examples use [Vite](https://vite.dev).
+
+No cross-origin isolation headers are needed.
+
+## Load a model
+
+A model source is one of:
+
+- An HTTPS URL. The file downloads into OPFS once and later loads reuse it.
+- A registry model served over HTTPS. Models served only through the peer-to-peer registry fail to load with an error that says so.
+- Files the user picks, mounted in the worker with `mountBrowserFiles`. Mounted files are read in place, never copied.
+
+```js
+import { completion, loadModel, mountBrowserFiles } from '@qvac/sdk'
+
+const files = Array.from(document.querySelector('#model-files').files)
+const [modelPath] = await mountBrowserFiles(files)
+const modelId = await loadModel({ modelSrc: modelPath, modelType: 'llamacpp-completion' })
+
+const result = completion({ modelId, history: [{ role: 'user', content: 'Hello' }], stream: true })
+for await (const token of result.tokenStream) console.log(token)
+```
+
+Mount related files in one call so that they stay siblings, such as every shard of a split GGUF. The paths `mountBrowserFiles` returns work for `modelSrc`, `projectionModelSrc`, `draftModelSrc`, `lora`, media parts and finetuning datasets. They stay valid until `close()` ends the worker, and the worker keeps each mounted file until then.
+
+`mountBrowserFiles` rejects with `RequestValidationFailedError` when it gets no files, a file without a name, or two files with the same name, and with `WorkerShutdownError` when `close()` has started.
+
+## Storage
+
+Every page of an origin shares one OPFS, so `appName` does not isolate apps in a browser: models, KV caches and partial downloads are shared by every app of the origin.
+
+- `cleanupStorage()` rejects with `CleanupStorageFailedError`, since there is no per-app storage to list or clean up.
+- `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in the same worker. A model loaded in another tab is not protected.
+- `unloadModel({ clearStorage: true })` removes the model's files unless another model in the same worker uses them. It leaves partial downloads.
+- Saved KV caches (`kvCache`) persist across reloads. Snapshots kept with `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.
+
+## Close
+
+`close()` waits for the engine to save its state, such as KV caches, and then ends the worker, however long that takes. If saving fails, `close()` rejects and keeps the worker so you can call it again. A worker that fails while starting rejects with `WorkerStartupError`, and one that fails later with `WorkerCrashedError`.
+
+## Limitations
+
+- `assessModelFit` returns `unknown` for URL and file sources, with a `reason`: it sizes a model from its registry description, and WebGPU does not expose free GPU memory.
+- Finetuning runs the operations WebGPU lacks on the CPU, so it is slow.
+- A download interrupted by closing the tab restarts from the beginning.
+- Each load of a cached registry model checks the whole file's checksum again.
