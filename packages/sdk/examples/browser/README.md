@@ -78,7 +78,7 @@ KV caches and partial downloads are shared by every app of the origin.
   included. It refuses a model loaded in the same worker; a model loaded in another tab or worker
   does not count.
 - `unloadModel({ clearStorage: true })` removes the model's files unless another model in the
-  same worker uses them. It leaves a sharded model's partial downloads; for a registry model,
-  `deleteCache` removes them.
+  same worker uses them. It leaves partial downloads; for a registry model, `deleteCache` removes
+  them.
 - Saved KV caches (`kvCache`) persist in OPFS across reloads. Sequence snapshots kept with
   `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.
