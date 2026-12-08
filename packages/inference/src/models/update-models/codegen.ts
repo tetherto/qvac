@@ -336,6 +336,11 @@ ${exports}
 
 ${compatibilityAliases}
 
+// Lookups search a widened view of \`models\`. Past about 1000 entries, a
+// \`find\` over the const tuple makes TypeScript reduce one object type per
+// entry and fail with TS2590 ("union type that is too complex").
+const catalog: readonly RegistryItem[] = models;
+
 const modelNameCompatibilityAliases: Readonly<Record<string, RegistryItem>> = {
 ${compatibilityAliasLookupEntries}
 };
@@ -347,7 +352,7 @@ ${compatibilityAliasLookupEntries}
  * @returns The matching \`RegistryItem\`, or \`undefined\` when no catalog entry has that name.
  */
 export function getModelByName(name: string): RegistryItem | undefined {
-  return models.find((model) => model.name === name) ?? modelNameCompatibilityAliases[name];
+  return catalog.find((model) => model.name === name) ?? modelNameCompatibilityAliases[name];
 }
 
 /**
@@ -357,7 +362,7 @@ export function getModelByName(name: string): RegistryItem | undefined {
  * @returns The matching \`RegistryItem\`, or \`undefined\` when no catalog entry has that registry path.
  */
 export function getModelByPath(registryPath: string): RegistryItem | undefined {
-  return models.find((model) => model.registryPath === registryPath);
+  return catalog.find((model) => model.registryPath === registryPath);
 }
 
 /**
@@ -368,7 +373,7 @@ export function getModelByPath(registryPath: string): RegistryItem | undefined {
  * @returns The matching \`RegistryItem\`, or \`undefined\` when no catalog entry has both the given \`modelId\` and \`blobCoreKey\`.
  */
 export function getModelBySrc(modelId: string, blobCoreKey: string): RegistryItem | undefined {
-  return models.find((model) => model.modelId === modelId && model.blobCoreKey === blobCoreKey);
+  return catalog.find((model) => model.modelId === modelId && model.blobCoreKey === blobCoreKey);
 }
 `
 }
