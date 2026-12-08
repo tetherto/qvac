@@ -75,7 +75,15 @@ import {
   seriesName,
 } from "./lib/release-shared.js";
 
-const SDK_POD_PACKAGES = ["sdk", "sdk-tools", "rag", "logging", "error"] as const;
+const SDK_POD_PACKAGES = ["sdk", "sdk-tools", "cli", "rag", "logging", "error"] as const;
+
+// sdk-tools continues @qvac/cli's versions: its changelog folders up to 0.22.0
+// are @qvac/cli releases.
+function publishedAs(pkg: string, version: string): string {
+  const [major = 0, minor = 0, patch = 0] = version.split(".").map(Number);
+  const cliEra = major === 0 && (minor < 22 || (minor === 22 && patch === 0));
+  return pkg === "sdk-tools" && cliEra ? "cli" : pkg;
+}
 
 function parseOverrides(filePath: string): OverrideSection[] {
   if (!existsSync(filePath)) return [];
@@ -240,7 +248,7 @@ function gatherVerbatim(
       continue;
     }
     console.log(`  Found v${version} folder for @qvac/${pkg}`);
-    entries.push({ pkg: parsed.pkg, body: parsed.body });
+    entries.push({ pkg: publishedAs(parsed.pkg, version), body: parsed.body });
   }
   return { entries };
 }

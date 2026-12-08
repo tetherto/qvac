@@ -32,7 +32,7 @@ Manual/custom-provider integrations skip the OpenCode plugin:
 ```text
 OpenCode / Cline / Aider / Continue / Roo / Open WebUI
   -> custom OpenAI-compatible provider config
-    -> qvac serve --openai
+    -> qvac-sdk serve --openai
       -> @qvac/sdk
 ```
 
@@ -155,7 +155,7 @@ Do not encode QVAC runtime behavior in models.dev. It is discovery metadata, not
 
 ### Public docs
 
-For OpenCode docs, lead with `@qvac/opencode-plugin`. Manual `qvac serve --openai` and custom provider JSON are advanced paths.
+For OpenCode docs, lead with `@qvac/opencode-plugin`. Manual `qvac-sdk serve --openai` and custom provider JSON are advanced paths.
 
 Docs should answer:
 
@@ -163,7 +163,7 @@ Docs should answer:
 - which model to choose,
 - what hardware/performance trade-off to expect,
 - what the plugin manages,
-- when manual `qvac serve --openai` is needed,
+- when manual `qvac-sdk serve --openai` is needed,
 - which features are temporary shims or known limitations.
 
 Avoid framing docs around internal state users should not need to think about, such as "no provider block", "no second terminal", or "no `QVAC_MODEL` prefix". State the positive behavior instead: the plugin starts managed QVAC serve, registers `qvac`, and selects a project model.
