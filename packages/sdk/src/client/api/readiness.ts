@@ -87,7 +87,7 @@ export function stoppedReadiness(
       ...withCode
     })),
     models: last.models.map((model) =>
-      model.state === 'ready' || model.state === 'loading'
+      model.state === 'ready' || model.state === 'loading' || model.state === 'unloading'
         ? { ...model, state: 'unloaded', reason, ...withCode, changedAt }
         : model
     )

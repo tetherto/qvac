@@ -212,29 +212,44 @@ test('readiness: unloading the model ends its readiness', async (t) => {
   t.is(embedding(readiness)?.reason, 'unloaded')
 })
 
-test('readiness: a model is reported unloaded only after its native unload', async (t) => {
+test('readiness: a model is unloading during its native unload and unloaded after', async (t) => {
   let release!: () => void
   const unloadHold = new Promise<void>((resolve) => {
     release = resolve
   })
   await setup(t, { fail: false, unloadHold })
   const { modelId } = await load('slow-unload.bin')
+  const controller = new AbortController()
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const readiness of watchReadiness({ signal: controller.signal })) {
+      states.push(readiness)
+    }
+  })()
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
   const unloading = send({ type: 'unloadModel', modelId: modelId!, clearStorage: false })
   await new Promise<void>((resolve) => setTimeout(resolve, 20))
 
   const during = await getReadiness()
-  t.is(during.models.find((m) => m.modelId === modelId)?.state, 'ready')
-  t.alike(
-    embedding(during)?.modelIds,
-    [modelId],
-    'the capability keeps the model until it is freed'
-  )
+  t.is(during.models.find((m) => m.modelId === modelId)?.state, 'unloading')
+  t.is(embedding(during)?.state, 'registered', 'an unloading model does not make it ready')
+  t.alike(embedding(during)?.modelIds, [])
+  t.is(embedding(during)?.reason, undefined, 'no reason while the model is unloading')
 
   release()
   await unloading
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  controller.abort(undefined)
+  await watching
+
   const after = await getReadiness()
   t.is(after.models.find((m) => m.modelId === modelId)?.state, 'unloaded')
   t.is(embedding(after)?.state, 'registered')
+  t.is(embedding(after)?.reason, 'unloaded')
+  t.alike(
+    states.map((s) => s.models.find((m) => m.modelId === modelId)?.state),
+    ['ready', 'unloading', 'unloaded']
+  )
 })
 
 test('readiness: a model whose native unload throws is reported unloaded', async (t) => {

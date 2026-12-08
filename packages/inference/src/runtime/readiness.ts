@@ -27,8 +27,8 @@ let runtimeId: string | null = null
 const loading = new Map<string, ModelRecord & { count: number }>()
 const ended = new Map<string, ModelRecord>()
 const readySince = new Map<string, number>()
-/** Unregistered models whose native unload has not finished, by model type. */
-const unloading = new Map<string, string>()
+/** Unregistered models whose native unload has not finished. */
+const unloading = new Map<string, { modelType: string; changedAt: number }>()
 
 /** Starts a new runtime identity. Called when the engine initializes. */
 export function startReadiness(): void {
@@ -120,11 +120,12 @@ export function markModelReady(modelId: string): void {
 
 /**
  * Called by the `unloadModel` op when it unregisters the model. The model is
- * still reported `ready` until `markModelUnloaded`, so an app that loads a
+ * reported `unloading` until `markModelUnloaded`, so an app that loads a
  * replacement on the `unloaded` state does not hold both models in memory.
  */
 export function markModelUnloading(modelId: string, modelType: string): void {
-  unloading.set(modelId, modelType)
+  unloading.set(modelId, { modelType, changedAt: Date.now() })
+  notifyReadinessChanged()
 }
 
 /** Called by the `unloadModel` op when a model leaves memory, or its native unload threw. */
@@ -175,9 +176,11 @@ export function getReadinessSnapshot(): Readiness {
       readySince.get(modelId) ?? entry.local.loadedAt.getTime()
     )
   }
-  for (const [modelId, modelType] of unloading) {
+  const unloadingContracts = new Set<string>()
+  for (const [modelId, { modelType, changedAt }] of unloading) {
     if (getModelEntry(modelId)) continue
-    addReady(modelId, modelType, readySince.get(modelId) ?? Date.now())
+    models.push({ modelId, runtimeId: currentRuntimeId, modelType, state: 'unloading', changedAt })
+    for (const key of contractsOfModelType(modelType)) unloadingContracts.add(key)
   }
 
   for (const [modelId, record] of [...loading, ...ended]) {
@@ -209,8 +212,10 @@ export function getReadinessSnapshot(): Readiness {
       return { id, version, state: 'ready', modelIds: [...modelIds].sort() }
     }
     const capability: CapabilityReadiness = { id, version, state: 'registered', modelIds: [] }
-    // A loaded model of the contract means a suspended runtime, not a lost model, is the cause.
-    const lost = modelIds.length > 0 ? undefined : endedByContract.get(key)
+    // A loaded model of the contract means a suspended runtime, not a lost model, is the cause;
+    // an unloading one has not ended yet, so an older ended model is not the cause either.
+    const lost =
+      modelIds.length > 0 || unloadingContracts.has(key) ? undefined : endedByContract.get(key)
     if (lost?.reason !== undefined) capability.reason = lost.reason
     if (lost?.errorCode !== undefined) capability.errorCode = lost.errorCode
     return capability

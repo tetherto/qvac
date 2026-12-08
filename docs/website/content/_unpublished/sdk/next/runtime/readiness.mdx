@@ -32,7 +32,7 @@ A session opened with a grant sees only the capabilities its grant holds an oper
     modelId: string
     runtimeId: string
     modelType?: string
-    state: 'loading' | 'ready' | 'failed' | 'unloaded'
+    state: 'loading' | 'ready' | 'unloading' | 'failed' | 'unloaded'
     reason?: string
     errorCode?: number
     changedAt: number    // milliseconds since the epoch
@@ -46,7 +46,7 @@ The runtime runs work only while `active`. While it is suspending, suspended or 
 
 A capability is `registered` when a plugin declares it and `ready` when the runtime is `active` and at least one loaded model provides it. A capability that is not ready and has no loaded model carries the `reason` of its most recent model that failed to load or was lost.
 
-A model is `loading` from the start of `loadModel`, while its files are resolved or downloaded and then loaded natively, so a failed download is reported as a `failed` model. Download progress reports through the `onProgress` callback of `loadModel`. The model is `ready` once loaded, `failed` when the load did not finish, and `unloaded` once the last lease on it was released and the model left memory; until then it stays `ready`. The runtime keeps the 32 most recent `failed` and `unloaded` entries, so a caller that checks after the change still sees the reason.
+A model is `loading` from the start of `loadModel`, while its files are resolved or downloaded and then loaded natively, so a failed download is reported as a `failed` model. Download progress reports through the `onProgress` callback of `loadModel`. The model is `ready` once loaded, `failed` when the load did not finish, `unloading` from the release of the last lease on it until its memory is freed, and `unloaded` once the model left memory. An `unloading` model takes no requests and does not make its capability `ready`; a capability left with no `ready` model is `registered` with no `reason` until the model is `unloaded`. The runtime keeps the 32 most recent `failed` and `unloaded` entries, so a caller that checks after the change still sees the reason.
 
 ## Reasons
 
@@ -64,7 +64,7 @@ The SDK does not retry, restart the worker or reload models on its own.
 
 Every state names the runtime it describes with `runtimeId`. A new runtime starts with a new `runtimeId` and no models, so a stored state whose `runtimeId` differs from the current one no longer applies, even when a model ID repeats.
 
-When the worker ends, `watchReadiness()` from `@qvac/sdk` yields one last state with `runtime.state: 'stopped'`, the reason and the error code, every capability `registered` and every model that was loading or ready `unloaded`, and then ends. If the worker fails to start, the call throws `WorkerStartupError` instead. Aborting the watch's `signal` ends it without a `stopped` state.
+When the worker ends, `watchReadiness()` from `@qvac/sdk` yields one last state with `runtime.state: 'stopped'`, the reason and the error code, every capability `registered` and every model that was loading, ready or unloading `unloaded`, and then ends. If the worker fails to start, the call throws `WorkerStartupError` instead. Aborting the watch's `signal` ends it without a `stopped` state.
 
 ## Hosts
 

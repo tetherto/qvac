@@ -53,7 +53,7 @@ export const capabilityReadinessSchema = z.object({
     .optional()
     .describe(
       'Reason of the most recent model of this contract that failed to load or was lost. Absent when ready, ' +
-        'and while a model of this contract is loaded.'
+        'and while a model of this contract is loaded or unloading.'
     ),
   errorCode: z
     .number()
@@ -67,10 +67,11 @@ export const modelReadinessSchema = z.object({
   runtimeId: z.string().describe('The runtime this entry belongs to.'),
   modelType: z.string().optional().describe('Canonical model type, when known.'),
   state: z
-    .enum(['loading', 'ready', 'failed', 'unloaded'])
+    .enum(['loading', 'ready', 'unloading', 'failed', 'unloaded'])
     .describe(
       '`loading`: `loadModel` is resolving or downloading the model files, or loading them natively; download progress reports through `loadModel` progress. ' +
-        '`ready`: loaded and usable. `failed`: the load did not finish. `unloaded`: the model left memory.'
+        '`ready`: loaded and usable. `unloading`: the last lease was released and the model is being freed; it takes no requests ' +
+        'and does not make its capability ready. `failed`: the load did not finish. `unloaded`: the model left memory.'
     ),
   reason: readinessReasonSchema.optional(),
   errorCode: z.number().int().optional(),
