@@ -127,11 +127,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: scripts/ci
           persist-credentials: false
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
           check-latest: "false"
