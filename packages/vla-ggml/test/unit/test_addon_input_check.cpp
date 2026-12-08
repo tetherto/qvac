@@ -142,3 +142,46 @@ TEST(AddonImageBuffers, ProcessPassesExactImageToInfer) {
   EXPECT_NO_THROW(model.process(std::any{pixelsInput(PIXEL_ELEMS)}));
   EXPECT_EQ(inferCalls, 1);
 }
+
+namespace {
+
+// Small action chunk; the check only compares lengths.
+constexpr int CHUNK_SIZE = 3;
+constexpr int MAX_ACTION_DIM = 2;
+constexpr size_t NOISE_ELEMS = static_cast<size_t>(CHUNK_SIZE) * MAX_ACTION_DIM;
+
+VlaInput pixelsInputWithNoise(size_t noiseElems) {
+  VlaInput in = pixelsInput(PIXEL_ELEMS);
+  in.noise = std::vector<float>(noiseElems);
+  return in;
+}
+
+VlaHparamsGeneric noiseHparams() {
+  VlaHparamsGeneric hp = pixelsHparams();
+  hp.chunk_size = CHUNK_SIZE;
+  hp.max_action_dim = MAX_ACTION_DIM;
+  return hp;
+}
+
+} // namespace
+
+// A direct binding caller can pass any noise length; infer() reads exactly
+// chunk_size * max_action_dim floats, so both shorter and longer are rejected.
+TEST(AddonNoiseBuffer, ProcessRejectsShortAndLongNoiseBeforeInfer) {
+  for (const size_t elems : {NOISE_ELEMS - 1, NOISE_ELEMS + 1}) {
+    int inferCalls = 0;
+    VlaModel model(std::make_unique<FakeVlaModel>(noiseHparams(), &inferCalls));
+    EXPECT_THROW(
+        model.process(std::any{pixelsInputWithNoise(elems)}),
+        std::invalid_argument)
+        << elems;
+    EXPECT_EQ(inferCalls, 0) << elems;
+  }
+}
+
+TEST(AddonNoiseBuffer, ProcessPassesExactNoiseToInfer) {
+  int inferCalls = 0;
+  VlaModel model(std::make_unique<FakeVlaModel>(noiseHparams(), &inferCalls));
+  EXPECT_NO_THROW(model.process(std::any{pixelsInputWithNoise(NOISE_ELEMS)}));
+  EXPECT_EQ(inferCalls, 1);
+}
