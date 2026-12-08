@@ -5,6 +5,28 @@ extension QvacClient {
     public var completion: QvacCompletion { QvacCompletion(client: self) }
     public var system: QvacSystem { QvacSystem(client: self) }
     public var raw: QvacRaw { QvacRaw(client: self) }
+
+    /// Cancels the request with this id, which any run of this client may have
+    /// started. Returns whether the worker stopped one. `clearCache` also
+    /// deletes the partial file of a cancelled download.
+    public func cancel(requestId: String, clearCache: Bool = false) async throws -> Bool {
+        let reply = try await cancel(
+            .request(CancelRequestRequest(requestId: requestId, clearCache: clearCache ? true : nil)))
+        guard reply.success else {
+            throw QvacFeatureError(message: reply.error ?? "Cancelling request \(requestId) failed")
+        }
+        return (reply.cancelled ?? 0) > 0
+    }
+
+    /// Cancels every request of `kind` on the model, or of every kind when
+    /// `kind` is nil. Returns how many the worker stopped.
+    public func cancel(modelId: String, kind: CancelRequestBroadKind? = nil) async throws -> Int {
+        let reply = try await cancel(.broad(CancelRequestBroad(modelId: modelId, kind: kind)))
+        guard reply.success else {
+            throw QvacFeatureError(message: reply.error ?? "Cancelling the requests of \(modelId) failed")
+        }
+        return reply.cancelled ?? 0
+    }
 }
 
 public struct QvacUnloadResult: Sendable, Hashable {
@@ -152,7 +174,39 @@ private func sourceLoadRequest(
                 modelConfig: modelConfig)))
 }
 
-/// Pausing and resuming change the runtime for every caller.
+/// The caches `QvacSystem.deleteCache` removes.
+public enum QvacCacheTarget: Sendable, Hashable {
+    /// The whole cache directory, named caches included.
+    case all
+    /// The automatic caches the engines made that no request is using. The
+    /// cache directory is shared by every QVAC process with the same home
+    /// directory.
+    case auto
+    /// One named KV cache, of one model when `modelId` is set.
+    case kvEntry(key: String, modelId: String? = nil)
+    /// The downloaded files of a `registry://` model, and the blocks a
+    /// cancelled or failed download kept to resume.
+    case model(source: String)
+
+    var request: DeleteCacheRequest {
+        switch self {
+        case .all: .deleteCacheAllRequest(DeleteCacheAllRequest())
+        case .auto: .deleteCacheAutoRequest(DeleteCacheAutoRequest())
+        case .kvEntry(let key, let modelId):
+            .deleteCacheKvEntryRequest(DeleteCacheKvEntryRequest(kvCacheKey: key, modelId: modelId))
+        case .model(let source): .deleteCacheModelRequest(DeleteCacheModelRequest(modelSrc: source))
+        }
+    }
+}
+
+extension GetRuntimeCapabilitiesResponse {
+    /// Whether a registered plugin declares the contract `id` at major `version`.
+    public func declares(_ id: CapabilityId, version: Int) -> Bool {
+        capabilities.contains { $0.id == id.rawValue && $0.version == version }
+    }
+}
+
+/// Pausing, resuming and deleting caches change the runtime for every caller.
 public struct QvacSystem: Sendable {
     let client: QvacClient
 
@@ -170,6 +224,20 @@ public struct QvacSystem: Sendable {
 
     public func resources(includeUsageSnapshot: Bool = false) async throws -> GetSystemResourcesResponse {
         try await client.getSystemResources(GetSystemResourcesRequest(sample: includeUsageSnapshot))
+    }
+
+    /// The capability contracts the registered plugins declare, each with its
+    /// major version.
+    public func runtimeCapabilities() async throws -> GetRuntimeCapabilitiesResponse {
+        try await client.getRuntimeCapabilities(GetRuntimeCapabilitiesRequest())
+    }
+
+    /// Throws `QvacFeatureError` with the worker's reason when it deletes nothing.
+    public func deleteCache(_ target: QvacCacheTarget) async throws {
+        let reply = try await client.deleteCache(target.request)
+        guard reply.success else {
+            throw QvacFeatureError(message: reply.error ?? "Deleting the cache failed")
+        }
     }
 }
 
