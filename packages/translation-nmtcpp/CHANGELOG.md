@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   threads are always joined, and a scoring error is reported after they finish
   instead of ending the process.
 
+### Fixed
+
+- Loading a Bergamot model keeps the host process's `std::terminate` and Linux
+  `SIGSEGV`/`SIGFPE` handlers. Marian used to replace them, so a JVM host
+  (sdk-kotlin on Linux desktop) aborted on its own `SIGSEGV`. `bergamotInit`
+  now opts out of Marian's handlers explicitly; the `marian-dev` port this
+  package has required since 0.30.0 already leaves them alone by default.
+
 ## [0.30.0] - 2026-12-04
 
 ### Fixed
@@ -86,14 +94,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   translations for the whole batch. Each blank entry now translates to `''` in
   its own place and the other entries are translated
   ([#6037](https://github.com/tetherto/qvac/pull/6037)).
-- Loading a Bergamot model no longer replaces the process's `std::terminate`
-  and Linux `SIGSEGV`/`SIGFPE` handlers with Marian's (QVAC-28896). In
-  sdk-kotlin on Linux desktop, the JVM raises `SIGSEGV` itself, and Marian's
-  handler turned it into an abort that killed the process. Since
-  `marian-dev` `1.0.0#2`
-  ([tetherto/qvac-ext-marian-dev#17](https://github.com/tetherto/qvac-ext-marian-dev/pull/17)),
-  those handlers are opt-in; this package requires `>= 1.0.0#3`, and
-  `bergamotInit` opts out explicitly.
 
 ### Changed
 

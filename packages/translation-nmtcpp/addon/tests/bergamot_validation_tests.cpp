@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -224,10 +225,32 @@ TEST(BergamotValidation, DifferentDecodingParamsCanChangeOutput) {
 
 namespace {
 
-void hostTerminate() {}
+// The handlers the host-handler test installs, and the ones they replaced.
+// Each handler hands a real failure to what it replaced, so a crash while the
+// test runs is reported by the runner (or the default disposition) instead of
+// returning into the fault. That forwarding also gives each handler a body of
+// its own, so no other function can share its address.
+std::terminate_handler savedTerminate = nullptr;
+
+[[noreturn]] void hostTerminate() {
+  if (savedTerminate != nullptr) {
+    savedTerminate();
+  }
+  std::abort();
+}
 
 #ifdef __unix__
-void hostSignalHandler(int, siginfo_t*, void*) {}
+struct sigaction savedSegv = {};
+struct sigaction savedFpe = {};
+
+void hostSignalHandler(int signal, siginfo_t* info, void*) {
+  sigaction(signal, signal == SIGSEGV ? &savedSegv : &savedFpe, nullptr);
+  // A hardware fault re-executes the faulting instruction on return, now under
+  // the restored disposition. A sent signal has to be sent again.
+  if (info == nullptr || info->si_code <= 0) {
+    raise(signal);
+  }
+}
 
 bool isHostSignalHandler(int signal) {
   struct sigaction current = {};
@@ -239,10 +262,10 @@ bool isHostSignalHandler(int signal) {
 
 } // namespace
 
-// QVAC-28896: loading a Bergamot model used to replace the process's
-// std::terminate and SIGSEGV/SIGFPE handlers with Marian's. In sdk-kotlin on
-// Linux, the JVM's own SIGSEGV (an implicit null check in JIT code) then became
-// a Marian abort that killed the process.
+// Loading a Bergamot model used to replace the process's std::terminate and
+// SIGSEGV/SIGFPE handlers with Marian's. In sdk-kotlin on Linux, the JVM's own
+// SIGSEGV (an implicit null check in JIT code) then became a Marian abort that
+// killed the process.
 TEST(BergamotValidation, LoadingAModelKeepsTheHostErrorHandlers) {
   fs::path modelDir;
   if (fs::exists(fs::path{"models/unit-test/berg-en-it"})) {
@@ -262,17 +285,14 @@ TEST(BergamotValidation, LoadingAModelKeepsTheHostErrorHandlers) {
   }
 
   // Install handlers the way a host process such as a JVM would.
-  const std::terminate_handler previousTerminate =
-      std::set_terminate(hostTerminate);
+  savedTerminate = std::set_terminate(hostTerminate);
 #ifdef __unix__
   struct sigaction host = {};
   sigemptyset(&host.sa_mask);
   host.sa_flags = SA_SIGINFO;
   host.sa_sigaction = hostSignalHandler;
-  struct sigaction previousSegv = {};
-  struct sigaction previousFpe = {};
-  sigaction(SIGSEGV, &host, &previousSegv);
-  sigaction(SIGFPE, &host, &previousFpe);
+  sigaction(SIGSEGV, &host, &savedSegv);
+  sigaction(SIGFPE, &host, &savedFpe);
 #endif
 
   bergamot_params params;
@@ -291,10 +311,10 @@ TEST(BergamotValidation, LoadingAModelKeepsTheHostErrorHandlers) {
 #ifdef __unix__
   const bool segvKept = isHostSignalHandler(SIGSEGV);
   const bool fpeKept = isHostSignalHandler(SIGFPE);
-  sigaction(SIGSEGV, &previousSegv, nullptr);
-  sigaction(SIGFPE, &previousFpe, nullptr);
+  sigaction(SIGSEGV, &savedSegv, nullptr);
+  sigaction(SIGFPE, &savedFpe, nullptr);
 #endif
-  std::set_terminate(previousTerminate);
+  std::set_terminate(savedTerminate);
 
   ASSERT_TRUE(loaded);
   EXPECT_FALSE(output.empty());
@@ -305,8 +325,3 @@ TEST(BergamotValidation, LoadingAModelKeepsTheHostErrorHandlers) {
   EXPECT_TRUE(fpeKept) << "Marian replaced the host's SIGFPE handler";
 #endif
 }
-
-// Note: We cannot test valid file initialization here because that would require
-// actual valid Bergamot model files and would try to load them, which is beyond
-// the scope of validation testing. The validation logic ensures files exist and
-// have correct extensions before attempting to load them.
