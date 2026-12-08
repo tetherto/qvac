@@ -225,6 +225,27 @@ On a keyed request `usage.qvac_cache_tokens` reports SDK cache occupancy.
 Retention is described under
 [KV-cache retention](default.md#kv-cache-retention).
 
+## Reasoning effort
+
+`/v1/chat/completions` takes OpenAI's `reasoning_effort`: `none`, `minimal`, `low`,
+`medium`, `high`, `xhigh` or `max`. Each model supports only some levels, depending on
+its chat template. `none` turns reasoning off, like `reasoning_budget: false`. Leave the
+field out, or send `null`, to keep the model's default. `/v1/completions` and
+`/v1/responses` don't apply it.
+
+A level the model can't use returns `400 invalid_reasoning_effort`. So does a level
+sent with `reasoning_budget: false`, or `none` sent with `reasoning_budget: true`.
+
+With `stream: true`, the model rejects a level only after the stream has started. The
+response is then `200`, and the stream carries an error event before `[DONE]`:
+
+```text
+data: {"error":{"message":"...","type":"invalid_request_error","code":"invalid_reasoning_effort"}}
+```
+
+A conflict with `reasoning_budget` is caught before streaming starts, so it still
+returns `400`.
+
 ## `POST /v1/completions`
 
 Legacy (pre-chat) OpenAI text-completions endpoint, kept for compatibility with
