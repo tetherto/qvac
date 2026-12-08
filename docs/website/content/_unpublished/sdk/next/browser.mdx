@@ -61,5 +61,5 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 - `assessModelFit` returns `unknown` for URL and file sources, with a `reason`: it sizes a model from its registry description, and WebGPU does not expose free GPU memory.
 - Finetuning runs the operations WebGPU lacks on the CPU, so it is slow.
 - A download interrupted by closing the tab restarts from the beginning.
-- A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that compresses that answer anyway fails the download.
+- A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that answers with the whole compressed file, or a slice of it, fails the download.
 - Each load of a cached registry model checks the whole file's checksum again.
