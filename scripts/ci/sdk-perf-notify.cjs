@@ -17,7 +17,7 @@ module.exports = async ({ github, context, core }) => {
   const body = [
     `Run: ${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
     '',
-    'Accepting a regression: packages/sdk-e2e/perf/README.md.',
+    'Triage and accepting a regression: packages/sdk-e2e/perf/README.md.',
     '',
     ...(summaries.length ? summaries : ['No summary: the run failed before the report.'])
   ].join('\n')
