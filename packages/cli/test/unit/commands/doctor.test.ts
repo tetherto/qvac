@@ -25,6 +25,7 @@ import { runDoctor } from '@/doctor/index'
 import {
   checkSdkRuntime,
   classifySdkRuntimeFailure,
+  missingSharedLibrary,
   probeSdkRuntime,
   type SdkRuntimeProbeResult
 } from '@/doctor/deep'
@@ -609,6 +610,50 @@ describe('deep SDK runtime probe', () => {
       ).hint,
       /Vulkan dependency/i
     )
+  })
+
+  it('names the missing library from the loader error', () => {
+    assert.equal(
+      missingSharedLibrary(
+        'node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory'
+      ),
+      'libatomic.so.1'
+    )
+    assert.equal(
+      missingSharedLibrary(
+        'Error: /app/node_modules/rocksdb-native/prebuilds/linux-x64/rocksdb-native.bare: libfoo.so.3.2: cannot open shared object file: No such file or directory'
+      ),
+      'libfoo.so.3.2'
+    )
+    assert.equal(
+      missingSharedLibrary('dyld[123]: Library not loaded: @rpath/libbar.1.dylib'),
+      'libbar.1.dylib'
+    )
+    assert.equal(missingSharedLibrary('The specified module could not be found.'), undefined)
+  })
+
+  it('maps a documented library to its package and names any other', () => {
+    const atomic = classifySdkRuntimeFailure(
+      failedProbe({ stderr: 'libatomic.so.1: cannot open shared object file: No such file or directory' }),
+      'linux'
+    )
+    assert.equal(atomic.id, 'shared-library')
+    assert.match(atomic.hint, /libatomic\.so\.1, is missing/)
+    assert.match(atomic.hint, /apt install libatomic1/)
+    assert.doesNotMatch(atomic.hint, /--verbose/)
+
+    const other = classifySdkRuntimeFailure(
+      failedProbe({ stderr: 'libnative.so: cannot open shared object file' }),
+      'linux'
+    )
+    assert.match(other.hint, /libnative\.so, could not be loaded/)
+    assert.doesNotMatch(other.hint, /apt install/)
+
+    const unnamed = classifySdkRuntimeFailure(
+      failedProbe({ stderr: 'The specified module could not be found.' }),
+      'linux'
+    )
+    assert.match(unnamed.hint, /Re-run with --verbose/)
   })
 
   it('returns stable failure ids in explicit priority order', () => {
