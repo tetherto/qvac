@@ -39,7 +39,7 @@ const ACTION_DIM = 10
 const ACTION_ELEMS = ACTION_HORIZON * ACTION_DIM
 const FRAME_ELEMS = IMAGE_CHANNELS * IMAGE_SIZE * IMAGE_SIZE
 
-// Step 5 plan gate for the f16 GGUF on every backend; measured 0.9999+ on CPU,
+// Action cos gate for the f16 GGUF on every backend; measured 0.9999+ on CPU,
 // Metal, CUDA and Vulkan.
 const ACTION_COS_BAR = 0.999
 
