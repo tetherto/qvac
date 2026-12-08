@@ -247,14 +247,17 @@ export async function startFinetune(
   // the params.
   const tracked = { requestId, sessionId: context ? context.sessionId : request.sessionId }
   finetuneRequestIds.set(request.modelId, tracked)
-
-  try {
-    await validateExplicitFinetuneOperation(request)
-  } catch (err) {
+  const release = () => {
     clearFinetuneRuntimeState(request.modelId)
     if (finetuneRequestIds.get(request.modelId) === tracked) {
       finetuneRequestIds.delete(request.modelId)
     }
+  }
+
+  try {
+    await validateExplicitFinetuneOperation(request)
+  } catch (err) {
+    release()
     throw err
   }
 
@@ -270,21 +273,13 @@ export async function startFinetune(
       modelId: request.modelId
     })
     .catch((err: unknown) => {
-      clearFinetuneRuntimeState(request.modelId)
-      if (finetuneRequestIds.get(request.modelId) === tracked) {
-        finetuneRequestIds.delete(request.modelId)
-      }
+      release()
       throw err
     })
   const requestLogger = withRequestContext(getEngineLogger(), ctx)
   // Cleared on scope unwind; deferred before the listener detach so LIFO
   // removes the listener first.
-  ctx.scope.defer(() => {
-    clearFinetuneRuntimeState(request.modelId)
-    if (finetuneRequestIds.get(request.modelId) === tracked) {
-      finetuneRequestIds.delete(request.modelId)
-    }
-  })
+  ctx.scope.defer(release)
 
   // A finetune cancelled while queued resolves aborted without the exclusive
   // slot, so completions may still hold the lane. Stop before the global cancel
@@ -306,6 +301,10 @@ export async function startFinetune(
   // while we waited. Re-validate now that we hold the lane exclusively and the
   // state is stable.
   await validateExplicitFinetuneOperation(request)
+  // A cancel during the re-validation found no job to stop, so stop here.
+  if (ctx.signal.aborted) {
+    return { type: 'finetune', status: 'CANCELLED' }
+  }
 
   // Global cancel is finetune's only stop; it runs exclusively, so nothing else
   // is on the model when this fires.
