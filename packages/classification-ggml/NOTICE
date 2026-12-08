@@ -51,6 +51,16 @@ The inference graph follows CleanPose and uses the DINOv2 architecture.
 The checkpoint and category feature bank are not included in this package.
 
 --------------------------------------------------------------------------------
+RTMDet-Ins-m: COCO instance segmentation checkpoint
+Copyright (c) 2018-2023 OpenMMLab.
+Licensed under the Apache License, Version 2.0.
+Source: https://github.com/open-mmlab/mmdetection/tree/cfd5d3a985b0249de009b67d04f37263e11cdf3d/configs/rtmdet
+Checkpoint: https://huggingface.co/LibreYOLO/LibreRTMDetm-seg
+The LibreYOLO checkpoint preserves the upstream EMA parameters. QVAC folds
+batch normalization into convolutions when converting the checkpoint to GGUF.
+Model weights are not included in this package.
+
+--------------------------------------------------------------------------------
 ggml — a tensor library for machine learning
 Copyright (c) 2022-2025 Georgi Gerganov
 Licensed under the MIT License.
