@@ -67,6 +67,7 @@ jobs:
           sparse-checkout: |
             .github/actions
             .github/config
+            .github/scripts
           persist-credentials: false
       - name: Checkout source
         uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
@@ -150,10 +151,8 @@ jobs:
         working-directory: src
         env:
           NPM: ${{ matrix.row.npm }}
-        run: |
-          filters=(--filter . --filter "$NPM...")
-          if [ "$NPM" = "@qvac/tts-ggml" ]; then filters+=(--filter '@qvac/asr-ggml...'); fi
-          pnpm install --frozen-lockfile --ignore-scripts "${filters[@]}"
+          WORKSPACE_INSTALL: ${{ toJSON(matrix.row.workspaceInstall || fromJSON('[]')) }}
+        run: node ../.github/scripts/workspace-install.mjs
       # The build job's prebuilds for this platform: the package's and its native dependencies'.
       - if: matrix.row.hasBuild
         uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { stageWorkspaceAsr } from './build-workspace-asr.mjs'
+import { prepareWorkspaceAsr } from './build-workspace-asr.mjs'
 
 const PKG = fileURLToPath(new URL('..', import.meta.url))
 
@@ -52,7 +52,7 @@ export function run(cmd, args, env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const o = options(process.argv.slice(2))
   if (process.platform === 'darwin' && o.script === 'test:integration' && o.env.NO_GPU !== 'true') {
-    stageWorkspaceAsr()
+    prepareWorkspaceAsr(o.env)
   }
   process.exit(run('npm', ['run', o.script], o.env) ?? 1)
 }

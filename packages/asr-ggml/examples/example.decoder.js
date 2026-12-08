@@ -7,8 +7,8 @@ const process = require('bare-process')
 const { Readable } = require('bare-stream')
 const { pipeline } = require('bare-stream/promises')
 
-const inputPath = path.join(__dirname, 'samples/LastQuestion_long_EN.mp3')
-const outputPath = path.join(__dirname, 'samples/LastQuestion_long_EN.out.s16le')
+const defaultInput = path.join(__dirname, 'samples/LastQuestion_long_EN.mp3')
+const defaultOutput = path.join(__dirname, 'samples/LastQuestion_long_EN.out.s16le')
 
 async function* decodedChunks(response) {
   for await (const { outputArray } of response.iterate()) {
@@ -16,7 +16,7 @@ async function* decodedChunks(response) {
   }
 }
 
-async function main() {
+async function main(inputPath = defaultInput, outputPath = defaultOutput) {
   if (!(await fs.exists(inputPath))) {
     console.log(`Place a sample MP3 at ${inputPath} to run the decoding example.`)
     return

@@ -24,6 +24,9 @@ function runAsr(command, args) {
 }
 
 function buildNativeAsr() {
+  if (!existsSync(ASR_BUILD_TOOL)) {
+    throw new Error('Install the pnpm workspace before building local ASR for TTS quality checks.')
+  }
   const build = ['--build', join('build', `tts-wer-${HOST}`)]
   runBareMake('generate', [
     ...build,
@@ -40,12 +43,17 @@ function runBareMake(command, args) {
   runAsr('pnpm', ['exec', 'bare-make', command, ...args])
 }
 
-export function stageWorkspaceAsr() {
+function stageWorkspaceAsr() {
   mkdirSync(ASR_STAGE, { recursive: true })
   runAsr('npm', ['run', 'build:ts', '--', '--outDir', ASR_STAGE_DIR])
   for (const file of ['package.json', 'binding.js', 'addon-unavailable.js'])
     copyFileSync(join(ASR, file), join(ASR_STAGE, file))
   linkLocalPlatformPackages({ workdir: ASR_STAGE, host: HOST, log: console.log })
+}
+
+export function prepareWorkspaceAsr(env) {
+  if (!env.CI_RUNNER_LABEL) buildNativeAsr()
+  stageWorkspaceAsr()
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -57,13 +65,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     },
     strict: false
   })
-  if (values.platform === process.platform && values.arch === process.arch) {
-    const hasWorkspaceTools = existsSync(ASR_BUILD_TOOL)
-    if (hasWorkspaceTools) {
-      buildNativeAsr()
-      if (values.stage) stageWorkspaceAsr()
-    } else if (values.stage) {
-      throw new Error('Install the pnpm workspace before staging local ASR for TTS quality checks.')
-    }
+  if (
+    values.platform === process.platform &&
+    values.arch === process.arch &&
+    (values.stage || process.env.QVAC_CI_WORKSPACE_PREBUILD === 'true')
+  ) {
+    buildNativeAsr()
+    if (values.stage) stageWorkspaceAsr()
   }
 }

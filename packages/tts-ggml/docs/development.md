@@ -62,8 +62,8 @@ files are absent.  They cover, across the engines:
   ASR addon.
 
 For a workspace install, run `pnpm exec nx run @qvac/tts-ggml:test:integration`
-from the repository root to build and stage both native addons before the
-quality checks. The desktop Nx `benchmark` target uses the same local ASR build.
+from the repository root. The desktop test and benchmark targets prepare
+local ASR when they run quality checks. Desktop CI stages ASR from its prebuild artifact.
 TTS stages its ASR build under `packages/asr-ggml/build/tts-wer-asr` so a separate
 ASR build keeps its own prebuild and platform package.
 

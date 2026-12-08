@@ -18,8 +18,6 @@ const fs = require('bare-fs')
 const path = require('bare-path')
 const process = require('bare-process')
 const { FFmpegDecoder } = require('../../decoder-audio/index.js')
-const ASRGgml = require('../index.js')
-const addonLogging = require('../addonLogging.js')
 const { setupLogger, validatePaths, printResults } = require('./parakeet-utils.js')
 
 const SAMPLE_RATE = 16000
@@ -77,30 +75,7 @@ async function decodeToFloat32(audioPath) {
   }
 }
 
-async function main() {
-  const args = parseArgs()
-  if (!args.model || !args.audio) {
-    console.error('Usage: npm run example:parakeet:decode-audio -- --model <gguf> --audio <file>')
-    process.exit(1)
-  }
-
-  setupLogger(addonLogging)
-  const modelPath = path.resolve(args.model)
-  const audioPath = path.resolve(args.audio)
-  if (!validatePaths({ model: modelPath, audio: audioPath })) {
-    addonLogging.releaseLogger()
-    process.exit(1)
-  }
-
-  console.log(`Model: ${modelPath}`)
-  console.log(`Audio: ${audioPath}`)
-
-  const model = new ASRGgml({
-    engine: 'parakeet',
-    files: { model: modelPath }
-  })
-  await model.load()
-
+async function transcribeAudio(model, audioPath) {
   const audioData = await decodeToFloat32(audioPath)
   console.log(`Audio: ${(audioData.length / SAMPLE_RATE).toFixed(2)}s (decoded)\n`)
 
@@ -114,14 +89,49 @@ async function main() {
       }
     })
     .await()
-
-  printResults(segments)
-  await model.unload()
-  addonLogging.releaseLogger()
+  return segments
 }
 
-main().catch((err) => {
-  console.error('Error:', err)
-  addonLogging.releaseLogger()
-  process.exit(1)
-})
+async function main() {
+  const args = parseArgs()
+  if (!args.model || !args.audio) {
+    console.error('Usage: npm run example:parakeet:decode-audio -- --model <gguf> --audio <file>')
+    process.exit(1)
+  }
+
+  const modelPath = path.resolve(args.model)
+  const audioPath = path.resolve(args.audio)
+  if (!validatePaths({ model: modelPath, audio: audioPath })) {
+    process.exit(1)
+  }
+
+  console.log(`Model: ${modelPath}`)
+  console.log(`Audio: ${audioPath}`)
+
+  const ASRGgml = require('../index.js')
+  const addonLogging = require('../addonLogging.js')
+  setupLogger(addonLogging)
+  try {
+    const model = new ASRGgml({
+      engine: 'parakeet',
+      files: { model: modelPath }
+    })
+    await model.load()
+    try {
+      printResults(await transcribeAudio(model, audioPath))
+    } finally {
+      await model.unload()
+    }
+  } finally {
+    addonLogging.releaseLogger()
+  }
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('Error:', err)
+    process.exit(1)
+  })
+}
+
+module.exports = { transcribeAudio }
