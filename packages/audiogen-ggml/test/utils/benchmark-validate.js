@@ -153,10 +153,7 @@ function assertBenchmarkResult(input) {
 }
 
 module.exports = {
-  MIN_PEAK,
-  MIN_RMS,
   BenchmarkResultError,
-  expectedBackend,
   evaluateBenchmarkResult,
   failedChecks,
   assertBenchmarkResult

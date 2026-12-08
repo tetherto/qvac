@@ -183,7 +183,7 @@ function assertEntryWroteResult(resultPath, env, index) {
   )
 }
 
-function runEntry(pkgDir, entry, index, matrixLen, spawn) {
+function runEntry(pkgDir, entry, index, matrixLen) {
   const env = buildEnv(entry, index)
   logEntryHeader(env, index, matrixLen)
 
@@ -193,16 +193,16 @@ function runEntry(pkgDir, entry, index, matrixLen, spawn) {
 
   const startedAt = Date.now()
   const [command, args] = npmCommand(['run', BENCHMARK_SCRIPT])
-  const result = spawn(command, args, getSpawnOptions(pkgDir, env))
+  const result = spawnSync(command, args, getSpawnOptions(pkgDir, env))
   assertEntrySucceeded(result, env, index, Date.now() - startedAt)
   assertEntryWroteResult(resultPath, env, index)
 }
 
-function runMatrix(pkgDir, matrix, { spawn = spawnSync } = {}) {
+function runMatrix(pkgDir, matrix) {
   const failures = []
   for (let i = 0; i < matrix.length; i++) {
     try {
-      runEntry(pkgDir, matrix[i], i, matrix.length, spawn)
+      runEntry(pkgDir, matrix[i], i, matrix.length)
     } catch (err) {
       console.error(`\n[matrix-runner] entry ${i + 1} failed: ${err.message}\n`)
       failures.push({ index: i + 1, entry: matrix[i], message: err.message })
@@ -223,9 +223,10 @@ function reportFailures(matrixLen, failures) {
 
 // Every entry runs, so the passing entries' results are on disk for the
 // artifact upload, and any failed entry then fails the sweep.
-function main({ pkgDir = path.resolve(__dirname, '..'), spawn = spawnSync } = {}) {
+function main() {
+  const pkgDir = path.resolve(__dirname, '..')
   const matrix = parseMatrixConfig()
-  const failures = runMatrix(pkgDir, matrix, { spawn })
+  const failures = runMatrix(pkgDir, matrix)
   reportFailures(matrix.length, failures)
   return failures.length === 0 ? 0 : 1
 }
@@ -241,8 +242,5 @@ module.exports = {
   normalizeBoolean,
   buildLabel,
   buildEnv,
-  getEntryTimeoutMs,
-  resultPathFor,
-  runMatrix,
-  main
+  getEntryTimeoutMs
 }
