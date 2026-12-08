@@ -95,14 +95,10 @@ void StreamingProcessor::BufferTimeline::trim(std::int64_t count) {
 std::vector<StreamingProcessor::SliceGap>
 StreamingProcessor::BufferTimeline::gapsWithin(
     std::int64_t begin, std::int64_t end, int sampleRate) const {
-  const auto rate = static_cast<double>(sampleRate);
   std::vector<SliceGap> within;
   for (const auto& gap : gaps) {
     if (gap.index > begin && gap.index < end) {
-      within.push_back(
-          SliceGap{
-              static_cast<double>(gap.index - begin) / rate,
-              static_cast<double>(gap.samples) / rate});
+      within.push_back(SliceGap{gap.index - begin, gap.samples, sampleRate});
     }
   }
   return within;
@@ -110,9 +106,12 @@ StreamingProcessor::BufferTimeline::gapsWithin(
 
 void StreamingProcessor::rebaseSliceTranscripts(
     std::vector<Transcript>& transcripts, double sliceOffsetS,
-    std::size_t& nextId, const std::vector<SliceGap>& gaps) {
+    std::size_t& nextId, const std::vector<SliceGap>& gaps,
+    bool formatCaptions) {
   // A start at a gap belongs to the audio after it; an end at a gap, to the
-  // audio before it.
+  // audio before it. Compared in samples: whisper's times are centiseconds
+  // stored as float seconds, so 0.1 s arrives as 0.099999994 and would miss
+  // a gap at exactly 0.1 s if compared in seconds.
   const auto rebase = [sliceOffsetS, &gaps](float& seconds, bool isEnd) {
     if (seconds < 0.0F) {
       return;
@@ -120,8 +119,10 @@ void StreamingProcessor::rebaseSliceTranscripts(
     const auto sliceS = static_cast<double>(seconds);
     double sessionS = sliceS + sliceOffsetS;
     for (const auto& gap : gaps) {
-      if (isEnd ? gap.atS < sliceS : gap.atS <= sliceS) {
-        sessionS += gap.lengthS;
+      const auto rate = static_cast<double>(gap.sampleRate);
+      const std::int64_t atSample = std::llround(sliceS * rate);
+      if (isEnd ? gap.atSample < atSample : gap.atSample <= atSample) {
+        sessionS += static_cast<double>(gap.lengthSamples) / rate;
       }
     }
     seconds = static_cast<float>(sessionS);
@@ -136,6 +137,9 @@ void StreamingProcessor::rebaseSliceTranscripts(
       }
     }
     transcript.id = nextId++;
+    if (formatCaptions) {
+      WhisperModel::formatCaptionOutput(transcript);
+    }
   }
 }
 
@@ -167,9 +171,13 @@ StreamingProcessor::StreamingProcessor(
   // whisper had the same raw-handle shape; combined with the registry's
   // validate-then-construct factory (StreamingSessionRegistry.hpp), a failed
   // start now leaves neither a registry entry nor a native handle behind.
+  // Slices are timed from their own start; captions are formatted here,
+  // after each slice is moved onto the session clock.
+  model_.setCaptionFormattingDeferred(true);
   try {
     thread_ = std::thread([this]() { processLoop(); });
   } catch (...) {
+    model_.setCaptionFormattingDeferred(false);
     whisper_vad_free(vadCtx_);
     vadCtx_ = nullptr;
     throw;
@@ -185,6 +193,7 @@ StreamingProcessor::~StreamingProcessor() {
   if (thread_.joinable()) {
     thread_.join();
   }
+  model_.setCaptionFormattingDeferred(false);
   if (vadCtx_ != nullptr) {
     whisper_vad_free(vadCtx_);
     vadCtx_ = nullptr;
@@ -267,11 +276,14 @@ void StreamingProcessor::processAudioRange(int startSample, int endSample) {
       const double sliceOffsetS =
           static_cast<double>(timeline_.sessionSample(startSample)) /
           static_cast<double>(config_.sampleRate);
+      // The model leaves caption tags to us while a session is open
+      // (setCaptionFormattingDeferred), so they carry session-clock times.
       rebaseSliceTranscripts(
           transcripts,
           sliceOffsetS,
           nextSegmentId_,
-          timeline_.gapsWithin(startSample, endSample, config_.sampleRate));
+          timeline_.gapsWithin(startSample, endSample, config_.sampleRate),
+          model_.isCaptionModeEnabled());
       outputQueue_->queueResult(std::any(std::move(transcripts)));
     }
   } catch (const std::exception& e) {

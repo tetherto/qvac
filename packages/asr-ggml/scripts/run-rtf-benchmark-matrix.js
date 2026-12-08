@@ -336,22 +336,43 @@ function reportsWrittenSince(before, dir = RESULTS_DIR) {
   return written
 }
 
-// Stamp `engine` into every report file the entry just produced (unless the
-// benchmark already wrote one). Best-effort: a malformed report is left alone
-// for the aggregator's shape-based fallback.
-function stampEngine(engine, written) {
+// Reads a report the entry wrote and checks it holds a measurement: a JSON
+// object with at least one run and a finite mean RTF. A write that failed
+// part-way leaves a fresh file that is not one. Returns the report, or throws
+// with the reason.
+function readMeasuredReport(name) {
+  const report = JSON.parse(fs.readFileSync(path.join(RESULTS_DIR, name), 'utf8'))
+  if (!report || typeof report !== 'object' || Array.isArray(report)) {
+    throw new Error('not a JSON object')
+  }
+  if (!Array.isArray(report.runs) || report.runs.length === 0) {
+    throw new Error('no benchmark runs')
+  }
+  if (!Number.isFinite(report.summary?.rtf?.mean)) {
+    throw new Error('no mean RTF in summary.rtf')
+  }
+  return report
+}
+
+// Checks every report the entry produced and stamps `engine` into each
+// (unless the benchmark already wrote one). Returns the reasons the
+// unusable ones were rejected, keyed by file name.
+function checkAndStampReports(engine, written) {
+  const rejected = []
   for (const name of written) {
-    const filePath = path.join(RESULTS_DIR, name)
+    let report
     try {
-      const report = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-      if (report && typeof report === 'object' && !Array.isArray(report) && !report.engine) {
-        report.engine = engine
-        fs.writeFileSync(filePath, JSON.stringify(report, null, 2))
-      }
+      report = readMeasuredReport(name)
     } catch (err) {
-      console.error(`[matrix-runner] could not stamp engine into ${name}: ${err.message}`)
+      rejected.push(`${name}: ${err.message}`)
+      continue
+    }
+    if (!report.engine) {
+      report.engine = engine
+      fs.writeFileSync(path.join(RESULTS_DIR, name), JSON.stringify(report, null, 2))
     }
   }
+  return rejected
 }
 
 function runBenchmarkEntry(pkgDir, entry, index) {
@@ -394,7 +415,7 @@ function runBenchmarkEntry(pkgDir, entry, index) {
   const result = spawnSync(npm, npmArgs, getSpawnOptions(pkgDir, env))
 
   const written = reportsWrittenSince(before)
-  stampEngine(engine, written)
+  const rejected = checkAndStampReports(engine, written)
 
   if (result.error) {
     throw result.error
@@ -408,6 +429,11 @@ function runBenchmarkEntry(pkgDir, entry, index) {
   // model that never resolved) has not measured the configuration either.
   if (written.length === 0) {
     throw new Error(`Benchmark entry ${label} exited 0 but wrote no rtf-benchmark-*.json report`)
+  }
+  // The Parakeet benchmark catches its own write error, so a truncated
+  // report can follow a clean exit.
+  if (rejected.length > 0) {
+    throw new Error(`Benchmark entry ${label} wrote an unusable report: ${rejected.join('; ')}`)
   }
 }
 

@@ -738,6 +738,43 @@ TEST_F(ParakeetModelTest, GgufEngineFailureThrowsInferenceFailedIfAvailable) {
   EXPECT_NO_THROW(m.process(std::any(input)));
 }
 
+// A framework-path streaming run fails when decoding its final window
+// fails, instead of completing with partial output, and the next run gets a
+// fresh session.
+TEST_F(ParakeetModelTest, GgufStreamingTailDecodeFailureFailsRunIfAvailable) {
+  const auto path = gguf_test_path();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+  cfg.streaming = true;
+  ParakeetModel m(cfg);
+  ASSERT_NO_THROW(m.load());
+  const ParakeetModel::Input input(16000, 0.0f);
+
+  m.setStreamingFinalizeHookForTesting(
+      [] { throw std::runtime_error("tail decode failed"); });
+  try {
+    m.process(std::any(input));
+    FAIL() << "a failed tail decode must not complete the run";
+  } catch (const qvac_errors::StatusError& e) {
+    EXPECT_EQ(
+        e.codeString(),
+        qvac::asrggml::errors::parakeet::makeStatus(
+            qvac::asrggml::errors::parakeet::Code::InferenceFailed, "")
+            .codeString());
+    EXPECT_NE(
+        std::string(e.what()).find("tail decode failed"), std::string::npos)
+        << e.what();
+  }
+
+  m.setStreamingFinalizeHookForTesting(nullptr);
+  std::any result;
+  ASSERT_NO_THROW(result = m.process(std::any(input)));
+  EXPECT_FALSE(std::any_cast<ParakeetModel::Output>(result).empty())
+      << "the next run on a fresh session reports its result";
+}
+
 // The deterministic half of the race above: hold cancel() inside the
 // session call while another thread unloads. unload() destroys the session,
 // so it must wait until cancel() is done with it.
@@ -765,6 +802,9 @@ TEST_F(ParakeetModelTest, GgufUnloadWaitsForInFlightSessionCancelIfAvailable) {
   std::thread canceller([&] { m.cancel(); });
   const auto reached = entered.get_future().wait_for(std::chrono::seconds(10));
   if (reached != std::future_status::ready) {
+    // The hook may still enter after the wait gave up; release it first so
+    // the join below cannot hang on it.
+    release.set_value();
     canceller.join();
     FAIL() << "cancel() did not reach the open streaming session";
   }

@@ -236,6 +236,8 @@ export class MossTranscribeDriver implements AsrDriver {
   params: MossTranscribeConfig;
 
   private progressFailed = false;
+  /** Native cancellation started by a throwing progress callback. */
+  private progressCancel: Promise<void> | null = null;
   private onProgress?: (progress: MossTranscribeProgress) => void;
   private readonly ctx: DriverContext;
   private readonly _files: { model: string };
@@ -313,18 +315,25 @@ export class MossTranscribeDriver implements AsrDriver {
     return this.addon?.getBackendInfo?.() ?? null;
   }
 
-  run(
+  async run(
     audio: NormalizedAudioStream,
     options: ASRRunOptions = {},
   ): Promise<QvacResponse<ASRRunOutput>> {
     const job = mossTranscribeJobFields(options);
+    // A throwing progress callback cancels its native job asynchronously.
+    // A request that started before that cancel landed would have its own
+    // native job cancelled (or refused as busy), so wait for it first.
+    if (this.progressCancel) await this.progressCancel;
+    // A replaced request (`exclusiveRun: false`) may have buffered audio
+    // that never reached native; it must not ride along with this one.
+    if (this.ctx.job.active) this.addon?.discardBufferedAudio();
     const response = this.ctx.job.start() as QvacResponse<ASRRunOutput>;
     this.onProgress = options?.onProgress;
     this.progressFailed = false;
     void this._pumpBatchAudio(audio, response, job).catch((error: unknown) => {
       this._abandonBatch(response, error);
     });
-    return Promise.resolve(response);
+    return response;
   }
 
   /**
@@ -418,7 +427,11 @@ export class MossTranscribeDriver implements AsrDriver {
       } catch (callbackError) {
         this.progressFailed = true;
         this.onProgress = undefined;
-        void this._failProgress(response, callbackError);
+        const cancelling = this._failProgress(response, callbackError);
+        this.progressCancel = cancelling;
+        void cancelling.finally(() => {
+          if (this.progressCancel === cancelling) this.progressCancel = null;
+        });
       }
       return;
     }

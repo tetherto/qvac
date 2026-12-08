@@ -140,6 +140,8 @@ class MossTranscribeDriver {
     addon;
     params;
     progressFailed = false;
+    /** Native cancellation started by a throwing progress callback. */
+    progressCancel = null;
     onProgress;
     ctx;
     _files;
@@ -198,15 +200,24 @@ class MossTranscribeDriver {
     getBackendInfo() {
         return this.addon?.getBackendInfo?.() ?? null;
     }
-    run(audio, options = {}) {
+    async run(audio, options = {}) {
         const job = mossTranscribeJobFields(options);
+        // A throwing progress callback cancels its native job asynchronously.
+        // A request that started before that cancel landed would have its own
+        // native job cancelled (or refused as busy), so wait for it first.
+        if (this.progressCancel)
+            await this.progressCancel;
+        // A replaced request (`exclusiveRun: false`) may have buffered audio
+        // that never reached native; it must not ride along with this one.
+        if (this.ctx.job.active)
+            this.addon?.discardBufferedAudio();
         const response = this.ctx.job.start();
         this.onProgress = options?.onProgress;
         this.progressFailed = false;
         void this._pumpBatchAudio(audio, response, job).catch((error) => {
             this._abandonBatch(response, error);
         });
-        return Promise.resolve(response);
+        return response;
     }
     /**
      * True while `response` is still the job this driver is serving. A
@@ -276,7 +287,12 @@ class MossTranscribeDriver {
             catch (callbackError) {
                 this.progressFailed = true;
                 this.onProgress = undefined;
-                void this._failProgress(response, callbackError);
+                const cancelling = this._failProgress(response, callbackError);
+                this.progressCancel = cancelling;
+                void cancelling.finally(() => {
+                    if (this.progressCancel === cancelling)
+                        this.progressCancel = null;
+                });
             }
             return;
         }

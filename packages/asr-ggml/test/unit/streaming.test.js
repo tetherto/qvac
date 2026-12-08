@@ -124,6 +124,33 @@ test('runStreaming rejects unknown per-call streaming options', async (t) => {
   t.pass('A valid streaming session still runs after the rejected options')
 })
 
+for (const value of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
+  test(`runStreaming rejects max_speech_duration_s ${value} instead of using the default`, async (t) => {
+    const binding = new MockedBinding()
+    const { model } = createWhisperModel({
+      binding,
+      config: {
+        whisperConfig: { vad_params: { max_speech_duration_s: value } },
+        vadModelPath: MODEL_PATH
+      }
+    })
+    await model.load()
+
+    const error = await model.runStreaming(makeAudioChunks(1, 16000)).then(
+      () => null,
+      (err) => err
+    )
+    t.is(
+      error?.code,
+      ASRGgml.ERR_CODES.INVALID_CONFIG,
+      'the session is refused with INVALID_CONFIG'
+    )
+    t.is(binding.lastStreamingConfig, null, 'no native session was opened')
+
+    await model.destroy()
+  })
+}
+
 test('runStreaming forwards VAD and end-of-turn events without ending the job', async (t) => {
   const events = []
   const onOutput = (addon, event, jobId, output, error) => {

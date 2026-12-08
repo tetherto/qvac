@@ -58,6 +58,8 @@ export declare class MossTranscribeDriver implements AsrDriver {
     addon?: ParakeetInterface;
     params: MossTranscribeConfig;
     private progressFailed;
+    /** Native cancellation started by a throwing progress callback. */
+    private progressCancel;
     private onProgress?;
     private readonly ctx;
     private readonly _files;

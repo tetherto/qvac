@@ -124,7 +124,20 @@ function findShardProblems(groups, runners) {
     }
   }
   for (const platform of SHARDED_PLATFORMS) {
-    const assigned = Object.values(groups[platform] || {}).flat()
+    // Device Farm joins each shard's runner names into a filter: a bare
+    // string crashes it, and an empty list filters nothing, running every
+    // test in that shard.
+    const shards = groups[platform] || {}
+    for (const [shard, tests] of Object.entries(shards)) {
+      const valid =
+        Array.isArray(tests) &&
+        tests.length > 0 &&
+        tests.every((runner) => typeof runner === 'string' && runner.length > 0)
+      if (!valid) {
+        problems.push(`${platform} shard ${shard} must be a nonempty array of runner names`)
+      }
+    }
+    const assigned = Object.values(shards).filter(Array.isArray).flat()
     for (const runner of assigned) {
       if (!known.has(runner)) {
         problems.push(`${platform} shards name ${runner}, which does not exist`)
@@ -223,7 +236,7 @@ try {
   const groups = JSON.parse(fs.readFileSync(testGroupsFile, 'utf8'))
   const shardProblems = findShardProblems(groups, getGeneratedRunners(mobileAutoContent))
   if (shardProblems.length > 0) {
-    console.error('❌ test/mobile/test-groups.json does not account for every mobile runner')
+    console.error('test/mobile/test-groups.json does not account for every mobile runner')
     printMismatchDetails('Problems', shardProblems)
     console.error(
       '   Assign each runner to a shard on every platform, or list it in `excluded` with the reason.'

@@ -1239,15 +1239,16 @@ void ParakeetModel::closeStreamingSession() {
 int64_t ParakeetModel::feedStreamingChunk(const Input& input) {
   // Feed the batch then finalize so flush_remainder() drains the trailing
   // right_lookahead window (otherwise the terminal <EOU> never surfaces).
+  // A finalize() failure is a failed decode of the final window: it
+  // propagates so process() fails the run instead of completing it with
+  // partial output.
   return measureMs([&] {
     if (isDiarization()) {
       if (diar_session_) {
         diar_session_->feed_pcm_f32(
             input.data(), static_cast<int>(input.size()));
-        try {
-          diar_session_->finalize();
-        } catch (...) {
-        }
+        runStreamingFinalizeHookForTesting();
+        diar_session_->finalize();
         aoscActive_ = diar_session_->aosc_active() ? 1 : 0;
       }
     } else {
@@ -1260,13 +1261,18 @@ int64_t ParakeetModel::feedStreamingChunk(const Input& input) {
                 cfg_.streamingEnergyVad,
                 cfg_.streamingEnergyVadWindowMs,
                 sample_rate_));
-        try {
-          asr_session_->finalize();
-        } catch (...) {
-        }
+        runStreamingFinalizeHookForTesting();
+        asr_session_->finalize();
       }
     }
   });
+}
+
+void ParakeetModel::runStreamingFinalizeHookForTesting() {
+#ifdef QVAC_ASR_GGML_TESTING
+  if (streamingFinalizeHookForTesting_)
+    streamingFinalizeHookForTesting_();
+#endif
 }
 
 void ParakeetModel::reopenStreamingSession() {
@@ -1295,6 +1301,21 @@ std::string ParakeetModel::runStreamingProcess(const Input& input) {
     return std::string();
   }
 
+  // Each framework-path run() is one utterance on a session it finalizes.
+  // Whatever way the run leaves (a transcript, no speech, or a failed
+  // decode), the next run needs a fresh session: a finalized or failed one
+  // cannot take more audio.
+  struct ReopenOnExit {
+    ParakeetModel& model;
+    ~ReopenOnExit() {
+      try {
+        model.reopenStreamingSession();
+      } catch (...) {
+        // Never throw from unwinding; the next run reports a missing session.
+      }
+    }
+  } reopenOnExit{*this};
+
   encoderMs_ += feedStreamingChunk(input);
   streaming_audio_seconds_ +=
       static_cast<double>(input.size()) / static_cast<double>(sample_rate_);
@@ -1308,10 +1329,7 @@ std::string ParakeetModel::runStreamingProcess(const Input& input) {
   // Diarization segments are pre-formatted ("Speaker N: ..."); join with
   // newlines so the JS parser keeps working. ASR joins with spaces.
   const char* separator = isDiarization() ? "\n" : " ";
-  std::string joined = joinTranscriptText(output_, separator);
-
-  reopenStreamingSession();
-  return joined;
+  return joinTranscriptText(output_, separator);
 }
 
 void ParakeetModel::process(const Input& input) { processInput(input, false); }

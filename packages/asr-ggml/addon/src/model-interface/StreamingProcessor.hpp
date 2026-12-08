@@ -87,11 +87,14 @@ public:
   int sampleRate() const override { return config_.sampleRate; }
 
   // Audio the session received but dropped under backpressure, as seen from
-  // one VAD slice: `atS` seconds into the slice, `lengthS` seconds of audio
-  // are missing.
+  // one VAD slice: `atSample` samples into the slice, `lengthSamples` samples
+  // of audio are missing. Kept in samples so a gap on a timestamp boundary
+  // compares exactly; whisper's centisecond times are matched to it by
+  // rounding to the nearest sample.
   struct SliceGap {
-    double atS;
-    double lengthS;
+    std::int64_t atSample;
+    std::int64_t lengthSamples;
+    int sampleRate;
   };
 
   // Where the samples of the processing buffer sit on the session clock.
@@ -125,10 +128,14 @@ public:
   // timeline: adds `sliceOffsetS` (seconds from the session start to the
   // slice) to segment and token times, plus the length of every gap in
   // `gaps` that the time falls after, and renumbers segments from `nextId`,
-  // which it advances. Unknown (negative) times stay unknown.
+  // which it advances. Unknown (negative) times stay unknown. With
+  // `formatCaptions`, each segment's text then gets caption-mode timestamp
+  // tags from its session-clock times, so the embedded and structured
+  // timestamps agree.
   static void rebaseSliceTranscripts(
       std::vector<Transcript>& transcripts, double sliceOffsetS,
-      std::size_t& nextId, const std::vector<SliceGap>& gaps = {});
+      std::size_t& nextId, const std::vector<SliceGap>& gaps = {},
+      bool formatCaptions = false);
 
 private:
   void processLoop();

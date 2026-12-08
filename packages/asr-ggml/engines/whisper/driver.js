@@ -64,6 +64,19 @@ function errorMessage(err) {
 function isRecord(value) {
     return Boolean(value) && typeof value === "object";
 }
+/**
+ * Mirrors the native streaming check (`maxSpeechSamples`): the cap sizes the
+ * streaming buffer, so it must be a finite number of seconds above zero.
+ * Rejected here so the caller gets INVALID_CONFIG before a session opens.
+ */
+function assertMaxSpeechDuration(value) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0)
+        return;
+    throw new error_1.QvacErrorAddonASRGgml({
+        code: error_1.ERR_CODES.INVALID_CONFIG,
+        adds: `vad_params.max_speech_duration_s must be a finite number greater than 0 (got ${String(value)})`,
+    });
+}
 function bytesOf(chunk) {
     return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
 }
@@ -160,6 +173,7 @@ class WhisperDriver {
     async run(audio, options = {}) {
         (0, driver_1.assertNoRunOptions)(options, "whisper");
         const addon = this._requiredAddon();
+        this._dropReplacedBatchAudio();
         this._pendingJobId = await addon.append({
             type: "audio",
             input: new Uint8Array(),
@@ -181,6 +195,16 @@ class WhisperDriver {
      */
     _owns(response) {
         return this.ctx.job.active === response;
+    }
+    /**
+     * With `exclusiveRun: false` a new run replaces the active one. The
+     * replaced request's source may already have buffered audio that never
+     * reached native; the buffer is shared, so it would be submitted with the
+     * new request's end-of-input. Drop it before the new request starts.
+     */
+    _dropReplacedBatchAudio() {
+        if (this.ctx.job.active)
+            this.addon?.discardBufferedAudio();
     }
     /**
      * A batch source threw (or end-of-input was refused) before its audio
@@ -215,6 +239,7 @@ class WhisperDriver {
         });
         void finalized.catch(() => { });
         response.await = () => finalized;
+        let teardown = null;
         void this._pumpStreamingAudio(audio, response, () => {
             closing = true;
         }).catch((error) => {
@@ -222,12 +247,23 @@ class WhisperDriver {
             // a session opened since.
             if (!this._owns(response))
                 return;
+            closing = true;
             this._pendingJobId = null;
+            // The native session outlives the JS response: close it before the
+            // response is released, or the next runStreaming() finds it still
+            // registered. The native session leaves the registry synchronously
+            // inside cancel(), so the source's error below is still the one the
+            // caller sees.
+            teardown = addon.cancel().catch((cancelError) => {
+                this.ctx.logger.error(`Failed to close the streaming session after its source failed: ${errorMessage(cancelError)}`);
+            });
             this.ctx.job.fail(error);
         });
         return Promise.resolve({
             response,
-            done: finalized.then(() => { }, () => { }),
+            // Settles once the native session is gone, so a waiting runStreaming()
+            // never opens on top of a session that is still being torn down.
+            done: finalized.then(() => teardown ?? undefined, () => teardown ?? undefined),
             get closing() {
                 return closing;
             },
@@ -381,7 +417,9 @@ class WhisperDriver {
                 defaults.minSilenceDurationMs,
             minSpeechDurationMs: vadParams.min_speech_duration_ms ||
                 defaults.minSpeechDurationMs,
-            maxSpeechDurationS: vadParams.max_speech_duration_s || defaults.maxSpeechDurationS,
+            // `??`, not `||`: an explicit 0 or NaN is a caller error to reject,
+            // not a request for the default.
+            maxSpeechDurationS: vadParams.max_speech_duration_s ?? defaults.maxSpeechDurationS,
             speechPadMs: vadParams.speech_pad_ms || defaults.speechPadMs,
             samplesOverlap: vadParams.samples_overlap || defaults.samplesOverlap,
             emitVadEvents: Boolean(streamingOpts.emitVadEvents || streamingOpts.conversationMode),
@@ -391,6 +429,7 @@ class WhisperDriver {
         if (streamingOpts.vadRunIntervalMs !== undefined) {
             streamingConfig.vadRunIntervalMs = streamingOpts.vadRunIntervalMs;
         }
+        assertMaxSpeechDuration(streamingConfig.maxSpeechDurationS);
         return streamingConfig;
     }
     _createAddon(configurationParams) {

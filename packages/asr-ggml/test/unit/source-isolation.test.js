@@ -36,11 +36,12 @@ class MossBinding extends ParakeetMockedBinding {
   }
 }
 
-function createMossModel() {
+function createMossModel({ options = {} } = {}) {
   const binding = new MossBinding()
   const model = new ASRGgml({
     files: { model: MODEL_PATH },
-    config: { engine: 'moss-transcribe' }
+    config: { engine: 'moss-transcribe' },
+    ...options
   })
   const driver = getDriver(model)
   driver._createAddon = (configurationParams) =>
@@ -54,9 +55,9 @@ function createMossModel() {
 }
 
 const ENGINES = [
-  ['parakeet', () => createParakeetModel()],
-  ['whisper', () => createWhisperModel()],
-  ['moss-transcribe', () => createMossModel()]
+  ['parakeet', (opts) => createParakeetModel(opts)],
+  ['whisper', (opts) => createWhisperModel(opts)],
+  ['moss-transcribe', (opts) => createMossModel(opts)]
 ]
 
 function samples(count) {
@@ -124,6 +125,29 @@ for (const [engine, create] of ENGINES) {
     fresh.end()
     t.is(await nextText, expected, 'the next request transcribes only its own audio')
 
+    await model.destroy()
+  })
+
+  test(`${engine}: a run that replaces another does not submit the replaced source's buffered audio`, async (t) => {
+    const expected = await reference(create, samples(2))
+    const { model } = create({ options: { exclusiveRun: false } })
+    await model.load()
+
+    const oldSource = pushable()
+    const replaced = await model.run(oldSource)
+    const replacedSettled = replaced.await().then(
+      () => 'resolved',
+      () => 'rejected'
+    )
+    // The old source buffers a chunk, then pauses without ending.
+    oldSource.push(samples(3))
+    await wait(5)
+
+    const next = await model.run(samples(2))
+    t.is(await replacedSettled, 'rejected', 'the replaced request fails')
+    t.is(await settledTranscript(next), expected, 'the new request transcribes only its own audio')
+
+    oldSource.end()
     await model.destroy()
   })
 
@@ -220,6 +244,33 @@ test('whisper: a cancelled streaming source does not feed or end the next sessio
   fresh.end()
   t.absent((await nextSettled).startsWith('failed'), 'the new session completes')
   t.is(sessions[1].appends, 1, 'the new session received only its own audio')
+
+  await model.destroy()
+})
+
+test('whisper: a streaming source that throws closes its native session and keeps its error', async (t) => {
+  const { model, binding } = createWhisperModel({ config: { vadModelPath: MODEL_PATH } })
+  await model.load()
+
+  let starts = 0
+  const startStreaming = binding.startStreaming.bind(binding)
+  binding.startStreaming = (handle, config) => {
+    starts++
+    return startStreaming(handle, config)
+  }
+
+  const failed = await model.runStreaming(
+    failingSource([samples(3)], new Error('microphone unplugged'))
+  )
+  await t.exception(failed.await(), /microphone unplugged/, 'the request reports its source error')
+
+  const fresh = pushable()
+  const next = await model.runStreaming(fresh)
+  const nextSettled = settledTranscript(next)
+  fresh.push(samples(2))
+  fresh.end()
+  t.absent((await nextSettled).startsWith('failed'), 'the next session completes')
+  t.is(starts, 2, 'a second native session opened')
 
   await model.destroy()
 })

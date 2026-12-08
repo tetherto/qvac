@@ -35,12 +35,35 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - Whisper streaming segment and token timestamps restarted at zero, and
   segment ids at zero, for each VAD slice. They now count from the start of
   the session, across leading silence, separated utterances and audio dropped
-  under backpressure.
+  under backpressure, and caption-mode tags in `text` carry the same times.
+  Callers that added a slice offset to these times should remove it; see
+  [Whisper timestamps](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/whisper.md#timestamps-and-segment-ids).
+- A segment starting exactly where dropped audio resumed (for example 0.1 s
+  into a slice) was timed before the gap, because whisper's centisecond times
+  were compared with the gap in floating-point seconds.
+- An explicit Whisper streaming `max_speech_duration_s` of `0` or `NaN`
+  silently became the 30-second default. Any value that is not a finite
+  number above zero now rejects `runStreaming()` with `INVALID_CONFIG`.
+- With `exclusiveRun: false`, a run that replaced another submitted the audio
+  the replaced request's source had already buffered along with its own. The
+  buffer is now cleared when a request is replaced.
+- A Whisper streaming session whose audio source threw left its native
+  session open, so the next `runStreaming()` failed. The session is now closed
+  before the request is released, and the request still fails with the
+  source's error.
+- A Parakeet `run()` with `streaming: true` whose final-window decode failed
+  completed with partial output or a no-speech transcript. It now fails with
+  `InferenceFailed`, and the next run gets a fresh session; a run that
+  produced no speech also reopens its session now.
+- A MOSS-Transcribe run started while a throwing `onProgress` callback's
+  cancellation was still pending could have its own native job cancelled. It
+  now waits for that cancellation to finish.
 
 ### Changed
 
 - The RTF benchmark matrix exits non-zero when any configuration fails or
-  writes no report, after running every configuration, so CI still uploads the
+  writes no usable report (one that parses and holds at least one run and a
+  mean RTF), after running every configuration, so CI still uploads the
   reports that were written.
 - Mobile CI fails when the generated test bundle or device groups are stale.
   The bundle now includes the fit, MOSS-Transcribe and Nemotron runners; fit

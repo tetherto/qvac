@@ -99,6 +99,11 @@ public:
   void setInferenceHookForTesting(std::function<void()> hook) {
     inferenceHookForTesting_ = std::move(hook);
   }
+  // Runs just before a framework-path streaming run finalizes its session;
+  // a hook that throws stands in for a failed tail-window decode.
+  void setStreamingFinalizeHookForTesting(std::function<void()> hook) {
+    streamingFinalizeHookForTesting_ = std::move(hook);
+  }
 #endif
 
   // ── Processing ─────────────────────────────────────────────────────────
@@ -453,6 +458,7 @@ private:
   void emitStreamingSegments(const std::vector<Transcript>& segments);
   void emitStreamingTranscript(const Transcript& segment);
   int64_t feedStreamingChunk(const Input& input);
+  void runStreamingFinalizeHookForTesting();
   void reopenStreamingSession();
 
   // Streaming-session callbacks fire mid-feed (and from a different thread
@@ -508,6 +514,7 @@ private:
 #ifdef QVAC_ASR_GGML_TESTING
   std::function<void()> sessionCancelHookForTesting_;
   std::function<void()> inferenceHookForTesting_;
+  std::function<void()> streamingFinalizeHookForTesting_;
 #endif
 };
 

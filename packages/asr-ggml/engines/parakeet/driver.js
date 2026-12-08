@@ -198,6 +198,10 @@ class ParakeetDriver {
                 adds: "includeSpeakerProbabilities must be a boolean",
             });
         }
+        // A replaced request (`exclusiveRun: false`) may have buffered audio
+        // that never reached native; it must not ride along with this one.
+        if (this.ctx.job.active)
+            this.addon?.discardBufferedAudio();
         const response = this.ctx.job.start();
         void this._pumpBatchAudio(audio, response, includeSpeakerProbabilities).catch((error) => {
             this._abandonBatch(response, error);

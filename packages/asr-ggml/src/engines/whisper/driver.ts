@@ -148,6 +148,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
 }
 
+/**
+ * Mirrors the native streaming check (`maxSpeechSamples`): the cap sizes the
+ * streaming buffer, so it must be a finite number of seconds above zero.
+ * Rejected here so the caller gets INVALID_CONFIG before a session opens.
+ */
+function assertMaxSpeechDuration(value: unknown): void {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return;
+  throw new QvacErrorAddonASRGgml({
+    code: ERR_CODES.INVALID_CONFIG,
+    adds: `vad_params.max_speech_duration_s must be a finite number greater than 0 (got ${String(value)})`,
+  });
+}
+
 function bytesOf(chunk: Float32Array): Uint8Array {
   return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
 }
@@ -267,6 +280,7 @@ export class WhisperDriver implements AsrDriver {
   ): Promise<QvacResponse<ASRRunOutput>> {
     assertNoRunOptions(options, "whisper");
     const addon = this._requiredAddon();
+    this._dropReplacedBatchAudio();
     this._pendingJobId = await addon.append({
       type: "audio",
       input: new Uint8Array(),
@@ -291,6 +305,16 @@ export class WhisperDriver implements AsrDriver {
    */
   private _owns(response: QvacResponse<unknown>): boolean {
     return this.ctx.job.active === response;
+  }
+
+  /**
+   * With `exclusiveRun: false` a new run replaces the active one. The
+   * replaced request's source may already have buffered audio that never
+   * reached native; the buffer is shared, so it would be submitted with the
+   * new request's end-of-input. Drop it before the new request starts.
+   */
+  private _dropReplacedBatchAudio(): void {
+    if (this.ctx.job.active) this.addon?.discardBufferedAudio();
   }
 
   /**
@@ -338,21 +362,35 @@ export class WhisperDriver implements AsrDriver {
     void finalized.catch(() => {});
     response.await = () => finalized;
 
+    let teardown: Promise<void> | null = null;
     void this._pumpStreamingAudio(audio, response, () => {
       closing = true;
     }).catch((error: unknown) => {
       // A source that fails after its session was cancelled must not fail
       // a session opened since.
       if (!this._owns(response)) return;
+      closing = true;
       this._pendingJobId = null;
+      // The native session outlives the JS response: close it before the
+      // response is released, or the next runStreaming() finds it still
+      // registered. The native session leaves the registry synchronously
+      // inside cancel(), so the source's error below is still the one the
+      // caller sees.
+      teardown = addon.cancel().catch((cancelError: unknown) => {
+        this.ctx.logger.error(
+          `Failed to close the streaming session after its source failed: ${errorMessage(cancelError)}`,
+        );
+      });
       this.ctx.job.fail(error as Error);
     });
 
     return Promise.resolve({
       response,
+      // Settles once the native session is gone, so a waiting runStreaming()
+      // never opens on top of a session that is still being torn down.
       done: finalized.then(
-        () => {},
-        () => {},
+        () => teardown ?? undefined,
+        () => teardown ?? undefined,
       ),
       get closing(): boolean {
         return closing;
@@ -539,8 +577,10 @@ export class WhisperDriver implements AsrDriver {
       minSpeechDurationMs:
         vadParams.min_speech_duration_ms ||
         defaults.minSpeechDurationMs,
+      // `??`, not `||`: an explicit 0 or NaN is a caller error to reject,
+      // not a request for the default.
       maxSpeechDurationS:
-        vadParams.max_speech_duration_s || defaults.maxSpeechDurationS,
+        vadParams.max_speech_duration_s ?? defaults.maxSpeechDurationS,
       speechPadMs: vadParams.speech_pad_ms || defaults.speechPadMs,
       samplesOverlap:
         vadParams.samples_overlap || defaults.samplesOverlap,
@@ -554,6 +594,7 @@ export class WhisperDriver implements AsrDriver {
     if (streamingOpts.vadRunIntervalMs !== undefined) {
       streamingConfig.vadRunIntervalMs = streamingOpts.vadRunIntervalMs;
     }
+    assertMaxSpeechDuration(streamingConfig.maxSpeechDurationS);
     return streamingConfig;
   }
 

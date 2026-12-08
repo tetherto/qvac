@@ -88,6 +88,13 @@ export declare class WhisperDriver implements AsrDriver {
      */
     private _owns;
     /**
+     * With `exclusiveRun: false` a new run replaces the active one. The
+     * replaced request's source may already have buffered audio that never
+     * reached native; the buffer is shared, so it would be submitted with the
+     * new request's end-of-input. Drop it before the new request starts.
+     */
+    private _dropReplacedBatchAudio;
+    /**
      * A batch source threw (or end-of-input was refused) before its audio
      * reached native. Drop what it buffered, then fail it: the queue slot it
      * releases on settle must not hand the next run a half-filled buffer. A
