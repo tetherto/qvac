@@ -12,6 +12,93 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [0.17.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+- The RTF benchmark matrix exits non-zero when any configuration fails or
+  writes no usable report (one that parses and holds at least one run and a
+  mean RTF), after running every configuration, so CI still uploads the
+  reports that were written.
+- Mobile CI fails when the generated test bundle or device groups are stale.
+  The bundle now includes the fit, MOSS-Transcribe and Nemotron runners; fit
+  tests join the device groups, and the MOSS-Transcribe and Nemotron runners
+  are listed as excluded because their models are not in the mobile manifest.
+- `test:integration:gpu` runs the Parakeet GPU smoke tests as well as the
+  Whisper GPU tests; both check the backend the run selected. CI runs each on
+  every integration host.
+- The package contract test, `check:generated` and the benchmark runner run
+  npm without a shell, so they no longer fail with `EINVAL` on Windows; the
+  Windows integration host now runs the first two.
+
+### Fixed
+
+- A request's audio source can no longer reach a later request. On every
+  engine, a source that resumed after its request was cancelled, or that threw,
+  could append audio to the next request, end it early or fail it; a source
+  that threw also left its audio buffered for the next run to transcribe. The
+  drivers now act on a source only while its own request is the active one,
+  and a source failure discards the buffered audio before the slot is freed.
+- Parakeet `cancel()` could cancel a streaming session that `unload()` or a
+  reload was destroying on another thread. Cancellation now holds the session
+  lock, so a session is destroyed only after an in-flight cancel returns.
+- A Parakeet engine exception failed nothing: the job completed with an
+  `[Inference error]` transcript. It now fails the job with `InferenceFailed`
+  and the engine's message.
+- A fractional Whisper streaming `max_speech_duration_s` (such as `0.5`)
+  truncated to zero samples. The limit now converts after scaling by the
+  sample rate, and values that give no samples, overflow, or are not finite
+  are rejected when the session starts.
+- Whisper streaming segment and token timestamps restarted at zero, and
+  segment ids at zero, for each VAD slice. They now count from the start of
+  the session, across leading silence, separated utterances and audio dropped
+  under backpressure, and caption-mode tags in `text` carry the same times.
+  Callers that added a slice offset to these times should remove it; see
+  [Whisper timestamps](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/whisper.md#timestamps-and-segment-ids).
+- A segment starting exactly where dropped audio resumed (for example 0.1 s
+  into a slice) was timed before the gap, because whisper's centisecond times
+  were compared with the gap in floating-point seconds.
+- An explicit Whisper streaming `max_speech_duration_s` of `NaN` silently
+  became the 30-second default. `NaN`, negative and infinite values now reject
+  `runStreaming()` with `INVALID_CONFIG`; `0` still means the default.
+- With `exclusiveRun: false`, a run that replaced another submitted the audio
+  the replaced request's source had already buffered along with its own. The
+  buffer is now cleared when a request is replaced.
+- A Whisper streaming session whose audio source threw left its native
+  session open, so the next `runStreaming()` failed. The session is now closed
+  before the request is released, and the request still fails with the
+  source's error.
+- A Parakeet `run()` with `streaming: true` whose final-window decode failed
+  completed with partial output or a no-speech transcript. It now fails with
+  `InferenceFailed`, and the next run gets a fresh session; a run that
+  produced no speech also reopens its session now.
+- A MOSS-Transcribe run started while a throwing `onProgress` callback's
+  cancellation was still pending could have its own native job cancelled. It
+  now waits for that cancellation to finish.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed

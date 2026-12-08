@@ -30,7 +30,9 @@ function loadSuite(env, files = ['moss-sfx-v2-q8_0.gguf']) {
         }
       }
     },
-    '../utils/mossBackend': { assertMossBackend }
+    '../utils/mossBackend': { assertMossBackend },
+    // No fixture is listed as required here, so a missing one stays a skip.
+    '../utils/requiredFixtures': { requireFixture: (_name, present) => present }
   }
   vm.compileFunction(fs.readFileSync(filename, 'utf8'), ['require'], { filename })(
     (name) => modules[name]

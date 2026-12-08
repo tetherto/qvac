@@ -67,7 +67,7 @@ const ALLOWED = [
       'Same consumer tree as the SDK e2e workflow installs: electron and react-native both install through postinstall.',
   },
   ...[
-    'packages/cli/package.json',
+    'packages/sdk-tools/package.json',
     'plugins/openclaw/package.json',
     'plugins/opencode/package.json',
   ].map((file) => ({
@@ -340,7 +340,7 @@ test('the scan sees the sites it is meant to police', () => {
     '.github/workflows/sdk-scheduled-checks.yml',
     '.github/workflows/fill-fit-blobs-registry-server.yml',
     'scripts/ci/openclaw-upstream-compat-smoke.sh',
-    'packages/cli/package.json',
+    'packages/sdk-tools/package.json',
   ]) {
     assert.ok(files.has(expected), `detector found no install site in ${expected}`)
   }
@@ -350,7 +350,7 @@ test('the scan sees the sites it is meant to police', () => {
   assert.ok(
     sites.some(
       (site) =>
-        site.file === 'packages/cli/package.json' &&
+        site.file === 'packages/sdk-tools/package.json' &&
         site.text.includes('"sdk-source:workspace"'),
     ),
     'detector no longer sees installs inside package.json scripts',
