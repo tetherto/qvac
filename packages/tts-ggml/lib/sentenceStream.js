@@ -451,7 +451,9 @@ class SentenceStreamer {
             }
         }
         catch (error) {
-            closed = true;
+            // A failed chunk (native error, refused dispatch, unload) ends the
+            // stream; release the source as for-await would have.
+            closeSource();
             this.abort(context, error);
             return;
         }

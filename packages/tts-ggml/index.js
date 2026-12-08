@@ -353,7 +353,19 @@ class TTSGgml {
         return new tts_1.TTSInterface(binding, configuration, outputCallback);
     }
     async unload() {
-        return this._withPocketLifecycle(() => this._unloadModel());
+        if (this._pocket)
+            return this._pocket.withLifecycle(() => this._unloadModel());
+        return this._serializeLifecycle(() => this._unloadModel());
+    }
+    /**
+     * Non-Pocket reload, unload and destroy run one at a time, in call order:
+     * a teardown that overlapped a reload could otherwise finish first and let
+     * the reload install a live addon on an unloaded or destroyed instance.
+     */
+    _serializeLifecycle(action) {
+        const next = this._reloading.then(action);
+        this._reloading = next.catch(() => { });
+        return next;
     }
     async _unloadModel() {
         await this.cancel();
@@ -377,10 +389,13 @@ class TTSGgml {
         }
     }
     async destroy() {
-        return this._withPocketLifecycle(async () => {
+        const teardown = async () => {
             await this._unloadModel();
             this.state.destroyed = true;
-        });
+        };
+        if (this._pocket)
+            return this._pocket.withLifecycle(teardown);
+        return this._serializeLifecycle(teardown);
     }
     async _withPocketLifecycle(action) {
         return this._pocket ? this._pocket.withLifecycle(action) : action();
@@ -430,10 +445,13 @@ class TTSGgml {
         // Without exclusiveRun a request can start before an earlier one's abort
         // has cancelled its native job; the cancel must not reach this job.
         if (this._abortSettling !== null) {
+            const owner = this._job.active;
             await this._abortSettled();
-            // The request may have been aborted during the wait. Its abort found no
-            // native job to cancel, so starting one now would run unstoppable.
-            if (cancelled())
+            // The request may have been aborted during the wait: its abort found no
+            // native job to cancel, so starting one now would run unstoppable. It
+            // may also have been replaced by a later request, which owns the addon
+            // now; dispatching would leave that one failing with "addon is busy".
+            if (cancelled() || this._job.active !== owner)
                 return false;
         }
         const addon = this._requireAddon();
@@ -471,9 +489,7 @@ class TTSGgml {
         // One reload at a time: each one releases the addon and installs its own,
         // and a failed one rolls the configuration back to its own snapshot, which
         // must not undo a reload that started after it.
-        const reloading = this._reloading.then(() => this._reloadModel(newConfig));
-        this._reloading = reloading.catch(() => { });
-        return reloading;
+        return this._serializeLifecycle(() => this._reloadModel(newConfig));
     }
     async _reloadModel(newConfig) {
         if (this.state.destroyed) {

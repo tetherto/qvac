@@ -427,3 +427,76 @@ test('streaming: an abort closes a source that is waiting for text, without accu
   t.alike(native.dispatched, [], 'nothing was dispatched')
   await model.destroy()
 })
+
+test('without exclusiveRun: a request replaced while an earlier abort settles never starts native work', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const first = abortable()
+  const aborted = await model.run({ input: 'First.', signal: first.signal })
+  first.abort()
+  // B and C both start while A's job is still being cancelled; C replaces B.
+  const pendingB = model.run({ input: 'Second.', signal: abortable().signal })
+  const pendingC = model.run({ input: 'Third.' })
+  t.is(await settle(aborted), 'Caller aborted')
+  await wait(10)
+  const [second, third] = await Promise.all([pendingB, pendingC])
+  t.not(await settle(second), 'ok', 'the replaced request fails')
+  t.alike(native.dispatched, ['First.', 'Third.'], 'only the current request reached runJob')
+  native.finish()
+  t.is(await settle(third), 'ok', 'the replacement is not failed with "addon is busy"')
+  await model.destroy()
+})
+
+test('streaming: a failed chunk closes the text source', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  native.addon.runJob = async () => {
+    throw new Error('native failure')
+  }
+  const source = {
+    closed: false,
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => Promise.resolve({ value: 'Hello.', done: false }),
+        return() {
+          source.closed = true
+          return Promise.resolve({ value: undefined, done: true })
+        }
+      }
+    }
+  }
+  const response = await model.runStreaming(source, { accumulateSentences: false })
+  t.not(await settle(response), 'ok', 'the stream fails')
+  t.ok(source.closed, 'the source is closed when synthesis fails')
+  await model.destroy()
+})
+
+test('destroy and reload started together leave no live addon on a destroyed instance', async (t) => {
+  const { model } = scriptedModel()
+  await model.load()
+  let created = 0
+  let destroyed = 0
+  const spawn = model._createAddon
+  model._createAddon = (...args) => {
+    created++
+    const addon = spawn(...args)
+    const destroyInstance = addon.destroyInstance
+    addon.destroyInstance = async () => {
+      destroyed++
+      await wait(5)
+      return destroyInstance()
+    }
+    return addon
+  }
+  const results = await Promise.allSettled([model.reload({}), model.destroy()])
+  t.is(results[1].status, 'fulfilled', 'destroy completes')
+  t.ok(model.state.destroyed, 'the instance is destroyed')
+  t.is(model.addon, null, 'no addon is left loaded')
+  t.is(created, destroyed, 'every addon the reload spawned was released')
+  t.absent(model.state.weightsLoaded, 'weights are not reported loaded')
+  const late = await model.reload({}).then(
+    () => 'ok',
+    (error) => error.message
+  )
+  t.ok(/destroyed/.test(late), 'a reload after destroy is refused')
+})

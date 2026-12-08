@@ -101,6 +101,12 @@ declare class TTSGgml {
     private _spawnAddon;
     private _createAddon;
     unload(): Promise<void>;
+    /**
+     * Non-Pocket reload, unload and destroy run one at a time, in call order:
+     * a teardown that overlapped a reload could otherwise finish first and let
+     * the reload install a live addon on an unloaded or destroyed instance.
+     */
+    private _serializeLifecycle;
     private _unloadModel;
     /** Destroys the native instance; the wrapper is unloaded from then on. */
     private _releaseAddon;
