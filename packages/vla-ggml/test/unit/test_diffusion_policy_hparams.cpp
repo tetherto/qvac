@@ -207,6 +207,9 @@ constexpr uint32_t MISMATCHED_HEAD_DIM = 2 * HEAD_DIM;
 // MAX_LOW_DIM_TOTAL and MAX_FRAMES in diffusion_policy.cpp.
 constexpr uint32_t MAX_LOW_DIM_TOTAL = 65536;
 constexpr uint32_t MAX_FRAMES = 64;
+// One frame per rgb key: each key is in range, the total is one over the cap.
+constexpr size_t RGB_KEYS_OVER_CAP = MAX_FRAMES + 1;
+constexpr uint32_t FRAMES_PER_RGB_KEY = 1;
 // Keys at the per-key caps: 512 * 65536 * 64 = 2^31, which wraps int32 if
 // the total is summed in int before the cap check.
 constexpr size_t WRAP_LOW_DIM_KEYS = 512;
@@ -254,6 +257,25 @@ TEST(DiffusionPolicyHparams, RejectsLowDimTotalBeforeItWraps) {
             std::vector<uint32_t>(WRAP_LOW_DIM_KEYS, MAX_FRAMES));
       },
       "obs low-dim total out of range");
+}
+
+TEST(DiffusionPolicyHparams, RejectsRgbFramesOverCapAcrossKeys) {
+  // Every key is within the per-key cap; only the running total crosses it.
+  // The loader must stop at the first key past the cap, since the key count
+  // is unbounded and a sum checked after the loop could wrap int first.
+  expectRejected(
+      [](gguf_context* g) {
+        std::vector<std::string> keys;
+        for (size_t i = 0; i < RGB_KEYS_OVER_CAP; ++i) {
+          keys.push_back("camera" + std::to_string(i) + "_rgb");
+        }
+        setStrs(g, "obs.rgb_keys", keys);
+        setU32s(
+            g,
+            "obs.rgb_horizons",
+            std::vector<uint32_t>(RGB_KEYS_OVER_CAP, FRAMES_PER_RGB_KEY));
+      },
+      "too many rgb frames");
 }
 
 TEST(DiffusionPolicyHparams, RejectsHorizonNotMultipleOfDownsampling) {

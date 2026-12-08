@@ -519,14 +519,16 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
       o.low_dim_horizons.size() != o.low_dim_keys.size()) {
     fail("obs.low_dim_* arrays differ in length");
   }
+  // Checked per key: the number of rgb keys is unbounded, so the sum could
+  // wrap int before a check after the loop.
   for (int h : o.rgb_horizons) {
     if (h <= 0 || h > MAX_FRAMES) {
       fail("obs.rgb_horizons out of range");
     }
+    if (h > MAX_FRAMES - o.total_frames) {
+      fail("too many rgb frames");
+    }
     o.total_frames += h;
-  }
-  if (o.total_frames > MAX_FRAMES) {
-    fail("too many rgb frames");
   }
   int64_t lowDimTotal = 0;
   for (size_t i = 0; i < o.low_dim_keys.size(); ++i) {
