@@ -9,7 +9,8 @@
   `laya.d.ts` entry and the native `createLayaInstance`. Laya runs in
   `@qvac/decision-ggml`, through `DecisionEngine`, which needs GGUFs from
   upstream llama.cpp's converter: the fabric-format Laya files this package
-  loaded (`general.architecture` `laya`) do not load there.
+  loaded (`general.architecture` `laya`) do not load there
+  ([#6203](https://github.com/tetherto/qvac/pull/6203)).
 
 ## [0.62.0] - 2026-12-04
 
