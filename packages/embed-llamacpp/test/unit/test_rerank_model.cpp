@@ -283,6 +283,26 @@ TEST(RerankModelLoadTest, RejectsEmbeddingModel) {
   EXPECT_FALSE(model.isLoaded());
 }
 
+TEST(RerankModelLoadTest, MissingDeviceFailsAtLoad) {
+  const std::string path = findModel("models/unit-test/test-model.gguf");
+  if (path.empty()) {
+    FAIL() << "Test model not found: models/unit-test/test-model.gguf";
+  }
+  RerankModel model(path, {}, "");
+  model.initializeBackend(backendsDir());
+  try {
+    model.waitForLoadInitialization();
+    FAIL() << "a load without device must fail";
+  } catch (const qvac_errors::StatusError& error) {
+    EXPECT_EQ(error.codeString(), "[ GTE :: InvalidArgument ]");
+    EXPECT_NE(
+        std::string(error.what()).find("must specify a device"),
+        std::string::npos)
+        << error.what();
+  }
+  EXPECT_FALSE(model.isLoaded());
+}
+
 // A GGUF that declares no pooling and has no classifier head, as a chat
 // model's: header only, written here so the test needs no download.
 TEST(RerankModelLoadTest, RejectsModelWithoutClassifierHead) {

@@ -157,6 +157,18 @@ safeTest('load rejects an option a reranker does not take', {}, async (t) => {
   }
 })
 
+safeTest('load rejects a missing device', {}, async (t) => {
+  const reranker = new Reranker({ files: { model: [NO_MODEL] }, config: {} })
+  try {
+    await reranker.load()
+    t.fail('load must reject')
+  } catch (err) {
+    t.is(err.code, '[ GTE :: InvalidArgument ]', err.message)
+  } finally {
+    await reranker.unload().catch(() => {})
+  }
+})
+
 safeTest('load rejects an embedding model', { timeout: 600_000 }, async (t) => {
   const [name, dir] = await ensureModel({ modelName: 'embeddinggemma-300M-Q8_0.gguf' })
   const reranker = new Reranker({ files: { model: [path.join(dir, name)] }, config: GPU })
