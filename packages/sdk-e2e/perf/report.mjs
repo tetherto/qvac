@@ -131,9 +131,10 @@ for (const runtime of [...new Set(records.map((r) => r.runtime))]) {
   runtimes[runtime] = { pairs: pairs.length, metrics: rows, workChanged, memorySlopeMbPerCycle }
 }
 
-// Layers, named only from states that settle them: Node regressing where Bare holds (no change or improvement) is
-// the SDK's own cost; Bare regressing where the addon's own stats hold is the inference engine; addon stats regressing
-// is the addon. An inconclusive comparison leaves the layer unclear.
+// Layers, named only from states that settle them: Python regressing where Node holds (no change or
+// improvement) is the Python client; Node regressing where Bare holds is the SDK's own cost; Bare regressing where
+// the addon's own stats hold is the inference engine; addon stats regressing is the addon. An inconclusive comparison
+// leaves the layer unclear.
 const stateOf = (runtime, name) => runtimes[runtime]?.metrics?.find((x) => x.name === name)?.state
 const holds = (s) => s === 'no change' || s === 'improvement'
 const layer = (s, cause, shared, other) =>
@@ -152,6 +153,8 @@ for (const [runtime, r] of Object.entries(runtimes)) {
       stateOf(runtime, `${model} ${name}`)
     )
     if (row.addon) row.layer = 'addon'
+    else if (runtime === 'python')
+      row.layer = layer(stateOf('node', row.name), 'Python client', 'shared with Node', 'Node')
     else if (runtime === 'node')
       row.layer = layer(stateOf('bare', row.name), 'SDK overhead', 'shared with Bare', 'Bare')
     // Only the LLMs have addon stats; heartbeat, embeddings and the null engine end in the engine.
@@ -181,14 +184,16 @@ const changedDefaults = ['llama', 'qwen'].filter(
     JSON.stringify(configs('baseline')[m].config) !== JSON.stringify(configs('candidate')[m].config)
 )
 const size = Object.fromEntries(
-  Object.keys(setup.baseline.size).map((k) => [
-    k,
-    {
-      baseline: setup.baseline.size[k],
-      candidate: setup.candidate.size[k],
-      delta: setup.candidate.size[k] - setup.baseline.size[k]
-    }
-  ])
+  Object.keys(setup.baseline.size)
+    .filter((k) => k in setup.candidate.size)
+    .map((k) => [
+      k,
+      {
+        baseline: setup.baseline.size[k],
+        candidate: setup.candidate.size[k],
+        delta: setup.candidate.size[k] - setup.baseline.size[k]
+      }
+    ])
 )
 const verdict = {
   baseline: setup.baseline.version,
@@ -246,6 +251,11 @@ for (const [runtime, r] of Object.entries(runtimes)) {
     lines.push(`Work changed (token counts differ): ${r.workChanged.join(', ')}.`)
   lines.push('')
 }
+const pythonSkipped = ['baseline', 'candidate']
+  .map((arm) => setup[arm].pythonSkipped)
+  .filter(Boolean)
+if (pythonSkipped.length)
+  lines.push(`Python skipped: ${[...new Set(pythonSkipped)].join('; ')}.`, '')
 lines.push(
   '### Size (bytes)',
   '',

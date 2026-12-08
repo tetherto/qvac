@@ -1,7 +1,8 @@
 // Installs the two SDK versions side by side for the perf A/B.
-// Usage: node perf/setup.mjs [--dir perf-out] [--baseline latest] [--candidate local|<npm spec>]
+// Usage: node perf/setup.mjs [--dir perf-out] [--baseline latest] [--candidate local|<npm spec>] [--python]
 // Baseline: an npm release with its whole dependency tree as of its publish date.
 // Candidate: @qvac/sdk and @qvac/inference packed from this checkout into <dir>/tgz on every run.
+// --python also installs tetherto-qvac-sdk into <arm>/venv: the same version from PyPI, or built from this checkout.
 import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
@@ -25,7 +26,8 @@ const { values: args } = parseArgs({
   options: {
     dir: { type: 'string', default: 'perf-out' },
     baseline: { type: 'string', default: 'latest' },
-    candidate: { type: 'string', default: 'local' }
+    candidate: { type: 'string', default: 'local' },
+    python: { type: 'boolean', default: false }
   }
 })
 const dir = resolve(args.dir)
@@ -95,6 +97,46 @@ function bareLeg(root) {
   return bare
 }
 
+function python(root, version, local) {
+  run(process.platform === 'win32' ? 'python' : 'python3', ['-m', 'venv', join(root, 'venv')])
+  const py = join(root, 'venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+  const pip = (...argv) => run(py, ['-m', 'pip', 'install', '-q', ...argv])
+  if (local) {
+    const pkg = join(packages, 'sdk-python')
+    pip('-e', `${pkg}[gen]`)
+    run(py, [join(pkg, 'scripts', 'generate.py')])
+    pip('--force-reinstall', '--no-deps', pkg)
+  } else {
+    // PyPI publishes after npm and has skipped versions: a release PyPI answers 404 for is skipped, and setup.json
+    // records why. An unreachable PyPI throws, as does any other install error.
+    const status = run(py, [
+      '-c',
+      [
+        'import sys, urllib.error, urllib.request',
+        'try:',
+        `    print(urllib.request.urlopen('https://pypi.org/pypi/tetherto-qvac-sdk/${version}/json').status)`,
+        'except urllib.error.HTTPError as e:',
+        '    print(e.code)'
+      ].join('\n')
+    ]).trim()
+    if (status === '404') {
+      const skipped = `tetherto-qvac-sdk ${version} is not on PyPI`
+      console.warn(`${skipped}; skipping the Python leg`)
+      return { skipped }
+    }
+    pip(`tetherto-qvac-sdk==${version}`)
+  }
+  cpSync(join(here, 'probe.py'), join(root, 'probe.py'))
+  return {
+    size: du(
+      run(py, [
+        '-c',
+        'import os, tetherto.qvac_sdk as p; print(os.path.dirname(p.__file__))'
+      ]).trim()
+    )
+  }
+}
+
 function install(arm, spec) {
   const root = join(dir, arm)
   rmSync(root, { recursive: true, force: true })
@@ -155,16 +197,19 @@ function install(arm, spec) {
       root
     )
   )[0]
+  const client = args.python ? python(root, packed.version, local) : {}
   return {
     spec,
     version: packed.version,
+    ...(client.skipped && { pythonSkipped: client.skipped }),
     published: pinned?.published,
     bare,
     size: {
       sdkPack: packed.size,
       sdkUnpacked: packed.unpackedSize,
       installed,
-      worker: du(join(root, 'qvac'))
+      worker: du(join(root, 'qvac')),
+      ...(client.size != null && { pythonClient: client.size })
     }
   }
 }
