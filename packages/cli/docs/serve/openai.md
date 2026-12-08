@@ -291,11 +291,17 @@ Blocking response shape (single prompt):
 
 Same as `/v1/chat/completions`: `temperature`, `max_tokens`,
 `max_completion_tokens`, `top_p`, `seed`, `frequency_penalty`,
-`presence_penalty`, `reasoning_budget`.
+`presence_penalty`, `reasoning_budget`, `stop`.
+
+`stop` takes a string or an array of up to 4 strings. Generation ends at the
+first match, the match is cut from `text`, and `finish_reason` is `stop`.
+Matching is case-sensitive and runs on the text the SDK returns, so a reasoning
+model's `<think>` text can match when the SDK leaves it in that text. Reasoning
+the SDK removes, such as GPT-OSS's, is not matched.
 
 ### Ignored parameters (warning logged)
 
-`logprobs`, `echo`, `best_of`, `suffix`, `stop`, `logit_bias`, `stream_options`,
+`logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`,
 `user`, `response_format`, and `n` when greater than `1`. Legacy OpenAI
 semantics for these (logprob distributions, prompt echo, best-of-N sampling,
 suffix insertion, multi-choice `n`) are not implemented.

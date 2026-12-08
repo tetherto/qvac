@@ -53,11 +53,8 @@ export const responsesListInputItemsQuery = z.object({
 export const RESPONSES_UNSUPPORTED_PARAMS = [
   'logit_bias',
   'user',
-  'seed',
   'logprobs',
   'top_logprobs',
-  'frequency_penalty',
-  'presence_penalty',
   'stop',
   'truncation',
   'service_tier',

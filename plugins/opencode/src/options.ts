@@ -18,6 +18,9 @@ export interface ResolvedOptions {
   // Enable the tool-calling chat template. Without it the model narrates shell
   // commands as prose instead of emitting structured tool_calls.
   readonly tools: boolean
+  // Load the model's projection model, when it has one, so it can read images.
+  // Off skips that download and keeps the model text-only.
+  readonly images: boolean
   // Apply the OpenAI-compat transforms (array-content flatten + `<think>`
   // reasoning split). Turn off once serve closes those gaps; the proxy itself
   // stays (it provides the instant-listen startup decoupling and inbound auth).
@@ -44,6 +47,7 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
   ctxSize: 32768,
   reasoningBudget: -1,
   tools: true,
+  images: true,
   shim: true,
   runtime: undefined,
   serveBinPath: undefined,
@@ -116,6 +120,8 @@ export function mergeOptions(...sources: readonly RawOptions[]): ResolvedOptions
         : coerceNumber('reasoningBudget', merged.reasoningBudget),
     tools:
       merged.tools === undefined ? DEFAULT_OPTIONS.tools : coerceBoolean('tools', merged.tools),
+    images:
+      merged.images === undefined ? DEFAULT_OPTIONS.images : coerceBoolean('images', merged.images),
     shim: merged.shim === undefined ? DEFAULT_OPTIONS.shim : coerceBoolean('shim', merged.shim),
     runtime:
       merged.runtime === undefined
@@ -150,6 +156,7 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): RawOptions {
   if (env['QVAC_CTX_SIZE'] !== undefined) raw.ctxSize = env['QVAC_CTX_SIZE']
   if (env['QVAC_REASONING_BUDGET'] !== undefined) raw.reasoningBudget = env['QVAC_REASONING_BUDGET']
   if (env['QVAC_TOOLS'] !== undefined) raw.tools = env['QVAC_TOOLS']
+  if (env['QVAC_IMAGES'] !== undefined) raw.images = env['QVAC_IMAGES']
   if (env['QVAC_SHIM'] !== undefined) raw.shim = env['QVAC_SHIM']
   if (env['QVAC_RUNTIME'] !== undefined) raw.runtime = env['QVAC_RUNTIME']
   if (env['QVAC_SERVE_BIN_PATH'] !== undefined) raw.serveBinPath = env['QVAC_SERVE_BIN_PATH']
@@ -210,6 +217,7 @@ export function hostEnv(options: ResolvedOptions): Record<string, string> {
     QVAC_CTX_SIZE: String(options.ctxSize),
     QVAC_REASONING_BUDGET: String(options.reasoningBudget),
     QVAC_TOOLS: String(options.tools),
+    QVAC_IMAGES: String(options.images),
     QVAC_SHIM: String(options.shim),
     QVAC_READY_TIMEOUT_MS: String(options.readyTimeoutMs),
     QVAC_DEBUG: String(options.debug),
