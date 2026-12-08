@@ -214,6 +214,12 @@ struct MolmoAct2ExpertOutput {
 // inconsistent, before any allocation is sized from them.
 void molmoact2ValidateHparams(const MolmoAct2Hparams& h);
 
+// Depth reasoning: throws std::runtime_error when <depth_start>,
+// <depth_end> or the code range [depth_code_token, + depth_num_tokens) lie
+// outside the lm_head rows (text_vocab_size), since greedy decode could then
+// never emit them.
+void molmoact2ValidateDepthTokens(const MolmoAct2Hparams& h);
+
 // Sinusoidal timestep embedding, [sin | cos] with frequencies
 // exp(-ln(maxPeriod) * i / (dim / 2 - 1)), as SinusoidalTimeEmbedding in the
 // reference.

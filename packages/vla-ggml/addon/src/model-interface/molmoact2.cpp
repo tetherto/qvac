@@ -968,6 +968,20 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
   }
 }
 
+void molmoact2ValidateDepthTokens(const MolmoAct2Hparams& h) {
+  auto inVocab = [&](int id) { return id >= 0 && id < h.text_vocab_size; };
+  const bool ok =
+      inVocab(h.depth_start_token) && inVocab(h.depth_end_token) &&
+      inVocab(h.depth_code_token) && h.depth_num_tokens > 0 &&
+      int64_t{h.depth_code_token} + h.depth_num_tokens <= h.text_vocab_size;
+  if (!ok) {
+    throw std::runtime_error(
+        "MolmoAct2: depth marker or code token ids are outside the lm_head "
+        "vocab of " +
+        std::to_string(h.text_vocab_size));
+  }
+}
+
 namespace {
 
 ggml_tensor* mustGet(
@@ -1108,6 +1122,7 @@ void bindWeights(MolmoAct2ModelInternal& m) {
     }
     m.lm_head = mustGet(m, "output.weight", td, head->ne[1]);
     m.hp.text_vocab_size = static_cast<int>(head->ne[1]);
+    molmoact2ValidateDepthTokens(m.hp);
     for (int i = 0; i < h.expert_num_layers; ++i) {
       const std::string p = "expert.blk." + std::to_string(i) + ".depth_gate.";
       mustGet(m, p + "weight", kvd, 1);

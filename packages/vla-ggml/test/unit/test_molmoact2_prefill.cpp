@@ -213,6 +213,40 @@ TEST(MolmoAct2Hparams, RejectsNoFeatureLayersAndAPoolInputPastTheLimit) {
       qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
 }
 
+TEST(MolmoAct2Hparams, DepthTokensMustBeInsideTheLmHead) {
+  // The last three ids of TINY_VOCAB: start, end, then a two-id code range.
+  constexpr int codes = 2;
+  MolmoAct2Hparams h = tinyConsistentHparams();
+  h.depth_enabled = true;
+  h.text_vocab_size = TINY_VOCAB;
+  h.depth_start_token = TINY_VOCAB - codes - 2;
+  h.depth_end_token = TINY_VOCAB - codes - 1;
+  h.depth_code_token = TINY_VOCAB - codes;
+  h.depth_num_tokens = codes;
+  EXPECT_NO_THROW(qvac_lib_infer_vla_ggml::molmoact2ValidateDepthTokens(h));
+
+  MolmoAct2Hparams bad = h;
+  bad.depth_end_token = TINY_VOCAB;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateDepthTokens(bad),
+      std::runtime_error);
+  bad = h;
+  bad.depth_start_token = -1;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateDepthTokens(bad),
+      std::runtime_error);
+  // The code range runs one id past the vocab, and also when the sum wraps.
+  bad = h;
+  bad.depth_num_tokens = codes + 1;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateDepthTokens(bad),
+      std::runtime_error);
+  bad.depth_num_tokens = std::numeric_limits<int>::max();
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateDepthTokens(bad),
+      std::runtime_error);
+}
+
 TEST(MolmoAct2Hparams, RejectsAQueryWidthPastTheDimLimit) {
   MolmoAct2Hparams h = tinyConsistentHparams();
   h.text_num_heads = TINY_TEXT_KV_HEADS * WIDE_HEAD_FACTOR;
