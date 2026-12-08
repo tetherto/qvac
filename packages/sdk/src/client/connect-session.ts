@@ -88,16 +88,27 @@ export function connectionSessionRecord(
   const closed = new Promise<void>((resolve) => {
     markClosed = resolve
   })
+  let markLost = () => {}
+  const lost = new Promise<void>((resolve) => {
+    markLost = resolve
+  })
   const record = createSessionRecord(sessionId, Promise.resolve(), {
     rpc,
     end: () => {
       socket.end()
       return closed
-    }
+    },
+    lost
   })
-  socket.on('error', () => {})
-  socket.once('close', () => {
+  // An errored socket closes next, but the requests in flight fail on the
+  // error already, so the session ends there.
+  const onLost = () => {
     endSession(record, 'disconnected')
+    markLost()
+  }
+  socket.on('error', onLost)
+  socket.once('close', () => {
+    onLost()
     markClosed()
   })
   return record

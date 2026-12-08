@@ -40,8 +40,9 @@ import {
   assertSessionUsable,
   awaitSessionUsable,
   endAllSessions,
-  endSession,
+  isSessionEnded,
   sessionOf,
+  type SessionConnection,
   type SessionRecord
 } from '@/client/session-registry'
 import { formatZodError } from '@/utils/zod-error'
@@ -239,18 +240,58 @@ async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenera
 
 // A session from `connectSession()` talks to a runtime that another process
 // owns. Its connection, not this process's worker, decides whether a failed
-// transport is final: a rejection other than a timeout means the connection
-// ended, and the runtime dropped the session with it.
+// transport is final. The session ends only when its socket errors or closes:
+// bare-rpc fails the requests in flight from the socket's `error` or `close`
+// listener, the session's own listener for the same event ends the record,
+// and both run before any rejection reaches this code. A rejection on a
+// session that has not ended is local to its request, such as a response
+// stream the caller destroyed.
 
 function connectedSession(options: RPCOptions | undefined): SessionRecord | undefined {
   const record = sessionOf(options)
   return record?.connection ? record : undefined
 }
 
-function connectionLost(record: SessionRecord, cause: unknown): Error {
-  if (cause instanceof OperationTimeoutError) return cause
-  endSession(record, 'disconnected')
+function connectionLost(record: SessionRecord, cause: unknown): unknown {
+  if (cause instanceof OperationTimeoutError || cause instanceof EndpointConnectionLostError) {
+    return cause
+  }
+  if (!isSessionEnded(record)) return cause
   return new EndpointConnectionLostError(record.sessionId, cause)
+}
+
+// bare-rpc destroys an open response stream when the socket closes, but on a
+// Node socket the destroy waits for a write that never completes, so a read
+// pending on the stream would never settle. Each read is raced against the
+// loss of the connection instead.
+async function* iterateConnection<T>(
+  source: AsyncGenerator<T>,
+  record: SessionRecord,
+  connection: SessionConnection
+): AsyncGenerator<T> {
+  const lost = connection.lost.then(() => {
+    throw new EndpointConnectionLostError(record.sessionId)
+  })
+  lost.catch(() => {})
+  let reading = false
+  try {
+    while (true) {
+      reading = true
+      let result: IteratorResult<T>
+      try {
+        result = await Promise.race([source.next(), lost])
+      } catch (error) {
+        throw connectionLost(record, error)
+      }
+      reading = false
+      if (result.done) return
+      yield result.value
+    }
+  } finally {
+    // A `return()` queues behind a read that never settles.
+    if (reading) void source.return(undefined).catch(() => {})
+    else await source.return(undefined)
+  }
 }
 
 async function awaitTransport<T>(p: Promise<T>, options: RPCOptions | undefined): Promise<T> {
@@ -268,15 +309,11 @@ async function* iterateTransport<T>(
   options: RPCOptions | undefined
 ): AsyncGenerator<T> {
   const record = connectedSession(options)
-  if (!record) {
+  if (!record?.connection) {
     yield* iterateWithLifeSignal(source)
     return
   }
-  try {
-    yield* source
-  } catch (error) {
-    throw connectionLost(record, error)
-  }
+  yield* iterateConnection(source, record, record.connection)
 }
 
 /** The two streams of a duplex request over a connection to another process's runtime. */

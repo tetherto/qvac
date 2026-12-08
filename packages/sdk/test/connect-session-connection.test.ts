@@ -2,14 +2,18 @@ import test from 'brittle'
 import net from 'node:net'
 import RPC from 'bare-rpc'
 import { connectionSessionRecord } from '@/client/connect-session'
+import { duplex, stream } from '@/client/rpc/rpc-client'
 import { createSessionHandle } from '@/client/session'
-import { resetSessionRegistry } from '@/client/session-registry'
+import { bindSession, resetSessionRegistry, type SessionRecord } from '@/client/session-registry'
+import { SessionInvalidatedError } from '@/utils/errors-client'
+import { EndpointConnectionLostError } from '@/utils/errors-server'
 
 // A session from `connectSession()` after its handshake, against an in-process
-// listener that serves the session's requests the way the runtime does:
-// `heartbeat` is answered, a request with no data is a two-way echo. The
-// listener ends its side of a connection only when `allowHalfOpen` is false,
-// as the runtime's listener does.
+// listener in place of the runtime: `heartbeat` is answered, a request with no
+// data is a two-way echo, `loggingStream` opens a response stream that stays
+// open, and any other request is never answered. The listener ends its side
+// of a connection when the caller ends its own only when `allowHalfOpen` is
+// false, as the runtime's listener does.
 
 interface Listener {
   port: number
@@ -30,6 +34,8 @@ function onRequest(req: RPC.IncomingRequest): void {
   const request = JSON.parse(req.data.toString()) as { type: string }
   if (request.type === 'heartbeat') {
     req.reply(JSON.stringify({ type: 'heartbeat', number: 1 }), 'utf-8')
+  } else if (request.type === 'loggingStream') {
+    req.createResponseStream().on('error', () => {})
   }
 }
 
@@ -65,6 +71,19 @@ async function connect(listener: Listener, sessionId = 'connected-session') {
   return { socket, record, session: createSessionHandle(record, undefined, []) }
 }
 
+/** Options of a call made as the session, as the handle stamps them. */
+function asSession(record: SessionRecord): { sessionId: string } {
+  const options = { sessionId: record.sessionId }
+  bindSession(options, record)
+  return options
+}
+
+const failureOf = (promise: Promise<unknown>): Promise<unknown> =>
+  promise.then(
+    () => undefined,
+    (error: unknown) => error
+  )
+
 const tick = (ms = 50) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
@@ -94,4 +113,84 @@ test('close() resolves only once the connection has closed', async function (t) 
   served.end()
   await within(closing, 2000, 'close() after the runtime ended the connection')
   t.ok(settled, 'close() resolves when the connection has closed')
+})
+
+test('destroying or aborting one stream leaves the session and its connection working', async function (t) {
+  const listener = await startListener(t)
+  const { record, session } = await connect(listener)
+
+  const call = await duplex({ type: 'loggingStream', id: 'echo' }, asSession(record))
+  const responses = call.responseStream[Symbol.asyncIterator]()
+  await within(responses.next(), 2000, 'the first echoed chunk')
+  const pending = failureOf(responses.next())
+  call.responseStream.destroy()
+  const destroyed = await within(pending, 2000, 'the read pending on the destroyed stream')
+  t.absent(
+    destroyed instanceof EndpointConnectionLostError,
+    'the destroyed stream does not report a lost connection'
+  )
+  t.is(record.ended, undefined, 'the session has not ended')
+  t.is((await session.heartbeat()).type, 'heartbeat', 'a later call runs')
+
+  const controller = new AbortController()
+  const read = stream(
+    { type: 'loggingStream', id: 'held' },
+    {
+      ...asSession(record),
+      signal: controller.signal
+    }
+  ).next()
+  await tick()
+  controller.abort()
+  t.ok((await within(read, 2000, 'the aborted stream')).done, 'the aborted stream ends')
+  t.is((await session.heartbeat()).type, 'heartbeat', 'and a call after it runs')
+
+  await within(session.close(), 2000, 'close() after a destroyed stream')
+  t.ok(listener.served[0]!.destroyed, 'close() ends the connection')
+})
+
+test('requests in flight when the connection drops fail with EndpointConnectionLostError', async function (t) {
+  const listener = await startListener(t)
+  const first = await connect(listener, 'first')
+  const second = await connect(listener, 'second')
+
+  const reply = failureOf(first.session.getRuntimeCapabilities())
+  const streamed = failureOf(
+    stream({ type: 'loggingStream', id: 'held' }, asSession(first.record)).next()
+  )
+  const other = failureOf(second.session.getRuntimeCapabilities())
+  await tick()
+  await listener.close()
+
+  const [replyError, streamError, otherError] = await within(
+    Promise.all([reply, streamed, other]),
+    2000,
+    'the requests in flight'
+  )
+  t.ok(replyError instanceof EndpointConnectionLostError, 'a pending reply')
+  t.ok(streamError instanceof EndpointConnectionLostError, 'a pending stream read')
+  t.ok(otherError instanceof EndpointConnectionLostError, 'the request of another connection')
+
+  for (const { session } of [first, second]) {
+    const later = await session.heartbeat().catch((error: unknown) => error)
+    t.ok(later instanceof SessionInvalidatedError, 'a later call fails locally')
+    t.is((later as InstanceType<typeof SessionInvalidatedError>).reason, 'disconnected')
+  }
+})
+
+test('close() twice: the second is refused and a later call fails as closed', async function (t) {
+  const listener = await startListener(t)
+  const { session } = await connect(listener)
+
+  const closing = session.close()
+  const again = await failureOf(session.close())
+  await within(closing, 2000, 'the first close()')
+  t.ok(again instanceof SessionInvalidatedError, 'a close() during the first is refused')
+  t.is((again as InstanceType<typeof SessionInvalidatedError>).reason, 'closed')
+  const after = await failureOf(within(session.close(), 2000, 'a close() after the first'))
+  t.ok(after instanceof SessionInvalidatedError, 'a close() after the first is refused')
+
+  const call = await session.heartbeat().catch((error: unknown) => error)
+  t.ok(call instanceof SessionInvalidatedError, 'a call after close() fails locally')
+  t.is((call as InstanceType<typeof SessionInvalidatedError>).reason, 'closed')
 })

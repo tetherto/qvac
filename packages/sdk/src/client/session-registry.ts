@@ -30,6 +30,8 @@ export interface SessionConnection {
    * the session and frees the connection's slot when the connection closes.
    */
   end(): Promise<void>
+  /** Resolves once the connection has errored or closed; the session has ended by then. */
+  readonly lost: Promise<void>
 }
 
 export interface SessionRecord {
