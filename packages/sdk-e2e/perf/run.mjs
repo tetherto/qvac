@@ -2,7 +2,7 @@
 // per process of each round's kept attempt to <dir>/records.ndjson. Round 0 warms caches and is discarded by the
 // report.
 // Usage: node perf/run.mjs [--dir perf-out] [--rounds 12] [--runtimes node,bare] [--retries 12] [--seed-ms <ms>]
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { cpus } from 'node:os'
@@ -26,8 +26,9 @@ const setup = JSON.parse(readFileSync(join(dir, 'setup.json'), 'utf8'))
 const runtimes = args.runtimes
   .split(',')
   .filter((r) => r !== 'bare' || (setup.baseline.bare && setup.candidate.bare))
-// The arm's own Bare runtime binary, not npm's launcher, which would add a Node process.
+// The arm's own Bare runtime binary, not npm's launcher, which would add a Node process (and a .cmd shim on Windows).
 const bareBin = (arm) => createRequire(join(dir, arm, 'package.json'))('bare-runtime')()
+const win = process.platform === 'win32'
 
 const sh = (cmd, argv) => {
   try {
@@ -39,6 +40,11 @@ const sh = (cmd, argv) => {
     return ''
   }
 }
+// The same, without blocking the event loop: a mark is read while a periodic sample is still running.
+const shAsync = (cmd, argv) =>
+  new Promise((done) =>
+    execFile(cmd, argv, { timeout: 30000, windowsHide: true }, (e, stdout) => done(e ? '' : stdout))
+  )
 const cpuTotals = () =>
   cpus().reduce(
     ([busy, all], { times }) => {
@@ -49,25 +55,47 @@ const cpuTotals = () =>
   )
 const seconds = (t) => t.split(/[-:]/).reduce((acc, v) => acc * 60 + Number(v), 0)
 
-function processes() {
-  return (
-    sh('ps', ['-A', '-o', 'pid=,ppid=,rss=,time=,comm='])
-      .trim()
-      .split('\n')
-      // A failed or timed-out query prints nothing, and a line short of fields is not a process.
-      .filter((l) => l.trim().split(/\s+/).length >= 5)
-      .map((l) => {
-        const [pid, ppid, rss, time, ...comm] = l.trim().split(/\s+/)
-        return { pid: +pid, ppid: +ppid, rssKb: +rss, cpuS: seconds(time), comm: comm.join(' ') }
-      })
-  )
+// pid, ppid, RSS in KB, CPU time and name per process. Windows prints the CPU time in seconds, adds the start time and
+// the peak working set (Win32_Process gives it in KB), and ends with PowerShell's own CPU ms, which is no neighbour's.
+async function processes() {
+  const table = win
+    ? await shAsync('powershell', [
+        '-NoProfile',
+        '-Command',
+        "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3} {4} {5} {6}' -f $_.ProcessId, $_.ParentProcessId, [int64]($_.WorkingSetSize / 1KB), [int64](($_.KernelModeTime + $_.UserModeTime) / 1e7), [int64]$_.CreationDate.Ticks, [int64]$_.PeakWorkingSetSize, $_.Name }; 'sampler {0}' -f [int64](Get-Process -Id $PID).TotalProcessorTime.TotalMilliseconds"
+      ])
+    : await shAsync('ps', ['-A', '-o', 'pid=,ppid=,rss=,time=,comm='])
+  const lines = table.trim().split('\n')
+  const samplerCpuMs = Number(/^sampler (\d+)/m.exec(table)?.[1] ?? 0)
+  const list = lines
+    // A failed or timed-out query prints nothing, and a line short of fields is not a process.
+    .filter((l) => !l.startsWith('sampler ') && l.trim().split(/\s+/).length >= (win ? 7 : 5))
+    .map((l) => {
+      const [pid, ppid, rss, time, ...comm] = l.trim().split(/\s+/)
+      const start = win ? +comm.shift() : 0
+      const peakKb = win ? +comm.shift() : +rss
+      return {
+        pid: +pid,
+        ppid: +ppid,
+        rssKb: +rss,
+        peakKb,
+        cpuS: seconds(time),
+        start,
+        comm: comm.join(' ')
+      }
+    })
+  return { list, samplerCpuMs }
 }
 
 function tree(all, root) {
+  const start = new Map(all.map((p) => [p.pid, p.start]))
   const ids = new Set([root])
   for (let grew = true; grew;) {
     grew = false
-    for (const p of all) if (!ids.has(p.pid) && ids.has(p.ppid)) grew = ids.add(p.pid)
+    // A child starts after its parent: Windows keeps a dead parent's id, which a newer process can reuse.
+    for (const p of all) {
+      if (!ids.has(p.pid) && ids.has(p.ppid) && p.start >= start.get(p.ppid)) grew = ids.add(p.pid)
+    }
   }
   return all.filter((p) => ids.has(p.pid))
 }
@@ -76,13 +104,30 @@ function tree(all, root) {
 function otherRunners(all) {
   const byPid = new Map(all.map((p) => [p.pid, p]))
   const ours = new Set()
+  // Stops at a pid already seen: Windows keeps stale parent ids, so the chain can loop.
   for (let p = byPid.get(process.pid); p && !ours.has(p.pid); p = byPid.get(p.ppid)) ours.add(p.pid)
   return all.filter((p) => p.comm.includes('Runner.Worker') && !ours.has(p.pid)).length
 }
 
 // Machine-level signals read before a process starts: GPU utilisation and thermal or power throttling.
 function machineBusy() {
-  if (process.platform !== 'darwin') return {}
+  if (process.platform !== 'darwin') {
+    // One line per GPU; no nvidia-smi, or no NVIDIA GPU, prints nothing.
+    const query = (field) =>
+      sh('nvidia-smi', [`--query-gpu=${field}`, '--format=csv,noheader,nounits'])
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+    // Newer drivers name the field clocks_event_reasons; one the driver lacks fails only its own query.
+    const event = query('clocks_event_reasons.hw_slowdown')
+    const slowdown = event.length ? event : query('clocks_throttle_reasons.hw_slowdown')
+    const busy = query('utilization.gpu').map(Number).filter(Number.isFinite)
+    // The busiest GPU; null when none reports, which is not the same as an idle one.
+    return {
+      gpuPercent: busy.length ? Math.max(...busy) : null,
+      throttled: slowdown.includes('Active')
+    }
+  }
   const gpu = Number(
     /"Device Utilization %"=(\d+)/.exec(
       sh('ioreg', ['-r', '-d', '1', '-c', 'IOAccelerator'])
@@ -132,6 +177,7 @@ async function measure(arm, runtime) {
       // Each arm runs its own worker, never a developer's override.
       QVAC_WORKER_PATH: undefined,
       HOME: join(root, 'home'),
+      USERPROFILE: join(root, 'home'),
       QVAC_CONFIG_PATH: join(root, 'qvac.config.json')
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -156,14 +202,22 @@ async function measure(arm, runtime) {
   let peakKb = 0
   let treeCpuS = 0
   let runners = 0
+  let samplerCpuMs = 0
   const marksMb = []
-  const sample = () => {
-    const all = processes()
+  const sample = async () => {
+    const { list: all, samplerCpuMs: cpuMs } = await processes()
+    samplerCpuMs += cpuMs
     // A query that read nothing is no sample; a mark keeps its slot as null.
     if (!all.length) return null
     const ours = tree(all, child.pid)
     const rssKb = ours.reduce((s, p) => s + p.rssKb, 0)
-    peakKb = Math.max(peakKb, rssKb)
+    // Windows also has each process's own peak, which a sample a second apart would miss; summed, it can read a little
+    // above the tree's real peak.
+    peakKb = Math.max(
+      peakKb,
+      rssKb,
+      ours.reduce((s, p) => s + p.peakKb, 0)
+    )
     treeCpuS = Math.max(
       treeCpuS,
       ours.reduce((s, p) => s + p.cpuS, 0)
@@ -171,7 +225,22 @@ async function measure(arm, runtime) {
     runners = Math.max(runners, otherRunners(all))
     return rssKb / 1024
   }
-  const timer = setInterval(sample, 200)
+  // Samples in flight, awaited before the record is written.
+  const pending = new Set()
+  const track = (p) => {
+    const q = p.finally(() => pending.delete(q))
+    pending.add(q)
+    return q
+  }
+  // Each Windows sample starts PowerShell, so it samples less often; the next sample waits for the last one. A mark
+  // starts its own sample at once, alongside a periodic one still running.
+  let timer
+  let stopped = false
+  const tick = async () => {
+    await track(sample())
+    if (!stopped) timer = setTimeout(tick, win ? 1000 : 200)
+  }
+  timer = setTimeout(tick, 0)
   let result
   let buffered = ''
   child.stdout.on('data', (chunk) => {
@@ -181,19 +250,29 @@ async function measure(arm, runtime) {
       // Only the probe's own lines: a library may print other text that starts with a brace.
       if (!/^\{"(mark|result)"/.test(line)) continue
       const msg = JSON.parse(line)
-      if ('mark' in msg) marksMb.push(sample())
+      if ('mark' in msg) {
+        const slot = marksMb.push(null) - 1
+        track(sample()).then((mb) => (marksMb[slot] = mb))
+      }
       if (msg.result) result = msg.result
     }
   })
   return new Promise((done) =>
     // 'close', not 'exit': stdout may still hold the result line when the process exits.
-    child.once('close', (code) => {
-      clearInterval(timer)
+    child.once('close', async (code) => {
+      stopped = true
+      clearTimeout(timer)
       clearTimeout(killer)
       clearTimeout(forced)
+      await Promise.all(pending)
       const [busy1, all1] = cpuTotals()
-      // Machine CPU busy outside our process tree while it ran, as a fraction of all cores.
-      const neighbourCpu = Math.max(0, (busy1 - busy0 - treeCpuS * 1000) / (all1 - all0))
+      // Machine CPU busy outside our process tree while it ran, as a fraction of all cores, less the CPU PowerShell
+      // reports for its own sampling on Windows. ps on POSIX and the WMI service PowerShell queries stay in, which only
+      // errs towards noisy.
+      const neighbourCpu = Math.max(
+        0,
+        (busy1 - busy0 - treeCpuS * 1000 - samplerCpuMs) / (all1 - all0)
+      )
       const noise = { ...before, neighbourCpu, otherRunners: runners }
       const clean =
         code === 0 &&

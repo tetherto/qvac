@@ -30,19 +30,23 @@ const { values: args } = parseArgs({
 })
 const dir = resolve(args.dir)
 const models = process.env.QVAC_PERF_MODELS || join(homedir(), '.qvac', 'models')
-const run = (cmd, argv, cwd) =>
-  execFileSync(cmd, argv, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString()
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+// npm.cmd needs a shell on Windows, which joins arguments unquoted: quote paths, and run nothing else through one.
+function run(cmd, argv, cwd) {
+  const shell = cmd === 'npm.cmd'
+  const quoted = shell ? argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : argv
+  return execFileSync(cmd, quoted, { cwd, stdio: ['ignore', 'pipe', 'inherit'], shell }).toString()
+}
 
 // deps: tarballs to build against, such as a release's @qvac/inference that is not published yet.
 function pack(pkg, out, deps = []) {
   const cwd = join(packages, pkg)
-  run('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...deps], cwd)
-  run('npm', ['run', 'build'], cwd)
+  run(npm, ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...deps], cwd)
+  run(npm, ['run', 'build'], cwd)
   return join(
     out,
-    JSON.parse(
-      run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', out], cwd)
-    )[0].filename
+    JSON.parse(run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', out], cwd))[0]
+      .filename
   )
 }
 
@@ -61,9 +65,9 @@ function candidateTarballs() {
 function release(spec) {
   if (!/^[\w.+-]+$/.test(spec)) throw new Error(`expected a version or dist-tag, got ${spec}`)
   const version = []
-    .concat(JSON.parse(run('npm', ['view', `@qvac/sdk@${spec}`, 'version', '--json'])))
+    .concat(JSON.parse(run(npm, ['view', `@qvac/sdk@${spec}`, 'version', '--json'])))
     .pop()
-  const published = JSON.parse(run('npm', ['view', '@qvac/sdk', 'time', '--json']))[version]
+  const published = JSON.parse(run(npm, ['view', '@qvac/sdk', 'time', '--json']))[version]
   return { version, published }
 }
 
@@ -78,10 +82,10 @@ function du(path) {
 function bareLeg(root) {
   const sdk = createRequire(join(root, 'node_modules', '@qvac', 'sdk', 'package.json'))
   const { bare } = sdk('bare-sidecar/versions')
-  const versions = JSON.parse(run('npm', ['view', 'bare-runtime', 'versions', '--json']))
+  const versions = JSON.parse(run(npm, ['view', 'bare-runtime', 'versions', '--json']))
   const published = versions.includes(bare)
   const extras = ['bare-performance@2', ...(published ? [`bare-runtime@${bare}`] : [])]
-  run('npm', ['install', '--no-save', '--no-audit', '--no-fund', ...extras], root)
+  run(npm, ['install', '--no-save', '--no-audit', '--no-fund', ...extras], root)
   if (!published) {
     console.warn(`npm has no bare-runtime ${bare}; skipping the Bare leg`)
     return undefined
@@ -120,7 +124,7 @@ function install(arm, spec) {
     })
   )
   const before = pinned ? [`--before=${pinned.published}`] : []
-  run('npm', ['install', '--install-links', '--no-audit', '--no-fund', ...before], root)
+  run(npm, ['install', '--install-links', '--no-audit', '--no-fund', ...before], root)
   const installed = du(join(root, 'node_modules'))
   const bare = bareLeg(root)
   writeFileSync(
@@ -146,7 +150,7 @@ function install(arm, spec) {
   )
   const packed = JSON.parse(
     run(
-      'npm',
+      npm,
       ['pack', local ? local.sdk : `@qvac/sdk@${pinned.version}`, '--dry-run', '--json'],
       root
     )

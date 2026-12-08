@@ -38,11 +38,11 @@ Changed default model config and changed packages are listed under the tables; s
 
 ## In CI
 
-`.github/workflows/sdk-perf.yml` runs nightly on main on the self-hosted macOS GPU pool: an A/B of main against
-`@qvac/sdk@latest`, and an A/A of the release against itself that measures the pool's noise. Without floors from
-`--floors`, its regressions are report only and only a failed process fails it. A failed nightly comments on the open
-`SDK perf check failing on main` issue or opens one, with the summary. Each run keeps its records as the
-`sdk-perf-<check>-macos` artifact for 90 days. Dispatch the workflow to compare another ref or baseline.
+`.github/workflows/sdk-perf.yml` runs nightly on main on each self-hosted GPU pool (macOS, Linux CUDA, Windows): an A/B
+of main against `@qvac/sdk@latest`, and an A/A of the release against itself that measures the pool's noise. Without
+floors from `--floors`, its regressions are report only and only a failed process fails it. A failed nightly comments on
+the open `SDK perf check failing on main` issue or opens one, with the A/B and A/A summaries. Each run keeps its records
+as the `sdk-perf-<check>-<os>` artifact for 90 days. Dispatch the workflow to compare another ref or baseline.
 
 An SDK release PR, into `release-train-sdk-<x.y.z>`, `release-train-engine-<x.y.z>` or a `release-sdk-<x.y.z>` hotfix
 branch, gets one A/B once its desktop e2e has finished, passed or failed: `sdk-e2e.yml` dispatches it for the PR head
