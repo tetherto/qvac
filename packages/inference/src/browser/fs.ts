@@ -6,7 +6,10 @@ import {
   INLINE_LIMIT,
   FsError,
   Stats,
+  changeMark,
+  changedSince,
   children,
+  clearFailedPersists,
   concatBytes,
   decode,
   encodingOf,
@@ -15,6 +18,7 @@ import {
   hasOpenWrite,
   lookup,
   makeDirectory,
+  markChanged,
   mountedFiles,
   normalize,
   opfsDirectory,
@@ -31,6 +35,7 @@ import {
   setFile,
   settleOpenWrites,
   settlePersistence,
+  throwFailedPersist,
   toBytes,
   trackOpenWrite
 } from './fs-state'
@@ -72,6 +77,7 @@ export function accessSync(path: string | URL): void {
 
 export function mkdirSync(path: string | URL, options?: { recursive?: boolean }): void {
   const created = makeDirectory(normalize(path), !!options?.recursive)
+  created.forEach(markChanged)
   const last = created[created.length - 1]
   if (last) persistInBackground(last, () => opfsDirectory(last, true).then(() => {}))
 }
@@ -97,6 +103,7 @@ export function writeFileSync(path: string | URL, data: unknown, options?: unkno
   const bytes = toBytes(data, encodingOf(options))
   mountedFiles.delete(target)
   setFile(target, bytes)
+  markChanged(target)
   persistInBackground(target, () => opfsWrite(target, bytes.slice()))
 }
 
@@ -105,24 +112,34 @@ export function unlinkSync(path: string | URL): void {
   const entry = lookup(target, 'unlink')
   if (entry.kind === 'directory') throw new FsError('EISDIR', 'unlink', target)
   entries.delete(target)
+  markChanged(target)
   if (mountedFiles.delete(target)) return
-  persistInBackground(target, () => opfsRemove(target, false))
+  // Already gone, by another worker's removal for instance, is removed.
+  persistInBackground(target, () =>
+    opfsRemove(target, false).catch((error: unknown) => {
+      if (!(error instanceof Error) || error.name !== 'NotFoundError') throw error
+    })
+  )
 }
 
+// Entries this worker changes while the refresh reads OPFS keep the change.
 async function refreshDirectory(path: string): Promise<void> {
   await settlePersistence()
+  const mark = changeMark()
+  const keep = (child: string) =>
+    hasMountedFile(child) || hasOpenWrite(child) || changedSince(child, mark)
   let directory
   try {
     directory = await opfsDirectory(path, false)
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'NotFoundError') throw error
-    if (!hasMountedFile(path) && !hasOpenWrite(path)) {
+    if (!keep(path)) {
       removeTree(path)
       return
     }
     for (const name of children(path)) {
       const child = path === '/' ? `/${name}` : `${path}/${name}`
-      if (!hasMountedFile(child) && !hasOpenWrite(child)) removeTree(child)
+      if (!keep(child)) removeTree(child)
     }
     return
   }
@@ -138,11 +155,13 @@ async function refreshDirectory(path: string): Promise<void> {
     if (mountedFiles.has(child) || hasOpenWrite(child)) continue
     try {
       if (handle.kind === 'directory') {
-        entries.set(child, { kind: 'directory', mtimeMs: Date.now() })
+        if (!keep(child)) entries.set(child, { kind: 'directory', mtimeMs: Date.now() })
       } else {
         const file = await handle.getFile()
         const data = file.size <= INLINE_LIMIT ? new Uint8Array(await file.arrayBuffer()) : null
-        entries.set(child, { kind: 'file', size: file.size, mtimeMs: file.lastModified, data })
+        if (!keep(child)) {
+          entries.set(child, { kind: 'file', size: file.size, mtimeMs: file.lastModified, data })
+        }
       }
     } catch (error) {
       logger.warn(`Skipping unreadable OPFS entry ${child}: ${String(error)}`)
@@ -150,19 +169,21 @@ async function refreshDirectory(path: string): Promise<void> {
   }
   for (const name of children(path)) {
     const child = path === '/' ? `/${name}` : `${path}/${name}`
-    if (!seen.has(child) && !hasMountedFile(child) && !hasOpenWrite(child)) removeTree(child)
+    if (!seen.has(child) && !keep(child)) removeTree(child)
   }
 }
 
 async function stat(path: string | URL): Promise<Stats> {
   const target = normalize(path)
   await refreshDirectory(parentOf(target))
+  throwFailedPersist(target)
   return statSync(target)
 }
 
 async function access(path: string | URL): Promise<void> {
   const target = normalize(path)
   await refreshDirectory(parentOf(target))
+  throwFailedPersist(target)
   accessSync(target)
 }
 
@@ -170,6 +191,7 @@ async function mkdir(path: string | URL, options?: { recursive?: boolean }): Pro
   const target = normalize(path)
   await refreshDirectory(parentOf(target))
   const created = makeDirectory(target, !!options?.recursive)
+  created.forEach(markChanged)
   const last = created[created.length - 1]
   if (!last) return
   try {
@@ -190,6 +212,7 @@ async function readFile(path: string | URL, options?: unknown): Promise<Buffer |
   const target = normalize(path)
   await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
+  throwFailedPersist(target)
   const entry = lookup(target, 'open')
   if (entry.kind !== 'file') throw new FsError('EISDIR', 'read', target)
   if (entry.data) return decode(entry.data, encodingOf(options))
@@ -206,6 +229,8 @@ async function writeFile(path: string | URL, data: unknown, options?: unknown): 
   await persist(() => opfsWrite(target, bytes.slice()))
   mountedFiles.delete(target)
   setFile(target, bytes)
+  markChanged(target)
+  clearFailedPersists(target)
 }
 
 async function unlink(path: string | URL): Promise<void> {
@@ -216,6 +241,8 @@ async function unlink(path: string | URL): Promise<void> {
   if (entry.kind === 'directory') throw new FsError('EISDIR', 'unlink', target)
   if (!mountedFiles.has(target)) await persist(() => opfsRemove(target, false))
   entries.delete(target)
+  markChanged(target)
+  clearFailedPersists(target)
   mountedFiles.delete(target)
 }
 
@@ -243,6 +270,8 @@ async function rm(
     }
   }
   removeTree(target)
+  markChanged(target)
+  clearFailedPersists(target)
   for (const mounted of [...mountedFiles.keys()]) {
     if (mounted === target || mounted.startsWith(`${target}/`)) mountedFiles.delete(mounted)
   }
@@ -258,6 +287,7 @@ async function rmdir(path: string | URL): Promise<void> {
   if (children(target).length > 0) throw new FsError('ENOTEMPTY', 'rmdir', target)
   await persist(() => opfsRemove(target, false))
   entries.delete(target)
+  markChanged(target)
 }
 
 async function rename(from: string | URL, to: string | URL): Promise<void> {
@@ -267,6 +297,7 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
   await refreshDirectory(parentOf(source))
   if (parentOf(target) !== parentOf(source)) await refreshDirectory(parentOf(target))
   const entry = lookup(source, 'rename')
+  if (source === target) return
   if (entry.kind !== 'file') throw new Error('Renaming directories is not supported in the browser')
   if (mountedFiles.has(source)) throw new Error('Renaming a mounted browser file is not supported')
   requireParentDirectory(target, 'rename')
@@ -279,6 +310,9 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
   entries.delete(source)
   mountedFiles.delete(target)
   entries.set(target, { ...entry, mtimeMs: Date.now() })
+  markChanged(source)
+  markChanged(target)
+  clearFailedPersists(target)
 }
 
 async function copyFile(from: string | URL, to: string | URL): Promise<void> {
@@ -309,6 +343,8 @@ async function copyFile(from: string | URL, to: string | URL): Promise<void> {
   })
   mountedFiles.delete(target)
   entries.set(target, { ...entry, mtimeMs: Date.now() })
+  markChanged(target)
+  clearFailedPersists(target)
 }
 
 async function mkdtemp(prefix: string): Promise<string> {
@@ -404,6 +440,7 @@ export function createWriteStream(path: string | URL, options?: { flags?: string
         if (writer) await writer.close()
       } finally {
         writer = null
+        markChanged(target)
         complete()
       }
     })()

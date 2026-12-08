@@ -273,15 +273,81 @@ test('write stream: a failed write is reported as a stream error', async (t) => 
   t.ok(/QuotaExceeded/.test(error.message))
 })
 
-test('a failed synchronous persistence is reported by the next asynchronous call', async (t) => {
+test('a failed synchronous persistence is reported by the next read of that path only, 20x', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
-  const full = await qvacDir.getFileHandle('sync-full.bin', { create: true })
-  full.createWritable = async () => {
-    throw new Error('QuotaExceededError')
+  await fs.promises.mkdir('/.qvac/persist-failures')
+  const dir = await qvacDir.getDirectoryHandle('persist-failures')
+  for (let round = 0; round < 20; round++) {
+    const full = await dir.getFileHandle(`full-${round}.bin`, { create: true })
+    full.createWritable = async () => {
+      throw new Error('QuotaExceededError')
+    }
+    fs.writeFileSync(`/.qvac/persist-failures/full-${round}.bin`, encode('data'))
+    fs.writeFileSync(`/.qvac/persist-failures/b-${round}`, encode('B'))
+    fs.writeFileSync(`/.qvac/persist-failures/c-${round}`, encode('C'))
+    // An unrelated call neither fails nor skips its own work.
+    await fs.promises.writeFile(`/.qvac/persist-failures/e-${round}`, 'E')
+    t.is(await opfsText('.qvac', 'persist-failures', `b-${round}`), 'B', `round ${round}: b`)
+    t.is(await opfsText('.qvac', 'persist-failures', `c-${round}`), 'C', `round ${round}: c`)
+    t.is(await opfsText('.qvac', 'persist-failures', `e-${round}`), 'E', `round ${round}: e`)
+    t.is((await fs.promises.stat(`/.qvac/persist-failures/b-${round}`)).size, 1)
+    await t.exception(
+      fs.promises.stat(`/.qvac/persist-failures/full-${round}.bin`),
+      /QuotaExceededError/,
+      `round ${round}: the failed path reports it`
+    )
+    t.is((await fs.promises.stat(`/.qvac/persist-failures/full-${round}.bin`)).size, 0, 'once')
   }
-  fs.writeFileSync('/.qvac/sync-full.bin', encode('data'))
-  await t.exception(fs.promises.stat('/.qvac/sync-full.bin'), /QuotaExceededError/)
-  t.is(fs.readFileSync('/.qvac/sync-full.bin', 'utf8'), 'data')
+})
+
+test('a synchronous removal of a file another worker already removed is not a failure', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  fs.writeFileSync('/.qvac/gone-marker', '')
+  await fs.promises.writeFile('/.qvac/flush-gone', '')
+  qvacDir.children.delete('gone-marker')
+  fs.unlinkSync('/.qvac/gone-marker')
+  fs.writeFileSync('/.qvac/after-gone', 'ok')
+  t.is(await fs.promises.readFile('/.qvac/after-gone', 'utf8'), 'ok')
+  t.ok((await fs.promises.stat('/.qvac/flush-gone')).isFile())
+  await t.exception(fs.promises.stat('/.qvac/gone-marker'), /ENOENT/)
+})
+
+test('a refresh keeps synchronous changes made while it reads OPFS, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  await fs.promises.mkdir('/.qvac/refresh-race')
+  const dir = await qvacDir.getDirectoryHandle('refresh-race')
+  const slow = await dir.getFileHandle('slow', { create: true })
+  slow.bytes = encode('slow')
+  const getFile = slow.getFile.bind(slow)
+  let during: (() => void) | null = null
+  slow.getFile = async () => {
+    const file = await getFile()
+    during?.()
+    return file
+  }
+  fs.writeFileSync('/.qvac/refresh-race/a', 'old')
+  for (let round = 0; round < 20; round++) {
+    const added = `/.qvac/refresh-race/added-${round}`
+    const value = `new-${round}`
+    during = () => {
+      during = null
+      fs.writeFileSync('/.qvac/refresh-race/a', value)
+      fs.writeFileSync(added, 'x')
+    }
+    await fs.promises.stat('/.qvac/refresh-race/slow')
+    t.is(fs.readFileSync('/.qvac/refresh-race/a', 'utf8'), value, `round ${round}: not reverted`)
+    t.ok(fs.existsSync(added), `round ${round}: not dropped`)
+    await fs.promises.stat('/.qvac/refresh-race/slow')
+    t.is(fs.readFileSync('/.qvac/refresh-race/a', 'utf8'), value, 'and OPFS agrees')
+    t.ok(fs.existsSync(added))
+  }
+})
+
+test('renaming a file onto itself keeps it', async (t) => {
+  await fs.promises.writeFile('/.qvac/self-rename', 'keep')
+  await fs.promises.rename('/.qvac/self-rename', '/.qvac/self-rename')
+  t.is(await opfsText('.qvac', 'self-rename'), 'keep')
+  t.is(await fs.promises.readFile('/.qvac/self-rename', 'utf8'), 'keep')
 })
 
 test('destroying a write stream closes and preserves its completed chunks', async (t) => {

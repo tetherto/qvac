@@ -13,7 +13,12 @@ const logger = getEngineLogger()
 export const entries = new Map<string, Entry>([['/', { kind: 'directory', mtimeMs: Date.now() }]])
 let hydrated: Promise<void> | null = null
 export let persistQueue: Promise<void> = Promise.resolve()
-let backgroundPersistError: Error | null = null
+// A failed background write, by path, until that path is read or written again.
+const failedPersists = new Map<string, Error>()
+// Changes this worker made to the index, by path and each directory above it,
+// numbered so a directory refresh can tell which entries changed while it read OPFS.
+let changeCount = 0
+const lastChange = new Map<string, number>()
 
 export class FsError extends Error {
   code: string
@@ -191,37 +196,54 @@ export function hydrate(): Promise<void> {
   return hydrated
 }
 
-export function persist(task: () => Promise<void>, background = false): Promise<void> {
-  const result = persistQueue.then(async () => {
-    const error = takeBackgroundPersistError()
-    if (error) throw error
-    await task()
-  })
+export function persist(task: () => Promise<void>): Promise<void> {
+  const result = persistQueue.then(task)
   persistQueue = result.catch(() => {})
-  if (background) {
-    void result.catch((error: unknown) => {
-      backgroundPersistError ??= error instanceof Error ? error : new Error(String(error))
-    })
-  }
   return result
 }
 
-export function takeBackgroundPersistError(): Error | null {
-  const error = backgroundPersistError
-  backgroundPersistError = null
-  return error
+export function settlePersistence(): Promise<void> {
+  return persistQueue
 }
 
-export async function settlePersistence(): Promise<void> {
-  await persistQueue
-  const error = takeBackgroundPersistError()
-  if (error) throw error
-}
-
+/** Persist a synchronous change; a failure is reported by the next read of that path only. */
 export function persistInBackground(path: string, task: () => Promise<void>): void {
-  persist(task, true).catch((error: unknown) => {
-    logger.error(`Failed to persist ${path} to the origin private file system: ${String(error)}`)
-  })
+  persist(task).then(
+    () => failedPersists.delete(path),
+    (error: unknown) => {
+      logger.error(`Failed to persist ${path} to the origin private file system: ${String(error)}`)
+      failedPersists.set(path, error instanceof Error ? error : new Error(String(error)))
+    }
+  )
+}
+
+export function throwFailedPersist(path: string): void {
+  const error = failedPersists.get(path)
+  if (!error) return
+  failedPersists.delete(path)
+  throw error
+}
+
+export function clearFailedPersists(path: string): void {
+  for (const key of [...failedPersists.keys()]) {
+    if (key === path || key.startsWith(`${path}/`)) failedPersists.delete(key)
+  }
+}
+
+export function markChanged(path: string): void {
+  const count = ++changeCount
+  for (let at = path; ; at = parentOf(at)) {
+    lastChange.set(at, count)
+    if (at === '/') return
+  }
+}
+
+export function changeMark(): number {
+  return changeCount
+}
+
+export function changedSince(path: string, mark: number): boolean {
+  return (lastChange.get(path) ?? 0) > mark
 }
 
 export function lookup(path: string, syscall: string): Entry {
