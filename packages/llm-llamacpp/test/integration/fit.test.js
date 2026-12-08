@@ -343,7 +343,15 @@ test(
 // device's total, which free never exceeds. The fitter shrinks an unpinned
 // context before it drops layers, and a device's compute buffer can grow with
 // the context, so every projection pins it.
+//
+// Devices that share the host's memory draw on one pool with it, and moving
+// layers to the host frees none of that pool. There the margin is the host's
+// total, which the pool never has free, so the load does not fit wherever the
+// layers go.
 const MARGIN_CTX = { 'ctx-size': '4096' }
+
+// Every row but the trailing host row shares the host's memory.
+const sharesHost = (fit) => fit.devices.slice(0, -1).every((device) => device.unified)
 
 test('the stricter of the two margins binds', { timeout: 600_000 }, async (t) => {
   const file = await modelPath()
@@ -356,23 +364,24 @@ test('the stricter of the two margins binds', { timeout: 600_000 }, async (t) =>
   }
 
   // A margin applies to every device, so the largest one sets it.
-  const all = Math.max(...base.devices.slice(0, -1).map((device) => device.totalBytes))
+  const unified = sharesHost(base)
+  const rows = unified ? base.devices : base.devices.slice(0, -1)
+  const all = Math.max(...rows.map((device) => device.totalBytes))
   const allMib = `${Math.ceil(all / (1024 * 1024))}`
   const placed = deviceUsed(noOffload)
 
-  t.is(
-    deviceUsed(await assess(file, MARGIN_CTX, { marginBytes: all })),
-    placed,
-    'the caller margin binds'
-  )
-  t.is(
-    deviceUsed(await assess(file, { ...MARGIN_CTX, 'fit-target': allMib })),
-    placed,
-    'the load target binds'
-  )
-  t.is(
-    deviceUsed(await assess(file, { ...MARGIN_CTX, 'fit-target': allMib }, { marginBytes: 0 })),
-    placed,
+  const binds = (fit, message) => {
+    if (unified) {
+      t.is(fit.status, 'does-not-fit', message)
+    } else {
+      t.is(deviceUsed(fit), placed, message)
+    }
+  }
+
+  binds(await assess(file, MARGIN_CTX, { marginBytes: all }), 'the caller margin binds')
+  binds(await assess(file, { ...MARGIN_CTX, 'fit-target': allMib }), 'the load target binds')
+  binds(
+    await assess(file, { ...MARGIN_CTX, 'fit-target': allMib }, { marginBytes: 0 }),
     'a slack caller margin does not loosen the load target'
   )
 })
