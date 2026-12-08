@@ -265,13 +265,12 @@ ggml_tensor* conv1d(
 }
 
 // torch ConvTranspose1d(k, stride, padding). ggml only has padding 0, whose
-// output is the torch one with `pad` extra steps at each end. CUDA and Vulkan
-// only run CONV_TRANSPOSE_1D with an F32 kernel, so an F16 GGUF's kernel is
-// widened first (exact) instead of sending the op to the CPU.
+// output is the torch one with `pad` extra steps at each end. The kernel is
+// F32: widenUpsampleKernels widens an F16 GGUF's kernel once at load.
 ggml_tensor* convTranspose1d(
     ggml_context* ctx, ggml_tensor* x, const DpAffine& c, int stride, int pad) {
-  ggml_tensor* y = ggml_conv_transpose_1d(
-      ctx, toF32(ctx, c.w), x, stride, /*p0=*/0, /*d0=*/1);
+  ggml_tensor* y =
+      ggml_conv_transpose_1d(ctx, c.w, x, stride, /*p0=*/0, /*d0=*/1);
   y = ggml_cont(
       ctx,
       ggml_view_2d(
@@ -396,6 +395,9 @@ struct DiffusionPolicyInternal {
   bool hasGpu = false;
   std::string backendName = "none";
   ggml_backend_buffer_t bufW = nullptr;
+  // F32 copies of F16 upsample kernels, see widenUpsampleKernels.
+  ggml_context* ctxWide = nullptr;
+  ggml_backend_buffer_t bufWide = nullptr;
   // The CPU weight mapping bufW wraps; unmapped after bufW is freed.
   void* mmapAddr = nullptr;
   size_t mmapSize = 0;
@@ -422,6 +424,12 @@ struct DiffusionPolicyInternal {
 
   ~DiffusionPolicyInternal() {
     freeGraphs();
+    if (bufWide != nullptr) {
+      ggml_backend_buffer_free(bufWide);
+    }
+    if (ctxWide != nullptr) {
+      ggml_free(ctxWide);
+    }
     if (bufW != nullptr) {
       ggml_backend_buffer_free(bufW);
     }
@@ -1030,6 +1038,53 @@ void bindUnet(DiffusionPolicyInternal& m) {
       bindAffine(m, "unet.final.out", {1, d0, u.input_dim}, u.input_dim);
 }
 
+// CUDA and Vulkan only run CONV_TRANSPOSE_1D with an F32 kernel, so an F16
+// GGUF's upsample kernels get an F32 copy on the weight backend (exact),
+// instead of a cast node in every U-Net step or the op going to the CPU.
+void widenUpsampleKernels(DiffusionPolicyInternal& m) {
+  std::vector<DpAffine*> narrow;
+  for (DpUnetLevelWeights& lw : m.unet.up) {
+    if (lw.resample.w->type == GGML_TYPE_F16) {
+      narrow.push_back(&lw.resample);
+    }
+  }
+  if (narrow.empty()) {
+    return;
+  }
+  ggml_init_params ip{};
+  ip.mem_size = narrow.size() * ggml_tensor_overhead();
+  ip.no_alloc = true;
+  m.ctxWide = ggml_init(ip);
+  if (m.ctxWide == nullptr) {
+    throw std::runtime_error(std::string(WHO) + ": ggml_init failed");
+  }
+  std::vector<ggml_tensor*> wide;
+  for (const DpAffine* a : narrow) {
+    wide.push_back(
+        ggml_new_tensor(m.ctxWide, GGML_TYPE_F32, GGML_MAX_DIMS, a->w->ne));
+  }
+  m.bufWide = ggml_backend_alloc_ctx_tensors_from_buft(
+      m.ctxWide, ggml_backend_get_default_buffer_type(m.backend));
+  if (m.bufWide == nullptr) {
+    throw std::runtime_error(
+        std::string(WHO) + ": upsample kernel alloc failed on " +
+        m.backendName);
+  }
+  ggml_backend_buffer_set_usage(m.bufWide, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+  std::vector<ggml_fp16_t> half;
+  std::vector<float> full;
+  for (size_t i = 0; i < narrow.size(); ++i) {
+    const int64_t n = ggml_nelements(narrow[i]->w);
+    half.resize(static_cast<size_t>(n));
+    full.resize(static_cast<size_t>(n));
+    ggml_backend_tensor_get(
+        narrow[i]->w, half.data(), 0, ggml_nbytes(narrow[i]->w));
+    ggml_fp16_to_fp32_row(half.data(), full.data(), n);
+    ggml_backend_tensor_set(wide[i], full.data(), 0, ggml_nbytes(wide[i]));
+    narrow[i]->w = wide[i];
+  }
+}
+
 void bindWeights(DiffusionPolicyInternal& m) {
   const DpVitHparams& v = m.hp.vit;
   const DpObsHparams& o = m.hp.obs;
@@ -1513,6 +1568,7 @@ DiffusionPolicyModel::DiffusionPolicyModel(
           std::string(WHO) + ": weight load failed on CPU");
     }
   }
+  widenUpsampleKernels(m);
   readNormalizers(m);
 
   const DiffusionPolicyHparams& hp = m.hp;
