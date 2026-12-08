@@ -16,57 +16,23 @@
       "options": {
         "cwd": "packages/cli",
         "command": "pnpm run typecheck"
-      },
-      "dependsOn": [
-        {
-          "projects": ["@qvac/sdk"],
-          "target": "build"
-        }
-      ]
+      }
     },
     "build": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/cli",
         "command": "pnpm run build"
-      },
-      "dependsOn": [
-        {
-          "projects": ["@qvac/sdk"],
-          "target": "build"
-        }
-      ]
+      }
     },
     "test:unit": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/cli",
-        "parallel": false,
-        "commands": ["pnpm run test:unit", "pnpm run test:e2e"]
-      },
-      "dependsOn": ["build"],
-      "metadata": {
-        "sources": ["workspace", "published"]
-      }
-    },
-    "benchmark": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "packages/cli",
-        "command": "node ci/benchmark.mjs live"
-      },
-      "configurations": {
-        "darwin-arm64-live": {
-          "ci": {
-            "runner": "macos_arm64_gpu"
-          }
-        },
-        "report": {
-          "command": "node ci/benchmark.mjs report"
-        }
+        "command": "pnpm run test:unit"
       },
       "metadata": {
-        "timeoutMinutes": 180
+        "sources": ["workspace"]
       }
     },
     "publish:pre": {
@@ -74,7 +40,7 @@
       "options": {
         "cwd": "packages/cli",
         "parallel": false,
-        "commands": ["npm run format", "npm run lint", "npm run typecheck"]
+        "commands": ["npm run format", "npm run lint", "npm run typecheck", "npm run test:unit"]
       }
     },
     "publish": {

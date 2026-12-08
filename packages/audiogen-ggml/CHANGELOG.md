@@ -33,6 +33,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@qvac/fabric-ios` to `0.38.0` together.
 - This package needed no code change for the new fabric.
 
+### Fixed
+
+- A cancel that arrived after the ACE-Step or MiniMax engine returned, while
+  the addon converted its output, armed the engine for the next request, which
+  then returned empty audio as a successful generation. A cancel now reaches
+  the engine only while one of its calls is in flight, the engine is left
+  disarmed after any call it reached, and an empty render for a request nobody
+  cancelled fails instead of succeeding.
+- A cancel that reached the addon after a request finished, but before the
+  addon released the request, failed the next request as cancelled. A cancel
+  now applies only to the request it was made for: one admitted but not yet
+  started is still cancelled, and a late one is dropped.
+- ACE-Step run options `lmTopK`, `lmTemperature`, `lmTopP`,
+  `lmCfgScale`, `guidanceScale`, `audioCoverStrength` and
+  `coverNoiseStrength`, and the `assessFit()` counts, byte margins and
+  float fields, are range-checked before the native conversion: a value
+  outside the target type (`lmTopK: 2 ** 31`, `marginBytes: Number.MAX_VALUE`)
+  is rejected instead of reaching an undefined cast.
+- The `@qvac/audiogen-ggml/test/benchmark-runner` export's `runRtfBenchmark()`
+  also throws when a run's audio is silent, when a run rendered outside
+  50-150% of the requested duration, or when a run executed on a backend other
+  than the one requested, including a GPU row that fell back to the CPU. A
+  `metal`, `vulkan`, `cuda` or `opencl` backend hint now loads that backend's
+  device explicitly, so the load fails when the device is missing instead of
+  measuring another backend. A run on WebGPU (backend id 5) counts as a GPU
+  run instead of an unreported one. See
+  [Result validation](benchmarks/RTF-BENCHMARKS.md#result-validation).
+- ACE-Step `duration` must be `0` (the LM decides) or at most 600 seconds, the
+  engine's own cap. A larger finite value overflowed the engine's integer
+  conversion before that cap applied, and is now rejected.
+
 ## [0.14.0] - 2026-12-04
 
 ### Changed

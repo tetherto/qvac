@@ -106,7 +106,7 @@ native addon's copy has no prebuilds, so the train never links one (see
    The documentation site has one step here. **Run `qv-docs-cutoff` right
    after cutting the train branch**, passing the new version of each
    collection's package and the train branch itself — `@qvac/sdk` and
-   `@qvac/cli` are the two documented today, and a train that moves neither
+   `@qvac/sdk-tools` are the two documented today, and a train that moves neither
    cuts nothing. The branch is what tells it the release base: the cutoff
    publishes the tree the train was cut from, not `main`'s tip. It opens one PR
    into `main` and reports its URL. The documentation engineer
