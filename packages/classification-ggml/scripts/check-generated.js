@@ -11,6 +11,8 @@ const files = [
   'megaloc.d.ts',
   'bridgedepth.js',
   'bridgedepth.d.ts',
+  'cleanpose.js',
+  'cleanpose.d.ts',
   'ggml-model.js',
   'ggml-model.d.ts',
   'fit.js',

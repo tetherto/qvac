@@ -15,14 +15,14 @@ export interface ClassificationBinding {
     outputCallback: ClassificationOutputCallback,
   ): object;
   activate(handle: unknown): void | Promise<void>;
-  runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob): Promise<boolean>;
+  runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob): Promise<boolean>;
   cancel(handle: unknown): Promise<void>;
   destroyInstance(handle: unknown): void;
 }
 
 export interface ClassificationConfigurationParams {
   path: string;
-  modelType?: "mobilenet" | "megaloc" | "bridgedepth";
+  modelType?: "mobilenet" | "megaloc" | "bridgedepth" | "cleanpose";
   config: {
     /** Directory of ggml backend modules; defaults to the ones @qvac/fabric ships. */
     backendsDir?: string;
@@ -55,6 +55,15 @@ export interface ClassificationJob {
   height?: number;
   channels?: 3;
   topK?: number;
+}
+
+export interface PoseJob {
+  type: "pose";
+  rgb: Float32Array;
+  points: Float32Array;
+  pixels: Int32Array;
+  category: number;
+  bankIndices?: Int32Array;
 }
 
 export type ClassificationOutputCallback = (
@@ -208,7 +217,7 @@ export class ClassificationInterface {
     await this.binding.activate(this.handle);
   }
 
-  async runJob(input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob): Promise<boolean> {
+  async runJob(input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob): Promise<boolean> {
     if (!this.handle) throw new Error("Classification addon is not initialized");
     return this.binding.runJob(this.handle, input);
   }
