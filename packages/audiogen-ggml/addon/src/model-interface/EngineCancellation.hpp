@@ -32,6 +32,12 @@ namespace qvac::audiogenggml {
 // a job is cancelled on entry only when that is its own ticket: a job
 // admitted and not yet started is cancelled, and a late cancel for a job
 // that already returned matches nothing and is dropped.
+//
+// A ticket counts only once the scheduler accepts its job. admit() runs
+// before the scheduler sees the job, so a job the busy scheduler refuses has
+// already replaced the occupant's ticket; refuse() puts the occupant's ticket
+// back, and moves a cancel kept for the refused ticket back onto it, since
+// that cancel was the scheduler's and aimed at its occupant.
 class EngineCancellation {
 public:
   using Action = std::function<void()>;
@@ -42,8 +48,20 @@ public:
   // takes. A job without one (kNoTicket) is never cancelled before it starts.
   Ticket admit() {
     std::lock_guard lock(mutex_);
+    beforeLast_ = lastAdmitted_;
     lastAdmitted_ = ++nextTicket_;
     return lastAdmitted_;
+  }
+
+  // The scheduler refused the job admit() gave `ticket`. Admissions run on
+  // one thread, so no later admit() came between the two calls.
+  void refuse(Ticket ticket) {
+    std::lock_guard lock(mutex_);
+    if (ticket == kNoTicket || lastAdmitted_ != ticket)
+      return;
+    lastAdmitted_ = beforeLast_;
+    if (pending_ == ticket)
+      pending_ = beforeLast_;
   }
 
   // IModelCancel::cancel(), from any thread: cancel the running job and its
@@ -142,6 +160,7 @@ private:
   bool inJob_ = false;
   Ticket nextTicket_ = kNoTicket;
   Ticket lastAdmitted_ = kNoTicket;
+  Ticket beforeLast_ = kNoTicket;
   Ticket pending_ = kNoTicket;
   Action cancelEngine_;
   Action consume_;

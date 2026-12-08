@@ -164,6 +164,10 @@ public:
   // Call before handing a job to the scheduler; store the result in the
   // job's cancelTicket.
   EngineCancellation::Ticket admitJob() const { return cancellation_.admit(); }
+  // Call when the scheduler refused the job admitJob() gave `ticket`.
+  void refuseJob(EngineCancellation::Ticket ticket) const {
+    cancellation_.refuse(ticket);
+  }
 
   void load();
   void unload();

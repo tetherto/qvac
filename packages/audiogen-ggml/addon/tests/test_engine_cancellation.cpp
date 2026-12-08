@@ -93,6 +93,8 @@ public:
 
   Ticket admit() { return cancellation_.admit(); }
 
+  void refuse(Ticket ticket) { cancellation_.refuse(ticket); }
+
   void run(const Hooks& hooks = {}) { process(admit(), hooks); }
 
   void process(Ticket ticket, const Hooks& hooks = {}) {
@@ -202,9 +204,34 @@ TEST(
 // running job lands on the refused ticket, which never runs.
 TEST(EngineCancellationTest, ACancelForARefusedJobCancelsNoLaterJob) {
   Model model;
-  EXPECT_NO_THROW(model.process(
-      model.admit(), Hooks{.duringConversion = [&] { (void)model.admit(); }}));
+  EXPECT_NO_THROW(model.process(model.admit(), Hooks{.duringConversion = [&] {
+                                  model.refuse(model.admit());
+                                }}));
   model.cancel();
+  expectNextJobRendersAudio(model);
+}
+
+// The scheduler accepted A and has not run its process() yet when runJob
+// admits B, which the busy scheduler refuses. A cancel aimed at A, the slot's
+// occupant, must still cancel A, whether it lands after the refusal or
+// between B's admission and its refusal.
+TEST(EngineCancellationTest, ARefusedJobDoesNotTakeTheOccupantsCancel) {
+  Model model;
+  const auto accepted = model.admit();
+  model.refuse(model.admit());
+  model.cancel();
+  EXPECT_THROW(model.process(accepted), Cancelled);
+  EXPECT_EQ(model.engine().calls(), 0) << "the job stopped before the engine";
+  expectNextJobRendersAudio(model);
+}
+
+TEST(EngineCancellationTest, ACancelBeforeTheRefusalStillCancelsTheOccupant) {
+  Model model;
+  const auto accepted = model.admit();
+  const auto refused = model.admit();
+  model.cancel();
+  model.refuse(refused);
+  EXPECT_THROW(model.process(accepted), Cancelled);
   expectNextJobRendersAudio(model);
 }
 

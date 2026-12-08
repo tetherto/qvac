@@ -216,6 +216,20 @@ readOptionalBoolean(js::Object object, js_env_t* env, const char* name) {
   return js::Boolean{env, raw}.as<bool>(env);
 }
 
+// Hands an admitted job to the scheduler. A refused job gives its cancel
+// ticket back, so the job already in the slot keeps receiving cancels.
+template <typename Model>
+js_value_t* submitAdmittedJob(
+    js_env_t* env, qvac_lib_inference_addon_cpp::AddonJs& instance,
+    const Model& model, EngineCancellation::Ticket ticket, std::any input) {
+  js_value_t* accepted = instance.runJob(std::move(input));
+  if (js::is<js::Boolean>(env, accepted) &&
+      !js::Boolean{env, accepted}.as<bool>(env)) {
+    model.refuseJob(ticket);
+  }
+  return accepted;
+}
+
 #ifdef AUDIOGEN_HAS_MINIMAX
 inline MinimaxModel::AnyInput
 buildMinimaxInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
@@ -660,8 +674,10 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
     }
     MinimaxModel::AnyInput minimaxInput =
         buildMinimaxInput(env, jobObject, jsInput);
-    minimaxInput.cancelTicket = minimax->admitJob();
-    return instance.runJob(std::any(std::move(minimaxInput)));
+    const auto ticket = minimax->admitJob();
+    minimaxInput.cancelTicket = ticket;
+    return submitAdmittedJob(
+        env, instance, *minimax, ticket, std::any(std::move(minimaxInput)));
   }
 #endif
 
@@ -692,7 +708,10 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   }
   if (auto* acestep =
           dynamic_cast<AcestepModel*>(&instance.addonCpp->model.get())) {
-    modelInput.cancelTicket = acestep->admitJob();
+    const auto ticket = acestep->admitJob();
+    modelInput.cancelTicket = ticket;
+    return submitAdmittedJob(
+        env, instance, *acestep, ticket, std::any(std::move(modelInput)));
   }
   return instance.runJob(std::any(std::move(modelInput)));
 }
