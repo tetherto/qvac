@@ -122,12 +122,13 @@ def tiny_config(t=TINY):
     }
 
 
-def tiny_processor_config(t=TINY):
+def tiny_processor_config(t=TINY, **image_overrides):
     return {
         "image_processor": {
             "crop_mode": "resize", "image_mean": [0.5] * 3, "image_std": [0.5] * 3,
             "patch_size": t["patch"], "pooling_size": [2, 2], "resample": 2,
             "size": {"height": t["image"], "width": t["image"]},
+            **image_overrides,
         },
         "use_single_crop_col_tokens": False, "use_single_crop_start_token": True,
     }
@@ -478,6 +479,24 @@ class SyntheticCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "without action_expert_depth_gate"):
             converter.convert(other, self.dir / "u.gguf", "f32")
         self.assertFalse((self.dir / "u.gguf").exists())
+
+    def test_preprocessing_other_than_the_runtime_is_rejected(self):
+        # 0.48145466 / 0.26862954: the CLIP mean and std, a common other choice.
+        cases = {
+            "mean": ({"image_mean": [0.48145466] * 3}, "image_mean"),
+            "std": ({"image_std": [0.26862954] * 3}, "image_std"),
+            "resample": ({"resample": 3}, "resample=bicubic"),
+            "crop": ({"crop_mode": "overlap-and-resize-c2"}, "crop_mode"),
+        }
+        for name, (overrides, pattern) in cases.items():
+            with self.subTest(name):
+                other = self.dir / f"ckpt-pre-{name}"
+                other.mkdir()
+                write_tiny_checkpoint(other, self.tensors, tiny_config())
+                (other / "processor_config.json").write_text(
+                    json.dumps(tiny_processor_config(**overrides)))
+                with self.assertRaisesRegex(ValueError, pattern):
+                    converter.convert(other, self.dir / f"pre-{name}.gguf", "f32")
 
     def test_depth_gate_layer_count_must_match_llm_layers(self):
         tensors = tiny_think_tensors()

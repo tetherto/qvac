@@ -85,6 +85,14 @@ BLOCK_MODULATION_LAYOUT = (
 # ActionExpertFinalLayer.modulation(cond).chunk(2, dim=1).
 FINAL_MODULATION_LAYOUT = ("shift", "scale")
 
+# The image preprocessing preprocessMolmoAct2Image (src/addon.ts) hard-codes:
+# stretch to the ViT size with bilinear sampling, then (x - 0.5) / 0.5. A
+# checkpoint whose processor differs would get silently wrong pixels.
+SUPPORTED_IMAGE_MEAN = (0.5, 0.5, 0.5)
+SUPPORTED_IMAGE_STD = (0.5, 0.5, 0.5)
+SUPPORTED_IMAGE_RESAMPLE = "bilinear"
+SUPPORTED_CROP_MODE = "resize"
+
 # Fields copied from norm_stats.json per tag and per feature (state/action).
 NORM_STAT_FLOAT_FIELDS = ("min", "max", "mean", "std", "q01", "q10", "q50", "q90", "q99")
 
@@ -385,6 +393,16 @@ def _check_supported(hp: Hparams, ckpt: SafetensorsCheckpoint | None = None) -> 
         unsupported.append("action expert hidden not divisible by heads")
     if hp.ae_layers != hp.llm_layers:
         unsupported.append("action expert needs one block per LLM layer")
+    if hp.image_mean != SUPPORTED_IMAGE_MEAN or hp.image_std != SUPPORTED_IMAGE_STD:
+        unsupported.append(f"image_mean={list(hp.image_mean)} image_std={list(hp.image_std)} "
+                           f"(preprocessMolmoAct2Image uses {list(SUPPORTED_IMAGE_MEAN)} and "
+                           f"{list(SUPPORTED_IMAGE_STD)})")
+    if hp.image_resample != SUPPORTED_IMAGE_RESAMPLE:
+        unsupported.append(f"image resample={hp.image_resample} "
+                           f"(preprocessMolmoAct2Image uses {SUPPORTED_IMAGE_RESAMPLE})")
+    if hp.crop_mode != SUPPORTED_CROP_MODE:
+        unsupported.append(f"crop_mode={hp.crop_mode} "
+                           f"(preprocessMolmoAct2Image uses {SUPPORTED_CROP_MODE})")
     if cfg.get("action_expert_depth_gate"):
         if not cfg.get("action_expert_depth_gate_per_layer"):
             unsupported.append("action_expert_depth_gate=true with "

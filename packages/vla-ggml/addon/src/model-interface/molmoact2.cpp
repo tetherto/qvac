@@ -687,6 +687,40 @@ void requireStrEquals(
   }
 }
 
+bool hasKey(gguf_context* g, const char* suffix) {
+  return gguf_find_key(g, key(suffix).c_str()) >= 0;
+}
+
+// preprocessMolmoAct2Image (src/addon.ts) stretches with bilinear sampling and
+// maps pixels with mean and std 0.5, so a GGUF that records another
+// preprocessing would get wrong pixels. A GGUF without the keys still loads.
+void requirePreprocessingIfPresent(gguf_context* g) {
+  constexpr float preprocessMeanStd = 0.5f;
+  constexpr size_t rgbChannels = 3;
+  if (hasKey(g, "vision.crop_mode")) {
+    requireStrEquals(g, "vision.crop_mode", "resize");
+  }
+  if (hasKey(g, "vision.resample")) {
+    requireStrEquals(g, "vision.resample", "bilinear");
+  }
+  for (const char* suffix : {"vision.image_mean", "vision.image_std"}) {
+    if (!hasKey(g, suffix)) {
+      continue;
+    }
+    const std::vector<float> v =
+        ggufRequireArray<float>(g, key(suffix), GGUF_TYPE_FLOAT32, LOAD_WHO);
+    bool same = v.size() == rgbChannels;
+    for (const float x : v) {
+      same = same && x == preprocessMeanStd;
+    }
+    if (!same) {
+      throw std::runtime_error(
+          "MolmoAct2: unsupported " + key(suffix) +
+          " (preprocessMolmoAct2Image uses 0.5 per RGB channel)");
+    }
+  }
+}
+
 template <size_t N>
 void requireLayout(
     gguf_context* g, const char* suffix,
@@ -723,6 +757,7 @@ void readHparams(MolmoAct2ModelInternal& m) {
   h.vision_requantize_uint8 =
       ggufRequireBool(g, key("vision.requantize_uint8"), LOAD_WHO);
   requireStrEquals(g, "vision.activation", "gelu_pytorch_tanh");
+  requirePreprocessingIfPresent(g);
 
   const std::vector<int> pool = ggufRequireArray<int32_t>(
       g, key("connector.pool_size"), GGUF_TYPE_INT32, LOAD_WHO);
