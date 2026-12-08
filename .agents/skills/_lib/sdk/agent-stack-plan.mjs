@@ -50,25 +50,31 @@ export const STACK = Object.freeze([
     depKey: '@qvac/sdk-tools'
   },
   {
-    // The provider and plugins pin the published @qvac/cli until they move to
-    // @qvac/sdk-tools, so no range here tracks sdk-tools.
     slug: 'ai-sdk-provider',
     role: 'provider',
-    dependsOn: null
+    dependsOn: 'cli',
+    depField: 'peerDependencies',
+    depKey: '@qvac/cli'
   },
   {
     slug: 'opencode-plugin',
     role: 'plugin',
     dependsOn: 'ai-sdk-provider',
     depField: 'dependencies',
-    depKey: '@qvac/ai-sdk-provider'
+    depKey: '@qvac/ai-sdk-provider',
+    alsoDepends: [
+      { dependsOn: 'cli', depField: 'dependencies', depKey: '@qvac/cli' }
+    ]
   },
   {
     slug: 'openclaw-plugin',
     role: 'plugin',
     dependsOn: 'ai-sdk-provider',
     depField: 'dependencies',
-    depKey: '@qvac/ai-sdk-provider'
+    depKey: '@qvac/ai-sdk-provider',
+    alsoDepends: [
+      { dependsOn: 'cli', depField: 'dependencies', depKey: '@qvac/cli' }
+    ]
   }
 ])
 

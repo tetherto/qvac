@@ -12,11 +12,9 @@ Orchestrate the published dependency cascade:
   -> @qvac/sdk
     -> @qvac/sdk-tools
       -> @qvac/cli (deprecated, forwards the old qvac commands to sdk-tools)
-
-@qvac/cli (published, pinned until the provider and plugins move to @qvac/sdk-tools)
-  -> @qvac/ai-sdk-provider
-    -> @qvac/opencode-plugin
-    -> @qvac/openclaw-plugin
+        -> @qvac/ai-sdk-provider
+          -> @qvac/opencode-plugin
+          -> @qvac/openclaw-plugin
 ```
 
 Goal: know which packages need a release, prepare draft release + backmerge PRs when asked, never auto-publish. SDK releases run `qv-sdk-inference-version` for the `@qvac/inference` range and the sdk-kotlin pin.

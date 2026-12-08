@@ -67,7 +67,7 @@ The design rule is: keep general OpenAI-compatible behavior in `@qvac/sdk-tools`
 - `@qvac/cli` as the optional managed-mode dependency.
 - Generated model metadata from the QVAC SDK/registry.
 
-The provider and plugins still resolve the server from the `@qvac/cli` releases that shipped it before it moved to `@qvac/sdk-tools`.
+The provider and plugins still resolve the server from `@qvac/cli`, whose deprecated `qvac` command forwards to `@qvac/sdk-tools`.
 
 `@qvac/sdk-tools` depends on:
 
@@ -303,9 +303,10 @@ Release lower layers before upper layers when a feature spans packages:
 1. `@qvac/inference` — engine changes, released first on the major.minor `@qvac/sdk` will adopt.
 2. `@qvac/sdk` — model constants, inference semantics, parser fixes (its `@qvac/inference` range + `tetherto-qvac-sdk` via `qv-sdk-inference-version`).
 3. `@qvac/sdk-tools` — server routes or serve behavior that depends on SDK changes.
-4. `@qvac/ai-sdk-provider` — managed mode/provider changes. It runs the server from the published `@qvac/cli`, so it does not wait on a `@qvac/sdk-tools` release.
-5. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on the provider.
-6. Docs/models.dev can land alongside the package that makes the behavior real, but avoid documenting unreleased package behavior as current.
+4. `@qvac/cli` — the deprecated `qvac` forwarder, released after the `@qvac/sdk-tools` version it forwards to.
+5. `@qvac/ai-sdk-provider` — managed mode/provider changes. It runs the server through `@qvac/cli`.
+6. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on the provider.
+7. Docs/models.dev can land alongside the package that makes the behavior real, but avoid documenting unreleased package behavior as current.
 
 If upper packages use caret ranges that already resolve to a lower-layer patch fix, a new upper release may not be needed. Verify with a fresh install, not just lockfile assumptions.
 
