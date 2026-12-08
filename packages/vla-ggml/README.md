@@ -16,15 +16,16 @@ of them.
 
 ## Key Features
 
-- **Three VLA architectures on ggml** — *SmolVLA* (SigLIP-B/16 vision encoder,
-  SmolLM2 language tower, action expert, 10-step flow-matching ODE), *π₀.₅*
-  (SigLIP vision + PaliGemma/Gemma-1 VLM + action expert, same flow-matching
-  ODE), and *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a 32-layer
-  AlternateVLDiT action head driven by a Euler flow-matching loop). The
-  polymorphic `IVlaModel` interface dispatches on the GGUF
-  `general.architecture` key; legacy weights without the key load as SmolVLA.
-  Every sub-graph of all three models is parity-tested against a PyTorch
-  reference at cos > 0.999.
+- **Four policy architectures on ggml**: three VLAs, *SmolVLA* (SigLIP-B/16
+  vision encoder, SmolLM2 language tower, action expert, 10-step flow-matching
+  ODE), *π₀.₅* (SigLIP vision + PaliGemma/Gemma-1 VLM + action expert, same
+  flow-matching ODE) and *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a
+  32-layer AlternateVLDiT action head driven by a Euler flow-matching loop),
+  plus the UMI *Diffusion Policy* (CLIP ViT encoder + 1D conditional U-Net
+  driven by a DDIM loop, no instruction). The polymorphic `IVlaModel`
+  interface dispatches on the GGUF `general.architecture` key; legacy weights
+  without the key load as SmolVLA. Every sub-graph of each model is
+  parity-tested against a PyTorch reference at cos > 0.999.
 - **Cross-platform GPU acceleration** — Vulkan on Linux/Windows/Android-Mali,
   Metal on Apple, OpenCL on Adreno 800+, CPU fallback everywhere else under
   `'auto'`. On Adreno the backend selector picks OpenCL (the path
