@@ -58,11 +58,4 @@ function requireFixture(name, present, hint) {
   return present
 }
 
-module.exports = {
-  REQUIRED_FIXTURES_ENV,
-  KNOWN_FIXTURES,
-  requiredFixtures,
-  unknownRequiredFixtures,
-  missingFixtureMessage,
-  requireFixture
-}
+module.exports = { requireFixture }

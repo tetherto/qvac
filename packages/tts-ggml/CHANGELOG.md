@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Streaming requests honour `signal`. An already-aborted signal rejects without
   native dispatch; an abort mid-stream fails the response with the signal's
   reason, cancels the chunk in flight and dispatches no further chunks.
+  Without `exclusiveRun`, a request started while an abort is still cancelling
+  waits to dispatch until the cancelled job has reported back, so the cancel
+  and the cancelled job's late report cannot reach it.
 - `reload()` after `destroy()` rejects instead of creating a new native
   instance. A failed non-Pocket reload leaves the model unloaded with the
   previous configuration restored, so a later `load()` uses it.

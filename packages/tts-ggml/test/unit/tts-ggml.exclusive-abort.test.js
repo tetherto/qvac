@@ -13,6 +13,7 @@ const process = require('bare-process')
 global.process = process
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1))
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const settle = (response) =>
   response.await().then(
@@ -219,4 +220,59 @@ test('streaming: an abort stops chunk dispatch and cancels the chunk in flight',
     t.is(listeners.size, 0, 'abort listeners are detached once the response settles')
     await model.destroy()
   }
+})
+
+test('without exclusiveRun: an abort does not cancel the stream started right after it', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const { signal, abort } = abortable()
+  let release
+  const textArrives = new Promise((resolve) => {
+    release = resolve
+  })
+  async function* waitingSource() {
+    await textArrives
+    yield 'Late.'
+  }
+  const aborted = await model.runStreaming(waitingSource(), {
+    signal,
+    accumulateSentences: false
+  })
+  await tick()
+  // The replacement starts in the same turn as the abort, before the
+  // aborted request's cancel has run.
+  abort()
+  const pending = model.runStream('Next.')
+  t.is(await settle(aborted), 'Caller aborted')
+  const next = await pending
+  await tick()
+  t.alike(native.dispatched, ['Next.'], 'the replacement dispatched once the abort settled')
+  // Long enough for a cancel of the replacement's job to report back.
+  await wait(10)
+  native.finish()
+  t.is(await settle(next), 'ok', "the aborted request's cancel did not reach the replacement")
+  t.is(native.cancels, 1)
+  release()
+  await model.destroy()
+})
+
+test('without exclusiveRun: a request started during an abort waits for the cancelled job', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const { signal, abort } = abortable()
+  const aborted = await model.runStream('One. Two.', { maxChunkScalars: SMALL_CHUNKS, signal })
+  await tick()
+  t.alike(native.dispatched, ['One.'])
+  abort()
+  const pending = model.run({ input: 'Next.' })
+  t.is(await settle(aborted), 'Caller aborted')
+  await tick()
+  t.alike(native.dispatched, ['One.'], 'nothing dispatches before the cancelled job reports back')
+  await wait(10)
+  const next = await pending
+  t.alike(native.dispatched, ['One.', 'Next.'])
+  native.finish()
+  t.is(await settle(next), 'ok', "the cancelled job's late report did not fail the replacement")
+  t.is(native.cancels, 1, 'the abort cancelled only the job in flight')
+  await model.destroy()
 })

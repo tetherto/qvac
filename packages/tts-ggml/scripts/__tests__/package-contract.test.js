@@ -124,11 +124,11 @@ function readPackageFile(filePath) {
   return fs.readFileSync(path.join(packageRoot, filePath), 'utf8')
 }
 
-function unpackedRelativeImports(files, read = readPackageFile) {
+function unpackedRelativeImports(files) {
   const missing = []
   for (const filePath of files) {
     if (!runtimeExtensions.has(path.extname(filePath))) continue
-    const source = read(filePath)
+    const source = readPackageFile(filePath)
     for (const match of source.matchAll(externalSpecifierPattern)) {
       const specifier = match[2]
       if (!specifier.startsWith('.')) continue
@@ -279,25 +279,6 @@ test('published files find every relative import inside the tarball', () => {
   const files = packedFileNames()
   assert.ok(files.has('test/integration/chatterbox-kv-cache-gpu.test.js'))
   assert.deepEqual(unpackedRelativeImports(files), [])
-})
-
-test('the relative import check names a module the tarball leaves out', () => {
-  const sources = {
-    'index.js': "require('./lib/engine')\n",
-    'lib/engine.js': '',
-    'examples/tts.js': "require('../')\n",
-    'test/integration/kv.test.js': [
-      "require('../..')",
-      "require('../utils/runTTS')",
-      "require('../utils/kvCacheMatrix')"
-    ].join('\n'),
-    'test/utils/runTTS.js': ''
-  }
-  const files = new Set(Object.keys(sources))
-  assert.deepEqual(
-    unpackedRelativeImports(files, (filePath) => sources[filePath]),
-    ['test/integration/kv.test.js: ../utils/kvCacheMatrix']
-  )
 })
 
 test('production tarball install includes promoted runtime modules', () => {

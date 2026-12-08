@@ -93,7 +93,13 @@ class TTSGgml {
     /** The one slot every synthesis entry point takes under `exclusiveRun`. */
     _exclusive = new exclusiveQueue_1.ExclusiveResponseQueue(() => this._nativeIdle());
     /** The native cancel the last abort started; the exclusive slot waits for it. */
-    _abortCancel = Promise.resolve();
+    /**
+     * An abort's native cancel and the cancelled job's last report, or null.
+     * The cancel stops whatever native job is running and the late report goes
+     * to whichever response is active, so until both are done nothing is
+     * dispatched and native reports are not routed.
+     */
+    _abortSettling = null;
     _nativeJobs = new nativeJobs_1.NativeJobTracker();
     /** Everything resolved from the constructor options; reload rewrites parts of it. */
     _setup;
@@ -274,9 +280,15 @@ class TTSGgml {
             const { response } = opened;
             if (response === undefined || this._job.active !== response)
                 return;
-            this._abortCancel = Promise.resolve()
+            const settling = Promise.resolve()
                 .then(() => this.cancel())
-                .catch((error) => this._getLogger().error("Cancelling an aborted request failed", error));
+                .catch((error) => this._getLogger().error("Cancelling an aborted request failed", error))
+                .then(() => this._nativeJobs.idle())
+                .then(() => {
+                if (this._abortSettling === settling)
+                    this._abortSettling = null;
+            });
+            this._abortSettling = settling;
         };
         signal.addEventListener("abort", onAbort, { once: true });
         const response = this._job.start({ signal });
@@ -288,8 +300,13 @@ class TTSGgml {
         return response;
     }
     async _nativeIdle() {
-        await this._abortCancel;
+        await this._abortSettled();
         await this._nativeJobs.idle();
+    }
+    /** Waits out every abort still cancelling its native job. */
+    async _abortSettled() {
+        while (this._abortSettling !== null)
+            await this._abortSettling;
     }
     _runStreamOrchestrator(text, options, jobFields) {
         this._pocket?.checkRequest();
@@ -389,10 +406,17 @@ class TTSGgml {
     }
     _addonOutputCallback(_addon, event, data, error) {
         this._pocket?.onNativeEvent(data, error);
-        this._events.route(event, data, error);
+        // While an abort settles, reports come from the aborted job, whose
+        // response already failed with the abort's reason.
+        if (this._abortSettling === null)
+            this._events.route(event, data, error);
         this._nativeJobs.observe(data, error);
     }
     async _dispatchJob(input) {
+        // Without exclusiveRun a request can start before an earlier one's abort
+        // has cancelled its native job; the cancel must not reach this job.
+        if (this._abortSettling !== null)
+            await this._abortSettled();
         const addon = this._requireAddon();
         return this._nativeJobs.track(() => {
             if (this._setup.engineType === engineIds_1.ENGINE_AUDIO8 && this._sentenceStream.ctx) {

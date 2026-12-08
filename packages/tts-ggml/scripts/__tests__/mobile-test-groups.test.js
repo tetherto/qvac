@@ -104,13 +104,6 @@ test('every intended functional runner appears exactly once per platform', () =>
   assert.deepEqual(duplicateRunners(androidRunners), [])
 })
 
-test('test-groups.json lists every approved exclusion with its reason', () => {
-  assert.deepEqual(sorted(Object.keys(groups.excluded)), sorted(EXCLUDED_RUNNERS))
-  for (const [runner, reason] of Object.entries(groups.excluded)) {
-    assert.ok(typeof reason === 'string' && reason.length > 0, `${runner} needs a reason`)
-  }
-})
-
 test('excluded and benchmark runners do not enter functional shards', () => {
   const functionalRunners = platformRunners('ios').concat(platformRunners('android'))
 

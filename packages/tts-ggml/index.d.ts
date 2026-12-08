@@ -36,7 +36,13 @@ declare class TTSGgml {
     /** The one slot every synthesis entry point takes under `exclusiveRun`. */
     private readonly _exclusive;
     /** The native cancel the last abort started; the exclusive slot waits for it. */
-    private _abortCancel;
+    /**
+     * An abort's native cancel and the cancelled job's last report, or null.
+     * The cancel stops whatever native job is running and the late report goes
+     * to whichever response is active, so until both are done nothing is
+     * dispatched and native reports are not routed.
+     */
+    private _abortSettling;
     private readonly _nativeJobs;
     /** Everything resolved from the constructor options; reload rewrites parts of it. */
     private readonly _setup;
@@ -83,6 +89,8 @@ declare class TTSGgml {
      */
     private _startJob;
     private _nativeIdle;
+    /** Waits out every abort still cancelling its native job. */
+    private _abortSettled;
     private _runStreamOrchestrator;
     private _load;
     private _buildTtsParams;

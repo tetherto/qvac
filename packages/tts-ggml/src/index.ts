@@ -124,7 +124,13 @@ class TTSGgml {
     this._nativeIdle(),
   );
   /** The native cancel the last abort started; the exclusive slot waits for it. */
-  private _abortCancel: Promise<void> = Promise.resolve();
+  /**
+   * An abort's native cancel and the cancelled job's last report, or null.
+   * The cancel stops whatever native job is running and the late report goes
+   * to whichever response is active, so until both are done nothing is
+   * dispatched and native reports are not routed.
+   */
+  private _abortSettling: Promise<void> | null = null;
   private readonly _nativeJobs = new NativeJobTracker();
   /** Everything resolved from the constructor options; reload rewrites parts of it. */
   private readonly _setup: EngineSetup;
@@ -364,11 +370,16 @@ class TTSGgml {
     const onAbort = (): void => {
       const { response } = opened;
       if (response === undefined || this._job.active !== response) return;
-      this._abortCancel = Promise.resolve()
+      const settling: Promise<void> = Promise.resolve()
         .then(() => this.cancel())
         .catch((error: unknown) =>
           this._getLogger().error("Cancelling an aborted request failed", error),
-        );
+        )
+        .then(() => this._nativeJobs.idle())
+        .then(() => {
+          if (this._abortSettling === settling) this._abortSettling = null;
+        });
+      this._abortSettling = settling;
     };
     signal.addEventListener("abort", onAbort, { once: true });
     const response = this._job.start({ signal });
@@ -381,8 +392,13 @@ class TTSGgml {
   }
 
   private async _nativeIdle(): Promise<void> {
-    await this._abortCancel;
+    await this._abortSettled();
     await this._nativeJobs.idle();
+  }
+
+  /** Waits out every abort still cancelling its native job. */
+  private async _abortSettled(): Promise<void> {
+    while (this._abortSettling !== null) await this._abortSettling;
   }
 
   private _runStreamOrchestrator(
@@ -510,11 +526,16 @@ class TTSGgml {
     error: unknown,
   ): void {
     this._pocket?.onNativeEvent(data, error);
-    this._events.route(event, data, error);
+    // While an abort settles, reports come from the aborted job, whose
+    // response already failed with the abort's reason.
+    if (this._abortSettling === null) this._events.route(event, data, error);
     this._nativeJobs.observe(data, error);
   }
 
   private async _dispatchJob(input: TTSJobData): Promise<void> {
+    // Without exclusiveRun a request can start before an earlier one's abort
+    // has cancelled its native job; the cancel must not reach this job.
+    if (this._abortSettling !== null) await this._abortSettled();
     const addon = this._requireAddon();
     return this._nativeJobs.track(() => {
       if (this._setup.engineType === ENGINE_AUDIO8 && this._sentenceStream.ctx) {
