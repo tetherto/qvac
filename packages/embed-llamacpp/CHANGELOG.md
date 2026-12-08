@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Breaking
+
+- Removed Laya decision models from this package: `LayaDecisions`,
+  `LayaInterface`, `mapLayaEvent`, the `Laya*` types, the `laya.js` /
+  `laya.d.ts` entry and the native `createLayaInstance`. Laya runs in
+  `@qvac/decision-ggml`, through `DecisionEngine`, which needs GGUFs from
+  upstream llama.cpp's converter: the fabric-format Laya files this package
+  loaded (`general.architecture` `laya`) do not load there.
+
 ## [0.62.0] - 2026-12-04
 
 ### Changed

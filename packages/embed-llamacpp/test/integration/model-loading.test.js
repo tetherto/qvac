@@ -2,7 +2,7 @@
 
 const binding = require('../../binding.js')
 const test = require('brittle')
-const { LayaDecisions, Reranker } = require('../../index.js')
+const { Reranker } = require('../../index.js')
 
 const fs = require('bare-fs')
 const os = require('bare-os')
@@ -195,7 +195,7 @@ test('native binding does not expose weight streaming', function (t) {
 
 // prestage-ignore: missing-model-00001-of-10000000.gguf — intentionally missing path for the allocation regression
 test('all model classes reject missing disk filenames without expanding oversized shard counts', async function (t) {
-  for (const Model of [GGMLBert, LayaDecisions, Reranker]) {
+  for (const Model of [GGMLBert, Reranker]) {
     const model = new Model({
       files: { model: [path.resolve(__dirname, 'missing-model-00001-of-10000000.gguf')] },
       config: { device: 'cpu', gpu_layers: '0' }

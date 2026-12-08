@@ -70,10 +70,6 @@
       "bytes": 33608768,
       "dest": "test/model/gte-large_fp16-00005-of-00005.gguf"
     },
-    "laya-multilingual-Q8_0.gguf": {
-      "s3Path": "qvac_models_compiled/ggml/laya/2026-10-01/laya-multilingual-Q8_0.gguf",
-      "dest": "models/laya/laya-multilingual-Q8_0.gguf"
-    },
     "unit-test-model.gguf": {
       "urls": [
         "https://huggingface.co/unsloth/embeddinggemma-300m-GGUF/resolve/6661a6504c30d8304af13455cb4a5d4f5bc6011f/embeddinggemma-300M-Q8_0.gguf"
@@ -91,12 +87,6 @@
       "bytes": 67504480,
       "dest": "models/unit-test/rerank-test.gguf",
       "targets": ["cpp:tests"]
-    },
-    "unit-test-laya.gguf": {
-      "s3Path": "qvac_models_compiled/ggml/laya/2026-10-01/laya-multilingual-Q8_0.gguf",
-      "dest": "models/unit-test/laya-test.gguf",
-      "targets": ["cpp:tests"],
-      "skip": ["darwin-arm64", "darwin-x64", "win32-x64"]
     }
   }
 }

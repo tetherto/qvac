@@ -283,7 +283,7 @@
         "parallel": false,
         "commands": [
           {
-            "command": "node ../../scripts/ci/run-integration.mjs --suffix --env LAYA_TEST_MODEL=models/laya/laya-multilingual-Q8_0.gguf",
+            "command": "node ../../scripts/ci/run-integration.mjs --suffix",
             "forwardAllArgs": true
           }
         ]

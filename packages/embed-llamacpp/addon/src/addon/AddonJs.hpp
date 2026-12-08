@@ -34,7 +34,6 @@
 #include <inference-addon-cpp/queue/OutputCallbackJs.hpp>
 
 #include "model-interface/BertModel.hpp"
-#include "model-interface/LayaModel.hpp"
 #include "model-interface/LlamaLazyInitializeBackend.hpp"
 #include "model-interface/RerankModel.hpp"
 #include "model-interface/utils.hpp"
@@ -585,24 +584,6 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
       BertModel,
       qvac_lib_inference_addon_cpp::out_handl::
           Js2DArrayOutputHandler<BertEmbeddings, float>>(env, info);
-}
-JSCATCH
-
-/// Delivers laya's response JSON as a JS string; the JS side parses it.
-struct JsLayaDecisionOutputHandler
-    : qvac_lib_inference_addon_cpp::out_handl::JsBaseOutputHandler<
-          LayaDecisionResult> {
-  JsLayaDecisionOutputHandler()
-      : JsBaseOutputHandler<LayaDecisionResult>(
-            [this](const LayaDecisionResult& out) -> js_value_t* {
-              return qvac_lib_inference_addon_cpp::js::String::create(
-                  this->env_, out.json);
-            }) {}
-};
-
-inline js_value_t*
-createLayaInstance(js_env_t* env, js_callback_info_t* info) try {
-  return createModelInstance<LayaModel, JsLayaDecisionOutputHandler>(env, info);
 }
 JSCATCH
 

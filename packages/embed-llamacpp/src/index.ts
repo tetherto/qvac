@@ -20,7 +20,6 @@ import {
   type EmbedRunInput,
   type GGMLConfig,
 } from "./addon";
-import { LayaDecisions, LayaInterface, mapLayaEvent } from "./laya";
 import { Reranker, RerankInterface, mapRerankEvent } from "./rerank";
 
 export type {
@@ -36,27 +35,6 @@ export type {
   EmbedRunInput,
 } from "./addon";
 export { BertInterface, validateModelPath } from "./addon";
-export { LayaDecisions, LayaInterface, mapLayaEvent } from "./laya";
-export type {
-  LayaConfig,
-  LayaRequest,
-  LayaSingleRequest,
-  LayaBatchRequest,
-  LayaQuestion,
-  LayaChoiceQuestion,
-  LayaScoreQuestion,
-  LayaNoulQuestion,
-  LayaState,
-  LayaCriterion,
-  LayaResponse,
-  LayaResult,
-  LayaAnswer,
-  LayaChoiceAnswer,
-  LayaScoreAnswer,
-  LayaNoulAnswer,
-  LayaUsage,
-  LayaDecisionsArgs,
-} from "./laya";
 export { Reranker, RerankInterface, mapRerankEvent } from "./rerank";
 export type {
   RerankConfig,
@@ -305,9 +283,6 @@ const cjsExports = GGMLBert as typeof GGMLBert & {
   validateModelPath?: typeof validateModelPath;
   GGMLBert?: typeof GGMLBert;
   BertInterface?: typeof BertInterface;
-  LayaDecisions?: typeof LayaDecisions;
-  LayaInterface?: typeof LayaInterface;
-  mapLayaEvent?: typeof mapLayaEvent;
   Reranker?: typeof Reranker;
   RerankInterface?: typeof RerankInterface;
   mapRerankEvent?: typeof mapRerankEvent;
@@ -317,9 +292,6 @@ cjsExports.default = GGMLBert;
 cjsExports.validateModelPath = validateModelPath;
 cjsExports.GGMLBert = GGMLBert;
 cjsExports.BertInterface = BertInterface;
-cjsExports.LayaDecisions = LayaDecisions;
-cjsExports.LayaInterface = LayaInterface;
-cjsExports.mapLayaEvent = mapLayaEvent;
 cjsExports.Reranker = Reranker;
 cjsExports.RerankInterface = RerankInterface;
 cjsExports.mapRerankEvent = mapRerankEvent;

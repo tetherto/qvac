@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GGMLBert = exports.assessFit = exports.mapRerankEvent = exports.RerankInterface = exports.Reranker = exports.mapLayaEvent = exports.LayaInterface = exports.LayaDecisions = exports.validateModelPath = exports.BertInterface = void 0;
+exports.GGMLBert = exports.assessFit = exports.mapRerankEvent = exports.RerankInterface = exports.Reranker = exports.validateModelPath = exports.BertInterface = void 0;
 /* eslint-disable @typescript-eslint/no-require-imports -- Bare modules and @qvac/logging expose CommonJS export shapes. */
 const path = require("bare-path");
 const QvacLogger = require("@qvac/logging");
@@ -8,15 +8,10 @@ const fit_1 = require("./fit");
 /* eslint-enable @typescript-eslint/no-require-imports */
 const infer_base_1 = require("@qvac/infer-base");
 const addon_1 = require("./addon");
-const laya_1 = require("./laya");
 const rerank_1 = require("./rerank");
 var addon_2 = require("./addon");
 Object.defineProperty(exports, "BertInterface", { enumerable: true, get: function () { return addon_2.BertInterface; } });
 Object.defineProperty(exports, "validateModelPath", { enumerable: true, get: function () { return addon_2.validateModelPath; } });
-var laya_2 = require("./laya");
-Object.defineProperty(exports, "LayaDecisions", { enumerable: true, get: function () { return laya_2.LayaDecisions; } });
-Object.defineProperty(exports, "LayaInterface", { enumerable: true, get: function () { return laya_2.LayaInterface; } });
-Object.defineProperty(exports, "mapLayaEvent", { enumerable: true, get: function () { return laya_2.mapLayaEvent; } });
 var rerank_2 = require("./rerank");
 Object.defineProperty(exports, "Reranker", { enumerable: true, get: function () { return rerank_2.Reranker; } });
 Object.defineProperty(exports, "RerankInterface", { enumerable: true, get: function () { return rerank_2.RerankInterface; } });
@@ -207,9 +202,6 @@ cjsExports.default = GGMLBert;
 cjsExports.validateModelPath = addon_1.validateModelPath;
 cjsExports.GGMLBert = GGMLBert;
 cjsExports.BertInterface = addon_1.BertInterface;
-cjsExports.LayaDecisions = laya_1.LayaDecisions;
-cjsExports.LayaInterface = laya_1.LayaInterface;
-cjsExports.mapLayaEvent = laya_1.mapLayaEvent;
 cjsExports.Reranker = rerank_1.Reranker;
 cjsExports.RerankInterface = rerank_1.RerankInterface;
 cjsExports.mapRerankEvent = rerank_1.mapRerankEvent;

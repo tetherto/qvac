@@ -188,7 +188,7 @@ void RerankModel::configureParams(
             __func__));
   }
 
-  // As llama-server's --reranking, in llama-laya's single-pass context.
+  // As llama-server's --reranking, in a single-pass context.
   configureSinglePassRankContext(params);
 }
 
