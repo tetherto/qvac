@@ -1180,6 +1180,22 @@ void unwireTensors(MolmoAct2ModelInternal& m) {
 // of being read into anonymous memory. Same scheme as smolvla's
 // tryLoadWeightsMmap. Returns false, leaving no state behind, when the device
 // or file layout does not allow it.
+// Read-ahead of the whole mapping only pays off when it stays resident:
+// on a file near the RAM size it evicts pages the load is about to touch.
+// Half the RAM keeps the f16 GGUF (about 10 GB) on a 24 GB machine and skips
+// the f32 one (about 20 GB).
+constexpr double READ_AHEAD_MAX_RAM_FRACTION = 0.5;
+
+bool fitsReadAhead(size_t fileSize) {
+  const long pages = sysconf(_SC_PHYS_PAGES);
+  const long pageSize = sysconf(_SC_PAGE_SIZE);
+  if (pages <= 0 || pageSize <= 0) {
+    return false;
+  }
+  const double ram = static_cast<double>(pages) * static_cast<double>(pageSize);
+  return static_cast<double>(fileSize) <= ram * READ_AHEAD_MAX_RAM_FRACTION;
+}
+
 bool tryLoadWeightsMmap(MolmoAct2ModelInternal& m, const std::string& path) {
   ggml_backend_dev_t dev = ggml_backend_get_device(m.backend);
   if (dev == nullptr) {
@@ -1224,7 +1240,9 @@ bool tryLoadWeightsMmap(MolmoAct2ModelInternal& m, const std::string& path) {
     munmap(addr, fileSize);
     return false;
   }
-  madvise(addr, fileSize, MADV_WILLNEED);
+  if (fitsReadAhead(fileSize)) {
+    madvise(addr, fileSize, MADV_WILLNEED);
+  }
   ggml_backend_buffer_t buf = ggml_backend_dev_buffer_from_host_ptr(
       dev, base, region, ggml_get_max_tensor_size(m.ctx_w));
   if (buf == nullptr) {
