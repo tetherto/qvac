@@ -3,7 +3,7 @@
   "version": "0.1.1",
   "description": "Decision models for QVAC: upstream llama.cpp decision models (laya, openjev, lev, kev, clef, ...)",
   "qvac": {
-    "qvac-fabric": "12429.1.0"
+    "qvac-fabric": "12429.2.0"
   },
   "addon": true,
   "engines": {
