@@ -21,21 +21,21 @@
       "ref": "docs/sdk-tools-v0.22-9dadffa65485",
       "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/cli/(v0.22)",
-      "object": "51c095982b0634ec"
+      "object": "e0d7122011293195"
     },
     {
       "version": "v0.21",
       "ref": "docs/sdk-tools-v0.21-9dadffa65485",
       "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/cli/v0.21",
-      "object": "2898ae96a2b828bf"
+      "object": "9b51c2deb97e31a3"
     },
     {
       "version": "v0.20",
       "ref": "docs/sdk-tools-v0.20-9dadffa65485",
       "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/cli/v0.20",
-      "object": "856dbb688c00f276"
+      "object": "0c2ebe0d799dee94"
     }
   ]
 }

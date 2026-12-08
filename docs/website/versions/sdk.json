@@ -23,21 +23,21 @@
       "ref": "docs/sdk-v0.26-9dadffa65485",
       "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/sdk/(v0.26)",
-      "object": "33f4946669a8c98f"
+      "object": "19167e7c64b26975"
     },
     {
       "version": "v0.25",
       "ref": "docs/sdk-v0.25-9dadffa65485",
       "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/sdk/v0.25",
-      "object": "3d94caf238100e2f"
+      "object": "b9a4f8a756c9bc8b"
     },
     {
       "version": "v0.24",
       "ref": "docs/sdk-v0.24-9dadffa65485",
       "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
       "root": "docs/website/content/docs/sdk/v0.24",
-      "object": "c222eb9663ec9067"
+      "object": "8d70eb8400cf1232"
     }
   ]
 }
