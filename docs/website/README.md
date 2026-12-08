@@ -94,7 +94,9 @@ manifest every version-shaped surface reads, and no other module reads them.
   transitional: the package migration replaces it with pinned lines.
 - **No line yet** (`"lines": []`) declares software not released yet. It is
   documented in its package and checked on pull requests, and appears on the
-  site once a release pins its first line (`docs-pin-update.yml`).
+  site once a release pins its first line (`docs-pin-update.yml`). Until then
+  its preview has no tab or sidebar, and its version-less links are not
+  rewritten to `/<collection>/preview/`.
 - **The kind decides where it appears.** A `product` is a collection of its
   own, with a tab. A `platform` package is listed under Ecosystem → Packages,
   at `path` `/ecosystem/packages/<name>`; its lines work exactly like a
