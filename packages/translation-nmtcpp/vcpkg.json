@@ -14,7 +14,8 @@
     },
     {
       "name": "qvac-fabric",
-      "default-features": false
+      "default-features": false,
+      "version>=": "12429.2.0"
     },
     {
       "name": "qvac-lib-inference-addon-cpp",

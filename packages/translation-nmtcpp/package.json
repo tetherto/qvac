@@ -2,6 +2,9 @@
   "name": "@qvac/translation-nmtcpp",
   "version": "0.32.0",
   "description": "translation addon for qvac",
+  "qvac": {
+    "qvac-fabric": "12429.2.0"
+  },
   "addon": true,
   "engines": {
     "bare": ">=1.19.0"
