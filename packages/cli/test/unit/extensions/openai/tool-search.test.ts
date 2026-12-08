@@ -198,6 +198,7 @@ describe('accumulateUsage', () => {
       toolErrors: [],
       stats,
       stopReason: 'eos',
+      stopStringMatched: false,
       completionTokens,
       finishReason: 'stop',
       rawFullText: undefined
