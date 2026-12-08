@@ -224,13 +224,11 @@ export function throwFailedPersist(path: string): void {
   throw error
 }
 
-export function clearFailedPersists(path: string): void {
+/** Record a change of `path`; it supersedes a failed background write there or below. */
+export function markChanged(path: string): void {
   for (const key of [...failedPersists.keys()]) {
     if (key === path || key.startsWith(`${path}/`)) failedPersists.delete(key)
   }
-}
-
-export function markChanged(path: string): void {
   const count = ++changeCount
   for (let at = path; ; at = parentOf(at)) {
     lastChange.set(at, count)

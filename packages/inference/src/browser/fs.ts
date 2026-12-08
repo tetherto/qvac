@@ -9,7 +9,6 @@ import {
   changeMark,
   changedSince,
   children,
-  clearFailedPersists,
   concatBytes,
   decode,
   encodingOf,
@@ -124,10 +123,14 @@ export function unlinkSync(path: string | URL): void {
 
 // Entries this worker changes while the refresh reads OPFS keep the change.
 async function refreshDirectory(path: string): Promise<void> {
-  await settlePersistence()
   const mark = changeMark()
+  await settlePersistence()
+  // A directory removed meanwhile keeps none of what the refresh read in it.
   const keep = (child: string) =>
-    hasMountedFile(child) || hasOpenWrite(child) || changedSince(child, mark)
+    hasMountedFile(child) ||
+    hasOpenWrite(child) ||
+    changedSince(child, mark) ||
+    (changedSince(path, mark) && !entries.has(path))
   let directory
   try {
     directory = await opfsDirectory(path, false)
@@ -230,7 +233,6 @@ async function writeFile(path: string | URL, data: unknown, options?: unknown): 
   mountedFiles.delete(target)
   setFile(target, bytes)
   markChanged(target)
-  clearFailedPersists(target)
 }
 
 async function unlink(path: string | URL): Promise<void> {
@@ -242,7 +244,6 @@ async function unlink(path: string | URL): Promise<void> {
   if (!mountedFiles.has(target)) await persist(() => opfsRemove(target, false))
   entries.delete(target)
   markChanged(target)
-  clearFailedPersists(target)
   mountedFiles.delete(target)
 }
 
@@ -271,7 +272,6 @@ async function rm(
   }
   removeTree(target)
   markChanged(target)
-  clearFailedPersists(target)
   for (const mounted of [...mountedFiles.keys()]) {
     if (mounted === target || mounted.startsWith(`${target}/`)) mountedFiles.delete(mounted)
   }
@@ -312,7 +312,6 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
   entries.set(target, { ...entry, mtimeMs: Date.now() })
   markChanged(source)
   markChanged(target)
-  clearFailedPersists(target)
 }
 
 async function copyFile(from: string | URL, to: string | URL): Promise<void> {
@@ -344,7 +343,6 @@ async function copyFile(from: string | URL, to: string | URL): Promise<void> {
   mountedFiles.delete(target)
   entries.set(target, { ...entry, mtimeMs: Date.now() })
   markChanged(target)
-  clearFailedPersists(target)
 }
 
 async function mkdtemp(prefix: string): Promise<string> {

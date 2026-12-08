@@ -343,6 +343,75 @@ test('a refresh keeps synchronous changes made while it reads OPFS, 20x', async 
   }
 })
 
+test('a refresh keeps synchronous changes made while it waits for earlier writes, 20x', async (t) => {
+  await fs.promises.mkdir('/.qvac/refresh-wait')
+  fs.writeFileSync('/.qvac/refresh-wait/a', 'old')
+  for (let round = 0; round < 20; round++) {
+    const added = `/.qvac/refresh-wait/added-${round}`
+    const stat = fs.promises.stat('/.qvac/refresh-wait/a')
+    fs.writeFileSync(added, 'x')
+    fs.writeFileSync('/.qvac/refresh-wait/a', `new-${round}`)
+    await stat
+    t.ok(fs.existsSync(added), `round ${round}: not dropped`)
+    t.is(fs.readFileSync('/.qvac/refresh-wait/a', 'utf8'), `new-${round}`, `round ${round}: kept`)
+  }
+})
+
+test('a refresh of a directory removed meanwhile leaves no orphan entries, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (let round = 0; round < 20; round++) {
+    const dir = `/.qvac/removed-${round}`
+    await fs.promises.mkdir(`${dir}/d`, { recursive: true })
+    await fs.promises.writeFile(`${dir}/d/f`, 'f')
+    const handle = await (
+      await (await qvacDir.getDirectoryHandle(`removed-${round}`)).getDirectoryHandle('d')
+    ).getFileHandle('f')
+    const getFile = handle.getFile.bind(handle)
+    handle.getFile = async () => {
+      const file = await getFile()
+      await fs.promises.rm(`${dir}/d`, { recursive: true })
+      return file
+    }
+    await fs.promises.stat(`${dir}/d/f`).catch(() => {})
+    t.absent(fs.existsSync(`${dir}/d`), `round ${round}: the directory is gone`)
+    t.absent(fs.existsSync(`${dir}/d/f`), `round ${round}: and so is its file`)
+  }
+})
+
+test('a later successful change of a path clears its failed background write', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  await fs.promises.mkdir('/.qvac/superseded')
+  const dir = await qvacDir.getDirectoryHandle('superseded')
+  const handle = await dir.getFileHandle('f', { create: true })
+  const createWritable = handle.createWritable.bind(handle)
+  handle.createWritable = async () => {
+    throw new Error('QuotaExceededError')
+  }
+  fs.writeFileSync('/.qvac/superseded/f', 'lost')
+  await fs.promises.writeFile('/.qvac/superseded/other', 'flush')
+  handle.createWritable = createWritable
+  await new Promise<void>((resolve, reject) => {
+    const stream = fs.createWriteStream('/.qvac/superseded/f')
+    stream.on('error', reject)
+    stream.on('close', resolve)
+    stream.end(encode('stream'))
+  })
+  t.is(await fs.promises.readFile('/.qvac/superseded/f', 'utf8'), 'stream')
+
+  const getDirectoryHandle = dir.getDirectoryHandle.bind(dir)
+  dir.getDirectoryHandle = async (name: string, options?: { create?: boolean }) => {
+    if (name === 'made') {
+      dir.getDirectoryHandle = getDirectoryHandle
+      throw new Error('QuotaExceededError')
+    }
+    return getDirectoryHandle(name, options)
+  }
+  fs.mkdirSync('/.qvac/superseded/made')
+  await fs.promises.writeFile('/.qvac/superseded/other', 'flush')
+  await fs.promises.mkdir('/.qvac/superseded/made', { recursive: true })
+  t.ok((await fs.promises.stat('/.qvac/superseded/made')).isDirectory())
+})
+
 test('renaming a file onto itself keeps it', async (t) => {
   await fs.promises.writeFile('/.qvac/self-rename', 'keep')
   await fs.promises.rename('/.qvac/self-rename', '/.qvac/self-rename')
