@@ -6,6 +6,7 @@
 #include <inference-addon-cpp/Errors.hpp>
 
 #include "bridgedepth/BridgeDepthModel.hpp"
+#include "cleanpose/CleanPoseModel.hpp"
 #include "megaloc/MegaLocModel.hpp"
 #include "mobilenet/ClassificationModel.hpp"
 
@@ -32,6 +33,8 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::MegaLoc;
   if (architecture == "bridgedepth")
     return ModelKind::BridgeDepth;
+  if (architecture == "cleanpose")
+    return ModelKind::CleanPose;
   // The MobileNet loader never reads general.architecture; it takes any file
   // that has its tensors, so the first and the last one identify it.
   if (gguf_find_tensor(gguf.get(), "features.0.0.weight") >= 0 &&
@@ -39,7 +42,7 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::MobileNet;
   throw StatusError(
       InvalidArgument,
-      "not a MobileNet, MegaLoc or BridgeDepth GGUF: " + path +
+      "not a MobileNet, MegaLoc, BridgeDepth or CleanPose GGUF: " + path +
           (architecture.empty()
                ? std::string()
                : " (general.architecture " + architecture + ")"));
@@ -58,6 +61,9 @@ ModelFootprint measureFootprint(
   } else if (result.kind == ModelKind::MegaLoc) {
     measured =
         megaloc::MegaLocModel::measure({path, backendsDir, backend, threads});
+  } else if (result.kind == ModelKind::CleanPose) {
+    measured = cleanpose::CleanPoseModel::measure(
+        {path, backendsDir, backend, threads});
   } else {
     if (width <= 0 || height <= 0)
       throw StatusError(

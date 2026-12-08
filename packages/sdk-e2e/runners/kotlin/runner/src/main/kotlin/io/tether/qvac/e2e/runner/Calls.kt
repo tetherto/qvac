@@ -800,9 +800,13 @@ class Calls(
         "resume" to { _ -> wire.send(mapOf("type" to "resume")); mapOf("resumed" to true) },
         "state" to { _ -> mapOf("state" to wire.send(mapOf("type" to "state"))["state"]) },
         "createVectorIndex" to { p ->
-            describeIndex(vectorIndex("create", mapOf("dim" to p["dim"], "storage" to (p["storage"] ?: "turbovec-q4"))))
+            val threads = p["threads"]?.let { mapOf("threads" to it) } ?: emptyMap()
+            describeIndex(vectorIndex("create", mapOf("dim" to p["dim"], "storage" to (p["storage"] ?: "turbovec-q4")) + threads))
         },
-        "loadVectorIndex" to { p -> describeIndex(vectorIndex("load", mapOf("path" to p["path"]))) },
+        "loadVectorIndex" to { p ->
+            val threads = p["threads"]?.let { mapOf("threads" to it) } ?: emptyMap()
+            describeIndex(vectorIndex("load", mapOf("path" to p["path"]) + threads))
+        },
         "vectorIndexAdd" to { p ->
             val open = index(p["indexId"])
             val response = vectorIndex("add", mapOf("indexId" to p["indexId"], "ids" to p["ids"], "vectors" to p["vectors"]))
@@ -836,7 +840,12 @@ class Calls(
         },
         "vectorIndexWrite" to { p ->
             index(p["indexId"])
-            mapOf("path" to vectorIndex("write", mapOf("indexId" to p["indexId"], "path" to p["path"]))["path"])
+            val durability = p["durability"]?.let { mapOf("durability" to it) } ?: emptyMap()
+            mapOf("path" to vectorIndex("write", mapOf("indexId" to p["indexId"], "path" to p["path"]) + durability)["path"])
+        },
+        "vectorIndexSync" to { p ->
+            index(p["indexId"])
+            mapOf("path" to vectorIndex("sync", mapOf("indexId" to p["indexId"], "path" to p["path"]))["path"])
         },
         "vectorIndexDispose" to { p ->
             val id = p["indexId"]?.toString()

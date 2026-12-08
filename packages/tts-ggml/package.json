@@ -1,6 +1,6 @@
 {
   "name": "@qvac/tts-ggml",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Text to Speech (TTS) addon for qvac (ggml backend, wrapping the chatterbox + supertonic + parler + cosyvoice3 + audio8 + moss + moss-sfx + moss-speech + Pocket engines from tts-cpp)",
   "engines": {
     "bare": ">=1.19.0"
@@ -121,7 +121,13 @@
     "test/mobile",
     "test/pocket-worklet",
     "test/reference-audio",
+    "test/benchmark",
     "test/utils/runTTS.js",
+    "test/utils/kvCacheMatrix.js",
+    "test/utils/artifactName.js",
+    "test/utils/lavasrResolve.js",
+    "test/utils/memory-usage.js",
+    "test/utils/requiredFixtures.js",
     "test/utils/mossBackend.js",
     "test/utils/mossGpuValidation.js",
     "test/utils/gpuOnly.js",
@@ -179,7 +185,7 @@
   "bugs": "https://github.com/tetherto/qvac/issues",
   "homepage": "https://qvac.tether.io",
   "devDependencies": {
-    "@qvac/asr-ggml": "^0.16.0",
+    "@qvac/asr-ggml": "^0.17.0",
     "@qvac/registry-client": "^0.6.1",
     "cmake-bare": "^1.7.5",
     "cmake-vcpkg": "^1.1.0",
@@ -207,8 +213,8 @@
     "llvm-runtime": "^23.1.0",
     "nasm-runtime": "^3.2.0",
     "ninja-runtime": "^1.13.1",
-    "@qvac/fabric-android-arm64": "^0.36.0",
-    "@qvac/fabric-ios": "^0.36.0"
+    "@qvac/fabric-android-arm64": "^0.38.0",
+    "@qvac/fabric-ios": "^0.38.0"
   },
   "dependencies": {
     "@qvac/error": "^0.1.0",
@@ -222,7 +228,7 @@
     "bare-process": "^4.2.2",
     "bare-stream": "^2.7.0",
     "bare-url": "^2.4.3",
-    "@qvac/fabric": "^0.36.0"
+    "@qvac/fabric": "^0.38.0"
   },
   "optionalDependencies": {
     "@qvac/tts-ggml-linux-x64": "0.11.0",
@@ -230,16 +236,16 @@
     "@qvac/tts-ggml-darwin-arm64": "0.11.0",
     "@qvac/tts-ggml-darwin-x64": "0.11.0",
     "@qvac/tts-ggml-win32-x64": "0.11.0",
-    "@qvac/fabric-linux-x64": "^0.36.0",
-    "@qvac/fabric-linux-arm64": "^0.36.0",
-    "@qvac/fabric-darwin-arm64": "^0.36.0",
-    "@qvac/fabric-darwin-x64": "^0.36.0",
-    "@qvac/fabric-win32-x64": "^0.36.0"
+    "@qvac/fabric-linux-x64": "^0.38.0",
+    "@qvac/fabric-linux-arm64": "^0.38.0",
+    "@qvac/fabric-darwin-arm64": "^0.38.0",
+    "@qvac/fabric-darwin-x64": "^0.38.0",
+    "@qvac/fabric-win32-x64": "^0.38.0"
   },
   "types": "index.d.ts",
   "peerDependencies": {
-    "@qvac/fabric-android-arm64": "^0.36.0",
-    "@qvac/fabric-ios": "^0.36.0"
+    "@qvac/fabric-android-arm64": "^0.38.0",
+    "@qvac/fabric-ios": "^0.38.0"
   },
   "peerDependenciesMeta": {
     "@qvac/fabric-android-arm64": {

@@ -186,6 +186,16 @@ async function resolveBatchMediaPath(inputPath: string) {
   return await resolveBundledAssetUri(assetModule)
 }
 
+async function createScratchDirectory(indexId: string) {
+  const { Directory, Paths } = await import('expo-file-system')
+  const directory = new Directory(Paths.cache, `qvac-e2e-${indexId}`)
+  directory.create()
+  return {
+    path: decodeURIComponent(directory.uri.replace(/^file:\/\//, '')),
+    remove: () => directory.delete()
+  }
+}
+
 export async function bootstrap(filteredTests?: TestDefinition[]) {
   await ensureMobileE2EConfig(isResilienceOnlyRun(filteredTests))
 
@@ -215,7 +225,7 @@ export const executor = createExecutor({
     new EmbeddingGemma2Executor(resources, resolveTableAsset),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
     new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
     new WrongModelExecutor(resources),

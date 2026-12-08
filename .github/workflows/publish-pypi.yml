@@ -5,7 +5,8 @@ name: Publish to PyPI
 # the sdk-v<version> GitHub release that publish-npm.yml creates. release-train.yml calls it for the wheels alone.
 on:
   push:
-    branches: [release-sdk-*]
+    # release-sdk-tools-* branches release @qvac/sdk-tools, not the SDK.
+    branches: [release-sdk-*, '!release-sdk-tools-*']
     paths: ["packages/sdk/**", "packages/sdk-python/**"]
   workflow_dispatch:
     inputs:
@@ -138,7 +139,7 @@ jobs:
   # After @qvac/sdk reaches npm at the same version, unless a dispatch republishes PyPI alone.
   publish:
     needs: [setup, build]
-    if: github.repository == 'tetherto/qvac' && !inputs.dry_run && (startsWith(github.ref_name, 'release-sdk-') || inputs.publish_pypi_only)
+    if: github.repository == 'tetherto/qvac' && !inputs.dry_run && ((startsWith(github.ref_name, 'release-sdk-') && !startsWith(github.ref_name, 'release-sdk-tools-')) || inputs.publish_pypi_only)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:

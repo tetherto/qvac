@@ -5,11 +5,16 @@
 // QVAC_AUDIOGEN_GGML_BENCHMARK_MATRIX_JSON. The entry schema and the
 // partial-failure contract are documented in benchmarks/RTF-BENCHMARKS.md.
 
+const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
+const { npmCommand } = require('./npm-cli')
+const { buildArtifactFileName, sanitizeTag } = require('../test/utils/benchmark-report')
+const { ditVariants } = require('../models.js')
 
 const ENV_PREFIX = 'QVAC_AUDIOGEN_GGML_BENCHMARK'
 const BENCHMARK_SCRIPT = 'test:benchmark:rtf'
+const ARTIFACT_PREFIX = 'rtf-benchmark'
 
 const DEFAULT_DIT_VARIANT = 'turbo-q4'
 
@@ -49,10 +54,6 @@ function envKey(suffix) {
   return `${ENV_PREFIX}_${suffix}`
 }
 
-function getNpmCommand() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm'
-}
-
 function getEntryTimeoutMs() {
   const parsed = Number.parseInt(process.env[envKey('ENTRY_TIMEOUT_MS')] || '', 10)
   if (Number.isFinite(parsed) && parsed > 0) return parsed
@@ -60,15 +61,13 @@ function getEntryTimeoutMs() {
 }
 
 function getSpawnOptions(pkgDir, env) {
-  const options = {
+  return {
     cwd: pkgDir,
     env,
     stdio: 'inherit',
     timeout: getEntryTimeoutMs(),
     killSignal: 'SIGTERM'
   }
-  if (process.platform === 'win32') options.shell = true
-  return options
 }
 
 function parseMatrixConfig() {
@@ -162,23 +161,105 @@ function assertEntrySucceeded(result, env, index, elapsedMs) {
   }
 }
 
-function runEntry(pkgDir, entry, index, matrixLen) {
-  const env = buildEnv(entry, index)
-  logEntryHeader(env, index, matrixLen)
-
-  const startedAt = Date.now()
-  const result = spawnSync(getNpmCommand(), ['run', BENCHMARK_SCRIPT], getSpawnOptions(pkgDir, env))
-  assertEntrySucceeded(result, env, index, Date.now() - startedAt)
+function resultsDir(pkgDir) {
+  return path.join(pkgDir, 'benchmarks', 'results')
 }
 
-function runMatrix(pkgDir, matrix) {
-  const failures = []
-  for (let i = 0; i < matrix.length; i++) {
+// The variant the benchmark will run, checked against the same list it
+// checks: the variant names the result file this runner deletes.
+function checkedDitVariant(env, index) {
+  const variant = env[envKey('DIT_VARIANT')].toLowerCase()
+  const valid = ditVariants()
+  if (!valid.includes(variant)) {
+    throw new Error(
+      `Benchmark entry ${index + 1} (${env[envKey('LABEL')]}) has an invalid ditVariant ` +
+        `${JSON.stringify(variant)}. Valid: ${valid.join(', ')}`
+    )
+  }
+  return variant
+}
+
+// The file test/utils/benchmark-runner.js writes for this entry.
+function resultPathFor(pkgDir, env, index, platformArch = `${process.platform}-${process.arch}`) {
+  const settings = {
+    ditVariant: checkedDitVariant(env, index),
+    useGPU: env[envKey('USE_GPU')] === 'true',
+    label: sanitizeTag(env[envKey('LABEL')])
+  }
+  const dir = resultsDir(pkgDir)
+  const resultPath = path.join(dir, buildArtifactFileName(ARTIFACT_PREFIX, platformArch, settings))
+  if (path.dirname(resultPath) !== dir) {
+    throw new Error(
+      `Benchmark entry ${index + 1} (${env[envKey('LABEL')]}) resolves outside ${dir}: ${resultPath}`
+    )
+  }
+  return resultPath
+}
+
+// Resolves every entry before any runs: an entry whose variant is invalid
+// fails on its own, and two entries that would write the same result file
+// (same variant, GPU setting and sanitized label) fail the sweep before it
+// starts, since the second entry's cleanup would delete the first's result.
+function planMatrix(pkgDir, matrix) {
+  const plan = matrix.map((entry, index) => {
+    const env = buildEnv(entry, index)
     try {
-      runEntry(pkgDir, matrix[i], i, matrix.length)
+      return { entry, env, resultPath: resultPathFor(pkgDir, env, index) }
+    } catch (err) {
+      return { entry, env, error: err }
+    }
+  })
+
+  const byPath = new Map()
+  plan.forEach((item, index) => {
+    if (!item.resultPath) return
+    const indexes = byPath.get(item.resultPath) || []
+    indexes.push(index + 1)
+    byPath.set(item.resultPath, indexes)
+  })
+  const duplicates = [...byPath].filter(([, indexes]) => indexes.length > 1)
+  if (duplicates.length > 0) {
+    const lines = duplicates.map(
+      ([resultPath, indexes]) => `  entries ${indexes.join(', ')} -> ${path.basename(resultPath)}`
+    )
+    throw new Error(
+      'Matrix entries share a result file; give each a distinct label:\n' + lines.join('\n')
+    )
+  }
+  return plan
+}
+
+function assertEntryWroteResult(resultPath, env, index) {
+  if (fs.existsSync(resultPath)) return
+  throw new Error(
+    `Benchmark entry ${index + 1} (${env[envKey('LABEL')]}) passed but wrote no ` +
+      `result file at ${resultPath}`
+  )
+}
+
+function runEntry(pkgDir, planned, index, matrixLen) {
+  const { env, resultPath, error } = planned
+  logEntryHeader(env, index, matrixLen)
+  if (error) throw error
+
+  // A result left by an earlier sweep must not pass for this one's.
+  fs.rmSync(resultPath, { force: true })
+
+  const startedAt = Date.now()
+  const [command, args] = npmCommand(['run', BENCHMARK_SCRIPT])
+  const result = spawnSync(command, args, getSpawnOptions(pkgDir, env))
+  assertEntrySucceeded(result, env, index, Date.now() - startedAt)
+  assertEntryWroteResult(resultPath, env, index)
+}
+
+function runMatrix(pkgDir, plan) {
+  const failures = []
+  for (let i = 0; i < plan.length; i++) {
+    try {
+      runEntry(pkgDir, plan[i], i, plan.length)
     } catch (err) {
       console.error(`\n[matrix-runner] entry ${i + 1} failed: ${err.message}\n`)
-      failures.push({ index: i + 1, entry: matrix[i], message: err.message })
+      failures.push({ index: i + 1, entry: plan[i].entry, message: err.message })
     }
   }
   return failures
@@ -194,14 +275,25 @@ function reportFailures(matrixLen, failures) {
   }
 }
 
+// Every entry runs, so the passing entries' results are on disk for the
+// artifact upload, and any failed entry then fails the sweep.
 function main() {
   const pkgDir = path.resolve(__dirname, '..')
   const matrix = parseMatrixConfig()
-  reportFailures(matrix.length, runMatrix(pkgDir, matrix))
+  let plan
+  try {
+    plan = planMatrix(pkgDir, matrix)
+  } catch (err) {
+    console.error(`[matrix-runner] ${err.message}`)
+    return 1
+  }
+  const failures = runMatrix(pkgDir, plan)
+  reportFailures(matrix.length, failures)
+  return failures.length === 0 ? 0 : 1
 }
 
 if (require.main === module) {
-  main()
+  process.exitCode = main()
 }
 
 module.exports = {

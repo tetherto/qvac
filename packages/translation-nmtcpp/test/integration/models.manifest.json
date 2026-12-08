@@ -20,6 +20,11 @@
       "s3Path": "qvac_models_compiled/ggml/indictrans2/q4_0/ggml-indictrans2-en-indic-dist-200M/2026-01-01/ggml-indictrans2-en-indic-dist-200M-q4_0.bin",
       "dest": "model/indictrans/ggml-indictrans2-en-indic-dist-200M-q4_0.bin"
     },
+    "bergamot-enit-unit-test": {
+      "s3Prefix": "qvac_models_compiled/bergamot/bergamot-enit/2026-04-28/",
+      "dest": "models/unit-test/berg-en-it",
+      "targets": ["cpp:tests"]
+    },
     "indictrans2-200M-q4_0-unit-test": {
       "s3Path": "qvac_models_compiled/ggml/indictrans2/q4_0/ggml-indictrans2-en-indic-dist-200M/2026-01-01/ggml-indictrans2-en-indic-dist-200M-q4_0.bin",
       "dest": "models/unit-test/ggml-indictrans2-en-indic-dist-200M-q4_0.bin",

@@ -13,7 +13,7 @@
         "llama",
         "server-context"
       ],
-      "version>=": "12429.1.0"
+      "version>=": "12429.2.0"
     },
     {
       "name": "qvac-lib-inference-addon-cpp",

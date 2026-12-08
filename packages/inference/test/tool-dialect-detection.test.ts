@@ -170,6 +170,10 @@ test('matchToolDialectFromArchitecture: maps llama.cpp architectures', (t) => {
     ['gpt-oss', 'harmony'],
     ['deepseek32', 'dsml'],
     ['deepseek4', 'dsml'],
+    ['deepseek41', 'dsml'],
+    ['glm4moe', 'glm'],
+    ['glm5-next', 'glm'],
+    ['glm4', undefined],
     ['lfm2', 'pythonic'],
     ['lfm2moe', 'pythonic'],
     ['inkling2', 'inkling'],
@@ -217,14 +221,17 @@ test('classifyToolDialect: says whether the name, the architecture or neither de
     dialect: 'hermes',
     source: 'default'
   })
-  t.alike(
-    classifyToolDialect(undefined, 'model.gguf', 'llama'),
-    { dialect: 'hermes', source: 'unknown' },
-    'Llama 3.x writes "parameters", which hermes does not parse'
-  )
-  t.alike(classifyToolDialect(undefined, 'model.gguf', 'glm5-next'), {
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'llama'), {
     dialect: 'hermes',
-    source: 'unknown'
+    source: 'default'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'glm5-next'), {
+    dialect: 'glm',
+    source: 'architecture'
+  })
+  t.alike(classifyToolDialect(undefined, 'model.gguf', 'deepseek41'), {
+    dialect: 'dsml',
+    source: 'architecture'
   })
   t.alike(classifyToolDialect(undefined, 'model.gguf', undefined), {
     dialect: 'hermes',
