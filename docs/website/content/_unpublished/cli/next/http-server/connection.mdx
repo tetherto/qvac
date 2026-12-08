@@ -107,7 +107,7 @@ The OpenClaw plugin config uses the **catalog id without the `qvac/` prefix**. O
 | Plugin config | `<catalog-id>` | `qwen3.5-4b` |
 | OpenClaw model name | `qvac/<catalog-id>` | `qvac/qwen3.5-4b` |
 
-The OpenClaw plugin model picker shows the friendly ids that are published in QVAC's provider catalog:
+The OpenClaw plugin model picker shows these friendly ids, a subset of QVAC's provider catalog:
 
 | Catalog id | Use it for |
 | --- | --- |
@@ -267,7 +267,7 @@ If you are not using the plugin, configure `opencode.json` with a full `qvac` pr
 
 Drop `settings.apiKey` only if you started the server without authentication. `opencode.json` is a plaintext file that is commonly committed, so prefer starting the server with `--api-key-file` and keeping the key somewhere you are willing to have on disk in the clear.
 
-OpenCode only lists the models declared under `providers.qvac.models`, so the map is required: without it the picker shows no QVAC models.
+Declare every serve alias under `providers.qvac.models`: OpenCode cannot select an alias, such as `qwen3-8b-chat`, that it has no entry for. The QVAC ids in OpenCode's built-in catalog, such as `qvac/qwen3.5-9b`, work with this server only when `serve.models` declares an alias of the same name.
 
 Each key under `models` must match an alias declared in `serve.models`; `limit.context` should match that alias's `ctxSize` so OpenCode tracks remaining context correctly; and `capabilities.input` declares the input types the model accepts. Declare `"image"` as an input only for a multimodal model; see [Text and image input](#text-and-image-input).
 

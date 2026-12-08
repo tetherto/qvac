@@ -1,8 +1,9 @@
 # @qvac/openclaw-plugin
 
 Run [OpenClaw](https://openclaw.ai) against a **local, on-device** QVAC model.
-The plugin registers a `qvac` provider, exposes the shared QVAC model catalog,
-and starts `qvac serve --openai --no-default` itself when the provider is used.
+The plugin registers a `qvac` provider, lists models from the shared QVAC model
+catalog, and starts `qvac serve --openai --no-default` itself when the provider
+is used.
 Requires `@qvac/cli` 0.22.0 or newer.
 
 ## Install
@@ -280,9 +281,10 @@ upgrade `@qvac/cli` to 0.16.0 or newer.
   managed `qvac serve --openai` process through a file SecretRef
 - Base URL: `http://qvac.invalid/v1` in config; each run uses the port reported
   by the plugin's own `qvac serve --openai --no-default`
-- Model catalog: the shared `@qvac/ai-sdk-provider` catalog ids, including
+- Model catalog: these ids from the shared `@qvac/ai-sdk-provider` catalog:
   `qwen3.5-0.8b`, `qwen3.5-2b`, `qwen3.5-4b`, `qwen3.5-9b`,
-  `qwen3.6-27b`, `qwen3.6-35b-a3b`, `gpt-oss-20b`, and `gemma4-31b`
+  `qwen3.6-27b`, `qwen3.6-35b-a3b`, `gpt-oss-20b`, and `gemma4-31b`. The
+  catalog's other ids are not available in OpenClaw
 
 ## Current Scope
 

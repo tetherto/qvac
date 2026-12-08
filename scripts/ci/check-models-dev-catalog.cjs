@@ -6,10 +6,14 @@
 
 const { createRequire } = require('node:module')
 const { dirname, join } = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 
 const MODELS_DEV_URL = 'https://models.dev/api.json'
 const PROVIDER_ID = 'qvac'
+const FETCH_ATTEMPTS = 3
+const FETCH_TIMEOUT_MS = 30_000
+const FETCH_RETRY_DELAY_MS = 5_000
 
 function compareCatalogIds (catalogIds, modelsDevIds) {
   const published = new Set(modelsDevIds)
@@ -45,10 +49,25 @@ async function readCatalogIds (cwd) {
   return qvacCatalog.map((model) => model.id)
 }
 
+// Retried, so one slow or failed response does not fail a run that never compared the lists.
+async function fetchJson (url) {
+  let lastError
+  for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
+    if (attempt > 1) await sleep(FETCH_RETRY_DELAY_MS)
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+      if (!response.ok) throw new Error(`answered ${response.status}`)
+      return await response.json()
+    } catch (err) {
+      lastError = err
+    }
+  }
+  const reason = lastError instanceof Error ? lastError.message : String(lastError)
+  throw new Error(`${url} could not be read in ${FETCH_ATTEMPTS} attempts: ${reason}`)
+}
+
 async function readModelsDevIds (url) {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
-  const provider = (await response.json())[PROVIDER_ID]
+  const provider = (await fetchJson(url))[PROVIDER_ID]
   if (!provider || typeof provider.models !== 'object' || provider.models === null) {
     throw new Error(`${url} has no "${PROVIDER_ID}" provider`)
   }
@@ -60,10 +79,13 @@ async function main () {
   const modelsDevIds = await readModelsDevIds(MODELS_DEV_URL)
   const drift = formatDrift(compareCatalogIds(catalogIds, modelsDevIds))
   if (drift.length) {
+    // A pull request changes neither published list, so its run annotates a difference without failing on it.
+    if (process.env.MODELS_DEV_REPORT_ONLY === '1') {
+      for (const line of drift) console.log(`::warning title=models.dev catalog::${line}`)
+      return
+    }
     for (const line of drift) console.error(line)
-    // A pull request changes neither published list, so its run reports a difference without failing on it.
-    if (process.env.MODELS_DEV_REPORT_ONLY !== '1') process.exit(1)
-    return
+    process.exit(1)
   }
   console.log(`models.dev lists the same ${catalogIds.length} QVAC model ids as @qvac/ai-sdk-provider`)
 }
