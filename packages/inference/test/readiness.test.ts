@@ -11,6 +11,7 @@ import { clearPlugins, registerPlugin } from '@/plugins'
 import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
 import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
 import { CAPABILITY_CONTRACTS, type Readiness } from '@/schemas'
+import { DeadlineExceededError } from '@/errors'
 import { definePlugin, type PluginHandlerDefinition, type QvacPlugin } from '@/schemas/plugin'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-readiness-test-${os.pid()}`)
@@ -161,6 +162,35 @@ test('readiness: a failed load reports the model failed with a reason', async (t
   const capability = embedding(readiness)
   t.is(capability?.state, 'registered')
   t.is(capability?.reason, 'load-failed', 'the capability carries why it is not ready')
+})
+
+test('readiness: a load past its deadline stores the error the caller receives', async (t) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await setup(t, { fail: false, hold })
+  let caught: unknown
+  try {
+    await send({
+      type: 'loadModel',
+      modelSrc: modelFile('deadline.bin'),
+      modelType: MODEL_TYPE,
+      modelConfig: {},
+      modelFitPolicy: 'off',
+      deadline: { loadMs: 30 }
+    } as never)
+  } catch (error) {
+    caught = error
+  }
+  t.ok(caught instanceof DeadlineExceededError, 'the caller receives DeadlineExceededError')
+  release()
+  await new Promise<void>((resolve) => setTimeout(resolve, 30))
+
+  const model = (await getReadiness()).models[0]
+  t.is(model?.state, 'failed')
+  t.is(model?.reason, 'load-cancelled')
+  t.is(model?.errorCode, (caught as DeadlineExceededError).code)
 })
 
 test('readiness: unloading the model ends its readiness', async (t) => {

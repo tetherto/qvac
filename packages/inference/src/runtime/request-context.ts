@@ -1,5 +1,6 @@
 import type { AbortSignal } from 'bare-abort-controller'
 import type { DisposableScope } from '@/runtime/disposable-scope'
+import type { DeadlineExceededError } from '@/errors/index'
 import {
   createRequestRegistry as createRegistry,
   type RequestRegistry
@@ -94,6 +95,11 @@ export interface RequestContext {
    * has finished. The request keeps its admission slot for that time.
    */
   overdue: boolean
+  /**
+   * The error of the deadline that passed. The caller receives this error,
+   * while the handler sees only the abort that follows it.
+   */
+  readonly deadlineError?: DeadlineExceededError | undefined
   /**
    * Report progress that the caller does not receive as a response, such as
    * a native training step. Restarts the request's idle deadline.

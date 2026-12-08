@@ -256,7 +256,9 @@ export async function handleLoadModel(
     markModelLoadSettled(modelId)
     return response
   } catch (error) {
-    if (loadingModelId !== undefined) markModelLoadSettled(loadingModelId, error)
+    if (loadingModelId !== undefined) {
+      markModelLoadSettled(loadingModelId, ctx.deadlineError ?? error)
+    }
     // `InferenceCancelledError` rides the rejection path verbatim: the
     // client side wants a typed cancel error on the promise it `await`s,
     // not a `{ success: false, error }` envelope that surfaces as a

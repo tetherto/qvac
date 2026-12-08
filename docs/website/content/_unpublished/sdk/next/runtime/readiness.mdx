@@ -51,7 +51,7 @@ A model is `loading` from the start of `loadModel`, while its files are resolved
 | Reason | Meaning | What the app can do |
 | --- | --- | --- |
 | `load-failed` | The load threw. `errorCode` names the error. | Report the error. Retry only when the error says the cause is temporary. |
-| `load-cancelled` | The load was cancelled or hit its deadline. | Load again when needed. |
+| `load-cancelled` | The load was cancelled or hit its deadline. `errorCode` is the code of the error the `loadModel` call threw. | Load again when needed. |
 | `unloaded` | The last lease was released. | Load again when needed. |
 | `runtime-crashed` | The worker stopped unexpectedly. | The next call starts a new runtime. Load the models again. |
 | `runtime-shutdown` | The worker was closed: by `close()`, or by `unloadModel()` of the owner's last model on Node.js and Electron unless `autoClose: false` is passed. | The next call starts a new runtime. Load the models again. |

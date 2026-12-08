@@ -5,7 +5,7 @@ import type {
   Readiness,
   ReadinessReason
 } from '@/schemas/readiness'
-import { InferenceCancelledError } from '@/errors/index'
+import { DeadlineExceededError, InferenceCancelledError } from '@/errors/index'
 import { getPlugin, getProvidedCapabilities } from '@/plugins/registry'
 import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
 import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
@@ -96,7 +96,10 @@ export function markModelLoadSettled(modelId: string, error?: unknown): void {
     recordEnded(modelId, {
       modelType: current.modelType,
       state: 'failed',
-      reason: error instanceof InferenceCancelledError ? 'load-cancelled' : 'load-failed',
+      reason:
+        error instanceof InferenceCancelledError || error instanceof DeadlineExceededError
+          ? 'load-cancelled'
+          : 'load-failed',
       errorCode: errorCodeOf(error),
       changedAt: Date.now()
     })
