@@ -454,6 +454,62 @@ TEST_F(MolmoAct2ExpertParity, CachedFlowGraphGivesTheSameTrajectory) {
   EXPECT_EQ(suite().model->runExpert(in).trajectory, first);
 }
 
+// The prompt length changes with the task string. A host prefix of another
+// length reallocates the K/V store and must drop the expert graph built on
+// the old one: the shorter prefix gives the trajectory of the full prefix
+// with those rows masked off, and the full prefix afterwards gives its first
+// trajectory again.
+TEST_F(MolmoAct2ExpertParity, ShorterPromptReallocatesTheKvStore) {
+  // Any count below the prefix length changes the store size; a few rows
+  // keep most of the prompt for the expert to attend to.
+  constexpr int droppedRows = 8;
+  const MolmoAct2PrefillOutput& full = suite().ref_prefill;
+  ASSERT_GT(full.n_tokens, droppedRows);
+  const int kept = full.n_tokens - droppedRows;
+  const auto keptElems = static_cast<size_t>(kept) * full.kv_dim;
+
+  MolmoAct2ExpertInput in;
+  in.prefill = &full;
+  in.trajectory = suite().noise.data();
+  const std::vector<float> first = suite().model->runExpert(in).trajectory;
+
+  MolmoAct2PrefillOutput masked = full;
+  std::fill(
+      masked.cross_mask_valid.begin() + kept, masked.cross_mask_valid.end(), 0);
+  ASSERT_NE(
+      std::find(
+          masked.cross_mask_valid.begin(), masked.cross_mask_valid.end(), 1),
+      masked.cross_mask_valid.end());
+  in.prefill = &masked;
+  const size_t buildsBefore = suite().model->expertGraphBuilds();
+  const std::vector<float> maskedTraj = suite().model->runExpert(in).trajectory;
+  // Same length: the store and the cached graph stay.
+  EXPECT_EQ(suite().model->expertGraphBuilds(), buildsBefore);
+
+  MolmoAct2PrefillOutput shorter;
+  shorter.n_tokens = kept;
+  shorter.kv_dim = full.kv_dim;
+  for (size_t l = 0; l < full.layer_k.size(); ++l) {
+    shorter.layer_k.emplace_back(
+        full.layer_k[l].begin(), full.layer_k[l].begin() + keptElems);
+    shorter.layer_v.emplace_back(
+        full.layer_v[l].begin(), full.layer_v[l].begin() + keptElems);
+  }
+  shorter.cross_mask_valid.assign(
+      full.cross_mask_valid.begin(), full.cross_mask_valid.begin() + kept);
+  in.prefill = &shorter;
+  check(
+      "shorter prompt vs masked full",
+      suite().model->runExpert(in).trajectory,
+      maskedTraj,
+      isF32() ? MIN_COS_F32 : MIN_COS_F16);
+  EXPECT_EQ(suite().model->expertGraphBuilds(), buildsBefore + 1);
+
+  in.prefill = &full;
+  EXPECT_EQ(suite().model->runExpert(in).trajectory, first);
+  EXPECT_EQ(suite().model->expertGraphBuilds(), buildsBefore + 2);
+}
+
 namespace {
 
 // infer() arguments rebuilt from the dump's processor outputs.
