@@ -37,6 +37,9 @@ namespace qvac_lib_infer_vla_ggml {
 
 namespace {
 
+// Prefix for load errors, function-style like grootLoadModel: and
+// molmoact2LoadModel:. Errors from a loaded model keep WHO.
+constexpr const char* LOAD_WHO = "diffusionPolicyLoadModel";
 constexpr const char* WHO = "DiffusionPolicyModel";
 constexpr const char* KV = "diffusion_policy.";
 // The rgb normalizer must be scalar: torch's _normalize reshapes x to
@@ -466,15 +469,16 @@ std::vector<int> toInts(const std::vector<uint32_t>& v) {
 DiffusionPolicyHparams readHparams(gguf_context* g) {
   auto key = [](const char* k) { return std::string(KV) + k; };
   auto u32 = [&](const char* k) {
-    return static_cast<int>(ggufRequireU32(g, key(k), WHO));
+    return static_cast<int>(ggufRequireU32(g, key(k), LOAD_WHO));
   };
-  auto f32 = [&](const char* k) { return ggufRequireF32(g, key(k), WHO); };
-  auto str = [&](const char* k) { return ggufRequireStr(g, key(k), WHO); };
+  auto f32 = [&](const char* k) { return ggufRequireF32(g, key(k), LOAD_WHO); };
+  auto str = [&](const char* k) { return ggufRequireStr(g, key(k), LOAD_WHO); };
   auto u32s = [&](const char* k) {
-    return toInts(ggufRequireArray<uint32_t>(g, key(k), GGUF_TYPE_UINT32, WHO));
+    return toInts(
+        ggufRequireArray<uint32_t>(g, key(k), GGUF_TYPE_UINT32, LOAD_WHO));
   };
   auto fail = [](const std::string& msg) {
-    throw std::runtime_error(std::string(WHO) + ": " + msg);
+    throw std::runtime_error(std::string(LOAD_WHO) + ": " + msg);
   };
 
   DiffusionPolicyHparams hp;
@@ -484,7 +488,7 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   if (str("vit.activation") != "gelu") {
     fail("vit.activation must be 'gelu' (exact erf)");
   }
-  if (!ggufRequireBool(g, key("vit.norm_pre"), WHO)) {
+  if (!ggufRequireBool(g, key("vit.norm_pre"), LOAD_WHO)) {
     fail("vit.norm_pre=false is not implemented");
   }
   if (str("vit.feature") != "cls_after_final_norm") {
@@ -521,10 +525,10 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   }
 
   DpObsHparams& o = hp.obs;
-  o.rgb_keys = ggufRequireStrArray(g, key("obs.rgb_keys"), WHO);
+  o.rgb_keys = ggufRequireStrArray(g, key("obs.rgb_keys"), LOAD_WHO);
   o.rgb_horizons = u32s("obs.rgb_horizons");
   const std::vector<int> imageShape = u32s("obs.image_shape");
-  o.low_dim_keys = ggufRequireStrArray(g, key("obs.low_dim_keys"), WHO);
+  o.low_dim_keys = ggufRequireStrArray(g, key("obs.low_dim_keys"), LOAD_WHO);
   o.low_dim_dims = u32s("obs.low_dim_dims");
   o.low_dim_horizons = u32s("obs.low_dim_horizons");
   o.global_cond_dim = u32("obs.global_cond_dim");
@@ -595,7 +599,7 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   u.step_embed_dim = u32("unet.step_embed_dim");
   u.sinusoidal_max_period = f32("unet.sinusoidal_max_period");
   u.cond_predict_scale =
-      ggufRequireBool(g, key("unet.cond_predict_scale"), WHO);
+      ggufRequireBool(g, key("unet.cond_predict_scale"), LOAD_WHO);
   u.cond_dim = u32("unet.cond_dim");
   // input_dim is the U-Net's input channel count, hence the U-Net width cap.
   if (u.down_dims.empty() || u.input_dim <= 0 || u.input_dim > MAX_UNET_DIM ||
@@ -651,11 +655,11 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   s.num_train_timesteps = u32("scheduler.num_train_timesteps");
   s.num_inference_steps = u32("scheduler.num_inference_steps");
   s.timesteps = ggufRequireArray<int32_t>(
-      g, key("scheduler.timesteps"), GGUF_TYPE_INT32, WHO);
+      g, key("scheduler.timesteps"), GGUF_TYPE_INT32, LOAD_WHO);
   s.alphas_cumprod = ggufRequireArray<float>(
-      g, key("scheduler.alphas_cumprod"), GGUF_TYPE_FLOAT32, WHO);
+      g, key("scheduler.alphas_cumprod"), GGUF_TYPE_FLOAT32, LOAD_WHO);
   s.final_alpha_cumprod = f32("scheduler.final_alpha_cumprod");
-  s.clip_sample = ggufRequireBool(g, key("scheduler.clip_sample"), WHO);
+  s.clip_sample = ggufRequireBool(g, key("scheduler.clip_sample"), LOAD_WHO);
   s.clip_sample_range = f32("scheduler.clip_sample_range");
   s.prediction_type = str("scheduler.prediction_type");
   s.eta = f32("scheduler.eta");
@@ -694,8 +698,8 @@ void expectShape(
   for (int64_t want : ne) {
     if (t->ne[i] != want) {
       throw std::runtime_error(
-          std::string(WHO) + ": tensor " + name + " ne[" + std::to_string(i) +
-          "]=" + std::to_string(t->ne[i]) + ", expected " +
+          std::string(LOAD_WHO) + ": tensor " + name + " ne[" +
+          std::to_string(i) + "]=" + std::to_string(t->ne[i]) + ", expected " +
           std::to_string(want));
     }
     ++i;
@@ -703,7 +707,7 @@ void expectShape(
   for (; i < GGML_MAX_DIMS; ++i) {
     if (t->ne[i] != 1) {
       throw std::runtime_error(
-          std::string(WHO) + ": tensor " + name + " has extra dims");
+          std::string(LOAD_WHO) + ": tensor " + name + " has extra dims");
     }
   }
 }
@@ -711,7 +715,8 @@ void expectShape(
 std::vector<float>
 readF32Tensor(const ggml_tensor* t, const std::string& name) {
   if (t->type != GGML_TYPE_F32) {
-    throw std::runtime_error(std::string(WHO) + ": " + name + " must be F32");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": " + name + " must be F32");
   }
   std::vector<float> out(static_cast<size_t>(ggml_nelements(t)));
   ggml_backend_tensor_get(t, out.data(), 0, ggml_nbytes(t));
@@ -873,7 +878,7 @@ void openGguf(DiffusionPolicyInternal& m, const std::string& path) {
   m.gguf = gguf_init_from_file(path.c_str(), gp);
   if (m.gguf == nullptr) {
     throw std::runtime_error(
-        std::string(WHO) + ": gguf_init_from_file failed for " + path);
+        std::string(LOAD_WHO) + ": gguf_init_from_file failed for " + path);
   }
 }
 
@@ -885,11 +890,13 @@ void selectBackend(
   ggml_backend_dev_t cpuDev =
       ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
   if (cpuDev == nullptr) {
-    throw std::runtime_error(std::string(WHO) + ": no CPU backend available");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": no CPU backend available");
   }
   m.backendCpu = ggml_backend_dev_init(cpuDev, nullptr);
   if (m.backendCpu == nullptr) {
-    throw std::runtime_error(std::string(WHO) + ": failed to init CPU backend");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": failed to init CPU backend");
   }
   m.backend = m.backendCpu;
   const char* cpuName = ggml_backend_name(m.backendCpu);
@@ -905,7 +912,7 @@ void selectBackend(
   if (gpu == nullptr) {
     if (strict) {
       throw std::runtime_error(
-          std::string(WHO) + ": " +
+          std::string(LOAD_WHO) + ": " +
           strictGpuRefusal(StrictGpuFailure::NoDevice, backendOverride));
     }
     return;
@@ -914,7 +921,7 @@ void selectBackend(
   if (gpuBackend == nullptr) {
     if (strict) {
       throw std::runtime_error(
-          std::string(WHO) + ": " +
+          std::string(LOAD_WHO) + ": " +
           strictGpuRefusal(
               StrictGpuFailure::DeviceInitFailed, backendOverride));
     }
@@ -936,7 +943,7 @@ ggml_tensor* mustGet(DiffusionPolicyInternal& m, const std::string& name) {
   ggml_tensor* t = ggml_get_tensor(m.ctxW, name.c_str());
   if (t == nullptr) {
     throw std::runtime_error(
-        std::string(WHO) + ": tensor missing from GGUF: " + name);
+        std::string(LOAD_WHO) + ": tensor missing from GGUF: " + name);
   }
   return t;
 }
@@ -950,7 +957,7 @@ DpNormalizer readNormalizer(
   if (static_cast<int64_t>(n.scale.size()) != wantElems ||
       n.offset.size() != n.scale.size()) {
     throw std::runtime_error(
-        std::string(WHO) + ": " + base + " scale/offset have " +
+        std::string(LOAD_WHO) + ": " + base + " scale/offset have " +
         std::to_string(n.scale.size()) + "/" + std::to_string(n.offset.size()) +
         " entries, expected " + std::to_string(wantElems));
   }
@@ -960,7 +967,7 @@ DpNormalizer readNormalizer(
 void expectWeightType(const ggml_tensor* t, const std::string& name) {
   if (t->type != GGML_TYPE_F32 && t->type != GGML_TYPE_F16) {
     throw std::runtime_error(
-        std::string(WHO) + ": tensor " + name + " must be F32 or F16");
+        std::string(LOAD_WHO) + ": tensor " + name + " must be F32 or F16");
   }
 }
 
@@ -1059,7 +1066,7 @@ void widenUpsampleKernels(DiffusionPolicyInternal& m) {
   ip.no_alloc = true;
   m.ctxWide = ggml_init(ip);
   if (m.ctxWide == nullptr) {
-    throw std::runtime_error(std::string(WHO) + ": ggml_init failed");
+    throw std::runtime_error(std::string(LOAD_WHO) + ": ggml_init failed");
   }
   std::vector<ggml_tensor*> wide;
   for (const DpAffine* a : narrow) {
@@ -1070,7 +1077,7 @@ void widenUpsampleKernels(DiffusionPolicyInternal& m) {
       m.ctxWide, ggml_backend_get_default_buffer_type(m.backend));
   if (m.bufWide == nullptr) {
     throw std::runtime_error(
-        std::string(WHO) + ": upsample kernel alloc failed on " +
+        std::string(LOAD_WHO) + ": upsample kernel alloc failed on " +
         m.backendName);
   }
   ggml_backend_buffer_set_usage(m.bufWide, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
@@ -1167,7 +1174,7 @@ void readNormalizers(DiffusionPolicyInternal& m) {
   for (float sc : m.actionNorm.scale) {
     if (sc == 0.0f || !std::isfinite(sc)) {
       throw std::runtime_error(
-          std::string(WHO) + ": normalizer.action.scale has a zero entry");
+          std::string(LOAD_WHO) + ": normalizer.action.scale has a zero entry");
     }
   }
 }
@@ -1531,7 +1538,7 @@ DiffusionPolicyModel::DiffusionPolicyModel(
   const std::string arch = ggufGetStrOr(m.gguf, "general.architecture", "");
   if (arch != "diffusion_policy") {
     throw std::runtime_error(
-        std::string(WHO) +
+        std::string(LOAD_WHO) +
         ": expected general.architecture=diffusion_policy, "
         "got '" +
         arch + "'");
@@ -1543,11 +1550,11 @@ DiffusionPolicyModel::DiffusionPolicyModel(
   if (!loadWeights(m, ggufPath)) {
     if (!m.hasGpu) {
       throw std::runtime_error(
-          std::string(WHO) + ": weight load failed on CPU");
+          std::string(LOAD_WHO) + ": weight load failed on CPU");
     }
     if (vla_backend_selection::backendOverrideIsStrict(backendOverride)) {
       throw std::runtime_error(
-          std::string(WHO) + ": " +
+          std::string(LOAD_WHO) + ": " +
           vla_backend_selection::strictGpuRefusal(
               vla_backend_selection::StrictGpuFailure::WeightLoadFailed,
               backendOverride,
@@ -1568,7 +1575,7 @@ DiffusionPolicyModel::DiffusionPolicyModel(
     m.backendName = cpuName != nullptr ? cpuName : "CPU";
     if (!loadWeights(m, ggufPath)) {
       throw std::runtime_error(
-          std::string(WHO) + ": weight load failed on CPU");
+          std::string(LOAD_WHO) + ": weight load failed on CPU");
     }
   }
   widenUpsampleKernels(m);

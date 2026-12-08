@@ -209,7 +209,8 @@ TEST(VlaModelFactory, DispatchesDiffusionPolicyArchitecture) {
     FAIL() << "diffusion_policy factory dispatch should have thrown (no KVs)";
   } catch (const std::runtime_error& e) {
     const std::string what = e.what();
-    EXPECT_NE(what.find("DiffusionPolicyModel"), std::string::npos) << what;
+    EXPECT_NE(what.find("diffusionPolicyLoadModel:"), std::string::npos)
+        << what;
     EXPECT_NE(what.find("required GGUF key missing"), std::string::npos)
         << what;
   }
