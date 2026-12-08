@@ -250,7 +250,7 @@ const FLOW_MATCHING_NOISE = "flow matching needs a noise prior at t=1";
 function requireExactNoise(
   input: VlaModel.VlaRunInput,
   hparams: VlaModel.VlaHparams,
-  archName: string,
+  architecture: string,
   why: string,
 ): void {
   if (
@@ -260,7 +260,7 @@ function requireExactNoise(
   ) {
     throw new QvacErrorAddonVla({
       code: ERR_CODES.INVALID_INPUT,
-      adds: `${archName} requires input.noise (Float32Array), ${why}`,
+      adds: `${architecture} requires input.noise (Float32Array), ${why}`,
     });
   }
   if (
