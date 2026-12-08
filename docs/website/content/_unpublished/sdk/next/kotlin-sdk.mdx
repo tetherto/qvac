@@ -32,6 +32,9 @@ The Kotlin SDK is in preview and is not on Maven Central yet. Install it from th
   [`bare-stow-host-kotlin`](https://github.com/holepunchto/bare-stow-host-kotlin)
   and [`bare-kit-kotlin`](https://github.com/holepunchto/bare-kit-kotlin), which
   are compiled with Kotlin 2.4.
+- `bare-kit-kotlin` 0.2.10 or newer. The artifacts depend on `v0.2.+`, so Gradle
+  resolves it unless a dependency lockfile or a forced version holds an older
+  release; the minified worker does not load on 0.2.9 or older.
 
 Kotlin/Native targets are not published.
 
