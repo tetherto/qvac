@@ -132,6 +132,14 @@ const RULES: Rule[] = [
       platforms: ['electron', 'snap']
     }
   },
+  {
+    match: ['tools-simple-function-pythonic'],
+    skip: {
+      reason:
+        'The pythonic tool dialect is checked once per client (Linux JS, Python, Kotlin desktop): the parse does not depend on the OS or the packaging',
+      platforms: ['electron', 'snap']
+    }
+  },
 
   // ── mobile, both OSes ────────────────────────────────────────────────────
   {
@@ -513,6 +521,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The Gemma4 tool dialect is checked on the Linux JS leg and the Python leg only: the parse does not depend on the OS, and its model is 3.22 GiB',
+      platforms: ['desktop-macos', 'desktop-windows']
+    }
+  },
+  {
+    match: ['tools-simple-function-pythonic'],
+    skip: {
+      reason:
+        'The pythonic tool dialect is checked once per client (Linux JS, Python, Kotlin desktop): the parse does not depend on the OS',
       platforms: ['desktop-macos', 'desktop-windows']
     }
   },
