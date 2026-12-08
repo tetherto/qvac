@@ -67,9 +67,30 @@ function startWorker(): Worker {
   }
 }
 
+// A worker script that fails to load, or a module it imports, fires a plain
+// Event with neither an error nor a message.
 function workerFailure(event: ErrorEvent | MessageEvent): WorkerCrashedError {
-  const cause = 'error' in event ? (event.error ?? event.message) : event.data
+  if (event.type === 'messageerror') {
+    return new WorkerCrashedError(null, null, (event as MessageEvent).data)
+  }
+  const { error, message } = event as Partial<ErrorEvent>
+  const cause =
+    error instanceof Error
+      ? error
+      : new Error(
+          message ||
+            'The QVAC browser worker script failed to load; check that the bundler serves worker.browser.mjs'
+        )
   return new WorkerCrashedError(null, null, cause)
+}
+
+// A worker that fails before it is ready did not start; it did not crash mid-request.
+function startupFailure(error: unknown): Error {
+  if (error instanceof WorkerCrashedError) {
+    return workerStartupFailed(error.cause instanceof Error ? error.cause : error)
+  }
+  if (error instanceof WorkerShutdownError || error instanceof WorkerStartupError) return error
+  return workerStartupFailed(error)
 }
 
 async function ensureRPC(): Promise<RPC> {
@@ -112,23 +133,16 @@ async function ensureRPC(): Promise<RPC> {
     if (workerInstance !== worker) throw new WorkerCrashedError(null, null)
     rpcInstance = rpc
     return rpc
-  })()
+  })().catch((error: unknown) => {
+    // Mapped here, so every caller sharing the start gets the same error.
+    const failure = startupFailure(error)
+    if (startGeneration === generation) dropWorker(failure)?.terminate()
+    throw failure
+  })
   rpcPromise = attempt
 
   try {
     return await attempt
-  } catch (error) {
-    // A worker that fails before it is ready did not start, it did not crash mid-request.
-    const failure =
-      error instanceof WorkerCrashedError
-        ? workerStartupFailed(
-            error.cause instanceof Error ? error.cause : new Error(String(error.cause ?? ''))
-          )
-        : error instanceof WorkerShutdownError || error instanceof WorkerStartupError
-          ? error
-          : workerStartupFailed(error)
-    if (startGeneration === generation) dropWorker(failure)?.terminate()
-    throw failure
   } finally {
     if (rpcPromise === attempt) rpcPromise = null
   }
@@ -261,7 +275,15 @@ export async function mountBrowserFiles(files: readonly File[]): Promise<string[
     throw new RequestValidationFailedError('At least one browser file is required.')
   }
   const names = selected.map((file) => {
-    const sanitized = sanitizePathComponent(file.name)
+    let sanitized: string
+    try {
+      sanitized = sanitizePathComponent(file.name)
+    } catch (error) {
+      throw new RequestValidationFailedError(
+        error instanceof Error ? error.message : 'Invalid browser file name',
+        error
+      )
+    }
     const name = sanitized.slice(sanitized.lastIndexOf('/') + 1)
     if (!name || name === '.') {
       throw new RequestValidationFailedError('The browser file name must not be empty.')

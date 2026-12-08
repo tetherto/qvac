@@ -344,3 +344,46 @@ test('browser RPC rejects invalid mounts with a validation error', async (t) => 
     RequestValidationFailedError
   )
 })
+
+test('browser RPC gives every caller sharing a failed start the same startup error, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    FakeWorker.nextInitDelayMs = 25
+    const callers = [
+      getRPC(),
+      getRPC(),
+      mountBrowserFile(new File(['m'], 'shared-start.gguf'))
+    ].map((call) =>
+      call.then(
+        () => null,
+        (error: unknown) => error
+      )
+    )
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    FakeWorker.instances.at(-1)!.crash()
+    const errors = await Promise.all(callers)
+    t.ok(
+      errors.every((error) => error instanceof WorkerStartupError),
+      `iteration ${iteration}: every caller`
+    )
+  }
+})
+
+test('browser RPC names a worker script that failed to load', async (t) => {
+  FakeWorker.nextInitDelayMs = 25
+  const starting = getRPC()
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  FakeWorker.instances.at(-1)!.dispatchEvent(new Event('error'))
+  const error = await starting.then(
+    () => null,
+    (caught: unknown) => caught
+  )
+  t.ok(error instanceof WorkerStartupError)
+  t.ok(/script failed to load/.test((error as Error).message), (error as Error).message)
+})
+
+test('browser RPC rejects a file name the worker cannot hold with a validation error', async (t) => {
+  await t.exception(
+    mountBrowserFile(new File(['a'], 'bad\0name.gguf')),
+    RequestValidationFailedError
+  )
+})

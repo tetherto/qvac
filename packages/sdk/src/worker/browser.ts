@@ -41,14 +41,22 @@ port.addEventListener('message', (event) => {
       }
       port.postMessage({ type: 'qvac:control-result', id: message.id }, [])
     } catch (error) {
-      port.postMessage(
-        {
-          type: 'qvac:control-result',
-          id: message.id,
-          error: createErrorResponse(error)
-        },
-        []
-      )
+      // Always answer: the client waits for this reply, a close without a timeout.
+      try {
+        port.postMessage(
+          { type: 'qvac:control-result', id: message.id, error: createErrorResponse(error) },
+          []
+        )
+      } catch {
+        port.postMessage(
+          {
+            type: 'qvac:control-result',
+            id: message.id,
+            error: createErrorResponse(new Error('The worker could not report its error'))
+          },
+          []
+        )
+      }
     }
   })()
 })
