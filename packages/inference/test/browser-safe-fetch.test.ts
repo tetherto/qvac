@@ -82,3 +82,51 @@ test('browser safeFetch: a cross-origin body whose encoding CORS hides is not le
   )
   t.is(await bytesOf(response.body), decoded.length)
 })
+
+test('browser safeFetch: destroying a stalled body aborts the fetch and closes, 20x', async (t) => {
+  const scope = globalThis as unknown as Record<string, unknown>
+  const original = { fetch: scope.fetch, AbortController: scope.AbortController }
+  scope.AbortController ??= class {
+    signal = { aborted: false }
+    abort() {
+      this.signal.aborted = true
+    }
+  }
+  let signal: { aborted: boolean } | undefined
+  let cancelled = 0
+  scope.fetch = async (url: string, init: { signal: { aborted: boolean } }) => {
+    signal = init.signal
+    return {
+      status: 200,
+      statusText: 'OK',
+      url,
+      redirected: false,
+      headers: { forEach: () => {} },
+      body: {
+        getReader: () => ({
+          read: () => new Promise(() => {}),
+          cancel: async () => {
+            cancelled++
+          }
+        })
+      }
+    }
+  }
+  t.teardown(() => {
+    scope.fetch = original.fetch
+    scope.AbortController = original.AbortController
+  })
+  for (let round = 0; round < 20; round++) {
+    const response = await safeFetch('https://example.com/model.gguf')
+    response.body.resume()
+    await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    const closed = new Promise<boolean>((resolve) => {
+      response.body.once('close', () => resolve(true))
+      setTimeout(() => resolve(false), 500)
+    })
+    response.body.destroy()
+    t.ok(signal?.aborted, `round ${round}: the fetch is aborted`)
+    t.ok(await closed, `round ${round}: the body closes`)
+    t.is(cancelled, round + 1, `round ${round}: the reader is cancelled`)
+  }
+})

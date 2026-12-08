@@ -4,6 +4,7 @@
 // from the Hugging Face hop is never available: hubSha256 stays undefined
 // rather than trusting whatever ETag the final (CDN) response exposes.
 import { Readable } from 'bare-stream'
+import Buffer from 'bare-buffer'
 import { isSecureDownloadUrl } from '@/utils/url-security'
 import {
   DownloadCancelledError,
@@ -17,7 +18,6 @@ import {
   type WebAbortController,
   type WebReadableStream
 } from './globals'
-import { readChunks } from './fs'
 
 export type { SafeFetchOptions, SafeFetchResponse }
 
@@ -31,16 +31,47 @@ function assertSecure(url: URL, original: string): void {
 }
 
 // Destroying the stream (the caller's stall watchdog, a cancel) aborts the
-// fetch, which also ends a read that is waiting on a silent connection.
+// fetch at once, which also ends a read that is waiting on a silent connection.
 function bodyStream(
   body: WebReadableStream | null,
   controller: WebAbortController,
   cleanup: () => void
 ): Readable {
-  const stream = Readable.from(body ? readChunks(body.getReader()) : [])
-  stream.on('close', () => {
+  const reader = body?.getReader() ?? null
+  let finished = false
+  const finish = () => {
+    if (finished) return
+    finished = true
     cleanup()
     controller.abort()
+    reader?.cancel().catch(() => {})
+  }
+  let reading = false
+  const stream: Readable = new Readable({
+    read() {
+      if (!reader) {
+        stream.push(null)
+        return
+      }
+      if (reading) return
+      reading = true
+      reader.read().then(
+        (result) => {
+          reading = false
+          if (result.done) stream.push(null)
+          else {
+            const { buffer, byteOffset, byteLength } = result.value
+            stream.push(Buffer.from(buffer, byteOffset, byteLength))
+          }
+        },
+        (error: Error) => stream.destroy(error)
+      )
+    },
+    predestroy: finish,
+    destroy(_error, callback) {
+      finish()
+      callback(null)
+    }
   })
   return stream
 }
