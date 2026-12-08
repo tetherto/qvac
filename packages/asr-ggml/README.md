@@ -200,6 +200,7 @@ From the repository root, run `pnpm install --ignore-scripts` to install
 workspace dependencies. The decoding examples use
 [`decoder-audio` from the same checkout](../decoder-audio). Run
 `pnpm --filter @qvac/decoder-audio build` to compile it before running them.
+The workspace Nx unit target also runs `npm run test:decoder-examples`.
 Build and stage the host `@qvac/fabric` platform package before building ASR
 in the workspace.
 

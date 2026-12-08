@@ -46,6 +46,7 @@
     "test:dts": "tsc --noEmit -p tsconfig.dts.json",
     "test:types": "npm run typecheck && npm run test:dts && npm run check:generated",
     "test:unit": "npm run build:ts && brittle-bare test/unit/**/*.test.js && npm run test:prestage && npm run test:package",
+    "test:decoder-examples": "brittle-bare test/workspace/decoder-examples.test.js",
     "test:prestage": "node --test scripts/__tests__/*.test.js && node scripts/run-python-tests.js",
     "test:integration": "npm run test:integration:whisper && npm run test:integration:parakeet",
     "test:integration:whisper": "npm run build:ts && brittle-bare test/integration/addon.test.js test/integration/multiple-transcriptions.test.js test/integration/audio-ctx-chunking.test.js test/integration/live-stream-simulation.test.js test/integration/corrupted-model.test.js test/integration/model-file-validation.test.js test/integration/fit.test.js",
