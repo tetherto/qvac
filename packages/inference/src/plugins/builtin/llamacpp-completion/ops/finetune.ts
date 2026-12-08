@@ -288,23 +288,24 @@ export async function startFinetune(
     return { type: 'finetune', status: 'CANCELLED' }
   }
 
-  // Past the queued-abort check: this finetune now holds the exclusive lane. Mark
-  // it admitted so pauseFinetune pauses THIS finetune via model.pause() rather than
-  // global-pausing (and killing a reader) while it is merely queued.
-  admittedFinetunes.add(request.modelId)
-  ctx.scope.defer(() => {
-    admittedFinetunes.delete(request.modelId)
-  })
-
   // The pre-admission validation above ran before this request queued for the
   // exclusive lane, so a peer finetune could have changed the checkpoint state
   // while we waited. Re-validate now that we hold the lane exclusively and the
   // state is stable.
   await validateExplicitFinetuneOperation(request)
-  // A cancel during the re-validation found no job to stop, so stop here.
+  // A cancel during the re-validation found no job to stop, so stop here. A
+  // pause then still sees a pending finetune, and cancels it as nothing trained.
   if (ctx.signal.aborted) {
     return { type: 'finetune', status: 'CANCELLED' }
   }
+
+  // This finetune holds the exclusive lane and starts its job next. Mark it
+  // admitted so pauseFinetune pauses THIS finetune via model.pause() rather than
+  // global-pausing (and killing a reader) while it is merely queued.
+  admittedFinetunes.add(request.modelId)
+  ctx.scope.defer(() => {
+    admittedFinetunes.delete(request.modelId)
+  })
 
   // Global cancel is finetune's only stop; it runs exclusively, so nothing else
   // is on the model when this fires.
