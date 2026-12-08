@@ -228,8 +228,15 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { present: await vectorIndex(p.indexId).contains({ ids: p.ids as never }) }
   },
   vectorIndexWrite: async (params: never) => {
+    const p = params as { indexId: string; path: string; durability?: 'durable' | 'fast' }
+    return await vectorIndex(p.indexId).write({
+      path: p.path,
+      ...(p.durability !== undefined && { durability: p.durability })
+    })
+  },
+  vectorIndexSync: async (params: never) => {
     const p = params as { indexId: string; path: string }
-    return await vectorIndex(p.indexId).write({ path: p.path })
+    return await vectorIndex(p.indexId).sync({ path: p.path })
   },
   vectorIndexDispose: async (params: never) => {
     const p = params as { indexId: string }
@@ -871,6 +878,11 @@ const vectorIndex = (indexId: string) => {
  * nothing else on the machine.
  */
 const scratchDirectories = new Set<string>()
+
+export function createScratchDirectory() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+  return { path: root, remove: () => fs.rmSync(root, { recursive: true, force: true }) }
+}
 
 /** Is this path one of this run's scratch roots, or inside one? */
 const withinScratch = (candidate: string): boolean => {
@@ -2128,7 +2140,7 @@ export function createStepBindings(
       }
       /** A fresh directory the test may write into, and a look at what landed there. */
       if (method === 'scratchDirectory') {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+        const { path: root } = createScratchDirectory()
         const names = ((params as { subdirectories?: string[] }).subdirectories ?? []) as string[]
         const directories: Record<string, string> = {}
         for (const name of names) {
