@@ -6,7 +6,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { bundleSdk, describeMissingAddonBuild } from '@/commands/bundle'
+import { bundleSdk, bundleSdkWithBareStow, describeMissingAddonBuild } from '@/commands/bundle'
 import { SCRATCH_OWNER_FILE, scratchFolderFor } from '@/commands/bundle/scratch'
 import {
   BARE_PACK_NODE_ENGINES,
@@ -830,6 +830,36 @@ describe('bundleSdk', () => {
       resolution.runtime.detail.includes(`bare-kit-kotlin ${bundlerPins.android}`),
       resolution.runtime.detail
     )
+  })
+
+  it('checks a phone bundle against the Bare Kit of the bare-stow it is given', async (t) => {
+    const { projectRoot, configPath } = fakeBundleSdkProject(t)
+    linkDependency(projectRoot, 'react-native-bare-kit', SDK_DIR)
+    linkDependency(projectRoot, 'bare-stow-target-react-native', SDK_DIR)
+    const linkingBareStow = path.join(projectRoot, 'linking-bare-stow')
+    writeFile(
+      path.join(linkingBareStow, 'lib', 'target', 'bare-kit.js'),
+      "const bareKitKotlin = { 'com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin': 'v0.2.3' }\n"
+    )
+
+    const result = await bundleSdkWithBareStow(
+      {
+        projectRoot,
+        configPath,
+        target: 'react-native',
+        hosts: ['android-arm64'],
+        link: false,
+        network: false,
+        quiet: true
+      },
+      linkingBareStow
+    )
+
+    const resolution = result.verification?.runtimes.find((runtime) =>
+      runtime.hosts.includes('android-arm64')
+    )?.resolution
+    assert.ok(resolution?.resolved === true)
+    assert.equal(resolution.runtime.packageVersion, '0.2.3')
   })
 
   it('names the addon and hosts a desktop bundle has no native build for', async (t) => {

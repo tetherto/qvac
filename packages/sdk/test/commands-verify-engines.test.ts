@@ -178,7 +178,7 @@ function writeMixedHostBundle(projectRoot: string, options: { linkedOnDesktop: b
     '/node_modules/ios-only/stub.js': { '#package': pkg },
     [pkg]: {}
   })
-  // No Bare Kit release in the built-in tables satisfies the addon's engines.bare.
+  // No Bare a phone runs satisfies the addon's engines.bare.
   const addon = writePackage(projectRoot, 'node_modules/ios-only', {
     name: 'ios-only',
     version: '1.0.0',

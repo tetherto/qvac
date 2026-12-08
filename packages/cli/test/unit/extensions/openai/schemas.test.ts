@@ -9,6 +9,7 @@ import {
   InvalidResponseFormatError,
   UnsupportedImageContentError,
   extractGenerationParams,
+  extractStopSequences,
   extractToolChoice,
   withToolChoice,
   InvalidToolChoiceError,
@@ -1741,5 +1742,36 @@ describe('parallel_tool_calls wiring', () => {
     assert.deepEqual(responsesParams({ tools: responsesTools, parallel_tool_calls: false }), {
       parallelToolCalls: false
     })
+  })
+})
+
+describe('stop sequences', () => {
+  const messages = [{ role: 'user', content: 'hi' }]
+
+  it('normalizes a string or an array and drops empty strings', () => {
+    assert.deepEqual(extractStopSequences('END'), ['END'])
+    assert.deepEqual(extractStopSequences(['', 'a', 'b']), ['a', 'b'])
+    assert.equal(extractStopSequences(['']), undefined)
+    assert.equal(extractStopSequences(null), undefined)
+    assert.equal(extractStopSequences(undefined), undefined)
+  })
+
+  it('carries chat stop strings to the SDK args', () => {
+    const args = toSdkChatArgs(chatCompletionsBody.parse({ model: 'm', messages, stop: ['\t\t'] }))
+    assert.deepEqual(args.stopSequences, ['\t\t'])
+  })
+
+  it('rejects more than 4 stop strings', () => {
+    const stop = ['a', 'b', 'c', 'd']
+    assert.equal(chatCompletionsBody.safeParse({ model: 'm', messages, stop }).success, true)
+    const tooMany = [...stop, 'e']
+    assert.equal(
+      chatCompletionsBody.safeParse({ model: 'm', messages, stop: tooMany }).success,
+      false
+    )
+  })
+
+  it('rejects a stop value that is not a string or string array', () => {
+    assert.equal(chatCompletionsBody.safeParse({ model: 'm', messages, stop: 3 }).success, false)
   })
 })
