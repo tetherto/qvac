@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.15.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+
 ## [0.14.0] - 2026-12-04
 
 ### Changed
