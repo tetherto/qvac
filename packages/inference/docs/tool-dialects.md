@@ -2,7 +2,7 @@
 
 Each LLM family writes tool calls, and often its reasoning, in its own markup:
 Hermes `<tool_call>` JSON, Harmony channels, DeepSeek DSML, Inkling content
-blocks, LFM2 Pythonic lists. The engine parses a completion with one dialect,
+blocks, GLM key/value pairs, LFM2 Pythonic lists. The engine parses a completion with one dialect,
 chosen when the model loads.
 
 ## How a model gets its dialect
@@ -13,9 +13,10 @@ chosen when the model loads.
 2. The GGUF `general.architecture` from the first 1 MiB of the file, in
    `ARCHITECTURE_DIALECTS`.
 3. `"hermes"`. For the architectures in `DEFAULT_DIALECT_ARCHITECTURES`, whose
-   templates write Hermes calls, this is checked; for any other it is a guess
-   (`source: 'unknown'`). Llama 3.x is not in the list: it writes
-   `"parameters"`, which the hermes chain does not parse.
+   templates write Hermes calls or Llama 3.x's bare `{"name", "parameters"}`
+   JSON, this is checked; for any other it is a guess (`source: 'unknown'`).
+   `llama` is in the list, so a Mistral model on it, whose `[TOOL_CALLS]` no
+   dialect parses, is not flagged by the CI check or the load warning below.
 
 A wrong guess fails silently: the calls stay in the text. Loading such a model
 with `tools: true` logs a warning, and `completion({ toolDialect })` overrides

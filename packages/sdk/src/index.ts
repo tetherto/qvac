@@ -203,6 +203,8 @@ export {
   type VectorIndexSearchParams,
   type VectorIndexSetStagedSearchParams,
   type VectorIndexWriteParams,
+  type VectorIndexWriteDurability,
+  type VectorIndexSyncParams,
   type QvacConfig,
   type ModelInfo,
   type GetModelInfoParams,

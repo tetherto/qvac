@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.applyReloadableConfig = applyReloadableConfig;
+exports.prepareReload = prepareReload;
 const conditioning_1 = require("./conditioning");
 const engineParams_1 = require("./engineParams");
 const audio8_1 = require("./engines/audio8");
@@ -92,4 +93,16 @@ function applyReloadableConfig(setup, newConfig) {
         restoreReloadableState(setup, snapshot);
         throw error;
     }
+}
+/**
+ * `applyReloadableConfig` that can be undone after it succeeded: a reload
+ * whose native activation fails keeps the last configuration that loaded.
+ */
+function prepareReload(setup, newConfig) {
+    const snapshot = captureReloadableState(setup);
+    const parameters = applyReloadableConfig(setup, newConfig);
+    return {
+        parameters,
+        restore: () => restoreReloadableState(setup, snapshot),
+    };
 }

@@ -11,7 +11,13 @@ const { spawnSync } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 
 const packageRoot = path.resolve(__dirname, '..', '..')
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+// Shell-free npm: Windows refuses to spawn the npm.cmd shim without a shell.
+const { npmCommand } = require('../../scripts/npm-cli.js')
+
+function runNpm(args, options) {
+  const [command, commandArgs] = npmCommand(args)
+  return spawnSync(command, commandArgs, options)
+}
 const sourcePackageJson = JSON.parse(
   fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')
 )
@@ -127,8 +133,7 @@ function installTarball(consumerRoot, tarballPath) {
     path.join(consumerRoot, 'package.json'),
     `${JSON.stringify({ name: 'asr-package-consumer', private: true }, null, 2)}\n`
   )
-  const result = spawnSync(
-    npmCommand,
+  const result = runNpm(
     [
       'install',
       '--ignore-scripts',
@@ -191,11 +196,12 @@ test('registry-client is a hyperdb-v6 aligned devDependency', () => {
 })
 
 test('packed tarball preserves the public package contract', () => {
-  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'asr-ggml-package-'))
+  // Real path: module resolution reports real paths, and the temp directory
+  // can sit behind a symlink (/var on macOS) or a short 8.3 name (Windows).
+  const temporaryRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'asr-ggml-package-')))
 
   try {
-    const packResult = spawnSync(
-      npmCommand,
+    const packResult = runNpm(
       ['pack', '--json', '--ignore-scripts', '--pack-destination', temporaryRoot],
       { cwd: packageRoot, encoding: 'utf8' }
     )

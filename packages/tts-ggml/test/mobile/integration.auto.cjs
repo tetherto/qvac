@@ -10,6 +10,10 @@ async function runAddonTest (options = {}) { // eslint-disable-line no-unused-va
   return runIntegrationModule('../integration/addon.test.js', options)
 }
 
+async function runAudio8StreamingTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/audio8-streaming.test.js', options)
+}
+
 async function runAudio8Test (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/audio8.test.js', options)
 }
@@ -36,6 +40,10 @@ async function runCosyvoice3LavasrTest (options = {}) { // eslint-disable-line n
 
 async function runCosyvoice3Test (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/cosyvoice3.test.js', options)
+}
+
+async function runFabricControlsTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/fabric-controls.test.js', options)
 }
 
 async function runFitTest (options = {}) { // eslint-disable-line no-unused-vars
@@ -72,6 +80,10 @@ async function runMossTest (options = {}) { // eslint-disable-line no-unused-var
 
 async function runMultipleRunsTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/multiple-runs.test.js', options)
+}
+
+async function runNativeOptionsTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/native-options.test.js', options)
 }
 
 async function runOutputSampleRateTest (options = {}) { // eslint-disable-line no-unused-vars
@@ -116,6 +128,7 @@ async function runVoiceControlsTest (options = {}) { // eslint-disable-line no-u
 
 module.exports = {
   runAddonTest,
+  runAudio8StreamingTest,
   runAudio8Test,
   runChatterboxKvCacheGpuTest,
   runChatterboxMtlTest,
@@ -123,6 +136,7 @@ module.exports = {
   runCosyvoice3CloneTest,
   runCosyvoice3LavasrTest,
   runCosyvoice3Test,
+  runFabricControlsTest,
   runFitTest,
   runGpuSmokeTest,
   runLavasrEnhancerTest,
@@ -132,6 +146,7 @@ module.exports = {
   runMossSpeechTest,
   runMossTest,
   runMultipleRunsTest,
+  runNativeOptionsTest,
   runOutputSampleRateTest,
   runParlerWerTest,
   runParlerTest,

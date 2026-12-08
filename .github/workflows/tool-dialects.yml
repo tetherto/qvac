@@ -48,7 +48,15 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node .github/scripts/check-tool-dialects.mjs --base "$BASE_SHA"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The checkout is the merge into the base branch as it is now, while
+          # the event's base.sha can be older: diffing from it would count what
+          # others merged since as added by this pull request.
+          if [ "$(git rev-parse --verify --quiet 'HEAD^2')" = "$HEAD_SHA" ]; then
+            BASE_SHA=$(git rev-parse 'HEAD^1')
+          fi
+          node .github/scripts/check-tool-dialects.mjs --base "$BASE_SHA"
 
       - name: Check the tool-call format of every model
         if: github.event_name == 'workflow_dispatch'

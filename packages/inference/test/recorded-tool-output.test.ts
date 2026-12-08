@@ -121,9 +121,9 @@ for (const recording of RECORDED_TOOL_OUTPUT) {
   }
 }
 
-test('recordings cover inkling, harmony and pythonic', (t) => {
+test('recordings cover inkling, harmony, pythonic and Llama 3.x on hermes', (t) => {
   const recorded = new Set(RECORDED_TOOL_OUTPUT.map((r) => r.dialect))
-  for (const dialect of ['inkling', 'harmony', 'pythonic'] as const) {
+  for (const dialect of ['inkling', 'harmony', 'pythonic', 'hermes'] as const) {
     t.ok(recorded.has(dialect), dialect)
   }
 })
