@@ -142,6 +142,8 @@ const NATIVE_ERR_MARKERS = Object.freeze({
   resolveNormTag: "molmoact2ResolveNormTag:",
   // An embodiment named on an architecture that has none — also a request
   // error, but raised by the factory before any model exists to resolve on.
+  // The text predates MolmoAct2 norm tags and is kept verbatim: the factory
+  // raises it for every architecture other than GR00T and MolmoAct2.
   archMismatch: "config.embodiment is GR00T-only",
   // setEmbodiment refused because an inference job is dispatched but unawaited.
   inFlight: "an inference job is in flight",
