@@ -209,6 +209,7 @@ interface VerifyOutputOptions {
   target: BundleTarget
   network: boolean | undefined
   iosEngine: IosEngine | undefined
+  bareStowDir: string
   logger: Logger
 }
 
@@ -236,14 +237,15 @@ function bundlerBareStowDir(): string {
 }
 
 async function verifyOutput(options: VerifyOutputOptions): Promise<VerifyBundleResult> {
-  const { projectRoot, bundlePath, hosts, target, network, iosEngine, logger } = options
+  const { projectRoot, bundlePath, hosts, target, network, iosEngine, bareStowDir, logger } =
+    options
 
   logger.info('\n🔎 Verifying the bundle...')
   const result = await verifyBundle({
     projectRoot,
     addonsSource: bundlePath,
     hosts,
-    bareStowDir: bundlerBareStowDir(),
+    bareStowDir,
     desktopRuntime: DESKTOP_RUNTIMES[target],
     ...(network !== undefined ? { network } : {}),
     ...(iosEngine !== undefined ? { iosEngine } : {}),
@@ -336,12 +338,15 @@ async function stowBundle(options: StowBundleOptions): Promise<string> {
     hosts,
     language,
     languageOptions: options.languageOptions,
-    // Bare finds the names a CommonJS module exports by reading its source,
-    // and misses some in minified code: in `exports.a(b)},exports.c=d` it
-    // reads one name, not `c`. Only a bundle converted to CommonJS, which
-    // reads them as properties, is minified; one that keeps its ES modules
-    // imports them by name.
-    compress: options.targetOptions !== undefined,
+    // Bare finds the names a CommonJS module exports by reading its source.
+    // Before Bare 1.40 it misses some in minified code: in
+    // `exports.a(b)},exports.c=d` it reads one name, not `c`. A bundle
+    // converted to CommonJS reads them as properties, so it is minified. Of
+    // the bundles that keep their ES modules, `bare-kit` and `react-native`
+    // are minified: bare-stow pins bare-kit-kotlin `v0.2.+` (0.2.10 runs Bare
+    // 1.40) and bare-kit-swift `from: 2.6.0` (Bare 1.40). bare-sidecar 1.0.0
+    // runs Bare 1.39.
+    compress: target === 'bare-kit' || target === 'react-native',
     ...(options.targetOptions !== undefined && { targetOptions: options.targetOptions })
   }
 
@@ -353,7 +358,7 @@ async function stowBundle(options: StowBundleOptions): Promise<string> {
       pathToFileURL(outputDir).href,
       stowOptions
     )) {
-      if (artifact.base !== undefined) bundlePath = fileURLToPath(artifact.url.href)
+      if (artifact.type === 'bundle') bundlePath = fileURLToPath(artifact.url.href)
     }
   } catch (error) {
     throw new BundleFailedError(entryPath, describeMissingAddonBuild(error, hosts) ?? error)
@@ -392,6 +397,39 @@ export function describeMissingAddonBuild(error: unknown, hosts: string[]): Erro
       'builds for, or leave it out of the bundle with `defer`.',
     { cause: error }
   )
+}
+
+export interface WorkerImports {
+  imports: ImportsMap
+  /** Maps the entry's imports of an SDK the project does not install to its real path. */
+  resolveImport: ((specifier: string) => string) | undefined
+}
+
+/** The import map the worker of the SDK at `sdkPath` is bundled with from `projectRoot`. */
+export function resolveWorkerImports(
+  projectRoot: string,
+  sdkPath: string,
+  sdkName: string
+): WorkerImports {
+  const imports = JSON.parse(
+    fs.readFileSync(resolveImportsMapPath(sdkPath, sdkName), 'utf8')
+  ) as ImportsMap
+
+  // An SDK the project installs is imported by name. One outside the project is
+  // imported by its real path, and so is its bare-stow runtime, which the
+  // generated shim imports.
+  const installedSdk = findInAncestorNodeModules(projectRoot, sdkName)
+  const sdkByName = installedSdk !== null && realpath(installedSdk) === sdkPath
+  const resolveImport = sdkByName ? undefined : createSdkImportResolver(sdkPath, sdkName)
+  if (!sdkByName) {
+    const sdkRequire = createRequire(path.join(sdkPath, 'package.json'))
+    Object.assign(imports, sdkImportsMap(sdkPath, sdkName))
+    for (const runtime of ['bare-stow-runtime', 'bare-stow-runtime/process']) {
+      imports[runtime] = pathToFileURL(sdkRequire.resolve(runtime)).href
+    }
+  }
+
+  return { imports, resolveImport }
 }
 
 /** Files an older `@qvac/sdk` wrote into `qvac/`, which nothing reads now. */
@@ -473,6 +511,17 @@ async function assertOutputDirEmpty(outputDir: string, entryPath: string) {
 }
 
 export async function bundleSdk(options: BundleSdkOptions = {}): Promise<BundleSdkResult> {
+  return bundleSdkWithBareStow(options, bundlerBareStowDir())
+}
+
+/**
+ * `bundleSdk`, checking the phone hosts against the Bare Kit that the
+ * bare-stow in `bareStowDir` pins: the one that links Bare Kit into the app.
+ */
+export async function bundleSdkWithBareStow(
+  options: BundleSdkOptions,
+  bareStowDir: string
+): Promise<BundleSdkResult> {
   const startTime = Date.now()
 
   const projectRoot = path.resolve(options.projectRoot ?? process.cwd())
@@ -514,22 +563,7 @@ export async function bundleSdk(options: BundleSdkOptions = {}): Promise<BundleS
   logger.info(`📦 SDK: ${sdkName}`)
   logger.debug(`   Path: ${sdkPath}`)
 
-  const importsMapPath = resolveImportsMapPath(sdkPath, sdkName)
-  const imports = JSON.parse(await fsp.readFile(importsMapPath, 'utf8')) as ImportsMap
-
-  // An SDK the project installs is imported by name. One outside the project is
-  // imported by its real path, and so is its bare-stow runtime, which the
-  // generated shim imports.
-  const installedSdk = findInAncestorNodeModules(projectRoot, sdkName)
-  const sdkByName = installedSdk !== null && realpath(installedSdk) === sdkPath
-  const resolveImport = sdkByName ? undefined : createSdkImportResolver(sdkPath, sdkName)
-  if (!sdkByName) {
-    const sdkRequire = createRequire(path.join(sdkPath, 'package.json'))
-    Object.assign(imports, sdkImportsMap(sdkPath, sdkName))
-    for (const runtime of ['bare-stow-runtime', 'bare-stow-runtime/process']) {
-      imports[runtime] = pathToFileURL(sdkRequire.resolve(runtime)).href
-    }
-  }
+  const { imports, resolveImport } = resolveWorkerImports(projectRoot, sdkPath, sdkName)
 
   const pluginSpecifiers = resolvePluginSpecifiers(config, sdkName, logger)
   logger.info(`\n📦 Plugins to include (${pluginSpecifiers.length}):`)
@@ -672,6 +706,7 @@ export async function bundleSdk(options: BundleSdkOptions = {}): Promise<BundleS
         target,
         network: options.network,
         iosEngine: options.iosEngine,
+        bareStowDir,
         logger
       })
     }

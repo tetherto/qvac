@@ -1,11 +1,12 @@
 {
-  "package": "@qvac/cli",
+  "package": "@qvac/sdk-tools",
   "kind": "product",
   "path": "/cli",
   "paths": [
-    "packages/cli/docs/users"
+    "packages/sdk-tools/docs/users"
   ],
   "retired": [
+    "v0.19",
     "v0.18",
     "v0.17",
     "v0.16",
@@ -16,15 +17,15 @@
   ],
   "lines": [
     {
+      "version": "v0.22",
+      "inPlace": true
+    },
+    {
       "version": "v0.21",
       "inPlace": true
     },
     {
       "version": "v0.20",
-      "inPlace": true
-    },
-    {
-      "version": "v0.19",
       "inPlace": true
     }
   ]

@@ -1,6 +1,6 @@
 {
   "name": "@qvac/opencode-plugin",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "OpenCode plugin that runs a local, managed QVAC serve so `opencode` works against on-device models with no second terminal",
   "author": "Tether",
   "license": "Apache-2.0",
@@ -56,12 +56,12 @@
     "test:e2e": "npm run test:integration",
     "test:smoke": "npm run build && tsx --test test/opencode-v2.smoke.ts",
     "test:integration": "npm run build && tsx --test test/managed-serve-host.integration.test.ts",
-    "dev:link": "npm install ../../packages/ai-sdk-provider ../../packages/cli"
+    "dev:link": "npm install ../../packages/ai-sdk-provider"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.0",
-    "@qvac/ai-sdk-provider": "^0.13.0",
-    "@qvac/cli": "^0.21.0",
+    "@qvac/ai-sdk-provider": "^0.14.0",
+    "@qvac/cli": "^0.22.0",
     "ai": "^7.0.0"
   },
   "devDependencies": {

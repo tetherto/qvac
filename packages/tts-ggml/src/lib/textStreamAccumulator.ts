@@ -16,6 +16,11 @@ export interface TextStreamAccumulatorOptions {
   maxBufferScalars?: number;
   flushAfterMs?: number;
   language?: string;
+  /**
+   * Stops the accumulator: the source is no longer pulled, buffered text and
+   * the idle flush are dropped, and the stream ends.
+   */
+  signal?: AbortSignal;
 }
 
 type QueueItem =
@@ -82,9 +87,20 @@ export async function* accumulateTextStream(
   const testEnd = buildSentenceEndTester(options);
   const queue: QueueItem[] = [];
   let notify: (() => void) | null = null;
+  let stopped = false;
+  let buffer = "";
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const iterator = source[Symbol.asyncIterator]();
+  const { signal } = options;
 
-  function push(item: QueueItem): void {
-    queue.push(item);
+  function clearIdle(): void {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  }
+
+  function wake(): void {
     if (notify) {
       const resolve = notify;
       notify = null;
@@ -92,17 +108,36 @@ export async function* accumulateTextStream(
     }
   }
 
-  void (async function pump(): Promise<void> {
-    let buffer = "";
-    let idleTimer: ReturnType<typeof setTimeout> | null = null;
-
-    function clearIdle(): void {
-      if (idleTimer) {
-        clearTimeout(idleTimer);
-        idleTimer = null;
-      }
+  /**
+   * Ends the stream where it is. The producer pulls nothing more, and the
+   * source is asked to close so a live source can release what it holds.
+   */
+  function stop(): void {
+    if (stopped) return;
+    stopped = true;
+    signal?.removeEventListener("abort", stop);
+    clearIdle();
+    buffer = "";
+    queue.length = 0;
+    queue.push({ kind: "done" });
+    wake();
+    if (typeof iterator.return === "function") {
+      try {
+        void Promise.resolve(iterator.return()).catch(() => {});
+      } catch {}
     }
+  }
 
+  function push(item: QueueItem): void {
+    if (stopped) return;
+    queue.push(item);
+    wake();
+  }
+
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
+
+  void (async function pump(): Promise<void> {
     function armIdle(): void {
       clearIdle();
       idleTimer = setTimeout(() => {
@@ -116,7 +151,10 @@ export async function* accumulateTextStream(
     }
 
     try {
-      for await (const fragment of source) {
+      while (!stopped) {
+        const next = await iterator.next();
+        if (stopped || next.done) break;
+        const fragment = next.value;
         clearIdle();
         buffer += String(fragment);
         while (countScalars(buffer) >= maxScalars) {
@@ -134,25 +172,34 @@ export async function* accumulateTextStream(
         }
         armIdle();
       }
+      if (stopped) return;
       clearIdle();
       const tail = buffer.trim();
       if (tail) push({ kind: "chunk", text: tail });
       push({ kind: "done" });
+      signal?.removeEventListener("abort", stop);
     } catch (error) {
       clearIdle();
       push({ kind: "err", error });
+      signal?.removeEventListener("abort", stop);
     }
   })();
 
-  while (true) {
-    while (queue.length === 0) {
-      await new Promise<void>((resolve) => {
-        notify = resolve;
-      });
+  try {
+    while (true) {
+      while (queue.length === 0) {
+        await new Promise<void>((resolve) => {
+          notify = resolve;
+        });
+      }
+      const item = queue.shift();
+      if (!item || item.kind === "done") return;
+      if (item.kind === "err") throw item.error;
+      yield item.text;
     }
-    const item = queue.shift();
-    if (!item || item.kind === "done") return;
-    if (item.kind === "err") throw item.error;
-    yield item.text;
+  } finally {
+    // The consumer stopped reading (or the stream ended): stop the producer
+    // too, so it does not keep pulling and buffering text nobody will read.
+    stop();
   }
 }

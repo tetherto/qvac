@@ -109,7 +109,7 @@ jobs:
       # main, and nothing from the release branch runs as a script. No
       # credentials are persisted: the build below renders the release
       # branch's content.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: main
           fetch-depth: 0
@@ -199,7 +199,7 @@ jobs:
 
       - name: Hand the pin to the publish job
         if: steps.pins.outputs.moved != '0'
-        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: docs-pin
           path: ${{ runner.temp }}/pin
@@ -231,12 +231,12 @@ jobs:
       # The same main the pin job edited, so the patch applies as built. No
       # credentials are persisted: the untrusted patch is applied with no token
       # on disk, and only the push steps below are handed one.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ needs.pin.outputs.main }}
           persist-credentials: false
 
-      - uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: docs-pin
           path: ${{ runner.temp }}/pin

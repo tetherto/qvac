@@ -105,6 +105,21 @@ The jobs that run a target fetch its models first, from the package's one manife
 
 `nx.json`'s build `toolchain` pins the toolkit versions (`cuda` 13.0.3 and `cudaJetson` 12.6.3 among them; `setup-cuda`'s default is the same CUDA 13 pin), and its `hostSetup` names the toolkits each host installs for build and C++ lint jobs, whose native dependencies' exported CMake configs may look for them.
 
+Compilation jobs set `QVAC_SETUP_MSVC=true` on the locked Bare toolchain
+installer to activate the Microsoft toolset and
+Release CRT pinned in [windows.json](../../.github/bare-toolchain/windows.json)
+on Windows, including consumers that do not compile CUDA. Desktop tests that
+only load prebuilds use the packaged CRT and do not require those versions
+installed; a desktop configuration requesting CUDA toolkit setup opts in to
+the pinned host compiler too. Compilation and toolchain validation runners
+must have those versions installed; selection never falls back to a
+newer Visual Studio installation. The pin names the CRT's actual DLL file
+version, which can differ from its installation directory name. CMake uses
+`QVAC_MSVC_REDIST_DIR` for both packaging and consumer checks, and the vcpkg
+fingerprint includes the selected compiler and CRT versions. Update the pins
+together after provisioning the runners and validating CUDA compatibility;
+servicing updates require rebuilding the runtime owner and its consumers.
+
 ### Native dependencies
 
 A package that links another package's native build depends on that package's `link:platform` by name, not on `^build`:
@@ -161,7 +176,7 @@ A pull request that changes only the groups, `select-projects.mjs` or an action 
 - `.github/scripts/test/ci-contract-standard.test.mjs` checks every tagged package against this standard: target names, configurations, metadata, runner keys, `forwardAllArgs` on the host targets, and a build configuration for every configuration that restores one. It also checks that the groups request only standard targets.
 - `select-projects.mjs` applies the same rules when it builds rows, and rejects a request for a target outside the standard.
 - `ci-trust-policy.test.mjs` checks the trust gate in `pr-build-test.yml` and that every check in `.github/merge-rules.yml` names a job its producer defines and a producer Merge Guard listens to.
-- `scripts/ci/check-workspace-ranges.mjs` runs in `pr-checks.yml` on every pull request, as does `scripts/ci/check-disallowed-deps.mjs`: no git URLs and no `-dev` or `-tmp` prerelease pins outside `@tetherto/*` in a contract package's dependencies.
+- `scripts/ci/check-workspace-ranges.mjs` runs in `pr-checks.yml` on every pull request, as does `scripts/ci/check-disallowed-deps.mjs`: no git URLs and no `-dev` or `-tmp` prerelease pins outside `@tetherto/*` in a contract package's dependencies. So does `verify-qvac-fabric-lockstep`: every `packages/*/vcpkg.json` that lists `qvac-fabric` pins the same `version>=`, and its `package.json` records it as `qvac["qvac-fabric"]`.
 - On a PR into `release-*`, `sdk-checks.yml`'s release-guard job checks a release train's versions against npm, or a package's release branch, version bump and CHANGELOG section when its publish metadata sets `releaseGuard`.
 - On a PR that changes a path `.github/teams/sdk.json` owns, `sdk-checks.yml`'s pod-rules job checks the title and description with `packages/sdk/ci/validator.cjs`, and reruns on edits.
 - With a `train` input, `sdk-checks.yml` resolves the train (`scripts/ci/checks-source.mjs`), packs its packages once, and checks each against the train's tarballs, or against npm for `source: published`; a `backmerge/release-train-*` PR into the default branch does the same.

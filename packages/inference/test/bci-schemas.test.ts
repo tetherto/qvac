@@ -40,8 +40,7 @@ test('buildBciWhispercppConfig: every key reaches the addon under its native nam
       },
       bciConfig: { dayIdx: 1 },
       contextParams: { useGpu: true, flashAttention: true, gpuDevice: 0 },
-      miscConfig: { captionEnabled: false },
-      backendsDir: '/backends'
+      miscConfig: { captionEnabled: false }
     }),
     {
       whisperConfig: {
@@ -64,8 +63,7 @@ test('buildBciWhispercppConfig: every key reaches the addon under its native nam
       },
       bciConfig: { day_idx: 1 },
       contextParams: { use_gpu: true, flash_attn: true, gpu_device: 0 },
-      miscConfig: { caption_enabled: false },
-      backendsDir: '/backends'
+      miscConfig: { caption_enabled: false }
     }
   )
 })
@@ -83,7 +81,6 @@ test('bciConfigSchema: accepts the full nested config shape', (t) => {
     bciConfig: { dayIdx: 1 },
     contextParams: { useGpu: false, flashAttention: true },
     miscConfig: { captionEnabled: false },
-    backendsDir: '/tmp/backends',
     embedderModelSrc: 'bci-embedder.bin'
   })
   t.is(result.whisperConfig?.language, 'en')

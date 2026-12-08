@@ -9,7 +9,7 @@ All paths are relative to the monorepo root.
 ```text
 packages/sdk
 packages/sdk-python
-packages/cli
+packages/sdk-tools
 ```
 
 Never edit anything under `packages/**` outside a documentation root (`packages/<package>/docs/users/`). If a source file is wrong — an example that no longer compiles, a TSDoc block that contradicts the code — report it and stop. Fixing source is the developer's job.
@@ -22,10 +22,10 @@ The line still being written lives in the product's package, at its **documentat
 
 ```text
 packages/sdk/docs/users/          being written — the next release, preview only
-content/docs/sdk/(v0.25)/         released, held in place — answers /sdk/…
-content/docs/sdk/v0.24/           released, held in place — answers /sdk/v0.24/…
-packages/cli/docs/users/          being written
-content/docs/cli/(v0.21)/         released, held in place — answers /cli/…
+content/docs/sdk/(v0.26)/         released, held in place — answers /sdk/…
+content/docs/sdk/v0.25/           released, held in place — answers /sdk/v0.25/…
+packages/sdk-tools/docs/users/    being written
+content/docs/cli/(v0.22)/         released, held in place — answers /cli/…
 ```
 
 A line released after its software moved its documentation into its package is not under `content/docs/` in git: the build materializes it from the commit its versions file pins.

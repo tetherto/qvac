@@ -19,7 +19,7 @@ import {
 } from '../../../../.github/scripts/lib/release-train.mjs'
 
 const require = createRequire(import.meta.url)
-const { getPackageDir, getNpmName } = require(
+const { getPackageDir, getNpmName, getPreviousTag, getHistoryScopes } = require(
   '../../../../scripts/sdk/package-paths.cjs'
 )
 
@@ -35,11 +35,19 @@ export const STACK = Object.freeze([
     sharesMajorMinorWith: 'inference'
   },
   {
-    slug: 'cli',
+    slug: 'sdk-tools',
     role: 'openai-http',
     dependsOn: 'sdk',
     depField: 'dependencies',
     depKey: '@qvac/sdk'
+  },
+  {
+    // Deprecated: forwards the old qvac commands to sdk-tools.
+    slug: 'cli',
+    role: 'forwarder',
+    dependsOn: 'sdk-tools',
+    depField: 'dependencies',
+    depKey: '@qvac/sdk-tools'
   },
   {
     slug: 'ai-sdk-provider',
@@ -173,20 +181,29 @@ function npmView (name, fields) {
   }
 }
 
+// A renamed package starts from its last release under the old name.
 function latestTag (slug) {
   const out = git(['tag', '--list', `${slug}-v*`, '--sort=-v:refname'], {
     allowFail: true
   })
-  return out ? out.split('\n')[0] : null
+  return out ? out.split('\n')[0] : getPreviousTag(slug)
 }
 
-function outstandingCommits (tag, packageDir, baseRef) {
+function outstandingCommits (slug, tag, baseRef) {
   if (!tag) return { subjects: [], meaningful: [] }
-  const out = git(['log', '--oneline', `${tag}..${baseRef}`, '--', packageDir], {
-    allowFail: true
-  })
-  if (!out) return { subjects: [], meaningful: [] }
-  const subjects = out.split('\n').filter(Boolean)
+  const seen = new Set()
+  const subjects = []
+  for (const scope of getHistoryScopes(slug, tag, { headRef: baseRef })) {
+    const out = git(['log', '--oneline', ...scope.revs, '--', ...scope.dirs], {
+      allowFail: true
+    })
+    for (const line of out.split('\n').filter(Boolean)) {
+      const sha = line.split(' ')[0]
+      if (seen.has(sha)) continue
+      seen.add(sha)
+      subjects.push(line)
+    }
+  }
   const meaningful = subjects.filter((line) => {
     const subject = line.replace(/^[0-9a-f]+\s+/i, '')
     return !NOISE_SUBJECT.test(subject)
@@ -375,7 +392,7 @@ function inspectPackage (spec, ctx) {
   const localPkg = readPkgAtRef(ctx.root, ctx.baseRef, dir)
   const npmName = getNpmName(spec.slug)
   const tag = latestTag(spec.slug)
-  const commits = outstandingCommits(tag, dir, ctx.baseRef)
+  const commits = outstandingCommits(spec.slug, tag, ctx.baseRef)
 
   let published = null
   if (ctx.npm) {

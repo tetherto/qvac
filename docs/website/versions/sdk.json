@@ -10,6 +10,7 @@
     "packages/inference/examples"
   ],
   "retired": [
+    "v0.23",
     "v0.22",
     "v0.21",
     "v0.20",
@@ -18,15 +19,15 @@
   ],
   "lines": [
     {
+      "version": "v0.26",
+      "inPlace": true
+    },
+    {
       "version": "v0.25",
       "inPlace": true
     },
     {
       "version": "v0.24",
-      "inPlace": true
-    },
-    {
-      "version": "v0.23",
       "inPlace": true
     }
   ]

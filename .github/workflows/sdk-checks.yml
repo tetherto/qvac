@@ -54,14 +54,14 @@ jobs:
       projects: ${{ steps.resolve.outputs.projects }}
     steps:
       - name: Checkout scripts
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: |
             .github
             scripts/ci
             nx.json
           persist-credentials: false
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
       - id: resolve
@@ -78,13 +78,13 @@ jobs:
       # The tarballs are what the release would publish.
       - if: steps.resolve.outputs.source == 'train'
         name: Checkout the train
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ steps.resolve.outputs.ref || github.event.pull_request.head.sha || github.sha }}
           path: src
           persist-credentials: "false"
       - if: steps.resolve.outputs.source == 'train'
-        uses: tetherto/qvac-actions/setup-pnpm@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           package-json-file: src/package.json
       - if: steps.resolve.outputs.source == 'train'
@@ -100,7 +100,7 @@ jobs:
           pnpm exec nx run-many -t build --projects="$PROJECTS" --exclude-task-dependencies --outputStyle=stream
           node .github/scripts/release-train.mjs pack "$TRAIN" "$RUNNER_TEMP/train-tarballs"
       - if: steps.resolve.outputs.source == 'train'
-        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: train-tarballs
           path: ${{ runner.temp }}/train-tarballs
@@ -123,7 +123,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout source and actions
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -146,11 +146,11 @@ jobs:
           PROJECTS: ${{ needs.select.outputs.projects }}
         run: node scripts/ci/release-guard.mjs
       - if: steps.pkg.outputs.train == 'true' && steps.docs.outputs.docs_only != 'true'
-        uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
       - if: steps.pkg.outputs.train == 'true' && steps.docs.outputs.docs_only != 'true'
-        uses: tetherto/qvac-actions/setup-pnpm@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       # From the merge base, so commits already on the train branch are not read as this PR's.
       - if: steps.pkg.outputs.train == 'true' && steps.docs.outputs.docs_only != 'true'
         env:
@@ -188,13 +188,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout pull request
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
       - env:
@@ -229,34 +229,34 @@ jobs:
         project: ${{ fromJSON(needs.select.outputs.projects) }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
       - name: Checkout pull request
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ inputs.ref || needs.train.outputs.ref || github.event.pull_request.head.sha || github.sha }}
           path: src
           persist-credentials: "false"
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
-      - uses: tetherto/qvac-actions/setup-pnpm@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           package-json-file: src/package.json
       # The toolkits the package's check targets name in metadata.setup.
       - if: contains(matrix.project.checkSetup, 'python')
-        uses: tetherto/qvac-actions/setup-python@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           python-version: "3.10"
       - if: contains(matrix.project.checkSetup, 'java')
-        uses: tetherto/qvac-actions/setup-java@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           java-version: "17"
       - if: contains(matrix.project.checkSetup, 'android-ndk')
-        uses: tetherto/qvac-actions/setup-android@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       - if: contains(matrix.project.checkSetup, 'android-ndk')
         working-directory: src
         run: sdkmanager "ndk;$(jq -r '.targetDefaults.build.metadata.toolchain.android.ndk' nx.json)"
@@ -277,7 +277,7 @@ jobs:
         working-directory: src
         run: pnpm install --frozen-lockfile ${{ env.SOURCE != '' && '--filter .' || '' }}
       - if: env.SOURCE == 'train'
-        uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: train-tarballs
           path: ${{ runner.temp }}/train-tarballs
@@ -312,10 +312,21 @@ jobs:
           TARGETS: ${{ matrix.project.jsBuild && 'build,' || '' }}lint,typecheck,test:unit,verify:generated,verify:deps
         run: node scripts/ci/checks-source.mjs check "$SOURCE" "$DIR" "$PROJECT" "$TARGETS" "$RUNNER_TEMP/train-tarballs"
       # A package whose test:unit names the published source also checks against npm on its release branch and a dispatch.
+      # The version match keeps release-sdk-tools-* from counting as an sdk release branch.
+      - name: release branch
+        id: release
+        if: contains(matrix.project.sources, 'published') && needs.train.outputs.source == ''
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          SLUG: ${{ matrix.project.slug }}
+        run: |
+          if [[ "$BASE_REF" =~ ^release-${SLUG}-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "own=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: checks (published)
         if: >-
           contains(matrix.project.sources, 'published') && needs.train.outputs.source == '' &&
-          (github.event_name == 'workflow_dispatch' || startsWith(github.base_ref, format('release-{0}-', matrix.project.slug)))
+          (github.event_name == 'workflow_dispatch' || steps.release.outputs.own == 'true')
         working-directory: src
         env:
           DIR: ${{ matrix.project.dir }}

@@ -179,6 +179,15 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { ctxSize: 4096, tools: true }
   },
 
+  // Pythonic tool calls (LFM2): the `llm-dspark` file, so no leg downloads more.
+  'tools-pythonic': {
+    on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
+    modelSrc:
+      'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+    type: 'llamacpp-completion',
+    config: { ctxSize: 4096, tools: true }
+  },
+
   'tools-gemma4': {
     on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
     constant: { $const: 'GEMMA4_2B_MULTIMODAL_Q4_K_M' },
@@ -213,7 +222,7 @@ export const RESOURCE_TABLE: ResourceTable = {
 
   doctr: {
     on: ['desktop', 'electron', 'snap'],
-    constant: { $const: 'OCR_DOCTR' },
+    constant: { $const: 'OCR_DOCTR_RECOGNIZER' },
     type: 'ggml-ocr'
   },
 
@@ -589,33 +598,33 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   vision: {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 4096,
       imageNoUpscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-batch': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 2048,
       parallel: 2,
       imageNoUpscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-upscale': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 4096,
       imageNoUpscale: 'off',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 

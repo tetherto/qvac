@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Runs a command with the MSVC environment setup-cuda wrote to QVAC_MSVC_ENV_FILE (msvc-scope: file), so only that
-// command compiles with the CUDA-compatible toolset. Without the file the command runs unchanged.
+// Runs a command with the MSVC environment setup-cuda wrote to QVAC_MSVC_ENV_FILE (msvc-scope: file).
+// Contract jobs already activate the same pinned tools; this also supports explicit environment files locally.
+// Without the file the command runs unchanged.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'

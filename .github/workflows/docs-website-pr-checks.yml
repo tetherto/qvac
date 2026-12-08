@@ -59,11 +59,11 @@ jobs:
 
       # Into main: the pull request's own tree. Into a release branch: main's
       # site, with the pull request checked out beside it under `pr/`.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ steps.target.outputs.release == 'true' && 'main' || '' }}
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         if: steps.target.outputs.release == 'true'
         with:
           path: pr
@@ -134,7 +134,7 @@ jobs:
     name: Lines held in place
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # The diff needs both ends; the default depth of 1 has neither.
           fetch-depth: 0

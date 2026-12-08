@@ -7,7 +7,7 @@ import Hyperdrive from 'hyperdrive'
 import type { Entry } from 'hyperdrive'
 import { type Readable, type Writable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   getModelsCacheDir,
   generateShortHash,
@@ -72,7 +72,7 @@ interface ProgressContext {
 }
 
 function getCorestoreDir(hyperdriveKey: string): string {
-  return getQvacPath('corestore', hyperdriveKey)
+  return getRunPath('corestore', hyperdriveKey)
 }
 
 async function setupHyperdrive(
@@ -117,6 +117,16 @@ async function setupHyperdrive(
   })
 
   return { corestore, drive, swarm, corestoreDir }
+}
+
+// A seeded store stays open after its download, until the engine closes it.
+const seeding = new Set<HyperdriveSetup>()
+
+/** Close the stores kept open for seeding. Used by engine shutdown, before the run folder is released. */
+export async function closeSeedingHyperdrives(): Promise<void> {
+  const setups = [...seeding]
+  seeding.clear()
+  await Promise.allSettled(setups.map((setup) => cleanupHyperdrive(setup)))
 }
 
 async function cleanupHyperdrive(setup: HyperdriveSetup): Promise<void> {
@@ -334,6 +344,8 @@ async function downloadSingleFileToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial file if user explicitly requested clearCache
@@ -678,6 +690,8 @@ async function downloadShardedFilesToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial files if user explicitly requested clearCache

@@ -1,5 +1,5 @@
 ---
-title: API Summary — v0.25.x (latest)
+title: API Summary — v0.26.x (latest)
 sidebarTitle: API
 icon: BookA
 description: One-page reference of all public functions and objects exported by @qvac/sdk
@@ -14,7 +14,7 @@ description: One-page reference of all public functions and objects exported by 
 > **Fields intentionally omitted**: parameter descriptions, return field descriptions
 > (covered by IDE hover and `.d.ts` declarations).
 >
-> **Scope**: 57 functions in `packages/sdk/client/api/` plus the `profiler` object.
+> **Scope**: 58 functions in `packages/sdk/client/api/` plus the `profiler` object.
 
 ---
 
@@ -62,7 +62,7 @@ pipeline of `flow-edit` and `repaint` operations, executed in array order.
 **Signature**:
 
 ```ts
-function audioEdit(params: AudioEditClientParams, options?: RPCOptions): AudioGenResult;
+function audioEdit(params: { augmentCaptionWithMetadata?: boolean; bpm?: number; dcwEnabled?: boolean; dcwHighScaler?: number; dcwScaler?: number; inferenceSteps?: number; keyScale?: string; modelId: string; operations: ({ from: { caption: string; lyrics?: string }; nAvg?: number; nMax?: number; nMin?: number; to: { caption: string; lyrics?: string }; type: "flow-edit" } | { caption: string; end?: number; lyrics?: string; mode?: "conservative" | "balanced" | "aggressive"; start: number; strength?: number; type: "repaint" })[]; outputFormat?: "wav" | "flac" | "alac" | "aiff" | "caf" | "m4a" | "aac" | "opus" | "ogg" | "ac3" | "wma" | "mp2"; referenceAudio?: string | Uint8Array<ArrayBuffer>; seed?: number; shift?: number; sourceAudio: string | Uint8Array<ArrayBuffer>; timeSignature?: string; vocalLanguage?: string } & LegacyAudioGenParams, options?: RPCOptions): AudioGenResult;
 ```
 
 **Example**:
@@ -81,7 +81,7 @@ const run = audioEdit({
   seed: 22883,
   referenceAudio: "/path/to/reference.wav",
   bpm: 120,
-  keyscale: "C minor",
+  keyScale: "C minor",
 });
 stopButton.onclick = () => cancel({ requestId: run.requestId });
 const { pcm, sampleRate, channels, bitsPerSample } = await run.audio;
@@ -96,7 +96,7 @@ Generates PCM audio using a loaded AudioGen model.
 **Signature**:
 
 ```ts
-function audioGen(params: AudioGenClientParams, options?: RPCOptions): AudioGenResult;
+function audioGen(params: { audioCodes?: number[] | Int32Array<ArrayBuffer>; audioCoverStrength?: number; augmentCaptionWithMetadata?: boolean; bpm?: number; caption: string; cfgScale?: number; computeQualityScore?: boolean; coverNoiseStrength?: number; dcwEnabled?: boolean; dcwHighScaler?: number; dcwScaler?: number; duration?: number; generateLrc?: boolean; guidanceScale?: number; inferenceSteps?: number; keyScale?: string; lmCfgScale?: number; lmPhase1?: boolean; lmTemperature?: number; lmTopK?: number; lmTopP?: number; lyrics?: string; maxFrames?: number; modelId: string; normalizeLoudness?: boolean; outputFormat?: "wav" | "flac" | "alac" | "aiff" | "caf" | "m4a" | "aac" | "opus" | "ogg" | "ac3" | "wma" | "mp2"; referenceAudio?: string | Uint8Array<ArrayBuffer>; rewriteQuery?: boolean; seed?: number; shift?: number; simpleMode?: boolean; sourceAudio?: string | Uint8Array<ArrayBuffer>; taskType?: "text2music" | "cover-nofsq" | "lego"; timeSignature?: string; track?: "vocals" | "backing_vocals" | "drums" | "bass" | "guitar" | "keyboard" | "percussion" | "strings" | "synth" | "fx" | "brass" | "woodwinds"; vocalLanguage?: string } & LegacyAudioGenParams, options?: RPCOptions): AudioGenResult;
 ```
 
 **Example**:
@@ -221,7 +221,7 @@ function audioUnderstand(params: AudioUnderstandClientParams, options?: RPCOptio
 ```ts
 const run = audioUnderstand({ modelId, sourceAudio: "/path/to/song.wav" });
 stopButton.onclick = () => cancel({ requestId: run.requestId });
-const { caption, bpm, keyscale, timesignature, audioCodes } = await run.description;
+const { caption, bpm, keyScale, timeSignature, audioCodes } = await run.description;
 
 // The recovered codes re-synthesize the same piece without re-running the LM.
 const remake = audioGen({ modelId, caption: "the same song, brighter mix", audioCodes });
@@ -257,7 +257,7 @@ complete text. Accepts either a `.bin` file path or a raw neural buffer.
 **Signature**:
 
 ```ts
-function bciTranscribe(params: any, options?: RPCOptions): Promise<TranscribeSegment[]> & { requestId: string };
+function bciTranscribe(params: BciTranscribeClientParams & { metadata: true }, options?: RPCOptions): Promise<TranscribeSegment[]> & { requestId: string };
 ```
 
 #### Overload 2
@@ -287,7 +287,7 @@ will throw a `TranscriptionFailedError`.
 **Signature**:
 
 ```ts
-function bciTranscribeStream(params: any, options?: RPCOptions): Promise<BciTranscribeStreamMetadataSession>;
+function bciTranscribeStream(params: BciTranscribeStreamClientParams & { metadata: true }, options?: RPCOptions): Promise<BciTranscribeStreamMetadataSession>;
 ```
 
 #### Overload 2
@@ -318,7 +318,7 @@ the model was loaded with `modelConfig.tools: true`.
 `completion()`.
 Media content parts are not supported.
 The count uses every supplied tool and the load-time reasoning setting. A named
-`generationParams.tool_choice` or `generationParams.reasoning_budget` override on
+`generationParams.toolChoice` or `generationParams.reasoningBudget` override on
 `completion()` can render a different prompt.
 
 **Signature**:
@@ -404,6 +404,31 @@ const jpeg = fs.readFileSync("photo.jpg");
 const results = await classify({ modelId, image: jpeg });
 // [ { label: "food", confidence: 0.93 }, { label: "other", confidence: 0.05 }, ... ]
 await unloadModel({ modelId });
+```
+
+---
+
+### `cleanupStorage`
+
+Lists the apps that keep storage in this home, with the models each links and
+when it last ran, and removes what a user no longer wants. Model files are
+shared by every app, so a model leaves the disk only once no app links it.
+
+**Signature**:
+
+```ts
+function cleanupStorage(params?: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: { appName: string; current: boolean; folder: string; lastRunAt?: string; models: { bytes: number; model: string; modelsDir?: string }[]; running: boolean }[]; partials: number; removed: string[]; skipped: { appName?: string; model?: string; reason: "running" | "in-use" | "downloading" }[]; unlinked: { bytes: number; model: string; modelsDir?: string }[] }>;
+```
+
+**Throws**:
+
+- `QvacErrorBase` — When the server reports a cleanup failure (`CleanupStorageFailedError`).
+
+**Example**:
+```ts
+const { apps } = await cleanupStorage();
+await cleanupStorage({ action: "removeApp", appName: "old-app" });
+await cleanupStorage({ action: "removeModel", model: apps[0].models[0].model });
 ```
 
 ---
@@ -568,7 +593,7 @@ Deletes KV cache files, or a registry model's cached download.
 **Signature**:
 
 ```ts
-function deleteCache(params: { all: true } | { auto: true } | { kvCacheKey: string; modelId?: string } | { modelSrc: string }, options?: RPCOptions): Promise<{ success: any }>;
+function deleteCache(params: { all: true } | { auto: true } | { kvCacheKey: string; modelId?: string } | { modelSrc: string }, options?: RPCOptions): Promise<{ success: boolean }>;
 ```
 
 **Throws**:
@@ -602,7 +627,7 @@ Generates images using a loaded diffusion model.
 **Signature**:
 
 ```ts
-function diffusion(params: DiffusionClientParams, options?: RPCOptions): DiffusionResult;
+function diffusion(params: LegacyDiffusionClientParams, options?: RPCOptions): DiffusionResult;
 ```
 
 **Throws**:
@@ -610,8 +635,8 @@ function diffusion(params: DiffusionClientParams, options?: RPCOptions): Diffusi
 - `InferenceCancelledError` — The run's promises reject and progress stream throws when an active generation is cancelled.
 - `RequestRejectedByPolicyError` — The run rejects when another image or video generation owns the model.
 
-Supports txt2img without input images, img2img via `init_image`,
-and ordered multi-reference editing via `init_images` on supported models.
+Supports txt2img without input images, img2img via `initImage`,
+and ordered multi-reference editing via `initImages` on supported models.
 
 **Example**:
 ```ts
@@ -622,25 +647,25 @@ fs.writeFileSync("output.png", buffers[0]);
 
 // img2img (SD/SDXL — SDEdit)
 const initImage = fs.readFileSync("input.png");
-const { outputs } = diffusion({ modelId, prompt: "oil painting style", init_image: initImage, strength: 0.7 });
+const { outputs } = diffusion({ modelId, prompt: "oil painting style", initImage: initImage, strength: 0.7 });
 
 // img2img (FLUX.2 — in-context conditioning)
 // IMPORTANT: FLUX.2 img2img requires `prediction: "flux2_flow"` to be set on the
 // model config at loadModel time (e.g. `loadModel(src, { modelType: "diffusion",
 // modelConfig: { prediction: "flux2_flow" } })`).
-const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", init_image: initImage });
+const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", initImage: initImage });
 
 // FLUX.2 multi-reference fusion
 // IMPORTANT: requires the model loaded with `modelConfig: { prediction: "flux2_flow" }`
 // and a Qwen3 text encoder via `llmModelSrc` (same loadModel requirements as the
-// FLUX.2 img2img example above). `init_image` and `init_images` are mutually
+// FLUX.2 img2img example above). `initImage` and `initImages` are mutually
 // exclusive — pass one or the other, not both.
 const refA = fs.readFileSync("scientist-a.jpg");
 const refB = fs.readFileSync("scientist-b.jpg");
 const { outputs } = diffusion({
   modelId,
   prompt: "a portrait using most visual traits from @image1 and the eyes from @image2",
-  init_images: [refA, refB],
+  initImages: [refA, refB],
   width: 768,
   height: 768,
 });
@@ -650,12 +675,12 @@ const { outputs } = diffusion({
 const { outputs: flux3Edit } = diffusion({
   modelId,
   prompt: "Place the subject in a lush garden, preserving its appearance.",
-  init_images: [refA],
+  initImages: [refA],
   width: 512,
   height: 512,
   steps: 16,
-  cfg_scale: 1,
-  sampling_method: "euler",
+  cfgScale: 1,
+  samplingMethod: "euler",
 });
 
 // Qwen-Image-2.1 reference editing. Load the matching Qwen3-VL encoder,
@@ -663,25 +688,39 @@ const { outputs: flux3Edit } = diffusion({
 const { outputs: edited } = diffusion({
   modelId,
   prompt: "Place the two referenced people together in one office.",
-  init_images: [refA, refB],
+  initImages: [refA, refB],
   width: 512,
   height: 512,
   steps: 30,
-  cfg_scale: 6,
-  sampling_method: "euler",
+  cfgScale: 6,
+  samplingMethod: "euler",
   seed: 42,
+});
+
+// Fibo 2.0 Edit Turbo reference editing. Load the Qwen3-VL 4B encoder, its
+// vision projector, and the FLUX.2 VAE. Pass one reference as `initImage`
+// or two to four ordered references as `initImages`.
+const { outputs: fiboEdit } = diffusion({
+  modelId,
+  prompt: "Change the jacket to dark burgundy. Preserve the face and background.",
+  initImage: refA,
+  width: 512,
+  height: 512,
+  steps: 4,
+  cfgScale: 1,
+  samplingMethod: "euler",
 });
 
 // LoRA adapter for this generation (absolute path required).
 // Persistence across subsequent diffusion() calls is controlled at
-// loadModel time via `modelConfig.lora_apply_mode`.
+// loadModel time via `modelConfig.loraApplyMode`.
 const { outputs } = diffusion({
   modelId,
   prompt: "a watercolor cat",
   lora: "/home/user/loras/watercolor.safetensors",
 });
 
-// ESRGAN upscale; requires the model to be loaded with `modelConfig.upscaler.model_src` set.
+// ESRGAN upscale; requires the model to be loaded with `modelConfig.upscaler.modelSrc` set.
 const { outputs: singleOutputs } = diffusion({
   modelId,
   prompt: "a fox portrait",
@@ -783,7 +822,7 @@ Embeds one input supported by the loaded model.
 **Signature**:
 
 ```ts
-function embed(params: { input: EmbedClientInput; inputs?: undefined; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[]>;
+function embed(params: { input: string | (string | { media: { type: "base64"; value: string } | { type: "filePath"; value: string } })[] | { channels?: 3; height?: number; image: Uint8Array<ArrayBuffer>; width?: number }; inputs?: undefined; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[]>;
 ```
 
 **Throws**:
@@ -828,7 +867,7 @@ Embeds each text or ordered text/media input.
 **Signature**:
 
 ```ts
-function embed(params: { input?: undefined; inputs: EmbedInput[]; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[][]>;
+function embed(params: { input?: undefined; inputs: (string | (string | { media: { type: "base64"; value: string } | { type: "filePath"; value: string } })[])[]; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[][]>;
 ```
 
 **Throws**:
@@ -1078,7 +1117,7 @@ Invoke a streaming plugin handler.
 **Signature**:
 
 ```ts
-function invokePluginStream(options: InvokePluginOptions<TParams>, rpcOptions?: RPCOptions): AsyncGenerator<TResponse, any, any> & { requestId: string };
+function invokePluginStream(options: InvokePluginOptions<TParams>, rpcOptions?: RPCOptions): AsyncGenerator<TResponse> & { requestId: string };
 ```
 
 **Throws**:
@@ -1108,7 +1147,7 @@ function loadModel(options: LoadModelDescriptorParam<S>, rpcOptions?: RPCOptions
 
 **Example**:
 ```ts
-await loadModel({ modelSrc: LLAMA_3_2_1B_INST_Q4_0, modelConfig: { ctx_size: 2048 } });
+await loadModel({ modelSrc: LLAMA_3_2_1B_INST_Q4_0, modelConfig: { ctxSize: 2048 } });
 await loadModel({ modelSrc: WHISPER_TINY });
 ```
 
@@ -1139,7 +1178,7 @@ function loadModel(options: LoadModelOptions, rpcOptions?: RPCOptions): Promise<
 const localModelId = await loadModel({
   modelSrc: "/home/user/models/llama-7b.gguf",
   modelType: "llamacpp-completion",
-  modelConfig: { ctx_size: 2048 }
+  modelConfig: { ctxSize: 2048 }
 });
 
 // Local file path - relative path
@@ -1152,7 +1191,7 @@ const relativeModelId = await loadModel({
 const hyperdriveId = await loadModel({
   modelSrc: "pear://<hyperdrive-key>/llama-7b.gguf",
   modelType: "llamacpp-completion",
-  modelConfig: { ctx_size: 2048 }
+  modelConfig: { ctxSize: 2048 }
 });
 
 // Remote HTTP/HTTPS URL with progress tracking
@@ -1169,7 +1208,7 @@ const multimodalId = await loadModel({
   modelSrc: "https://huggingface.co/.../main-model.gguf",
   modelType: "llamacpp-completion",
   modelConfig: {
-    ctx_size: 512,
+    ctxSize: 512,
     projectionModelSrc: "https://huggingface.co/.../projection-model.gguf"
   },
   onProgress: (progress) => {
@@ -1332,7 +1371,6 @@ function modelRegistryGetModel(registryPath: string, registrySource: string, opt
 **Throws**:
 
 - `ModelRegistryModelNotFoundError` — When the registry has no model at this source and path.
-- `ModelRegistryBusyError` — When another QVAC process kept the registry for longer than the query waits.
 - `ModelRegistryQueryFailedError` — When the registry query fails.
 
 ---
@@ -1349,7 +1387,6 @@ function modelRegistryList(options?: RPCOptions): RegistryQuery<ModelRegistryEnt
 
 **Throws**:
 
-- `ModelRegistryBusyError` — When another QVAC process kept the registry for longer than the query waits.
 - `ModelRegistryQueryFailedError` — When the registry query fails.
 
 ---
@@ -1361,12 +1398,11 @@ Searches the model registry with optional filters for model type, engine, and qu
 **Signature**:
 
 ```ts
-function modelRegistrySearch(params: ModelRegistrySearchParams, options?: RPCOptions): RegistryQuery<ModelRegistryEntry[]>;
+function modelRegistrySearch(params?: ModelRegistrySearchParams, options?: RPCOptions): RegistryQuery<ModelRegistryEntry[]>;
 ```
 
 **Throws**:
 
-- `ModelRegistryBusyError` — When another QVAC process kept the registry for longer than the query waits.
 - `ModelRegistryQueryFailedError` — When the registry query fails.
 
 ---
@@ -1378,7 +1414,7 @@ Performs Optical Character Recognition (OCR) on an image to extract text.
 **Signature**:
 
 ```ts
-function ocr(params: OCRClientParams, options?: RPCOptions): { blocks: Promise<OCRTextBlock[]>; blockStream: AsyncGenerator<OCRTextBlock[]>; requestId: string; stats: Promise<any> };
+function ocr(params: OCRClientParams, options?: RPCOptions): { blocks: Promise<{ bbox?: [number, number, number, number]; confidence?: number; text: string }[]>; blockStream: AsyncGenerator<{ bbox?: [number, number, number, number]; confidence?: number; text: string }[]>; requestId: string; stats: Promise<{ detectionTime?: number; recognitionTime?: number; totalTime?: number } | undefined> };
 ```
 
 **Example**:
@@ -1386,7 +1422,7 @@ function ocr(params: OCRClientParams, options?: RPCOptions): { blocks: Promise<O
 // Load an OCR model first. Registry GGUF models resolve their pipeline
 // and detector automatically:
 //   EasyOCR (default): OCR_LATIN  (CRAFT detector auto-derived)
-//   DocTR:             OCR_DOCTR  (DBNet detector auto-derived)
+//   DocTR:             OCR_DOCTR_RECOGNIZER  (DBNet detector auto-derived)
 const modelId = await loadModel({
   modelSrc: OCR_LATIN.src,
   modelType: MODEL_TYPES.ggmlOcr,
@@ -1472,7 +1508,7 @@ Cancel a pending start with its promise.requestId.
 **Signature**:
 
 ```ts
-function startRpcServer(options: StartRpcServerOptions, rpcOptions?: RPCOptions): Promise<RpcServerInfo> & { requestId: string };
+function startRpcServer(options?: StartRpcServerOptions, rpcOptions?: RPCOptions): Promise<RpcServerInfo> & { requestId: string };
 ```
 
 ---
@@ -1667,7 +1703,7 @@ Has 2 overloads.
 **Signature**:
 
 ```ts
-function transcribe(params: any, options?: RPCOptions): TranscribeCall<TranscribeSegment[]>;
+function transcribe(params: TranscribeClientParams & { metadata: true }, options?: RPCOptions): TranscribeCall<TranscribeSegment[]>;
 ```
 
 #### Overload 2
@@ -1687,7 +1723,7 @@ removed in the next major version.
 Streaming transcription with upfront audio: sends full audio, yields text
 chunks as they arrive.
 
-Has 5 overloads.
+Has 6 overloads.
 
 #### Overload 1 — Upfront audio (deprecated)
 > ⚠️ **Deprecated**: Pass audio via `transcribe()` instead. This overload will be
@@ -1699,7 +1735,7 @@ chunks as they arrive.
 **Signature**:
 
 ```ts
-function transcribeStream(params: any, options?: RPCOptions): AsyncGenerator<TranscribeSegment>;
+function transcribeStream(params: TranscribeClientParams & { metadata: true }, options?: RPCOptions): AsyncGenerator<TranscribeSegment>;
 ```
 
 #### Overload 2 — Upfront audio (deprecated)
@@ -1726,7 +1762,7 @@ time will throw a `TranscriptionFailedError`.
 **Signature**:
 
 ```ts
-function transcribeStream(params: any, options?: RPCOptions): Promise<TranscribeStreamConversationSession>;
+function transcribeStream(params: TranscribeStreamClientParams & { emitVadEvents: true }, options?: RPCOptions): Promise<TranscribeStreamConversationSession>;
 ```
 
 #### Overload 4 — Upfront audio (deprecated)
@@ -1739,10 +1775,23 @@ chunks as they arrive.
 **Signature**:
 
 ```ts
-function transcribeStream(params: any, options?: RPCOptions): Promise<TranscribeStreamMetadataSession>;
+function transcribeStream(params: TranscribeStreamClientParams & { parakeetStreamingConfig: { chunkLeftContextMs?: number; chunkMs?: number; chunkRightContextMs?: number; diarizationMinSegmentMs?: number; diarizationThreshold?: number; emitEnergyVad?: boolean; emitPartials?: boolean; emitSpeakerVad?: boolean; energyVadHangoverMs?: number; energyVadThresholdDb?: number; energyVadWindowMs?: number; fifoLen?: number; historyMs?: number; leftContextMs?: number; rightLookaheadMs?: number; spkCacheEnable?: boolean; spkCacheLen?: number; spkCacheUpdatePeriod?: number } }, options?: RPCOptions): Promise<TranscribeStreamConversationSession>;
 ```
 
 #### Overload 5 — Upfront audio (deprecated)
+> ⚠️ **Deprecated**: Pass audio via `transcribe()` instead. This overload will be
+removed in the next major version.
+
+Streaming transcription with upfront audio: sends full audio, yields text
+chunks as they arrive.
+
+**Signature**:
+
+```ts
+function transcribeStream(params: TranscribeStreamClientParams & { metadata: true }, options?: RPCOptions): Promise<TranscribeStreamMetadataSession>;
+```
+
+#### Overload 6 — Upfront audio (deprecated)
 > ⚠️ **Deprecated**: Pass audio via `transcribe()` instead. This overload will be
 removed in the next major version.
 
@@ -1765,7 +1814,7 @@ Supports both NMT (Neural Machine Translation) and LLM models.
 **Signature**:
 
 ```ts
-function translate(params: TranslateClientParams, options?: RPCOptions): { requestId: string; stats: Promise<any>; text: Promise<string>; tokenStream: AsyncGenerator<string>; translations: Promise<string[]> };
+function translate(params: TranslateClientParams, options?: RPCOptions): { requestId: string; stats: Promise<{ cacheTokens?: number; decodeTime?: number; encodeTime?: number; timeToFirstToken?: number; tokensPerSecond?: number; totalTime?: number; totalTokens?: number } | undefined>; text: Promise<string>; tokenStream: AsyncGenerator<string>; translations: Promise<string[]> };
 ```
 
 **Throws**:
@@ -1858,7 +1907,7 @@ function upscale(params: UpscaleClientParams, options?: RPCOptions): UpscaleResu
 ```ts
 const modelId = await loadModel(REALESRGAN_X4PLUS_ANIME_6B, {
   modelType: "diffusion",
-  modelConfig: { mode: "upscale", upscaler: { tile_size: 128 } },
+  modelConfig: { mode: "upscale", upscaler: { tileSize: 128 } },
 });
 const pngBytes = fs.readFileSync("input.png");
 const { outputs, stats } = upscale({ modelId, image: pngBytes, repeats: 2 });
@@ -1876,7 +1925,7 @@ Generates a video using a loaded video diffusion model.
 **Signature**:
 
 ```ts
-function video(params: VideoClientParams, options?: RPCOptions): VideoResult;
+function video(params: LegacyVideoClientParams, options?: RPCOptions): VideoResult;
 ```
 
 **Examples**:
@@ -1887,7 +1936,7 @@ const { outputs, stats } = video({
   prompt: "a cat surfing a wave at sunset",
   width: 480,
   height: 832,
-  video_frames: 17, // must satisfy (4*k + 1)
+  videoFrames: 17, // must satisfy (4*k + 1)
   fps: 16,
 });
 const buffers = await outputs;
@@ -1912,7 +1961,7 @@ const { outputs } = video({
   modelId,
   mode: "img2vid",
   prompt: "the subject slowly turns and smiles, cinematic lighting",
-  init_image: firstFrame,
+  initImage: firstFrame,
   strength: 0.85,
 });
 ```
@@ -1923,12 +1972,12 @@ const { outputs } = video({
   modelId,
   mode: "img2vid",
   prompt: "A sailboat glides across a calm bay as the camera follows it.",
-  init_image: firstFrame,
+  initImage: firstFrame,
   width: 864,
   height: 480,
-  video_frames: 22,
+  videoFrames: 22,
   fps: 24,
-  cfg_scale: 1,
+  cfgScale: 1,
 });
 fs.writeFileSync("h3-output.avi", (await outputs)[0]);
 ```
@@ -1940,7 +1989,7 @@ const { outputs } = video({
   modelId,
   mode: "txt2vid",
   prompt: "smooth transition between scenes",
-  control_frames: [frameA, frameB],
+  controlFrames: [frameA, frameB],
 });
 ```
 
@@ -1951,13 +2000,13 @@ const { outputs } = video({
   mode: "txt2vid",
   prompt: "Reference sheet: a red-haired explorer. Generated video: the explorer crosses a snowy ridge.",
   lora: "/absolute/path/to/ltx-2-ingredients.safetensors",
-  lora_strength: 1.37,
-  stg_scale: 1,
-  stg_block: 29,
-  reference_images: [referenceSheet],
-  reference_attention_strength: 1,
-  reference_downscale_factor: 1,
-  video_frames: 217,
+  loraStrength: 1.37,
+  stgScale: 1,
+  stgBlock: 29,
+  referenceImages: [referenceSheet],
+  referenceAttentionStrength: 1,
+  referenceDownscaleFactor: 1,
+  videoFrames: 217,
   scheduler: "ltx2",
 });
 const buffers = await outputs;
@@ -2025,7 +2074,7 @@ state tensor (`max_state_dim` = 32 by default).
 **Signature**:
 
 ```ts
-function vlaPadState(state: ArrayLike<number>, targetDim: number): Float32Array;
+function vlaPadState(state: ArrayLike<number>, targetDim?: number): Float32Array;
 ```
 
 **Throws**:
@@ -2047,7 +2096,7 @@ the reference smolvla.cpp behavior.
 **Signature**:
 
 ```ts
-function vlaPreprocessImage(pixels: PixelsInput, width: number, height: number, opts: VlaPreprocessImageOptions): Float32Array;
+function vlaPreprocessImage(pixels: PixelsInput, width: number, height: number, opts?: VlaPreprocessImageOptions): Float32Array;
 ```
 
 **Throws**:
@@ -2120,7 +2169,7 @@ runs to completion. Await the result before unloading the model.
 **Signature**:
 
 ```ts
-function worldCreateScene(params: any, options?: RPCOptions): WorldSceneResultWithPack;
+function worldCreateScene(params: Omit<{ height?: number; image: string; modelId: string; prompt: string; requestId?: string; returnPack?: boolean; width?: number }, "requestId" | "image"> & { image: Uint8Array } & { returnPack: true }, options?: RPCOptions): WorldSceneResultWithPack;
 ```
 
 **Throws**:
@@ -2196,7 +2245,7 @@ runs to completion. Await the result before unloading the model.
 **Signature**:
 
 ```ts
-function worldCreateScene(params: any, options?: RPCOptions): WorldSceneResult;
+function worldCreateScene(params: Omit<{ height?: number; image: string; modelId: string; prompt: string; requestId?: string; returnPack?: boolean; width?: number }, "requestId" | "image"> & { image: Uint8Array } & { returnPack?: false }, options?: RPCOptions): WorldSceneResult;
 ```
 
 **Throws**:
@@ -2416,7 +2465,7 @@ const profiler: {
   exportSummary(): string;
   exportTable(): string;
   getAggregates(): Record<string, AggregatedStats>;
-  getConfig(): ResolvedProfilerConfig;
+  getConfig(): controller.ResolvedProfilerConfig;
   isEnabled(): boolean;
   onRecord(callback: (event: ProfilingEvent) => void): () => void;
 };
@@ -2494,6 +2543,7 @@ and read `error.code` / `error.cause`. Code ranges:
 | `REACT_NATIVE_BARE_KIT_UNSUPPORTED` | 50620 | The react-native worker bundle needs react-native-bare-kit …; found …. |
 | `BUNDLE_FAILED` | 50621 | Bundling the worker failed\\n\\n Entry file: …\\n Reason: … |
 | `BUNDLE_TARGET_NOT_INSTALLED` | 50622 | The … target needs …, which the project does not have. Install it and run the bundle again. |
+| `BUNDLE_TARGET_UNSUPPORTED` | 50623 | The … target needs … …; found …. |
 | `PROFILER_INVALID_CAPACITY` | 50800 | Profiler invalid capacity |
 
 ### Server errors
@@ -2570,7 +2620,8 @@ and read `error.code` / `error.cause`. Code ranges:
 | `CACHE_DIR_NOT_WRITABLE` | 53203 | Cache directory is not writable: …… |
 | `INVALID_SEED_FROM_PARAMS` | 53204 | seedFrom needs a caller-managed kvCache key other than itself |
 | `KV_CACHE_SEED_SOURCE_NOT_FOUND` | 53205 | No cache named "…" exists for model "…" with this system prompt |
-| `KV_CACHE_SEED_SHARING_DISABLED` | 53206 | seedFrom has no effect on model "…": it was not loaded with cache_share_across_keys true |
+| `KV_CACHE_SEED_SHARING_DISABLED` | 53206 | seedFrom has no effect on model "…": it was not loaded with cacheShareAcrossKeys true |
+| `CLEANUP_STORAGE_FAILED` | 53207 | Failed to clean up storage… |
 | `SET_CONFIG_FAILED` | 53350 | Failed to set config… |
 | `CONFIG_ALREADY_SET` | 53351 | Config has already been set and is immutable. Config can only be set once during SDK initialization. |
 | `FFMPEG_NOT_AVAILABLE` | 53500 | FFmpeg is not available on this system |

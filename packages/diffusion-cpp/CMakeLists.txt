@@ -37,6 +37,7 @@ set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/../../vcpkg-overlays/tri
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../vcpkg-overlays/toolchains/export-bare-make-env.cmake")
 
 project(inference-addon-sd C CXX)
+qvac_use_windows_shared_crt()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_compile_options(-stdlib=libc++)
@@ -80,6 +81,7 @@ endif()
 # sync with "#host-addon" in package.json and SLICE_DEFINITIONS in
 # scripts/ci/slice-platform-packages.mjs.
 bare_target(bare_target_value)
+qvac_install_windows_runtime("${bare_target_value}")
 if(bare_target_value MATCHES "^ios-")
   set(module_name "qvac__diffusion-cpp-ios")
 else()
@@ -127,6 +129,13 @@ if(GGML_BACKEND_DL AND WIN32 AND NOT BACKEND_DL_EXPORTS)
 endif()
 
 add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS ${BACKEND_DL_EXPORTS})
+if(SD_CUDA AND bare_target_value STREQUAL "linux-arm64")
+  install(FILES
+    "${VCPKG_INSTALLED_PATH}/share/ggml/flash-attention.txt"
+    "${VCPKG_INSTALLED_PATH}/share/ggml/cutlass-spark.txt"
+    DESTINATION "${bare_target_value}/${module_name}")
+endif()
+
   set(ADDON_SOURCES
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/handlers/SdCtxHandlers.cpp

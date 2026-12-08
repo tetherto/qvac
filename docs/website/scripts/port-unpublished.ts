@@ -8,7 +8,8 @@
  *
  * The development line of the SDK, the CLI and RAG used to live in
  * `docs/website/content/_unpublished/{sdk,cli,rag}/next/`. It now lives in
- * each package's documentation root, `packages/{sdk,cli,rag}/docs/users/`. A
+ * each package's documentation root: `packages/sdk/docs/users/`,
+ * `packages/sdk-tools/docs/users/` and `packages/rag/docs/users/`. A
  * change made to the old folder between `<from>` and `<to>` is applied to the
  * new one with a three-way merge, so only a line both sides edited conflicts.
  *
@@ -26,7 +27,7 @@ import * as path from 'node:path'
 const MONOREPO = path.resolve(import.meta.dirname, '..', '..', '..')
 const MOVES: ReadonlyArray<[string, string]> = [
   ['docs/website/content/_unpublished/sdk/next/', 'packages/sdk/docs/users/'],
-  ['docs/website/content/_unpublished/cli/next/', 'packages/cli/docs/users/'],
+  ['docs/website/content/_unpublished/cli/next/', 'packages/sdk-tools/docs/users/'],
   ['docs/website/content/_unpublished/rag/next/', 'packages/rag/docs/users/'],
 ]
 

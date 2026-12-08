@@ -377,19 +377,12 @@ async function resolveMossConfig(
   }
 }
 
-// The generic ggml backend-loading knobs, forwarded on `config` the same way
-// Supertonic's vulkanCacheDir already is. Parler, Audio8 and MOSS configs carry
-// no `openclCacheDir` (their native builders do not read it), so it is simply
-// absent for them. `backend` is the explicit native backend / device selector
-// every engine reads from `config`.
 function ggmlBackendConfig(config: {
   backend?: string | undefined
-  backendsDir?: string | undefined
   openclCacheDir?: string | undefined
 }) {
   return {
     ...(config.backend !== undefined ? { backend: config.backend } : {}),
-    ...(config.backendsDir !== undefined ? { backendsDir: config.backendsDir } : {}),
     ...(config.openclCacheDir !== undefined ? { openclCacheDir: config.openclCacheDir } : {})
   }
 }

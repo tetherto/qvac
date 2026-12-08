@@ -15,7 +15,7 @@ describe('porting the former unpublished content', () => {
         'diff --git a/packages/sdk/docs/users/index.mdx b/packages/sdk/docs/users/index.mdx',
         '--- a/packages/sdk/docs/users/index.mdx',
         '+++ b/packages/sdk/docs/users/index.mdx',
-        '+++ b/packages/cli/docs/users/index.mdx',
+        '+++ b/packages/sdk-tools/docs/users/index.mdx',
         '+++ b/packages/rag/docs/users/index.mdx',
       ].join('\n'),
     )

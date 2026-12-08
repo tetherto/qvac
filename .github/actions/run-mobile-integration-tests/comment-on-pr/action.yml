@@ -56,7 +56,7 @@ runs:
         && inputs.enabled == 'true'
         && github.event.pull_request.number
         && inputs.test-result != ''
-      uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # 7.1.1
+      uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       env:
         ADDON_NAME: ${{ inputs.addon-npm-name }}
         PLATFORM: ${{ inputs.platform }}
