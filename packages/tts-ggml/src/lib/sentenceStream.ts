@@ -80,6 +80,11 @@ export interface SentenceStreamContext {
   // replayed on every chunk's jobData so the native caches they key -- the T5
   // cross-KV, the encoded reference voice -- stay hot across the stream.
   jobFields?: JobFields;
+  /**
+   * Closes a text stream's source (calls its iterator's `return()`), so an
+   * abort releases a live source that is waiting for its next fragment.
+   */
+  closeSource?: () => void;
 }
 
 /** The error an aborted request fails with, as QvacResponse builds it. */
@@ -556,6 +561,7 @@ export class SentenceStreamer {
       if (context !== this.ctx) return;
       this.rejectActiveChunk(abortError(signal));
       this.ctx = null;
+      context.closeSource?.();
     };
     signal.addEventListener("abort", onAbort, { once: true });
     void response
@@ -585,16 +591,41 @@ export class SentenceStreamer {
     context: SentenceStreamContext,
     source: AsyncIterable<string>,
   ): Promise<void> {
+    const iterator = source[Symbol.asyncIterator]();
+    let closed = false;
+    const closeSource = (): void => {
+      if (closed) return;
+      closed = true;
+      try {
+        void Promise.resolve(iterator.return?.()).catch(() => {});
+      } catch {
+        // A source whose return() throws is closed as far as we can close it.
+      }
+    };
+    context.closeSource = closeSource;
+    // Iterated by hand rather than with for-await: an abort closes the source
+    // while next() is still pending, and the loop then stops without waiting
+    // for another fragment.
     try {
-      for await (const piece of source) {
-        if (context !== this.ctx) return;
-        const text = String(piece).trim();
+      while (true) {
+        const result = await iterator.next();
+        if (context !== this.ctx) {
+          closeSource();
+          return;
+        }
+        if (result.done) break;
+        const text = String(result.value).trim();
         if (text.length === 0) continue;
         context.chunks.push(text);
         context.chunkIdx = context.chunks.length - 1;
         await this.synthesizeChunk(context, text);
+        if (context !== this.ctx) {
+          closeSource();
+          return;
+        }
       }
     } catch (error) {
+      closed = true;
       this.abort(context, error);
       return;
     }

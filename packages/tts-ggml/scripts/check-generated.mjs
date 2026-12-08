@@ -72,41 +72,50 @@ const trackedGeneratedOutputs = trackedResult.stdout
 const generatedOutputs = [...new Set([...expectedOutputs, ...trackedGeneratedOutputs])].sort()
 
 // The outputs are rebuilt from scratch, so a stale file cannot pass for a
-// generated one; until the build has written them, a copy stands by to put
-// back. An output with no copy did not exist before the build, so a failed
-// build that emitted it anyway (tsc emits despite type errors) must not leave
-// it behind.
+// generated one. Every existing output is copied aside before any is removed;
+// if a copy fails, nothing has been deleted yet. An output that did not exist
+// before the build is recorded as absent, so a failed build that emitted it
+// anyway (tsc emits despite type errors) does not leave it behind, and a file
+// that merely lacks a copy is never mistaken for one.
 const snapshotRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-ggml-generated-'))
+const snapshotted = new Set()
+const absent = new Set()
+let removing = false
 let built = false
 try {
   for (const outputPath of generatedOutputs) {
     const outputFile = path.join(packageRoot, outputPath)
-    if (!fs.existsSync(outputFile)) continue
+    if (!fs.existsSync(outputFile)) {
+      absent.add(outputPath)
+      continue
+    }
     const snapshotFile = path.join(snapshotRoot, outputPath)
     fs.mkdirSync(path.dirname(snapshotFile), { recursive: true })
     fs.copyFileSync(outputFile, snapshotFile)
-    fs.rmSync(outputFile)
+    snapshotted.add(outputPath)
+  }
+  removing = true
+  for (const outputPath of snapshotted) {
+    fs.rmSync(path.join(packageRoot, outputPath))
   }
   const [command, args] = npmCommand(['run', 'build:ts'])
   const buildResult = run(command, args, { stdio: 'inherit' })
   if (buildResult.status !== 0) process.exitCode = buildResult.status ?? 1
   else built = true
 } finally {
-  if (!built) restoreOutputs()
+  if (removing && !built) restoreOutputs()
   fs.rmSync(snapshotRoot, { recursive: true, force: true })
 }
 if (!built) process.exit(process.exitCode || 1)
 
 function restoreOutputs () {
-  for (const outputPath of generatedOutputs) {
-    const snapshotFile = path.join(snapshotRoot, outputPath)
+  for (const outputPath of absent) {
+    fs.rmSync(path.join(packageRoot, outputPath), { force: true })
+  }
+  for (const outputPath of snapshotted) {
     const outputFile = path.join(packageRoot, outputPath)
-    if (!fs.existsSync(snapshotFile)) {
-      fs.rmSync(outputFile, { force: true })
-      continue
-    }
     fs.mkdirSync(path.dirname(outputFile), { recursive: true })
-    fs.copyFileSync(snapshotFile, outputFile)
+    fs.copyFileSync(path.join(snapshotRoot, outputPath), outputFile)
   }
 }
 

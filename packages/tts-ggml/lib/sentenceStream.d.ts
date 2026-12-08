@@ -36,6 +36,11 @@ export interface SentenceStreamContext {
     acc: StreamAccumulator;
     chunkResolver: ChunkResolver | null;
     jobFields?: JobFields;
+    /**
+     * Closes a text stream's source (calls its iterator's `return()`), so an
+     * abort releases a live source that is waiting for its next fragment.
+     */
+    closeSource?: () => void;
 }
 /** The error an aborted request fails with, as QvacResponse builds it. */
 export declare function abortError(signal: AbortSignal): Error;

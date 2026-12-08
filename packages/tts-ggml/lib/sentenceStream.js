@@ -385,6 +385,7 @@ class SentenceStreamer {
                 return;
             this.rejectActiveChunk(abortError(signal));
             this.ctx = null;
+            context.closeSource?.();
         };
         signal.addEventListener("abort", onAbort, { once: true });
         void response
@@ -411,19 +412,46 @@ class SentenceStreamer {
         this.ctx = null;
     }
     async driveText(context, source) {
+        const iterator = source[Symbol.asyncIterator]();
+        let closed = false;
+        const closeSource = () => {
+            if (closed)
+                return;
+            closed = true;
+            try {
+                void Promise.resolve(iterator.return?.()).catch(() => { });
+            }
+            catch {
+                // A source whose return() throws is closed as far as we can close it.
+            }
+        };
+        context.closeSource = closeSource;
+        // Iterated by hand rather than with for-await: an abort closes the source
+        // while next() is still pending, and the loop then stops without waiting
+        // for another fragment.
         try {
-            for await (const piece of source) {
-                if (context !== this.ctx)
+            while (true) {
+                const result = await iterator.next();
+                if (context !== this.ctx) {
+                    closeSource();
                     return;
-                const text = String(piece).trim();
+                }
+                if (result.done)
+                    break;
+                const text = String(result.value).trim();
                 if (text.length === 0)
                     continue;
                 context.chunks.push(text);
                 context.chunkIdx = context.chunks.length - 1;
                 await this.synthesizeChunk(context, text);
+                if (context !== this.ctx) {
+                    closeSource();
+                    return;
+                }
             }
         }
         catch (error) {
+            closed = true;
             this.abort(context, error);
             return;
         }

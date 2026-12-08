@@ -392,3 +392,38 @@ test('streaming: an abort stops the sentence accumulator pulling a live source',
   t.alike(native.dispatched, ['One.'], 'the buffered fragment is not flushed by the idle timer')
   await model.destroy()
 })
+
+test('streaming: an abort closes a source that is waiting for text, without accumulation', async (t) => {
+  const { model, native } = scriptedModel()
+  await model.load()
+  const { signal, abort } = abortable()
+  const source = {
+    pulls: 0,
+    closed: false,
+    waiting: [],
+    [Symbol.asyncIterator]() {
+      return {
+        next() {
+          source.pulls++
+          return new Promise((resolve) => source.waiting.push(resolve))
+        },
+        return() {
+          source.closed = true
+          return Promise.resolve({ value: undefined, done: true })
+        }
+      }
+    }
+  }
+  const response = await model.runStreaming(source, { signal, accumulateSentences: false })
+  await tick()
+  t.is(source.pulls, 1, 'the stream is waiting on the source')
+  abort()
+  t.ok(source.closed, 'the abort closes the source while next() is pending')
+  t.is(await settle(response), 'Caller aborted')
+  // A fragment that arrives after the abort is not synthesized.
+  source.waiting.shift()?.({ value: 'Late.', done: false })
+  await wait(10)
+  t.is(source.pulls, 1, 'the source is not pulled again')
+  t.alike(native.dispatched, [], 'nothing was dispatched')
+  await model.destroy()
+})
