@@ -3,13 +3,54 @@ import type { VectorStoreExpiresAfter } from '@/serve/core/stores/vector-stores'
 
 export const vectorStoreIdParams = z.object({ id: z.string().min(1) })
 
+export const vectorStoreFileParams = z.object({
+  id: z.string().min(1),
+  file_id: z.string().min(1)
+})
+
+const MIN_CHUNK_TOKENS = 100
+const MAX_CHUNK_TOKENS = 4096
+
+// OpenAI's limits: 100-4096 tokens per chunk, overlap at most half of it.
+export const chunkingStrategy = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('auto') }).strict(),
+  z
+    .object({
+      type: z.literal('static'),
+      static: z
+        .object({
+          max_chunk_size_tokens: z.number().int().min(MIN_CHUNK_TOKENS).max(MAX_CHUNK_TOKENS),
+          chunk_overlap_tokens: z.number().int().nonnegative()
+        })
+        .strict()
+        .refine((s) => s.chunk_overlap_tokens <= s.max_chunk_size_tokens / 2, {
+          message: 'chunk_overlap_tokens must not exceed half of max_chunk_size_tokens',
+          path: ['chunk_overlap_tokens']
+        })
+    })
+    .strict()
+])
+
+export type ChunkingStrategyInput = z.infer<typeof chunkingStrategy>
+
+/** `null` is the `@qvac/rag` default chunking, which `auto` maps to. */
+export function chunkingFromStrategy(
+  strategy: ChunkingStrategyInput
+): { chunkSize: number; chunkOverlap: number } | null {
+  if (strategy.type === 'auto') return null
+  return {
+    chunkSize: strategy.static.max_chunk_size_tokens,
+    chunkOverlap: strategy.static.chunk_overlap_tokens
+  }
+}
+
 export const vectorStoreCreateBody = z
   .object({
     name: z.string().nullable().optional(),
     expires_after: z.unknown().optional(),
     metadata: z.unknown().optional(),
     file_ids: z.array(z.string()).optional(),
-    chunking_strategy: z.unknown().optional()
+    chunking_strategy: chunkingStrategy.optional()
   })
   .passthrough()
 
@@ -33,9 +74,19 @@ export const vectorStoreSearchBody = z
 
 export const vectorStoreAttachBody = z
   .object({
-    file_id: z.string().min(1)
+    file_id: z.string().min(1),
+    chunking_strategy: chunkingStrategy.optional(),
+    attributes: z.unknown().optional()
   })
   .passthrough()
+
+export const vectorStoreFilesListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  order: z.enum(['asc', 'desc']).optional(),
+  after: z.string().min(1).optional(),
+  before: z.string().min(1).optional(),
+  filter: z.enum(['in_progress', 'completed', 'failed', 'cancelled']).optional()
+})
 
 // ─── Parsed shapes ─────────────────────────────────────────────────────
 
