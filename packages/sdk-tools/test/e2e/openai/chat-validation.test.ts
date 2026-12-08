@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { RequestRejectedByPolicyError } from '@qvac/sdk'
 import { createServer, useServer } from '../helpers/server.js'
 import { openaiState } from '@/serve/extensions/openai/state'
-import { JSON_HEADERS, assertStatusAndError } from '../helpers/http.js'
+import { JSON_HEADERS, assertStatusAndError, collectSSE } from '../helpers/http.js'
 
 describe('serve: chat completions validation', () => {
   const server = useServer({ cors: true, corsOrigins: ['https://trusted.example'] })
@@ -114,6 +114,29 @@ describe('serve: chat completions validation', () => {
     const res = await rejectEffort(t, message)
     assertStatusAndError(res, 400, 'invalid_reasoning_effort')
     assert.equal((res.json() as { error: { message: string } }).error.message, message)
+  })
+
+  it('sends an add-on effort rejection as an SSE error once streaming started', async (t) => {
+    const message = 'generationParams.reasoning_effort is unsupported by this chat template'
+    const res = await rejectEffort(t, message, { reasoning_effort: 'high', stream: true })
+    assert.equal(res.statusCode, 200)
+    const events = collectSSE(res.payload)
+    const failure = events.find(
+      (event) => typeof event.data === 'object' && event.data !== null && 'error' in event.data
+    )
+    assert.deepEqual(failure?.data, {
+      error: { message, type: 'invalid_request_error', code: 'invalid_reasoning_effort' }
+    })
+    assert.equal(events.at(-1)?.data, '[DONE]')
+  })
+
+  it('rejects a level with reasoning off before a stream starts', async (t) => {
+    const res = await rejectEffort(t, 'the model must not be called', {
+      reasoning_effort: 'low',
+      reasoning_budget: false,
+      stream: true
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
   })
 
   it('keeps the template exception out of a render failure', async (t) => {
