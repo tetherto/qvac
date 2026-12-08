@@ -107,6 +107,8 @@ public:
     std::string timesignature; // optional, e.g. "4/4"
     bool augmentCaptionWithMetadata = false;
     float duration = 0.0F; // 0 => keep engine default / let LM decide
+    // From admitJob(): pins a cancel made before process() to this job.
+    EngineCancellation::Ticket cancelTicket = EngineCancellation::kNoTicket;
     float lmTemperature = 0.85F;
     float lmTopP = 0.9F;
     int lmTopK = 0;
@@ -159,6 +161,9 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+  // Call before handing a job to the scheduler; store the result in the
+  // job's cancelTicket.
+  EngineCancellation::Ticket admitJob() const { return cancellation_.admit(); }
 
   void load();
   void unload();

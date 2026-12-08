@@ -43,6 +43,7 @@
 #include "js-interface/RuntimeOptions.hpp"
 #include "model-interface/AudioGenProgress.hpp"
 #include "model-interface/BackendUtils.hpp"
+#include "model-interface/acestep/AcestepDuration.hpp"
 #include "model-interface/acestep/AcestepModel.hpp"
 #ifdef AUDIOGEN_HAS_MINIMAX
 #include "model-interface/minimax/MinimaxModel.hpp"
@@ -111,6 +112,15 @@ inline float checkedFloat32(double value, const char* name) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
         std::string(name) + " must be a finite float32 number");
+  }
+  return static_cast<float>(value);
+}
+
+inline float checkedAcestepDuration(double value) {
+  if (!isValidAcestepDuration(value)) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "duration must be 0 (the LM decides) or between 0 and 600 seconds");
   }
   return static_cast<float>(value);
 }
@@ -254,7 +264,7 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
           readOptionalBoolean(jobObject, env, "augmentCaptionWithMetadata"))
     modelInput.augmentCaptionWithMetadata = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "duration"))
-    modelInput.duration = checkedFloat32(*value, "duration");
+    modelInput.duration = checkedAcestepDuration(*value);
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTemperature"))
     modelInput.lmTemperature = checkedFloat32(*value, "lmTemperature");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopP"))
@@ -639,7 +649,8 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   auto jobObject = args.getJsObject(1, "inputObj");
 
 #ifdef AUDIOGEN_HAS_MINIMAX
-  if (dynamic_cast<MinimaxModel*>(&instance.addonCpp->model.get())) {
+  if (auto* minimax =
+          dynamic_cast<MinimaxModel*>(&instance.addonCpp->model.get())) {
     if (type != "text") {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
@@ -647,8 +658,10 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
               ? "MiniMax-Music3 does not support audio understanding"
               : "MiniMax-Music3 does not support audio editing");
     }
-    return instance.runJob(
-        std::any(buildMinimaxInput(env, jobObject, jsInput)));
+    MinimaxModel::AnyInput minimaxInput =
+        buildMinimaxInput(env, jobObject, jsInput);
+    minimaxInput.cancelTicket = minimax->admitJob();
+    return instance.runJob(std::any(std::move(minimaxInput)));
   }
 #endif
 
@@ -676,6 +689,10 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
           "Audio edit requires at least one edit operation");
     }
     modelInput.editOperations = parseEditOperations(env, *operations);
+  }
+  if (auto* acestep =
+          dynamic_cast<AcestepModel*>(&instance.addonCpp->model.get())) {
+    modelInput.cancelTicket = acestep->admitJob();
   }
   return instance.runJob(std::any(std::move(modelInput)));
 }

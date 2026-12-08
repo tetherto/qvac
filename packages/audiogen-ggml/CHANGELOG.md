@@ -15,26 +15,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the engine only while one of its calls is in flight, the engine is left
   disarmed after any call it reached, and an empty render for a request nobody
   cancelled fails instead of succeeding.
-- ACE-Step run options `lmTopK`, `duration`, `lmTemperature`, `lmTopP`,
+- A cancel that reached the addon after a request finished, but before the
+  addon released the request, failed the next request as cancelled. A cancel
+  now applies only to the request it was made for: one admitted but not yet
+  started is still cancelled, and a late one is dropped.
+- ACE-Step run options `lmTopK`, `lmTemperature`, `lmTopP`,
   `lmCfgScale`, `guidanceScale`, `audioCoverStrength` and
   `coverNoiseStrength`, and the `assessFit()` counts, byte margins and
   float fields, are range-checked before the native conversion: a value
   outside the target type (`lmTopK: 2 ** 31`, `marginBytes: Number.MAX_VALUE`)
   is rejected instead of reaching an undefined cast.
-- The package's unit and type checks run npm through Node instead of spawning
-  `npm.cmd`, which failed with `spawnSync npm.cmd EINVAL` on Windows.
-- The RTF benchmark matrix exits non-zero when any configuration fails or
-  writes no result of its own, after running every configuration, so partial
-  results are still uploaded. Each run must render audio with energy, near the
-  requested length, on the backend its row asked for; a GPU row names its
-  ggml device so it cannot run on another GPU backend or fall back to the CPU.
-
-### Changed
-
-- The MiniMax-Music3 integration tests render a second of audio and assert
-  its energy, and add GPU and Core ML legs. `AUDIOGEN_TEST_MINIMAX_REQUIRED=1`
-  fails the suite when no MiniMax-Music3 pair is provisioned instead of
-  skipping it.
+- The `@qvac/audiogen-ggml/test/benchmark-runner` export's `runRtfBenchmark()`
+  also throws when a run's audio is silent, when a run rendered outside
+  50-150% of the requested duration, or when a run executed on a backend other
+  than the one requested, including a GPU row that fell back to the CPU. A
+  `metal`, `vulkan`, `cuda` or `opencl` backend hint now loads that backend's
+  device explicitly, so the load fails when the device is missing instead of
+  measuring another backend. A run on WebGPU (backend id 5) counts as a GPU
+  run instead of an unreported one. See
+  [Result validation](benchmarks/RTF-BENCHMARKS.md#result-validation).
+- ACE-Step `duration` must be `0` (the LM decides) or at most 600 seconds, the
+  engine's own cap. A larger finite value overflowed the engine's integer
+  conversion before that cap applied, and is now rejected.
 
 ## [0.14.0] - 2026-12-04
 

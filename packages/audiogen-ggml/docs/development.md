@@ -30,6 +30,11 @@ npm run test:cpp          # build and run the C++ tests (audiogen_ggml_tests)
 npm run lint              # prettier, lunte, eslint and type checks
 ```
 
+The scripts that run npm themselves (the unit and type checks, and the
+benchmark matrix) go through `scripts/npm-cli.js`, which runs npm's own
+`npm-cli.js` with the current Node instead of spawning the `npm.cmd` shim, so
+they work on Windows without a shell.
+
 The CI model manifest provisions only ACE-Step, because the QVAC registry has
 no MiniMax-Music3 files. The MiniMax generation tests run where
 `AUDIOGEN_TEST_MINIMAX_MODELS_DIR` names an LM and synthesis GGUF pair, and
@@ -100,10 +105,18 @@ const { summary, backend } = await runRtfBenchmark(settings)
 emitCanonicalReport(settings, summary, backend)
 ```
 
-`runRtfBenchmark` throws if the measurement is unusable — a non-positive RTF, a
-run that rendered no audio, implausible memory, or a mean RTF above
-`QVAC_AUDIOGEN_GGML_BENCHMARK_RTF_UPPER_BOUND` — so a broken run can never be
-reported as a passing one.
+`runRtfBenchmark` throws if the measurement is unusable, so a broken run can
+never be reported as a passing one. It throws, listing every unmet condition,
+when a measured run is missing, the mean RTF is not finite and positive, a run
+rendered no audio, a run's audio is silent (peak at most 0.1 or RMS at most
+0.005), a run rendered outside 50-150% of the requested duration, a run
+executed on a backend other than the one requested (the CPU without
+`USE_GPU`, the `BACKEND` hint with it, or any GPU when no hint is set), memory
+readings are implausible, or the mean RTF exceeds
+`QVAC_AUDIOGEN_GGML_BENCHMARK_RTF_UPPER_BOUND`. A `BACKEND` hint also makes
+the load fail when that backend's device is missing. See
+[Result validation](../benchmarks/RTF-BENCHMARKS.md#result-validation) for the
+full contract.
 
 This subpath is test tooling, not part of the addon's stable API: it depends on
 the runtime providing `bare-os` / `bare-fs`, and it may change without a major

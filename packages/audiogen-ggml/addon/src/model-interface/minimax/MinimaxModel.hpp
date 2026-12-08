@@ -38,6 +38,8 @@ public:
     int64_t seed = -1;
     int inferenceSteps = 0;
     float cfgScale = 0.0F;
+    // From admitJob(): pins a cancel made before process() to this job.
+    EngineCancellation::Ticket cancelTicket = EngineCancellation::kNoTicket;
   };
 
   explicit MinimaxModel(MinimaxConfig config);
@@ -48,6 +50,9 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+  // Call before handing a job to the scheduler; store the result in the
+  // job's cancelTicket.
+  EngineCancellation::Ticket admitJob() const { return cancellation_.admit(); }
   void load();
   void unload();
   void reload(MinimaxConfig config);

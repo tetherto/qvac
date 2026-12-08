@@ -81,13 +81,22 @@ struct Hooks {
   Hook duringConversion;
 };
 
-// The shape of AcestepModel::generate and MinimaxModel::generate.
+// The shape of AcestepModel::generate and MinimaxModel::generate. admit() is
+// what runJob does before handing the job to the single-job scheduler, and
+// process() is the scheduler's later call; cancel() is what the scheduler
+// calls whenever its slot is occupied.
 class Model {
 public:
+  using Ticket = EngineCancellation::Ticket;
+
   void cancel() { cancellation_.request(); }
 
-  void run(const Hooks& hooks = {}) {
-    EngineCancellation::JobScope job(cancellation_);
+  Ticket admit() { return cancellation_.admit(); }
+
+  void run(const Hooks& hooks = {}) { process(admit(), hooks); }
+
+  void process(Ticket ticket, const Hooks& hooks = {}) {
+    EngineCancellation::JobScope job(cancellation_, ticket);
     if (cancellation_.requested())
       throw Cancelled();
     if (hooks.beforeCall)
@@ -156,13 +165,56 @@ TEST(EngineCancellationTest, ACancelBeforeTheEngineCallReachesItAtEntry) {
   expectNextJobRendersAudio(model);
 }
 
-TEST(EngineCancellationTest, ACancelBetweenJobsCancelsOnlyTheNextJob) {
+// The scheduler started the job but its process() has not run yet.
+TEST(EngineCancellationTest, ACancelBeforeTheJobStartsCancelsThatJob) {
   Model model;
+  const auto ticket = model.admit();
   model.cancel();
   EXPECT_FALSE(model.engine().armed()) << "an idle engine is never armed";
-  EXPECT_THROW(model.run(), Cancelled);
+  EXPECT_THROW(model.process(ticket), Cancelled);
   EXPECT_EQ(model.engine().calls(), 0) << "the job stopped before the engine";
   expectNextJobRendersAudio(model);
+}
+
+// The job's process() returned but the scheduler has not freed its slot yet,
+// so it still forwards a cancel aimed at that job. The next job must not
+// inherit it.
+TEST(
+    EngineCancellationTest, ACancelAfterTheJobReturnedDoesNotCancelTheNextJob) {
+  Model model;
+  EXPECT_NO_THROW(model.run());
+  model.cancel();
+  expectNextJobRendersAudio(model);
+}
+
+// Same window, after a cancelled job.
+TEST(
+    EngineCancellationTest,
+    ASecondCancelAfterACancelledJobDoesNotCancelTheNext) {
+  Model model;
+  EXPECT_THROW(
+      model.run(Hooks{.duringWork = [&] { model.cancel(); }}), Cancelled);
+  model.cancel();
+  expectNextJobRendersAudio(model);
+}
+
+// runJob admits a job the busy scheduler then refuses; a late cancel for the
+// running job lands on the refused ticket, which never runs.
+TEST(EngineCancellationTest, ACancelForARefusedJobCancelsNoLaterJob) {
+  Model model;
+  EXPECT_NO_THROW(model.process(
+      model.admit(), Hooks{.duringConversion = [&] { (void)model.admit(); }}));
+  model.cancel();
+  expectNextJobRendersAudio(model);
+}
+
+// A job built without a ticket keeps the old guarantee that nothing outside
+// it cancels it.
+TEST(EngineCancellationTest, AJobWithoutATicketIgnoresAnEarlierCancel) {
+  Model model;
+  (void)model.admit();
+  model.cancel();
+  EXPECT_NO_THROW(model.process(EngineCancellation::kNoTicket));
 }
 
 TEST(EngineCancellationTest, AnUncancelledJobMakesOneEngineCall) {

@@ -163,7 +163,7 @@ std::any MinimaxModel::process(const std::any& input) {
 
 MinimaxModel::Output MinimaxModel::generate(const AnyInput& input) {
   std::lock_guard operationLock(operationMutex_);
-  EngineCancellation::JobScope job(cancellation_);
+  EngineCancellation::JobScope job(cancellation_, input.cancelTicket);
   if (cancellation_.requested()) {
     throw std::runtime_error("MiniMax generation cancelled");
   }

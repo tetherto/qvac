@@ -49,8 +49,15 @@ test('AudioGen native ACE-Step bridge rejects out-of-range run options', async (
   await reject({ lmTopK: 1.5 }, /lmTopK must be a safe integer/)
   await reject({ lmTopK: Number.MAX_VALUE }, /lmTopK must be a safe integer/)
 
+  // Finite float32 values the engine would cast to int before its 600 s cap.
+  const duration = /duration must be 0 \(the LM decides\) or between 0 and 600 seconds/
+  await reject({ duration: 1e6 }, duration)
+  await reject({ duration: 3e9 }, duration)
+  await reject({ duration: 600.5 }, duration)
+  await reject({ duration: -1 }, duration)
+  await reject({ duration: FLOAT32_OVERFLOW }, duration)
+
   for (const key of [
-    'duration',
     'lmTemperature',
     'lmTopP',
     'lmCfgScale',

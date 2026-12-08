@@ -87,6 +87,14 @@ stay in `benchmarks/results`, and the workflow uploads them even when the step
 fails, so partial results still reach the aggregator. With no matrix set, a
 single `turbo-q4` CPU entry runs.
 
+The runner resolves every entry's result file before the sweep starts. An entry
+whose `ditVariant` is not one of the variants below fails without running or
+deleting anything. Two entries that would write the same file (same variant,
+`useGPU` and sanitized `label`) fail the whole sweep before any entry runs,
+because the second entry's cleanup would delete the first one's result; give
+them distinct labels. Entries without a `label` get one from their position, so
+they never collide.
+
 Every field of an entry is optional except `useGPU`:
 
 | Field | Default | Meaning |

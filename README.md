@@ -278,7 +278,7 @@ The response comes back as a single JSON payload with the model's answer. Add `"
 | **Multimodal** | LLM inference over text, images, and other media in one context. | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
 | **Image generation** | Text-to-image and image-to-image generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
 | **Video generation** | Text-to-video and image-to-video generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
-| **Music generation** | Music generation from text, lyrics, and musical controls via ACE-Step or MiniMax-Music3. | [`@qvac/audiogen-ggml`](packages/audiogen-ggml) |
+| **Music generation** | Music generation from text, lyrics, and musical controls via ACE-Step or MiniMax-Music3, with a reproducible [RTF benchmark](packages/audiogen-ggml/benchmarks/RTF-BENCHMARKS.md#result-validation). | [`@qvac/audiogen-ggml`](packages/audiogen-ggml) |
 | **Transcription** | Speech-to-text via Whisper, NVIDIA Parakeet, or MOSS-Transcribe-Diarize. | [`@qvac/asr-ggml`](packages/asr-ggml) |
 | **Speaker diarization** | Speaker turns and speaker-labelled transcripts. | [`@qvac/asr-ggml`](packages/asr-ggml) |
 | **Audio decoding** | Audio decoding to streaming PCM via FFmpeg. | [`@qvac/decoder-audio`](packages/decoder-audio) |

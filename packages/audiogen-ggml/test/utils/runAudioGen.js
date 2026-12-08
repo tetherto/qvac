@@ -135,6 +135,8 @@ function backendIdToName(id) {
       return 'Vulkan'
     case 4:
       return 'OpenCL'
+    case 5:
+      return 'WebGPU'
     default:
       return 'other-GPU'
   }

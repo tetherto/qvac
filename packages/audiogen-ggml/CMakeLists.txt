@@ -73,6 +73,7 @@ if(BUILD_TESTING)
   enable_testing()
 
   add_executable(audiogen_ggml_tests
+    addon/tests/test_acestep_duration.cpp
     addon/tests/test_app_memory_budget.cpp
     addon/tests/test_engine_cancellation.cpp
     addon/tests/test_output_gain.cpp

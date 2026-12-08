@@ -152,7 +152,7 @@ std::shared_ptr<tts_cpp::acestep::Engine> AcestepModel::acquireEngine() {
 
 AcestepModel::UnderstandOutput
 AcestepModel::understandAudio(const AnyInput& in) {
-  EngineCancellation::JobScope job(cancellation_);
+  EngineCancellation::JobScope job(cancellation_, in.cancelTicket);
   if (cancellation_.requested()) {
     throw std::runtime_error("ACE-Step understanding cancelled");
   }
@@ -215,7 +215,7 @@ AcestepModel::understandAudio(const AnyInput& in) {
 }
 
 AcestepModel::Output AcestepModel::generate(const AnyInput& in) {
-  EngineCancellation::JobScope job(cancellation_);
+  EngineCancellation::JobScope job(cancellation_, in.cancelTicket);
   if (cancellation_.requested()) {
     throw std::runtime_error("ACE-Step generation cancelled");
   }
