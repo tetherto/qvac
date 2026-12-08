@@ -27,6 +27,8 @@ let runtimeId: string | null = null
 const loading = new Map<string, ModelRecord & { count: number }>()
 const ended = new Map<string, ModelRecord>()
 const readySince = new Map<string, number>()
+/** Unregistered models whose native unload has not finished, by model type. */
+const unloading = new Map<string, string>()
 
 /** Starts a new runtime identity. Called when the engine initializes. */
 export function startReadiness(): void {
@@ -34,6 +36,7 @@ export function startReadiness(): void {
   loading.clear()
   ended.clear()
   readySince.clear()
+  unloading.clear()
   notifyReadinessChanged()
 }
 
@@ -43,6 +46,7 @@ export function stopReadiness(): void {
   loading.clear()
   ended.clear()
   readySince.clear()
+  unloading.clear()
   notifyReadinessClosed()
 }
 
@@ -114,8 +118,18 @@ export function markModelReady(modelId: string): void {
   notifyReadinessChanged()
 }
 
-/** Called by the `unloadModel` op when a model leaves memory. */
+/**
+ * Called by the `unloadModel` op when it unregisters the model. The model is
+ * still reported `ready` until `markModelUnloaded`, so an app that loads a
+ * replacement on the `unloaded` state does not hold both models in memory.
+ */
+export function markModelUnloading(modelId: string, modelType: string): void {
+  unloading.set(modelId, modelType)
+}
+
+/** Called by the `unloadModel` op when a model leaves memory, or its native unload threw. */
 export function markModelUnloaded(modelId: string, modelType: string): void {
+  unloading.delete(modelId)
   readySince.delete(modelId)
   recordEnded(modelId, { modelType, state: 'unloaded', reason: 'unloaded', changedAt: Date.now() })
   notifyReadinessChanged()
@@ -144,25 +158,30 @@ export function getReadinessSnapshot(): Readiness {
   const readyByContract = new Map<string, string[]>()
   const endedByContract = new Map<string, ModelRecord>()
 
-  for (const modelId of getAllModelIds()) {
-    const entry = getModelEntry(modelId)
-    if (!entry) continue
-    models.push({
-      modelId,
-      runtimeId: currentRuntimeId,
-      modelType: entry.local.modelType,
-      state: 'ready',
-      changedAt: readySince.get(modelId) ?? entry.local.loadedAt.getTime()
-    })
-    for (const key of contractsOfModelType(entry.local.modelType)) {
+  const addReady = (modelId: string, modelType: string, changedAt: number) => {
+    models.push({ modelId, runtimeId: currentRuntimeId, modelType, state: 'ready', changedAt })
+    for (const key of contractsOfModelType(modelType)) {
       const ids = readyByContract.get(key) ?? []
       ids.push(modelId)
       readyByContract.set(key, ids)
     }
   }
+  for (const modelId of getAllModelIds()) {
+    const entry = getModelEntry(modelId)
+    if (!entry) continue
+    addReady(
+      modelId,
+      entry.local.modelType,
+      readySince.get(modelId) ?? entry.local.loadedAt.getTime()
+    )
+  }
+  for (const [modelId, modelType] of unloading) {
+    if (getModelEntry(modelId)) continue
+    addReady(modelId, modelType, readySince.get(modelId) ?? Date.now())
+  }
 
   for (const [modelId, record] of [...loading, ...ended]) {
-    if (getModelEntry(modelId)) continue
+    if (getModelEntry(modelId) || unloading.has(modelId)) continue
     if (record.state !== 'loading' && loading.has(modelId)) continue
     const model: ModelReadiness = {
       modelId,

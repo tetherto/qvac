@@ -39,6 +39,8 @@ function replyHandler(): PluginHandlerDefinition {
 interface LoadControl {
   fail: boolean
   hold?: Promise<void>
+  unloadHold?: Promise<void>
+  unloadFail?: boolean
 }
 
 function embeddingPlugin(control: LoadControl): QvacPlugin {
@@ -55,7 +57,10 @@ function embeddingPlugin(control: LoadControl): QvacPlugin {
             if (control.hold) await control.hold
             if (control.fail) throw new Error(FAILURE)
           },
-          unload: async () => {}
+          unload: async () => {
+            if (control.unloadHold) await control.unloadHold
+            if (control.unloadFail) throw new Error('native unload failed')
+          }
         }
       }
     },
@@ -204,6 +209,41 @@ test('readiness: unloading the model ends its readiness', async (t) => {
   t.is(model?.reason, 'unloaded')
   t.is(embedding(readiness)?.state, 'registered')
   t.is(embedding(readiness)?.reason, 'unloaded')
+})
+
+test('readiness: a model is reported unloaded only after its native unload', async (t) => {
+  let release!: () => void
+  const unloadHold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await setup(t, { fail: false, unloadHold })
+  const { modelId } = await load('slow-unload.bin')
+  const unloading = send({ type: 'unloadModel', modelId: modelId!, clearStorage: false })
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+
+  const during = await getReadiness()
+  t.is(during.models.find((m) => m.modelId === modelId)?.state, 'ready')
+  t.alike(
+    embedding(during)?.modelIds,
+    [modelId],
+    'the capability keeps the model until it is freed'
+  )
+
+  release()
+  await unloading
+  const after = await getReadiness()
+  t.is(after.models.find((m) => m.modelId === modelId)?.state, 'unloaded')
+  t.is(embedding(after)?.state, 'registered')
+})
+
+test('readiness: a model whose native unload throws is reported unloaded', async (t) => {
+  await setup(t, { fail: false, unloadFail: true })
+  const { modelId } = await load('failing-unload.bin')
+  await send({ type: 'unloadModel', modelId: modelId!, clearStorage: false }).catch(() => {})
+
+  const model = (await getReadiness()).models.find((m) => m.modelId === modelId)
+  t.is(model?.state, 'unloaded')
+  t.is(model?.reason, 'unloaded')
 })
 
 test('readiness: a load pending when the loaded model unloads is reported and its failure kept', async (t) => {
