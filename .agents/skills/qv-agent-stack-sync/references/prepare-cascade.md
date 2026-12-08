@@ -23,7 +23,7 @@ Reuse if it exists. Do not force-push.
 git checkout -b chore/<slug>-<version>-changelog ORG_REMOTE/release-<slug>-<version>
 ```
 
-Head must not start with `release-`: the cli / ai-sdk-provider / plugin publish
+Head must not start with `release-`: the sdk-tools / ai-sdk-provider / plugin publish
 workflows trigger on push to `release-*` and publish to npm. Full naming:
 `qv-sdk-pr-create` → "Release PR branch naming".
 

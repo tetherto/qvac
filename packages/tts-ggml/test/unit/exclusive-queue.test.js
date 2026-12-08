@@ -2,7 +2,7 @@
 
 const test = require('brittle')
 const process = require('bare-process')
-const { ExclusiveResponseQueue, resolveExclusiveRunner } = require('../../lib/exclusiveQueue.js')
+const { ExclusiveResponseQueue } = require('../../lib/exclusiveQueue.js')
 
 global.process = process
 
@@ -18,40 +18,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-async function runPair(runner, order) {
-  const gate = deferred()
-  const first = runner(() => {
-    order.push('first start')
-    return gate.promise.then(() => order.push('first end'))
-  })
-  const second = runner(async () => {
-    order.push('second start')
-  })
-  await tick()
-  const beforeRelease = [...order]
-  gate.resolve()
-  await first
-  await second
-  return beforeRelease
-}
-
-test('exclusive queue: plain runs are serialized only under exclusiveRun', async (t) => {
-  const parallel = []
-  t.alike(
-    await runPair(resolveExclusiveRunner(false), parallel),
-    ['first start', 'second start'],
-    'without exclusiveRun both start at once'
-  )
-  const serial = []
-  t.alike(
-    await runPair(resolveExclusiveRunner(true), serial),
-    ['first start'],
-    'with exclusiveRun the second waits'
-  )
-  t.alike(serial, ['first start', 'first end', 'second start'])
-})
-
-test('exclusive queue: a streaming response holds the next one until it settles', async (t) => {
+test('exclusive queue: a response holds the next one until it settles', async (t) => {
   const queue = new ExclusiveResponseQueue()
   const first = deferred()
   const starts = []
@@ -59,7 +26,7 @@ test('exclusive queue: a streaming response holds the next one until it settles'
     starts.push('a')
     return { await: () => first.promise }
   })
-  t.ok(a, 'the first stream starts at once')
+  t.ok(a, 'the first request starts at once')
   const pending = queue.enqueue(() => {
     starts.push('b')
     return { await: () => Promise.resolve([]) }
@@ -72,7 +39,51 @@ test('exclusive queue: a streaming response holds the next one until it settles'
   t.ok(b)
 })
 
-test('exclusive queue: a run that throws rejects its caller and frees the slot', async (t) => {
+test('exclusive queue: an async start keeps the slot past its own return', async (t) => {
+  const queue = new ExclusiveResponseQueue()
+  const settled = deferred()
+  const starts = []
+  const a = await queue.enqueue(async () => {
+    starts.push('a')
+    return { await: () => settled.promise }
+  })
+  const pending = queue.enqueue(async () => {
+    starts.push('b')
+    return { await: () => Promise.resolve() }
+  })
+  await tick()
+  t.alike(starts, ['a'], 'returning the response does not release the slot')
+  settled.resolve()
+  await pending
+  t.alike(starts, ['a', 'b'])
+  t.ok(a)
+})
+
+test('exclusive queue: the slot waits for the native side to go idle', async (t) => {
+  const idle = deferred()
+  let idleChecks = 0
+  const queue = new ExclusiveResponseQueue(() => {
+    idleChecks++
+    return idle.promise
+  })
+  const starts = []
+  await queue.enqueue(() => {
+    starts.push('a')
+    return { await: () => Promise.reject(new Error('aborted')) }
+  })
+  const pending = queue.enqueue(() => {
+    starts.push('b')
+    return { await: () => Promise.resolve() }
+  })
+  await tick()
+  t.is(idleChecks, 1, 'the settled response asked whether native work stopped')
+  t.alike(starts, ['a'], 'b waits while the aborted job is still running natively')
+  idle.resolve()
+  await pending
+  t.alike(starts, ['a', 'b'])
+})
+
+test('exclusive queue: a start that throws rejects its caller and frees the slot', async (t) => {
   const queue = new ExclusiveResponseQueue()
   await t.exception(
     queue.enqueue(() => {
@@ -80,6 +91,12 @@ test('exclusive queue: a run that throws rejects its caller and frees the slot',
     }),
     /no chunks/
   )
+  await t.exception(
+    queue.enqueue(async () => {
+      throw new Error('dispatch failed')
+    }),
+    /dispatch failed/
+  )
   const next = await queue.enqueue(() => ({ await: () => Promise.resolve([]) }))
-  t.ok(next, 'the next stream is not held up')
+  t.ok(next, 'the next request is not held up')
 })
