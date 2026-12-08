@@ -600,8 +600,8 @@ jobs:
           }
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
           [ "$head" = "$SHA" ] || { echo "::notice::PR moved from $SHA to $head; its own e2e dispatches the perf check"; exit 0; }
-          # probe.py is the newest file sdk-perf.yml needs in the commit.
-          if ! err=$(gh api "repos/$GITHUB_REPOSITORY/contents/packages/sdk-e2e/perf/probe.py?ref=$SHA" --silent 2>&1); then
+          # Commits without the newest perf file predate the check.
+          if ! err=$(gh api "repos/$GITHUB_REPOSITORY/contents/packages/sdk-e2e/perf/mobile/plan.mjs?ref=$SHA" --silent 2>&1); then
             [[ $err == *"HTTP 404"* ]] || { echo "$err"; exit 1; }
             echo "::notice::$SHA predates the perf check"
             exit 0

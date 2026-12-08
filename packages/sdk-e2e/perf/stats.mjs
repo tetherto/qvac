@@ -1,4 +1,4 @@
-// Paired-ratio statistics for the SDK perf A/B: a ratio above 1 always means the candidate is worse.
+// Ratio statistics for the SDK perf check: a ratio above 1 always means the candidate is worse.
 
 // Seeded so a re-analysis of the same records gives the same interval.
 function rng(seed) {
@@ -41,6 +41,29 @@ export function compare(pairs, higherIsBetter = false, resamples = 2000) {
     )
   ).sort((x, y) => x - y)
   return { ratio: point, lo: quantile(boot, 0.025), hi: quantile(boot, 0.975), n: pairs.length }
+}
+
+/**
+ * Ratio of medians and its 95% CI for two measurements not taken in pairs, such as the mobile candidate and the stored
+ * release: bootstrap over each one's rounds, then each round's requests.
+ * @param {unknown[]} baseline values of one metric, one per round
+ * @param {unknown[]} candidate values of one metric, one per round
+ */
+export function compareSamples(baseline, candidate, higherIsBetter = false, resamples = 2000) {
+  const ratio = (a, b) => (higherIsBetter ? a / b : b / a)
+  const center = (xs, draw) =>
+    median(xs.map((x) => summarise(draw ? xs[Math.floor(draw() * xs.length)] : x, draw)))
+  const point = ratio(center(baseline), center(candidate))
+  const draw = rng((baseline.length + candidate.length) * 7919 + 17)
+  const boot = Array.from({ length: resamples }, () =>
+    ratio(center(baseline, draw), center(candidate, draw))
+  ).sort((x, y) => x - y)
+  return {
+    ratio: point,
+    lo: quantile(boot, 0.025),
+    hi: quantile(boot, 0.975),
+    n: Math.min(baseline.length, candidate.length)
+  }
 }
 
 export function state({ lo, hi }, floor) {
