@@ -58,8 +58,16 @@ const DUMP_CAMERAS = 2
 const ACTION_COS_BAR = 0.999
 
 // Printed per backend after each parity run; ci/run-integration.mjs looks for
-// the cpu one, which every host prints.
+// the cpu one, which every host prints, and for the GPU ones its host expects.
 const QUALITY_PREFIX = '[VLA QUALITY molmoact2/'
+
+// Set per host by ci/run-integration.mjs: the backend `auto` must resolve to
+// (so a GPU host that silently falls back to CPU fails), and the extra
+// backends to run parity on, comma separated. Unset locally: no assertion.
+const PARITY_AUTO_BACKEND = process.env.QVAC_VLA_PARITY_AUTO_BACKEND || ''
+const PARITY_EXTRA_BACKENDS = (process.env.QVAC_VLA_PARITY_EXTRA_BACKENDS || '')
+  .split(',')
+  .filter(Boolean)
 
 let _perfReporter = null
 if (!_isMobile) {
@@ -357,14 +365,22 @@ test(
     t.alike(inputs.expectedShape, [1, ACTION_HORIZON, ACTION_DIM], 'reference is 15 x 8')
 
     let cpuDone = false
-    for (const backend of ['auto', 'cpu']) {
+    for (const backend of ['auto', ...PARITY_EXTRA_BACKENDS, 'cpu']) {
       if (cpuDone) break
       const model = newModel()
       try {
         await model.load({ backend })
-        const isCpu = (model.backendName || '').toLowerCase() === 'cpu'
+        const backendName = (model.backendName || '').toLowerCase()
+        const isCpu = backendName === 'cpu'
         cpuDone = isCpu
-        const tag = `molmoact2/${isCpu ? 'cpu' : 'gpu'}`
+        const tag = `molmoact2/${isCpu ? 'cpu' : backend === 'auto' ? 'gpu' : backend}`
+        const expected = backend === 'auto' ? PARITY_AUTO_BACKEND : backend
+        if (expected) {
+          t.ok(
+            backendName.includes(expected),
+            `[${tag}] backend ${model.backendName} is ${expected}`
+          )
+        }
         checkHparams(t, tag, model.hparams)
 
         await runParity(t, model, inputs, tag, 'dump-patches', inputs.patchImages)
