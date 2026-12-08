@@ -153,6 +153,16 @@ export interface TtsFitDevice {
 
 export type TtsFitStats = Record<string, never>
 
+/**
+ * Why a load is `unknown`: a compute path the engine's fitter does not model
+ * (Supertonic's CPU kernels), a Core ML stage with no memory estimate, or a
+ * failed measurement.
+ */
+export type TtsFitUnknownReason =
+  | 'compute-path-not-supported'
+  | 'coreml-memory-estimate-unavailable'
+  | 'measurement-failed'
+
 export interface TtsFitResult {
   status: TtsFitStatus
   /**
@@ -161,6 +171,8 @@ export interface TtsFitResult {
    */
   devices: TtsFitDevice[]
   stats: TtsFitStats
+  /** Set when `unknown`. */
+  reason?: TtsFitUnknownReason
 }
 
 interface FitBinding {

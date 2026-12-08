@@ -225,6 +225,20 @@ const SIDECAR_FAMILIES: readonly SidecarFamily[] = [
   }
 ]
 
+/**
+ * Every bundle a family stages from its pinned registry directory. The catalog
+ * generator checks each pin against the newest build the registry publishes.
+ */
+export function listPinnedCoremlBundles(): { source: string; root: string; sourceName: string }[] {
+  return SIDECAR_FAMILIES.flatMap(({ source, root, bundlesByStem }) =>
+    root === undefined
+      ? []
+      : Object.values(bundlesByStem).flatMap((bundles) =>
+          bundles.map(({ sourceName }) => ({ source, root, sourceName }))
+        )
+  )
+}
+
 function basename(registryPath: string): string {
   return registryPath.split('/').pop() || registryPath
 }
@@ -352,6 +366,50 @@ export function getCatalogCoremlSidecars(
  */
 export function acceptsLegacyFlatCache(addon: RegistryItem['addon']): boolean {
   return addon === 'nmt'
+}
+
+const MAX_APP_FOLDER_LENGTH = 100
+const APP_NAME_PART = /^[a-z0-9_-](?:[a-z0-9._-]*[a-z0-9_-])?$/
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i
+// Windows reserves these before any extension, so `aux.py-<hash>` is still refused.
+const WINDOWS_RESERVED_STEM = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
+
+/**
+ * The folder an app's storage sits in under `<home>/.qvac/apps/`. A lowercase
+ * package name is its own folder, and `@scope/name` becomes `scope+name`. Any
+ * other name keeps a readable, path-safe prefix followed by a hash of the name,
+ * so names that differ only in case or unsafe characters never share a folder.
+ */
+export function getAppFolderName(appName: string): string {
+  const name = appName.trim()
+  const scoped = /^@([^/]+)\/([^/]+)$/.exec(name)
+  const parts = scoped ? [scoped[1]!, scoped[2]!] : [name]
+  const readable = parts.join('+')
+  if (
+    readable.length <= MAX_APP_FOLDER_LENGTH &&
+    parts.every((part) => APP_NAME_PART.test(part) && !WINDOWS_RESERVED_NAME.test(part))
+  ) {
+    return readable
+  }
+  const hash = `-${fnv1a(name)}`
+  const safe = readable.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\./, '_')
+  const prefix = (WINDOWS_RESERVED_STEM.test(safe) ? `_${safe}` : safe).slice(
+    0,
+    MAX_APP_FOLDER_LENGTH - hash.length
+  )
+  return `${prefix || '_'}${hash}`
+}
+
+// Pure on purpose: this module stays free of bare-crypto.
+function fnv1a(input: string): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193
+  for (let index = 0; index < input.length; index++) {
+    const code = input.charCodeAt(index)
+    a = Math.imul(a ^ code, 0x01000193) >>> 0
+    b = Math.imul(b ^ code, 0x5bd1e995) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
 }
 
 /** A single-file model's name in the models cache directory. */

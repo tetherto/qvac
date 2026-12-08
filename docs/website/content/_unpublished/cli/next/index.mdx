@@ -95,17 +95,30 @@ The `qvac doctor` command validates that the current host can run `@qvac/sdk` an
 
 The `qvac` CLI itself runs on desktops only. The SDK additionally targets Android and iOS via Expo/BareKit; those appear in the report as **deploy targets** with host-toolchain checks (`adb`, `xcodebuild`) but never cause a non-zero exit.
 
-See [`qvac doctor`](#qvac-doctor) for every check, the exit codes, and the JSON schema. For what QVAC requires from each platform, see [Platform support](/sdk/system-requirements).
+See [`qvac doctor`](#qvac-doctor) for every check, the exit codes, and the JSON schema. For what QVAC requires from each platform, see [Platform support](/sdk/platform-support).
 
 ## Model fit check
 
 The `qvac fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/cli/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
 
 ```bash
-qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctx_size=0
+qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
 ```
 
 See [`qvac fit`](#qvac-fit) for the options, the output, and the exit codes.
+
+## Storage cleanup
+
+Model files are shared by every QVAC app on a machine. Each app links the models it uses, and a model leaves the disk only once no app links it. `qvac storage` lists every app with the models it links and when it last ran, then the models no app links, such as those downloaded by SDK 0.24 and earlier. It removes an app's storage, a model for every app, or partial downloads nobody is writing. A model in an app's custom models folder is listed with that folder; pass it to `remove-model` as `--models-dir`. A running app is skipped unless you pass `--force`, a loaded model always stays, and nothing is removed while any app is downloading a model. It wraps the SDK's `cleanupStorage()`.
+
+Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and `corestore/`. `qvac storage` does not list them; delete those folders by hand once no app on those versions is left.
+
+```bash
+qvac storage
+qvac storage remove-app my-old-app
+qvac storage remove-model <model>
+qvac storage remove-partials
+```
 
 ## Reference
 
@@ -123,6 +136,7 @@ Generate a tree-shaken Bare worker bundle with selected plugins.
 | `--language <language>` | Language of the app that starts the worker: `javascript` (default) or `python` |
 | `--host <host>` | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native` |
 | `--defer <module>` | Defer a module (repeatable) |
+| `--ios-engine <engine>` | Engine the worker runs with on iOS, for `--target react-native`: `javascriptcore` (default) or `v8`. With `v8` the app must carry the `com.apple.developer.kernel.extended-virtual-addressing` entitlement, which free Apple developer accounts cannot sign with |
 | `--no-install` | Do not install missing addon platform packages for phone hosts |
 | `-q, --quiet` | Minimal output |
 | `-v, --verbose` | Detailed output |
@@ -223,15 +237,24 @@ Run a preflight check of host system requirements.
 
 | Option | Description |
 | --- | --- |
+| `--deep` | Start the installed SDK worker and verify its heartbeat. |
 | `--json` | Emit a machine-readable `DoctorReport` JSON. |
 | `-q, --quiet` | Set the exit code only; suppress human-readable output. |
+| `-v, --verbose` | Print each check's details, including bounded worker stdout/stderr when the deep check fails. |
+| `--offline` | Skip GitHub and npm registry lookups in the `engines.bare` check. |
+
+Run `qvac doctor --deep` from a project where `@qvac/sdk` is installed to check
+worker startup without loading a model. The probe is bounded to 75 seconds and
+closes the worker afterwards. A missing SDK, failed heartbeat, or failed cleanup
+causes exit code `1`; use `--verbose` to inspect failure details. On Windows, a
+failed deep check can leave a Bare worker process running; end it manually.
 
 #### Required checks
 
 | Requirement | Notes |
 | --- | --- |
 | Node.js `^22.21.0 \|\| >=24.9.0` | Bundling (`qvac bundle sdk`) needs Node 22.21+ on the 22 line or 24.9+. Matches `engines.node` of `@qvac/cli`. |
-| Supported CLI host | `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`. `darwin-x64` passes this check, but QVAC no longer supports Intel Macs; see [Platform support](/sdk/system-requirements). The CLI cannot run on mobile; those are deploy targets only. |
+| Supported CLI host | `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`. `darwin-x64` passes this check, but QVAC no longer supports Intel Macs; see [Platform support](/sdk/platform-support). The CLI cannot run on mobile; those are deploy targets only. |
 | Total RAM `>= 2 GB` (recommended `>= 4 GB`) | Below 4 GB, most LLMs will fail to load. |
 
 #### Recommended checks
@@ -335,7 +358,7 @@ The output gives each model's verdict alone, the context and GPU layers a langua
 
 What to pass:
 
-- A language model is judged at the SDK's default context of 1024 tokens unless `ctx_size` is set. `ctx_size=0` reports the longest context that fits.
+- A language model is judged at the SDK's default context of 1024 tokens unless `ctxSize` is set. `ctxSize=0` reports the longest context that fits.
 - A model made of several parts needs its companion files and engine in its config: a TTS model needs `ttsEngine`, a translation model its `engine` and a language pair (`from`, `to`). A translation model is judged once downloaded.
 - A companion file on its own, such as a projector, VAE or codec, cannot be judged. It fails with `MODEL_FIT_REJECTED`; judge the model that loads it. The error is followed by a hint, and catalog mode lists these models under their own heading.
 
@@ -352,11 +375,11 @@ What to pass:
 
 ```bash
 # One model at 8K context
-qvac fit QWEN3_8B_INST_Q4_K_M --set ctx_size=8192
+qvac fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
 
 # A translation model with its language pair
 qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 
 # Every SDK model, language models at the longest context that fits, as JSON
-qvac fit --catalog --set llamacpp-completion:ctx_size=0 --json
+qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Release MSVC runtimes must ship with the package or a declared native dependency.
+// Release MSVC runtimes belong at the host root of the package or a declared dependency.
+// Backend companion directories must not ship their own CRT copies.
 // Modern Windows provides UCRT; Debug and legacy redistributables are not supported.
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { join, dirname, relative, resolve } from 'node:path'
@@ -34,7 +35,7 @@ export function violations(binary, dependents, available = new Set()) {
 // Follow declared dependencies, including workspace links restored by provider CI.
 // Do not let unrelated package artifacts satisfy a missing runtime.
 function runtimeDirectories(packageRoot, host, seen = new Set()) {
-  packageRoot = resolve(packageRoot)
+  packageRoot = realpathSync(resolve(packageRoot))
   if (seen.has(packageRoot)) return []
   seen.add(packageRoot)
   const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
@@ -55,6 +56,28 @@ function runtimeDirectories(packageRoot, host, seen = new Set()) {
     if (file) directories.push(...runtimeDirectories(dirname(file), host, seen))
   }
   return directories
+}
+
+// Only host-root files can provide the shared CRT. A nested copy violates the
+// ownership contract even when a valid root copy is also present.
+export function packagedRuntimes(packageRoot, host) {
+  const available = new Set()
+  const misplaced = []
+  for (const directory of runtimeDirectories(packageRoot, host)) {
+    if (!existsSync(directory)) continue
+    for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue
+      const parent = entry.parentPath ?? entry.path
+      if (parent === directory) {
+        available.add(entry.name.toLowerCase())
+      } else if (REDISTRIBUTABLE.test(entry.name) || FORBIDDEN.some((p) => p.test(entry.name))) {
+        misplaced.push(
+          `${join(parent, entry.name)} -> backend-local CRT; package it in ${directory}`
+        )
+      }
+    }
+  }
+  return { available, misplaced }
 }
 
 const tryRun = (cmd, args) => {
@@ -117,23 +140,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const runtimes = new Map()
   const found = binaries.flatMap((b) => {
     const host = relative(dir, b).split(/[\\/]/)[0]
+    const placement = []
     if (!runtimes.has(host)) {
-      const directories = runtimeDirectories(process.env.WORKDIR, host)
-      runtimes.set(
-        host,
-        new Set(
-          directories.flatMap((directory) =>
-            existsSync(directory) ? readdirSync(directory).map((name) => name.toLowerCase()) : []
-          )
-        )
-      )
+      const layout = packagedRuntimes(process.env.WORKDIR, host)
+      runtimes.set(host, layout.available)
+      placement.push(...layout.misplaced)
     }
-    const available = runtimes.get(host)
-    return violations(
-      b,
-      execFileSync(dumpbin, ['/nologo', '/dependents', b], { encoding: 'utf8' }),
-      available
-    )
+    return [
+      ...placement,
+      ...violations(
+        b,
+        execFileSync(dumpbin, ['/nologo', '/dependents', b], { encoding: 'utf8' }),
+        runtimes.get(host)
+      )
+    ]
   })
   if (found.length) {
     console.log(

@@ -22,6 +22,7 @@ add_executable(
   test_reload_cancel_state.cpp
   test_backend_selection.cpp
   test_load_fit_normalization.cpp
+  test_fit_unknown_reason.cpp
   test_tune_config_map.cpp
   test_generation_params_apply.cpp
   test_llm_parsers.cpp
@@ -74,6 +75,7 @@ add_executable(
   temp_dir_env.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/handlers/LlmParsers.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/handlers/LoadConfigHandlers.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/handlers/GenerationParamHandlers.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/MultiRequestBatcher.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ContinuousBatchScheduler.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/CacheCheckpointFile.cpp

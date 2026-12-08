@@ -121,6 +121,52 @@ test('image load forwards Core ML paths on Apple and rejects them on other platf
   }
 })
 
+test('FLUX.2 Core ML diffusion and text encoder paths reach native load', async (t) => {
+  const { assertFilePaths } = require('../../file-paths.js')
+  const ImgStableDiffusion = require('../../index')
+  const files = {
+    model: '/models/flux2.gguf',
+    llm: '/models/qwen3.gguf',
+    vae: '/models/flux2-vae.safetensors',
+    coremlDiffusion: '/models/flux2-denoiser.mlmodelc',
+    coremlTextEncoder: '/models/qwen3-te.mlmodelc',
+    coremlTaeDecoder: '/models/taef2.mlmodelc'
+  }
+  assertFilePaths(files, 'darwin')
+  const paths = toFilePaths(files)
+  t.is(paths.coremlDiffusionPath, files.coremlDiffusion)
+  t.is(paths.coremlTextEncoderPath, files.coremlTextEncoder)
+  t.is(paths.coremlUnetPath, '')
+  await t.exception.all(
+    () => assertFilePaths({ ...files, coremlUnet: files.coremlDiffusion }, 'darwin'),
+    {
+      message: /aliases; provide only one/
+    }
+  )
+  for (const key of ['coremlDiffusion', 'coremlTextEncoder']) {
+    await t.exception.all(
+      () => assertFilePaths({ model: files.model, [key]: files[key] }, 'linux'),
+      {
+        message: `files.${key} is supported only on macOS and iOS`
+      }
+    )
+  }
+  if (!['darwin', 'ios'].includes(require('bare-os').platform())) return
+  const model = new ImgStableDiffusion({ files, logger: null })
+  let captured
+  model._createAddon = (params) => {
+    captured = params
+    return { activate: () => Promise.resolve(), unload: () => Promise.resolve() }
+  }
+  try {
+    await model.load()
+    t.is(captured.coremlDiffusionPath, files.coremlDiffusion)
+    t.is(captured.coremlTextEncoderPath, files.coremlTextEncoder)
+  } finally {
+    await model.unload()
+  }
+})
+
 test('Core ML paths are rejected on unsupported platforms before native load or fit', async (t) => {
   const { assertFilePaths } = require('../../file-paths.js')
   for (const key of ['coremlUnet', 'coremlTaeDecoder']) {

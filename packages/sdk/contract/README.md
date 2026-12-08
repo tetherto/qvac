@@ -23,7 +23,10 @@ registry` (`ModelType`, `Verbosity`, `PluginId`,
 - `models.json` — every named model registry constant (`QWEN3_600M_INST_Q4`,
   ...) from `@/models/registry`, the same constants JS consumers import
   directly and pass as `modelSrc`. Not part of the RPC wire contract, but a
-  static data catalog downstream client generators need the same way.
+  static data catalog downstream client generators need the same way. A
+  compatibility alias, a renamed model's constant kept under its old name,
+  also carries `"deprecated": true` and `replacedBy`, the export name of the
+  canonical constant for the same file, so generated clients can deprecate it.
 - `model-type-maps.json` — canonical engine/category mappings, recognized legacy
   engine identifiers, and `legacyRegistryEngineRules` for shared legacy packages
   that need discriminator tags. The same canonical definitions generate
@@ -35,6 +38,13 @@ registry` (`ModelType`, `Verbosity`, `PluginId`,
   to number.
 - `numeric-constants.json` — the SDK's numeric public vocabularies, name to
   number.
+
+- `legacy-keys.json` — request and `loadModel` model-config keys the worker
+  still accepts under their legacy spelling for one release, renaming each
+  with a deprecation warning. Keyed by the `schema.json` title of the object
+  that owns them, each entry maps a legacy key to its current key. Generated
+  clients use it for deprecated aliases. Built from `LEGACY_REQUEST_KEYS` and
+  `LEGACY_MODEL_CONFIG_KEYS` in `@qvac/inference`.
 
 Write them with:
 

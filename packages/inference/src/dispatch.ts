@@ -12,9 +12,11 @@ import {
   normalizeModelType,
   PROFILING_KEY,
   createErrorResponse,
+  renameLegacyRequestKeys,
   requestSchema,
   UNTRACKED_REQUEST_TYPES
 } from '@/schemas/index'
+import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { z } from 'zod'
 import { formatZodError } from '@/utils/zod-error'
 import os from 'bare-os'
@@ -32,6 +34,7 @@ import {
   getConfig
 } from '@/runtime/state'
 import { initialize, close as closeEngine } from '@/runtime/lifecycle'
+import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -47,6 +50,7 @@ import { resolveConfig } from '@/config/resolve-config'
 import { setGlobalLogLevel, setGlobalConsoleOutput, getAppLogger } from '@/logging/index'
 import { profileReplyHandler, profileStreamHandler } from '@/profiling/index'
 import {
+  LifecycleOperationBlockedError,
   RPCNoHandlerError,
   PluginsNotRegisteredError,
   RequestValidationFailedError
@@ -104,18 +108,54 @@ async function initializeConfig(): Promise<void> {
   setRuntimeContext(runtimeContext)
 }
 
+const STORAGE_REMOVAL_WAIT_MS = 30_000
+
+// Taken once the app name is known, so the app counts as running from its first request.
+// While the app's storage is being removed, the engine waits rather than start without its lock.
+async function takeRunFolder(gen: number): Promise<void> {
+  const deadline = Date.now() + STORAGE_REMOVAL_WAIT_MS
+  let retried = false
+  let blocked: unknown
+  for (;;) {
+    // A close() has released the engine: taking a folder now would leak it.
+    if (gen !== generation) {
+      if (blocked !== undefined) throw blocked
+      return
+    }
+    try {
+      getRunDir()
+      return
+    } catch (error) {
+      blocked = error
+      if (!isAppStorageBeingRemoved()) {
+        // A removal that ended since the attempt gets one more try.
+        if (!retried) {
+          retried = true
+          continue
+        }
+        logger.warn('Could not take a run folder for this process', { error })
+        return
+      }
+      if (Date.now() >= deadline) throw error
+      await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    }
+  }
+}
+
 async function performReady(gen: number): Promise<void> {
   initialize()
   await initializeConfig()
+  await takeRunFolder(gen)
   warnUnprovidedDeadlineCapabilities(getConfig(), getAllPlugins(), logger)
   // Mark ready only while this generation is current — a `close()` during the
   // await bumps it past this now-superseded init.
   if (gen === generation) ready = true
 }
 
-async function ensureReady(allowWithoutPlugins = false): Promise<void> {
+async function ensureReady(requestType: string, allowWithoutPlugins = false): Promise<void> {
   if (!allowWithoutPlugins) ensurePluginsRegistered()
   if (ready) return
+  const entered = generation
   // A single shared promise serializes concurrent first calls: `ready` only
   // flips after `initializeConfig` awaits, so overlapping callers must run
   // `setConfig` exactly once — a second run throws `ConfigAlreadySetError`.
@@ -129,6 +169,9 @@ async function ensureReady(allowWithoutPlugins = false): Promise<void> {
     })
   }
   await readyPromise
+  // A close() during startup ends the requests waiting on it: they hold no run
+  // folder, and a storage removal may have started since.
+  if (entered !== generation) throw new LifecycleOperationBlockedError(requestType, 'closed')
 }
 
 function getHandlerEntry(type: string): HandlerEntry {
@@ -202,7 +245,7 @@ function prepareRequest<T extends Request>(request: T): Request {
   let validated: Request
   try {
     // Resolving device defaults parses the model config, so a bad value fails here.
-    withDeviceDefaults = applyDeviceDefaults(request)
+    withDeviceDefaults = applyDeviceDefaults(renameLegacyRequestKeys(request, warnLegacyKey))
     validated = requestSchema.parse(withDeviceDefaults)
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -431,6 +474,7 @@ export async function send<T extends Request>(
   options?: AbortableRPCOptions
 ): Promise<Response> {
   await ensureReady(
+    request.type,
     request.type === 'startRpcServer' ||
       request.type === 'stopRpcServer' ||
       request.type === 'discoverRpcServers' ||
@@ -471,7 +515,7 @@ export async function* stream<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
 ): AsyncGenerator<Response> {
-  await ensureReady()
+  await ensureReady(request.type)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
@@ -528,7 +572,7 @@ export async function duplex<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
 ): Promise<DuplexSession> {
-  await ensureReady()
+  await ensureReady(request.type)
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)

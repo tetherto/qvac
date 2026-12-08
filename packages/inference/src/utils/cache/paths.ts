@@ -2,6 +2,7 @@ import fs, { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { getQvacPath } from '@/utils/qvac-paths'
+import { getKvCacheRoot } from '@/runtime/app-storage'
 import type { ShardFileMetadata } from '@/schemas/index'
 import { calculateCachedFileChecksum } from '@/utils/checksum'
 import { validateAndJoinPath, joinWithinBase } from '@/utils/path-security'
@@ -43,7 +44,16 @@ export function getModelsCacheDir(): string {
 }
 
 export function getKVCacheDir(): string {
-  return getCacheDir('kv-cache')
+  const dir = getKvCacheRoot()
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+  } catch (error) {
+    logger.error(
+      'Error creating KV cache directory:',
+      error instanceof Error ? error.message : String(error)
+    )
+  }
+  return dir
 }
 
 /**
@@ -122,6 +132,13 @@ export async function hasFileOfSize(path: string, expectedSize: number): Promise
 export function getShardPath(hyperdriveKey: string, shardFilename: string): string {
   const shardDir = getShardedModelCacheDir(hyperdriveKey)
   return validateAndJoinPath(shardDir, shardFilename)
+}
+
+/**
+ * Marker written next to a verified HTTP download, holding its size.
+ */
+export function completeMarkerPath(modelPath: string): string {
+  return `${modelPath}.complete`
 }
 
 /**

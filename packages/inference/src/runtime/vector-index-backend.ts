@@ -47,6 +47,18 @@ export interface OpenVectorIndex extends VectorIndexState {
     nProbe: number | undefined,
     signal?: AbortSignal
   ): Promise<VectorIndexHit[][]>
+  /**
+   * Like `search`, but only entries whose id is in `allowedIds` can be hits.
+   * It ignores IVF lists. Staged search, when on, still shortlists among the
+   * allowed entries. Unknown and repeated ids are ignored; an empty list
+   * yields empty hit lists.
+   */
+  searchFiltered(
+    queries: Float32Array,
+    k: number,
+    allowedIds: BigUint64Array,
+    signal?: AbortSignal
+  ): Promise<VectorIndexHit[][]>
   /** Answers the whole batch as one operation, so a concurrent add lands before or after it. */
   contains(ids: bigint[], signal?: AbortSignal): Promise<boolean[]>
   /**

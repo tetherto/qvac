@@ -138,7 +138,9 @@ const GENERATION_PARAM_KEYS = new Set([
     "tool_choice",
     "parallel_tool_calls",
     "reasoning_budget",
+    "reasoning_effort",
 ]);
+const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
 // (a JSON Schema literal) for ergonomics, so we stringify it here. Also
@@ -183,6 +185,10 @@ function normalizeGenerationParams(generationParams) {
     if (sanitized.parallel_tool_calls !== undefined &&
         typeof sanitized.parallel_tool_calls !== "boolean") {
         throw new TypeError("generationParams.parallel_tool_calls must be a boolean when provided");
+    }
+    if (sanitized.reasoning_effort !== undefined &&
+        !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)) {
+        throw new TypeError(`generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`);
     }
     const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
     const hasJsonSchema = sanitized.json_schema !== undefined &&
@@ -510,7 +516,8 @@ const LlmLlamacpp = class LlmLlamacpp {
         // rejectWhenBusy gates only this fast-fail pre-check: true rejects the moment
         // the pool is full (never queues); false falls through to the scheduler's
         // nearly unbounded queue, so it's only refused (below) under a runaway backlog.
-        if ((rejectWhenBusy ?? this._rejectWhenBusy) && this._atCapacity()) {
+        const effectiveRejectWhenBusy = rejectWhenBusy ?? this._rejectWhenBusy;
+        if (effectiveRejectWhenBusy && this._atCapacity()) {
             throw runBusyError();
         }
         this.logger.info("Starting inference with prompt:", sanitizePromptForLog(prompt));
@@ -524,7 +531,7 @@ const LlmLlamacpp = class LlmLlamacpp {
         /// registering the sink afterwards never races the first chunk.
         let admission;
         try {
-            admission = await this.addon.runJob(promptMessages);
+            admission = await this.addon.runJob(promptMessages, effectiveRejectWhenBusy);
         }
         catch (error) {
             response.failed(error);
@@ -741,13 +748,15 @@ const LlmLlamacpp = class LlmLlamacpp {
     /**
      * Cancel finetuning and remove the pause checkpoint so the next
      * `finetune()` call starts fresh instead of resuming. Also cancels
-     * any inference job in flight.
+     * any inference job in flight. Resolves once the cancelled work has
+     * stopped, so a following `run()` is not refused as busy.
      */
     async cancel() {
         if (this.addon?.cancel) {
             await this.addon.cancel(0);
         }
-        this._clearPauseCheckpoints();
+        if (!this.addon?.clearsPauseCheckpoints)
+            this._clearPauseCheckpoints();
     }
     _clearPauseCheckpoints() {
         const checkpointDir = this._checkpointSaveDir;

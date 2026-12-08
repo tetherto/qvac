@@ -32,20 +32,11 @@ test('calcTokens is a typed unary method in the generated client contract', (t) 
       tool: []
     }).valid
   )
-  t.absent(
-    contractValidate('calcTokens.request', {
-      type: 'calcTokens',
-      modelId: 'llm',
-      history: [
-        { role: 'user', content: 'Describe this image', attachments: [{ path: '/tmp/image.png' }] }
-      ]
-    }).valid
-  )
   t.ok(
     contractValidate('calcTokens.request', {
       type: 'calcTokens',
       modelId: 'llm',
-      history: [{ role: 'user', content: 'Hello', attachments: [] }]
+      history: [{ role: 'user', content: 'Hello' }]
     }).valid
   )
   t.ok(contractValidate('calcTokens.response', { type: 'calcTokens', tokens: 12 }).valid)

@@ -86,6 +86,10 @@ const GenerationParamHandlerList GENERATION_PARAM_HANDLERS = {
          p.reasoning_budget = parsers::validateReasoningBudgetOverride(*value);
        }
      }},
+    {"reasoning_effort",
+     [](const GenerationParamSource& src, GenerationParams& p) {
+       readNonEmptyStrInto(src, "reasoning_effort", p.reasoning_effort);
+     }},
 };
 
 void applyGenerationParamHandlers(

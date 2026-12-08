@@ -8,7 +8,7 @@ import { getEngineLogger } from '@/logging/index'
 import { throwIfAborted } from './network'
 
 // Command IDs and HELLO layouts, rpc_cmd and rpc_msg_hello_*:
-// https://github.com/tetherto/qvac-fabric-llm.cpp/blob/v12032.0.0/ggml/src/ggml-rpc/ggml-rpc.cpp
+// https://github.com/tetherto/qvac-fabric-llm.cpp/blob/v12429.0.0/ggml/src/ggml-rpc/ggml-rpc.cpp
 const HELLO = 14
 const HELLO_REQUEST_SIZE = 24
 const HELLO_RESPONSE_SIZE = 28
@@ -103,7 +103,7 @@ export function queryRpcInventory(
       const payload = Buffer.from(pending.subarray(8))
       pending = Buffer.alloc(0)
       if (command === HELLO) {
-        // QPN follows the four version/padding bytes. The probe itself stays on TCP.
+        // QPN follows the version and flags bytes. The probe itself stays on TCP.
         rdmaAvailable = payload.readUInt32LE(4) !== 0
         send(DEVICE_COUNT, Buffer.alloc(0), 4)
       } else if (command === DEVICE_COUNT) {

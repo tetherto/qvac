@@ -1,4 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
+import audioStream from '@/serve/extensions/default/routes/audio-stream'
 import bci from '@/serve/extensions/default/routes/bci'
 import chatBatch from '@/serve/extensions/default/routes/chat-batch'
 import classifications from '@/serve/extensions/default/routes/classifications'
@@ -31,5 +32,6 @@ export const routes: readonly FastifyPluginAsyncZod[] = [
   world,
   vla,
   bci,
+  audioStream,
   plugins
 ]

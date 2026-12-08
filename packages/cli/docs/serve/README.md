@@ -28,7 +28,7 @@ Configuration lives under `serve` in `qvac.config.*`. `serve.models`, `serve.loa
 
 An SDK `ContextOverflowError` returns HTTP `400` with
 `error.type: "invalid_request_error"` and `error.code: "context_length_exceeded"`.
-Shorten the input, start a new conversation, or increase the model's `ctx_size`
+Shorten the input, start a new conversation, or increase the model's `ctxSize`
 before retrying. If SSE headers have already been sent, the status stays `200`;
 the server emits the same error envelope as an SSE frame and closes the stream,
 using the extension's usual termination sentinel.
@@ -37,7 +37,9 @@ using the extension's usual termination sentinel.
 
 The default `127.0.0.1` bind is unauthenticated. A non-loopback `--host` refuses to start without `--api-key <key>` or `--api-key-file <path>`; `--allow-unauthenticated` downgrades that refusal to a warning for operators who accept the exposure.
 
-Admin-only routes, runtime suspend and resume and plugin invoke, answer `403 admin_disabled` unless the server starts with `--enable-admin` or `"enableAdmin": true` under `serve`. On a non-loopback host `--enable-admin` needs a key even with `--allow-unauthenticated`, and admin routes refuse browser requests from an origin outside the CORS allowlist. See [default.md](default.md#runtime-qvacv1runtime).
+Admin-only routes, runtime suspend and resume, plugin invoke and the [fine-tuning jobs](openai.md#fine-tuning-jobs-v1fine_tuningjobs), answer `403 admin_disabled` unless the server starts with `--enable-admin` or `"enableAdmin": true` under `serve`. On a non-loopback host `--enable-admin` needs a key even with `--allow-unauthenticated`, and admin routes refuse browser requests from an origin outside the CORS allowlist. See [default.md](default.md#runtime-qvacv1runtime).
+
+CORS does not apply to WebSocket upgrades, so the audio stream sockets refuse a browser `Origin` outside the CORS allowlist too, with or without a key. See [default.md](default.md#audio-streams-qvacv1audiostream-websocket).
 
 Prefer `--api-key-file`: `--api-key` places the token in the process's command line, which `/proc/<pid>/cmdline` exposes to every local account on Linux. The file must be a regular file, and the CLI warns when it is readable beyond its owner (`chmod 600`).
 
@@ -83,6 +85,10 @@ at startup, pass `--model <alias>` on the command line.
 `log`, `refuse`, or `off`. It overrides the engine-level `modelFitPolicy` for
 that alias only. Under `refuse`, a load the fitter projects will not fit fails
 with `MODEL_FIT_REFUSED`.
+
+`config` takes the SDK's `loadModel` config keys (`ctxSize`, `gpuLayers`,
+`upscaler.modelSrc`). A deprecated spelling such as `ctx_size` loads under its
+current name, and the server prints a warning naming the replacement.
 
 Loading is transparent: a request may name any configured alias whether or not it is
 currently loaded. Unloading an alias frees its resources but keeps it configured, so the
@@ -162,8 +168,8 @@ default) is `image`, and `video`, `upscale` and `world` are categories of the sa
 field ending in `Src` (such as `llmModelSrc`, `tokenizerSrc` or
 `referenceAudioSrc`), each entry of a list field ending in `Srcs`, and fields
 inside nested objects. The CLI resolves those names to
-the same `ModelConstant` objects accepted by the SDK. The snake-case
-`upscaler.model_src` field follows the same rules except in video mode, where
+the same `ModelConstant` objects accepted by the SDK. The
+`upscaler.modelSrc` field follows the same rules except in video mode, where
 the SDK ignores the entire `upscaler` block and the CLI leaves it unchanged:
 
 ```json
