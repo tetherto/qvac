@@ -2,7 +2,12 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CompletionRun, CompletionStats, ToolCall, ToolCallError } from '@qvac/sdk'
 import { InferenceCancelledError } from '@qvac/sdk'
-import { completionTokensFromStats, formatToolErrors } from '@/serve/core/completion'
+import {
+  appendHeldTail,
+  completionTokensFromStats,
+  createStopMatcher,
+  formatToolErrors
+} from '@/serve/core/completion'
 import { drainCompletion } from '@/serve/extensions/openai/adapters/completion-result'
 import { HttpError } from '@/serve/lib/http-error'
 
@@ -13,11 +18,17 @@ function fakeRun(opts: {
   stats?: CompletionStats
   stopReason?: string
   final?: Promise<unknown>
+  toolCallsFirst?: boolean
 }): CompletionRun {
   async function* events(): AsyncGenerator<unknown> {
     let seq = 0
+    if (opts.toolCallsFirst) {
+      for (const call of opts.toolCalls ?? []) yield { type: 'toolCall', seq: seq++, call }
+    }
     for (const t of opts.tokens ?? []) yield { type: 'contentDelta', seq: seq++, text: t }
-    for (const call of opts.toolCalls ?? []) yield { type: 'toolCall', seq: seq++, call }
+    if (!opts.toolCallsFirst) {
+      for (const call of opts.toolCalls ?? []) yield { type: 'toolCall', seq: seq++, call }
+    }
     for (const error of opts.toolErrors ?? []) yield { type: 'toolError', seq: seq++, error }
     if (opts.stats !== undefined) yield { type: 'completionStats', seq: seq++, stats: opts.stats }
     yield { type: 'completionDone', seq: seq++, stopReason: opts.stopReason ?? 'eos' }
@@ -186,6 +197,244 @@ describe('formatToolErrors', () => {
         { code: 'UNKNOWN_TOOL', message: 'c' }
       ]),
       ' toolerrors=3 (PARSE_ERROR,UNKNOWN_TOOL)'
+    )
+  })
+})
+
+describe('createStopMatcher', () => {
+  it('cuts the text before the earliest match', () => {
+    const m = createStopMatcher(['END', 'b'])
+    assert.deepEqual(m.push('aENDb'), { text: 'a', matched: true })
+  })
+
+  it('holds back a tail that could start a stop string', () => {
+    const m = createStopMatcher(['xxx'])
+    assert.deepEqual(m.push('abxx'), { text: 'ab', matched: false })
+    assert.deepEqual(m.push('x'), { text: '', matched: true })
+  })
+
+  it('releases a held tail once it can no longer match', () => {
+    const m = createStopMatcher(['xxx'])
+    assert.deepEqual(m.push('ax'), { text: 'a', matched: false })
+    assert.deepEqual(m.push('y'), { text: 'xy', matched: false })
+    assert.equal(m.flush(), '')
+  })
+
+  it('flushes the held tail at the end of the stream', () => {
+    const m = createStopMatcher(['xxx'])
+    m.push('abxx')
+    assert.equal(m.flush(), 'xx')
+  })
+
+  it('matches case-sensitively and ignores empty strings', () => {
+    const m = createStopMatcher(['', 'Stop'])
+    assert.deepEqual(m.push('stop'), { text: 'stop', matched: false })
+  })
+
+  it('finds a match after a partial one that shares its start', () => {
+    const m = createStopMatcher(['aab'])
+    assert.deepEqual(m.push('aa'), { text: '', matched: false })
+    assert.deepEqual(m.push('aab!'), { text: 'aa', matched: true })
+  })
+
+  it('handles a long repeated stop prefix in linear time', () => {
+    const n = 200_000
+    const m = createStopMatcher(['a'.repeat(n) + 'b'])
+    const started = performance.now()
+    assert.deepEqual(m.push('a'.repeat(n)), { text: '', matched: false })
+    assert.deepEqual(m.push('c'), { text: 'a'.repeat(n) + 'c', matched: false })
+    assert.ok(performance.now() - started < 1000)
+  })
+
+  it('cuts the longest stop string when two end on the same character', () => {
+    assert.deepEqual(createStopMatcher(['c', 'bc']).push('abc'), { text: 'a', matched: true })
+    assert.deepEqual(createStopMatcher(['bc', 'c']).push('abc'), { text: 'a', matched: true })
+  })
+})
+
+describe('appendHeldTail', () => {
+  it('counts the tail when the SDK reported no token counts', async () => {
+    const r = await drainCompletion(fakeRun({ tokens: ['one two'] }))
+    const out = appendHeldTail(r, ' EN')
+    assert.equal(out.text, 'one two EN')
+    assert.equal(out.completionTokens, 3)
+  })
+
+  it('does not count a word twice when the tail finishes it', async () => {
+    const r = await drainCompletion(fakeRun({ tokens: ['one tw'] }))
+    assert.equal(appendHeldTail(r, 'o').completionTokens, 2)
+  })
+
+  it('keeps SDK token counts as they are', async () => {
+    const r = await drainCompletion(fakeRun({ tokens: ['one'], stats: { generatedTokens: 7 } }))
+    assert.equal(appendHeldTail(r, ' EN').completionTokens, 7)
+  })
+})
+
+describe('drainCompletion stop sequences', () => {
+  function recordCancel(): {
+    calls: string[]
+    cancelFn: (opts: { requestId: string }) => Promise<void>
+  } {
+    const calls: string[] = []
+    return {
+      calls,
+      cancelFn: (opts) => {
+        calls.push(opts.requestId)
+        return Promise.resolve()
+      }
+    }
+  }
+
+  it('stops at a match split across chunks and cancels the run', async () => {
+    const cancel = recordCancel()
+    const streamed: string[] = []
+    const r = await drainCompletion(
+      fakeRun({ tokens: ['Hello ', 'wor', 'ld xx', 'xx more', 'ignored'], stopReason: 'length' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      { sequences: ['xxxx'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'Hello world ')
+    assert.equal(streamed.join(''), 'Hello world ')
+    assert.equal(r.stopReason, 'stopSequence')
+    assert.equal(r.finishReason, 'stop')
+    assert.deepEqual(cancel.calls, ['test-request-id'])
+  })
+
+  it('swallows the cancellation it caused', async () => {
+    const cancel = recordCancel()
+    const r = await drainCompletion(
+      fakeRun({
+        tokens: ['a', 'STOP', 'b'],
+        stopReason: 'cancelled',
+        final: Promise.reject(new InferenceCancelledError('test-request-id'))
+      }),
+      undefined,
+      undefined,
+      undefined,
+      { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'a')
+    assert.equal(r.finishReason, 'stop')
+  })
+
+  it('matches a stop string split across runs that share a matcher', async () => {
+    const cancel = recordCancel()
+    const streamed: string[] = []
+    const matcher = createStopMatcher(['END'])
+    const stop = { sequences: ['END'], matcher, cancelFn: cancel.cancelFn }
+    const first = await drainCompletion(
+      fakeRun({ tokens: ['a EN'], stopReason: 'eos' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      stop
+    )
+    assert.equal(first.stopStringMatched, false)
+    assert.equal(streamed.join(''), 'a ')
+    const second = await drainCompletion(
+      fakeRun({ tokens: ['D b'], stopReason: 'eos' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      stop
+    )
+    assert.equal(second.stopStringMatched, true)
+    assert.equal(streamed.join(''), 'a ')
+    assert.deepEqual(cancel.calls, ['test-request-id'])
+  })
+
+  it('keeps the run untouched when no stop string appears', async () => {
+    const cancel = recordCancel()
+    const streamed: string[] = []
+    const r = await drainCompletion(
+      fakeRun({ tokens: ['abx', 'x'], stopReason: 'length' }),
+      (t) => streamed.push(t),
+      undefined,
+      undefined,
+      { sequences: ['xxx'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'abxx')
+    assert.equal(streamed.join(''), 'abxx')
+    assert.equal(r.finishReason, 'length')
+    assert.deepEqual(cancel.calls, [])
+  })
+
+  it('keeps a tool call made before the match', async () => {
+    const cancel = recordCancel()
+    const r = await drainCompletion(
+      fakeRun({
+        toolCalls: [{ id: 'c1', name: 'fn', arguments: {} }],
+        toolCallsFirst: true,
+        tokens: ['done STOP'],
+        stopReason: 'eos'
+      }),
+      undefined,
+      undefined,
+      undefined,
+      { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'done ')
+    assert.equal(r.finishReason, 'tool_calls')
+    assert.equal(r.toolCalls.length, 1)
+  })
+
+  it('keeps tool_calls when the model stopped on its own stop sequence', async () => {
+    const r = await drainCompletion(
+      fakeRun({
+        toolCalls: [{ id: 'c1', name: 'fn', arguments: {} }],
+        stopReason: 'stopSequence'
+      })
+    )
+    assert.equal(r.stopStringMatched, false)
+    assert.equal(r.finishReason, 'tool_calls')
+  })
+
+  it('returns the text before a match when the run fails after it', async () => {
+    const cancel = recordCancel()
+    const failure = new Error('context overflow')
+    const final = Promise.reject(failure)
+    final.catch(() => {})
+    const run = fakeRun({ tokens: ['a', 'STOP'], final })
+    const events = run.events
+    async function* failingEvents(): AsyncGenerator<unknown> {
+      for await (const event of events) {
+        yield event
+        if ((event as { type: string }).type === 'contentDelta') {
+          const text = (event as { text: string }).text
+          if (text === 'STOP') throw failure
+        }
+      }
+    }
+    const r = await drainCompletion(
+      { ...run, events: failingEvents() } as unknown as CompletionRun,
+      undefined,
+      undefined,
+      undefined,
+      { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+    )
+    assert.equal(r.text, 'a')
+    assert.equal(r.finishReason, 'stop')
+  })
+
+  it('still reports a client cancellation', async () => {
+    const cancel = recordCancel()
+    await assert.rejects(
+      () =>
+        drainCompletion(
+          fakeRun({
+            tokens: ['partial'],
+            stopReason: 'cancelled',
+            final: Promise.reject(new InferenceCancelledError('test-request-id'))
+          }),
+          undefined,
+          undefined,
+          undefined,
+          { sequences: ['STOP'], cancelFn: cancel.cancelFn }
+        ),
+      (err) => err instanceof InferenceCancelledError
     )
   })
 })
