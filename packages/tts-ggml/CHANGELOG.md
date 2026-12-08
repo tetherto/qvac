@@ -7,8 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Core ML options on every engine except Pocket: `useCoreML`, `coremlCacheDir`
+  and an advanced `coreml` object (`use`, `generate`, `wait`, `computeUnits`,
+  `prewarm`, `strictWaitMs`, `memoryBudgetBytes`), set in the constructor or
+  `reload()` and passed to tts-cpp's shared Core ML runtime. `useCoreML: true`
+  generates missing sidecars into `coremlCacheDir` in the background;
+  `useCoreML` unset or `false` keeps generation off, and prebuilt sidecars are
+  still used. Parler's `coremlComputeUnits` / `coremlStrict` become aliases
+  of `coreml.computeUnits` / `coreml.use`.
+- `getCoremlStatus()` and `coremlPrewarm(scope, wait)` instance methods.
+- Per-stage backend labels in the stats (`dacBackend`, `decoderBackend`,
+  `s3genBackend`, `vocoderBackend`, `codecBackend`, `flowLmBackend`,
+  `mimiBackend`: `ggml`, `coreml-*` or `mixed`) and `coremlPending`. Sentence
+  streams merge differing labels into `mixed`.
+- `assessFit()` takes the Core ML options and returns `coreml` (route,
+  envelope, verdicts, and the memory reason for dropping Core ML).
+
 ### Changed
 
+- Parler no longer generates its DAC sidecar because `QVAC_COREML_CACHE_DIR`
+  is set: generation needs `useCoreML: true` (or
+  `coreml.generate: 'background'`). The variable still supplies the cache
+  directory, and the warm-load hints kept there, when `coremlCacheDir` is
+  unset.
 - TTS source installs no longer download the ASR addon. Desktop WER tests and
   benchmark quality checks use ASR built from the same checkout.
 

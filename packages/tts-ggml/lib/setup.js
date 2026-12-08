@@ -13,6 +13,7 @@ exports.resolveEngineSetup = resolveEngineSetup;
 /* eslint-disable @typescript-eslint/no-require-imports -- Bare modules expose CommonJS export shapes. */
 const bareOs = require("bare-os");
 /* eslint-enable @typescript-eslint/no-require-imports */
+const coreml_1 = require("./coreml");
 const engineDetection_1 = require("./engineDetection");
 const engineIds_1 = require("./engineIds");
 const cosyvoice_1 = require("./engines/cosyvoice");
@@ -137,6 +138,7 @@ function settingsFromOptions(options) {
         coremlDecoder: options.coremlDecoder,
         coremlComputeUnits: options.coremlComputeUnits,
         coremlStrict: options.coremlStrict,
+        ...(0, coreml_1.pickCoremlFields)(options),
         ...(0, moss_1.mossVoiceSettings)(options),
     };
 }

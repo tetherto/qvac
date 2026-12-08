@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include <tts-cpp/coreml_options.h>
+
 namespace qvac::ttsggml::moss {
 
 struct MossConfig {
@@ -30,6 +32,11 @@ struct MossConfig {
   std::optional<bool> useGpu;
   std::string backend;
   std::string backendsDir;
+
+  // Core ML runtime options (tts-cpp/coreml_options.h) from the JS `coreml`
+  // object. Engines whose pinned tts-cpp version has no `coreml` option keep
+  // their current behaviour (CoremlSupport.hpp).
+  tts_cpp::CoremlOptions coreml;
 };
 
 } // namespace qvac::ttsggml::moss

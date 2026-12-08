@@ -94,6 +94,8 @@ tts_cpp::parler::EngineOptions toNativeOptions(const ParlerConfig& cfg) {
     opts.coreml_decoder = *cfg.coremlDecoder;
   opts.coreml_compute_units = cfg.coremlComputeUnits;
   opts.coreml_strict = cfg.coremlStrict;
+  // The legacy keys above fill only the fields this leaves unset.
+  opts.coreml = cfg.coreml;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   return opts;
 }
@@ -509,6 +511,7 @@ void ParlerModel::loadLocked() {
   dacSidecarLoaded_ = engine->dac_on_coreml();
   decoderOnCoreml_ = false;
   dacOnCoreml_ = false;
+  resetCoremlLabelsLocked();
   activeConfig_ = cfg_;
   engine_ = std::move(engine);
   backendName_ = backend.name;
@@ -529,6 +532,7 @@ void ParlerModel::unloadLocked() {
   dacSidecarLoaded_ = false;
   decoderOnCoreml_ = false;
   dacOnCoreml_ = false;
+  resetCoremlLabelsLocked();
   enhancer_.reset();
   denoiser_.reset();
   denoiserBackendDevice_ = kBackendDeviceNone;
@@ -719,6 +723,10 @@ void ParlerModel::completeSynthesis(
   // The label identifies Core ML policy, not the hardware it actually chose.
   decoderOnCoreml_ = result.decoder_backend.rfind("coreml-", 0) == 0;
   dacOnCoreml_ = result.dac_backend.rfind("coreml-", 0) == 0;
+  // The labels keep what the booleans collapse: "mixed" stays "mixed".
+  decoderBackend_ = result.decoder_backend;
+  dacBackend_ = result.dac_backend;
+  coremlPending_ = result.coreml_pending;
   sampleRate_ = sampleRate;
   totalSamples_ = samples;
   audioDurationMs_ =
@@ -739,6 +747,25 @@ void ParlerModel::recordSynthesisFailureLocked(
   dacSidecarLoaded_ = dacSidecarLoaded;
   decoderOnCoreml_ = false;
   dacOnCoreml_ = false;
+  resetCoremlLabelsLocked();
+}
+
+void ParlerModel::resetCoremlLabelsLocked() {
+  dacBackend_ = "ggml";
+  decoderBackend_ = "ggml";
+  coremlPending_ = false;
+}
+
+std::optional<std::string> ParlerModel::coremlStatusJson() const {
+  static_assert(ReportsCoremlStatus<tts_cpp::parler::Engine>);
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+// The pinned Parler engine has no coreml_prewarm(); its construction group
+// (coreml.prewarm / coreml.wait) is the only way to request the DAC early.
+std::optional<std::string> ParlerModel::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats ParlerModel::runtimeStats() const {
@@ -758,6 +785,9 @@ qvac_lib_inference_addon_cpp::RuntimeStats ParlerModel::runtimeStats() const {
       "dacSidecarLoaded", static_cast<int64_t>(dacSidecarLoaded_));
   stats.emplace_back("decoderOnCoreml", static_cast<int64_t>(decoderOnCoreml_));
   stats.emplace_back("dacOnCoreml", static_cast<int64_t>(dacOnCoreml_));
+  stats.emplace_back("decoderBackend", decoderBackend_);
+  stats.emplace_back("dacBackend", dacBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   stats.emplace_back(
       "enhancerBackendDevice", static_cast<int64_t>(enhancerBackendDevice_));
   stats.emplace_back(

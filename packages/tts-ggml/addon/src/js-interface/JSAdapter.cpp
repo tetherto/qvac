@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "inference-addon-cpp/Errors.hpp"
+#include "js-interface/CoremlOptionsParse.hpp"
 #include "js-interface/FabricOptionParse.hpp"
 #include "js-interface/NumberConversion.hpp"
 #include "js-interface/TtsConfigParse.hpp"
@@ -137,6 +138,63 @@ readOptionalStrictBool(js::Object obj, js_env_t* env, const char* key) {
   throw qvac_errors::StatusError(
       general_error::InvalidArgument,
       std::string("Property '") + key + "' must be a boolean");
+}
+
+std::optional<std::string>
+readCoremlString(js::Object obj, js_env_t* env, const char* key) {
+  js_value_t* raw = obj.getProperty(env, key);
+  if (js::is<js::Undefined>(env, raw))
+    return std::nullopt;
+  if (!js::is<js::String>(env, raw)) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument,
+        std::string("coreml.") + key + " must be a string");
+  }
+  return js::String::fromValue(raw).as<std::string>(env);
+}
+
+std::optional<double>
+readCoremlNumber(js::Object obj, js_env_t* env, const char* key) {
+  js_value_t* raw = obj.getProperty(env, key);
+  if (js::is<js::Undefined>(env, raw))
+    return std::nullopt;
+  if (!js::is<js::Number>(env, raw)) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument,
+        std::string("coreml.") + key + " must be a number");
+  }
+  return js::Number::fromValue(raw).as<double>(env);
+}
+
+// The `coreml` object the JS wrapper resolves from useCoreML, coremlCacheDir
+// and the user's coreml options; absent leaves every field unset.
+tts_cpp::CoremlOptions readCoremlOptions(js::Object params, js_env_t* env) {
+  js_value_t* raw = params.getProperty(env, "coreml");
+  if (js::is<js::Undefined>(env, raw))
+    return {};
+  if (js::is<js::Null>(env, raw) || !js::is<js::Object>(env, raw) ||
+      js::is<js::Array>(env, raw)) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument, "coreml must be an object");
+  }
+  const auto obj = js::Object::fromValue(raw);
+  CoremlOptionFields fields;
+  fields.use = readCoremlString(obj, env, "use");
+  fields.generate = readCoremlString(obj, env, "generate");
+  fields.wait = readCoremlString(obj, env, "wait");
+  fields.prewarm = readCoremlString(obj, env, "prewarm");
+  fields.cacheDir = readCoremlString(obj, env, "cacheDir");
+  fields.computeUnits = readCoremlString(obj, env, "computeUnits");
+  fields.strictWaitMs = readCoremlNumber(obj, env, "strictWaitMs");
+  fields.memoryBudgetBytes = readCoremlNumber(obj, env, "memoryBudgetBytes");
+  return toCoremlOptions(fields);
+}
+
+void assertNoCoreml(js::Object obj, js_env_t* env, const char* message) {
+  if (!js::is<js::Undefined>(env, obj.getProperty(env, "coreml"))) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument, std::string("coreml") + message);
+  }
 }
 
 void assertNoParlerCoreml(js::Object obj, js_env_t* env, const char* message) {
@@ -344,6 +402,7 @@ chatterbox::ChatterboxConfig JSAdapter::buildChatterboxConfig(
     js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   chatterbox::ChatterboxConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.t3ModelPath    = readOptionalString(configurationParams, env, "t3ModelPath");
   cfg.s3genModelPath = readOptionalString(configurationParams, env, "s3genModelPath");
   {
@@ -445,14 +504,17 @@ void JSAdapter::assertNoPerCallSupertonicControls(
       readOptionalString(obj, env, "pace"));
 }
 
-void JSAdapter::assertNoPerCallParlerCoreml(js::Object obj, js_env_t* env) {
-  assertNoParlerCoreml(
-      obj, env, " must be set in the constructor or reload(), not per call");
+void JSAdapter::assertNoPerCallCoreml(js::Object obj, js_env_t* env) {
+  constexpr const char* message =
+      " must be set in the constructor or reload(), not per call";
+  assertNoParlerCoreml(obj, env, message);
+  assertNoCoreml(obj, env, message);
 }
 
 parler::ParlerConfig
 JSAdapter::buildParlerConfig(js::Object configurationParams, js_env_t* env) {
   parler::ParlerConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.coremlDecoder =
       readOptionalStrictBool(configurationParams, env, "coremlDecoder");
   cfg.coremlStrict =
@@ -522,6 +584,7 @@ audio8::Audio8Config
 JSAdapter::buildAudio8Config(js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   audio8::Audio8Config cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.lmModelPath =
       readOptionalString(configurationParams, env, "audio8LmPath");
   cfg.codecDecoderPath =
@@ -551,6 +614,7 @@ moss::MossConfig
 JSAdapter::buildMossConfig(js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   moss::MossConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.backbonePath =
       readOptionalString(configurationParams, env, "mossBackbonePath");
   cfg.codecDecoderPath =
@@ -593,6 +657,7 @@ moss::MossSoundEffectConfig JSAdapter::buildMossSoundEffectConfig(
     js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   moss::MossSoundEffectConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.modelPath =
       readOptionalString(configurationParams, env, "mossSoundEffectPath");
   cfg.seed = readOptionalInt(configurationParams, env, "seed");
@@ -619,6 +684,7 @@ moss::MossSpeechConfig JSAdapter::buildMossSpeechConfig(
     js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   moss::MossSpeechConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.modelPath =
       readOptionalString(configurationParams, env, "mossSpeechModelPath");
   cfg.codecPath =
@@ -652,6 +718,7 @@ supertonic::SupertonicConfig JSAdapter::buildSupertonicConfig(
     js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   supertonic::SupertonicConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.modelGgufPath = readOptionalString(configurationParams, env, "supertonicModelPath");
   cfg.voice         = readOptionalString(configurationParams, env, "voice");
   cfg.voiceJsonPath =
@@ -719,6 +786,7 @@ cosyvoice::CosyvoiceConfig
 JSAdapter::buildCosyvoiceConfig(js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
   cosyvoice::CosyvoiceConfig cfg;
+  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.greedy = readOptionalBool(configurationParams, env, "greedy");
   cfg.forceSpeechTokens = detail::readOptionArray<int>(
       configurationParams, env, "forceSpeechTokens");
@@ -790,6 +858,7 @@ JSAdapter::buildCosyvoiceConfig(js::Object configurationParams, js_env_t* env) {
 pocket::PocketConfig
 JSAdapter::buildPocketConfig(js::Object params, js_env_t* env) {
   assertNoParlerCoreml(params, env, " is a parler-only option");
+  assertNoCoreml(params, env, " is not supported by Pocket");
   pocket::PocketConfig cfg;
   auto& o = cfg.options;
   o.flow_lm_path = readOptionalString(params, env, "pocketFlowModelPath");

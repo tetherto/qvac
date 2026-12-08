@@ -10,12 +10,16 @@ const mossSoundEffect_1 = require("./engines/mossSoundEffect");
 const mossSpeech_1 = require("./engines/mossSpeech");
 const parler_1 = require("./engines/parler");
 const supertonic_1 = require("./engines/supertonic");
+const coreml_1 = require("./coreml");
 const fabricOptions_1 = require("./fabricOptions");
 function buildNativeParams(setup) {
     const parameters = buildEngineParams(setup);
     (0, fabricOptions_1.assignFabricOptions)(setup.settings, parameters);
     if (setup.config.backend !== undefined)
         parameters.backend = setup.config.backend;
+    const coreml = (0, coreml_1.resolveNativeCoreml)(setup.engineType, setup.settings, "configuration");
+    if (coreml)
+        parameters.coreml = { ...coreml };
     if (setup.engineType === engineIds_1.ENGINE_MOSS && setup.settings.nCtx !== undefined) {
         parameters.nCtx = setup.settings.nCtx;
     }

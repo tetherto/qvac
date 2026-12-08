@@ -128,6 +128,7 @@ tts_cpp::supertonic::EngineOptions toEngineOptions(const SupertonicConfig& cfg) 
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   opts.opencl_cache_dir = cfg.openclCacheDir;
+  assignCoremlOptions(opts, cfg.coreml);
 
   detail::applyVulkanPipelineCache(opts, cfg);
   return opts;
@@ -311,6 +312,8 @@ void SupertonicModel::loadLocked() {
 
 void SupertonicModel::unloadLocked() {
   engine_.reset();
+  vocoderBackend_ = "ggml";
+  coremlPending_ = false;
   enhancer_.reset();
   denoiser_.reset();
   enhancerBackendDevice_ = kBackendDeviceNone;
@@ -419,6 +422,8 @@ SupertonicModel::SynthesizeResult SupertonicModel::synthesize(
 
   const auto t1 = std::chrono::steady_clock::now();
 
+  vocoderBackend_ = result.vocoder_synthesis_backend;
+  coremlPending_ = coremlPending(result);
   sampleRate_ = result.sample_rate;
   totalSamples_ = static_cast<int64_t>(result.pcm.size());
   audioDurationMs_ = result.duration_s > 0.0f
@@ -481,6 +486,15 @@ std::any SupertonicModel::process(const std::any& input) {
   return std::any(std::move(out.pcm));
 }
 
+std::optional<std::string> SupertonicModel::coremlStatusJson() const {
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string> SupertonicModel::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
+}
+
 qvac_lib_inference_addon_cpp::RuntimeStats SupertonicModel::runtimeStats() const {
   qvac_lib_inference_addon_cpp::RuntimeStats stats;
   stats.emplace_back("totalTime", totalTime_);
@@ -491,6 +505,8 @@ qvac_lib_inference_addon_cpp::RuntimeStats SupertonicModel::runtimeStats() const
   stats.emplace_back("backendDevice", static_cast<int64_t>(backendDevice_));
   stats.emplace_back("backendId",     static_cast<int64_t>(backendId_));
   stats.emplace_back("gpuUnsupported", static_cast<int64_t>(gpuUnsupported_));
+  stats.emplace_back("vocoderBackend", vocoderBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   stats.emplace_back(
       "enhancerBackendDevice", static_cast<int64_t>(enhancerBackendDevice_));
   stats.emplace_back(

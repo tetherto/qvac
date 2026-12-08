@@ -1,4 +1,5 @@
 import type { TTSConditioningFields } from "./conditioning";
+import type { CoremlFields } from "./coreml";
 import type { EngineType } from "./engineIds";
 import type { FabricOptions } from "./fabricOptions";
 import type { TTSGgmlRuntimeConfig } from "./engineSetup";
@@ -31,6 +32,32 @@ export type {
   MossSpeechPcm,
 } from "./engines/mossSpeech";
 export type { Audio8SamplingFields } from "./engines/audio8";
+export type {
+  CoremlComputeUnits,
+  CoremlFields,
+  CoremlGenerate,
+  CoremlPrewarmResult,
+  CoremlPrewarmScope,
+  CoremlRuntimeOptions,
+  CoremlStageStatus,
+  CoremlStatus,
+  CoremlUse,
+  CoremlWait,
+} from "./coreml";
+
+/**
+ * Where a Core ML-capable stage ran in one synthesis: `ggml` (the backend
+ * `backendId` reports), a Core ML sidecar on the compute units it was loaded
+ * with (`coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`), or `mixed`
+ * when part of the call, or of a sentence stream, ran on each.
+ */
+export type CoremlBackendLabel =
+  | "ggml"
+  | "coreml-all"
+  | "coreml-ane"
+  | "coreml-gpu"
+  | "coreml-cpu"
+  | "mixed";
 
 export type LavaSRCoreMLComputeUnits =
   | "CPU_ONLY"
@@ -69,6 +96,7 @@ export interface TTSGgmlOptions
   extends FabricOptions,
     ParlerDescriptionFields,
     ParlerCoremlFields,
+    CoremlFields,
     Audio8VoiceFields,
     TTSConditioningFields {
   /** Pocket: generation/context controls; native sampling uses a portable RNG. */
@@ -424,6 +452,27 @@ export interface RuntimeStats {
    * These flags do not identify the hardware Core ML scheduled work on.
    */
   dacOnCoreml?: number;
+  /** Parler only: where the decoder ran in this synthesis; `mixed` when it fell back part-way. */
+  decoderBackend?: CoremlBackendLabel;
+  /** Parler only: where the DAC ran in this synthesis. */
+  dacBackend?: CoremlBackendLabel;
+  /** Chatterbox only: where S3Gen ran in this synthesis. */
+  s3genBackend?: CoremlBackendLabel;
+  /** Supertonic only: where the vocoder's synthesis stack ran in this synthesis. */
+  vocoderBackend?: CoremlBackendLabel;
+  /** Audio8 only: where the codec's synthesis stack ran in this synthesis. */
+  codecBackend?: CoremlBackendLabel;
+  /** Pocket only: where the flow LM ran in this synthesis. */
+  flowLmBackend?: CoremlBackendLabel;
+  /** Pocket only: where the Mimi decoder ran in this synthesis. */
+  mimiBackend?: CoremlBackendLabel;
+  /**
+   * 1 when a stage of this synthesis ran on ggml only because its Core ML
+   * sidecar was still being prepared (generated, compiled or loaded); 0
+   * otherwise. Reported by engines whose tts-cpp version tracks it. A stream
+   * reports 1 when any sentence did.
+   */
+  coremlPending?: number;
 
   /** Chatterbox only: T3 decode wall time of the last synthesis, in ms. */
   t3Ms?: number;

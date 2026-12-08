@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/audio8/Audio8Config.hpp"
 
 namespace qvac::ttsggml::audio8 {
@@ -26,10 +28,10 @@ inline int emittedSampleRate(const Audio8Config& cfg, int nativeRate) {
   return configured > 0 ? configured : nativeRate;
 }
 
-class Audio8Model
-    : public qvac_lib_inference_addon_cpp::model::IModel,
-      public qvac_lib_inference_addon_cpp::model::IModelCancel,
-      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad {
+class Audio8Model : public qvac_lib_inference_addon_cpp::model::IModel,
+                    public qvac_lib_inference_addon_cpp::model::IModelCancel,
+                    public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad,
+                    public ICoremlModel {
 public:
   using Input = std::string;
   using Output = std::vector<int16_t>;
@@ -62,6 +64,10 @@ public:
       const tts_cpp::audio8::SynthesisResult& result, double totalSeconds);
 
   void cancel() const override;
+
+  std::optional<std::string> coremlStatusJson() const override;
+  std::optional<std::string>
+  coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) override;
 
   void load();
   void unload();
@@ -153,6 +159,10 @@ private:
   bool gpuUnsupported_ = false;
   bool codecSidecarLoaded_ = false;
   bool codecOnCoreml_ = false;
+  // Where the last synthesis ran the codec's synthesis stack: "ggml", a Core
+  // ML label or "mixed" (SynthesisResult::codec_synthesis_backend).
+  std::string codecBackend_ = "ggml";
+  bool coremlPending_ = false;
 };
 
 } // namespace qvac::ttsggml::audio8

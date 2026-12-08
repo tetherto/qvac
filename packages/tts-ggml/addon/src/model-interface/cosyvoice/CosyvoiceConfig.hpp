@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include <tts-cpp/coreml_options.h>
 #include <tts-cpp/lavasr/coreml.h>
 
 namespace qvac::ttsggml::cosyvoice {
@@ -186,6 +187,11 @@ struct CosyvoiceConfig {
   // CosyvoiceModel::validateConfig rejects it with native chunk streaming.
   std::string denoiserGgufPath;
   tts_cpp::lavasr::CoreMLOptions denoiserCoreml;
+
+  // Core ML runtime options (tts-cpp/coreml_options.h) from the JS `coreml`
+  // object. Engines whose pinned tts-cpp version has no `coreml` option keep
+  // their current behaviour (CoremlSupport.hpp).
+  tts_cpp::CoremlOptions coreml;
 };
 
 } // namespace qvac::ttsggml::cosyvoice

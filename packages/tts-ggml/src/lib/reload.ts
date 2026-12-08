@@ -13,6 +13,7 @@ import type {
   SynthesisSettings,
   TTSGgmlRuntimeConfig,
 } from "./engineSetup";
+import { COREML_KEYS, pickCoremlFields } from "./coreml";
 import { applyAudio8Reload } from "./engines/audio8";
 import { applyMossReload, assertMossReloadKeepsVoice, assertMossDurationTokens } from "./engines/moss";
 import { resolveFabricOptions, validateBackendOption } from "./fabricOptions";
@@ -81,10 +82,25 @@ function applyReloadableRuntimeConfig(
       runtimeConfig.outputSampleRate,
     );
   }
+  applyCoremlReload(setup, newConfig);
   applyAudio8Reload(setup, newConfig);
   applyMossReload(setup, newConfig);
   if (setup.engineType === ENGINE_MOSS) {
     assertMossDurationTokens(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
+  }
+}
+
+// Each Core ML key given replaces the instance's value (`coreml` as a whole);
+// buildNativeParams validates the result, so a rejected one rolls back.
+function applyCoremlReload(
+  setup: EngineSetup,
+  newConfig: Record<string, unknown>,
+): void {
+  const fields = pickCoremlFields(newConfig);
+  for (const key of COREML_KEYS) {
+    if (newConfig[key] !== undefined) {
+      Object.assign(setup.settings, { [key]: fields[key] });
+    }
   }
 }
 

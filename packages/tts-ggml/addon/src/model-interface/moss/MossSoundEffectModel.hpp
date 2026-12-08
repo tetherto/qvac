@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/moss/MossSoundEffectConfig.hpp"
 
 namespace tts_cpp::moss {
@@ -26,7 +28,8 @@ inline constexpr int MOSS_SFX_NATIVE_SAMPLE_RATE = 48000;
 class MossSoundEffectModel
     : public qvac_lib_inference_addon_cpp::model::IModel,
       public qvac_lib_inference_addon_cpp::model::IModelCancel,
-      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad {
+      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad,
+      public ICoremlModel {
 public:
   using Output = std::vector<int16_t>;
 
@@ -43,6 +46,10 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+
+  std::optional<std::string> coremlStatusJson() const override;
+  std::optional<std::string>
+  coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) override;
 
   void load();
   void unload();

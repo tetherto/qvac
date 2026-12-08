@@ -43,6 +43,7 @@ const QvacLogger = typeof loggingExport === "function" ? loggingExport : logging
 const infer_base_1 = require("@qvac/infer-base");
 const tts_1 = require("./tts");
 const addonEvents_1 = require("./lib/addonEvents");
+const coreml_1 = require("./lib/coreml");
 const errorModule = __importStar(require("./lib/error"));
 const fit_1 = require("./lib/fit");
 const textStreamAccumulator_1 = require("./lib/textStreamAccumulator");
@@ -213,6 +214,7 @@ class TTSGgml {
         this._pocket?.checkReload();
         const normalized = options == null || typeof options !== "object" ? {} : options;
         (0, parler_1.assertNoPerCallParlerCoreml)(normalized, "runStream");
+        (0, coreml_1.assertNoPerCallCoreml)(normalized, "runStream");
         if (this._setup.engineType === engineIds_1.ENGINE_POCKET) {
             return this._startExclusive(() => this._runStreamOrchestrator(text, normalized, (0, jobFields_1.resolveJobFields)(this._setup, normalized, "runStream")));
         }
@@ -526,6 +528,39 @@ class TTSGgml {
         }
         this.state.configLoaded = true;
         this.state.weightsLoaded = true;
+    }
+    /**
+     * The engine's Core ML status: tts-cpp's schema-1 JSON with the cache
+     * directory, whether this host can generate sidecars, and per stage
+     * function its state, route, compute units and label. Null while no model
+     * is loaded, for Pocket, in builds without Core ML, and for an engine whose
+     * pinned tts-cpp version reports no Core ML status.
+     */
+    async getCoremlStatus() {
+        if (this._pocket)
+            return null;
+        const addon = this._optionalAddon();
+        if (!addon)
+            return null;
+        return (0, coreml_1.parseCoremlJson)(await addon.getCoremlStatus());
+    }
+    /**
+     * Requests another group of Core ML sidecars (`minimal` / `predicted`: the
+     * engine's minimal set; `all`: every function; `none`: nothing) and, with
+     * `wait`, resolves once every one of them is ready or failed. Null for
+     * Pocket and for an engine whose pinned tts-cpp version has no prewarm
+     * entry point; its `coreml.prewarm` / `coreml.wait` construction options
+     * still apply. Rejects while no model is loaded or a synthesis is running.
+     */
+    async coremlPrewarm(scope = "minimal", wait = false) {
+        (0, coreml_1.assertCoremlPrewarmArgs)(scope, wait);
+        if (this._pocket)
+            return null;
+        if (this._job.active) {
+            throw new Error("tts-ggml: coremlPrewarm: a synthesis is running; call it between syntheses");
+        }
+        const addon = this._requireAddon();
+        return (0, coreml_1.parseCoremlJson)(await addon.coremlPrewarm(scope, wait));
     }
     static getModelKey(_params) {
         void _params;

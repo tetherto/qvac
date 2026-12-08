@@ -1,5 +1,5 @@
 export interface TTSConfigurationParams {
-    [key: string]: string | number | boolean | string[] | number[] | Float32Array | Record<string, string> | undefined;
+    [key: string]: string | number | boolean | string[] | number[] | Float32Array | Record<string, string | number> | undefined;
 }
 export interface TTSJobData {
     streamOutput?: boolean;
@@ -62,6 +62,10 @@ export interface TTSBinding {
     loadWeights(handle: object | null, weightsData: TTSWeightData): void;
     cancel(handle: object | null): Promise<void>;
     destroyInstance(handle: object): Promise<void> | void;
+    /** The engine's Core ML status JSON, or null (see getCoremlStatus()). */
+    getCoremlStatus(handle: object | null): Promise<string | null>;
+    /** The prewarm group's result JSON, or null (see coremlPrewarm()). */
+    coremlPrewarm(handle: object | null, scope: string, wait: boolean): Promise<string | null>;
 }
 /** An interface between the Bare addon in C++ and the JS runtime. */
 export declare class TTSInterface {
@@ -72,6 +76,8 @@ export declare class TTSInterface {
     runJob(data: TTSJobData): Promise<void>;
     loadWeights(weightsData: TTSWeightData): Promise<void>;
     cancel(): Promise<void>;
+    getCoremlStatus(): Promise<string | null>;
+    coremlPrewarm(scope: string, wait: boolean): Promise<string | null>;
     destroyInstance(): Promise<void>;
     unload(): Promise<void>;
 }

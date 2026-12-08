@@ -130,6 +130,9 @@ tts_cpp::chatterbox::EngineOptions toEngineOptions(const ChatterboxConfig& cfg) 
   // (`ggml_backend_load_all()` rather than `..._from_path()`).
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
+  // The legacy coreml_* fields stay unset; CHATTERBOX_COREML_* still apply
+  // to whatever this leaves unset.
+  opts.coreml = cfg.coreml;
   // Forwarded as-is. Empty -> leave $GGML_OPENCL_CACHE_DIR alone
   // (the env-set-by-host path still wins). Only consumed on Android
   // by `tts_cpp::detail::set_opencl_cache_dir()`; other platforms
@@ -595,6 +598,8 @@ void ChatterboxModel::loadLocked() {
 
 void ChatterboxModel::unloadLocked() {
   engine_.reset();
+  s3genBackend_ = "ggml";
+  coremlPending_ = false;
   enhancer_.reset();
   denoiser_.reset();
   enhancerBackendDevice_ = kBackendDeviceNone;
@@ -695,6 +700,8 @@ ChatterboxModel::SynthesizeResult ChatterboxModel::synthesize(
   t3Ms_ = result.t3_ms;
   s3genMs_ = result.s3gen_ms;
   t3Tokens_ = result.t3_tokens;
+  s3genBackend_ = result.s3gen_backend;
+  coremlPending_ = result.coreml_pending;
 
   return {std::move(pcm), wasStreaming};
 }
@@ -762,6 +769,17 @@ tts_cpp::chatterbox::EngineOptions engineOptionsForTests(
   return toEngineOptions(cfg);
 }
 
+std::optional<std::string> ChatterboxModel::coremlStatusJson() const {
+  static_assert(ReportsCoremlStatus<tts_cpp::chatterbox::Engine>);
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string> ChatterboxModel::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  static_assert(PrewarmsCoreml<tts_cpp::chatterbox::Engine>);
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
+}
+
 qvac_lib_inference_addon_cpp::RuntimeStats ChatterboxModel::runtimeStats() const {
   qvac_lib_inference_addon_cpp::RuntimeStats stats;
   stats.emplace_back("totalTime", totalTime_);
@@ -772,6 +790,8 @@ qvac_lib_inference_addon_cpp::RuntimeStats ChatterboxModel::runtimeStats() const
   stats.emplace_back("t3Ms", t3Ms_);
   stats.emplace_back("s3genMs", s3genMs_);
   stats.emplace_back("t3Tokens", t3Tokens_);
+  stats.emplace_back("s3genBackend", s3genBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   stats.emplace_back("backendDevice", static_cast<int64_t>(backendDevice_));
   stats.emplace_back("backendId",     static_cast<int64_t>(backendId_));
   stats.emplace_back("gpuUnsupported", static_cast<int64_t>(gpuUnsupported_));

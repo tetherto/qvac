@@ -4,6 +4,7 @@ exports.applyReloadableConfig = applyReloadableConfig;
 exports.prepareReload = prepareReload;
 const conditioning_1 = require("./conditioning");
 const engineParams_1 = require("./engineParams");
+const coreml_1 = require("./coreml");
 const audio8_1 = require("./engines/audio8");
 const moss_1 = require("./engines/moss");
 const fabricOptions_1 = require("./fabricOptions");
@@ -54,10 +55,21 @@ function applyReloadableRuntimeConfig(setup, newConfig) {
     if (runtimeConfig.outputSampleRate !== undefined) {
         setup.outputSampleRate = (0, setup_1.validateOutputSampleRate)(runtimeConfig.outputSampleRate);
     }
+    applyCoremlReload(setup, newConfig);
     (0, audio8_1.applyAudio8Reload)(setup, newConfig);
     (0, moss_1.applyMossReload)(setup, newConfig);
     if (setup.engineType === engineIds_1.ENGINE_MOSS) {
         (0, moss_1.assertMossDurationTokens)(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
+    }
+}
+// Each Core ML key given replaces the instance's value (`coreml` as a whole);
+// buildNativeParams validates the result, so a rejected one rolls back.
+function applyCoremlReload(setup, newConfig) {
+    const fields = (0, coreml_1.pickCoremlFields)(newConfig);
+    for (const key of coreml_1.COREML_KEYS) {
+        if (newConfig[key] !== undefined) {
+            Object.assign(setup.settings, { [key]: fields[key] });
+        }
     }
 }
 // Cross-engine conditioning is reloadable on every engine that supports it,

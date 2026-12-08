@@ -7,6 +7,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Bare modules expose CommonJS export shapes. */
 import bareOs = require("bare-os");
 /* eslint-enable @typescript-eslint/no-require-imports */
+import { pickCoremlFields } from "./coreml";
 import { detectEngineType, resolveModelPaths } from "./engineDetection";
 import { ENGINE_POCKET } from "./engineIds";
 import type {
@@ -184,6 +185,7 @@ function settingsFromOptions(options: TTSGgmlOptions): SynthesisSettings {
     coremlDecoder: options.coremlDecoder,
     coremlComputeUnits: options.coremlComputeUnits,
     coremlStrict: options.coremlStrict,
+    ...pickCoremlFields(options),
     ...mossVoiceSettings(options),
   };
 }

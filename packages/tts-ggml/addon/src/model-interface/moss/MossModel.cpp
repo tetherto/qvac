@@ -165,6 +165,7 @@ tts_cpp::moss::EngineOptions MossModel::toEngineOptions(const MossConfig& cfg) {
     opts.duration_tokens = *cfg.durationTokens;
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
+  assignCoremlOptions(opts, cfg.coreml);
   if (!cfg.language.empty())
     opts.language = cfg.language;
   if (cfg.seed.has_value())
@@ -374,6 +375,15 @@ std::any MossModel::process(const std::any& input) {
     return std::any{};
   }
   return std::any(std::move(out.pcm));
+}
+
+std::optional<std::string> MossModel::coremlStatusJson() const {
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string>
+MossModel::coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats MossModel::runtimeStats() const {

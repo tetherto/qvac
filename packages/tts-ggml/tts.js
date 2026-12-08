@@ -74,6 +74,30 @@ class TTSInterface {
             });
         }
     }
+    async getCoremlStatus() {
+        try {
+            return await this._binding.getCoremlStatus(this._handle);
+        }
+        catch (error) {
+            throw new error_1.QvacErrorAddonTTSGgml({
+                code: error_1.ERR_CODES.FAILED_TO_GET_STATUS,
+                adds: errorMessage(error),
+                cause: errorCause(error),
+            });
+        }
+    }
+    async coremlPrewarm(scope, wait) {
+        try {
+            return await this._binding.coremlPrewarm(this._handle, scope, wait);
+        }
+        catch (error) {
+            throw new error_1.QvacErrorAddonTTSGgml({
+                code: error_1.ERR_CODES.FAILED_TO_LOAD,
+                adds: errorMessage(error),
+                cause: errorCause(error),
+            });
+        }
+    }
     async destroyInstance() {
         if (this._handle === null)
             return;

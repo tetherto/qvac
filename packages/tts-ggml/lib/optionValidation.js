@@ -8,6 +8,7 @@ exports.validateEngineOptions = validateEngineOptions;
  * denoiser's batch-only rule.
  */
 const conditioning_1 = require("./conditioning");
+const coreml_1 = require("./coreml");
 const engineIds_1 = require("./engineIds");
 const audio8_1 = require("./engines/audio8");
 const cosyvoice_1 = require("./engines/cosyvoice");
@@ -22,6 +23,7 @@ function validateEngineOptions(setup) {
     // Runs before the denoiser guard so a Parler description/template conflict
     // is reported ahead of the engine-agnostic streaming constraints.
     (0, parler_1.assertParlerOptions)(setup);
+    (0, coreml_1.resolveNativeCoreml)(setup.engineType, setup.settings, "constructor");
     assertSamplerOptionSupport(setup);
     assertEngineScopedOptions(setup);
     (0, cosyvoice_1.assertCosyvoiceOptionConsistency)(setup);

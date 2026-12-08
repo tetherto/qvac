@@ -17,12 +17,15 @@ import { buildMossSoundEffectParams } from "./engines/mossSoundEffect";
 import { buildMossSpeechParams } from "./engines/mossSpeech";
 import { buildParlerParams } from "./engines/parler";
 import { buildSupertonicParams } from "./engines/supertonic";
+import { resolveNativeCoreml } from "./coreml";
 import { assignFabricOptions } from "./fabricOptions";
 
 export function buildNativeParams(setup: EngineSetup): TTSConfigurationParams {
   const parameters = buildEngineParams(setup);
   assignFabricOptions(setup.settings, parameters);
   if (setup.config.backend !== undefined) parameters.backend = setup.config.backend;
+  const coreml = resolveNativeCoreml(setup.engineType, setup.settings, "configuration");
+  if (coreml) parameters.coreml = { ...coreml };
   if (setup.engineType === ENGINE_MOSS && setup.settings.nCtx !== undefined) {
     parameters.nCtx = setup.settings.nCtx;
   }

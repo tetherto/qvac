@@ -4,6 +4,7 @@ import {
   pickConditioningFields,
   validateConditioning,
 } from "./conditioning";
+import { assertNoPerCallCoreml } from "./coreml";
 import { ENGINE_COSYVOICE3, ENGINE_MOSS_SPEECH, ENGINE_PARLER } from "./engineIds";
 import type { EngineSetup } from "./engineSetup";
 import {
@@ -108,6 +109,7 @@ export function resolveJobFields(
   where: string,
 ): JobFields | undefined {
   assertNoPerCallParlerCoreml(source, where);
+  assertNoPerCallCoreml(source, where);
   if (setup.engineType === ENGINE_MOSS_SPEECH) {
     assertNoOtherEngineFields(setup, source, where);
     return resolveSpeechJobFields(source, where);

@@ -6,12 +6,14 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
 #include "model-interface/BackendUtils.hpp"
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/parler/ParlerConfig.hpp"
 
 namespace tts_cpp::parler {
@@ -27,10 +29,10 @@ class Denoiser;
 
 namespace qvac::ttsggml::parler {
 
-class ParlerModel
-    : public qvac_lib_inference_addon_cpp::model::IModel,
-      public qvac_lib_inference_addon_cpp::model::IModelCancel,
-      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad {
+class ParlerModel : public qvac_lib_inference_addon_cpp::model::IModel,
+                    public qvac_lib_inference_addon_cpp::model::IModelCancel,
+                    public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad,
+                    public ICoremlModel {
 public:
   using Input = std::string;
   using Output = std::vector<int16_t>;
@@ -57,6 +59,10 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+
+  std::optional<std::string> coremlStatusJson() const override;
+  std::optional<std::string>
+  coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) override;
 
   void load();
   void unload();
@@ -109,6 +115,7 @@ private:
 
   void loadLocked();
   void unloadLocked();
+  void resetCoremlLabelsLocked();
 
   ParlerConfig cfg_;
   ParlerConfig activeConfig_; // immutable settings of the installed engine
@@ -144,6 +151,11 @@ private:
   bool dacSidecarLoaded_ = false;
   bool decoderOnCoreml_ = false;
   bool dacOnCoreml_ = false;
+  // Where the last synthesis ran each stage: "ggml", a Core ML label or
+  // "mixed" (SynthesisResult::dac_backend / decoder_backend).
+  std::string dacBackend_ = "ggml";
+  std::string decoderBackend_ = "ggml";
+  bool coremlPending_ = false;
 
   // LavaSR enhancer backend, surfaced in runtimeStats so a host / GPU smoke
   // test can tell which device actually ran the enhancement.

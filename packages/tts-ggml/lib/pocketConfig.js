@@ -40,6 +40,9 @@ const UNSUPPORTED_OPTIONS = [
     'coremlDecoder',
     'coremlComputeUnits',
     'coremlStrict',
+    'useCoreML',
+    'coremlCacheDir',
+    'coreml',
     'enhancer',
     'denoiser'
 ];

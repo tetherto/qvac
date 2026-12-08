@@ -6,11 +6,13 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/supertonic/SupertonicConfig.hpp"
 
 namespace tts_cpp::supertonic {
@@ -26,7 +28,8 @@ namespace qvac::ttsggml::supertonic {
 class SupertonicModel
     : public qvac_lib_inference_addon_cpp::model::IModel,
       public qvac_lib_inference_addon_cpp::model::IModelCancel,
-      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad {
+      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad,
+      public ICoremlModel {
 public:
   using Input = std::string;
   using Output = std::vector<int16_t>;
@@ -49,6 +52,10 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+
+  std::optional<std::string> coremlStatusJson() const override;
+  std::optional<std::string>
+  coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) override;
 
   void load();
   void unload();
@@ -121,6 +128,10 @@ private:
   int backendId_ = 0;
   bool gpuUnsupported_ = false;
   std::string backendName_ = "CPU";
+  // Where the last synthesis ran the vocoder: "ggml", a Core ML label or
+  // "mixed" (SynthesisResult::vocoder_synthesis_backend).
+  std::string vocoderBackend_ = "ggml";
+  bool coremlPending_ = false;
 
   // LavaSR enhancer backend, surfaced in runtimeStats so a host / GPU smoke
   // test can confirm the enhancer network actually engaged the GPU (it uses the
@@ -133,5 +144,4 @@ private:
   int denoiserBackendDevice_ = -1;
   int denoiserBackendId_ = -1;
 };
-
 }

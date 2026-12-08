@@ -99,6 +99,7 @@ if(BUILD_TESTING)
       addon/tests/test_backend_utils.cpp
       addon/tests/test_fabric_options.cpp
       addon/tests/test_chatterbox_config.cpp
+      addon/tests/test_coreml_options.cpp
       addon/tests/test_moss_config.cpp
       addon/tests/test_moss_sound_effect_config.cpp
       addon/tests/test_moss_speech_config.cpp

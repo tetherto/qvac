@@ -27,6 +27,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // [{ id, name, unified, usedBytes, freeBytes, totalBytes }]
 fit.stats // {}
 fit.reason // set when `unknown`, e.g. 'compute-path-not-supported'
+fit.coreml // set when a stage would run on the shared Core ML runtime
 ```
 
 `devices` holds the device the load resolves to, then the host CPU, which holds the host-side buffers. A load on the CPU is one row. `id` is the PCI bus ID when the backend reports one, so the same GPU matches across addons built on different backends, and the device name otherwise. `unified` is true for memory the host owns: the CPU, an integrated GPU, a GPU that shares the host's memory, Android's OpenCL GPU, and a device that reports no memory of its own, which takes the host's figures. `usedBytes` is what the load takes on that device.
@@ -34,6 +35,8 @@ fit.reason // set when `unknown`, e.g. 'compute-path-not-supported'
 On an iOS device every unified row shares the app's own memory limit, `os_proc_available_memory()`. Each such row's free memory is capped at that limit, and a load whose unified rows together take more than the limit less the margin does not fit. A limit of 0 means the app has none left.
 
 `unknown` is a load the fitter cannot size, and it carries no rows. `reason` names why: `compute-path-not-supported` for supertonic outside the fused graph path it models, which is a validated GPU, or a CPU without the Accelerate pointwise kernels; `coreml-memory-estimate-unavailable` for a CosyVoice3 or Parler load with Core ML sidecars; or `measurement-failed` for a load whose memory the engine fails to measure.
+
+A request takes the load's Core ML options too: `useCoreML`, `coremlCacheDir` and `coreml` (Pocket takes none), resolved as a load resolves them. `fit.coreml` is set for an engine whose stages run on the shared Core ML runtime (Parler's DAC at the pinned tts-cpp version): `route` is `prebuilt` or `generate`; `fits` is the verdict with the stage's Core ML envelope of `bytes` added to the ggml projection; `validated` says whether that envelope was measured for the resolved compute units; and `ggmlOnlyFits` is the verdict without Core ML. With `coreml.memoryBudgetBytes` set and only the ggml projection fitting it, `disabledReason` is `memory` and a load with the same options turns Core ML off. The route depends on the options, OS, build and prebuilt sidecars, never the cache, so the answer is the same before and after the first generation.
 
 ## Engine inputs
 

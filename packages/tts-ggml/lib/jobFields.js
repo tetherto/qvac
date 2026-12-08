@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.resolveJobFields = resolveJobFields;
 const conditioning_1 = require("./conditioning");
+const coreml_1 = require("./coreml");
 const engineIds_1 = require("./engineIds");
 const audio8_1 = require("./engines/audio8");
 const cosyvoice_1 = require("./engines/cosyvoice");
@@ -51,6 +52,7 @@ function assertNoOtherEngineFields(setup, source, where) {
  */
 function resolveJobFields(setup, source, where) {
     (0, parler_1.assertNoPerCallParlerCoreml)(source, where);
+    (0, coreml_1.assertNoPerCallCoreml)(source, where);
     if (setup.engineType === engineIds_1.ENGINE_MOSS_SPEECH) {
         assertNoOtherEngineFields(setup, source, where);
         return (0, mossSpeech_1.resolveSpeechJobFields)(source, where);

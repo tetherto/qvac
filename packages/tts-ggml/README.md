@@ -48,8 +48,11 @@ Use this package directly when you build against the addon-level Bare API.
   `@qvac/fabric` runtime, with a CPU fallback. See
   [GPU and backends](docs/gpu-and-backends.md).
 - **Core ML sidecars on Apple:** optional Core ML stages run when they are
-  staged next to the model. See
-  [Core ML sidecars on Apple](docs/gpu-and-backends.md#core-ml-sidecars-on-apple).
+  staged next to the model, or are generated on the device with
+  `useCoreML: true`. `getCoremlStatus()`, `coremlPrewarm()` and per-stage
+  backend labels in the stats show where each stage runs. See
+  [Core ML sidecars on Apple](docs/gpu-and-backends.md#core-ml-sidecars-on-apple)
+  and [Core ML options, status and labels](docs/gpu-and-backends.md#core-ml-options-status-and-labels).
 - **Memory preflight:** `assessFit()` projects whether a load fits from GGUF
   metadata, before you download or load anything. See
   [Assessing fit](docs/assessing-fit.md).

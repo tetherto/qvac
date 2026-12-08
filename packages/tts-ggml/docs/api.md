@@ -27,6 +27,10 @@ loaded once and reused across every synthesis call.
 - `await model.cancel()` — best-effort cancel of any in-flight run.  It stops
   T3 decode on the next token; an in-flight S3Gen chunk runs to completion.
 - `await model.warmUp(text)` — Supertonic-only native warm-up without a PCM response.
+- `await model.getCoremlStatus()` — the engine's Core ML status, or `null`
+  (see [Core ML options, status and labels](gpu-and-backends.md#core-ml-options-status-and-labels)).
+- `await model.coremlPrewarm(scope, wait)` — request more Core ML sidecars
+  and optionally wait for them; rejects while a synthesis is running.
 - `TTSGgml.getVoiceControls()` — static: tts-cpp's emotion / pace vocabulary
   and each engine's supported subset (see [Emotion & pace](configuration.md#emotion-and-pace)).
 - `model.run({ input, type: 'text' })` → `QvacResponse`.
@@ -81,6 +85,9 @@ response.stats.tokensPerSecond   // Audio8 and MOSS count codec frames, the othe
 response.stats.generatedFrames   // Audio8 and MOSS only: codec frames (Audio8 every 46 ms, MOSS every 80 ms)
 response.stats.codecSidecarLoaded // Audio8 only, macOS / iOS: 1 while the Apple Core ML codec sidecar is attached
 response.stats.codecOnCoreml     // Audio8 only: 1 when this synthesis ran the codec on that sidecar, 0 when on the ggml backend
+response.stats.dacBackend        // where a Core ML-capable stage ran: 'ggml', 'coreml-ane', ... or 'mixed'
+                                 // (also decoderBackend, s3genBackend, vocoderBackend, codecBackend, flowLmBackend, mimiBackend)
+response.stats.coremlPending     // 1 when a stage ran on ggml while its Core ML sidecar was still being prepared
 response.stats.backendDevice     // 0=CPU, 1=GPU
 response.stats.backendId         // 0=CPU, 1=Metal, 2=CUDA, 3=Vulkan, 4=OpenCL, 5=WebGPU, 99=other
 // present when a LavaSR enhancer is active:
@@ -93,7 +100,9 @@ For `runStream()` and `runStreaming()`, the backend fields (`backendDevice`,
 `denoiserBackend*` pairs) and the Audio8 codec fields (`codecSidecarLoaded`,
 `codecOnCoreml`) retain the last chunk that reported each field, including zero
 when a sidecar is retired or synthesis falls back to ggml. They are not summed;
-if no chunk reports a field, it remains absent.
+if no chunk reports a field, it remains absent. The Core ML labels
+(`dacBackend`, `s3genBackend`, ...) keep the label every chunk reported, or
+`mixed` once two differ, and `coremlPending` is 1 when any chunk reported 1.
 
 ## Text helpers
 

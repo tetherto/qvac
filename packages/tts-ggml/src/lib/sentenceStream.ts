@@ -58,9 +58,37 @@ export const EVERY_CHUNK_STREAM_STATS = [
 
 export type EveryChunkStreamStat = (typeof EVERY_CHUNK_STREAM_STATS)[number];
 
+/** Stats a stream keeps at the highest value any chunk reported. */
+export const ANY_CHUNK_STREAM_STATS = ["coremlPending"] as const;
+
+export type AnyChunkStreamStat = (typeof ANY_CHUNK_STREAM_STATS)[number];
+
+/**
+ * Where each Core ML-capable stage ran. A stream keeps the label every chunk
+ * agreed on, and reports `mixed` once two chunks differ.
+ */
+export const BACKEND_LABEL_STREAM_STATS = [
+  "decoderBackend",
+  "dacBackend",
+  "s3genBackend",
+  "vocoderBackend",
+  "codecBackend",
+  "flowLmBackend",
+  "mimiBackend",
+] as const;
+
+export type BackendLabelStreamStat =
+  (typeof BACKEND_LABEL_STREAM_STATS)[number];
+
 export interface StreamAccumulator
   extends Partial<
-    Pick<RuntimeStats, LastReportedStreamStat | EveryChunkStreamStat>
+    Pick<
+      RuntimeStats,
+      | LastReportedStreamStat
+      | EveryChunkStreamStat
+      | AnyChunkStreamStat
+      | BackendLabelStreamStat
+    >
   > {
   firstAudioMs?: number;
   totalTime: number;
@@ -377,6 +405,36 @@ function mergeSentenceStreamStats(
     typeof data.generatedFrames === "number" ? data.generatedFrames : 0;
   retainLastReportedStats(accumulator, data);
   retainLowestReportedStats(accumulator, data);
+  retainHighestReportedStats(accumulator, data);
+  mergeBackendLabels(accumulator, data);
+}
+
+function retainHighestReportedStats(
+  accumulator: StreamAccumulator,
+  data: NativeStats,
+): void {
+  for (const field of ANY_CHUNK_STREAM_STATS) {
+    const value = data[field];
+    if (typeof value === "number") {
+      const previous = accumulator[field];
+      accumulator[field] =
+        previous === undefined ? value : Math.max(previous, value);
+    }
+  }
+}
+
+function mergeBackendLabels(
+  accumulator: StreamAccumulator,
+  data: NativeStats,
+): void {
+  for (const field of BACKEND_LABEL_STREAM_STATS) {
+    const value = data[field];
+    if (typeof value !== "string") continue;
+    const previous = accumulator[field];
+    accumulator[field] = (
+      previous === undefined || previous === value ? value : "mixed"
+    ) as RuntimeStats[typeof field];
+  }
 }
 
 function retainLastReportedStats(

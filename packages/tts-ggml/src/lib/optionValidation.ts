@@ -5,6 +5,7 @@
  * denoiser's batch-only rule.
  */
 import { assertConditioningConsistency } from "./conditioning";
+import { resolveNativeCoreml } from "./coreml";
 import {
   ENGINE_CHATTERBOX,
   ENGINE_COSYVOICE3,
@@ -34,6 +35,7 @@ export function validateEngineOptions(setup: EngineSetup): void {
   // Runs before the denoiser guard so a Parler description/template conflict
   // is reported ahead of the engine-agnostic streaming constraints.
   assertParlerOptions(setup);
+  resolveNativeCoreml(setup.engineType, setup.settings, "constructor");
   assertSamplerOptionSupport(setup);
   assertEngineScopedOptions(setup);
   assertCosyvoiceOptionConsistency(setup);

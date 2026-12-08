@@ -42,7 +42,9 @@
 #include "addon/AppMemoryBudget.hpp"
 #include "addon/GgmlLogForwarding.hpp"
 #include "addon/VoiceControlsCatalog.hpp"
+#include "js-interface/CoremlOptionsParse.hpp"
 #include "js-interface/JSAdapter.hpp"
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/EnhancerLoader.hpp"
 #include "model-interface/WebGpuPolicy.hpp"
 #include "model-interface/audio8/Audio8Model.hpp"
@@ -292,7 +294,7 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
 
   JsArgsParser args(env, info);
   AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
-  JSAdapter{}.assertNoPerCallParlerCoreml(args.getJsObject(1, "inputObj"), env);
+  JSAdapter{}.assertNoPerCallCoreml(args.getJsObject(1, "inputObj"), env);
   auto [type, jsInput] = JsInterface::getInput(args);
 
   auto* supertonic =
@@ -513,10 +515,22 @@ struct FitDevice {
   double totalBytes;
 };
 
+// The Core ML part of a projection whose route is not "none": the verdict
+// with the stage's Core ML envelope, beside the ggml-only one.
+struct FitCoreml {
+  std::string route;
+  bool fits;
+  double bytes;
+  bool validated;
+  bool ggmlOnlyFits;
+  std::string disabledReason;
+};
+
 struct FitResult {
   std::string status;
   std::vector<FitDevice> devices;
   std::optional<std::string> reason;
+  std::optional<FitCoreml> coreml;
 };
 
 // The PCI bus ID when the backend reports one, so the same GPU matches across
@@ -590,6 +604,15 @@ inline FitResult toFitResult(const tts_cpp::FitResult& fit) {
   FitResult result;
   result.status =
       fit.status == tts_cpp::FitStatus::Success ? "fits" : "does-not-fit";
+  if (fit.coreml.route != "none") {
+    result.coreml = FitCoreml{
+        fit.coreml.route,
+        fit.coreml.fits,
+        static_cast<double>(fit.coreml.bytes),
+        fit.coreml.validated,
+        fit.coreml.ggml_only_fits,
+        fit.coreml.disabled_reason};
+  }
 
   ggml_backend_dev_t host =
       ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
@@ -647,6 +670,24 @@ inline js_value_t* fitResultObject(js_env_t* env, const FitResult& fit) {
   result.setProperty(env, "stats", js::Object::create(env));
   if (fit.reason.has_value()) {
     result.setProperty(env, "reason", js::String::create(env, *fit.reason));
+  }
+  if (fit.coreml.has_value()) {
+    const FitCoreml& coreml = *fit.coreml;
+    auto entry = js::Object::create(env);
+    entry.setProperty(env, "route", js::String::create(env, coreml.route));
+    entry.setProperty(env, "fits", js::Boolean::create(env, coreml.fits));
+    entry.setProperty(env, "bytes", js::Number::create(env, coreml.bytes));
+    entry.setProperty(
+        env, "validated", js::Boolean::create(env, coreml.validated));
+    entry.setProperty(
+        env, "ggmlOnlyFits", js::Boolean::create(env, coreml.ggmlOnlyFits));
+    if (!coreml.disabledReason.empty()) {
+      entry.setProperty(
+          env,
+          "disabledReason",
+          js::String::create(env, coreml.disabledReason));
+    }
+    result.setProperty(env, "coreml", entry);
   }
   return result;
 }
@@ -767,6 +808,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     }
     if (cfg.f16Weights)
       options.f16_weights = *cfg.f16Weights;
+    assignCoremlOptions(options, cfg.coreml);
     if (auto seconds = number("audioSeconds")) {
       options.audio_seconds = static_cast<float>(*seconds);
     }
@@ -781,6 +823,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     options.backend = cfg.backend;
     if (cfg.coremlDecoder.has_value())
       options.coreml_decoder = *cfg.coremlDecoder;
+    options.coreml = cfg.coreml;
     options.backends_dir = fitBackendsDir(cfg.backendsDir, requestBackendsDir);
     options.n_gpu_layers = resolveFitGpuLayers(cfg);
     integer("descriptionTokens", options.description_tokens);
@@ -805,6 +848,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     if (cfg.nCtx.has_value()) {
       options.n_ctx = *cfg.nCtx;
     }
+    options.coreml = cfg.coreml;
     integer("textTokens", options.text_tokens);
     integer("predictTokens", options.n_predict);
     margin(options.margin_bytes);
@@ -819,6 +863,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     options.lm_gguf_path = cfg.lmModelPath;
     options.codec_decoder_gguf_path = cfg.codecDecoderPath;
     options.codec_encoder_gguf_path = cfg.codecEncoderPath;
+    assignCoremlOptions(options, cfg.coreml);
     options.backends_dir = fitBackendsDir(cfg.backendsDir, requestBackendsDir);
     options.n_gpu_layers = resolveFitGpuLayers(cfg);
     integer("promptTokens", options.prompt_tokens);
@@ -839,6 +884,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     options.flow_gguf_path = cfg.flowModelPath;
     options.hift_gguf_path = cfg.hiftModelPath;
     options.voice_gguf_path = cfg.voiceModelPath;
+    assignCoremlOptions(options, cfg.coreml);
     options.backends_dir = fitBackendsDir(cfg.backendsDir, requestBackendsDir);
     options.n_gpu_layers = resolveFitGpuLayers(cfg);
     if (cfg.vulkanDevice.has_value()) {
@@ -962,6 +1008,66 @@ inline js_value_t* assessFit(js_env_t* env, js_callback_info_t* info) try {
       env,
       [work = std::move(work)]() { return runFit(work); },
       fitResultObject);
+}
+JSCATCH
+
+// ── Core ML status and prewarm ───────────────────────────────────────────
+
+// The engine's JSON for the JS layer to parse, or null when no engine is
+// loaded or it has no such Core ML entry point (Pocket, or an engine whose
+// pinned tts-cpp version predates it).
+inline js_value_t*
+coremlJsonOrNull(js_env_t* env, const std::optional<std::string>& json) {
+  if (!json.has_value()) {
+    return js::Null::create(env);
+  }
+  return js::String::create(env, *json);
+}
+
+// Both run on a worker: a status read can wait on the runtime's lock, and a
+// prewarm with `wait` blocks until its group finishes.
+inline js_value_t*
+getCoremlStatus(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
+  return js::JsAsyncTask::run(
+      env,
+      [addonCpp = instance.addonCpp]() -> std::optional<std::string> {
+        const auto* model =
+            dynamic_cast<const ICoremlModel*>(&addonCpp->model.get());
+        return model ? model->coremlStatusJson() : std::nullopt;
+      },
+      coremlJsonOrNull);
+}
+JSCATCH
+
+inline js_value_t* coremlPrewarm(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
+  js_value_t* scopeValue = args.get(1, "scope");
+  js_value_t* waitValue = args.get(2, "wait");
+  if (!js::is<js::String>(env, scopeValue) ||
+      !js::is<js::Boolean>(env, waitValue)) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "coremlPrewarm expects (scope: string, wait: boolean)");
+  }
+  const auto scope = parseCoremlPrewarm(
+      js::String::fromValue(scopeValue).as<std::string>(env), "scope");
+  const bool wait = js::Boolean::fromValue(waitValue).as<bool>(env);
+  return js::JsAsyncTask::run(
+      env,
+      [addonCpp = instance.addonCpp,
+       scope,
+       wait]() -> std::optional<std::string> {
+        auto* model = dynamic_cast<ICoremlModel*>(&addonCpp->model.get());
+        return model ? model->coremlPrewarmJson(scope, wait) : std::nullopt;
+      },
+      coremlJsonOrNull);
 }
 JSCATCH
 
