@@ -15,14 +15,16 @@ API serves all of them.
 
 ## Key Features
 
-- **Three VLA architectures on ggml** — *SmolVLA* (SigLIP-B/16 vision encoder,
+- **Four VLA architectures on ggml**: *SmolVLA* (SigLIP-B/16 vision encoder,
   SmolLM2 language tower, action expert, 10-step flow-matching ODE), *π₀.₅*
   (SigLIP vision + PaliGemma/Gemma-1 VLM + action expert, same flow-matching
-  ODE), and *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a 32-layer
-  AlternateVLDiT action head driven by a Euler flow-matching loop). The
-  polymorphic `IVlaModel` interface dispatches on the GGUF
+  ODE), *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a 32-layer
+  AlternateVLDiT action head driven by a Euler flow-matching loop), and
+  *MolmoAct2* (SigLIP-class vision tower + Qwen3-shaped language model +
+  flow-matching action expert, with an optional depth-reasoning Think
+  variant). The polymorphic `IVlaModel` interface dispatches on the GGUF
   `general.architecture` key; legacy weights without the key load as SmolVLA.
-  Every sub-graph of all three models is parity-tested against a PyTorch
+  Every sub-graph of each model is parity-tested against a PyTorch
   reference at cos > 0.999.
 - **Cross-platform GPU acceleration** — Vulkan on Linux/Windows/Android-Mali,
   Metal on Apple, OpenCL on Adreno 800+, CPU fallback everywhere else under

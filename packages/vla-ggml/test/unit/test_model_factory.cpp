@@ -325,7 +325,7 @@ TEST(VlaModelFactory, MolmoAct2TagAtLoadSelectsTheNormTag) {
 
 // ─── Backend override never lands on CPU ────────────────────────────────────
 
-// Backend selection runs before any of the three loaders reads the GGUF, so a
+// Backend selection runs before every loader reads the GGUF, so a
 // metadata-only file is enough to see which error comes first. An override
 // that matches no family falls back to the default GPU order, so only a host
 // with no usable GPU at all must refuse with "matched no usable GPU device"
@@ -335,7 +335,8 @@ TEST(VlaModelFactory, MolmoAct2TagAtLoadSelectsTheNormTag) {
 // checks the tensor list, and ggml returns no buffer for a context with no
 // tensors on every backend, so pi05 and groot must hit the strict "weight
 // load failed" refusal. smolvla has no device weight load and stops on a
-// missing tensor, so for it only the absence is asserted. Both
+// missing tensor, and molmoact2 stops on its first missing KV before
+// the weight load, so for them only the absence is asserted. Both
 // branches are asserted so the test means something on CPU-only CI runners
 // and on GPU dev boxes alike.
 namespace {
@@ -407,6 +408,10 @@ TEST(VlaModelFactory, SmolvlaBackendOverrideNeverFallsBackToCpu) {
   expectOverrideStrictness("smolvla", /*gpuReachesWeightLoad=*/false);
 }
 
+TEST(VlaModelFactory, MolmoAct2BackendOverrideNeverFallsBackToCpu) {
+  expectOverrideStrictness("molmoact2", /*gpuReachesWeightLoad=*/false);
+}
+
 TEST(VlaModelFactory, AutoBackendStillFallsBackToCpu) {
   // 'auto' keeps the fallback: with no override the only error is the missing
   // tensor, whatever the host has.
@@ -455,7 +460,7 @@ TEST(VlaModelFactory, AutoInBackendListKeepsCpuFallback) {
   // CPU included, so no loader may refuse it for lack of a GPU.
   const std::vector<std::string> override =
       vla_backend_selection::parseBackendRequest("cuda,auto");
-  for (const char* arch : {"pi05", "groot", "smolvla"}) {
+  for (const char* arch : {"pi05", "groot", "smolvla", "molmoact2"}) {
     const std::string path = writeTempGguf(arch);
     ASSERT_FALSE(path.empty());
     try {

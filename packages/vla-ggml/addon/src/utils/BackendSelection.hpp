@@ -108,7 +108,7 @@ describeBackendOverride(const std::vector<std::string>& backendOverride);
 // Why a loader could not honour a strict override (backendOverrideIsStrict).
 enum class StrictGpuFailure { NoDevice, DeviceInitFailed, WeightLoadFailed };
 
-// Error text the three loaders share for a strict override they refuse to
+// Error text every loader shares for a strict override it refuses to
 // run on CPU. `deviceName` is used only for WeightLoadFailed.
 //
 // PUBLIC ERROR-CODE CONTRACT: the text must not contain "backend: "
