@@ -76,41 +76,62 @@ function install([source, dir, tarballs]) {
 
 // check installs the package from one source, then runs each target with its dependencies excluded, since the other
 // workspace packages are not installed; a failed target fails the run after the rest have run, as main's checks did.
-// Selection reads the default branch's graph, so a package this commit moved is still selected at its old directory.
-// It is checked where it moved to, from the renames package-paths.cjs records; a directory with no such record fails.
-function movedTo(dir, project) {
-  if (existsSync(dir)) return { dir, project }
-  const { PREVIOUS_NAMES, getPackageDir } = createRequire(import.meta.url)('../sdk/package-paths.cjs')
-  const slug = Object.keys(PREVIOUS_NAMES).find((name) => PREVIOUS_NAMES[name].dir === dir)
-  if (!slug) throw new Error(`${project}: ${dir} does not exist in this commit and no rename in scripts/sdk/package-paths.cjs names it`)
-  const to = getPackageDir(slug)
-  const name = JSON.parse(readFileSync(join(to, 'project.json'), 'utf8')).name
-  console.log(`::notice::${project} moved from ${dir} to ${to}; checking ${name}`)
-  return { dir: to, project: name }
+// Selection reads the default branch's graph, so a package this commit moved out of a directory is selected as that
+// directory's project. Until the default branch has it, it is checked here too, from the renames package-paths.cjs records.
+// Without a base the caller selected from this commit's graph, which already names the moved package.
+function onBase(path) {
+  const base = process.env.BASE_SHA
+  if (!base) return true
+  try {
+    execFileSync('git', ['fetch', '--quiet', '--depth=1', 'origin', base], { stdio: 'ignore' })
+  } catch {}
+  try {
+    execFileSync('git', ['cat-file', '-e', `${base}:${path}`], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
 }
 
-function check([source, oldDir, oldProject, targets, tarballs]) {
-  const { dir, project } = movedTo(oldDir, oldProject)
-  install([source, dir, tarballs])
+function checkedPackages(dir, project) {
+  const { PREVIOUS_NAMES, getPackageDir } = createRequire(import.meta.url)('../sdk/package-paths.cjs')
+  const packages = existsSync(dir) ? [{ dir, project }] : []
+  for (const slug of Object.keys(PREVIOUS_NAMES).filter((name) => PREVIOUS_NAMES[name].dir === dir)) {
+    const to = getPackageDir(slug)
+    if (packages.length && onBase(join(to, 'project.json'))) continue
+    const name = JSON.parse(readFileSync(join(to, 'project.json'), 'utf8')).name
+    console.log(`::notice::${name} moved out of ${dir} and is not on the base yet; checking it with ${project}`)
+    packages.push({ dir: to, project: name })
+  }
+  if (!packages.length) {
+    throw new Error(`${project}: ${dir} does not exist in this commit and no rename in scripts/sdk/package-paths.cjs names it`)
+  }
+  return packages
+}
+
+function check([source, selectedDir, selectedProject, targets, tarballs]) {
   let failed = 0
-  for (const target of targets.split(',').filter(Boolean)) {
-    try {
-      // The installs above rewrite manifests pnpm's lockfile does not know, so pnpm must not reinstall before nx.
-      run('pnpm', [
-        '--config.verify-deps-before-run=false',
-        'exec',
-        'nx',
-        'run-many',
-        '-t',
-        target,
-        '-p',
-        project,
-        '--exclude-task-dependencies',
-        '--outputStyle=stream'
-      ])
-    } catch {
-      console.log(`::error::${project} ${target} failed with the ${source} source`)
-      failed++
+  for (const { dir, project } of checkedPackages(selectedDir, selectedProject)) {
+    install([source, dir, tarballs])
+    for (const target of targets.split(',').filter(Boolean)) {
+      try {
+        // The installs above rewrite manifests pnpm's lockfile does not know, so pnpm must not reinstall before nx.
+        run('pnpm', [
+          '--config.verify-deps-before-run=false',
+          'exec',
+          'nx',
+          'run-many',
+          '-t',
+          target,
+          '-p',
+          project,
+          '--exclude-task-dependencies',
+          '--outputStyle=stream'
+        ])
+      } catch {
+        console.log(`::error::${project} ${target} failed with the ${source} source`)
+        failed++
+      }
     }
   }
   if (failed) process.exit(1)

@@ -82,29 +82,43 @@ function getChangelogScanDirs (packageName) {
   return [getPackageDir(packageName), ...extra]
 }
 
+// The commit that added dir/package.json last, as seen from headRef, or '' when none did.
+function createdCommit (dir, headRef) {
+  try {
+    // log.follow would report a rename as R and find the old dir's first add instead.
+    return runGit(['-c', 'log.follow=false', 'log', '-n1', '--diff-filter=A', '--format=%H', headRef, '--', `:(top)${dir}/package.json`])
+  } catch {
+    return ''
+  }
+}
+
 /**
- * The git log ranges and directories whose commits count toward a package
+ * The git log revisions and directories whose commits count toward a package
  * since baseRef: `dirs` (default: the package dir) over baseRef..headRef, and,
  * for a renamed package, the old dir up to the commit that created the new one.
- * That second range is empty once baseRef is past the rename.
+ * That second range is empty once baseRef is past the rename. A package that
+ * took over a renamed package's dir starts after that commit, since the
+ * renamed package keeps the history before it.
  * @param {string} packageName
  * @param {string|null} baseRef
  * @param {{ headRef?: string, dirs?: string[] }} [options]
- * @returns {Array<{ range: string, dirs: string[] }>}
+ * @returns {Array<{ revs: string[], dirs: string[] }>}
  */
 function getHistoryScopes (packageName, baseRef, options = {}) {
   const own = getPackageDir(packageName)
   const headRef = options.headRef || 'HEAD'
-  const range = baseRef ? `${baseRef}..${headRef}` : headRef
-  const scopes = [{ range, dirs: options.dirs || [own] }]
+  const revs = baseRef ? [`${baseRef}..${headRef}`] : [headRef]
+  const movedOut = Object.keys(PREVIOUS_NAMES).find((name) => PREVIOUS_NAMES[name].dir === own)
+  if (movedOut) {
+    const created = createdCommit(getPackageDir(movedOut), headRef)
+    // Parents only: a squash merge adds the new package and rewrites the reused dir in one commit.
+    if (created) revs.push(`^${created}^@`)
+  }
+  const scopes = [{ revs, dirs: options.dirs || [own] }]
   const previous = PREVIOUS_NAMES[packageName]
   if (!previous || !baseRef) return scopes
-  let created = ''
-  try {
-    // log.follow would report the rename as R and find the old dir's first add instead.
-    created = runGit(['-c', 'log.follow=false', 'log', '-n1', '--diff-filter=A', '--format=%H', headRef, '--', `:(top)${own}/package.json`]) || ''
-  } catch {}
-  scopes.push({ range: `${baseRef}..${created || headRef}`, dirs: [previous.dir] })
+  const created = createdCommit(own, headRef)
+  scopes.push({ revs: [`${baseRef}..${created || headRef}`], dirs: [previous.dir] })
   return scopes
 }
 

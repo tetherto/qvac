@@ -35,6 +35,7 @@
 - name: SDK pod
   patterns:
     - "packages/ai-sdk-provider/**"
+    - "packages/cli/**"
     - "packages/error/**"
     - "packages/inference/**"
     - "packages/logging/**"

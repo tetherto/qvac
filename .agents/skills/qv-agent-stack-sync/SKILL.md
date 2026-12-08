@@ -1,6 +1,6 @@
 ---
 name: qv-agent-stack-sync
-description: Plan and prepare the QVAC agent-stack release cascade across @qvac/inference, @qvac/sdk, @qvac/sdk-tools, @qvac/ai-sdk-provider, @qvac/opencode-plugin, and @qvac/openclaw-plugin. Use for /qv-agent-stack-sync --plan, --prepare-cascade, or --promote; syncing SDK tools to a newer SDK; or checking OpenCode/OpenClaw/provider compatibility.
+description: Plan and prepare the QVAC agent-stack release cascade across @qvac/inference, @qvac/sdk, @qvac/sdk-tools, the deprecated @qvac/cli, @qvac/ai-sdk-provider, @qvac/opencode-plugin, and @qvac/openclaw-plugin. Use for /qv-agent-stack-sync --plan, --prepare-cascade, or --promote; syncing SDK tools to a newer SDK; or checking OpenCode/OpenClaw/provider compatibility.
 ---
 
 # QVAC Agent Stack Sync
@@ -11,6 +11,7 @@ Orchestrate the published dependency cascade:
 @qvac/inference
   -> @qvac/sdk
     -> @qvac/sdk-tools
+      -> @qvac/cli (deprecated, forwards the old qvac commands to sdk-tools)
 
 @qvac/cli (published, pinned until the provider and plugins move to @qvac/sdk-tools)
   -> @qvac/ai-sdk-provider
@@ -147,6 +148,11 @@ Backmerge keeps `main` in sync with the cut.
 - changelog via `qv-sdk-changelog --package=sdk-tools`
 - NOTICE via `qv-notice-generate sdk-tools`
 - README committed SDK range if documented
+
+### CLI (deprecated)
+
+- `packages/cli/package.json` — version + `dependencies["@qvac/sdk-tools"]`, released after sdk-tools
+- changelog via `qv-sdk-changelog --package=cli`
 
 ### AI SDK Provider
 

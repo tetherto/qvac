@@ -367,7 +367,7 @@ lives in `packages/sdk/CHANGELOG.md`.
 ### Step 8: Cut the documentation line of the version being released
 
 Only for a package with a versioned documentation collection —
-`@qvac/sdk` → `/sdk`, `@qvac/cli` → `/cli`, per
+`@qvac/sdk` → `/sdk`, `@qvac/sdk-tools` → `/cli`, per
 `docs/website/src/lib/versions.ts`. Any other `--package` value documents
 nothing versioned and skips this step.
 

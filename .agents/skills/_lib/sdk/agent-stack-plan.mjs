@@ -42,6 +42,14 @@ export const STACK = Object.freeze([
     depKey: '@qvac/sdk'
   },
   {
+    // Deprecated: forwards the old qvac commands to sdk-tools.
+    slug: 'cli',
+    role: 'forwarder',
+    dependsOn: 'sdk-tools',
+    depField: 'dependencies',
+    depKey: '@qvac/sdk-tools'
+  },
+  {
     // The provider and plugins pin the published @qvac/cli until they move to
     // @qvac/sdk-tools, so no range here tracks sdk-tools.
     slug: 'ai-sdk-provider',
@@ -180,7 +188,7 @@ function outstandingCommits (slug, tag, baseRef) {
   const seen = new Set()
   const subjects = []
   for (const scope of getHistoryScopes(slug, tag, { headRef: baseRef })) {
-    const out = git(['log', '--oneline', scope.range, '--', ...scope.dirs], {
+    const out = git(['log', '--oneline', ...scope.revs, '--', ...scope.dirs], {
       allowFail: true
     })
     for (const line of out.split('\n').filter(Boolean)) {

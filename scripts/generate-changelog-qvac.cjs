@@ -184,7 +184,7 @@ function extractPRNumberFromSubject(line) {
  * @param {string|null} baseRef - Tag, commit SHA, or null for all commits
  * @param {string|string[]} packagePaths - e.g., "packages/sdk" or
  *   ["packages/sdk", "packages/inference"]
- * @param {string} [range] - git log range; defaults to baseRef..HEAD
+ * @param {string} [range] - git log revisions; defaults to baseRef..HEAD
  * @returns {number[]}
  */
 function getPRNumbers(baseRef, packagePaths, range) {
@@ -450,7 +450,12 @@ async function generateChangelog(options) {
       getHistoryScopes(packageName, baseRef, {
         dirs: getChangelogScanDirs(packageName),
       }).flatMap((scope) =>
-        getPRNumbers(baseRef, scope.dirs, scope.range),
+        getPRNumbers(
+          baseRef,
+          scope.dirs,
+          // Quoted, since cmd.exe strips a bare ^.
+          scope.revs.map((rev) => `"${rev}"`).join(" "),
+        ),
       ),
     ),
   ].sort((a, b) => a - b);

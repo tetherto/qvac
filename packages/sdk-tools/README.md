@@ -2,7 +2,7 @@
 
 Command-line tools for building with the QVAC SDK: the OpenAI-compatible HTTP server, the worker bundler, and the `doctor`, `configure` and `verify` checks.
 
-This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. It installs the **`qvac-sdk`** command. Earlier releases shipped these commands as **`@qvac/cli`** with the `qvac` command; older instructions may also refer to the deprecated **`qvac-cli`** package name.
+This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. It installs the **`qvac-sdk`** command. Earlier releases shipped these commands as **`@qvac/cli`** with the `qvac` command, which still runs them, deprecated, by forwarding them here; older instructions may also refer to the deprecated **`qvac-cli`** package name.
 
 ## Table of Contents
 
@@ -187,7 +187,7 @@ qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
 List the apps that keep QVAC storage on this machine, and remove what is no longer used.
 Model files are shared by every app. Each app links the models it uses, and a model
 leaves the disk only once no app links it. sdk-tools itself runs as the app `@qvac/sdk-tools`.
-`@qvac/cli` 0.22 and earlier ran as the app `@qvac/cli`, and its model links and KV caches
+`qvac` from `@qvac/cli` runs as the app `@qvac/cli`, and the model links and KV caches it saved
 stay there. Once nothing uses them, remove them with `qvac-sdk storage remove-app @qvac/cli`.
 
 ```bash

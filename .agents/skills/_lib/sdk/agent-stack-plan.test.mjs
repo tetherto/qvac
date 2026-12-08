@@ -9,7 +9,7 @@ const NX_JSON = {
     groups: {
       lower: { projects: ['@qvac/inference', '@qvac/sdk'], projectsRelationship: 'fixed' },
       upper: {
-        projects: ['@qvac/sdk-tools', '@qvac/ai-sdk-provider', '@qvac/opencode-plugin', '@qvac/openclaw-plugin'],
+        projects: ['@qvac/sdk-tools', '@qvac/cli', '@qvac/ai-sdk-provider', '@qvac/opencode-plugin', '@qvac/openclaw-plugin'],
         projectsRelationship: 'independent'
       }
     }
