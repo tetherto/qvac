@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-08
+
 ### Changed
 
 - Beam search decodes all live beams in one decoder graph per step. The beams

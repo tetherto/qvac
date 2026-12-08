@@ -15,6 +15,7 @@
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
 #include "model-interface/AudioGenProgress.hpp"
+#include "model-interface/EngineCancellation.hpp"
 #include "model-interface/acestep/AcestepConfig.hpp"
 
 namespace tts_cpp::acestep {
@@ -106,6 +107,8 @@ public:
     std::string timesignature; // optional, e.g. "4/4"
     bool augmentCaptionWithMetadata = false;
     float duration = 0.0F; // 0 => keep engine default / let LM decide
+    // From admitJob(): pins a cancel made before process() to this job.
+    EngineCancellation::Ticket cancelTicket = EngineCancellation::kNoTicket;
     float lmTemperature = 0.85F;
     float lmTopP = 0.9F;
     int lmTopK = 0;
@@ -158,6 +161,13 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+  // Call before handing a job to the scheduler; store the result in the
+  // job's cancelTicket.
+  EngineCancellation::Ticket admitJob() const { return cancellation_.admit(); }
+  // Call when the scheduler refused the job admitJob() gave `ticket`.
+  void refuseJob(EngineCancellation::Ticket ticket) const {
+    cancellation_.refuse(ticket);
+  }
 
   void load();
   void unload();
@@ -199,7 +209,7 @@ private:
   mutable std::mutex engineMu_;
   std::shared_ptr<tts_cpp::acestep::Engine> engine_;
 
-  mutable std::atomic_bool cancelRequested_{false};
+  mutable EngineCancellation cancellation_;
 
   std::function<void(const AudioGenProgress&)> progressSink_;
 
