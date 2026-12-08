@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -127,16 +128,60 @@ public:
       throw std::runtime_error(
           "safetensors: tensor '" + name + "' length not a float multiple");
     }
-    std::vector<float> out(r.byte_length / sizeof(float));
-    if (r.byte_offset + r.byte_length > blob_.size()) {
+    // Checked before the allocation, so a crafted length cannot size it.
+    if (!inBlob(r)) {
       throw std::runtime_error(
           "safetensors: tensor '" + name + "' byte range out of bounds");
     }
+    std::vector<float> out(r.byte_length / sizeof(float));
     std::memcpy(out.data(), blob_.data() + r.byte_offset, r.byte_length);
     return out;
   }
 
+  // Integer and boolean reference inputs (token ids, masks), widened to
+  // int64. Accepts "I64", "I32" and "BOOL".
+  std::vector<int64_t> readInt(const std::string& name) const {
+    const TensorRecord& r = record(name);
+    size_t width = 0;
+    if (r.dtype == "I64") {
+      width = sizeof(int64_t);
+    } else if (r.dtype == "I32") {
+      width = sizeof(int32_t);
+    } else if (r.dtype == "BOOL") {
+      width = sizeof(uint8_t);
+    } else {
+      throw std::runtime_error(
+          "safetensors: tensor '" + name + "' has dtype " + r.dtype +
+          " (readInt requires I64, I32 or BOOL)");
+    }
+    if (r.byte_length % width != 0 || !inBlob(r)) {
+      throw std::runtime_error(
+          "safetensors: tensor '" + name + "' byte range invalid");
+    }
+    const uint8_t* src = blob_.data() + r.byte_offset;
+    std::vector<int64_t> out(r.byte_length / width);
+    for (size_t i = 0; i < out.size(); ++i) {
+      if (width == sizeof(int64_t)) {
+        int64_t v = 0;
+        std::memcpy(&v, src + i * width, width);
+        out[i] = v;
+      } else if (width == sizeof(int32_t)) {
+        int32_t v = 0;
+        std::memcpy(&v, src + i * width, width);
+        out[i] = v;
+      } else {
+        out[i] = src[i] != 0 ? 1 : 0;
+      }
+    }
+    return out;
+  }
+
 private:
+  bool inBlob(const TensorRecord& r) const {
+    return r.byte_length <= blob_.size() &&
+           r.byte_offset <= blob_.size() - r.byte_length;
+  }
+
   // Minimal JSON-ish parser tuned for the safetensors header shape:
   //   { "tensor_name":
   //   {"dtype":"F32","shape":[d0,d1,...],"data_offsets":[a,b]}, ... }
@@ -225,9 +270,15 @@ private:
         throw std::runtime_error(
             "safetensors: expected integer at offset " + std::to_string(i));
       }
+      constexpr int64_t base = 10;
       int64_t v = 0;
       while (!atEnd() && std::isdigit(static_cast<unsigned char>(s[i]))) {
-        v = v * 10 + (s[i] - '0');
+        const int64_t digit = s[i] - '0';
+        if (v > (std::numeric_limits<int64_t>::max() - digit) / base) {
+          throw std::runtime_error(
+              "safetensors: integer too large at offset " + std::to_string(i));
+        }
+        v = v * base + digit;
         ++i;
       }
       return neg ? -v : v;
