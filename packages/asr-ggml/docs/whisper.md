@@ -88,9 +88,9 @@ Before the `[Unreleased]` release, each VAD slice was timed from its own start
 and numbered from 0. Callers that added a slice offset to these times, or kept
 their own segment counter, should drop it.
 
-`vad_params.max_speech_duration_s` must be a finite number of seconds greater
-than 0; any other value, `0` included, rejects `runStreaming()` with
-`INVALID_CONFIG`. Leave it out for the 30-second default.
+`vad_params.max_speech_duration_s` is a finite number of seconds greater than
+0. Leave it out, or pass `0`, for the 30-second default. `NaN`, negative and
+infinite values reject `runStreaming()` with `INVALID_CONFIG`.
 
 For the per-call options, see
 [Whisper `runStreaming()` options](configuration.md#whisper-runstreaming-options).

@@ -41,9 +41,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A segment starting exactly where dropped audio resumed (for example 0.1 s
   into a slice) was timed before the gap, because whisper's centisecond times
   were compared with the gap in floating-point seconds.
-- An explicit Whisper streaming `max_speech_duration_s` of `0` or `NaN`
-  silently became the 30-second default. Any value that is not a finite
-  number above zero now rejects `runStreaming()` with `INVALID_CONFIG`.
+- An explicit Whisper streaming `max_speech_duration_s` of `NaN` silently
+  became the 30-second default. `NaN`, negative and infinite values now reject
+  `runStreaming()` with `INVALID_CONFIG`; `0` still means the default.
 - With `exclusiveRun: false`, a run that replaced another submitted the audio
   the replaced request's source had already buffered along with its own. The
   buffer is now cleared when a request is replaced.

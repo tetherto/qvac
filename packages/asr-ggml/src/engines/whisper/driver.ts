@@ -577,10 +577,13 @@ export class WhisperDriver implements AsrDriver {
       minSpeechDurationMs:
         vadParams.min_speech_duration_ms ||
         defaults.minSpeechDurationMs,
-      // `??`, not `||`: an explicit 0 or NaN is a caller error to reject,
-      // not a request for the default.
+      // Omitted or 0 means the default; NaN and other invalid values must
+      // reach assertMaxSpeechDuration() instead of turning into the default.
       maxSpeechDurationS:
-        vadParams.max_speech_duration_s ?? defaults.maxSpeechDurationS,
+        vadParams.max_speech_duration_s === 0
+          ? defaults.maxSpeechDurationS
+          : (vadParams.max_speech_duration_s ??
+            defaults.maxSpeechDurationS),
       speechPadMs: vadParams.speech_pad_ms || defaults.speechPadMs,
       samplesOverlap:
         vadParams.samples_overlap || defaults.samplesOverlap,

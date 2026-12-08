@@ -124,7 +124,29 @@ test('runStreaming rejects unknown per-call streaming options', async (t) => {
   t.pass('A valid streaming session still runs after the rejected options')
 })
 
-for (const value of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
+test('runStreaming treats max_speech_duration_s 0 as the 30-second default', async (t) => {
+  const binding = new MockedBinding()
+  const { model } = createWhisperModel({
+    binding,
+    config: {
+      whisperConfig: { vad_params: { max_speech_duration_s: 0 } },
+      vadModelPath: MODEL_PATH
+    }
+  })
+  await model.load()
+
+  const response = await model.runStreaming(makeAudioChunks(1, 16000))
+  await response.await()
+  t.is(
+    binding.lastStreamingConfig?.maxSpeechDurationS,
+    30,
+    'the native session gets the default cap'
+  )
+
+  await model.destroy()
+})
+
+for (const value of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
   test(`runStreaming rejects max_speech_duration_s ${value} instead of using the default`, async (t) => {
     const binding = new MockedBinding()
     const { model } = createWhisperModel({
