@@ -189,12 +189,15 @@ test('a failed Core ML reload destroys the partial addon and cannot accept jobs'
   t.is(jobs, 0, 'no synthesis can bypass the explicitly selected stage')
 })
 
-test('a failed older Core ML reload preserves the newer active addon', async (t) => {
-  const model = new TTSGgml(modelOptions({ enhancer: stageOptions('enhancer', 'CPU_AND_NE') }))
+test('a reload waits for the older one, whose failure does not undo it', async (t) => {
+  const model = new TTSGgml(
+    modelOptions({ config: { useGPU: false }, enhancer: stageOptions('enhancer', 'CPU_AND_NE') })
+  )
   const first = { started: deferred(), activation: deferred() }
   const second = { started: deferred(), activation: deferred() }
   const activations = [undefined, first, second]
   const instances = []
+  const configurations = []
   const destroyed = new Set()
   t.teardown(async () => {
     first.activation.resolve()
@@ -219,20 +222,28 @@ test('a failed older Core ML reload preserves the newer active addon', async (t)
       destroyed.add(addon)
     }
     instances.push(addon)
+    configurations.push(configuration)
     return addon
   }
   await model.load()
-  const firstReload = t.exception(model.reload(), /First Core ML activation failed/)
+  const firstReload = t.exception(model.reload({ useGPU: true }), /First Core ML activation failed/)
   await first.started.promise
-  const secondReload = model.reload()
-  await second.started.promise
-  const newest = model.addon
-  second.activation.resolve()
-  await secondReload
-  t.is(model.addon, newest, 'the newer reload activates its replacement')
+  const secondReload = model.reload({ useGPU: true })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  t.is(instances.length, 2, 'the newer reload has not started while the older one activates')
   first.activation.reject(new Error('First Core ML activation failed'))
   await firstReload
-  t.is(model.addon, newest, 'the older failure cannot clear the active replacement')
+  await second.started.promise
+  second.activation.resolve()
+  await secondReload
+  const newest = model.addon
+  t.is(newest, instances[2], 'the newer reload installed its own addon')
+  t.is(configurations[2].useGPU, true)
+  t.is(
+    model._setup.config.useGPU,
+    true,
+    "the older reload's rollback did not undo the newer reload's configuration"
+  )
   t.absent(destroyed.has(newest), 'the active replacement remains alive')
   let samples = 0
   const response = await model.run({ input: 'The newer model still works.' })

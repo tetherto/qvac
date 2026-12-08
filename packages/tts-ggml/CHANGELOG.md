@@ -34,6 +34,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The devDependency `@qvac/asr-ggml`, which the WER tests use, moves
   `^0.16.0` -> `^0.17.0`.
 - This package needed no code change for the new fabric.
+- The WER helper no longer names `@qvac/asr-ggml` in a literal `require`, so
+  bare-pack keeps the desktop-only ASR addon out of mobile bundles.
+
+### Fixed
+
+- `exclusiveRun: true` now serializes every synthesis entry point (`run`,
+  streaming `run`, `runStream`, `runStreaming` and `warmUp`) through one queue,
+  and a request holds its slot until its response settles and the native job
+  it dispatched has reported back. Before, the slot was released while
+  synthesis was still running, and streaming used a separate queue.
+- Streaming requests honour `signal`. An already-aborted signal rejects without
+  native dispatch and leaves any request in flight running; an abort
+  mid-stream fails the response with the signal's reason, cancels the chunk in
+  flight and dispatches no further chunks. With sentence accumulation, the
+  abort also stops reading the text stream and drops its buffered text.
+  Without `exclusiveRun`, a request started while an abort is still cancelling
+  waits to dispatch until the cancelled job has reported back, so the cancel
+  and the cancelled job's late report cannot reach it, and a request aborted
+  during that wait never starts its native job.
+- `reload()` after `destroy()` rejects instead of creating a new native
+  instance. Overlapping non-Pocket reloads run one after another, and a failed
+  one leaves the model unloaded with the previous configuration restored, so a
+  later `load()` uses it.
+- The published package includes the test helpers its packaged integration
+  and benchmark tests import (`test/utils/kvCacheMatrix.js` among them, and
+  `test/benchmark/`).
 
 ## [0.19.0] - 2026-12-04
 
