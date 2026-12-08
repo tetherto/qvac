@@ -2060,6 +2060,27 @@ test('parseToolCalls(dialect=glm): types each value by the tool schema', (t) => 
   t.alike(toolCalls[0]?.arguments, args)
 })
 
+test('parseToolCalls(dialect=glm): broken JSON in an array or object value is repaired', (t) => {
+  const text =
+    '<tool_call>book<arg_key>place</arg_key><arg_value>Le Nord</arg_value>' +
+    '<arg_key>dishes</arg_key><arg_value>["soup", "bread",]</arg_value>' +
+    "<arg_key>when</arg_key><arg_value>{'day': 'Friday'}</arg_value></tool_call>"
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, {
+    place: 'Le Nord',
+    dishes: ['soup', 'bread'],
+    when: { day: 'Friday' }
+  })
+})
+
+test('parseToolCalls: a broken bare call opening with an id is a failed call', (t) => {
+  const text = '{"id": "c1", "name": "get_weather", "parameters": {"city": "Paris",}}'
+  const { toolCalls, errors } = parseToolCalls(text, [getWeatherTool], 'hermes')
+  t.alike(toolCalls, [])
+  t.is(errors.length, 1)
+})
+
 test('parseToolCalls(dialect=glm): parallel calls after reasoning', (t) => {
   const text =
     '<think>Two cities, two calls.</think>' +
@@ -2083,6 +2104,43 @@ test('parseToolCalls(dialect=glm): a frame left open ends at the next one', (t) 
     [{ city: 'Rome' }]
   )
   t.is(errors.length, 1)
+})
+
+test('parseToolCalls(dialect=glm): many calls without arguments parse in linear time', (t) => {
+  const ping: Tool = {
+    type: 'function',
+    name: 'ping',
+    description: 'ping',
+    parameters: { type: 'object', properties: {} }
+  }
+  const text = '<tool_call>ping</tool_call>'.repeat(40_000)
+  const started = Date.now()
+  const { toolCalls } = parseToolCalls(text, [ping], 'glm')
+  t.ok(Date.now() - started < 1000, 'linear in the answer length')
+  t.is(toolCalls.length, 40_000)
+})
+
+test('bare JSON object opening with id: the key after it decides', (t) => {
+  const tools = [getWeatherTool]
+  const call =
+    '{"id": "call_1", "type": "function", "name": "get_weather", "arguments": {"city": "Paris"}}'
+  t.is(parseToolCalls(call, tools, 'hermes').toolCalls.length, 1)
+  t.is(
+    parseToolCalls(
+      '{"id": 42, "name": "get_weather", "arguments": {"city": "Paris"}}',
+      tools,
+      'hermes'
+    ).toolCalls.length,
+    1
+  )
+  t.is(
+    parseToolCalls(
+      '{"id": 42, "title": "x", "name": "get_weather", "arguments": {}}',
+      tools,
+      'hermes'
+    ).toolCalls.length,
+    0
+  )
 })
 
 test('tagged argument values keep <think> text; calls inside reasoning are not made', (t) => {

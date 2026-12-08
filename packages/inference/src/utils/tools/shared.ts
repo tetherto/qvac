@@ -195,24 +195,44 @@ export const CALL_FIRST_KEYS: ReadonlySet<string> = new Set([
 ])
 const FIRST_ENTRY = /^\s*\{\s*"((?:[^"\\]|\\.)*)"\s*:\s*(?:"((?:[^"\\]|\\.)*)")?/
 
+const SCALAR_ENTRY =
+  /^\s*\{\s*"(?:[^"\\]|\\.)*"\s*:\s*(?:"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\s*,/
+
+// The object without its first entry when that is a scalar followed by more
+// entries, as `"id": 7,` is; null otherwise.
+export function skipScalarEntry(raw: string): string | null {
+  const entry = SCALAR_ENTRY.exec(raw)
+  return entry ? '{' + raw.slice(entry[0].length) : null
+}
+
+// An object's first key, and its value when that is a string, after any scalar
+// `id` entries: an `id` alone says nothing, so the key after it decides.
+export function firstEntryAfterId(raw: string): { key: string; value?: string } | undefined {
+  const entry = FIRST_ENTRY.exec(raw)
+  if (!entry) return undefined
+  const key = decodeJsonStringBody(entry[1]!)
+  if (key === 'id') {
+    const rest = skipScalarEntry(raw)
+    return rest === null ? undefined : firstEntryAfterId(rest)
+  }
+  return entry[2] === undefined ? { key } : { key, value: decodeJsonStringBody(entry[2]) }
+}
+
 // Whether a bare JSON object opens like a call. The streaming normalizer shows
 // any other object as text before it closes, so the parser must not make it.
 export function opensLikeCall(raw: string): boolean {
-  const entry = FIRST_ENTRY.exec(raw)
+  const entry = firstEntryAfterId(raw)
   if (!entry) return false
-  const key = decodeJsonStringBody(entry[1]!)
-  if (key !== 'type') return CALL_FIRST_KEYS.has(key)
-  return entry[2] !== undefined && decodeJsonStringBody(entry[2]) === 'function'
+  if (entry.key !== 'type') return CALL_FIRST_KEYS.has(entry.key)
+  return entry.value === 'function'
 }
-
-const NAMED_CALL_HEAD = /^\{\s*"name"\s*:\s*"((?:[^"\\]|\\.)*)"/
 
 // A closed object that opens as a call to a declared tool but is not valid
 // JSON: a failed call attempt, not an answer.
 export function isBrokenJsonCall(raw: string, tools: readonly { name: string }[]) {
-  const body = NAMED_CALL_HEAD.exec(raw)?.[1]
-  if (body === undefined) return false
-  const name = decodeJsonStringBody(body)
+  const entry = firstEntryAfterId(raw)
+  if (entry?.key !== 'name' || entry.value === undefined) return false
+  const name = entry.value
   if (!tools.some((tool) => tool.name === name)) return false
   try {
     JSON.parse(raw)

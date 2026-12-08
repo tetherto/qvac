@@ -25,10 +25,12 @@ import { createHeldToolCalls } from '@/utils/held-tool-calls'
 import {
   CALL_FIRST_KEYS,
   decodeJsonStringBody,
+  firstEntryAfterId,
   isBrokenJsonCall,
   isValidToolCall,
   jsonObjectEnd,
   opensLikeCall,
+  skipScalarEntry,
   withObjectArguments
 } from '@/utils/tools/shared'
 
@@ -303,6 +305,10 @@ function partialKeyCanBeCall(obj: string, envelopes: boolean) {
   return tail ? keys.includes(body) : keys.some((k) => k.startsWith(body))
 }
 const STRING_VALUE = new RegExp(`^"(${STRING_BODY})"`)
+// A scalar value, possibly unfinished, and the space before its comma.
+const PARTIAL_SCALAR = new RegExp(
+  `^(?:"${STRING_BODY}(?:\\\\|"\\s*)?|[-+\\d.eE]+\\s*|[a-z]+\\s*)?$`
+)
 const PARTIAL_STRING_VALUE = new RegExp(`^(?:"${STRING_BODY}\\\\?)?$`)
 
 // What the start of an unclosed object says: 'ok' when it opens like a call to
@@ -314,8 +320,14 @@ function checkOpenCallHead(obj: string, tools: readonly { name: string }[], enve
   }
   const keyName = decodeJsonStringBody(key[1]!)
   if (!CALL_FIRST_KEYS.has(keyName) || (keyName === 'tool_calls' && !envelopes)) return 'text'
-  if (keyName !== 'name' && keyName !== 'type') return 'ok'
   const rest = obj.slice(key[0].length)
+  if (keyName === 'id') {
+    // The key after an `id` decides, by the same rules.
+    const next = skipScalarEntry(obj)
+    if (next !== null) return checkOpenCallHead(next, tools, envelopes)
+    return PARTIAL_SCALAR.test(rest) && obj.length < MAX_CALL_HEAD ? 'undecided' : 'text'
+  }
+  if (keyName !== 'name' && keyName !== 'type') return 'ok'
   const value = STRING_VALUE.exec(rest)
   if (value) {
     // Compared decoded, as the parser will read it (`"get_weather"`).
@@ -802,8 +814,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
     // Where the template does not end the turn at a call, a wrapped call is made
     // as soon as it closes. A bare block is always held: it may be an example.
+    // One with a failed call beside the parsed ones was an attempt, not an example.
     const holdCalls = frame.bare || dialectSpec.callEndsTurn
-    if (closed && toolCalls.length > 0 && !openedInThinking && holdCalls) {
+    if (closed && toolCalls.length > 0 && errors.length === 0 && !openedInThinking && holdCalls) {
       trailingCalls.hold(raw, toolCalls)
       state = 'afterTool'
       return
@@ -812,6 +825,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     // A failed call attempt is not prose: the calls before it were made.
     releaseTrailingCalls(events)
     for (const call of toolCalls) emitMadeCall(events, call)
+    if (toolCalls.length > 0) {
+      for (const error of errors) events.push({ type: 'toolError', seq: nextSeq(), error })
+    }
 
     if (toolCalls.length === 0) {
       if (errors.length > 0) {
@@ -1379,8 +1395,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       ? scanBareJsonCalls(made, config.tools, envelopeCalls, resumed).kind
       : scan.kind
     const reported = toolCalls.length > 0 || madeKind === 'calls' ? errors : []
-    const cutHead = cut && scan.kind === 'pending' ? FIRST_KEY.exec(raw.slice(scan.openAt)) : null
-    const cutKey = cutHead ? decodeJsonStringBody(cutHead[1]!) : ''
+    const cutKey =
+      cut && scan.kind === 'pending' ? firstEntryAfterId(raw.slice(scan.openAt))?.key : undefined
     const cutCall = cutKey === 'name' || cutKey === 'type'
     const rest = toolCalls.length > 0 ? raw.slice(made.length) : raw
     // A call attempt after held calls means they were made; other text makes them examples.

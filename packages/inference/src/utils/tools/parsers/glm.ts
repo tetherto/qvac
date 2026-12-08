@@ -7,6 +7,7 @@ import {
   type ParserResult
 } from '@/utils/tools/shared'
 import { parseHermesFormat } from '@/utils/tools/parsers/hermes'
+import { readStructured } from '@/utils/tools/repair'
 
 const OPEN_TAG = '<tool_call>'
 const ARG_KEY = '<arg_key>'
@@ -23,6 +24,11 @@ type Frame = { match: string; body: string; closed: boolean }
 // included; a JSON or XML body has no values.
 function findFrames(text: string): Frame[] {
   const frames: Frame[] = []
+  // Next positions at or after the scan, searched again only once it passes
+  // them, so the whole answer is read once however many frames it holds.
+  let close = -2
+  let next = -2
+  let value: { at: number; end: number } | null | undefined
   let at = text.indexOf(OPEN_TAG)
   while (at !== -1) {
     const from = at + OPEN_TAG.length
@@ -32,20 +38,20 @@ function findFrames(text: string): Frame[] {
     let bodyEnd = text.length
     let end = text.length
     let closed = false
-    let close = -2
-    let next = -2
     for (;;) {
-      // Searched again only once a skipped value passes them.
       if (close !== -1 && close < i) close = text.indexOf(CLOSE_TAG, i)
       if (next !== -1 && next < i) next = text.indexOf(OPEN_TAG, i)
-      VALUE_OPEN_REGEX.lastIndex = i
-      const value = glm ? VALUE_OPEN_REGEX.exec(text) : null
+      if (value === undefined || (value !== null && value.at < i)) {
+        VALUE_OPEN_REGEX.lastIndex = i
+        const found = VALUE_OPEN_REGEX.exec(text)
+        value = found ? { at: found.index, end: VALUE_OPEN_REGEX.lastIndex } : null
+      }
       const stop = [close, next].filter((x) => x !== -1)
       const first = stop.length > 0 ? Math.min(...stop) : -1
-      if (value && (first === -1 || value.index < first)) {
-        const valueEnd = text.indexOf(VALUE_CLOSE, VALUE_OPEN_REGEX.lastIndex)
+      if (glm && value && (first === -1 || value.at < first)) {
+        const valueEnd = text.indexOf(VALUE_CLOSE, value.end)
         // An unclosed value is left to the frame parser to report.
-        i = valueEnd === -1 ? VALUE_OPEN_REGEX.lastIndex : valueEnd + VALUE_CLOSE.length
+        i = valueEnd === -1 ? value.end : valueEnd + VALUE_CLOSE.length
         continue
       }
       if (first === close && close !== -1) {
@@ -59,17 +65,23 @@ function findFrames(text: string): Frame[] {
       break
     }
     frames.push({ match: text.slice(at, end), body: text.slice(from, bodyEnd), closed })
-    at = text.indexOf(OPEN_TAG, end)
+    at = next !== -1 && next >= end ? next : text.indexOf(OPEN_TAG, end)
   }
   return frames
 }
 
 // The template writes strings as they are and every other value as JSON.
-function coerceBySchemaType(raw: string, type: string): unknown {
+// Broken JSON is repaired only where a string could not have been meant.
+function coerceBySchemaType(raw: string, type: string, lenient: boolean): unknown {
   if (type === 'string') return raw
+  if (lenient && (type === 'array' || type === 'object')) {
+    const structured = readStructured(raw, new Set([type]))
+    if (structured === null) throw new Error(`invalid ${type} value`)
+    return structured
+  }
   const value: unknown = JSON.parse(raw)
   // A number or array written as a JSON string (`"5"`, `"[1,2]"`) is read as one.
-  if (typeof value === 'string') return coerceBySchemaType(value, type)
+  if (typeof value === 'string') return coerceBySchemaType(value, type, lenient)
   const ok =
     type === 'integer'
       ? Number.isInteger(value)
@@ -86,7 +98,12 @@ function coerceBySchemaType(raw: string, type: string): unknown {
 function coerceArgValue(raw: string, schema: unknown): unknown {
   if (raw.trim() === 'null' && parameterAllowsNull(schema)) return null
   const types = parameterTypes(schema)
-  if (types.length > 0) return coerceByParameterTypes(raw, types, coerceBySchemaType)
+  const lenient = !types.includes('string')
+  if (types.length > 0) {
+    return coerceByParameterTypes(raw, types, (value, type) =>
+      coerceBySchemaType(value, type, lenient)
+    )
+  }
   try {
     return JSON.parse(raw)
   } catch {

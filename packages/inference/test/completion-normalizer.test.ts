@@ -2287,6 +2287,19 @@ test('bare JSON streaming: a call cut off at the end is a toolError after the ma
   }
 })
 
+test('bare JSON streaming: a cut-off or broken call opening with an id is a toolError', (t) => {
+  const cut = '{"id": "c1", "name": "get_weather", "parameters": {"ci'
+  const broken = '{"id": "c1", "name": "get_weather", "parameters": {"city": "Paris",}}'
+  for (const size of PIECE_SIZES) {
+    for (const text of [cut, broken]) {
+      const out = replayCalls(text, 'hermes', size)
+      t.alike(out.calls, [], `size=${size}: ${text}`)
+      t.is(out.errors.length, 1, `size=${size}: ${text}`)
+      t.is(out.content, text, `size=${size}: ${text}`)
+    }
+  }
+})
+
 test('bare JSON streaming: a held call goes out before a framed call that follows it', (t) => {
   const n = createCompletionNormalizer(
     baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
@@ -2357,6 +2370,42 @@ test('bare JSON streaming: the frame size limit applies to each call, not to all
   const out = replayCalls(`${call}; ${call}`, 'hermes', 65_536)
   t.is(out.calls.length, 2)
   t.is(out.content, '')
+})
+
+test('bare JSON streaming: an answer opening with id streams once the key after it is not a call key', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' })
+  )
+  const early = pushAll(n, ['{"id": 42,', ' "title": "a long', ' answer"'])
+  t.is(texts(early, 'contentDelta').join(''), '{"id": 42, "title": "a long answer"')
+  for (const size of PIECE_SIZES) {
+    const out = replayCalls(
+      '{"id": "call_1", "type": "function", "name": "get_weather", "arguments": {"city": "Paris"}}',
+      'hermes',
+      size
+    )
+    t.alike(out.calls, [['get_weather', { city: 'Paris' }]], `size=${size}`)
+    t.is(out.content, '', `size=${size}`)
+  }
+})
+
+test('framed calls: an error beside a parsed call is reported, and the call is made', (t) => {
+  const glm =
+    '<tool_call>get_weather<arg_key>city</arg_key>' +
+    '<tool_call>get_weather<arg_key>city</arg_key><arg_value>Rome</arg_value></tool_call>'
+  const dsml =
+    '<｜DSML｜ calls>\n<｜DSML｜ invoke name="get_weather">\n<｜DSML｜ parameter name="city" string="true">Rome</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n' +
+    '<｜DSML｜ invoke name="get_weather">\n<｜DSML｜ parameter name="city" string="false">{bad</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>'
+  for (const [dialect, text] of [
+    ['glm', glm],
+    ['dsml', dsml]
+  ] as const) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, dialect, size)
+      t.alike(out.calls, [['get_weather', { city: 'Rome' }]], `${dialect} size=${size}`)
+      t.is(out.errors.length, 1, `${dialect} size=${size}`)
+    }
+  }
 })
 
 test('bare JSON streaming: a model-written id that is not a string is replaced', (t) => {
