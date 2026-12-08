@@ -1074,11 +1074,12 @@ void bindWeights(MolmoAct2ModelInternal& m) {
   m.pool_k_b = mustGet(m, "mm.pool.attn_k.bias", ph);
   m.pool_v_w = mustGet(m, "mm.pool.attn_v.weight", pin, ph);
   m.pool_v_b = mustGet(m, "mm.pool.attn_v.bias", ph);
-  // attn_out maps the pooled heads back to the ViT width.
-  m.pool_out_w = mustGet(m, "mm.pool.attn_out.weight", ph, vd);
-  m.pool_out_b = mustGet(m, "mm.pool.attn_out.bias", vd);
-  m.proj_gate_w = mustGet(m, "mm.proj.ffn_gate.weight", vd, h.proj_ffn_length);
-  m.proj_up_w = mustGet(m, "mm.proj.ffn_up.weight", vd, h.proj_ffn_length);
+  // attn_out keeps the adapter width (adapter.hidden_size), which the
+  // projector then reads; shipped checkpoints happen to match the ViT width.
+  m.pool_out_w = mustGet(m, "mm.pool.attn_out.weight", ph, ph);
+  m.pool_out_b = mustGet(m, "mm.pool.attn_out.bias", ph);
+  m.proj_gate_w = mustGet(m, "mm.proj.ffn_gate.weight", ph, h.proj_ffn_length);
+  m.proj_up_w = mustGet(m, "mm.proj.ffn_up.weight", ph, h.proj_ffn_length);
   m.proj_down_w = mustGet(
       m, "mm.proj.ffn_down.weight", h.proj_ffn_length, h.connector_out_dim);
 
