@@ -11,7 +11,9 @@ export const TOOL_DIALECTS = [
   'harmony',
   'qwen35',
   'gemma4',
-  'dsml'
+  'dsml',
+  'inkling',
+  'glm'
 ] as const
 export type ToolDialect = (typeof TOOL_DIALECTS)[number]
 

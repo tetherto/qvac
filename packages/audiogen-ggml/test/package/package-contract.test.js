@@ -6,6 +6,7 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 const { builtinModules } = require('module')
 const test = require('brittle')
+const { npmCommand } = require('../../scripts/npm-cli.js')
 
 // The lexer must be the one `bare-pack` (the mobile bundler) resolves, not an
 // ambient copy — the desync this test hunts for differs between lexer
@@ -19,7 +20,6 @@ const DOWNLOADER_PATH = 'scripts/download-audiogen-ggml-models.js'
 const REPOSITORY_DOWNLOAD_COMMAND =
   'node scripts/download-audiogen-ggml-models.js --output ./models'
 const IS_WINDOWS = process.platform === 'win32'
-const NPM_COMMAND = IS_WINDOWS ? 'npm.cmd' : 'npm'
 const PACKAGE_NAME = '@qvac/audiogen-ggml'
 const IMPORT_PATTERN = /require\(\s*['"]([^'"]+)['"]\s*\)/g
 const BUILTIN_MODULES = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]))
@@ -58,14 +58,18 @@ function run(command, args, cwd) {
   return result.stdout
 }
 
+function runNpm(args, cwd) {
+  const [command, commandArgs] = npmCommand(args)
+  return run(command, commandArgs, cwd)
+}
+
 function installTarball(consumerRoot, tarballPath) {
   fs.mkdirSync(consumerRoot)
   fs.writeFileSync(
     path.join(consumerRoot, 'package.json'),
     `${JSON.stringify({ name: 'audiogen-package-consumer', private: true }, null, 2)}\n`
   )
-  run(
-    NPM_COMMAND,
+  runNpm(
     [
       'install',
       '--ignore-scripts',
@@ -229,8 +233,7 @@ test('published package contains only consumer contract files', (t) => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'audiogen-pack-'))
   t.teardown(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }))
 
-  const packOutput = run(
-    NPM_COMMAND,
+  const packOutput = runNpm(
     ['pack', '--ignore-scripts', '--json', '--pack-destination', temporaryDirectory],
     PACKAGE_ROOT
   )

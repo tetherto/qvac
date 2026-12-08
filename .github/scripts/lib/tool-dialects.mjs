@@ -315,11 +315,13 @@ export function httpRangeReader({ fetchImpl = fetch, retries = 3, retryDelayMs =
           headers: { Range: `bytes=${start}-${end - 1}` },
           signal: AbortSignal.timeout(timeoutMs)
         })
+        // A body cut off mid-read is a network error too.
+        if (response.status === 206) return new Uint8Array(await response.arrayBuffer())
       } catch (error) {
         if (attempt >= retries) throw error
+        response = undefined
       }
       if (response) {
-        if (response.status === 206) return new Uint8Array(await response.arrayBuffer())
         if (response.status === 416) return new Uint8Array(0)
         await response.body?.cancel()
         const retryable = response.status === 429 || response.status >= 500
@@ -342,13 +344,14 @@ export function withoutBaseWarnings(result, before) {
 
 /**
  * Checks a model, then, when it warns and `base` holds the file, checks the file
- * as the base revision named it with the base tables: a warning the base already
- * had becomes a notice, while a rename that breaks detection stays a warning.
+ * as the base revision named it with the base tables, or today's when the base
+ * has none: a warning the base already had becomes a notice, while a rename that
+ * breaks detection stays a warning.
  */
 export async function checkAgainstBase(model, readRangeFor, { added = false, base } = {}) {
   const result = await checkModel(model, readRangeFor, { added })
   const before = base?.models.get(model.key)
-  if (result.level !== 'warning' || !base?.classify || !before) return result
+  if (result.level !== 'warning' || !before) return result
   return withoutBaseWarnings(result, await checkModel(before, readRangeFor, { classify: base.classify }))
 }
 
