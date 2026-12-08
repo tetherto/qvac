@@ -42,7 +42,7 @@ function assertLink(dir, name, target) {
   assert.equal(realpathSync(join(dir, 'node_modules', name)), realpathSync(target))
 }
 
-test('a clean frozen TTS install includes ASR and decoder dependencies across version bumps', (t) => {
+test('a frozen TTS quality-check install selects local ASR separately from TTS', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'qvac-workspace-filter-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const { packageManager } = manifestAt(REPO)
@@ -53,35 +53,28 @@ test('a clean frozen TTS install includes ASR and decoder dependencies across ve
   const marker = join(packages, 'filter-fixture')
   writeManifest(marker, { name: MARKER, version: FIXTURE_VERSION })
 
-  const decoder = join(packages, 'decoder-audio')
   const asr = join(packages, 'asr-ggml')
   const tts = join(packages, 'tts-ggml')
   const asrManifest = manifestAt(join(REPO, 'packages', 'asr-ggml'))
   const ttsManifest = manifestAt(join(REPO, 'packages', 'tts-ggml'))
-  const decoderName = '@qvac/decoder-audio'
-
-  writeManifest(decoder, {
-    name: decoderName,
-    version: FIXTURE_VERSION,
-    dependencies: { [MARKER]: 'workspace:*' }
-  })
   writeManifest(asr, {
     name: asrManifest.name,
     version: FIXTURE_VERSION,
-    dependencies: { [MARKER]: 'workspace:*' },
-    devDependencies: { [decoderName]: asrManifest.devDependencies[decoderName] }
+    dependencies: { [MARKER]: 'workspace:*' }
   })
-  writeManifest(tts, {
-    name: ttsManifest.name,
-    version: ttsManifest.version,
-    devDependencies: { [asrManifest.name]: ttsManifest.devDependencies[asrManifest.name] }
-  })
+  writeManifest(tts, { name: ttsManifest.name, version: ttsManifest.version })
 
   install(root, ['--lockfile-only'])
-  install(root, ['--frozen-lockfile', '--filter', '.', '--filter', `${ttsManifest.name}...`])
+  install(root, [
+    '--frozen-lockfile',
+    '--filter',
+    '.',
+    '--filter',
+    `${ttsManifest.name}...`,
+    '--filter',
+    `${asrManifest.name}...`
+  ])
 
-  assertLink(tts, asrManifest.name, asr)
-  assertLink(asr, decoderName, decoder)
+  assert.throws(() => realpathSync(join(tts, 'node_modules', asrManifest.name)), { code: 'ENOENT' })
   assertLink(asr, MARKER, marker)
-  assertLink(decoder, MARKER, marker)
 })

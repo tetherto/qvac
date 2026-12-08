@@ -17,8 +17,7 @@ const o = options(process.argv.slice(2))
 const sets = JSON.parse(readFileSync(join(PKG, 'ci/benchmark-matrix.json'), 'utf8'))
 const matrix = sets[o.matrix]
 if (!matrix) throw new Error(`--matrix takes one of ${Object.keys(sets).join(', ')}`)
-const asr = stageWorkspaceAsr()
-if (asr) o.env.QVAC_TTS_ASR_PACKAGE = asr
+stageWorkspaceAsr()
 const status = run('node', ['scripts/run-rtf-benchmark-matrix.js'], {
   ...o.env,
   QVAC_TTS_GGML_BENCHMARK_MATRIX_JSON: JSON.stringify(matrix)

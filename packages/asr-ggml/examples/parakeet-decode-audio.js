@@ -4,20 +4,20 @@
  * Decode + transcribe example.
  *
  * Same flag surface as `examples/transcribe.js`, but pipes the input
- * audio through `@qvac/decoder-audio` (FFmpeg) first so any
+ * audio through the checkout's decoder (FFmpeg) first so any
  * container / codec FFmpeg supports (mp3, m4a, ogg, flac, mp4, ...)
  * works -- not just 16 kHz mono `.wav` / raw s16le PCM. Drives
  * inference through the public `ASRGgml` class.
  *
  * Usage:
- *   bare examples/decode-audio.js --model <gguf> --audio <file>
+ *   npm run example:parakeet:decode-audio -- --model <gguf> --audio <file>
  */
 
 /* global Bare */
 const fs = require('bare-fs')
 const path = require('bare-path')
 const process = require('bare-process')
-const { FFmpegDecoder } = require('@qvac/decoder-audio')
+const { FFmpegDecoder } = require('../../decoder-audio/index.js')
 const ASRGgml = require('../index.js')
 const addonLogging = require('../addonLogging.js')
 const { setupLogger, validatePaths, printResults } = require('./parakeet-utils.js')
@@ -52,27 +52,18 @@ async function decodeToFloat32(audioPath) {
     const chunks = []
     let totalSamples = 0
     const audioStream = fs.createReadStream(audioPath)
-    const response = await decoder.run(audioStream)
+    const response = decoder.run(audioStream, { retainOutput: false })
 
-    response.on('output', (data) => {
-      const view = new DataView(
-        data.outputArray.buffer,
-        data.outputArray.byteOffset,
-        data.outputArray.byteLength
-      )
-      const n = Math.floor(data.outputArray.byteLength / 2)
+    for await (const { outputArray } of response.iterate()) {
+      const view = new DataView(outputArray.buffer, outputArray.byteOffset, outputArray.byteLength)
+      const n = Math.floor(outputArray.byteLength / 2)
       const f32 = new Float32Array(n)
       for (let i = 0; i < n; i++) {
         f32[i] = view.getInt16(i * 2, true) / 32768
       }
       chunks.push(f32)
       totalSamples += n
-    })
-
-    await new Promise((resolve, reject) => {
-      response.on('end', resolve)
-      response.on('error', reject)
-    })
+    }
 
     const merged = new Float32Array(totalSamples)
     let offset = 0
@@ -89,7 +80,7 @@ async function decodeToFloat32(audioPath) {
 async function main() {
   const args = parseArgs()
   if (!args.model || !args.audio) {
-    console.error('Usage: bare examples/decode-audio.js --model <gguf> --audio <file>')
+    console.error('Usage: npm run example:parakeet:decode-audio -- --model <gguf> --audio <file>')
     process.exit(1)
   }
 

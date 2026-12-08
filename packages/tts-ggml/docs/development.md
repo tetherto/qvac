@@ -58,15 +58,22 @@ files are absent.  They cover, across the engines:
   the pinned table for `test:integration` and `test:mobile`; mobile
   preparation bundles it into the test app, so neither path downloads it at
   test time, and a missing table fails the case,
-* on darwin the Chatterbox English batch path is additionally verified
-  for WER against the synthesized audio (whisper-small via the
-  `@qvac/asr-ggml` development dependency).
+* on macOS, WER tests pass synthesized audio through Whisper in the local
+  ASR addon.
 
 For a workspace install, run `pnpm exec nx run @qvac/tts-ggml:test:integration`
 from the repository root to build and stage both native addons before the
 quality checks. The desktop Nx `benchmark` target uses the same local ASR build.
 TTS stages its ASR build under `packages/asr-ggml/build/tts-wer-asr` so a separate
 ASR build keeps its own prebuild and platform package.
+
+Before running the npm integration or RTF benchmark scripts directly with word
+error rate checks, stage the local addon from the repository root. Use the same
+workspace install and native build prerequisites as the Nx targets.
+
+```bash
+pnpm exec node packages/tts-ggml/ci/build-workspace-asr.mjs --stage
+```
 
 On CPU the suite keeps to brief inference: single short syntheses, plus
 Supertonic's sub-second multi-sentence checks and a few capped CPU-backend
