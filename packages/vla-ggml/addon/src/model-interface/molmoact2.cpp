@@ -1366,6 +1366,43 @@ bool loadWeights(MolmoAct2ModelInternal& m, const std::string& path) {
   return false;
 }
 
+// The fused node one visionBlock builds, offered to the backend: an older
+// Apple GPU's Metal kernel can lack it, and the scheduler would then run that
+// op on the CPU in every layer.
+bool visionFlashAttnSupported(
+    ggml_backend_t backend, const MolmoAct2Hparams& h) {
+  // q, k, v, their three permuted views and the fused node.
+  constexpr size_t probeTensors = 7;
+  ggml_init_params p{ggml_tensor_overhead() * probeTensors, nullptr, true};
+  ggml_context* ctx = ggml_init(p);
+  if (ctx == nullptr) {
+    return false;
+  }
+  const int64_t hd = h.vision_head_dim;
+  const int64_t nh = h.vision_num_heads;
+  const int64_t np = h.vision_num_patches;
+  auto qkv = [&]() {
+    return ggml_permute(
+        ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hd, nh, np, 1), 0, 2, 1, 3);
+  };
+  ggml_tensor* q = qkv();
+  ggml_tensor* k = qkv();
+  ggml_tensor* v = qkv();
+  ggml_tensor* o = ggml_flash_attn_ext(
+      ctx,
+      q,
+      k,
+      v,
+      nullptr,
+      1.0f / std::sqrt(static_cast<float>(hd)),
+      0.0f,
+      0.0f);
+  ggml_prec_set_acc(o, GGML_PREC_F32);
+  const bool ok = ggml_backend_supports_op(backend, o);
+  ggml_free(ctx);
+  return ok;
+}
+
 std::unique_ptr<MolmoAct2ModelInternal> loadModel(
     const std::string& path, bool forceCpu, const std::string& backendsDir,
     const std::vector<std::string>& backendOverride,
@@ -1433,6 +1470,8 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
   }
   readHparams(*m);
   molmoact2ValidateHparams(m->hp);
+  m->vision_flash_attn =
+      m->vision_flash_attn && visionFlashAttnSupported(m->backend, m->hp);
   readNormTags(*m);
   // Resolved before the weights are read, so an unknown tag does not cost a
   // multi-GB load.
