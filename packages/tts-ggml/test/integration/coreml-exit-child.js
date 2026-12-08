@@ -2,12 +2,15 @@
 
 // Child process of coreml-exit.test.js. Loads Parler with QVAC_COREML_CACHE_DIR
 // set, so the engine generates and compiles its DAC Core ML model in the
-// background, then exits after a delay while that job may still run.
+// background, then unloads and exits after a delay while that job may still
+// run: unloading does not wait for a Core ML load that has started. (An
+// instance still loaded keeps the event loop alive, so Bare.exit() would not
+// return.)
 //
 //   bare coreml-exit-child.js <parler.gguf> <delay-ms> exit|shutdown
 //
 // `shutdown` awaits TTSGgml.coremlShutdownForExit() before exiting. Prints
-// `loaded`, `drained <bool>` and `exiting` lines for the parent.
+// `loaded`, `unloaded`, `drained <bool>` and `exiting` lines for the parent.
 
 const process = require('bare-process')
 const TTSGgml = require('../../index.js')
@@ -25,14 +28,15 @@ async function main() {
   await model.load()
   console.log('loaded')
 
-  setTimeout(async () => {
-    if (mode === 'shutdown') {
-      const drained = await TTSGgml.coremlShutdownForExit(60000)
-      console.log(`drained ${drained}`)
-    }
-    console.log('exiting')
-    Bare.exit(0)
-  }, Number(delayArg))
+  await new Promise((resolve) => setTimeout(resolve, Number(delayArg)))
+  await model.unload()
+  console.log('unloaded')
+  if (mode === 'shutdown') {
+    const drained = await TTSGgml.coremlShutdownForExit(60000)
+    console.log(`drained ${drained}`)
+  }
+  console.log('exiting')
+  Bare.exit(0)
 }
 
 main().catch((err) => {

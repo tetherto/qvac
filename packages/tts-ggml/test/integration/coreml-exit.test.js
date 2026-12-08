@@ -7,15 +7,17 @@
 //
 // Each run is a child process (coreml-exit-child.js) that loads Parler with a
 // fresh QVAC_COREML_CACHE_DIR, so the engine generates and compiles its DAC
-// Core ML model in the background, and exits after a delay swept across that
-// job. The child runs a copy of the bare runtime signed under a fresh
-// identifier: Core ML keeps compiled models per program identity, so every run
-// compiles cold. Every child must exit 0, in time, with no crash report. The
-// last runs await TTSGgml.coremlShutdownForExit() before exiting, and it must
-// report that no Core ML job is left.
+// Core ML model in the background, and unloads and exits after a delay swept
+// across that job. The child runs a copy of the bare runtime signed under a
+// fresh identifier: Core ML keeps compiled models per program identity, so
+// every run compiles cold. Every child must exit 0, in time, with no crash
+// report, and at least one exit must have waited for the running job: an
+// unarmed process exits at once. The last runs await
+// TTSGgml.coremlShutdownForExit() before exiting, and it must report that no
+// Core ML job is left.
 //
 // TTS_COREML_EXIT_RUNS (default 12) and TTS_COREML_EXIT_MAX_DELAY_MS (default
-// 3000) size the sweep.
+// 10000) size the sweep.
 
 const fs = require('bare-fs')
 const os = require('bare-os')
@@ -28,7 +30,7 @@ const { ensureParlerModel } = require('../utils/downloadModel')
 
 const isDarwin = os.platform() === 'darwin'
 const RUNS = positiveInt(process.env.TTS_COREML_EXIT_RUNS, 12)
-const MAX_DELAY_MS = positiveInt(process.env.TTS_COREML_EXIT_MAX_DELAY_MS, 3000)
+const MAX_DELAY_MS = positiveInt(process.env.TTS_COREML_EXIT_MAX_DELAY_MS, 10000)
 const SHUTDOWN_RUNS = 2
 const CHILD_TIMEOUT_MS = 180000
 // An exit that took longer than this after the child said `exiting` waited
@@ -79,7 +81,7 @@ function runChild(program, env, args) {
     let hung = false
     child.stdout.on('data', (chunk) => {
       stdout += String(chunk)
-      if (!exitingAt && stdout.includes('exiting\n')) exitingAt = Date.now()
+      if (!exitingAt && stdout.split('\n').includes('exiting')) exitingAt = Date.now()
     })
     child.stderr.on('data', (chunk) => {
       stderr += String(chunk)
@@ -135,9 +137,11 @@ test(
         t.absent(r.hung, `${label}: exits within ${CHILD_TIMEOUT_MS} ms`)
         t.is(r.signal, null, `${label}: no signal`)
         t.is(r.code, 0, `${label}: exit code 0`)
-        t.ok(r.stdout.includes('loaded\n'), `${label}: the model loaded`)
+        const lines = r.stdout.split('\n')
+        t.ok(lines.includes('loaded'), `${label}: the model loaded`)
+        t.ok(lines.includes('unloaded'), `${label}: the model unloaded`)
         if (mode === 'shutdown') {
-          t.ok(r.stdout.includes('drained true\n'), `${label}: no Core ML job left`)
+          t.ok(lines.includes('drained true'), `${label}: no Core ML job left`)
         }
         if (r.code !== 0 || r.signal !== null) t.comment(r.stderr.slice(-4000))
       } finally {
@@ -146,6 +150,8 @@ test(
       }
     }
     t.comment(`${waited}/${RUNS} exits waited for a Core ML job (>= ${WAITED_MS} ms)`)
+    // The first runs exit while the DAC job runs, so the guard holds an exit.
+    t.ok(waited > 0, 'an exit waited for the running Core ML job')
 
     // The crash reporter writes a report a few seconds after the crash.
     await new Promise((resolve) => setTimeout(resolve, 10000))
