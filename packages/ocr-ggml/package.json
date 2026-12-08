@@ -113,7 +113,7 @@
   },
   "dependencies": {
     "@qvac/error": "^0.1.0",
-    "@qvac/fabric": "^0.36.0",
+    "@qvac/fabric": "^0.38.0",
     "@qvac/infer-base": "^0.8.0",
     "@qvac/logging": "^0.1.0",
     "bare-fetch": "^3.0.1",

@@ -217,7 +217,7 @@
     "bare-path": "^3.0.0",
     "bare-process": "^4.2.2",
     "bare-url": "^2.4.5",
-    "@qvac/fabric": "^0.36.0"
+    "@qvac/fabric": "^0.38.0"
   },
   "optionalDependencies": {
     "@qvac/asr-ggml-linux-x64": "0.12.2",

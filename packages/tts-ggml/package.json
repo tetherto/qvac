@@ -222,7 +222,7 @@
     "bare-process": "^4.2.2",
     "bare-stream": "^2.7.0",
     "bare-url": "^2.4.3",
-    "@qvac/fabric": "^0.36.0"
+    "@qvac/fabric": "^0.38.0"
   },
   "optionalDependencies": {
     "@qvac/tts-ggml-linux-x64": "0.11.0",
