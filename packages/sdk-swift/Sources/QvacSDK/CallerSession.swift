@@ -1,0 +1,210 @@
+import Foundation
+
+/// A call through a session after it closed. Raised before any wire traffic.
+public struct QvacSessionClosedError: Error, Sendable, CustomStringConvertible {
+    public let sessionId: String
+
+    public var description: String { "Session \"\(sessionId)\" is closed; open a new session" }
+}
+
+/// A call naming a model the session loaded, after the session closed. The
+/// model left with the session: load it again.
+public struct QvacModelHandleInvalidatedError: Error, Sendable, CustomStringConvertible {
+    public let modelId: String
+    public let sessionId: String
+
+    public var description: String {
+        "Model \"\(modelId)\" is no longer loaded: session \"\(sessionId)\" that held it is closed; load it again"
+    }
+}
+
+/// An operation only the owner client may call, sent through a session.
+public struct QvacOwnerOnlyError: Error, Sendable, CustomStringConvertible {
+    public let operation: String
+    public let sessionId: String
+
+    public var description: String {
+        "Operation \"\(operation)\" is reserved for the runtime owner; session \"\(sessionId)\" cannot call it"
+    }
+}
+
+/// A caller session on a shared runtime. Every request its `client` sends
+/// carries the session id, so `cancel` reaches only this session's requests,
+/// a load takes a lease the session's unload releases, and `close()` ends the
+/// session without shutting the runtime down.
+///
+/// Only the owner client's `close()` stops the runtime; a session's calls then
+/// fail with `QvacWorkerError`. Through a session, the operations that change
+/// the runtime for every session (pause, resume, deleting caches, the RPC
+/// server) and opening or closing sessions throw `QvacOwnerOnlyError`.
+public final class QvacSession: Sendable {
+    public let id: String
+    public let name: String?
+    /// The permissions the session was opened with; nil when it is unrestricted.
+    public let grant: [String]?
+    /// Sends requests as this session, with every group of the owner client.
+    /// Its `close()` does nothing: `close()` on the session ends it.
+    public let client: QvacClient
+
+    private let owner: QvacClient
+    private let state: SessionState
+
+    init(id: String, name: String?, grant: [String]?, owner: QvacClient) {
+        let state = SessionState()
+        self.id = id
+        self.name = name
+        self.grant = grant
+        self.owner = owner
+        self.state = state
+        self.client = QvacClient(transport: SessionTransport(inner: owner.transport, sessionId: id, state: state))
+    }
+
+    /// Whether this session loaded `modelId` and has not unloaded it. Stays
+    /// true after the session closes: a call naming such a model then throws
+    /// `QvacModelHandleInvalidatedError` instead of `QvacSessionClosedError`.
+    public func isModelHeld(_ modelId: String) -> Bool {
+        state.isHeld(modelId)
+    }
+
+    /// Cancels this session's requests, releases its model leases and ends it.
+    /// Throws `QvacSessionClosedError` when the session already closed.
+    public func close() async throws {
+        guard state.end() else { throw QvacSessionClosedError(sessionId: id) }
+        let reply = try await owner.closeSession(CloseSessionRequest(sessionId: id))
+        guard reply.success else {
+            throw QvacFeatureError(message: reply.error ?? "Closing session \(id) failed")
+        }
+    }
+}
+
+extension QvacClient {
+    /// Opens a caller session on this client's worker.
+    ///
+    /// `grant` limits the session to the listed permissions, one per
+    /// operation: `<capability ID>/<operation>`, such as
+    /// `transcription/transcribe`, or `runtime/<operation>` for an operation
+    /// the runtime serves itself, such as `runtime/loadModel`. Nil leaves the
+    /// session unrestricted; an empty list allows only the operations that
+    /// need no permission. The worker fails the open with
+    /// `SESSION_GRANT_INVALID` for a permission it does not know, and a call
+    /// outside the grant with `CAPABILITY_NOT_GRANTED`.
+    public func openSession(name: String? = nil, grant: [String]? = nil) async throws -> QvacSession {
+        let id = qvacRequestId()
+        let reply = try await openSession(OpenSessionRequest(sessionId: id, name: name, grant: grant))
+        guard reply.success else {
+            throw QvacFeatureError(message: reply.error ?? "Opening a session failed")
+        }
+        return QvacSession(id: id, name: name, grant: grant, owner: self)
+    }
+}
+
+final class SessionState: Sendable {
+    private let ended = Locked(false)
+    private let heldModels = Locked<Set<String>>([])
+
+    var isEnded: Bool { ended.withLock { $0 } }
+
+    /// Ends the session, and returns false when it had already ended.
+    func end() -> Bool {
+        ended.withLock { ended in
+            defer { ended = true }
+            return !ended
+        }
+    }
+
+    func isHeld(_ modelId: String) -> Bool { heldModels.withLock { $0.contains(modelId) } }
+
+    func record(_ modelId: String, held: Bool) {
+        heldModels.withLock { models in
+            if held { models.insert(modelId) } else { models.remove(modelId) }
+        }
+    }
+}
+
+/// Stamps every request with the session id. The session's id replaces any
+/// the request carries, so a caller cannot send a request as another session.
+struct SessionTransport: QvacTransport {
+    let inner: any QvacTransport
+    let sessionId: String
+    let state: SessionState
+
+    func call(_ payload: Data) async throws -> Data {
+        let (stamped, request) = try stamp(payload)
+        let reply = try await inner.call(stamped)
+        track(request, reply)
+        return reply
+    }
+
+    func stream(_ payload: Data) -> AsyncThrowingStream<Data, Error> {
+        let stamped: Data
+        let request: [String: JSONValue]
+        do {
+            (stamped, request) = try stamp(payload)
+        } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
+        }
+        let frames = inner.stream(stamped)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await frame in frames {
+                        track(request, frame)
+                        continuation.yield(frame)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func duplex(_ payload: Data, input: AsyncStream<Data>) -> AsyncThrowingStream<Data, Error> {
+        do {
+            return inner.duplex(try stamp(payload).0, input: input)
+        } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
+        }
+    }
+
+    func close() async {}
+
+    private func stamp(_ payload: Data) throws -> (Data, [String: JSONValue]) {
+        guard case .object(var request) = try JSONDecoder().decode(JSONValue.self, from: payload) else {
+            throw QvacFeatureError(message: "A session request must be a JSON object")
+        }
+        if state.isEnded {
+            if let modelId = request["modelId"]?.stringValue, state.isHeld(modelId) {
+                throw QvacModelHandleInvalidatedError(modelId: modelId, sessionId: sessionId)
+            }
+            throw QvacSessionClosedError(sessionId: sessionId)
+        }
+        if let type = request["type"]?.stringValue, ownerOnlyRequestTypes.contains(type) {
+            throw QvacOwnerOnlyError(operation: type, sessionId: sessionId)
+        }
+        request["sessionId"] = .string(sessionId)
+        return (try encodeForWorker(request), request)
+    }
+
+    /// A `loadModel` reply makes the session hold the model it names; an
+    /// `unloadModel` reply that released the lease drops it. A load with
+    /// progress sends that reply as its last frame.
+    private func track(_ request: [String: JSONValue], _ reply: Data) {
+        guard let type = request["type"]?.stringValue,
+            case .object(let response)? = try? JSONDecoder().decode(JSONValue.self, from: reply),
+            response["type"]?.stringValue == type,
+            response["success"] != .bool(false)
+        else { return }
+        switch type {
+        case "loadModel":
+            if let modelId = response["modelId"]?.stringValue { state.record(modelId, held: true) }
+        case "unloadModel":
+            if response["released"] != .bool(false), let modelId = request["modelId"]?.stringValue {
+                state.record(modelId, held: false)
+            }
+        default:
+            break
+        }
+    }
+}
