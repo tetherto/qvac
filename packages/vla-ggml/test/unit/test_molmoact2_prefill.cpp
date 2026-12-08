@@ -196,6 +196,23 @@ TEST(MolmoAct2Hparams, RejectsObsStepsOutsideTheHorizon) {
   }
 }
 
+TEST(MolmoAct2Hparams, RejectsNoFeatureLayersAndAPoolInputPastTheLimit) {
+  // No feature layer and a zero pool width are consistent with each other,
+  // and the vision graph would index the empty layer list.
+  MolmoAct2Hparams h = tinyConsistentHparams();
+  h.vision_feature_layers.clear();
+  h.pool_input_dim = 0;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
+  // Enough feature layers to make the concatenated width pass MAX_DIM.
+  h = tinyConsistentHparams();
+  const int layers = MAX_DIM_FOR_TEST / TINY_DIM + 1;
+  h.vision_feature_layers.assign(layers, 0);
+  h.pool_input_dim = layers * TINY_DIM;
+  EXPECT_THROW(
+      qvac_lib_infer_vla_ggml::molmoact2ValidateHparams(h), std::runtime_error);
+}
+
 TEST(MolmoAct2Hparams, RejectsAQueryWidthPastTheDimLimit) {
   MolmoAct2Hparams h = tinyConsistentHparams();
   h.text_num_heads = TINY_TEXT_KV_HEADS * WIDE_HEAD_FACTOR;

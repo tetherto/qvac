@@ -931,6 +931,9 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
       pooledH * pooledW == h.tokens_per_image &&
       h.text_num_heads % h.text_num_kv_heads == 0 &&
       mul(h.text_num_heads, h.text_head_dim) <= MAX_DIM &&
+      // runVision concatenates these block outputs; an empty list with
+      // pool_input_dim 0 would otherwise pass the width check below.
+      !h.vision_feature_layers.empty() && inRange(h.pool_input_dim, MAX_DIM) &&
       static_cast<int64_t>(h.vision_feature_layers.size()) *
               h.vision_hidden_size ==
           h.pool_input_dim &&
