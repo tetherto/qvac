@@ -8,13 +8,20 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <unistd.h>
+#endif
 
 #include <gguf.h>
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
+#include <llama.h>
 
 #include "addon/BertErrors.hpp"
 #include "model-interface/ModelMetadata.hpp"
@@ -153,12 +160,85 @@ TEST(RerankModelConfigTest, RejectsOptionsThatDoNotApply) {
   }
 }
 
-TEST(RerankModelConfigTest, ThreadsAreChecked) {
-  EXPECT_EQ(
-      codeOf([] {
-        RerankModel::checkConfig({{"device", "cpu"}, {"threads", "abc"}});
-      }),
-      "[ GTE :: InvalidConfiguration ]");
+TEST(RerankModelConfigTest, RejectionNamesTheAcceptedOptions) {
+  try {
+    RerankModel::checkConfig({{"device", "cpu"}, {"pooling", "mean"}});
+    FAIL() << "pooling must be rejected";
+  } catch (const qvac_errors::StatusError& error) {
+    EXPECT_EQ(
+        std::string(error.what())
+            .rfind(
+                "checkConfig: 'pooling' is not a rerank load option; "
+                "accepted: device, gpu_layers, batch_size, verbosity, "
+                "main-gpu, split-mode, tensor-split, flash_attn, backend, "
+                "threads, threads-batch, poll, poll-batch, openclCacheDir",
+                0),
+        0U)
+        << error.what();
+  }
+}
+
+TEST(RerankModelConfigTest, ThreadsMustBeAWholeNumber) {
+  for (const char* key : {"threads", "threads-batch", "threads_batch"}) {
+    for (const char* value : {"abc", "4.5", "", "2x"}) {
+      try {
+        RerankModel::checkConfig({{"device", "cpu"}, {key, value}});
+        FAIL() << key << "=" << value << " must be rejected";
+      } catch (const qvac_errors::StatusError& error) {
+        EXPECT_EQ(error.codeString(), "[ GTE :: InvalidConfiguration ]");
+        EXPECT_NE(
+            std::string(error.what()).find("must be a whole number"),
+            std::string::npos)
+            << error.what();
+      }
+    }
+  }
+}
+
+TEST(RerankModelConfigTest, ThreadsOutOfRange) {
+  try {
+    RerankModel::checkConfig(
+        {{"device", "cpu"}, {"threads", "99999999999999999999"}});
+    FAIL() << "a value too large to parse must be rejected";
+  } catch (const qvac_errors::StatusError& error) {
+    EXPECT_EQ(error.codeString(), "[ GTE :: InvalidConfiguration ]");
+    EXPECT_NE(
+        std::string(error.what()).find("is out of range"), std::string::npos)
+        << error.what();
+  }
+}
+
+TEST(RerankModelConfigTest, ThreadsAtMostTheCpuCount) {
+  // The device's CPUs, online or not, as checkLoadOptions counts them.
+  unsigned cpus = std::thread::hardware_concurrency();
+#if defined(_SC_NPROCESSORS_CONF)
+  if (const long configured = sysconf(_SC_NPROCESSORS_CONF); configured > 0) {
+    cpus = std::max(cpus, static_cast<unsigned>(configured));
+  }
+#endif
+  if (cpus == 0) {
+    GTEST_SKIP() << "CPU count unknown";
+  }
+  const std::string over = std::to_string(cpus + 1);
+  for (const char* key : {"threads", "threads-batch"}) {
+    try {
+      RerankModel::checkConfig({{"device", "cpu"}, {key, over}});
+      FAIL() << key << "=" << over << " must be rejected";
+    } catch (const qvac_errors::StatusError& error) {
+      EXPECT_EQ(error.codeString(), "[ GTE :: InvalidConfiguration ]");
+      EXPECT_NE(
+          std::string(error.what())
+              .find("this device has " + std::to_string(cpus) + " CPUs"),
+          std::string::npos)
+          << error.what();
+    }
+    // Every CPU, and 0 or below (all CPUs), are accepted.
+    for (const std::string& ok :
+         {std::to_string(cpus), std::string("0"), std::string("-1")}) {
+      EXPECT_NO_THROW(RerankModel::checkConfig({{"device", "cpu"}, {key, ok}}))
+          << key << "=" << ok;
+    }
+  }
 }
 
 TEST(RerankModelConfigTest, ConstructorRejectsOptionsThatDoNotApply) {
@@ -340,6 +420,25 @@ TEST_F(RerankModelTest, ProcessTakesTheQueryThenTheDocuments) {
   EXPECT_NE(
       codeOf([&] { model->process(std::any(std::string(kQuery))); }),
       "no error");
+}
+
+TEST_F(RerankModelTest, ThreadSettingsReachTheContext) {
+  if (std::thread::hardware_concurrency() < 2) {
+    GTEST_SKIP() << "needs at least 2 CPUs";
+  }
+  auto threadsOf = [&](std::unordered_map<std::string, std::string> config) {
+    RerankModel model(modelPath_, config, "");
+    model.initializeBackend(backendsDir());
+    model.waitForLoadInitialization();
+    auto* ctx = const_cast<llama_context*>(model.getCtx());
+    return std::pair{llama_n_threads(ctx), llama_n_threads_batch(ctx)};
+  };
+
+  EXPECT_EQ(
+      threadsOf({{"device", "cpu"}, {"threads", "1"}, {"threads-batch", "2"}}),
+      std::pair(1, 2));
+  // threads-batch falls back to threads.
+  EXPECT_EQ(threadsOf({{"device", "cpu"}, {"threads", "2"}}), std::pair(2, 2));
 }
 
 TEST_F(RerankModelTest, RuntimeStatsDescribeTheLastRequest) {
