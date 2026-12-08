@@ -1,4 +1,8 @@
+#include <any>
+#include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -6,8 +10,12 @@
 #include "addon/AddonCpp.hpp"
 
 using qvac_lib_infer_vla_ggml::expectedImageElems;
+using qvac_lib_infer_vla_ggml::IVlaModel;
 using qvac_lib_infer_vla_ggml::validateImageBuffers;
 using qvac_lib_infer_vla_ggml::VlaHparamsGeneric;
+using qvac_lib_infer_vla_ggml::VlaInput;
+using qvac_lib_infer_vla_ggml::VlaModel;
+using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
 
 namespace {
 
@@ -29,6 +37,41 @@ VlaHparamsGeneric patchesHparams(int patchElems) {
   hp.image_input_mode = VlaHparamsGeneric::ImageInputMode::Patches;
   hp.image_patch_elems = patchElems;
   return hp;
+}
+
+// Stands in for a loaded model so the real VlaModel::process() path runs
+// without a GGUF. Counts infer() calls: a rejected input must never reach it.
+class FakeVlaModel : public IVlaModel {
+public:
+  FakeVlaModel(VlaHparamsGeneric hp, int* inferCalls)
+      : hp_(std::move(hp)), inferCalls_(inferCalls) {}
+
+  const VlaHparamsGeneric& hparams() const override { return hp_; }
+  std::string backendName() const override { return "CPU"; }
+  bool hasGpu() const override { return false; }
+
+  bool infer(
+      const float** /*images*/, int /*nImages*/, int /*imgWidth*/,
+      int /*imgHeight*/, const float* /*state*/, int /*stateDim*/,
+      const int32_t* /*langTokens*/, const bool* /*langMask*/, int /*langLen*/,
+      const float* /*noise*/, float* /*actionsOut*/, int* nActionsOut,
+      VlaTimingGeneric* /*timingOut*/) override {
+    ++*inferCalls_;
+    *nActionsOut = 0;
+    return true;
+  }
+
+private:
+  VlaHparamsGeneric hp_;
+  int* inferCalls_;
+};
+
+VlaInput pixelsInput(size_t imageElems) {
+  VlaInput in;
+  in.images = {std::vector<float>(imageElems)};
+  in.imgWidth = WIDTH;
+  in.imgHeight = HEIGHT;
+  return in;
 }
 
 } // namespace
@@ -80,4 +123,22 @@ TEST(AddonImageBuffers, PatchesFailsClosedWithoutPatchElems) {
   EXPECT_THROW(
       expectedImageElems(patchesHparams(0), WIDTH, HEIGHT),
       std::invalid_argument);
+}
+
+// Guards the call site in VlaModel::runInternal, not just the helper: dropping
+// the validateImageBuffers call there makes this test fail.
+TEST(AddonImageBuffers, ProcessRejectsShortImageBeforeInfer) {
+  int inferCalls = 0;
+  VlaModel model(std::make_unique<FakeVlaModel>(pixelsHparams(), &inferCalls));
+  EXPECT_THROW(
+      model.process(std::any{pixelsInput(PIXEL_ELEMS - 1)}),
+      std::invalid_argument);
+  EXPECT_EQ(inferCalls, 0);
+}
+
+TEST(AddonImageBuffers, ProcessPassesExactImageToInfer) {
+  int inferCalls = 0;
+  VlaModel model(std::make_unique<FakeVlaModel>(pixelsHparams(), &inferCalls));
+  EXPECT_NO_THROW(model.process(std::any{pixelsInput(PIXEL_ELEMS)}));
+  EXPECT_EQ(inferCalls, 1);
 }
