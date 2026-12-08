@@ -8,6 +8,10 @@
       "name": "qvac-fabric",
       "features": [
         {
+          "name": "coreml-ffn",
+          "platform": "(osx & arm64) | ios"
+        },
+        {
           "name": "cuda-backend",
           "platform": "linux | (windows & x64)"
         },
@@ -22,7 +26,7 @@
           "platform": "linux & x64"
         }
       ],
-      "version>=": "11739.2.1"
+      "version>=": "12429.2.0"
     },
     {
       "name": "qvac-lint-cpp",
@@ -52,6 +56,27 @@
           ]
         }
       ]
+    },
+    "webgpu": {
+      "description": "Build the shared WebGPU backend for speech and LLM consumers",
+      "dependencies": [
+        {
+          "name": "dawn",
+          "default-features": false
+        },
+        {
+          "name": "qvac-fabric",
+          "features": [
+            "webgpu"
+          ]
+        }
+      ]
     }
-  }
+  },
+  "overrides": [
+    {
+      "name": "dawn",
+      "version": "20260410.140140"
+    }
+  ]
 }

@@ -13,6 +13,7 @@ export interface HostListening {
   readonly baseURL: string
   readonly modelId: string
   readonly modelName: string
+  readonly imageInput: boolean
 }
 
 // A dedicated pipe keeps the handshake off stdout, which carries human-readable
@@ -45,7 +46,8 @@ export function parseHostListening(raw: string): HostListening {
   if (
     typeof value['baseURL'] !== 'string' ||
     typeof value['modelId'] !== 'string' ||
-    typeof value['modelName'] !== 'string'
+    typeof value['modelName'] !== 'string' ||
+    typeof value['imageInput'] !== 'boolean'
   ) {
     throw new HostInvalidHandshakeError('provider metadata is missing or invalid')
   }
@@ -54,7 +56,8 @@ export function parseHostListening(raw: string): HostListening {
     proxyToken: value['proxyToken'],
     baseURL: value['baseURL'],
     modelId: value['modelId'],
-    modelName: value['modelName']
+    modelName: value['modelName'],
+    imageInput: value['imageInput']
   }
 }
 
@@ -82,6 +85,8 @@ export function writeHostListening(listening: HostListening, fd = HANDSHAKE_FD):
 // module too and has no `@opencode/plugin` at runtime, so only types come from it.
 export const PROVIDER_ID = 'qvac'
 export const PROVIDER_PACKAGE = '@opencode/ai/providers/openai-compatible'
+// Model variant that answers without reasoning, for short side requests.
+export const NO_REASONING_VARIANT = 'no-reasoning'
 
 export function createManagedProviderConfig(
   listening: HostListening,
@@ -107,8 +112,17 @@ export function createManagedProviderConfig(
         modelID,
         providerID,
         name: `${listening.modelName} (local)`,
-        capabilities: { tools: true, input: ['text'], output: ['text'] },
-        variants: [],
+        capabilities: {
+          tools: true,
+          input: listening.imageInput ? ['text', 'image'] : ['text'],
+          output: ['text']
+        },
+        // The session's prompt_cache_key names a KV cache session on qvac serve,
+        // which keeps the cache across tool calls.
+        compatibility: { supportsPromptCacheKey: true },
+        variants: [
+          { id: NO_REASONING_VARIANT as Model.VariantID, body: { reasoning_budget: false } }
+        ],
         time: { released: 0 },
         cost: [],
         status: 'active',

@@ -957,8 +957,10 @@ async function ensureChatterboxModels(options = {}) {
     console.log('registry path or generate them locally from the upstream tts-cpp')
     console.log('conversion scripts:')
     console.log('')
-    console.log('  git clone git@github.com:tetherto/qvac-fabric-speech.cpp.git')
-    console.log('  cd qvac-fabric-speech.cpp/engines/tts')
+    console.log('  git clone git@github.com:tetherto/qvac-fabric-llm.cpp.git')
+    console.log('  cd qvac-fabric-llm.cpp')
+    console.log('  git checkout <revision from cmake/qvac-addon/speech-source.json>')
+    console.log('  cd engines/speech/tts')
     console.log('  python -m venv .venv && . .venv/bin/activate')
     console.log('  pip install torch numpy gguf safetensors scipy librosa resampy')
     console.log('  python scripts/convert-t3-turbo-to-gguf.py --out chatterbox-t3-turbo.gguf')
@@ -1296,6 +1298,9 @@ const SIZE_COSYVOICE_VOICE = { minSize: 1_000, maxSize: 100_000_000 }
 const SIZE_COSYVOICE_VOCAB = { minSize: 10_000, maxSize: 50_000_000 }
 const SIZE_COSYVOICE_MERGES = { minSize: 10_000, maxSize: 50_000_000 }
 
+const SPEECH_REVISION_HINT =
+  ' Check out the qvac-fabric-llm.cpp revision pinned in cmake/qvac-addon/speech-source.json first.'
+
 const COSYVOICE_FILES = [
   {
     name: 'cosyvoice3-llm-q8_0.gguf',
@@ -1396,8 +1401,9 @@ async function ensureCosyvoiceModel(options = {}) {
   for (const f of COSYVOICE_FILES) console.log(`   ${f.name}  (${f.registryPath})`)
   console.log(
     ' Assemble one offline with ' +
-      'qvac-fabric-speech.cpp/engines/tts/scripts/assemble-cosyvoice3-model.py.'
+      'qvac-fabric-llm.cpp/engines/speech/tts/scripts/assemble-cosyvoice3-model.py.'
   )
+  console.log(SPEECH_REVISION_HINT)
   return { success: false, modelDir: requestedDir, targetDir: requestedDir }
 }
 
@@ -1471,9 +1477,10 @@ async function ensureCosyvoiceCloneModels(options = {}) {
   console.log(` Expected these files under ${requestedDir}:`)
   for (const f of COSYVOICE_CLONE_FILES) console.log(`   ${f.name}  (${f.registryPath})`)
   console.log(
-    ' Convert offline with qvac-fabric-speech.cpp/engines/tts/scripts/' +
+    ' Convert offline with qvac-fabric-llm.cpp/engines/speech/tts/scripts/' +
       'convert-s3tokenizer-v3-to-gguf.py and convert-campplus-to-gguf.py.'
   )
+  console.log(SPEECH_REVISION_HINT)
   return { success: false, modelDir: requestedDir, targetDir: requestedDir }
 }
 
@@ -1786,6 +1793,15 @@ async function ensureLavaSRDenoiserGguf(options = {}) {
   return { success: false, path: null, targetDir: requestedDir }
 }
 
+// A file the mobile test app bundled from test/mobile/testAssets, or null.
+function bundledMobileAsset(fileName) {
+  if (!isMobile || typeof global === 'undefined' || !global.assetPaths) return null
+  const asset = global.assetPaths[`../../testAssets/${fileName}`]
+  if (!asset) return null
+  const assetPath = String(asset).replace('file://', '')
+  return fs.existsSync(assetPath) ? assetPath : null
+}
+
 // Minimum plausible size of a real Cangjie5_TC TSV (the full table is ~1 MB;
 // 400 KB guards against a truncated / placeholder download).
 const CANGJIE_TSV_MIN_BYTES = 400000
@@ -1881,18 +1897,28 @@ async function ensureCangjieTsv(options = {}) {
 
   const tsvPath = path.join(requestedDir, fileName)
   const jsonPath = path.join(requestedDir, 'Cangjie5_TC.json')
+  // The revision test/integration/models.manifest.json stages for CI.
   const cangjieJsonUrl =
-    'https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/main/Cangjie5_TC.json'
+    'https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5/Cangjie5_TC.json'
 
-  console.log(' Downloading Cangjie5_TC.json...')
-  const dl = await ensureFileDownloaded(cangjieJsonUrl, jsonPath)
-  if (!dl.success || !fs.existsSync(jsonPath)) {
-    console.log(' Cangjie JSON download failed; zh synthesis will be skipped.')
-    return { success: false, path: null, targetDir: requestedDir }
+  // The mobile test app bundles the pinned table (ci/prepare-mobile.mjs), so a
+  // device converts that copy instead of downloading it.
+  let jsonSource = bundledMobileAsset('Cangjie5_TC.json')
+  if (jsonSource) {
+    console.log(` ✓ using bundled Cangjie JSON at ${jsonSource}`)
+  } else {
+    console.log(' Downloading Cangjie5_TC.json...')
+    const dl = await ensureFileDownloaded(cangjieJsonUrl, jsonPath)
+    if (!dl.success || !fs.existsSync(jsonPath)) {
+      console.log(' Cangjie JSON download failed.')
+      return { success: false, path: null, targetDir: requestedDir }
+    }
+    jsonSource = jsonPath
   }
 
   try {
-    const jsonBody = fs.readFileSync(jsonPath, 'utf8')
+    if (!fs.existsSync(requestedDir)) fs.mkdirSync(requestedDir, { recursive: true })
+    const jsonBody = fs.readFileSync(jsonSource, 'utf8')
     writeCangjieJsonArrayToTsv(jsonBody, tsvPath)
     const size = fs.statSync(tsvPath).size
     if (size >= CANGJIE_TSV_MIN_BYTES) {

@@ -9,6 +9,7 @@ add_executable(
   test_addon_cpp.cpp
   test_app_memory_budget.cpp
   test_backend_selection.cpp
+  test_fit_row_usage.cpp
   test_cancel_stale_flag.cpp
   test_bert_model.cpp
   test_laya_model.cpp
@@ -28,7 +29,6 @@ add_executable(
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelMetadata.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/MultimodalEmbedder.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ImagePixelLimit.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/AudioLengthLimit.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/logging.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/utils.cpp
 )

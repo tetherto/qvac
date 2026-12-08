@@ -11,8 +11,9 @@ import {
   calculatePercentage
 } from '@/utils/index'
 import { getSingleFileCachePath } from '@/utils/cache/paths'
+import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { getModelByPath, type RegistryItem } from '@/models/registry/index'
-import { acquireRegistryClient, type RegistryWait } from '@/runtime/registry-client'
+import { getRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 import {
   createRegistryCacheKey,
@@ -23,20 +24,25 @@ import {
 import { acquireDownloadLock, partialDownloadPath } from '@/handlers/load-model/download-lock'
 import {
   buildBlobBinding,
-  validateCachedFile,
   downloadSingleFileFromRegistry
 } from '@/handlers/load-model/registry-download-utils'
+import { validateCachedFile } from '@/handlers/load-model/cached-file'
 import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry-companion-set'
 import {
   findCoremlCompanionSet,
   findLocallyCachedCoremlCompanionSet,
+  getCoremlOsSelection,
   getCoremlSidecarSpec,
   writeCachedCoremlCompanionSet
 } from '@/handlers/load-model/coreml-sidecars'
 import {
+  downloadCoremlBundleFromRegistry,
+  findRegistryCoremlBundleSet,
+  getCoremlBundle
+} from '@/handlers/load-model/coreml-bundle'
+import {
   DownloadCancelledError,
   ModelNotFoundError,
-  ModelRegistryBusyError,
   RegistryDownloadFailedError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
@@ -53,8 +59,7 @@ const logger = getEngineLogger()
  */
 export async function findModelShards(
   registryPath: string,
-  signal?: AbortSignal,
-  wait: RegistryWait = 'download'
+  signal?: AbortSignal
 ): Promise<
   {
     path: string
@@ -74,14 +79,11 @@ export async function findModelShards(
 
   logger.info(`🔍 Finding shards with prefix: ${basePath}`)
 
-  let shards: QVACModelEntry[]
-  {
-    await using lease = await acquireRegistryClient({ wait, signal })
-    shards = await lease.client.findModels({
-      gte: { path: basePath },
-      lte: { path: basePath + '\uffff' }
-    })
-  }
+  const client = await getRegistryClient({ signal })
+  const shards: QVACModelEntry[] = await client.findModels({
+    gte: { path: basePath },
+    lte: { path: basePath + '\uffff' }
+  })
 
   const sortedShards = shards
     .filter((s) => {
@@ -129,6 +131,8 @@ export function selectDeclaredShards<T extends { path: string }>(
  * Download sharded model files from registry.
  * When localShardMetadata is provided, uses pre-computed metadata + blob direct download
  * instead of querying the registry for shard info.
+ * When cachedShards is provided, it holds the shards the caller already validated;
+ * every other shard is downloaded without checking the cache again.
  */
 async function downloadShardedFilesFromRegistry(
   registryPath: string,
@@ -138,7 +142,8 @@ async function downloadShardedFilesFromRegistry(
   signal?: AbortSignal,
   localShardMetadata?: RegistryItem['shardMetadata'],
   hooks?: DownloadHooks,
-  shouldClearCache?: () => boolean
+  shouldClearCache?: () => boolean,
+  cachedShards?: ReadonlySet<string>
 ): Promise<string> {
   if (signal?.aborted) {
     throw new DownloadCancelledError()
@@ -203,15 +208,11 @@ async function downloadShardedFilesFromRegistry(
     const shard = shards[i]!
     const shardPath = getShardPath(cacheKey, shard.filename)
 
-    const cachedPath = await validateCachedFile(
-      shardPath,
-      shard.filename,
-      shard.size,
-      shard.checksum,
-      hooks
-    )
+    const cached = cachedShards
+      ? cachedShards.has(shard.filename)
+      : await validateCachedFile(shardPath, shard.filename, shard.size, shard.checksum, hooks)
 
-    if (cachedPath) {
+    if (cached) {
       logger.debug(`✅ Shard ${i + 1}/${shards.length} already cached`)
       overallDownloaded += shard.size
 
@@ -296,16 +297,6 @@ async function downloadShardedFilesFromRegistry(
   return getShardPath(cacheKey, shards[0]!.filename)
 }
 
-// A size check only: the single-file path validates the file before using it.
-async function hasFileOfSize(path: string, expectedSize: number): Promise<boolean> {
-  if (expectedSize <= 0) return false
-  try {
-    return (await fsPromises.stat(path)).size === expectedSize
-  } catch {
-    return false
-  }
-}
-
 export async function downloadModelFromRegistry(
   registryPath: string,
   registrySource: string,
@@ -330,14 +321,43 @@ export async function downloadModelFromRegistry(
         createRegistryCacheKey(registryPath),
         ctx.signal
       )
+      // A compiled Core ML bundle is a directory of component files, staged
+      // with its layout for an addon that takes the bundle's path.
+      const coremlBundle = getCoremlBundle(registrySource, registryPath)
+      if (coremlBundle) {
+        return await downloadCoremlBundleFromRegistry({
+          bundle: coremlBundle,
+          downloadKey,
+          findInRegistry: async () => {
+            const client = await getRegistryClient({ signal: ctx.signal })
+            return await findRegistryCoremlBundleSet(client, coremlBundle)
+          },
+          progressCallback: ctx.broadcastProgress,
+          signal: ctx.signal,
+          hooks: {
+            ...hooks,
+            markCacheHit: () => {
+              hooks?.markCacheHit?.()
+              ctx.setCacheHit(true)
+            },
+            markCacheMiss: () => {
+              hooks?.markCacheMiss?.()
+              ctx.setCacheHit(false)
+            }
+          },
+          shouldClearCache: ctx.shouldClearCache
+        })
+      }
       if (shardInfo.isSharded) {
         const cacheKey = generateShortHash(registryPath)
         const localShardMeta = modelMetadata?.shardMetadata
 
         // FS pre-check for known models: if all shards cached, return immediately
+        let cachedShards: Set<string> | undefined
         if (localShardMeta?.length) {
-          let allCached = true
+          cachedShards = new Set()
           for (const shard of localShardMeta) {
+            if (ctx.signal.aborted) throw new DownloadCancelledError()
             const shardPath = getShardPath(cacheKey, shard.filename)
             const cached = await validateCachedFile(
               shardPath,
@@ -346,13 +366,10 @@ export async function downloadModelFromRegistry(
               shard.sha256Checksum,
               hooks
             )
-            if (!cached) {
-              allCached = false
-              break
-            }
+            if (cached) cachedShards.add(shard.filename)
           }
 
-          if (allCached) {
+          if (cachedShards.size === localShardMeta.length) {
             const firstShardFilename = localShardMeta[0]!.filename
             logger.info(`✅ All ${localShardMeta.length} shards cached`)
             hooks?.markCacheHit?.()
@@ -390,7 +407,8 @@ export async function downloadModelFromRegistry(
             ctx.signal,
             localShardMeta,
             hooks,
-            ctx.shouldClearCache
+            ctx.shouldClearCache,
+            cachedShards
           )
         } catch (error) {
           if (error instanceof DownloadCancelledError && ctx.shouldClearCache()) {
@@ -439,15 +457,8 @@ export async function downloadModelFromRegistry(
             })
           }
 
-          let coremlSet: Awaited<ReturnType<typeof findCoremlCompanionSet>>
-          {
-            // Released before the set downloads, which lease the client per file.
-            await using lease = await acquireRegistryClient({
-              wait: 'download',
-              signal: ctx.signal
-            })
-            coremlSet = await findCoremlCompanionSet(lease.client, modelMetadata, platform)
-          }
+          const client = await getRegistryClient({ signal: ctx.signal })
+          const coremlSet = await findCoremlCompanionSet(client, modelMetadata, platform)
           if (coremlSet) {
             const modelPath = await downloadCompanionSetFromRegistry({
               companionSet: coremlSet,
@@ -458,7 +469,11 @@ export async function downloadModelFromRegistry(
               shouldClearCache: ctx.shouldClearCache
             })
             try {
-              await writeCachedCoremlCompanionSet(coremlSet)
+              await writeCachedCoremlCompanionSet(
+                coremlSet,
+                undefined,
+                getCoremlOsSelection(modelMetadata, platform)
+              )
             } catch (error) {
               logger.warn('Unable to save Core ML cache metadata', { registryPath, error })
             }
@@ -467,18 +482,6 @@ export async function downloadModelFromRegistry(
         } catch (error) {
           if (ctx.signal.aborted || error instanceof DownloadCancelledError) {
             throw new DownloadCancelledError()
-          }
-          // Unless the GGUF is already on disk, loading it needs the same
-          // registry and would wait just as long.
-          if (error instanceof ModelRegistryBusyError) {
-            const { expectedSize } = resolveRegistryDownloadMetadata(
-              modelMetadata,
-              explicitMetadata,
-              expectedChecksum
-            )
-            if (!(await hasFileOfSize(getSingleFileCachePath(registryPath), expectedSize))) {
-              throw error
-            }
           }
           logger.warn('Core ML sidecar unavailable; loading the GGUF without it', {
             registryPath,
@@ -504,7 +507,7 @@ export async function downloadModelFromRegistry(
         return await downloadCompanionSetFromRegistry({
           companionSet: modelMetadata.companionSet,
           downloadKey,
-          allowLegacyFlatCache: modelMetadata.addon === 'nmt',
+          allowLegacyFlatCache: acceptsLegacyFlatCache(modelMetadata.addon),
           progressCallback: ctx.broadcastProgress,
           signal: ctx.signal,
           hooks: companionHooks,

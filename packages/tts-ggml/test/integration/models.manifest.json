@@ -1,0 +1,280 @@
+{
+  "models": {
+    "cosyvoice3-llm-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/cosy_voice/2026-07-23/cosyvoice3-llm-q8_0.gguf",
+      "dest": "models/cosyvoice3/cosyvoice3-llm-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "cosyvoice3-flow-f32.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/cosy_voice/2026-07-23/cosyvoice3-flow-f32.gguf",
+      "dest": "models/cosyvoice3/cosyvoice3-flow-f32.gguf",
+      "targets": [
+        "test:integration",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "cosyvoice3-hift-f32.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/cosy_voice/2026-07-23/cosyvoice3-hift-f32.gguf",
+      "dest": "models/cosyvoice3/cosyvoice3-hift-f32.gguf",
+      "targets": [
+        "test:integration",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "voice.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/cosy_voice/2026-07-23/voice-en.gguf",
+      "dest": "models/cosyvoice3/voice.gguf",
+      "targets": [
+        "test:integration",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "cosyvoice3-vocab.json": {
+      "s3Path": "qvac_models_compiled/ggml/cosy_voice/2026-07-23/vocab.json",
+      "dest": "models/cosyvoice3/vocab.json",
+      "targets": [
+        "test:integration",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "cosyvoice3-merges.txt": {
+      "s3Path": "qvac_models_compiled/ggml/cosy_voice/2026-07-23/merges.txt",
+      "dest": "models/cosyvoice3/merges.txt",
+      "targets": [
+        "test:integration",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "chatterbox-t3-turbo.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/chatterbox/2026-05-18/chatterbox-t3-turbo-q4_0.gguf",
+      "dest": "models/chatterbox-t3-turbo.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "chatterbox-s3gen.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/chatterbox/2026-06-01/chatterbox-s3gen-q4_0.gguf",
+      "dest": "models/chatterbox-s3gen.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "chatterbox-t3-mtl.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/chatterbox/2026-05-18/chatterbox-t3-mtl-q4_0.gguf",
+      "dest": "models/chatterbox-t3-mtl.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "chatterbox-s3gen-mtl.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/chatterbox/2026-06-01/chatterbox-s3gen-mtl-q4_0.gguf",
+      "dest": "models/chatterbox-s3gen-mtl.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "supertonic.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/supertonic/2026-05-18/supertonic-q4_0.gguf",
+      "dest": "models/supertonic.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ]
+    },
+    "supertonic2.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/supertonic/2026-05-18/supertonic2-q4_0.gguf",
+      "dest": "models/supertonic2.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "supertonic3-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/supertonic/2026-06-10/supertonic3-f16.gguf",
+      "dest": "models/supertonic3-f16.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "supertonic3-f32.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/supertonic/2026-06-10/supertonic3-f32.gguf",
+      "dest": "models/supertonic3-f32.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "supertonic3-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/supertonic/2026-06-15/supertonic3-q8_0.gguf",
+      "dest": "models/supertonic3-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "supertonic3-q4_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/supertonic/2026-06-15/supertonic3-q4_0.gguf",
+      "dest": "models/supertonic3-q4_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "parler-mini-v1-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/parler-tts/2026-07-20/parler-mini-v1-q8_0.gguf",
+      "dest": "models/parler-mini-v1-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "parler-indic-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/parler-tts/2026-07-20/parler-indic-q8_0.gguf",
+      "dest": "models/parler-indic-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "parler-indic-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/parler-tts/2026-07-20/parler-indic-f16.gguf",
+      "dest": "models/parler-indic-f16.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "audio8-lm-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/audio-8/2026-08-12/audio8-lm-q8_0.gguf",
+      "dest": "models/audio8-lm-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "audio8-codec-decoder-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/audio-8/2026-08-12/audio8-codec-decoder-q8_0.gguf",
+      "dest": "models/audio8-codec-decoder-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "audio8-codec-encoder-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/audio-8/2026-08-12/audio8-codec-encoder-q8_0.gguf",
+      "dest": "models/audio8-codec-encoder-q8_0.gguf",
+      "targets": [
+        "test:integration",
+        "benchmark",
+        "cpp:tests"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "Cangjie5_TC.json": {
+      "urls": [
+        "https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5/Cangjie5_TC.json"
+      ],
+      "dest": "models/Cangjie5_TC.json",
+      "bytes": 1920163,
+      "sha256": "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c",
+      "targets": [
+        "test:integration",
+        "test:mobile"
+      ],
+      "skip": [
+        "darwin-x64"
+      ]
+    },
+    "lavasr-denoiser-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/lavasr/2026-07-03/lavasr-denoiser-f16.gguf",
+      "dest": "models/lavasr/lavasr-denoiser-f16.gguf",
+      "bytes": 505696,
+      "sha256": "8de76a6e0e494fc71c779f25736506535bdce984d2313d5e1637e9bac383955b",
+      "targets": [
+        "cpp:tests"
+      ]
+    },
+    "moss-sfx-v2-q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/openmoss/2026-10-01/moss-sfx-v2-q8_0.gguf",
+      "dest": "models/moss-sfx-v2-q8_0.gguf",
+      "bytes": 3493811520,
+      "sha256": "12cd8d2b3e5c5b2b71a59c02300257e7846cba5c1efe30e900e22c2c719d41dc",
+      "targets": [
+        "cpp:tests"
+      ]
+    }
+  }
+}

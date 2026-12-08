@@ -21,7 +21,7 @@ export interface GGMLConfig {
     verbosity?: NumericLike;
     /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
     openclCacheDir?: string;
-    /** With `files.projectionModel`: largest per-image token budget of a dynamic-resolution vision encoder. Unset keeps the projector's default (1120 for EmbeddingGemma 2). Alias: `image_max_tokens`. */
+    /** With `files.projectionModel`: largest per-image token budget of a dynamic-resolution vision encoder. Unset keeps the projector's default (1120 for EmbeddingGemma 2). Either is capped to half of `batch_size` at load, leaving the other half for text. Alias: `image_max_tokens`. */
     "image-max-tokens"?: NumericLike;
     /** With `files.projectionModel`: smallest per-image token budget. Unset keeps the projector's default. Alias: `image_min_tokens`. */
     "image-min-tokens"?: NumericLike;
@@ -31,7 +31,7 @@ export interface GGMLConfig {
     "mmproj-use-gpu"?: "true" | "false" | "on" | "off" | "1" | "0";
     /** With `files.projectionModel`: largest image accepted, in megapixels, checked before decoding. Defaults to 50. Alias: `image_max_megapixels`. */
     "image-max-megapixels"?: NumericLike;
-    /** With `files.projectionModel`: longest audio accepted, in seconds, read from its headers before decoding. Defaults to 600. Alias: `audio_max_seconds`. */
+    /** With `files.projectionModel`: longest audio accepted, in seconds, checked against the decoder's length before the samples are allocated. Defaults to 600. Alias: `audio_max_seconds`. */
     "audio-max-seconds"?: NumericLike;
     [key: string]: string | number | boolean | string[] | undefined;
 }

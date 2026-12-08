@@ -13,8 +13,7 @@ description: |
   candidate-vs-baseline benchmark) MUST set force-npm-prebuild=true alongside
   package-version — artifact presence alone would otherwise silently shadow the
   pin with binaries built in the same run (QVAC-21879). Any addon workflow that
-  adds a pinned-npm session must wire this input the way
-  integration-mobile-test-llm-llamacpp.yml does.
+  adds a pinned-npm session must wire this input alongside package-version.
 
   The pinned-package path resolves BOTH registries: @qvac/* from npmjs.org and
   @tetherto/<addon>-mono from GitHub Packages. That is how a build from ANOTHER
@@ -100,7 +99,7 @@ inputs:
     description: |
       Whether the npm fallback (npm pack <addon>@<version>) is allowed when
       no CI prebuild artifacts are present. Defaults to "false" so that
-      PR-triggered runs (pull_request / pull_request_target) NEVER silently
+      PR-triggered runs (pull_request) NEVER silently
       test the published release instead of the PR's own binaries — a missing
       artifact hard-fails in the "Verify and prepare prebuilds" step instead.
       Regardless of this input, the fallback is implicitly enabled for every
@@ -162,7 +161,7 @@ runs:
         df -h
 
     - name: Checkout mobile test framework
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         repository: tetherto/qvac-test-addon-mobile
         ref: ${{ inputs.test-framework-ref }}
@@ -177,7 +176,7 @@ runs:
         fetch-depth: 0
 
     - name: Setup Node.js
-      uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         node-version: lts/*
 
@@ -215,7 +214,7 @@ runs:
     # download must fail the run.
     - name: Download prebuilds (from the resolved run)
       if: inputs.skip-prebuilds != 'true' && inputs.prebuild-run-id != ''
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         # By id, not name: a re-run can leave two live `prebuilds-<pkg>` rows
         # under one run id. A single artifact-ids value extracts straight into
@@ -287,7 +286,7 @@ runs:
 
     - name: Download Android prebuilds (from artifacts)
       if: inputs.skip-prebuilds != 'true' && inputs.prebuild-run-id == '' && inputs.force-npm-prebuild != 'true' && inputs.platform == 'Android'
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: addon/${{ inputs.addon-workdir }}/prebuilds
         pattern: ${{ inputs.prebuild-artifact-prefix }}android-*
@@ -296,7 +295,7 @@ runs:
 
     - name: Download iOS prebuilds (from artifacts)
       if: inputs.skip-prebuilds != 'true' && inputs.prebuild-run-id == '' && inputs.force-npm-prebuild != 'true' && inputs.platform == 'iOS'
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: addon/${{ inputs.addon-workdir }}/prebuilds
         pattern: ${{ inputs.prebuild-artifact-prefix }}ios-*
@@ -333,14 +332,14 @@ runs:
     # genuine workflow_dispatch), where the npm fallback below still applies.
     - name: Download merged prebuilds artifact (fallback when per-matrix artifacts absent)
       if: inputs.skip-prebuilds != 'true' && inputs.prebuild-run-id == '' && inputs.force-npm-prebuild != 'true' && steps.check_prebuilds.outputs.present != 'true'
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: ${{ steps.check_prebuilds.outputs.merged }}
         path: addon/${{ inputs.addon-workdir }}/prebuilds
       continue-on-error: true
 
     # npm fallback — DISABLED for PR-triggered runs.
-    # On a PR (pull_request / pull_request_target) the only acceptable
+    # On a PR (pull_request) the only acceptable
     # prebuild sources are CI artifacts (per-matrix `<prefix><platform>-*`
     # or the merged `prebuilds` artifact handled above). If neither is
     # present the run must hard-fail in "Verify and prepare prebuilds"
@@ -350,7 +349,7 @@ runs:
     # published package is the intended behaviour, so the fallback stays on.
     # `allow-npm-fallback: 'true'` force-enables it even in a PR context.
     - name: Download prebuilds (from npm — fallback when no artifacts found)
-      if: inputs.skip-prebuilds != 'true' && inputs.prebuild-run-id == '' && (inputs.force-npm-prebuild == 'true' || inputs.allow-npm-fallback == 'true' || (github.event_name != 'pull_request' && github.event_name != 'pull_request_target'))
+      if: inputs.skip-prebuilds != 'true' && inputs.prebuild-run-id == '' && (inputs.force-npm-prebuild == 'true' || inputs.allow-npm-fallback == 'true' || github.event_name != 'pull_request')
       shell: bash
       working-directory: addon/${{ inputs.addon-workdir }}
       env:

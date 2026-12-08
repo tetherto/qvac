@@ -52,9 +52,10 @@ function fakeTransport(
       case 'contains':
         return { type: 'vectorIndex', operation: 'contains', present: [true, false] }
       case 'write':
+      case 'sync':
         return {
           type: 'vectorIndex',
-          operation: 'write',
+          operation: req['operation'],
           path: '/data/.qvac/' + String(req['path'])
         }
       case 'dispose':
@@ -438,4 +439,69 @@ test('vector index client: search sends nProbe only when given', async (t) => {
   })
   t.is(rows.length, 2, 'batch search returns one list per query')
   t.absent('nProbe' in (sent[2]?.request ?? {}), 'an omitted nProbe is left off the wire')
+})
+
+test('vector index client: search sends allowedIds as wire ids only when given', async (t) => {
+  const { send, sent } = fakeTransport()
+  const { createVectorIndex } = createVectorIndexClient(send)
+  const index = await createVectorIndex({ dim: 2 })
+
+  const searching = index.search({ query: [1, 0], k: 3, allowedIds: [1, '2', 2n ** 63n] })
+  await searching
+  t.alike(sent[1]?.request, {
+    type: 'vectorIndex',
+    operation: 'search',
+    indexId: 'idx-1',
+    queries: [[1, 0]],
+    k: 3,
+    allowedIds: [1, '2', '9223372036854775808'],
+    requestId: searching.requestId
+  })
+  await index.search({ query: [1, 0], k: 3, allowedIds: [] })
+  t.alike(sent[2]?.request['allowedIds'], [], 'an empty allow-list is sent, not dropped')
+  await index.search({ query: [1, 0], k: 3 })
+  t.absent('allowedIds' in (sent[3]?.request ?? {}), 'an omitted allowedIds is left off the wire')
+})
+
+test('vector index client: create and load send threads only when given', async (t) => {
+  const { send, sent } = fakeTransport()
+  const { createVectorIndex, loadVectorIndex } = createVectorIndexClient(send)
+
+  const index = await createVectorIndex({ dim: 8, storage: 'turbovec-q3', threads: 8 })
+  t.is(index.storage, 'turbovec-q3')
+  await createVectorIndex({ dim: 8 })
+  await loadVectorIndex({ path: 'a.tvim', threads: 4 })
+  await loadVectorIndex({ path: 'a.tvim' })
+  const withoutIds = sent.map(({ request }) => {
+    const { requestId: _requestId, ...rest } = request
+    return rest
+  })
+  t.alike(withoutIds, [
+    { type: 'vectorIndex', operation: 'create', dim: 8, storage: 'turbovec-q3', threads: 8 },
+    { type: 'vectorIndex', operation: 'create', dim: 8, storage: 'turbovec-q4' },
+    { type: 'vectorIndex', operation: 'load', path: 'a.tvim', threads: 4 },
+    { type: 'vectorIndex', operation: 'load', path: 'a.tvim' }
+  ])
+})
+
+test('vector index client: write sends durability only when given and sync resolves its path', async (t) => {
+  const { send, sent } = fakeTransport()
+  const { createVectorIndex } = createVectorIndexClient(send)
+  const index = await createVectorIndex({ dim: 3 })
+
+  await index.write({ path: 'a.tvim' })
+  await index.write({ path: 'a.tvim', durability: 'fast' })
+  const pending = index.sync({ path: 'b.tvim' })
+  t.is(typeof pending.requestId, 'string', 'sync exposes its request id before it settles')
+  t.alike(await pending, { path: '/data/.qvac/b.tvim' })
+
+  t.absent('durability' in (sent[1]?.request ?? {}), 'a plain write sends no durability')
+  t.is(sent[2]?.request['durability'], 'fast')
+  t.alike(sent[3]?.request, {
+    type: 'vectorIndex',
+    operation: 'sync',
+    indexId: 'idx-1',
+    path: 'b.tvim',
+    requestId: pending.requestId
+  })
 })

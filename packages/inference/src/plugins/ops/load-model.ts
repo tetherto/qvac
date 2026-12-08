@@ -19,7 +19,11 @@ import {
 } from '@/runtime/model-registry'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
-import { startLogBuffering, stopLogBufferingWithTimeout } from '@/runtime/logging-stream-registry'
+import {
+  startLogBuffering,
+  stopLogBufferingWithTimeout,
+  unregisterAllLoggingStreams
+} from '@/runtime/logging-stream-registry'
 import { detectShardedModel, checkAllShardsExist } from '@/utils/index'
 import {
   PluginNotFoundError,
@@ -34,10 +38,10 @@ import { ensureAddonLoggerReady, getPlugin } from '@/plugins/index'
 import { runLoadFitCheck } from '@/model-fit/load-check'
 import { refusesLoad, resolveModelFitPolicy, runsProbe } from '@/schemas/model-fit-policy'
 import { getConfig } from '@/runtime/state'
-import { resolveToolDialect } from '@/utils/tools/dialect'
+import { resolveToolDialectMatch } from '@/utils/tools/dialect'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { getEngineLogger } from '@/logging/index'
+import { getEngineLogger, unregisterAddonLogger } from '@/logging/index'
 
 const logger = getEngineLogger()
 
@@ -50,6 +54,12 @@ export interface LoadModelOptions {
   request?: { signal: AbortSignal; requestId: string }
   /** Session that takes a lease on the model. Defaults to the owner session. */
   sessionId?: string
+}
+
+// Read through a call: the compiler narrows `signal.aborted` to `false` after
+// the checks before the native load and keeps that across the `await`.
+function abortedDuringLoad(signal: AbortSignal): boolean {
+  return signal.aborted
 }
 
 export async function loadModel(
@@ -180,10 +190,38 @@ async function loadModelLocked(
 
     logger.info(`${modelType} model ${modelId} loaded`)
 
-    const toolDialect =
+    const dialectMatch =
       'completionStream' in plugin.handlers
-        ? await resolveToolDialect(modelName, modelPath)
+        ? await resolveToolDialectMatch(modelName, modelPath)
         : undefined
+    const toolDialect = dialectMatch?.dialect
+
+    // The native load takes no abort signal, so a cancel or a deadline that
+    // landed during it is honored here. The caller receives no model id, so a
+    // model registered now could never be unloaded by the caller. The plugin
+    // registered the model's addon logger in `createModel()`, and no later
+    // unload will remove it.
+    if (request !== undefined && abortedDuringLoad(request.signal)) {
+      try {
+        await result.model.unload?.()
+      } finally {
+        unregisterAddonLogger(modelId)
+        unregisterAllLoggingStreams(modelId)
+      }
+      throw new InferenceCancelledError(request.requestId)
+    }
+
+    if (
+      dialectMatch?.source === 'unknown' &&
+      (modelConfig as { tools?: unknown } | undefined)?.tools === true
+    ) {
+      // Otherwise a family whose calls hermes cannot read fails silently.
+      logger.warn(
+        `${modelType}: model ${modelId} is of an unknown tool-call format (architecture ` +
+          `${dialectMatch.architecture ?? 'unreadable'}); tool calls are parsed as "hermes". ` +
+          'Pass `toolDialect` to completion() if calls come back as text.'
+      )
+    }
 
     registerModel(
       modelId,

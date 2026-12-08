@@ -1,4 +1,25 @@
 // SDK tests configuration
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const configDir = path.dirname(fileURLToPath(import.meta.url))
+
+/**
+ * The mobile app's dependencies: this package's, plus expo-bare-kit when
+ * QVAC_E2E_EXPO_BARE_KIT is 1, which makes the SDK's Expo plugin hand Bare Kit
+ * to it. A map's `file:` paths are absolute, since the app is built elsewhere.
+ */
+function mobileDependencies() {
+  if (process.env.QVAC_E2E_EXPO_BARE_KIT !== '1') return 'auto'
+  const { dependencies } = JSON.parse(readFileSync(path.join(configDir, 'package.json'), 'utf8'))
+  const resolved = Object.entries(dependencies).map(([name, spec]) => [
+    name,
+    spec.startsWith('file:') ? `file:${path.resolve(configDir, spec.slice('file:'.length))}` : spec
+  ])
+  return { ...Object.fromEntries(resolved), 'expo-bare-kit': '0.4.1' }
+}
+
 /** @type {import('@qvac/test-suite').QvacTestConfig} */
 export default {
   // All MQTT configuration under one object
@@ -83,11 +104,9 @@ export default {
             : '../sdk-python/.venv/bin/python',
         args: ['-m', 'qvac_e2e.runner'],
         cwd: './runners/python',
+        // The client starts the worker bundled in the installed wheel, as a
+        // `pip install` user's does.
         env: {
-          // Point the Python client at the worker entry this suite generates,
-          // so it registers the same plugins as the JS legs. Python runs the
-          // entry without a bundle, on the Bare of the bare-sidecar wheel.
-          QVAC_WORKER_PATH: '../../qvac/worker.entry.mjs',
           QVAC_RESOURCE_PLATFORM: 'desktop-python'
         }
       },
@@ -104,15 +123,31 @@ export default {
         },
         interpreter: 'node',
         args: ['runners/kotlin/scripts/device.mjs', 'run']
+      },
+      {
+        // The Kotlin SDK on a desktop JVM, with the worker in-process through
+        // sdk-kotlin's jvm-barekit. It shares the Android app's consumer, so
+        // it speaks MQTT itself too. See runners/kotlin/README.md.
+        name: 'kotlin-desktop',
+        platform: 'desktop-kotlin',
+        mode: 'mqtt',
+        // The JVM runs on this machine, so the framework samples it.
+        memory: 'process',
+        prepare: {
+          interpreter: 'node',
+          args: ['runners/kotlin/scripts/desktop.mjs', 'prepare']
+        },
+        interpreter: 'node',
+        args: ['runners/kotlin/scripts/desktop.mjs', 'run']
       }
     ],
     mobile: {
       platforms: ['ios', 'android'],
       entry: './dist/runners/js/mobile/consumer.js',
       include: ['./dist/runners/js/**', './dist/catalog/**'],
-      dependencies: 'auto',
+      dependencies: mobileDependencies(),
       metroConfig: './metro.config.js',
-      qvacConfig: './fixtures/qvac.config.e2e.json',
+      qvacConfig: './fixtures/qvac.config.e2e.mobile.json',
       expoPlugins: [['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]],
       assets: {
         patterns: [

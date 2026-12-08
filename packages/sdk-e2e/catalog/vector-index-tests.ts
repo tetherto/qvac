@@ -1,4 +1,4 @@
-// Vector index test definitions: embed() + createVectorIndex() without a RAG workspace.
+// Vector index test definitions: embed() + createVectorIndex().
 import type { Step, TestDefinition } from '@qvac/test-suite'
 import type { VectorIndexStorage } from './wire-types.js'
 
@@ -282,10 +282,13 @@ export interface VectorIndexIvfParams {
 const unitVectors = Array.from({ length: 8 }, (_row, i) =>
   Array.from({ length: 8 }, (_column, j) => (i === j ? 1 : 0))
 )
-const ivfParams = {
+const fixedVectors = {
   dim: 8,
   ids: unitVectors.map((_row, i) => String(i + 1)),
-  vectors: unitVectors,
+  vectors: unitVectors
+}
+const ivfParams = {
+  ...fixedVectors,
   query: unitVectors[2] ?? [],
   expectedId: '3',
   nLists: 4,
@@ -387,6 +390,220 @@ export const vectorIndexIvfProbeWithoutIvf: TestDefinition = {
   metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
 }
 
+/** Params for the filtered-search case, which indexes the same fixed vectors as the IVF cases. */
+export interface VectorIndexFilteredParams {
+  dim: number
+  ids: string[]
+  vectors: number[][]
+  query: number[]
+  k: number
+  allowedIds: string[]
+  /** The nearest allowed entry; the unfiltered nearest neighbour is not allowed. */
+  expectedId: string
+}
+
+// Closest to '3', then '6'. Allowing only '5' and '6' must return exactly those two
+// hits, '6' first, so a client that drops `allowedIds` returns k hits led by '3'.
+const filteredParams = {
+  dim: 8,
+  ids: ivfParams.ids,
+  vectors: unitVectors,
+  query: [0, 0, 1, 0, 0, 0.5, 0, 0],
+  k: 8,
+  allowedIds: ['5', '6'],
+  expectedId: '6'
+} satisfies VectorIndexFilteredParams
+
+export const vectorIndexFilteredSearch: TestDefinition = {
+  testId: 'vector-index-filtered-search',
+  params: filteredParams,
+  expectation: { validation: 'contains-all', contains: ['hits:2', 'best:6', 'empty-hits:0'] },
+  steps: [
+    ...openFixedIndexSteps,
+    {
+      call: {
+        method: 'vectorIndexSearch',
+        params: {
+          indexId: '$indexId',
+          query: '$params.query',
+          k: '$params.k',
+          allowedIds: '$params.allowedIds'
+        },
+        as: 'filteredResponse'
+      }
+    },
+    { project: { from: '$filteredResponse', path: 'results', count: true, as: 'hits' } },
+    { assert: { on: '$hits', named: 'valueIn', with: { values: [2] } } },
+    { project: { from: '$filteredResponse', path: 'results[0].id', as: 'best' } },
+    { assert: { on: '$best', named: 'valueIn', with: { values: ['$params.expectedId'] } } },
+    { project: { from: '$filteredResponse', path: 'results[1].id', as: 'second' } },
+    { assert: { on: '$second', named: 'valueIn', with: { values: '$params.allowedIds' } } },
+    {
+      call: {
+        method: 'vectorIndexSearch',
+        params: { indexId: '$indexId', query: '$params.query', k: '$params.k', allowedIds: [] },
+        as: 'emptyResponse'
+      }
+    },
+    { project: { from: '$emptyResponse', path: 'results', count: true, as: 'emptyHits' } },
+    { assert: { on: '$emptyHits', named: 'valueIn', with: { values: [0] } } }
+  ],
+  finally: disposeIndex,
+  metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
+}
+
+export interface VectorIndexSnapshotParams {
+  dim: number
+  ids: string[]
+  vectors: number[][]
+  storage: VectorIndexStorage
+  threads: number
+  loadThreads: number
+  removeId: string
+}
+
+const snapshotParams = {
+  ...fixedVectors,
+  storage: 'turbovec-q3',
+  threads: 4,
+  loadThreads: 2,
+  removeId: '1'
+} satisfies VectorIndexSnapshotParams
+
+export const vectorIndexThreadsSync: TestDefinition = {
+  testId: 'vector-index-threads-sync',
+  params: snapshotParams,
+  expectation: {
+    validation: 'contains-all',
+    contains: ['storage:turbovec-q3', 'length:7', 'present:false', 'fast-length:7']
+  },
+  steps: [
+    { call: { method: 'scratchDirectory', params: {}, as: 'scratch' } },
+    {
+      call: {
+        method: 'producedFile',
+        params: { directory: '$scratch.path', file: 'synced.tvim' },
+        as: 'syncFile'
+      }
+    },
+    {
+      call: {
+        method: 'producedFile',
+        params: { directory: '$scratch.path', file: 'fast.tvim' },
+        as: 'fastFile'
+      }
+    },
+    {
+      call: {
+        method: 'createVectorIndex',
+        params: { dim: '$params.dim', storage: '$params.storage', threads: '$params.threads' },
+        as: 'index'
+      }
+    },
+    { project: { from: '$index', path: 'indexId', as: 'indexId' } },
+    {
+      call: {
+        method: 'vectorIndexAdd',
+        params: { indexId: '$indexId', ids: '$params.ids', vectors: '$params.vectors' }
+      }
+    },
+    {
+      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$syncFile.path' } }
+    },
+    {
+      call: {
+        method: 'vectorIndexRemove',
+        params: { indexId: '$indexId', ids: ['$params.removeId'] }
+      }
+    },
+    {
+      call: { method: 'vectorIndexSync', params: { indexId: '$indexId', path: '$syncFile.path' } }
+    },
+    {
+      call: {
+        method: 'vectorIndexWrite',
+        params: { indexId: '$indexId', path: '$fastFile.path', durability: 'fast' }
+      }
+    },
+    {
+      call: {
+        method: 'loadVectorIndex',
+        params: { path: '$fastFile.path' },
+        as: 'fast'
+      }
+    },
+    { project: { from: '$fast', path: 'indexId', as: 'fastId' } },
+    { project: { from: '$fast', path: 'length', as: 'fastLength' } },
+    { assert: { on: '$fastLength', named: 'valueIn', with: { values: [7] } } },
+    {
+      call: {
+        method: 'loadVectorIndex',
+        params: { path: '$syncFile.path', threads: '$params.loadThreads' },
+        as: 'reloaded'
+      }
+    },
+    { project: { from: '$reloaded', path: 'indexId', as: 'reloadedId' } },
+    { project: { from: '$reloaded', path: 'storage', as: 'storage' } },
+    { assert: { on: '$storage', named: 'valueIn', with: { values: ['$params.storage'] } } },
+    { project: { from: '$reloaded', path: 'length', as: 'length' } },
+    { assert: { on: '$length', named: 'valueIn', with: { values: [7] } } },
+    {
+      call: {
+        method: 'vectorIndexContains',
+        params: { indexId: '$reloadedId', ids: ['$params.removeId'] },
+        as: 'presence'
+      }
+    },
+    { project: { from: '$presence', path: 'present', join: ',', as: 'present' } },
+    { assert: { on: '$present', named: 'valueIn', with: { values: ['false'] } } }
+  ],
+  finally: [
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$indexId?' } } },
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$fastId?' } } },
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$reloadedId?' } } },
+    { call: { method: 'discardScratchDirectory', params: { path: '$scratch.path?' } } }
+  ],
+  metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
+}
+
+export const vectorIndexSyncUnsupported: TestDefinition = {
+  testId: 'vector-index-sync-unsupported',
+  params: { dim: 8, storage: 'q8' } satisfies VectorIndexRejectionParams,
+  expectation: { validation: 'throws-error', errorContains: 'InvalidArgument' },
+  steps: [
+    { call: { method: 'scratchDirectory', params: {}, as: 'scratch' } },
+    {
+      call: {
+        method: 'producedFile',
+        params: { directory: '$scratch.path', file: 'generic.tvim' },
+        as: 'syncFile'
+      }
+    },
+    {
+      call: {
+        method: 'createVectorIndex',
+        params: { dim: '$params.dim', storage: '$params.storage' },
+        as: 'index'
+      }
+    },
+    { project: { from: '$index', path: 'indexId', as: 'indexId' } },
+    {
+      callError: {
+        method: 'vectorIndexSync',
+        params: { indexId: '$indexId', path: '$syncFile.path' },
+        as: 'error'
+      }
+    },
+    { project: { from: '$error', path: 'message', as: 'message' } },
+    { assert: { on: '$message', use: 'expectation' } }
+  ],
+  finally: [
+    { call: { method: 'vectorIndexDispose', params: { indexId: '$indexId?' } } },
+    { call: { method: 'discardScratchDirectory', params: { path: '$scratch.path?' } } }
+  ],
+  metadata: { category: 'vector-index', dependency: 'none', estimatedDurationMs: 2000 }
+}
+
 export const vectorIndexTests = [
   vectorIndexAddSearch,
   vectorIndexRemoveContains,
@@ -394,5 +611,8 @@ export const vectorIndexTests = [
   vectorIndexStagedSearchUnsupported,
   vectorIndexIvfSearch,
   vectorIndexIvfStale,
-  vectorIndexIvfProbeWithoutIvf
+  vectorIndexIvfProbeWithoutIvf,
+  vectorIndexFilteredSearch,
+  vectorIndexThreadsSync,
+  vectorIndexSyncUnsupported
 ]

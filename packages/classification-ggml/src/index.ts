@@ -7,6 +7,8 @@ import { createJobHandler, exclusiveRunQueue, type JobHandler } from "@qvac/infe
 import { MegaLoc } from "./megaloc";
 export { MegaLoc, type MegaLocOptions, type ImageEmbeddingOptions, type MegaLocRuntimeStats } from "./megaloc";
 import { BridgeDepth } from "./bridgedepth";
+import { CleanPose } from "./cleanpose";
+export { CleanPose, type CleanPoseInput, type CleanPoseResult } from "./cleanpose";
 import { assessFit } from "./fit";
 export {
   assessFit,
@@ -336,11 +338,13 @@ const cjsExports = ImageClassifier as typeof ImageClassifier & {
   ImageClassifier?: typeof ImageClassifier;
   MegaLoc?: typeof MegaLoc;
   BridgeDepth?: typeof BridgeDepth;
+  CleanPose?: typeof CleanPose;
   assessFit?: typeof assessFit;
 };
 cjsExports.ImageClassifier = ImageClassifier;
 cjsExports.MegaLoc = MegaLoc;
 cjsExports.BridgeDepth = BridgeDepth;
+cjsExports.CleanPose = CleanPose;
 cjsExports.assessFit = assessFit;
 module.exports = cjsExports;
 

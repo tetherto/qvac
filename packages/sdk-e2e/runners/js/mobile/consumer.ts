@@ -29,6 +29,7 @@ import { ModelInfoExecutor } from '../shared/executors/model-info-executor.js'
 import { ModelFitExecutor } from '../shared/executors/model-fit-executor.js'
 import { WrongModelExecutor } from '../shared/executors/wrong-model-executor.js'
 import { ErrorExecutor } from '../shared/executors/error-executor.js'
+import { PathTraversalExecutor } from '../shared/executors/path-traversal-executor.js'
 import { MobileTranscriptionExecutor } from './executors/transcription-executor.js'
 import { MobileTranscribeStreamEventsExecutor } from './executors/transcribe-stream-events-executor.js'
 import { MobileParakeetStreamExecutor } from './executors/parakeet-stream-executor.js'
@@ -37,7 +38,6 @@ import { MobileVisionExecutor } from './executors/vision-executor.js'
 import { MobileOcrExecutor } from './executors/ocr-executor.js'
 import { VlaExecutor } from '../shared/executors/vla-executor.js'
 import { MobileClassificationExecutor } from './executors/classification-executor.js'
-import { MobileRagExecutor } from './executors/rag-executor.js'
 import { VectorIndexExecutor } from '../shared/executors/vector-index-executor.js'
 import { MobileConfigReloadExecutor } from './executors/config-reload-executor.js'
 import { MobileTtsExecutor } from './executors/tts-executor.js'
@@ -139,7 +139,7 @@ async function ensureMobileE2EConfig(useResilienceConfig: boolean) {
 
   const fixtureName = useResilienceConfig
     ? 'qvac.config.e2e.resilience.mobile.json'
-    : 'qvac.config.e2e.json'
+    : 'qvac.config.e2e.mobile.json'
 
   // @ts-ignore - assets.ts generated at consumer build time (consumer root, 4 levels up from dist/runners/js/mobile/)
   const assets = await import('../../../../assets')
@@ -175,7 +175,7 @@ async function loadBatchImageAssets() {
   return batchImageAssets
 }
 
-async function resolveBatchAttachmentPath(inputPath: string) {
+async function resolveBatchMediaPath(inputPath: string) {
   const images = await loadBatchImageAssets()
   const fileName = inputPath.split('/').pop()
   if (!fileName) return inputPath
@@ -184,6 +184,16 @@ async function resolveBatchAttachmentPath(inputPath: string) {
     throw new Error(`Image file not found in assets: ${fileName}`)
   }
   return await resolveBundledAssetUri(assetModule)
+}
+
+async function createScratchDirectory(indexId: string) {
+  const { Directory, Paths } = await import('expo-file-system')
+  const directory = new Directory(Paths.cache, `qvac-e2e-${indexId}`)
+  directory.create()
+  return {
+    path: decodeURIComponent(directory.uri.replace(/^file:\/\//, '')),
+    remove: () => directory.delete()
+  }
 }
 
 export async function bootstrap(filteredTests?: TestDefinition[]) {
@@ -205,7 +215,7 @@ export const executor = createExecutor({
     // Real executors
     new ModelLoadingExecutor(resources),
     new BatchCompletionExecutor(resources, {
-      resolveAttachmentPath: resolveBatchAttachmentPath
+      resolveMediaPath: resolveBatchMediaPath
     }),
     new CompletionExecutor(resources),
     new CalcTokensExecutor(resources),
@@ -215,12 +225,12 @@ export const executor = createExecutor({
     new EmbeddingGemma2Executor(resources, resolveTableAsset),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
-    new MobileRagExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, hostLlamaOnCpu),
+    new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
+    new PathTraversalExecutor(),
     new ToolsExecutor(resources),
     new DeferredToolsExecutor(resources),
     new TranslationExecutor(resources),

@@ -54,8 +54,9 @@ export interface DocumentedSoftware {
 
 /**
  * The SDK collection tracks `@qvac/sdk` and the CLI collection tracks
- * `@qvac/cli`. Each is named after the package its lines follow, so the thing
- * being versioned and the thing being named are the same.
+ * `@qvac/sdk-tools`, which took over the commands it documents from
+ * `@qvac/cli` and continues its versions. Each line is named after the
+ * release it documents.
  *
  * Only collections are listed while the inventory is unpublished. When a
  * package is listed again it publishes at least the two most recent releases
@@ -74,21 +75,27 @@ export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = [
     kind: 'collection',
     path: '/sdk',
     versions: [
-      { version: 'v0.24', folder: '(v0.24)' },
-      { version: 'v0.23', folder: 'v0.23' },
-      { version: 'v0.22', folder: 'v0.22' },
-      { version: 'v0.21', folder: 'v0.21' },
+      { version: 'v0.26', folder: '(v0.26)' },
+      { version: 'v0.25', folder: 'v0.25' },
+      { version: 'v0.24', folder: 'v0.24' },
     ],
   },
   {
-    package: '@qvac/cli',
+    package: '@qvac/sdk-tools',
     kind: 'collection',
     path: '/cli',
     versions: [
-      { version: 'v0.19', folder: '(v0.19)' },
-      { version: 'v0.18', folder: 'v0.18' },
-      { version: 'v0.17', folder: 'v0.17' },
-      { version: 'v0.16', folder: 'v0.16' },
+      { version: 'v0.22', folder: '(v0.22)' },
+      { version: 'v0.21', folder: 'v0.21' },
+      { version: 'v0.20', folder: 'v0.20' },
+    ],
+  },
+  {
+    package: '@qvac/rag',
+    kind: 'collection',
+    path: '/rag',
+    versions: [
+      { version: 'v0.12', folder: '(v0.12)' },
     ],
   },
 ];

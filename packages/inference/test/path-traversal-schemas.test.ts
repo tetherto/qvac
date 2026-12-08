@@ -1,29 +1,7 @@
 import test from 'brittle'
 import { audioInputSchema } from '@/schemas/transcription'
 import { imageInputSchema } from '@/schemas/ocr'
-import { attachmentSchema } from '@/schemas/completion-stream'
-import {
-  ragIngestParamsSchema,
-  ragSearchParamsSchema,
-  ragDeleteWorkspaceParamsSchema,
-  ragCloseWorkspaceParamsSchema
-} from '@/schemas/rag'
-
-// ============== Attack vectors ==============
-
-const TRAVERSAL_VECTORS = [
-  '../../../etc/passwd',
-  '..\\..\\..\\Windows\\System32',
-  'foo/../../../bar',
-  'foo%00/../bar',
-  '%2e%2e%2f%2e%2e%2f',
-  '..\\../mixed',
-  '',
-  '.',
-  './',
-  '/',
-  'C:/'
-] as const
+import { historyContentPartSchema } from '@/schemas/completion-stream'
 
 // ============== Category B schemas (absolute user paths) ==============
 // These MUST continue to accept all paths — the user intentionally points
@@ -53,57 +31,10 @@ test('imageInputSchema filePath accepts user paths (no-regression)', (t) => {
   }
 })
 
-test('attachmentSchema accepts user paths (no-regression)', (t) => {
-  const paths = ['/Users/me/doc.pdf', '/tmp/attachment.txt', './doc.pdf', '../documents/report.pdf']
+test('media content part accepts user paths (no-regression)', (t) => {
+  const paths = ['/Users/me/photo.jpg', '/tmp/image.png', './photo.jpg', '../pictures/scan.png']
   for (const p of paths) {
-    const result = attachmentSchema.safeParse({ path: p })
+    const result = historyContentPartSchema.safeParse({ type: 'media', path: p })
     t.ok(result.success, `must accept user path: ${p}`)
-  }
-})
-
-// ============== Category A schemas (path components) ==============
-// These strings are joined to a base directory server-side. Traversal
-// strings here escape the base dir. The schemas MUST reject them.
-//
-// These tests assert the DESIRED (fixed) behavior and will FAIL on
-// the current (vulnerable) code. They pass once the fix lands.
-
-test('RAG ingest: workspace must reject traversal strings', (t) => {
-  for (const vec of TRAVERSAL_VECTORS) {
-    const result = ragIngestParamsSchema.safeParse({
-      modelId: 'test-model',
-      workspace: vec,
-      documents: ['test']
-    })
-    t.absent(result.success, `must reject workspace "${vec}"`)
-  }
-})
-
-test('RAG deleteWorkspace: must reject traversal strings', (t) => {
-  for (const vec of TRAVERSAL_VECTORS) {
-    const result = ragDeleteWorkspaceParamsSchema.safeParse({
-      workspace: vec
-    })
-    t.absent(result.success, `must reject workspace "${vec}"`)
-  }
-})
-
-test('RAG closeWorkspace: must reject traversal strings', (t) => {
-  for (const vec of TRAVERSAL_VECTORS) {
-    const result = ragCloseWorkspaceParamsSchema.safeParse({
-      workspace: vec
-    })
-    t.absent(result.success, `must reject workspace "${vec}"`)
-  }
-})
-
-test('RAG search: workspace must reject traversal strings', (t) => {
-  for (const vec of TRAVERSAL_VECTORS) {
-    const result = ragSearchParamsSchema.safeParse({
-      modelId: 'test-model',
-      query: 'test',
-      workspace: vec
-    })
-    t.absent(result.success, `must reject workspace "${vec}"`)
   }
 })

@@ -14,6 +14,8 @@ const { GPU_ONLY_USE_GPU } = require('../utils/gpuOnly')
 
 const SPEECH_SAMPLE_RATE = 24000
 const TEST_TIMEOUT_MS = 1800000
+const { requireFixture } = require('../utils/requiredFixtures')
+
 const MODEL_DIR_ENV = 'QVAC_TEST_MOSS_SPEECH_MODEL_DIR'
 const MAX_NEW_TOKENS = 120
 const CUT_SECONDS = 2
@@ -21,7 +23,11 @@ const CUT_MARGIN_SECONDS = 0.5
 const PINNED_GPU_BACKEND = (proc.env && proc.env.TTS_CPP_GPU_BACKEND) || ''
 
 const modelDir = (proc.env && proc.env[MODEL_DIR_ENV]) || ''
-const skipWithoutModels = modelDir === ''
+const skipWithoutModels = !requireFixture(
+  'moss-speech',
+  modelDir !== '',
+  `set ${MODEL_DIR_ENV} to the MOSS-Speech bundle`
+)
 const noGpu = proc.env && proc.env.NO_GPU === 'true'
 const sourceAudio = resolveRefWavPath({})
 const validation = createMossGpuValidation(proc.env || {}, sourceAudio, GPU_ONLY_USE_GPU)

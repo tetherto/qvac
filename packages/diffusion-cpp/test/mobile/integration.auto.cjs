@@ -14,6 +14,10 @@ async function runApiBehaviorTest (options = {}) { // eslint-disable-line no-unu
   return runIntegrationModule('../integration/api-behavior.test.js', options)
 }
 
+async function runCoremlTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/coreml.test.js', options)
+}
+
 async function runEsrganBackendDeviceTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/esrgan-backend-device.test.js', options)
 }
@@ -24,6 +28,10 @@ async function runFitTest (options = {}) { // eslint-disable-line no-unused-vars
 
 async function runGenerateImageEsrganUpscaleTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/generate-image-esrgan-upscale.test.js', options)
+}
+
+async function runGenerateImageFibo2EditTurboTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/generate-image-fibo2-edit-turbo.test.js', options)
 }
 
 async function runGenerateImageFlux2FusionSurjectiveTest (options = {}) { // eslint-disable-line no-unused-vars
@@ -46,6 +54,10 @@ async function runGenerateImageFlux2Test (options = {}) { // eslint-disable-line
   return runIntegrationModule('../integration/generate-image-flux2.test.js', options)
 }
 
+async function runGenerateImageFlux3I2iTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/generate-image-flux3-i2i.test.js', options)
+}
+
 async function runGenerateImageIdeogramTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/generate-image-ideogram.test.js', options)
 }
@@ -60,6 +72,10 @@ async function runGenerateImageSd3Test (options = {}) { // eslint-disable-line n
 
 async function runGenerateImageSdxlTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/generate-image-sdxl.test.js', options)
+}
+
+async function runGenerateImageSdxsTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/generate-image-sdxs.test.js', options)
 }
 
 async function runGenerateImageTest (options = {}) { // eslint-disable-line no-unused-vars
@@ -101,18 +117,22 @@ async function runPrebuildDynamicLinkingTest (options = {}) { // eslint-disable-
 module.exports = {
   runAbotWorldTest,
   runApiBehaviorTest,
+  runCoremlTest,
   runEsrganBackendDeviceTest,
   runFitTest,
   runGenerateImageEsrganUpscaleTest,
+  runGenerateImageFibo2EditTurboTest,
   runGenerateImageFlux2FusionSurjectiveTest,
   runGenerateImageFlux2FusionTest,
   runGenerateImageFlux2I2iLargeTest,
   runGenerateImageFlux2I2iTest,
   runGenerateImageFlux2Test,
+  runGenerateImageFlux3I2iTest,
   runGenerateImageIdeogramTest,
   runGenerateImageSd3I2iTest,
   runGenerateImageSd3Test,
   runGenerateImageSdxlTest,
+  runGenerateImageSdxsTest,
   runGenerateImageTest,
   runGenerateVideoLtxTest,
   runGenerateVideoWanTest,

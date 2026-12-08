@@ -13,6 +13,7 @@
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
 #include "model-interface/AudioGenProgress.hpp"
+#include "model-interface/EngineCancellation.hpp"
 #include "model-interface/minimax/MinimaxConfig.hpp"
 
 namespace tts_cpp::minimax {
@@ -37,6 +38,8 @@ public:
     int64_t seed = -1;
     int inferenceSteps = 0;
     float cfgScale = 0.0F;
+    // From admitJob(): pins a cancel made before process() to this job.
+    EngineCancellation::Ticket cancelTicket = EngineCancellation::kNoTicket;
   };
 
   explicit MinimaxModel(MinimaxConfig config);
@@ -47,6 +50,13 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+  // Call before handing a job to the scheduler; store the result in the
+  // job's cancelTicket.
+  EngineCancellation::Ticket admitJob() const { return cancellation_.admit(); }
+  // Call when the scheduler refused the job admitJob() gave `ticket`.
+  void refuseJob(EngineCancellation::Ticket ticket) const {
+    cancellation_.refuse(ticket);
+  }
   void load();
   void unload();
   void reload(MinimaxConfig config);
@@ -72,7 +82,7 @@ private:
   std::mutex operationMutex_;
   mutable std::mutex engineMutex_;
   std::shared_ptr<tts_cpp::minimax::Engine> engine_;
-  mutable std::atomic_bool cancelRequested_{false};
+  mutable EngineCancellation cancellation_;
   std::function<void(const AudioGenProgress&)> progressSink_;
   double totalTimeMs_ = 0.0;
   double audioDurationMs_ = 0.0;

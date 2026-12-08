@@ -8,6 +8,7 @@ const { ensureCosyvoiceModel, ensureSupertonicModel } = require('../utils/downlo
 const { getBaseDir } = require('../utils/runTTS')
 const { NO_GPU, GPU_ONLY_USE_GPU } = require('../utils/gpuOnly')
 const { TTS_TEST_THREADS } = require('../utils/testThreads')
+const { requireFixture } = require('../utils/requiredFixtures')
 
 async function collect(response) {
   let samples = 0
@@ -21,9 +22,14 @@ async function collect(response) {
   return { samples, terminalCount, tokenIds }
 }
 
+const COSYVOICE_TEST_TIMEOUT_MS = 600000
+// Load, warm-up and one synthesis on the CPU; a cold registry fetch of the
+// unstaged model also lands inside it.
+const SUPERTONIC_TEST_TIMEOUT_MS = 300000
+
 test(
   'CosyVoice returns owned speech tokens and replays them through native streaming',
-  { skip: NO_GPU },
+  { timeout: COSYVOICE_TEST_TIMEOUT_MS, skip: NO_GPU },
   async (t) => {
     const download = await ensureCosyvoiceModel({
       targetDir: path.join(getBaseDir(), 'models', 'cosyvoice3')
@@ -65,38 +71,48 @@ test(
   }
 )
 
-test('Supertonic accepts precision controls and remains usable after warmUp', async (t) => {
-  const download = await ensureSupertonicModel({ targetDir: path.join(getBaseDir(), 'models') })
-  t.ok(download.success, 'Supertonic model is available')
-  if (!download.success) return
-  const model = new TTSGgml({
-    engine: 'supertonic',
-    files: { supertonicModel: download.path },
-    config: { backend: 'cpu' },
-    threads: TTS_TEST_THREADS,
-    voice: 'F1',
-    precision: 'f32',
-    f16Weights: 0,
-    f16Attn: 0,
-    kvAttnType: 0
-  })
-  try {
-    await model.load()
-    t.is(
-      await model.warmUp('Speech is ready.'),
-      undefined,
-      'warmUp completes without an audio response'
-    )
-    const result = await collect(await model.run({ input: 'Speech is ready.' }))
-    t.ok(result.samples > 0, 'normal synthesis works after warmUp')
-  } finally {
-    await model.destroy()
+test(
+  'Supertonic accepts precision controls and remains usable after warmUp',
+  { timeout: SUPERTONIC_TEST_TIMEOUT_MS },
+  async (t) => {
+    const download = await ensureSupertonicModel({ targetDir: path.join(getBaseDir(), 'models') })
+    t.ok(download.success, 'Supertonic model is available')
+    if (!download.success) return
+    const model = new TTSGgml({
+      engine: 'supertonic',
+      files: { supertonicModel: download.path },
+      config: { backend: 'cpu' },
+      threads: TTS_TEST_THREADS,
+      voice: 'F1',
+      precision: 'f32',
+      f16Weights: 0,
+      f16Attn: 0,
+      kvAttnType: 0
+    })
+    try {
+      await model.load()
+      t.is(
+        await model.warmUp('Speech is ready.'),
+        undefined,
+        'warmUp completes without an audio response'
+      )
+      const result = await collect(await model.run({ input: 'Speech is ready.' }))
+      t.ok(result.samples > 0, 'normal synthesis works after warmUp')
+    } finally {
+      await model.destroy()
+    }
   }
-})
+)
 
 test(
   'Pocket preflight applies an explicit memory budget without loading a model',
-  { skip: !proc.env.QVAC_POCKET_MODEL_DIR },
+  {
+    skip: !requireFixture(
+      'pocket',
+      Boolean(proc.env.QVAC_POCKET_MODEL_DIR),
+      'set QVAC_POCKET_MODEL_DIR to the converted four-file bundle'
+    )
+  },
   async (t) => {
     const bundle = proc.env.QVAC_POCKET_MODEL_DIR
     const request = {

@@ -72,9 +72,9 @@ Derive the collections to cut:
 
 - Invoked from `qv-release-train`: every versioned collection whose package the
   train moves. `docs/website/src/lib/versions.ts` maps package to collection —
-  `@qvac/sdk` → `/sdk`, `@qvac/cli` → `/cli`. A train package with no
-  collection (`@qvac/inference`, `@qvac/ai-sdk-provider`, the plugins) cuts
-  nothing.
+  `@qvac/sdk` → `/sdk`, `@qvac/sdk-tools` → `/cli`. A train package with no
+  collection (`@qvac/inference`, `@qvac/cli`, `@qvac/ai-sdk-provider`, the
+  plugins) cuts nothing.
 - Invoked from `qv-sdk-changelog` or by hand: the one collection of the package
   being released. If it has none, there is nothing to do — report that and
   stop.

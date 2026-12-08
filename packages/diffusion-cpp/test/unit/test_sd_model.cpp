@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "model-interface/SdModel.hpp"
+#include "sd_model_test_access.hpp"
 #include "test_common.hpp"
 
 using namespace qvac_lib_inference_addon_sd;
@@ -30,6 +31,79 @@ TEST_F(SdModelTest, DestroyUnloadedModelIsNoop) {
   SdCtxConfig config{};
   // Destructor on a never-loaded model must not crash.
   EXPECT_NO_THROW({ SdModel model(std::move(config)); });
+}
+
+TEST_F(SdModelTest, DefaultConfigRunsDiffusionWithFlashAttention) {
+  SdCtxConfig config{};
+  applySdCtxHandlers(config, {{"device", "cpu"}});
+  SdModel model(std::move(config));
+  SdModelTestAccess::inspectCtxParams(model, [](const sd_ctx_params_t& params) {
+    EXPECT_TRUE(params.diffusion_flash_attn);
+    EXPECT_TRUE(
+        params.flash_attn_mode == nullptr || params.flash_attn_mode[0] == '\0')
+        << "a flash_attn_mode overrides diffusion_flash_attn";
+  });
+}
+
+TEST_F(SdModelTest, FitEnforcesDeclaredBoundsWithDefaultFrameCount) {
+  for (const auto* policy : {"auto", "off"}) {
+    SCOPED_TRACE(policy);
+    SdCtxConfig config{};
+    applySdCtxHandlers(
+        config,
+        {{"device", "cpu"},
+         {"performance_profile", policy},
+         {"performance_max_width", "512"},
+         {"performance_max_height", "320"},
+         {"performance_max_frames", "97"}});
+    SdModel model(std::move(config));
+    SdModel::FitWorkload workload;
+    workload.width = 512;
+    workload.height = 320;
+    ASSERT_EQ(workload.videoFrames, 1);
+    EXPECT_NO_THROW((void)model.assessFit(workload));
+
+    const auto expectBoundsError = [&] {
+      try {
+        (void)model.assessFit(workload);
+        ADD_FAILURE() << "Fit accepted dimensions above the declared bounds";
+      } catch (const qvac_errors::StatusError& error) {
+        EXPECT_NE(
+            std::string(error.what())
+                .find(
+                    "Video dimensions exceed the declared performance_max_* "
+                    "limits"),
+            std::string::npos)
+            << error.what();
+      }
+    };
+    workload.width = 1024;
+    expectBoundsError();
+    workload.width = 512;
+    workload.height = 640;
+    expectBoundsError();
+    workload.height = 320;
+    workload.videoFrames = 97;
+    EXPECT_NO_THROW((void)model.assessFit(workload));
+    workload.videoFrames = 98;
+    expectBoundsError();
+    workload.width = 1024;
+    workload.height = 640;
+    workload.upscaleOnly = true;
+    // Upscaling has its own fit planner. Missing ESRGAN weights must reach
+    // that planner rather than being rejected by diffusion output bounds.
+    try {
+      (void)model.assessFit(workload);
+      ADD_FAILURE() << "Upscale fit unexpectedly accepted missing weights";
+    } catch (const qvac_errors::StatusError& error) {
+      EXPECT_NE(
+          std::string(error.what())
+              .find("the engine cannot read the model or measure this load"),
+          std::string::npos)
+          << error.what();
+    }
+    EXPECT_FALSE(model.isLoaded());
+  }
 }
 
 namespace {
@@ -72,4 +146,19 @@ TEST_F(SdModelTest, FitOutcomeWithoutEntriesIsUnknown) {
   const auto outcome = SdModel::fitOutcome(SD_FIT_SUCCESS, result, false);
   EXPECT_EQ(outcome.status, "unknown");
   EXPECT_TRUE(outcome.devices.empty());
+}
+
+TEST_F(SdModelTest, CoremlFitIsUnknownWithoutReadingWeights) {
+  for (const bool unet : {true, false}) {
+    SdCtxConfig config{};
+    config.modelPath = "/missing/model.gguf";
+    if (unet)
+      config.coremlUnetPath = "/missing/unet.mlmodelc";
+    else
+      config.coremlTaeDecoderPath = "/missing/decoder.mlmodelc";
+    SdModel model(std::move(config));
+    const auto result = model.assessFit(SdModel::FitWorkload{});
+    EXPECT_EQ(result.status, "unknown");
+    EXPECT_TRUE(result.devices.empty());
+  }
 }

@@ -5,7 +5,239 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.20.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- The devDependency `@qvac/asr-ggml`, which the WER tests use, moves
+  `^0.16.0` -> `^0.17.0`.
+- This package needed no code change for the new fabric.
+- The WER helper no longer names `@qvac/asr-ggml` in a literal `require`, so
+  bare-pack keeps the desktop-only ASR addon out of mobile bundles.
+
+### Fixed
+
+- `exclusiveRun: true` now serializes every synthesis entry point (`run`,
+  streaming `run`, `runStream`, `runStreaming` and `warmUp`) through one queue,
+  and a request holds its slot until its response settles and the native job
+  it dispatched has reported back. Before, the slot was released while
+  synthesis was still running, and streaming used a separate queue.
+- Streaming requests honour `signal`. An already-aborted signal rejects without
+  native dispatch and leaves any request in flight running; an abort
+  mid-stream fails the response with the signal's reason, cancels the chunk in
+  flight and dispatches no further chunks. With sentence accumulation, the
+  abort also stops reading the text stream and drops its buffered text.
+  Without `exclusiveRun`, a request started while an abort is still cancelling
+  waits to dispatch until the cancelled job has reported back, so the cancel
+  and the cancelled job's late report cannot reach it, and a request aborted
+  during that wait never starts its native job.
+- `reload()` after `destroy()` rejects instead of creating a new native
+  instance. Overlapping non-Pocket reloads run one after another, and a failed
+  one leaves the model unloaded with the previous configuration restored, so a
+  later `load()` uses it.
+- The published package includes the test helpers its packaged integration
+  and benchmark tests import (`test/utils/kvCacheMatrix.js` among them, and
+  `test/benchmark/`).
+
+## [0.19.0] - 2026-12-04
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.18.0] - 2026-12-02
+
+### Added
+
+- An `unknown` `assessFit` result carries the engine's `reason`, typed as
+  `TtsFitUnknownReason`: `compute-path-not-supported`,
+  `coreml-memory-estimate-unavailable` or `measurement-failed`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+- The speech engines build from `engines/speech` in `qvac-fabric-llm.cpp`
+  instead of `qvac-fabric-speech.cpp`
+  ([#6042](https://github.com/tetherto/qvac/pull/6042)), pinned at
+  [`cbba0e2ef`](https://github.com/tetherto/qvac-fabric-llm.cpp/commit/cbba0e2effc8fe3efef2c42187a0f3ed145c7511)
+  ([#6082](https://github.com/tetherto/qvac/pull/6082)). The engine code is the
+  previous speech revision `931b63be` with the two former local patches and
+  three ggml precision-call renames in-tree.
+- The README is now a short overview in the structure shared by the speech
+  packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): one guide per engine
+  (`chatterbox.md`, `supertonic.md`, `parler.md`, `cosyvoice3.md`,
+  `audio8.md`, `moss.md`, `moss-soundeffect.md`, `moss-speech.md`,
+  `pocket-tts.md`, `lavasr.md`), plus `api.md`, `configuration.md`,
+  `models.md`, `streaming.md`, `gpu-and-backends.md`, `assessing-fit.md`,
+  `error-codes.md`, `examples.md`, `installation.md` and `development.md`.
+  The model docs now list Audio8 in the registry download
+  (`--group audio8`) and its native PCM streaming, and the Core ML table lists
+  the CosyVoice3 sidecar stages.
+
+## [0.17.2] - 2026-11-27
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.33.0` -> `^0.34.0`, which carries
+  `qvac-fabric` `12032.0.1` -> `12032.2.0`
+  ([#6016](https://github.com/tetherto/qvac/pull/6016)): Inkling 2 and
+  Inkling 2 Mini with the DSpark and DFlash2 speculative drafters, qwen4exp
+  sparse attention over per-token K/V rows, and Vulkan fusions and RDNA3 and
+  RDNA4 matmul tuning. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.34.0` with it.
+- `@qvac/fabric` 0.34 changes the RPC protocol from 118 to 119 and the
+  `common.h` structs, so it is not ABI-compatible with 0.33.x. Every addon
+  loaded in one process must resolve the same `@qvac/fabric` minor.
+  This is a patch release, so existing caret ranges pick it up: mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.34.0` together.
+- This package needed no code change for the new fabric.
+- The speech engine moves from `qvac-fabric-speech.cpp` `350031d` to
+  `931b63be7` ([#5963](https://github.com/tetherto/qvac/pull/5963), [#6015](https://github.com/tetherto/qvac/pull/6015)).
+  Chatterbox's Core ML sidecars load in the background, and a sentence runs a
+  stage on Core ML only if it was ready when the sentence started
+  ([qvac-fabric-speech.cpp#443](https://github.com/tetherto/qvac-fabric-speech.cpp/pull/443)).
+  Chatterbox multilingual voice cloning reuses one reference encoder and frees
+  it after voice preparation
+  ([qvac-fabric-speech.cpp#468](https://github.com/tetherto/qvac-fabric-speech.cpp/pull/468)).
+  Supertonic clears cancellation at the start of each request
+  ([qvac-fabric-speech.cpp#463](https://github.com/tetherto/qvac-fabric-speech.cpp/pull/463)), uploads
+  its weights one tensor at a time and caps the default BLAS workers
+  ([qvac-fabric-speech.cpp#465](https://github.com/tetherto/qvac-fabric-speech.cpp/pull/465)).
+- Audio8, Supertonic, MOSS TTS and MOSS SoundEffect fit report
+  `coreml-memory-estimate-unavailable` when a Core ML sidecar is active
+  ([qvac-fabric-speech.cpp#467](https://github.com/tetherto/qvac-fabric-speech.cpp/pull/467)), which
+  this package returns as an unsized fit.
+
+## [0.17.1] - 2026-11-25
+
+### Fixed
+
+- Parler with a fixed `seed` reproduces its output bit for bit again on Linux
+  CUDA when `streamChunkTokens` is set. The first call on a loaded model could
+  differ from every later call by one step in a few samples of the first
+  chunk: Fabric's fused CUDA kernels follow the graph buffer layout, and the
+  DAC decoder inherited the layout an earlier, larger window had left behind
+  ([qvac-fabric-speech.cpp#464](https://github.com/tetherto/qvac-fabric-speech.cpp/pull/464)).
+
+## [0.17.0] - 2026-11-23
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.31.0` -> `^0.33.0`, which carries
+  `qvac-fabric` `11739.5.0` -> `12032.0.0`
+  ([#5923](https://github.com/tetherto/qvac/pull/5923)): fabric rebased onto
+  upstream b12032, faster few-row CUDA and Vulkan mat-muls, CUTLASS FP4 matmuls
+  for compute capability 12.x GPUs, and WebGPU fixes. It also brings 0.32's
+  Linux x64 CUDA package split
+  ([#5824](https://github.com/tetherto/qvac/pull/5824)), which installs CUDA
+  automatically. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.33.0` with it.
+- `@qvac/fabric` 0.33 changes the RPC protocol from 117 to 118 and the
+  `common.h` and `mtmd` structs, so it is not ABI-compatible with 0.31.x or
+  0.32.x. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.33.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.16.1] - 2026-11-23
+
+### Fixed
+
+- The platform packages (`@qvac/tts-ggml-<host>`) now declare the matching
+  `@qvac/fabric-<host>` as an optional peer dependency. Without it bare-link
+  left the fabric runtime reference unresolved in a mobile application, and the
+  addon failed to load on Android (`CANNOT_LOAD`) and iOS
+  (`Library not loaded: @rpath/qvac__fabric-ios@0.bare`)
+  ([#5902](https://github.com/tetherto/qvac/pull/5902)).
+
+## [0.16.0] - 2026-11-18
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.30.1` -> `^0.31.0`, which carries
+  `qvac-fabric` `11739.3.0#1` -> `11739.4.0`
+  ([#5831](https://github.com/tetherto/qvac/pull/5831)): opt-in WebGPU builds,
+  mtmd-helper decode limits, Core ML FFN prefill for Qwen3.5 0.8B and 2B,
+  OpenCL fixes for device-side uploads, GROUP_NORM and long flash-attention
+  chunks, the XDNA fused decode and host-decode fallback, and TurboVec IVF
+  lists stored contiguously. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.31.0` with it.
+- `@qvac/fabric` 0.31 adds fields to `common_params_speculative_draft` and the
+  `mtmd_helper_*` structs, so it is not ABI-compatible with 0.30.x. The RPC
+  protocol stays at 117. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.31.0` together.
+- This package needed no code change for the new fabric.
+
+- Share the `@qvac/fabric` runtime and backend loader, retaining addon-local
+  speech engines built against its headers
+  ([#5808](https://github.com/tetherto/qvac/pull/5808)).
+
+- Build the bundled TTS engine from the source published as
+  `speech-cpp` `2026-11-18`. MOSS-Speech keeps the language model and
+  decoder loaded across replies when both fit on the GPU.
+
+### Fixed
+
+- The runtime stats tests build against `qvac-lib-inference-addon-cpp` 1.7.0,
+  where a stat value can also hold a string. They use `RuntimeStatValue`, and
+  the dependency floor is now `1.7.0`
+  ([#5729](https://github.com/tetherto/qvac/pull/5729)).
 
 ## [0.15.1] - 2026-11-10
 

@@ -1,0 +1,36 @@
+{
+  "models": {
+    "megaloc-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/megaloc/2026-10-20/megaloc-f16.gguf",
+      "dest": "test/fixtures/megaloc-f16.gguf",
+      "sha256": "f2519f42a826bb82f5d3bd6360e6017fb156ad3cb25f71d73163df01d26c6636",
+      "targets": ["test:integration", "test:mobile", "cpp:tests"]
+    },
+    "megaloc-mixed.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/megaloc/2026-10-20/megaloc-mixed.gguf",
+      "dest": "test/fixtures/megaloc-mixed.gguf",
+      "sha256": "c1215bca09ed783f34e66ab372b0b02e75213733bea8105764557b58f2082575",
+      "targets": ["test:integration", "test:mobile", "cpp:tests"]
+    },
+    "bridgedepth-vits-f32.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/bridgedepth/2026-11-03/bridgedepth-vits-f32.gguf",
+      "dest": "test/fixtures/bridgedepth-vits-f32.gguf",
+      "sha256": "8a8e0774d0ccff8a787f01636b1ebfea41d4f9421494d1388765d04d1c32877d",
+      "targets": ["test:integration", "test:mobile", "cpp:tests"]
+    },
+    "cleanpose-real275-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/cleanpose/2026-12-02/cleanpose-real275-f16.gguf",
+      "dest": "test/fixtures/cleanpose-real275-f16.gguf",
+      "bytes": 104714656,
+      "sha256": "596f95636d967f4c82049fcce693ca3f600e694e2f16747c8df0784494155d7b",
+      "targets": ["test:integration", "cpp:tests"]
+    },
+    "cleanpose-housecat6d-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/cleanpose/2026-12-02/cleanpose-housecat6d-f16.gguf",
+      "dest": "test/fixtures/cleanpose-housecat6d-f16.gguf",
+      "bytes": 106823104,
+      "sha256": "92a7e78055adf8b1a8bbadfecf7d50ac45015135bf1081f7df175bf7da7de936",
+      "targets": ["test:integration", "cpp:tests"]
+    }
+  }
+}

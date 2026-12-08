@@ -14,20 +14,20 @@ test('parakeetRuntimeConfigSchema: accepts empty config', (t) => {
 
 test('parakeetRuntimeConfigSchema: accepts streaming + GPU options', (t) => {
   const result = parakeetRuntimeConfigSchema.parse({
-    useGPU: true,
+    useGpu: true,
     streaming: true,
     streamingChunkMs: 1000,
     streamingHistoryMs: 30000,
     streamingEmitPartials: false,
-    maxThreads: 4,
+    threads: 4,
     seed: 42
   })
-  t.is(result.useGPU, true)
+  t.is(result.useGpu, true)
   t.is(result.streaming, true)
   t.is(result.streamingChunkMs, 1000)
   t.is(result.streamingHistoryMs, 30000)
   t.is(result.streamingEmitPartials, false)
-  t.is(result.maxThreads, 4)
+  t.is(result.threads, 4)
   t.is(result.seed, 42)
 })
 
@@ -65,6 +65,12 @@ test('parakeetLoadConfigSchema: allow-lists every legacy ONNX field', (t) => {
   }
 })
 
+test('parakeetLoadConfigSchema: omission selects the native streaming window', (t) => {
+  t.alike(parakeetLoadConfigSchema.parse({ streaming: true }), { streaming: true })
+  t.is(parakeetLoadConfigSchema.parse({ streamingChunkMs: 30000 }).streamingChunkMs, 30000)
+  t.exception(() => parakeetLoadConfigSchema.parse({ streamingChunkMs: 0 }))
+})
+
 test('parakeetLoadConfigSchema: still rejects truly unknown fields under .strict()', (t) => {
   const result = parakeetLoadConfigSchema.safeParse({
     notAParakeetField: 'anything'
@@ -87,12 +93,8 @@ test('parakeetRuntimeConfigSchema: accepts streaming + AOSC knobs', (t) => {
   t.is(result.streamingSpkCacheLen, 188)
 })
 
-test('parakeetRuntimeConfigSchema: accepts backend loader directories', (t) => {
-  const result = parakeetRuntimeConfigSchema.parse({
-    backendsDir: '/tmp/qvac-backends',
-    openclCacheDir: '/tmp/qvac-opencl-cache'
-  })
-  t.is(result.backendsDir, '/tmp/qvac-backends')
+test('parakeetRuntimeConfigSchema: accepts the OpenCL cache directory', (t) => {
+  const result = parakeetRuntimeConfigSchema.parse({ openclCacheDir: '/tmp/qvac-opencl-cache' })
   t.is(result.openclCacheDir, '/tmp/qvac-opencl-cache')
 })
 
@@ -211,7 +213,7 @@ test('parakeetRuntimeConfigSchema: accepts the native backend selector', (t) => 
   }
   t.exception(() => parakeetRuntimeConfigSchema.parse({ backend: 1 }), 'a non-string selector')
   t.ok(
-    parakeetLoadConfigSchema.safeParse({ useGPU: false, backend: 'cuda' }).success,
+    parakeetLoadConfigSchema.safeParse({ useGpu: false, backend: 'cuda' }).success,
     'the strict load schema accepts the selector'
   )
 })

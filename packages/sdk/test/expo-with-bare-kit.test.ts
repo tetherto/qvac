@@ -1,6 +1,7 @@
 import test from 'brittle'
 import configPlugins from '@expo/config-plugins'
-import withBareKit, {
+import {
+  addV8Entitlement,
   addFolderResource,
   addJitPack,
   addModuleDependency,
@@ -104,9 +105,11 @@ test('addFolderResource: copies the assets folder into the app once', (t) => {
   t.is(project.hash.project.objects.PBXGroup['MAIN']!.children.length, 1)
 })
 
-test('withBareKit: refuses an app that also uses expo-bare-kit', (t) => {
-  t.exception(
-    () => withBareKit({ name: 'app', slug: 'app', plugins: [['expo-bare-kit', {}]] }),
-    /cannot be used with expo-bare-kit/
-  )
+test('addV8Entitlement: adds the extended virtual addressing entitlement', (t) => {
+  const entitlements: Record<string, unknown> = { 'aps-environment': 'development' }
+  addV8Entitlement(entitlements)
+  t.alike(entitlements, {
+    'aps-environment': 'development',
+    'com.apple.developer.kernel.extended-virtual-addressing': true
+  })
 })

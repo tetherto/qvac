@@ -17,7 +17,7 @@ export interface MossTranscribeConfig {
     backend?: string;
     /**
      * Directory scanned, as given, for dynamically-loaded ggml backend
-     * libraries. Unset scans the addon's own, next to its native module.
+     * libraries. Unset uses the backends the `@qvac/fabric` runtime ships.
      */
     backendsDir?: string;
 }
@@ -58,6 +58,8 @@ export declare class MossTranscribeDriver implements AsrDriver {
     addon?: ParakeetInterface;
     params: MossTranscribeConfig;
     private progressFailed;
+    /** Native cancellation started by a throwing progress callback. */
+    private progressCancel;
     private onProgress?;
     private readonly ctx;
     private readonly _files;
@@ -71,8 +73,23 @@ export declare class MossTranscribeDriver implements AsrDriver {
     status(): Promise<string>;
     getBackendInfo(): BackendInfo | null;
     run(audio: NormalizedAudioStream, options?: ASRRunOptions): Promise<QvacResponse<ASRRunOutput>>;
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    private _owns;
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    private _abandonBatch;
     createStreamingSession(): Promise<StreamingSession>;
-    _pumpBatchAudio(audio: NormalizedAudioStream, job: Record<string, unknown>): Promise<void>;
+    _pumpBatchAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRRunOutput>, job: Record<string, unknown>): Promise<void>;
     _buildConfigurationParams(): ParakeetConfigurationParams;
     _createAddon(configurationParams: ParakeetConfigurationParams): ParakeetInterface;
     private _outputCallback;

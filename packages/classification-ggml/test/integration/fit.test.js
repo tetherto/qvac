@@ -105,6 +105,10 @@ test('assessFit: MegaLoc on the selected backend', { skip: !models.megaloc }, as
   const backend = env.QVAC_MEGALOC_BACKEND
   const fit = await assessFit(request(models.megaloc, backend))
   checkRows(t, fit, `MegaLoc ${backend || 'auto'}`)
+  t.ok(
+    fit.devices.every((row) => !/^(GPU)?OpenCL/i.test(row.name)),
+    'MegaLoc fit excludes OpenCL'
+  )
   if (backend === 'CPU') t.is(fit.devices.length, 1, 'a CPU load is one row')
 
   const cpu = await assessFit(request(models.megaloc, 'CPU'))
@@ -185,7 +189,10 @@ test('assessFit rejects invalid requests and files that are not models', async (
   // Tensor count and metadata count stay 0 (two little-endian uint64).
   fs.writeFileSync(empty, new Uint8Array(header.buffer))
   try {
-    await t.exception(assessFit({ modelPath: empty }), /not a MobileNet, MegaLoc or BridgeDepth/)
+    await t.exception(
+      assessFit({ modelPath: empty }),
+      /not a MobileNet, MegaLoc, BridgeDepth or CleanPose/
+    )
   } finally {
     fs.unlinkSync(empty)
   }

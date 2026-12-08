@@ -26,8 +26,9 @@ namespace qvac::asrggml::whisper {
 
 #if defined(__ANDROID__) || defined(__linux__) || defined(_WIN32)
 /**
- * Registers the ggml backends shipped as separate modules. Static builds have
- * nothing to load and do not declare this.
+ * Registers the ggml backends the @qvac/fabric runtime ships as separate
+ * modules. Hosts whose backends are linked into the runtime do not declare
+ * this.
  */
 void ensureBackendsLoaded(const std::string& backendsDir);
 #endif
@@ -84,6 +85,16 @@ public:
   }
 
   static auto formatCaptionOutput(Transcript& transcript) -> void;
+
+  // A streaming session moves each VAD slice onto the session clock after
+  // process() returns, so it adds the caption tags itself. While deferred,
+  // process() leaves segment text untagged.
+  void setCaptionFormattingDeferred(bool deferred) {
+    captionFormattingDeferred_.store(deferred, std::memory_order_relaxed);
+  }
+  bool isCaptionFormattingDeferred() const {
+    return captionFormattingDeferred_.load(std::memory_order_relaxed);
+  }
 
   // Process methods
   std::string getName() const override { return "WhisperModel"; }
@@ -240,6 +251,7 @@ private:
   double whisperBatchdMs_ = 0.0;
   double whisperPromptMs_ = 0.0;
   mutable std::atomic_bool cancelRequested_{false};
+  std::atomic_bool captionFormattingDeferred_{false};
 };
 
 } // namespace qvac::asrggml::whisper

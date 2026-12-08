@@ -73,8 +73,8 @@ Both recomputed history and `kvCache: true` work with these controls. Scene
 creation keeps its own encoder configuration — the walk's graph budget does not
 cut taehv or the scene encoders.
 
-These are nested under `world` on purpose. The flat `params_backend`,
-`max_vram`, `stream_layers` and `verbosity` used by `diffusion` and `video` do
+These are nested under `world` on purpose. The flat `paramsBackend`,
+`maxVram`, `streamLayers` and `verbosity` used by `diffusion` and `video` do
 not reach a walk session, so passing one in world mode fails at `loadModel`
 naming its `world.*` equivalent rather than being silently dropped.
 
@@ -124,7 +124,8 @@ yet — the caller is about to create it.
 A scene pack (~10 MB `.safetensors`) is prompt embeddings plus first-frame
 latents, and its resolution is baked in — create one pack per resolution.
 
-The SDK owns the pack on disk. It lives under `~/.qvac/world-scenes/` at a path
+The SDK owns the pack on disk. It lives in the process's run folder,
+`~/.qvac/apps/<app>/run/<n>/world-scenes/`, at a path
 derived from the model id **and a per-session token**, and **it lives for exactly
 one loaded session**: it is deleted on `unloadModel`, on worker shutdown, and on
 a failed load. The per-session token is what stops two workers on the same model

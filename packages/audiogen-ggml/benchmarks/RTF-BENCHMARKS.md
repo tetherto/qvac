@@ -78,10 +78,22 @@ QVAC_AUDIOGEN_GGML_BENCHMARK_MATRIX_JSON='[
 ```
 
 The matrix runner keeps going when an entry fails, so one bad backend does not
-cost you the rest of the sweep. Failures are collected and reported, and the
-process still exits 0 so partial artifacts reach the aggregator; a sweep that
-produced nothing at all is caught by the workflow's verification step. With no
-matrix set, a single `turbo-q4` CPU entry runs.
+cost you the rest of the sweep. Every entry is required: once all of them have
+run, the runner reports the failures and exits 1 if there were any. An entry
+fails when its benchmark fails or when it wrote no result file of its own; the
+runner deletes that file before the entry starts, so a result left by an
+earlier sweep cannot stand in for it. The results of the entries that passed
+stay in `benchmarks/results`, and the workflow uploads them even when the step
+fails, so partial results still reach the aggregator. With no matrix set, a
+single `turbo-q4` CPU entry runs.
+
+The runner resolves every entry's result file before the sweep starts. An entry
+whose `ditVariant` is not one of the variants below fails without running or
+deleting anything. Two entries that would write the same file (same variant,
+`useGPU` and sanitized `label`) fail the whole sweep before any entry runs,
+because the second entry's cleanup would delete the first one's result; give
+them distinct labels. Entries without a `label` get one from their position, so
+they never collide.
 
 Every field of an entry is optional except `useGPU`:
 
@@ -89,7 +101,7 @@ Every field of an entry is optional except `useGPU`:
 |---|---|---|
 | `ditVariant` | `turbo-q4` | `turbo-q4` / `turbo-q8` / `sft`. |
 | `useGPU` | `false` | Request the platform GPU backend. |
-| `backendHint` | derived | `cpu` / `metal` / `vulkan` / `opencl`. |
+| `backendHint` | derived | `cpu` / `metal` / `vulkan` / `cuda` / `opencl`. With `useGPU`, selects that backend's first device; see `BACKEND` below. |
 | `deviceLabel`, `runnerLabel`, `label` | inherited from the environment | Report labels. |
 | `numWarmup`, `numRuns`, `durationS` | matrix-wide env defaults | Per-entry overrides. |
 | `inferenceSteps`, `shift` | engine default | `0` also means engine default. |
@@ -114,7 +126,7 @@ All are optional; every one is read by both the desktop and the on-device lane.
 |---|---|---|
 | `DIT_VARIANT` | `turbo-q4` | `turbo-q4` / `turbo-q8` / `sft`. |
 | `USE_GPU` | `false` | Request the platform GPU backend. |
-| `BACKEND` | derived | Label hint only. The backend the engine actually used is read back from the run stats. |
+| `BACKEND` | derived | With `USE_GPU`, the GPU backend to load: `metal`, `vulkan`, `cuda` and `opencl` select `MTL0`, `Vulkan0`, `CUDA0` and the OpenCL device, and the load fails when it is missing. Every run must then report that backend. Unset, the engine picks a GPU itself. |
 | `DEVICE` / `RUNNER` | empty | Labels carried into the report. |
 | `LABEL` | empty | Tag appended to the artifact filename. |
 | `WARMUP_RUNS` | `1` | Unmeasured renders before the measured ones. |
@@ -133,6 +145,14 @@ test reports success unless all of the following hold:
 - every requested measured run completed;
 - the mean RTF is finite and positive;
 - every run rendered audio samples;
+- every run's audio carries energy: peak above 0.1 and RMS above 0.005, the
+  floors of the GPU smoke test (the addon normalizes a real render to a peak
+  near 0.9);
+- every run rendered 50-150% of the requested `DURATION_S` (the LM quantizes
+  the request into whole audio codes, so a render lands near the request
+  rather than on it);
+- every run reports the backend its row asked for: the CPU without `USE_GPU`,
+  the `BACKEND` hint with it, or any GPU when the hint is unset;
 - peak RSS is positive and at least the average RSS;
 - the mean RTF is within `RTF_UPPER_BOUND`, when that is set.
 
@@ -140,12 +160,16 @@ A failure throws with every unmet condition listed at once.
 
 ## Requested vs. observed backend
 
-`BACKEND` and `USE_GPU` describe what was *asked for*. The engine can fall back
-to CPU when a GPU backend is unavailable, so the reported backend and execution
-provider are always taken from the backend that actually executed, read back
-from the run stats. The request is preserved alongside it as
-`requested_backend` / `requested_execution_provider`, and the requested backend
-is only used as the reported one when no run reported a backend at all. A GPU
+`BACKEND` and `USE_GPU` describe what was *asked for*. A GPU row with a
+`BACKEND` hint loads that backend's device explicitly, so it cannot land on
+another GPU backend (CUDA on a host that also has Vulkan, say) or fall back to
+the CPU. A GPU row without a hint leaves the choice to the engine, which falls
+back to the CPU when no GPU backend initializes. Either way, result validation
+fails a run whose observed backend does not match the request.
+
+The reported backend and execution provider are always taken from the backend
+that actually executed, read back from the run stats. The request is preserved
+alongside it as `requested_backend` / `requested_execution_provider`. A GPU
 row in the findings table therefore always reflects real GPU work.
 
 The matrix runner additionally honours `MATRIX_JSON` (the sweep) and
@@ -153,40 +177,34 @@ The matrix runner additionally honours `MATRIX_JSON` (the sweep) and
 
 ## Running in CI
 
-There are three entry points.
+audiogen is on the package CI contract, so the benchmarks run through
+`benchmarks.yml`, dispatched with `-f packages=audiogen-ggml`.
 
-`.github/workflows/benchmark-performance-audiogen-ggml.yml` is the manual one
-(`workflow_dispatch`). It builds prebuilds (or takes a published
-`prebuild_package`), fans out to both lanes, and aggregates.
+**Desktop** is the `benchmark` target, one job per configuration in
+`project.json`. Each configuration names a set in `ci/benchmark-matrix.json`
+with `--matrix`: every runner sweeps the three
+variants on CPU, and GPU-capable runners sweep them again on the platform backend
+(Vulkan on linux/win32, Metal on darwin). Artifacts:
+`audiogen-ggml-benchmark-<configuration>`. A job fails when the matrix runner
+fails or writes no result.
 
-On a pull request, add the **`run-benchmarks`** label alongside
-`run-desktop-addon-tests` and `run-mobile-addon-tests`. The lanes then run with
-`run_rtf_benchmarks: true` and `summarize-benchmarks` renders the findings table
-onto the run summary. Without the label a PR pays nothing, which is the default:
-a full sweep renders for hours and downloads every DiT variant.
+**Mobile** runs when the dispatch sets `run_mobile`, on the chosen platform and
+devices. The dispatch's `args` input picks the one matrix row the run measures,
+as `key=value` words (`dit_variant`, `use_gpu`, `warmup`, `runs`, `duration`), for
+example `args=dit_variant=sft use_gpu=true`; `ci/prepare-mobile.mjs` turns it into
+the device environment and runs only the perf tests. The numbers leave the device
+inside `[PERF_REPORT_START]` log markers, which the shared extractor scrapes.
+Artifacts: `audiogen-ggml-perf-mobile-<platform>-<run number>`.
 
-Both paths share `reusable-summarize-audiogen-ggml-benchmarks.yml`, so the table
-on a PR is the table a manual sweep produces.
+The `benchmark` target's `report` configuration then runs
+`ci/benchmark-report.sh` over every result of the run and renders the findings
+table onto the run summary.
 
-`.github/workflows/perf-report.yml` is the weekly cross-addon report. It measures
-nothing itself: it re-aggregates the artifacts of the last six sweeps into
-`reports/audiogen-ggml-performance.md`, which lands in that run's summary
+`benchmarks.yml`'s `perf-report` job is the weekly cross-addon report. It measures
+nothing itself: it re-aggregates the artifacts of the last six `Benchmarks` runs
+into `reports/audiogen-ggml-performance.md`, which lands in that run's summary
 alongside the other addons. ACE-Step is therefore only as fresh as the last
-sweep — nothing dispatches one on a schedule.
-
-**Desktop** — `integration-test-audiogen-ggml.yml` with
-`run_rtf_benchmarks: true`. Every runner sweeps the three variants on CPU;
-GPU-capable runners sweep them again on the platform backend (Vulkan on
-linux/win32, Metal on darwin). Artifacts: `rtf-results-audiogen-ggml-*`.
-
-**Mobile** — `integration-mobile-test-audiogen-ggml.yml` with
-`run_rtf_benchmarks: true`. One AWS Device Farm row per variant/provider on
-Android and iOS, since each row downloads its variant's GGUFs on-device. The
-numbers leave the device inside `[PERF_REPORT_START]` log markers, which the
-shared extractor scrapes. Artifacts: `perf-report-audiogen-ggml-*`.
-
-Both lanes are `continue-on-error`, so a configuration that OOMs or overruns
-shows up as a missing row rather than a failed sweep.
+sweep; nothing dispatches one on a schedule.
 
 ## How the findings table is built
 

@@ -22,6 +22,7 @@ function payload(extra: Record<string, unknown> = {}): string {
     baseURL: 'http://127.0.0.1:12345/v1',
     modelId: 'qwen3.5-9b',
     modelName: 'Qwen 3.5 9B',
+    imageInput: false,
     ...extra
   })
 }
@@ -53,8 +54,32 @@ test('provider config exposes the managed model with tools and the serve context
   assert.equal(model?.providerID, 'qvac')
   assert.equal(model?.name, 'Qwen 3.5 9B (local)')
   assert.equal(model?.capabilities.tools, true)
+  assert.deepEqual(model?.compatibility, { supportsPromptCacheKey: true })
   assert.equal(model?.limit.context, 16384)
   assert.ok((model?.limit.output ?? Infinity) <= 16384)
+})
+
+test('provider config reports image input only when the host loaded a projection model', () => {
+  const settings = { readyTimeoutMs: 1, ctxSize: 16384 }
+  const text = createManagedProviderConfig(parseHostListening(payload()), settings)
+  assert.deepEqual(text.models[0]?.capabilities.input, ['text'])
+  const image = createManagedProviderConfig(
+    parseHostListening(payload({ imageInput: true })),
+    settings
+  )
+  assert.deepEqual(image.models[0]?.capabilities.input, ['text', 'image'])
+})
+
+test('provider config offers a variant that turns reasoning off', () => {
+  const { models } = createManagedProviderConfig(parseHostListening(payload()), {
+    readyTimeoutMs: 1,
+    ctxSize: 16384
+  })
+  assert.deepEqual(models[0]?.variants, [{ id: 'no-reasoning', body: { reasoning_budget: false } }])
+})
+
+test('handshake rejects a payload without the image input flag', () => {
+  assert.throws(() => parseHostListening(payload({ imageInput: undefined })), /provider metadata/)
 })
 
 test('handshake rejects a missing proxy token', () => {
@@ -64,7 +89,8 @@ test('handshake rejects a missing proxy token', () => {
         JSON.stringify({
           baseURL: 'http://127.0.0.1:12345/v1',
           modelId: 'qwen3.5-9b',
-          modelName: 'Qwen 3.5 9B'
+          modelName: 'Qwen 3.5 9B',
+          imageInput: false
         })
       ),
     /proxyToken/
@@ -82,7 +108,13 @@ test('handshake rejects a payload that is not JSON', () => {
 test('handshake never carries a managed serve key field', () => {
   const listening = parseHostListening(payload({ apiKey: 'b'.repeat(43) }))
 
-  assert.deepEqual(Object.keys(listening).sort(), ['baseURL', 'modelId', 'modelName', 'proxyToken'])
+  assert.deepEqual(Object.keys(listening).sort(), [
+    'baseURL',
+    'imageInput',
+    'modelId',
+    'modelName',
+    'proxyToken'
+  ])
   assert.doesNotMatch(JSON.stringify(listening), /b{43}/)
 })
 

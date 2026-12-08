@@ -1,5 +1,9 @@
 # Pocket TTS
 
+This page covers Pocket TTS in `@qvac/tts-ggml`: the model bundle, addon
+usage, supported controls, memory preflight, validation and measured
+performance.
+
 Pocket is an English TTS engine implemented in the Fabric speech library.
 The native library and `@qvac/tts-ggml` addon support CPU, Metal, CUDA,
 Vulkan and OpenCL. CPU remains the default; set `config.useGPU: true`
@@ -13,7 +17,7 @@ will follow in a separate change after the addon release.
 ## Model bundle
 
 Convert the supported Kyutai English 2026-04 checkpoint using
-`engines/tts/scripts/convert-pocket-to-gguf.py` in qvac-fabric-speech.cpp.
+`engines/speech/tts/scripts/convert-pocket-to-gguf.py` in qvac-fabric-llm.cpp.
 The bundle contains `flow-lm.gguf`, `mimi.gguf`, `frontend.json` and `voice.gguf`.
 The native repository's `engines/tts/docs/pocket-tts.md` documents conversion,
 asset revisions, validation, CLI usage and the benchmark scripts.
@@ -82,6 +86,7 @@ LavaSR settings are rejected instead of silently ignored.
 
 `config.useGPU` and `nGpuLayers` must agree when supplied together.
 Reloading preserves the selected backend unless it is explicitly changed.
+Runtime stats identify the backend actually selected.
 
 ### Memory preflight
 
@@ -159,7 +164,8 @@ Build the native addon with `npm run build:native`, then run `npm run lint`
 and `npm run test:unit` in `packages/tts-ggml`. Set `QVAC_POCKET_MODEL_DIR`
 to the converted bundle and run `npm run test:pocket` for real audio coverage.
 Set `QVAC_POCKET_AUDIO_OUTPUT` to save a WAV. The real-model test skips if
-its model variable is absent; pass it explicitly when validating synthesis.
+its model variable is absent; pass it explicitly when validating synthesis, and
+set `QVAC_TTS_GGML_REQUIRED_FIXTURES=pocket` so a missing bundle fails.
 
 The tests cover configuration, native streaming, first-audio statistics for
 both streaming APIs, cancellation/recovery, reload, resampling and the

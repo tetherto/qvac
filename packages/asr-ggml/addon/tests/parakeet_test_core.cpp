@@ -6,10 +6,12 @@
 // scenarios that genuinely need it).
 
 #include <any>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -108,6 +110,12 @@ private:
 pkt::EngineResult makeEngineResult(bool usedCoreml) {
   pkt::EngineResult result;
   result.encoder_used_coreml = usedCoreml;
+  return result;
+}
+
+pkt::EngineResult makeDecodedResult(bool decoderUsedCoreml) {
+  pkt::EngineResult result;
+  result.decoder_used_coreml = decoderUsedCoreml;
   return result;
 }
 
@@ -539,6 +547,59 @@ TEST_F(ParakeetModelTest, EncoderOnCoremlKeepsReportingLoadStatus) {
   EXPECT_EQ(findStatInt(stats, "encoderUsedCoreml"), 1);
 }
 
+TEST_F(ParakeetModelTest, DecoderUsedCoremlAbsentWithoutOfflineTranscription) {
+  ParakeetModel m(cfg);
+  EXPECT_FALSE(hasStatKey(m.runtimeStats(), "decoderUsedCoreml"));
+}
+
+TEST_F(ParakeetModelTest, DecoderUsedCoremlAbsentAfterDiarizationOnly) {
+  ParakeetModel m(cfg);
+  m.recordDiarizationResult(makeDiarizationResult(true));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_TRUE(hasStatKey(stats, "encoderUsedCoreml"));
+  EXPECT_FALSE(hasStatKey(stats, "decoderUsedCoreml"));
+}
+
+TEST_F(ParakeetModelTest, DecoderUsedCoremlSetWhenEveryCallDecodedOnCoreml) {
+  ParakeetModel m(cfg);
+  m.recordTranscriptionResult(makeDecodedResult(true));
+  m.recordTranscriptionResult(makeDecodedResult(true));
+
+  const auto stats = m.runtimeStats();
+  ASSERT_TRUE(hasStatKey(stats, "decoderUsedCoreml"));
+  EXPECT_EQ(findStatInt(stats, "decoderUsedCoreml"), 1);
+}
+
+TEST_F(ParakeetModelTest, DecoderUsedCoremlZeroWhenOneCallDecodedNatively) {
+  ParakeetModel m(cfg);
+  m.recordTranscriptionResult(makeDecodedResult(true));
+  m.recordTranscriptionResult(makeDecodedResult(false));
+
+  const auto stats = m.runtimeStats();
+  ASSERT_TRUE(hasStatKey(stats, "decoderUsedCoreml"));
+  EXPECT_EQ(findStatInt(stats, "decoderUsedCoreml"), 0);
+}
+
+TEST_F(ParakeetModelTest, DecoderUsedCoremlIsIndependentOfTheEncoderRoute) {
+  ParakeetModel m(cfg);
+  m.recordTranscriptionResult(makeEngineResult(true));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_EQ(findStatInt(stats, "encoderUsedCoreml"), 1);
+  EXPECT_EQ(findStatInt(stats, "decoderUsedCoreml"), 0);
+}
+
+TEST_F(ParakeetModelTest, DecoderUsedCoremlStartsOverForEachJob) {
+  ParakeetModel m(cfg);
+  m.recordTranscriptionResult(makeDecodedResult(true));
+  ASSERT_TRUE(hasStatKey(m.runtimeStats(), "decoderUsedCoreml"));
+
+  m.process(std::any(ParakeetModel::Input(4000, 0.0f)));
+
+  EXPECT_FALSE(hasStatKey(m.runtimeStats(), "decoderUsedCoreml"));
+}
+
 // ─────────────────────────────────────────────────────────────────────
 //  Static helpers
 // ─────────────────────────────────────────────────────────────────────
@@ -602,6 +663,167 @@ TEST_F(ParakeetModelTest, GgufStreambufOverloadIfAvailable) {
   m.setWeightsForFile("model.gguf", std::move(sb));
   EXPECT_NO_THROW(m.load());
   EXPECT_TRUE(m.isLoaded());
+}
+
+// cancel() runs on the caller's thread while the processing thread opens
+// and destroys streaming sessions: load() opens one, unload() destroys it,
+// and each framework run closes and reopens it. cancel() must never call
+// into a session the other thread has already destroyed. Under the
+// sanitizer build cpp:tests uses, that is a heap-use-after-free; any GGUF
+// works, since every model type opens a streaming session.
+TEST_F(ParakeetModelTest, GgufCancelRacesStreamingSessionLifecycleIfAvailable) {
+  const auto path = gguf_test_path();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+  cfg.streaming = true;
+  ParakeetModel m(cfg);
+
+  std::atomic<bool> stop{false};
+  std::atomic<int64_t> cancels{0};
+  std::thread canceller([&] {
+    while (!stop.load(std::memory_order_relaxed)) {
+      m.cancel();
+      cancels.fetch_add(1, std::memory_order_relaxed);
+      std::this_thread::yield();
+    }
+  });
+
+  constexpr int kCycles = 8;
+  const ParakeetModel::Input chunk(8000, 0.01f);
+  for (int i = 0; i < kCycles; ++i) {
+    EXPECT_NO_THROW(m.load());
+    // A run the canceller stops is a valid outcome: only memory safety is
+    // under test here.
+    try {
+      m.process(chunk);
+    } catch (const std::exception&) {
+    }
+    EXPECT_NO_THROW(m.unload());
+  }
+  stop.store(true, std::memory_order_relaxed);
+  canceller.join();
+  EXPECT_GT(cancels.load(), 0);
+}
+
+// An engine failure leaves process() as InferenceFailed, which the
+// scheduler reports on the job's error channel, and the model stays usable.
+TEST_F(ParakeetModelTest, GgufEngineFailureThrowsInferenceFailedIfAvailable) {
+  const auto path = gguf_test_path();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+  ParakeetModel m(cfg);
+  ASSERT_NO_THROW(m.load());
+  const ParakeetModel::Input input(16000, 0.0f);
+
+  m.setInferenceHookForTesting(
+      [] { throw std::runtime_error("engine exploded"); });
+  try {
+    m.process(std::any(input));
+    FAIL() << "an engine failure must not complete the run";
+  } catch (const qvac_errors::StatusError& e) {
+    EXPECT_EQ(
+        e.codeString(),
+        qvac::asrggml::errors::parakeet::makeStatus(
+            qvac::asrggml::errors::parakeet::Code::InferenceFailed, "")
+            .codeString());
+    EXPECT_NE(std::string(e.what()).find("engine exploded"), std::string::npos)
+        << e.what();
+  }
+
+  m.setInferenceHookForTesting(nullptr);
+  EXPECT_NO_THROW(m.process(std::any(input)));
+}
+
+// A framework-path streaming run fails when decoding its final window
+// fails, instead of completing with partial output, and the next run gets a
+// fresh session.
+TEST_F(ParakeetModelTest, GgufStreamingTailDecodeFailureFailsRunIfAvailable) {
+  const auto path = gguf_test_path();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+  cfg.streaming = true;
+  ParakeetModel m(cfg);
+  ASSERT_NO_THROW(m.load());
+  const ParakeetModel::Input input(16000, 0.0f);
+
+  m.setStreamingFinalizeHookForTesting(
+      [] { throw std::runtime_error("tail decode failed"); });
+  try {
+    m.process(std::any(input));
+    FAIL() << "a failed tail decode must not complete the run";
+  } catch (const qvac_errors::StatusError& e) {
+    EXPECT_EQ(
+        e.codeString(),
+        qvac::asrggml::errors::parakeet::makeStatus(
+            qvac::asrggml::errors::parakeet::Code::InferenceFailed, "")
+            .codeString());
+    EXPECT_NE(
+        std::string(e.what()).find("tail decode failed"), std::string::npos)
+        << e.what();
+  }
+
+  m.setStreamingFinalizeHookForTesting(nullptr);
+  std::any result;
+  ASSERT_NO_THROW(result = m.process(std::any(input)));
+  EXPECT_FALSE(std::any_cast<ParakeetModel::Output>(result).empty())
+      << "the next run on a fresh session reports its result";
+}
+
+// The deterministic half of the race above: hold cancel() inside the
+// session call while another thread unloads. unload() destroys the session,
+// so it must wait until cancel() is done with it.
+TEST_F(ParakeetModelTest, GgufUnloadWaitsForInFlightSessionCancelIfAvailable) {
+  const auto path = gguf_test_path();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+  cfg.streaming = true;
+  ParakeetModel m(cfg);
+  ASSERT_NO_THROW(m.load());
+
+  std::promise<void> entered;
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  std::atomic<int> hookCalls{0};
+  m.setSessionCancelHookForTesting([&] {
+    if (hookCalls.fetch_add(1) != 0)
+      return;
+    entered.set_value();
+    released.wait();
+  });
+
+  std::thread canceller([&] { m.cancel(); });
+  const auto reached = entered.get_future().wait_for(std::chrono::seconds(10));
+  if (reached != std::future_status::ready) {
+    // The hook may still enter after the wait gave up; release it first so
+    // the join below cannot hang on it.
+    release.set_value();
+    canceller.join();
+    FAIL() << "cancel() did not reach the open streaming session";
+  }
+
+  std::atomic<bool> unloaded{false};
+  std::thread unloader([&] {
+    m.unload();
+    unloaded.store(true);
+  });
+  // Ample time for unload() to destroy the session if nothing stops it.
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  EXPECT_FALSE(unloaded.load())
+      << "unload() destroyed the session while cancel() was still in it";
+
+  release.set_value();
+  canceller.join();
+  unloader.join();
+  EXPECT_TRUE(unloaded.load());
+  EXPECT_FALSE(m.isLoaded());
 }
 
 // ─────────────────────────────────────────────────────────────────────

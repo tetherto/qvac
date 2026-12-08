@@ -1,9 +1,7 @@
-// The shapes the catalog shares with the SDK wire contract
-// (packages/sdk/contract/schema.json), declared here rather than imported from a
-// client so the catalog compiles without one. Two checks keep them in step with the
-// SDK: `check:contract` compares the value lists and the decision params with the
-// contract, and each JS executor that hands them to the SDK is type-checked against
-// the SDK's own types.
+// The shapes the catalog shares with the SDK wire contract, declared here rather
+// than imported from a client so the catalog compiles without one. Each JS executor
+// that hands them to the SDK is type-checked against the SDK's own types, and the
+// e2e tests using them fail when a value no longer matches the SDK.
 
 /** The contract's `toolDialect` enum. */
 export const TOOL_DIALECTS = [
@@ -13,12 +11,21 @@ export const TOOL_DIALECTS = [
   'harmony',
   'qwen35',
   'gemma4',
-  'dsml'
+  'dsml',
+  'inkling',
+  'glm'
 ] as const
 export type ToolDialect = (typeof TOOL_DIALECTS)[number]
 
 /** The contract's `constants.VectorIndexStorage`. */
-export const VECTOR_INDEX_STORAGES = ['f32', 'q8', 'q4', 'turbovec-q4', 'turbovec-q2'] as const
+export const VECTOR_INDEX_STORAGES = [
+  'f32',
+  'q8',
+  'q4',
+  'turbovec-q4',
+  'turbovec-q3',
+  'turbovec-q2'
+] as const
 export type VectorIndexStorage = (typeof VECTOR_INDEX_STORAGES)[number]
 
 /** A decision state, question instruction or criterion: any JSON value. */

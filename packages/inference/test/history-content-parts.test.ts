@@ -9,8 +9,7 @@ import { generateCacheKey } from '@/plugins/ops/kv-cache-utils'
 
 // A user turn may interleave text and images as ordered content parts. The
 // addon renders each media part as a marker at its position, so one turn keeps
-// the text next to the image it refers to — which `attachments` cannot do,
-// because every attachment is sent before the text.
+// the text next to the image it refers to.
 
 function withImages<T>(fn: (images: { a: string; b: string }) => T): T {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-content-parts-'))
@@ -46,15 +45,6 @@ test('historyMessageSchema: content parts are user-only', (t) => {
     })
     t.is(parsed.success, false, `${role} must not accept content parts`)
   }
-})
-
-test('historyMessageSchema: parts and attachments cannot be combined', (t) => {
-  const parsed = historyMessageSchema.safeParse({
-    role: 'user',
-    content: [{ type: 'media', path: '/images/a.jpg' }],
-    attachments: [{ path: '/images/b.jpg' }]
-  })
-  t.is(parsed.success, false, 'the position of an attachment would be ambiguous')
 })
 
 test('historyMessageSchema: malformed parts are rejected', (t) => {
@@ -115,7 +105,7 @@ test('transformMessages: a missing media part path is an AttachmentNotFoundError
   t.ok(refusal instanceof AttachmentNotFoundError, 'the caller gets the typed attachment error')
 })
 
-test('generateCacheKey: part order and attachment order produce different keys', (t) => {
+test('generateCacheKey: part order produces different keys', (t) => {
   const parts = (first: string, second: string) => [
     {
       role: 'user',

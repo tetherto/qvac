@@ -73,7 +73,7 @@ async def main() -> int:
             model_id = await load_model(
                 t,
                 model_src=QWEN3_600M_INST_Q4,
-                model_config={"device": "gpu", "ctx_size": 512},
+                model_config={"device": "gpu", "ctxSize": 512},
             )
             print(f"▸ Model loaded with ID: {model_id}")
 
@@ -88,7 +88,6 @@ async def main() -> int:
                     },
                     "numberOfEpochs": 2,
                     "learningRate": 1e-4,
-                    "lrMin": 1e-8,
                     "loraModules": "attn_q,attn_k,attn_v,attn_o,ffn_gate,ffn_up,ffn_down",
                     "assistantLossOnly": True,
                     "checkpointSaveSteps": 2,

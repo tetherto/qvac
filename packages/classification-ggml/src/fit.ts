@@ -10,12 +10,12 @@ export interface ClassificationFitWorkload {
   height?: number;
 }
 
-/** A MobileNet, MegaLoc or BridgeDepth GGUF and the placement load() would use. */
+/** A MobileNet, MegaLoc, BridgeDepth or CleanPose GGUF and the placement load() would use. */
 export interface ClassificationFitRequest {
   /** Absolute path to the GGUF. The model kind is read from the file. */
   modelPath: string;
   /**
-   * Exact ggml device name, as MegaLoc and BridgeDepth take it. Omitted picks
+   * Exact ggml device name, as MegaLoc, BridgeDepth and CleanPose take it. Omitted picks
    * a GPU, then an integrated GPU, then the CPU. MobileNet always runs on the
    * CPU and ignores it.
    */
@@ -26,7 +26,7 @@ export interface ClassificationFitRequest {
    * `createInstance`.
    */
   backendsDir?: string;
-  /** CPU threads the model will run with, 1 to 1024. Default 8, as MegaLoc and BridgeDepth. */
+  /** CPU threads the model will run with, 1 to 1024. Default 8. */
   threads?: number;
   /** Bytes to leave free on every memory pool the load uses. Default 256 MiB. */
   marginBytes?: number;
@@ -35,6 +35,8 @@ export interface ClassificationFitRequest {
    * 1280x720 is the largest size the model runs at (720x1280 for a portrait
    * pair, which measures the same). A larger input is downsampled to fit
    * inside it and sized that way, plus the host buffers at the input size.
+   * The host row counts what this size keeps between calls; a caller that
+   * cycles through sizes holds that for each size, up to 4.
    */
   workload?: ClassificationFitWorkload;
 }

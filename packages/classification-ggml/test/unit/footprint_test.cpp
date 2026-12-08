@@ -1,6 +1,7 @@
 // measureFootprint reads GGUF metadata only. These tests load each model for
 // real, run one inference and require the measured sizes to equal the buffers
-// the loaded model holds, byte for byte.
+// the loaded model holds, byte for byte. For BridgeDepth that includes the
+// host bytes the input size's slot keeps after the run.
 //
 // Models: MobileNet from weights/ or QVAC_CLASSIFICATION_MODEL_PATH, MegaLoc
 // from QVAC_MEGALOC_F16_MODEL_PATH and QVAC_MEGALOC_MIXED_MODEL_PATH,
@@ -14,11 +15,15 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <numeric>
+#include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <ggml-alloc.h>
 #include <ggml.h>
+#include <gguf.h>
 #include <gtest/gtest.h>
 #if !defined(_WIN32)
 #include <sys/resource.h>
@@ -29,11 +34,14 @@
 #include "model-interface/ModelFootprint.hpp"
 #include "model-interface/bridgedepth/BridgeDepthGraph.hpp"
 #include "model-interface/bridgedepth/BridgeDepthModel.hpp"
+#include "model-interface/cleanpose/CleanPoseModel.hpp"
+#include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
 
 namespace qcc = classification_ggml;
 namespace bd = classification_ggml::bridgedepth;
+namespace cp = classification_ggml::cleanpose;
 namespace mega = classification_ggml::megaloc;
 
 namespace {
@@ -53,6 +61,10 @@ constexpr uint32_t FULL_HD_HEIGHT = 1080;
 // 4K height, paired with bd::MAX_SIDE for the widest accepted input.
 constexpr uint32_t UHD_HEIGHT = 2160;
 constexpr uint32_t RGB_CHANNELS = 3;
+// syntheticRgb shifts of a stereo pair: the right view is the left one moved
+// by a few pixels, so the pair has a disparity to find.
+constexpr uint32_t LEFT_VIEW_SHIFT = 0;
+constexpr uint32_t RIGHT_VIEW_SHIFT = 5;
 
 std::string envOr(const char* name, const std::string& fallback) {
   const char* value = std::getenv(name);
@@ -148,10 +160,23 @@ void checkMegaLoc(const char* env) {
   expectEqual(env, measured, model.allocatedBuffers());
 }
 
+bd::Config bridgeDepthConfig(const std::string& path) {
+  return {path, "", backendName(), TEST_THREADS};
+}
+
+// What measure() says one size's slot holds, through the same downsampling
+// and padding a real call takes.
+uint64_t
+measuredSlotBytes(const std::string& path, uint32_t width, uint32_t height) {
+  return bd::BridgeDepthModel::measure(bridgeDepthConfig(path), width, height)
+      .sizeSlotBytes;
+}
+
 void checkBridgeDepth(uint32_t width, uint32_t height) {
   const std::string path = envOr("QVAC_BRIDGEDEPTH_MODEL_PATH", "");
   if (path.empty())
     GTEST_SKIP() << "QVAC_BRIDGEDEPTH_MODEL_PATH is not set";
+  const uint64_t slotBytes = measuredSlotBytes(path, width, height);
   const auto measured = qcc::measureFootprint(
       path,
       backendName(),
@@ -162,21 +187,129 @@ void checkBridgeDepth(uint32_t width, uint32_t height) {
   EXPECT_EQ(measured.kind, qcc::ModelKind::BridgeDepth);
   bd::BridgeDepthModel model({path, "", backendName(), TEST_THREADS});
   model.load();
-  constexpr uint32_t rightViewShift = 5;
   const auto output = std::any_cast<bd::DisparityOutput>(model.process(
       std::any(
           bd::StereoInput{
-              syntheticRgb(width, height, 0),
-              syntheticRgb(width, height, rightViewShift)})));
+              syntheticRgb(width, height, LEFT_VIEW_SHIFT),
+              syntheticRgb(width, height, RIGHT_VIEW_SHIFT)})));
   EXPECT_EQ(output.width, width);
   EXPECT_EQ(output.height, height);
+  const std::string label =
+      "bridgedepth " + std::to_string(width) + "x" + std::to_string(height);
+  expectEqual(label, measured, model.allocatedBuffers());
+  // One size ran, so the model holds exactly the one slot measure() counts.
+  const uint64_t heldBytes = model.heldSizeSlotBytes();
+  std::printf(
+      "SIZESLOT  %-22s %-5s %llu/%llu (measured/real)\n",
+      label.c_str(),
+      measured.deviceName.c_str(),
+      static_cast<unsigned long long>(slotBytes),
+      static_cast<unsigned long long>(heldBytes));
+  EXPECT_GT(slotBytes, 0U) << label;
+  EXPECT_EQ(slotBytes, heldBytes) << label;
+  EXPECT_LE(slotBytes, measured.hostStagingBytes) << label;
+}
+
+cp::PoseOutput checkCleanPoseFootprint(const std::filesystem::path& modelPath) {
+  SCOPED_TRACE(modelPath.string());
+  constexpr int gridWidth = 32;
+  constexpr float gridStep = 0.005f;
+  constexpr float depthStep = 0.001f;
+  constexpr int depthSteps = 7;
+  cp::PoseInput input{
+      std::vector<float>(3 * cp::IMAGE_SIDE * cp::IMAGE_SIDE, 0.1f),
+      std::vector<float>(3 * cp::POINT_COUNT),
+      std::vector<int32_t>(cp::POINT_COUNT),
+      std::vector<int32_t>(cp::BANK_SAMPLE_COUNT),
+      0};
+  std::iota(input.pixels.begin(), input.pixels.end(), 0);
+  std::iota(input.bankIndices.begin(), input.bankIndices.end(), 0);
+  for (int i = 0; i < cp::POINT_COUNT; ++i) {
+    input.points[3 * i] = static_cast<float>(i % gridWidth) * gridStep;
+    input.points[3 * i + 1] = static_cast<float>(i / gridWidth) * gridStep;
+    input.points[3 * i + 2] =
+        1.0f + static_cast<float>(i % depthSteps) * depthStep;
+  }
+  const auto path = modelPath.string();
+  const auto measured =
+      qcc::measureFootprint(path, backendName(), "", 0, 0, TEST_THREADS);
+  EXPECT_EQ(measured.kind, qcc::ModelKind::CleanPose);
+  cp::CleanPoseModel model({path, "", backendName(), TEST_THREADS});
+  model.load();
+  auto pose = std::any_cast<cp::PoseOutput>(model.process(input));
   expectEqual(
-      "bridgedepth " + std::to_string(width) + "x" + std::to_string(height),
-      measured,
-      model.allocatedBuffers());
+      modelPath.filename().string(), measured, model.allocatedBuffers());
+  return pose;
 }
 
 } // namespace
+
+class CleanPoseFootprintTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    directory_ = std::filesystem::temp_directory_path() /
+                 ("qvac-cleanpose-" + std::to_string(std::random_device{}()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory_));
+  }
+
+  void TearDown() override { std::filesystem::remove_all(directory_); }
+
+  std::filesystem::path directory_;
+};
+
+TEST_F(CleanPoseFootprintTest, BothGgufLayoutsEqualLoadedBuffers) {
+  const auto fixtures = std::filesystem::path(QVAC_TEST_FIXTURES_DIR);
+  const auto legacy = fixtures / "cleanpose-real275-f16.gguf";
+  if (!std::filesystem::is_regular_file(legacy) && envOr("CI", "") != "true")
+    GTEST_SKIP() << "CleanPose REAL275 fixture is unavailable";
+  ASSERT_TRUE(std::filesystem::is_regular_file(legacy)) << legacy;
+
+  const auto lean = directory_ / "lean.gguf";
+  {
+    ggml_context* tensors = nullptr;
+    const std::unique_ptr<gguf_context, decltype(&gguf_free)> source(
+        gguf_init_from_file(legacy.string().c_str(), {false, &tensors}),
+        gguf_free);
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> weights(
+        tensors, ggml_free);
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(weights, nullptr);
+    const std::unique_ptr<gguf_context, decltype(&gguf_free)> target(
+        gguf_init_empty(), gguf_free);
+    ASSERT_NE(target, nullptr);
+    gguf_set_kv(target.get(), source.get());
+    for (int64_t i = 0; i < gguf_get_n_tensors(source.get()); ++i) {
+      const auto* name = gguf_get_tensor_name(source.get(), i);
+      if (!std::string_view(name).starts_with("recon.")) {
+        const auto* tensor = ggml_get_tensor(weights.get(), name);
+        ASSERT_NE(tensor, nullptr);
+        gguf_add_tensor(target.get(), tensor);
+      }
+    }
+    ASSERT_EQ(
+        gguf_get_n_tensors(source.get()),
+        cp::INFERENCE_TENSOR_COUNT + cp::RECONSTRUCTION_TENSOR_COUNT);
+    ASSERT_EQ(gguf_get_n_tensors(target.get()), cp::INFERENCE_TENSOR_COUNT);
+    ASSERT_TRUE(gguf_write_to_file(target.get(), lean.string().c_str(), false));
+  }
+
+  const auto reference = checkCleanPoseFootprint(legacy);
+  const auto pose = checkCleanPoseFootprint(lean);
+  EXPECT_EQ(pose.rotation, reference.rotation);
+  EXPECT_EQ(pose.translation, reference.translation);
+  EXPECT_EQ(pose.size, reference.size);
+  EXPECT_EQ(pose.keypoints, reference.keypoints);
+  EXPECT_EQ(pose.nocs, reference.nocs);
+}
+
+TEST(ModelFootprint, CleanPoseHouseCat6DEqualsLoadedBuffers) {
+  const auto houseCat = std::filesystem::path(QVAC_TEST_FIXTURES_DIR) /
+                        "cleanpose-housecat6d-f16.gguf";
+  if (!std::filesystem::is_regular_file(houseCat) && envOr("CI", "") != "true")
+    GTEST_SKIP() << "CleanPose HouseCat6D fixture is unavailable";
+  ASSERT_TRUE(std::filesystem::is_regular_file(houseCat)) << houseCat;
+  checkCleanPoseFootprint(houseCat);
+}
 
 TEST(ModelFootprint, MobileNetEqualsLoadedBuffers) {
   const std::string path = mobileNetPath();
@@ -226,6 +359,157 @@ TEST(ModelFootprint, BridgeDepthMaxSideEqualsLoadedBuffers) {
 // input can outweigh the graph run on the host.
 TEST(ModelFootprint, BridgeDepthMaxSquareEqualsLoadedBuffers) {
   checkBridgeDepth(bd::MAX_SIDE, bd::MAX_SIDE);
+}
+
+// A caller that cycles through sizes holds one slot per size, up to
+// SIZE_SLOT_LIMIT, the least recently used size giving its slot up first.
+// Each size here pads to a different grid, so each takes a slot. The order
+// reuses a slot from the middle of the list (A), evicts the least recently
+// used one (B, then C) and brings an evicted size back (B). Every call must
+// give the output of that size's first call, whatever the slots did between.
+TEST(ModelFootprint, BridgeDepthHoldsOneSlotPerSizeUpToTheLimit) {
+  const std::string path = envOr("QVAC_BRIDGEDEPTH_MODEL_PATH", "");
+  if (path.empty())
+    GTEST_SKIP() << "QVAC_BRIDGEDEPTH_MODEL_PATH is not set";
+  static_assert(bd::SIZE_SLOT_LIMIT == 4, "the order below is written for 4");
+  constexpr uint32_t side = 2 * bd::MIN_SIDE;
+  constexpr size_t sizeA = 0, sizeB = 1, sizeC = 2, sizeD = 3, sizeE = 4;
+  constexpr size_t sizeCount = sizeE + 1;
+  const std::vector<size_t> order = {
+      sizeA, sizeB, sizeA, sizeC, sizeD, sizeE, sizeB};
+  std::vector<uint32_t> widths;
+  std::vector<uint64_t> slotBytes;
+  for (size_t i = 0; i < sizeCount; ++i) {
+    widths.push_back(side + static_cast<uint32_t>(i * bd::PAD_DIVISOR));
+    slotBytes.push_back(measuredSlotBytes(path, widths.back(), side));
+  }
+  bd::BridgeDepthModel model(bridgeDepthConfig(path));
+  model.load();
+  std::vector<size_t> held; // most recently used first, as the graph keeps it
+  std::vector<std::vector<float>> firstOutput(sizeCount);
+  for (size_t step = 0; step < order.size(); ++step) {
+    const size_t size = order[step];
+    const uint32_t width = widths[size];
+    const auto output = std::any_cast<bd::DisparityOutput>(model.process(
+        std::any(
+            bd::StereoInput{
+                syntheticRgb(width, side, LEFT_VIEW_SHIFT),
+                syntheticRgb(width, side, RIGHT_VIEW_SHIFT)})));
+    const auto it = std::find(held.begin(), held.end(), size);
+    if (it != held.end())
+      held.erase(it);
+    else if (held.size() == bd::SIZE_SLOT_LIMIT)
+      held.pop_back();
+    held.insert(held.begin(), size);
+    uint64_t expected = 0;
+    for (const size_t h : held)
+      expected += slotBytes[h];
+    const std::string label =
+        "step " + std::to_string(step) + " width " + std::to_string(width);
+    EXPECT_EQ(model.heldSizeSlotBytes(), expected) << label;
+    if (firstOutput[size].empty())
+      firstOutput[size] = output.disparity;
+    else
+      EXPECT_EQ(output.disparity, firstOutput[size]) << label;
+  }
+}
+
+// A slot keeps the graph of its padded size for the next call, but each call
+// brings its own pixels: a second, different pair at the same size must give
+// what a fresh model gives for it. Two widths that pad to the same grid share
+// one slot and differ only in padding and cropping, so each must match a fresh
+// model too.
+TEST(ModelFootprint, BridgeDepthSlotReuseTakesEachCallsInput) {
+  const std::string path = envOr("QVAC_BRIDGEDEPTH_MODEL_PATH", "");
+  if (path.empty())
+    GTEST_SKIP() << "QVAC_BRIDGEDEPTH_MODEL_PATH is not set";
+  constexpr uint32_t side = 2 * bd::MIN_SIDE;
+  static_assert(side % bd::PAD_DIVISOR == 0);
+  // Any shift other than LEFT_VIEW_SHIFT changes every pixel of the pattern.
+  constexpr uint32_t otherLeftShift = LEFT_VIEW_SHIFT + 3 * RIGHT_VIEW_SHIFT;
+  constexpr uint32_t otherRightShift = otherLeftShift + RIGHT_VIEW_SHIFT;
+  // Both pad up to side + PAD_DIVISOR, the grid after the one of `side`.
+  constexpr uint32_t narrowWidth = side + 1;
+  constexpr uint32_t wideWidth = side + bd::PAD_DIVISOR - 1;
+  auto run = [&](bd::BridgeDepthModel& m,
+                 uint32_t width,
+                 uint32_t leftShift,
+                 uint32_t rightShift) {
+    return std::any_cast<bd::DisparityOutput>(
+               m.process(
+                   std::any(
+                       bd::StereoInput{
+                           syntheticRgb(width, side, leftShift),
+                           syntheticRgb(width, side, rightShift)})))
+        .disparity;
+  };
+  auto fresh = [&](uint32_t width, uint32_t leftShift, uint32_t rightShift) {
+    bd::BridgeDepthModel m(bridgeDepthConfig(path));
+    m.load();
+    return run(m, width, leftShift, rightShift);
+  };
+  bd::BridgeDepthModel model(bridgeDepthConfig(path));
+  model.load();
+
+  const auto first = run(model, side, LEFT_VIEW_SHIFT, RIGHT_VIEW_SHIFT);
+  const auto second = run(model, side, otherLeftShift, otherRightShift);
+  EXPECT_NE(second, first) << "the second pair must give a different map";
+  EXPECT_EQ(second, fresh(side, otherLeftShift, otherRightShift));
+
+  const auto narrow =
+      run(model, narrowWidth, LEFT_VIEW_SHIFT, RIGHT_VIEW_SHIFT);
+  const uint64_t heldAfterNarrow = model.heldSizeSlotBytes();
+  const auto wide = run(model, wideWidth, LEFT_VIEW_SHIFT, RIGHT_VIEW_SHIFT);
+  EXPECT_EQ(model.heldSizeSlotBytes(), heldAfterNarrow)
+      << "both widths must share one slot";
+  EXPECT_EQ(narrow, fresh(narrowWidth, LEFT_VIEW_SHIFT, RIGHT_VIEW_SHIFT));
+  EXPECT_EQ(wide, fresh(wideWidth, LEFT_VIEW_SHIFT, RIGHT_VIEW_SHIFT));
+}
+
+// seedsOverride builds a slightly different graph, in the slot of its padded
+// size: a size run with and without seeds holds one slot, and the run without
+// seeds after the one with them gives the same output as before.
+TEST(ModelFootprint, BridgeDepthSeedsShareTheSlotOfTheirSize) {
+  const std::string path = envOr("QVAC_BRIDGEDEPTH_MODEL_PATH", "");
+  if (path.empty())
+    GTEST_SKIP() << "QVAC_BRIDGEDEPTH_MODEL_PATH is not set";
+  // DPN proposals per pixel at 1/8, the length of one seeds row.
+  uint32_t proposals = 0;
+  {
+    gguf_init_params params{};
+    params.no_alloc = true;
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> file(
+        gguf_init_from_file(path.c_str(), params), gguf_free);
+    ASSERT_NE(file, nullptr);
+    const int64_t key =
+        gguf_find_key(file.get(), "bridgedepth.dpn.num_proposals");
+    ASSERT_GE(key, 0);
+    proposals = gguf_get_val_u32(file.get(), key);
+  }
+  constexpr uint32_t side = 2 * bd::MIN_SIDE;
+  constexpr uint32_t seedScale = 8; // the DPN runs at 1/8 resolution
+  qcc::GgmlBackends backends(backendName(), "", TEST_THREADS, "test");
+  bd::BridgeDepthGraph graph(path, backends.device(), backends.cpu());
+  uint32_t width = 0;
+  uint32_t height = 0;
+  const auto left =
+      bd::toPlanarRgb(syntheticRgb(side, side, LEFT_VIEW_SHIFT), width, height);
+  const auto right = bd::toPlanarRgb(
+      syntheticRgb(side, side, RIGHT_VIEW_SHIFT), width, height);
+  // side is a multiple of PAD_DIVISOR, so the padded grid is side / 8.
+  static_assert(side % bd::PAD_DIVISOR == 0);
+  const std::vector<float> seeds(
+      static_cast<size_t>(side / seedScale) * (side / seedScale) * proposals,
+      0.0f);
+  const int h = static_cast<int>(height);
+  const int w = static_cast<int>(width);
+  const auto first = graph.infer(left.data(), right.data(), h, w);
+  const uint64_t oneSlot = graph.heldSizeSlotBytes();
+  EXPECT_GT(oneSlot, 0U);
+  graph.infer(left.data(), right.data(), h, w, &seeds);
+  EXPECT_EQ(graph.heldSizeSlotBytes(), oneSlot);
+  EXPECT_EQ(graph.infer(left.data(), right.data(), h, w), first);
+  EXPECT_EQ(graph.heldSizeSlotBytes(), oneSlot);
 }
 
 TEST(ModelFootprint, BridgeDepthAboveTheBoxIsSizedAtTheModelSize) {
@@ -293,8 +577,15 @@ TEST(ModelFootprint, BridgeDepthHostStagingAddsTheCallerPhases) {
     // The run outweighs the load's read buffer, so a job byte adds one byte.
     ASSERT_EQ(graphStaging(model, {.jobBytes = 1}), withRun + 1) << label;
     const auto caller = bd::callerHostBytes(input.width, input.height);
+    // The returned disparity keeps the capacity of the padded map it is cut
+    // from in place.
+    const bd::Padding pad = bd::computePadding(
+        static_cast<int>(model.height),
+        static_cast<int>(model.width),
+        bd::PAD_DIVISOR);
     const uint64_t modelDisparityBytes =
-        static_cast<uint64_t>(model.width) * model.height * sizeof(float);
+        static_cast<uint64_t>(model.width + pad.right) *
+        (model.height + pad.top) * sizeof(float);
     const uint64_t expected = persistent + caller.jobBytes +
                               std::max(
                                   {caller.prepareBytes,
@@ -438,8 +729,8 @@ TEST(ModelFootprint, DISABLED_ReportBridgeDepthResidentGrowth) {
     return static_cast<uint64_t>(usage.ru_maxrss) * kibibyte;
 #endif
   };
-  const auto left = syntheticRgb(HD_WIDTH, HD_HEIGHT, 0);
-  const auto right = syntheticRgb(HD_WIDTH, HD_HEIGHT, 5);
+  const auto left = syntheticRgb(HD_WIDTH, HD_HEIGHT, LEFT_VIEW_SHIFT);
+  const auto right = syntheticRgb(HD_WIDTH, HD_HEIGHT, RIGHT_VIEW_SHIFT);
   const uint64_t beforeMeasure = peakResident();
   const auto measured = qcc::measureFootprint(
       path,

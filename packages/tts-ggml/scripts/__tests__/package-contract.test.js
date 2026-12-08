@@ -12,6 +12,7 @@ const packageJson = require('../../package.json')
 const textChunker = require('@qvac/tts-ggml/text-chunker')
 const textStreamAccumulator = require('@qvac/tts-ggml/text-stream-accumulator')
 const legacyTextStreamAccumulator = require('../../lib/textStreamAccumulator.js')
+const { npmCommand } = require('../npm-cli')
 
 const packageRoot = path.resolve(__dirname, '../..')
 const registryScript = 'scripts/download-tts-ggml-models.js'
@@ -19,7 +20,6 @@ const runtimeExtensions = new Set(['.cjs', '.js', '.mjs'])
 const externalSpecifierPattern =
   /(?:require\s*\(\s*|import\s*\(\s*|(?:import|export)\s+(?:[^'"]*?\s+from\s+)?)(['"])([^'"]+)\1/g
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)])
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const runtimeProbes = [
   '@qvac/tts-ggml',
   '@qvac/tts-ggml/text-chunker',
@@ -31,13 +31,16 @@ const runtimeProbes = [
   'bare-url'
 ]
 const developmentOnlyModules = ['@qvac/asr-ggml', 'bare-subprocess', 'brittle']
+const werAsrPackage = '@qvac/asr-ggml'
+const caretRangePattern = /^\^\d+\.\d+\.\d+$/
 const lazilyLoadedDevDependencies = new Set(['@qvac/registry-client'])
 const lazilyLoadedDevDependenciesByFile = new Map([
   ['examples/pcm-chunk-player.js', new Set(['bare-subprocess'])]
 ])
 
 function runNpm(arguments_, cwd) {
-  const result = spawnSync(npmCommand, arguments_, { cwd, encoding: 'utf8' })
+  const [command, args] = npmCommand(arguments_)
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8' })
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`)
   return result.stdout
 }
@@ -106,6 +109,39 @@ function undeclaredImports(filePath, declaredPackages) {
     .map((name) => `${filePath}: ${name}`)
 }
 
+// What a relative specifier can name: a file, the file with a module
+// extension, or a directory's index.js.
+function relativeImportCandidates(filePath, specifier) {
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(filePath), specifier))
+  const base = target.replace(/\/$/, '')
+  if (base === '.' || base === '') return ['index.js']
+  return [base, `${base}.js`, `${base}.cjs`, `${base}.json`, `${base}/index.js`]
+}
+
+// The packaged integration suite runs from the tarball, where a module the
+// files list leaves out does not exist even though the repository has it.
+function readPackageFile(filePath) {
+  return fs.readFileSync(path.join(packageRoot, filePath), 'utf8')
+}
+
+function unpackedRelativeImports(files) {
+  const missing = []
+  for (const filePath of files) {
+    if (!runtimeExtensions.has(path.extname(filePath))) continue
+    const source = readPackageFile(filePath)
+    for (const match of source.matchAll(externalSpecifierPattern)) {
+      const specifier = match[2]
+      if (!specifier.startsWith('.')) continue
+      if (
+        !relativeImportCandidates(filePath, specifier).some((candidate) => files.has(candidate))
+      ) {
+        missing.push(`${filePath}: ${specifier}`)
+      }
+    }
+  }
+  return [...new Set(missing)].sort()
+}
+
 function undeclaredPublishedImports(files) {
   const undeclared = []
   for (const filePath of files) {
@@ -171,11 +207,39 @@ test('enhanced examples have package scripts', () => {
 test('WER helper uses asr-ggml as a development dependency', () => {
   assert.equal(packageJson.dependencies['@qvac/transcription-whispercpp'], undefined)
   assert.equal(packageJson.dependencies['@qvac/asr-ggml'], undefined)
-  assert.equal(packageJson.devDependencies['@qvac/asr-ggml'], '0.8.1')
+  assert.match(packageJson.devDependencies[werAsrPackage], caretRangePattern)
   const source = fs.readFileSync(path.join(packageRoot, 'test/utils/runWhisper.js'), 'utf8')
   assert.match(source, /@qvac\/asr-ggml/)
   assert.doesNotMatch(source, /transcription-whispercpp/)
   assert.match(source, /function loadAsrGgml/)
+})
+
+test('WER asr-ggml binding links in a mobile app: it loads through #host-addon alone', () => {
+  const binding = fs.readFileSync(
+    path.join(packageRoot, 'node_modules', werAsrPackage, 'binding.js'),
+    'utf8'
+  )
+  assert.match(binding, /require\('#host-addon'\)/)
+  assert.doesNotMatch(binding, /require\.addon\s*\(/)
+})
+
+test('workspace installs link the speech development dependencies across version bumps', () => {
+  const lockfile = fs
+    .readFileSync(path.join(packageRoot, '../../pnpm-lock.yaml'), 'utf8')
+    .replace(/\r\n/g, '\n')
+  for (const [consumer, provider] of [
+    ['asr-ggml', 'decoder-audio'],
+    ['tts-ggml', 'asr-ggml']
+  ]) {
+    const importer = lockfile.split(`\n  packages/${consumer}:\n`)[1]?.split(/\n {0,2}\S/, 1)[0]
+    assert.ok(importer, `missing workspace importer for ${consumer}`)
+    assert.ok(
+      importer.includes(
+        `      '@qvac/${provider}':\n        specifier: workspace:*\n        version: link:../${provider}`
+      ),
+      `${consumer} must link local ${provider} regardless of the registry range`
+    )
+  }
 })
 
 test('bare-subprocess and brittle are development dependencies', () => {
@@ -209,6 +273,12 @@ test('published commands include their runtime files', () => {
 
 test('published runtime files declare their external imports', () => {
   assert.deepEqual(undeclaredPublishedImports(packedFileNames()), [])
+})
+
+test('published files find every relative import inside the tarball', () => {
+  const files = packedFileNames()
+  assert.ok(files.has('test/integration/chatterbox-kv-cache-gpu.test.js'))
+  assert.deepEqual(unpackedRelativeImports(files), [])
 })
 
 test('production tarball install includes promoted runtime modules', () => {

@@ -78,6 +78,9 @@ shows explicit registration and cleanup with `@qvac/ggml-rpc-server`.
 | `@qvac/inference/ggml-vla/plugin`                     | `@qvac/vla-ggml`                 |
 | `@qvac/inference/ggml-classification/plugin`          | `@qvac/classification-ggml`      |
 
+Translating with a completion model also needs `@qvac/langdetect-text`, which
+resolves language names and detects the source language when `from` is omitted.
+
 ## MOSS engines and memory fit
 
 `@qvac/tts-ggml` carries two desktop batch engines for `textToSpeech`.
@@ -118,6 +121,13 @@ MOSS load is unknown.
 The CLI configuration picker includes both engines. Their conversation and
 sound-effect request controls are library-only because the OpenAI speech
 endpoint cannot represent those requests.
+
+## Tool calling
+
+`completion` parses tool calls in the format of the model's family, detected
+from its name and GGUF architecture. Pass `toolDialect` to override detection.
+How detection works, the CI check on new registry models, and the checklist for
+adding a model family: [docs/tool-dialects.md](docs/tool-dialects.md).
 
 ## Configuration
 
