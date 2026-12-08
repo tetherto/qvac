@@ -35,3 +35,21 @@ version runs reads _skipped_. The layer column points at the cause:
 - _unclear_: the comparison that would settle it, such as Bare's for a Node regression, is inconclusive.
 
 Changed default model config and changed packages are listed under the tables; sizes are reported, never red.
+
+## In CI
+
+`.github/workflows/sdk-perf.yml` runs nightly on main on the self-hosted macOS GPU pool: an A/B of main against
+`@qvac/sdk@latest`, and an A/A of the release against itself that measures the pool's noise. Without floors from
+`--floors`, its regressions are report only and only a failed process fails it. A failed nightly comments on the open
+`SDK perf check failing on main` issue or opens one, with the summary. Each run keeps its records as the
+`sdk-perf-<check>-macos` artifact for 90 days. Dispatch the workflow to compare another ref or baseline.
+
+To accept a regression, the SDK pod lead adds its ratio to `accepted.json` under the baseline version, keyed
+`"<runtime> <metric>"`:
+
+```json
+{ "0.26.0": { "node llama TTFT ms": 1.08 } }
+```
+
+The metric is then measured from that ratio, so only a further regression turns the run red. The entry stops applying
+once a new release becomes the baseline.
