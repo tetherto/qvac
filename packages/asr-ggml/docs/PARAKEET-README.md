@@ -531,7 +531,7 @@ The live-mic examples capture the default input device via `sox -d` (install: `b
 - [`examples/live-mic.js`](../examples/parakeet-live-mic.js) -- live microphone transcription via `sox` and the streaming session.
 - [`examples/live-mic-diarized.js`](../examples/parakeet-live-mic-diarized.js) -- live mic with parallel Sortformer + ASR for speaker-tagged transcripts. Pass a v2.1 Sortformer GGUF to get AOSC speaker-cache streaming automatically.
 - [`examples/live-mic-diarized-aosc.js`](../examples/parakeet-live-mic-diarized-aosc.js) -- same as above but with CLI flags for the AOSC tuning knobs (`--spk-cache-len`, `--fifo-len`, `--chunk-right-context-ms`, `--spk-cache-enable`, etc.). Useful for A/B comparing AOSC vs the v1 sliding-window code path on the same v2.1 GGUF.
-- [`examples/decode-audio.js`](../examples/parakeet-decode-audio.js) -- decode + transcribe in one step. Same flag surface as `transcribe.js` but pipes the input through `@qvac/decoder-audio` (FFmpeg) first, so any container / codec FFmpeg supports (mp3, m4a, ogg, flac, mp4, ...) works -- not just 16 kHz mono `.wav` / raw s16le PCM.
+- [`examples/parakeet-decode-audio.js`](../examples/parakeet-decode-audio.js) decodes formats such as MP3, M4A, Ogg, FLAC, and MP4 with FFmpeg before transcription. Build [the checkout's decoder](../README.md#development) before running the example.
 - [`examples/utils.js`](../examples/parakeet-utils.js) -- shared helpers used by the examples: `setupLogger` (native-log filtering), `readFileAsStream`, `parseWavFile`, `convertRawToFloat32`, `validatePaths`, `pushableStream` (live-mic feed), and `printResults`.
 
 ## Glossary

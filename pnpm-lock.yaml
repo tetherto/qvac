@@ -5,8 +5,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@qvac/asr-ggml>@qvac/decoder-audio': workspace:*
-  '@qvac/tts-ggml>@qvac/asr-ggml': workspace:*
   hyper-instrument>bare-v8: ^1.0.1
   cmake-toolchains: 2.1.2
   '@electron/rebuild>@electron/node-gyp': 10.2.0-electron.2
@@ -133,9 +131,6 @@ importers:
         specifier: ^2.4.5
         version: 2.5.4
     devDependencies:
-      '@qvac/decoder-audio':
-        specifier: workspace:*
-        version: link:../decoder-audio
       '@qvac/fabric-android-arm64':
         specifier: ^0.38.0
         version: 0.38.0
@@ -2655,9 +2650,6 @@ importers:
         specifier: ^2.4.3
         version: 2.4.6
     devDependencies:
-      '@qvac/asr-ggml':
-        specifier: workspace:*
-        version: link:../asr-ggml
       '@qvac/fabric-android-arm64':
         specifier: ^0.38.0
         version: 0.38.0
