@@ -24,9 +24,9 @@ namespace qvac_lib_infer_vla_ggml {
 std::string sniffGgufArchitecture(const std::string& ggufPath);
 
 // Build the matching `IVlaModel` instance. Recognised architectures:
-//   "smolvla" → SmolvlaModelAdapter (the existing implementation)
-//   "pi05"    → Pi05Model
-//   "groot"   → GrootModel
+//   "smolvla"          → SmolvlaModelAdapter (the existing implementation)
+//   "pi05"             → Pi05Model
+//   "groot"            → GrootModel
 //   "diffusion_policy" → DiffusionPolicyModel
 // Any other value throws std::runtime_error with the offending arch name.
 // `embodiment` selects a multi-embodiment GR00T GGUF's embodiment by tag or
