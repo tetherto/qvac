@@ -70,6 +70,10 @@ async function runParakeetAddonMultimodelTest (options = {}) { // eslint-disable
   return runIntegrationModule('../integration/parakeet-addon-multimodel.test.js', options)
 }
 
+async function runParakeetAsyncLoadTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/parakeet-async-load.test.js', options)
+}
+
 async function runParakeetColdStartTimingTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/parakeet-cold-start-timing.test.js', options)
 }
@@ -191,6 +195,7 @@ module.exports = {
   runMultipleTranscriptionsTest,
   runParakeetAccuracyMultilangTest,
   runParakeetAddonMultimodelTest,
+  runParakeetAsyncLoadTest,
   runParakeetColdStartTimingTest,
   runParakeetCorruptedModelTest,
   runParakeetDuplexStreamingEouTest,

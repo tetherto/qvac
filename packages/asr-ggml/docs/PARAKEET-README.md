@@ -236,6 +236,9 @@ Most users interact with the package through `index.js`. From that entrypoint we
 | | `streamingSpkCacheUpdatePeriod` | AOSC: FIFO-overflow pop-out count. Default: 144. |
 | | `backendsDir` | Root directory for dynamically-loaded ggml backend `.so` files (Vulkan, OpenCL, per-arch CPU variants on Android). Defaults to the package's `prebuilds/` folder; the native addon appends `<bare-target>/<module-name>` before scanning. Pass an explicit path when prebuilds live elsewhere — e.g. Android `ApplicationInfo.nativeLibraryDir` when backend libs ship inside the APK. No-op on Apple (statically linked). |
 | | `openclCacheDir` | Persistent directory for ggml-opencl's compiled program-binary cache (`$GGML_OPENCL_CACHE_DIR`). Android-only; pass the host app's cache directory (e.g. `Context.getCacheDir()`) to skip cold `clBuildProgram` on every process start. Ignored on other platforms. |
+| | `useCoreML` | Apple only: `true` lets the engine generate missing Core ML sidecars in the background into `coremlCacheDir` (default: `false`, nothing is generated; a sidecar that is already there is still used). See [Core ML options](parakeet.md#core-ml-options-status-and-prewarm). |
+| | `coremlCacheDir` | Directory for generated and cached Core ML sidecars. Unset falls back to `$QVAC_COREML_CACHE_DIR`. |
+| | `coreml` | Engine Core ML options: `{ use, generate, wait, computeUnits, prewarm, strictWaitMs, memoryBudgetBytes }`. See [Core ML options](parakeet.md#core-ml-options-status-and-prewarm). |
 
 The model type (CTC / TDT / EOU / Sortformer) is **auto-detected from the GGUF metadata**, so callers don't need to pass `modelType`. Other knobs (`captionEnabled`, `timestampsEnabled`, `seed`, `sampleRate`, `channels`) keep sensible defaults.
 
@@ -304,7 +307,7 @@ try {
 }
 ```
 
-`load()` opens the `.gguf`, instantiates `qvac_parakeet::Engine`, and (if `streaming: true`) opens the relevant streaming session.
+`load()` opens the `.gguf`, instantiates `qvac_parakeet::Engine`, and (if `streaming: true`) opens the relevant streaming session. The engine is built on a worker thread, so timers and I/O keep running while a large model loads; `run()` and `runStreaming()` are refused until `load()` settles.
 
 ### 5. Run Inference
 
@@ -427,7 +430,7 @@ const info = model.getBackendInfo()
 
 It returns `null` before `load()` / after `unload()`. `backendId` follows the `BackendId` enum (`0` CPU, `1` Metal, `2` CUDA, `3` Vulkan, `4` OpenCL, `99` other; see `index.d.ts`).
 
-`encoderBackend` and `encoderOnCoreml` report whether a Core ML (Apple Neural Engine) encoder sidecar loaded. On Apple hardware, when a sidecar for a TDT, Unified, EOU, or Sortformer v2.1 GGUF is present and initialises, `encoderBackend` is `'coreml'` and `encoderOnCoreml` is `true`; the decoder or speaker head stays on the ggml backend, and a call the sidecar cannot take (an EOU input of another length, Unified streaming, a failed prediction) still runs the encoder on ggml. Otherwise -- off Apple, for CTC and Sortformer v1, or when the sidecar is absent or fails to load -- `encoderBackend` mirrors `backendName` and `encoderOnCoreml` is `false`. See [Core ML encoder sidecars](parakeet.md#core-ml-encoder-sidecars-apple) for the per-model contract.
+`encoderBackend` and `encoderOnCoreml` report whether a Core ML (Apple Neural Engine) encoder or diarizer sidecar was ready when `load()` returned. Then `encoderBackend` is the sidecar's compute label (`'coreml-ane'`, `'coreml-all'`, `'coreml-cpu-gpu'` or `'coreml-cpu'`) and `encoderOnCoreml` is `true`; otherwise `encoderBackend` mirrors `backendName` and `encoderOnCoreml` is `false`. Sidecars load in the background, so right after `load()` both usually report the ggml backend even though later calls run on Core ML; pass `coreml: { wait: 'construct' }` to make `load()` wait for them. `getCoremlStatus()` reports the live state of every sidecar, and the `encoderBackend` / `diarizerBackend` runtime stats below report what a job actually ran on. See [Core ML encoder sidecars](parakeet.md#core-ml-encoder-sidecars-apple) for the per-model contract and the [Core ML options](parakeet.md#core-ml-options-status-and-prewarm).
 
 Once a `run()` / `runStreaming()` job settles, `response.stats` carries a `RuntimeStats` object -- pipeline timings plus the post-fallback backend truth:
 
@@ -439,14 +442,22 @@ await response.onUpdate(() => {}).await()
 // response.stats.gpuUnsupported  // 1 when a GPU was present but the engine ran
 //                                //   on CPU anyway (e.g. Mali Vulkan mis-compute,
 //                                //   or a vendor/tier declined by policy)
-// response.stats.encoderOnCoreml // 1 when a Core ML encoder sidecar loaded at
-//                                //   load(); else 0
+// response.stats.encoderOnCoreml // 1 when a Core ML sidecar was ready when
+//                                //   load() returned; else 0
 // response.stats.encoderUsedCoreml // offline ASR and batch diarization only:
 //                                  //   1 when every call in the job ran its
 //                                  //   encoder on Core ML, 0 when any ran on ggml
 // response.stats.decoderUsedCoreml // offline ASR only: 1 when every
 //                                  //   transcription decoded on the Core ML TDT
 //                                  //   decoder sidecar, 0 when any decoded on ggml
+// response.stats.encoderBackend  // offline ASR only: 'ggml', a Core ML label
+//                                //   ('coreml-ane', ...), or 'mixed' when the
+//                                //   job's calls or windows ran on both
+// response.stats.diarizerBackend // batch diarization and speaker-attributed
+//                                //   jobs: the same labels, for the diarizer
+// response.stats.coremlPending   // with either label: 1 when a call ran on ggml
+//                                //   only because its sidecar was still loading
+//                                //   or being generated; else 0
 // response.stats.audioDurationMs, encoderMs, decoderMs, melSpecMs, totalEncodedFrames, ...
 ```
 

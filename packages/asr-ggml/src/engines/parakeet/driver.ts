@@ -2,6 +2,7 @@ import type { QvacResponse } from "@qvac/infer-base";
 
 import {
   ParakeetInterface,
+  type CoremlPrewarmOptions,
   type ParakeetBinding,
   type ParakeetConfigurationParams,
   type StreamingConfig,
@@ -20,6 +21,9 @@ import type {
   ASRStreamOutput,
   AudioInput,
   BackendInfo,
+  CoremlPrewarmResult,
+  CoremlReport,
+  CoremlStatus,
   TranscriptionSegment,
 } from "../../lib/types";
 import type {
@@ -33,12 +37,18 @@ import type {
   StreamingSession,
 } from "../types";
 import {
+  validateCoremlConfig,
   validateParakeetBackend,
   validateSpeakerAttribution,
+  type ParakeetCoremlOptions,
   type ParakeetSpeakerAttributionConfig,
 } from "./options";
 
-export type { ParakeetSpeakerAttributionConfig } from "./options";
+export type {
+  ParakeetCoremlOptions,
+  ParakeetSpeakerAttributionConfig,
+} from "./options";
+export type { CoremlPrewarmOptions } from "./parakeet";
 
 /**
  * Parakeet-specific configuration options. CTC, TDT, RNN-T, EOU, Nemotron,
@@ -134,7 +144,8 @@ export interface ParakeetConfig {
   diarizationMinSegmentMs?: number;
   /**
    * Run one synthetic encoder pass at load so the first request does not pay
-   * the GPU shader/kernel compile (default: false).
+   * the GPU shader/kernel compile (default: false). The pass runs on ggml;
+   * Core ML sidecars are requested through `coreml.prewarm`.
    */
   prewarm?: boolean;
   /**
@@ -163,6 +174,23 @@ export interface ParakeetConfig {
    * Android-only; ignored on other platforms.
    */
   openclCacheDir?: string;
+  /**
+   * Apple Core ML: let the engine generate the Core ML sidecars a model is
+   * missing, from its GGUF, in the background into `coremlCacheDir` (default:
+   * false). Until a sidecar is ready, calls run on ggml and report
+   * `coremlPending`. Without it nothing is generated, and sidecars next to the
+   * GGUF or already in the cache directory are still used. Ignored on builds
+   * without Core ML.
+   */
+  useCoreML?: boolean;
+  /**
+   * Apple Core ML: directory for generated sidecars and load hints. Omitted
+   * falls back to the `QVAC_COREML_CACHE_DIR` environment variable; with
+   * neither, nothing is generated.
+   */
+  coremlCacheDir?: string;
+  /** Apple Core ML: advanced options; see `ParakeetCoremlOptions`. */
+  coreml?: ParakeetCoremlOptions;
 }
 
 /** Parakeet branch of the discriminated engine-config union. */
@@ -214,6 +242,9 @@ const PARAKEET_CONFIG_KEYS: readonly string[] = [
   "longFormContextFrames",
   "backendsDir",
   "openclCacheDir",
+  "useCoreML",
+  "coremlCacheDir",
+  "coreml",
 ];
 
 const PARAKEET_STREAMING_OPT_KEYS: readonly string[] = [
@@ -315,6 +346,7 @@ export class ParakeetDriver implements AsrDriver {
   validateConfig(params: ParakeetConfig = this.params): void {
     validateParakeetBackend(params.backend);
     validateSpeakerAttribution(params.speakerAttribution);
+    validateCoremlConfig(params.useCoreML, params.coremlCacheDir, params.coreml);
     if (params.speakerAttribution && params.streaming) {
       throw new QvacErrorAddonASRGgml({
         code: ERR_CODES_PARAKEET.INVALID_CONFIG,
@@ -388,6 +420,16 @@ export class ParakeetDriver implements AsrDriver {
 
   getBackendInfo(): BackendInfo | null {
     return this.addon?.getBackendInfo?.() ?? null;
+  }
+
+  getCoremlStatus(): CoremlReport<CoremlStatus> | null {
+    return this.addon?.getCoremlStatus() ?? null;
+  }
+
+  async coremlPrewarm(
+    options: CoremlPrewarmOptions = {},
+  ): Promise<CoremlReport<CoremlPrewarmResult>> {
+    return await this._requireAddon().coremlPrewarm(options);
   }
 
   run(
@@ -636,6 +678,9 @@ export class ParakeetDriver implements AsrDriver {
       longFormContextFrames: this.params.longFormContextFrames,
       backendsDir: this.params.backendsDir,
       openclCacheDir: this.params.openclCacheDir,
+      useCoreML: this.params.useCoreML === true,
+      coremlCacheDir: this.params.coremlCacheDir,
+      coreml: this.params.coreml,
     };
   }
 

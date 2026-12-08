@@ -1,8 +1,8 @@
 import type QvacLogger from "@qvac/logging";
 import type { JobHandler, QvacResponse } from "@qvac/infer-base";
-import type { ASRRunOutput, ASRStreamOutput, AudioInput, BackendInfo, MossTranscribeProgress } from "../lib/types";
+import type { ASRRunOutput, ASRStreamOutput, AudioInput, BackendInfo, CoremlPrewarmResult, CoremlReport, CoremlStatus, MossTranscribeProgress } from "../lib/types";
 import type { WhisperReloadConfig, WhisperStreamingOptions } from "./whisper/driver";
-import type { ParakeetReloadConfig, ParakeetStreamingRunConfig } from "./parakeet/driver";
+import type { CoremlPrewarmOptions, ParakeetReloadConfig, ParakeetStreamingRunConfig } from "./parakeet/driver";
 export type EngineType = "whisper" | "parakeet" | "moss-transcribe";
 /**
  * Per-call `run()` options. Only the moss-transcribe engine takes any
@@ -99,6 +99,10 @@ export interface AsrDriver {
     cancelActive(jobId?: number): Promise<void>;
     status(): Promise<string>;
     getBackendInfo(): BackendInfo | null;
+    /** Parakeet only: the engines' Core ML status; `null` before load. */
+    getCoremlStatus?(): CoremlReport<CoremlStatus> | null;
+    /** Parakeet only: requests Core ML sidecars as a prewarm group. */
+    coremlPrewarm?(options?: CoremlPrewarmOptions): Promise<CoremlReport<CoremlPrewarmResult>>;
     /**
      * Batch: starts the job on ctx.job, pumps `audio`, returns the response.
      * All output/end/fail flows through ctx.job from the driver's output

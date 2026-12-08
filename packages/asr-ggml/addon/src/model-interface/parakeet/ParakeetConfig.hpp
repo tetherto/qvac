@@ -3,9 +3,23 @@
 #include <optional>
 #include <string>
 
+#include <parakeet/coreml_options.h>
+
 #include "model-interface/ParakeetTypes.hpp"
 
 namespace qvac::asrggml::parakeet {
+
+// Core ML option values as the JS API spells them. Each throws
+// InvalidArgument for a value the engine does not take.
+::parakeet::CoremlOptions::Use parseCoremlUse(const std::string& value);
+::parakeet::CoremlOptions::Generate
+parseCoremlGenerate(const std::string& value);
+::parakeet::CoremlOptions::Wait parseCoremlWait(const std::string& value);
+::parakeet::CoremlOptions::Prewarm parseCoremlPrewarm(const std::string& value);
+void validateCoremlComputeUnits(const std::string& value);
+
+bool coremlOptionsEqual(
+    const ::parakeet::CoremlOptions& lhs, const ::parakeet::CoremlOptions& rhs);
 
 struct SpeakerAttributionConfig {
   std::string modelPath;
@@ -148,6 +162,16 @@ struct ParakeetConfig {
   std::string backendsDir;
   std::string openclCacheDir;
 
+  // ── Apple Core ML sidecars (Core ML builds; ignored elsewhere) ─────────
+  // useCoreML lets the engine generate missing sidecars from the GGUF in the
+  // background, into coremlCacheDir. Without it nothing is generated, and
+  // sidecars next to the GGUF or already in the cache directory are still
+  // used. coreml carries the engine's other options; buildEngineOptions()
+  // sets its generate policy and cache directory from the two keys above.
+  bool useCoreML = false;
+  std::string coremlCacheDir;
+  ::parakeet::CoremlOptions coreml;
+
   ParakeetConfig() = default;
   explicit ParakeetConfig(const std::string& path) : modelPath(path) {}
 
@@ -185,7 +209,10 @@ struct ParakeetConfig {
            longFormWindowFrames == other.longFormWindowFrames &&
            longFormContextFrames == other.longFormContextFrames &&
            backendsDir == other.backendsDir &&
-           openclCacheDir == other.openclCacheDir;
+           openclCacheDir == other.openclCacheDir &&
+           useCoreML == other.useCoreML &&
+           coremlCacheDir == other.coremlCacheDir &&
+           coremlOptionsEqual(coreml, other.coreml);
   }
 
   bool operator!=(const ParakeetConfig& other) const {

@@ -14,10 +14,39 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ## [Unreleased]
 
+### Added
+
+- Parakeet Core ML options in `parakeetConfig`: `useCoreML` lets the engine
+  generate missing sidecars in the background into `coremlCacheDir` (or
+  `QVAC_COREML_CACHE_DIR`), and `coreml` passes the engine's `use`,
+  `generate`, `wait`, `computeUnits`, `prewarm`, `strictWaitMs` and
+  `memoryBudgetBytes`. Unknown keys and values throw `INVALID_CONFIG`.
+- `getCoremlStatus()` returns the live Core ML status of a loaded Parakeet
+  model and of its speaker-attribution diarizer, and `coremlPrewarm({ scope,
+  wait })` requests sidecars after `load()` on a worker thread. Both are
+  Parakeet only.
+- Parakeet `RuntimeStats` report `encoderBackend` (offline ASR) and
+  `diarizerBackend` (batch diarization and speaker-attributed jobs): `'ggml'`,
+  a Core ML label such as `'coreml-ane'`, or `'mixed'`. `coremlPending` is `1`
+  when a call ran on ggml only because its sidecar was still loading.
+
 ### Changed
 
 - ASR source installs omit the decoder package from npm. The decoding examples
   use the decoder built from the same checkout.
+- Parakeet `load()` builds the engine on a worker thread, so the event loop
+  keeps running while the model loads. `run()` and `runStreaming()` reject
+  while the load is in flight. Whisper and MOSS Transcribe still load on the
+  JS thread.
+- Parakeet no longer generates Core ML sidecars from `QVAC_COREML_CACHE_DIR`
+  alone: generation needs `useCoreML: true`. The variable still sets the
+  cache directory, and sidecars already there are still used.
+- The addon arms the speech library's Core ML exit guard when an instance is
+  created on the main thread, so a process that exits while a sidecar loads
+  waits for that load instead of crashing.
+- The docs no longer say `getBackendInfo()` reports `encoderBackend:
+  'coreml'`: it reports the sidecar's label, and only when the sidecar was
+  ready when `load()` returned.
 
 ## [0.17.0] - 2026-12-08
 

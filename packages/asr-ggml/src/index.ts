@@ -29,6 +29,10 @@ import {
   type AudioChunk,
   type AudioInput,
   type BackendInfo,
+  type CoremlPrewarmResult,
+  type CoremlReport,
+  type CoremlSidecarStatus,
+  type CoremlStatus,
   type EndOfTurnEvent,
   type InferenceClientState,
   type ParakeetRuntimeStats,
@@ -61,7 +65,9 @@ import {
 } from "./engines/whisper/driver";
 import {
   ParakeetDriver,
+  type CoremlPrewarmOptions,
   type ParakeetConfig,
+  type ParakeetCoremlOptions,
   type ParakeetEngineConfig,
   type ParakeetStreamingRunConfig,
   type ParakeetSpeakerAttributionConfig as ParakeetSpeakerAttributionConfigShape,
@@ -361,6 +367,35 @@ class ASRGgml {
   }
 
   /**
+   * Parakeet: the Core ML status of the loaded model, and of its
+   * speaker-attribution diarizer when one is configured, as the engine
+   * reports it. `null` before `load()` resolves, after `unload()`, and on the
+   * Whisper and MOSS-Transcribe engines.
+   */
+  getCoremlStatus(): CoremlReport<CoremlStatus> | null {
+    return this._driver.getCoremlStatus?.() ?? null;
+  }
+
+  /**
+   * Parakeet: requests Core ML sidecars as a prewarm group (`scope`, default
+   * `"all"`) and, with `wait`, settles once each is ready or has failed.
+   * Resolves with each engine's group result; `success` is true when every
+   * sidecar reached ready, or when there was nothing to prepare. Rejects with
+   * `NOT_SUPPORTED` on the Whisper and MOSS-Transcribe engines.
+   */
+  async coremlPrewarm(
+    options: CoremlPrewarmOptions = {},
+  ): Promise<CoremlReport<CoremlPrewarmResult>> {
+    if (!this._driver.coremlPrewarm) {
+      throw new QvacErrorAddonASRGgml({
+        code: ERR_CODES.NOT_SUPPORTED,
+        adds: `coremlPrewarm on the ${this._engineType} engine`,
+      });
+    }
+    return await this._driver.coremlPrewarm(options);
+  }
+
+  /**
    * The native interface owned by the engine driver, or `undefined` before
    * `load()`. As in both pre-merge packages it is NOT cleared by `unload()` —
    * the interface object outlives its native instance and reports `IDLE`.
@@ -616,6 +651,12 @@ type AsrFitUnknownReasonShape = AsrFitUnknownReason;
 type MossTranscribeFitRequestShape = MossTranscribeFitRequest;
 type ParakeetFitRequestShape = ParakeetFitRequest;
 type WhisperFitRequestShape = WhisperFitRequest;
+type ParakeetCoremlOptionsShape = ParakeetCoremlOptions;
+type CoremlPrewarmOptionsShape = CoremlPrewarmOptions;
+type CoremlStatusShape = CoremlStatus;
+type CoremlSidecarStatusShape = CoremlSidecarStatus;
+type CoremlPrewarmResultShape = CoremlPrewarmResult;
+type CoremlReportShape<T> = CoremlReport<T>;
 
 // The namespace merge preserves the package's established `export =` API and
 // namespace-qualified public types such as `ASRGgml.RuntimeStats`.
@@ -663,6 +704,12 @@ namespace ASRGgml {
   export type MossTranscribeFitRequest = MossTranscribeFitRequestShape;
   export type ParakeetFitRequest = ParakeetFitRequestShape;
   export type WhisperFitRequest = WhisperFitRequestShape;
+  export type ParakeetCoremlOptions = ParakeetCoremlOptionsShape;
+  export type CoremlPrewarmOptions = CoremlPrewarmOptionsShape;
+  export type CoremlStatus = CoremlStatusShape;
+  export type CoremlSidecarStatus = CoremlSidecarStatusShape;
+  export type CoremlPrewarmResult = CoremlPrewarmResultShape;
+  export type CoremlReport<T> = CoremlReportShape<T>;
 
   export import BackendId = BackendIdEnum;
 

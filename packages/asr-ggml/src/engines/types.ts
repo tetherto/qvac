@@ -6,6 +6,9 @@ import type {
   ASRStreamOutput,
   AudioInput,
   BackendInfo,
+  CoremlPrewarmResult,
+  CoremlReport,
+  CoremlStatus,
   MossTranscribeProgress,
 } from "../lib/types";
 import type {
@@ -13,6 +16,7 @@ import type {
   WhisperStreamingOptions,
 } from "./whisper/driver";
 import type {
+  CoremlPrewarmOptions,
   ParakeetReloadConfig,
   ParakeetStreamingRunConfig,
 } from "./parakeet/driver";
@@ -127,6 +131,12 @@ export interface AsrDriver {
   cancelActive(jobId?: number): Promise<void>;
   status(): Promise<string>;
   getBackendInfo(): BackendInfo | null;
+  /** Parakeet only: the engines' Core ML status; `null` before load. */
+  getCoremlStatus?(): CoremlReport<CoremlStatus> | null;
+  /** Parakeet only: requests Core ML sidecars as a prewarm group. */
+  coremlPrewarm?(
+    options?: CoremlPrewarmOptions,
+  ): Promise<CoremlReport<CoremlPrewarmResult>>;
 
   /**
    * Batch: starts the job on ctx.job, pumps `audio`, returns the response.

@@ -5,8 +5,17 @@ import {
 } from "../../lib/error";
 import { END_OF_INPUT, MAX_BUFFERED_BYTES } from "../../lib/constants";
 import { mergeFloat32Chunks, pcmS16ToFloat32 } from "../../lib/audio";
-import type { BackendInfo } from "../../lib/types";
-import type { ParakeetSpeakerAttributionConfig } from "./options";
+import type {
+  BackendInfo,
+  CoremlPrewarmResult,
+  CoremlReport,
+  CoremlStatus,
+} from "../../lib/types";
+import {
+  validateCoremlPrewarmOptions,
+  type ParakeetCoremlOptions,
+  type ParakeetSpeakerAttributionConfig,
+} from "./options";
 
 export type { BackendInfo };
 
@@ -72,6 +81,22 @@ export interface ParakeetConfigurationParams {
   longFormContextFrames?: number;
   backendsDir?: string;
   openclCacheDir?: string;
+  useCoreML?: boolean;
+  coremlCacheDir?: string;
+  coreml?: ParakeetCoremlOptions;
+}
+
+/** Native Core ML report: the engines' JSON, parsed by the interface. */
+interface NativeCoremlReport {
+  model: string;
+  speakerAttribution?: string;
+}
+
+export interface CoremlPrewarmOptions {
+  /** Sidecars to request (default `"all"`). */
+  scope?: "none" | "minimal" | "predicted" | "all";
+  /** Settle only once every requested sidecar is ready or has failed. */
+  wait?: boolean;
 }
 
 export interface StreamingConfig {
@@ -144,8 +169,14 @@ export interface ParakeetBinding {
     stateCallback: ParakeetStateCallback | null,
   ): object;
   loadWeights(handle: object | null, weightsData: WeightData): Promise<boolean>;
-  activate(handle: object | null): void;
+  /** Parakeet loads on a worker thread and returns a Promise. */
+  activate(handle: object | null): Promise<void> | void;
   getBackendInfo(handle: object): BackendInfo | null;
+  getCoremlStatus(handle: object): NativeCoremlReport | null;
+  coremlPrewarm(
+    handle: object,
+    options: CoremlPrewarmOptions,
+  ): Promise<NativeCoremlReport>;
   runJob(
     handle: object | null,
     data: { type: "audio"; input: Float32Array } | Record<string, unknown>,
@@ -190,6 +221,16 @@ function createParakeetError(
   return new QvacErrorAddonASRGgml({ code, adds: message, cause });
 }
 
+function parseCoremlReport<T>(native: NativeCoremlReport): CoremlReport<T> {
+  const report: CoremlReport<T> = { model: JSON.parse(native.model) as T };
+  if (typeof native.speakerAttribution === "string") {
+    report.speakerAttribution = JSON.parse(native.speakerAttribution) as T;
+  }
+  return report;
+}
+
+const STILL_LOADING = "the model is still loading; await load() first";
+
 /**
  * Low-level interface between the Bare addon (C++) and the JavaScript runtime.
  * The model type is auto-detected from the loaded GGUF metadata.
@@ -208,6 +249,8 @@ export class ParakeetInterface {
   private _bufferedAudio: Float32Array[];
   private _bufferedBytes: number;
   private _config: ParakeetConfigurationParams;
+  /** The native handle whose activate() is still running, if any. */
+  private _activatingHandle: object | null;
 
   constructor(
     binding: ParakeetBinding,
@@ -227,6 +270,7 @@ export class ParakeetInterface {
     this._endStreamingInFlight = null;
     this._bufferedAudio = [];
     this._bufferedBytes = 0;
+    this._activatingHandle = null;
 
     this._config = { ...configurationParams };
     this._createNativeInstance(this._config);
@@ -390,26 +434,79 @@ export class ParakeetInterface {
     }
   }
 
-  activate(): Promise<void> {
+  /**
+   * Loads the model. The native engine is built on a worker thread, so the
+   * JS event loop keeps running; jobs and streaming sessions are refused
+   * until it settles. Rejects when the load fails, or when `destroyInstance()`
+   * or `reload()` replaced the instance before the load finished.
+   */
+  async activate(): Promise<void> {
+    const handle = this._handle;
+    this._activatingHandle = handle;
     try {
-      this._binding.activate(this._handle);
-      this._setState(state.LISTENING);
-      return Promise.resolve();
+      await this._binding.activate(handle);
     } catch (error) {
       const normalized = normalizeError(error);
-      return Promise.reject(
-        createParakeetError(
-          ERR_CODES.FAILED_TO_ACTIVATE,
-          normalized.message,
-          error,
-        ),
+      throw createParakeetError(
+        ERR_CODES.FAILED_TO_ACTIVATE,
+        normalized.message,
+        error,
+      );
+    } finally {
+      if (this._activatingHandle === handle) this._activatingHandle = null;
+    }
+    if (this._handle !== handle) {
+      throw createParakeetError(
+        ERR_CODES.FAILED_TO_ACTIVATE,
+        "the instance was destroyed while the model was loading",
       );
     }
+    this._setState(state.LISTENING);
   }
 
   getBackendInfo(): BackendInfo | null {
     if (this._handle === null) return null;
     return this._binding.getBackendInfo(this._handle);
+  }
+
+  /**
+   * The engines' Core ML status, or `null` before the model has loaded
+   * (including while `activate()` runs) and after it is destroyed.
+   */
+  getCoremlStatus(): CoremlReport<CoremlStatus> | null {
+    if (this._handle === null) return null;
+    const native = this._binding.getCoremlStatus(this._handle);
+    return native ? parseCoremlReport<CoremlStatus>(native) : null;
+  }
+
+  /**
+   * Requests Core ML sidecars as a prewarm group on a worker thread and
+   * resolves with each engine's group result. Rejects with `INVALID_CONFIG`
+   * for unknown options, and with `FAILED_TO_GET_STATUS` when the model is
+   * not loaded or the native request fails.
+   */
+  async coremlPrewarm(
+    options: CoremlPrewarmOptions = {},
+  ): Promise<CoremlReport<CoremlPrewarmResult>> {
+    validateCoremlPrewarmOptions(options);
+    if (this._handle === null || this._activatingHandle !== null) {
+      throw createParakeetError(
+        ERR_CODES.FAILED_TO_GET_STATUS,
+        this._handle === null ? "the model is not loaded" : STILL_LOADING,
+      );
+    }
+    let native: NativeCoremlReport;
+    try {
+      native = await this._binding.coremlPrewarm(this._handle, options);
+    } catch (error) {
+      const normalized = normalizeError(error);
+      throw createParakeetError(
+        ERR_CODES.FAILED_TO_GET_STATUS,
+        normalized.message,
+        error,
+      );
+    }
+    return parseCoremlReport<CoremlPrewarmResult>(native);
   }
 
   /**
@@ -445,6 +542,7 @@ export class ParakeetInterface {
   }
 
   private _submitBufferedJob(job: Record<string, unknown> = {}): number {
+    if (this._activatingHandle !== null) throw new Error(STILL_LOADING);
     const currentJobId = this._nextJobId;
     const input = this._concatBufferedAudio();
     const previousState = this._state;
@@ -659,6 +757,7 @@ export class ParakeetInterface {
     const previousJobId = this._activeJobId;
     const previousState = this._state;
     try {
+      if (this._activatingHandle !== null) throw new Error(STILL_LOADING);
       const accepted = this._binding.runJob(this._handle, data);
       if (!accepted) {
         this._activeJobId = previousJobId;
@@ -685,6 +784,7 @@ export class ParakeetInterface {
 
   startStreaming(config: StreamingConfig = {}): Promise<number> {
     try {
+      if (this._activatingHandle !== null) throw new Error(STILL_LOADING);
       if (this._activeJobId !== null) {
         throw new Error(
           "Cannot start streaming: a job is already active. Call cancel() first.",

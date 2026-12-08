@@ -43,6 +43,9 @@ const PARAKEET_CONFIG_KEYS = [
     "longFormContextFrames",
     "backendsDir",
     "openclCacheDir",
+    "useCoreML",
+    "coremlCacheDir",
+    "coreml",
 ];
 const PARAKEET_STREAMING_OPT_KEYS = [
     "chunkMs",
@@ -124,6 +127,7 @@ class ParakeetDriver {
     validateConfig(params = this.params) {
         (0, options_1.validateParakeetBackend)(params.backend);
         (0, options_1.validateSpeakerAttribution)(params.speakerAttribution);
+        (0, options_1.validateCoremlConfig)(params.useCoreML, params.coremlCacheDir, params.coreml);
         if (params.speakerAttribution && params.streaming) {
             throw new error_1.QvacErrorAddonASRGgml({
                 code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
@@ -187,6 +191,12 @@ class ParakeetDriver {
     }
     getBackendInfo() {
         return this.addon?.getBackendInfo?.() ?? null;
+    }
+    getCoremlStatus() {
+        return this.addon?.getCoremlStatus() ?? null;
+    }
+    async coremlPrewarm(options = {}) {
+        return await this._requireAddon().coremlPrewarm(options);
     }
     run(audio, options = {}) {
         const { includeSpeakerProbabilities, ...other } = options ?? {};
@@ -400,6 +410,9 @@ class ParakeetDriver {
             longFormContextFrames: this.params.longFormContextFrames,
             backendsDir: this.params.backendsDir,
             openclCacheDir: this.params.openclCacheDir,
+            useCoreML: this.params.useCoreML === true,
+            coremlCacheDir: this.params.coremlCacheDir,
+            coreml: this.params.coreml,
         };
     }
     _createAddon(configurationParams) {

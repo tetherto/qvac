@@ -140,18 +140,44 @@ public:
   const std::string& getBackendDescription() const {
     return backend_description_;
   }
-  // Encoder compute backend captured at load(): "coreml" when an Apple Neural
-  // Engine (Core ML) encoder sidecar loaded, else identical to
-  // getBackendName(). It does not track per-call fallback to ggml.
+  // Encoder compute backend captured at load(): the Core ML label (for
+  // example "coreml-ane") when a Core ML encoder or diarizer sidecar was
+  // ready by then, else identical to getBackendName(). Sidecars load in the
+  // background, so this is usually the ggml backend unless coreml.wait is
+  // "construct"; it does not track later loads or per-call fallback (see
+  // the per-job labels in runtimeStats() and coremlStatus()).
   // getEncoderOnCoreml() is the 0/1 mirror surfaced in runtimeStats() and
   // getBackendInfo().
   const std::string& getEncoderBackend() const { return encoder_backend_; }
   int getEncoderOnCoreml() const { return encoder_on_coreml_; }
+
+  // Core ML status of the loaded engines as the engine's JSON: `model` for
+  // this model, `speakerAttribution` for the speaker-attribution diarizer
+  // when one is configured. coremlStatus() returns nullopt while no engine
+  // is loaded, and while load() or unload() holds the engines, so it never
+  // blocks the caller. coremlPrewarm() requests a prewarm group on each
+  // engine and, with `wait`, blocks until every sidecar in it is ready or
+  // has failed; it throws when no engine is loaded.
+  struct CoremlReport {
+    std::string model;
+    std::optional<std::string> speakerAttribution;
+  };
+  std::optional<CoremlReport> coremlStatus() const;
+  CoremlReport coremlPrewarm(pkt::CoremlOptions::Prewarm scope, bool wait);
+
+  // Folds one call's backend label into the job's: the first call sets it,
+  // a call with a different label makes it "mixed".
+  static void foldBackendLabel(std::string& job, const std::string& call);
   bool supportsCacheAwareStreaming() const {
     return supports_cache_aware_streaming_;
   }
   void recordTranscriptionResult(const pkt::EngineResult& result);
   void recordDiarizationResult(const pkt::DiarizationResult& result);
+  // Folds a diarization pass into the job's diarizer label and
+  // coremlPending. recordDiarizationResult() calls it; the speaker-
+  // attribution diarizer's pass records only this, since the job's timings
+  // and encoder counts describe its transcription passes.
+  void recordDiarizerBackend(const pkt::DiarizationResult& result);
   int getStreamingChunkMs() const {
     return resolveStreamingChunkMs(cfg_.modelType, cfg_.streamingChunkMs);
   }
@@ -307,6 +333,8 @@ public:
   // of every key can be unit-tested without a model.
   [[nodiscard]] static pkt::EngineOptions buildEngineOptions(
       const ParakeetConfig& cfg, const std::filesystem::path& ggufPath);
+  [[nodiscard]] static pkt::CoremlOptions
+  buildCoremlOptions(const ParakeetConfig& cfg);
   [[nodiscard]] static pkt::StreamingOptions
   buildAsrStreamingOptions(const ParakeetConfig& cfg, int sampleRate);
   [[nodiscard]] static pkt::SortformerStreamingOptions
@@ -502,6 +530,14 @@ private:
   // Offline transcriptions only: diarization has no TDT decoder.
   int64_t jobTranscriptionCalls_ = 0;
   int64_t jobCoremlDecoderCalls_ = 0;
+  // Per-job backend labels ("ggml", a Core ML label, or "mixed"); empty
+  // until a call of that kind ran in the job. The encoder label covers
+  // offline transcriptions; the diarizer label covers batch diarization
+  // and the speaker-attribution diarizer.
+  std::string jobEncoderBackend_;
+  std::string jobDiarizerBackend_;
+  // A call in the job ran on ggml only because its sidecar was loading.
+  bool jobCoremlPending_ = false;
   // Sortformer streaming: 1 once the v2.1 AOSC speaker cache drove a
   // session, 0 for the v1 sliding window.
   int64_t aoscActive_ = 0;

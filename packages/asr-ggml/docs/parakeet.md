@@ -20,6 +20,7 @@ Snippets assume `fs` and `ASRGgml` are required as in the
 - [TDT streaming](#tdt-streaming)
 - [Options](#options)
 - [Core ML encoder sidecars (Apple)](#core-ml-encoder-sidecars-apple)
+- [Core ML options, status and prewarm](#core-ml-options-status-and-prewarm)
 - [Examples](#examples)
 
 ## Models
@@ -296,12 +297,15 @@ the ggml backend. It is opt-in by presence: at `load()` the engine looks for a
 compiled `<stem>-encoder.mlmodelc` next to the GGUF, where `<stem>` is the GGUF
 name with its quantization suffix stripped, so one sidecar serves every tier
 (`parakeet-tdt-0.6b-v3.q8_0.gguf` and `.f16.gguf` both resolve to
-`parakeet-tdt-0.6b-v3-encoder.mlmodelc`). The NVIDIA models ship without
-sidecars, so a model directory behaves as before until you stage one;
-TranscribePsy publishes its Core ML distribution ready-made (see the table). A
-missing sidecar, an input shape it does not take, or a failed prediction falls
-back to ggml, and `PARAKEET_COREML_DISABLE=1` in the process environment forces
-ggml.
+`parakeet-tdt-0.6b-v3-encoder.mlmodelc`). Sidecars load in the background:
+on macOS a call runs on ggml until its sidecar is ready, on iOS it waits for
+it. The NVIDIA models ship without sidecars, so a model directory behaves as
+before until you stage one, or until `useCoreML` lets the engine build the
+diarizer sidecars it can generate (see
+[Core ML options](#core-ml-options-status-and-prewarm)); TranscribePsy
+publishes its Core ML distribution ready-made (see the table). A missing
+sidecar, an input shape it does not take, or a failed prediction falls back to
+ggml, and `PARAKEET_COREML_DISABLE=1` in the process environment forces ggml.
 
 | Model | Sidecar | Inputs it takes | Runs on ggml instead |
 | --- | --- | --- | --- |
@@ -329,7 +333,9 @@ For standard TDT, fixed-shape exports with `mel_valid_mask` isolate the
 padding on short clips. Legacy single-input sidecars still load and need
 re-exporting to get that padding mask.
 
-Diarizer bundles load on first use, and each capacity costs 190-220 MiB of
+Diarizer bundles load in the background, the smallest capacity from `load()`
+and the others when a call first needs them (`coreml: { prewarm: 'all' }`
+requests every capacity at `load()`). Each capacity costs 190-220 MiB of
 weights. They pay off on base and Pro chips and iOS (1.4-2.7x over Metal on an
 M4). A Max or Ultra GPU is as fast as the Neural Engine (0.70-1.17x on an M3
 Ultra), so leave them out there. `PARAKEET_COREML_DIARIZER_DISABLE=1` ignores
@@ -341,12 +347,16 @@ registry yet: export them with
 [Parakeet backends guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/backends.md#core-ml-diarizer-sidecars)
 gives the commands and the measured speedups.
 
-`getBackendInfo().encoderOnCoreml` (with `encoderBackend: 'coreml'`) and
-`RuntimeStats.encoderOnCoreml` report that a sidecar loaded at `load()`, not
-that a given call ran on it: an EOU input of another length, a Unified
-`runStreaming()` session, or a failed prediction still runs the encoder on
-ggml with the flag set. For what a job actually did, read
-`RuntimeStats.encoderUsedCoreml`: `1` when every offline ASR transcription and
+`getBackendInfo().encoderOnCoreml` (with `encoderBackend` set to the sidecar's
+label, such as `'coreml-ane'`) and `RuntimeStats.encoderOnCoreml` report that
+a sidecar was ready when `load()` returned, not that a given call ran on it:
+an EOU input of another length, a Unified `runStreaming()` session, or a
+failed prediction still runs the encoder on ggml with the flag set. Because
+sidecars load in the background, they are usually `false` and the ggml
+backend right after `load()`; `getCoremlStatus()` reports the live state. For
+what a job actually did, read `RuntimeStats.encoderBackend` and
+`diarizerBackend` (see [Core ML options](#core-ml-options-status-and-prewarm))
+or `RuntimeStats.encoderUsedCoreml`: `1` when every offline ASR transcription and
 batch diarization in the job ran its encoder on Core ML, `0` when any ran on
 ggml, such as a diarization longer than every staged diarizer bundle. A
 speaker-attributed job counts its transcription passes.
@@ -377,6 +387,89 @@ saves their memory and leaves no ggml fallback. Export its sidecars with
 `other` and `gate`) and `export-decoder-coreml-ane.py`; the
 [full-EU Core ML guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/transcribepsy-eu-coreml.md)
 has the commands for every bundle, the decoder policy and the measurements.
+
+## Core ML options, status and prewarm
+
+Three `parakeetConfig` keys control Core ML on Apple builds; other platforms
+accept and ignore them.
+
+```javascript
+const model = new ASRGgml({
+  files: { model: './models/nemotron-3-diarization.gguf' },
+  config: {
+    engine: 'parakeet',
+    parakeetConfig: {
+      useCoreML: true,
+      coremlCacheDir: '/path/to/app/cache/coreml',
+      coreml: { prewarm: 'all' }
+    }
+  }
+})
+```
+
+- `useCoreML` (default `false`): `true` lets the engine generate the sidecars
+  it can build from the GGUF (Nemotron 3 Diarization and Sortformer v2.1
+  diarizers) in the background, into `coremlCacheDir`. The first `load()`
+  then runs on ggml while generation runs, and later loads use the cached
+  sidecars. Without it nothing is generated, but a sidecar next to the GGUF or
+  already in the cache directory is still used.
+- `coremlCacheDir`: where generated and cached sidecars live. Unset, the
+  engine reads `QVAC_COREML_CACHE_DIR`; with neither, nothing is generated.
+- `coreml`: the engine's other Core ML options. Each one is optional, and an
+  unset one keeps the engine default (or its environment variable).
+
+| `coreml` key | Values | Engine default |
+| --- | --- | --- |
+| `use` | `'auto'` runs sidecars once ready; `'off'` stays on ggml; `'require'` waits for each call's sidecar and throws instead of falling back to ggml | `'auto'`; `PARAKEET_COREML_STRICT=1` gives `'require'` |
+| `generate` | `'never'`, `'background'`. `'background'` needs `useCoreML: true` | `'background'` with `useCoreML`, else `'never'` |
+| `wait` | `'none'` never blocks; `'construct'` makes `load()` wait until the sidecars requested at load are ready or have failed; `'call'` makes each call wait for its sidecar | `'none'` on macOS, `'call'` on iOS |
+| `prewarm` | `'none'`, `'minimal'` (the encoder and the smallest diarizer capacity), `'predicted'` (the minimal set; each call requests what it needs), `'all'` (every diarizer capacity) | `'predicted'` |
+| `computeUnits` | `'all'`, `'cpu_and_ane'`, `'cpu_and_gpu'`, `'cpu_only'` | each sidecar's own; `PARAKEET_COREML_COMPUTE_UNITS` |
+| `strictWaitMs` | non-negative integer: how long `'require'` waits for a sidecar | unbounded |
+| `memoryBudgetBytes` | non-negative integer: the bytes a fit was assessed against | no memory-based degrade |
+
+`PARAKEET_COREML_DISABLE=1` still overrides every option. The `prewarm` and
+`prewarmAudioSeconds` keys are a separate ggml warm-up pass at `load()`; they
+do not request Core ML sidecars.
+
+`getCoremlStatus()` returns the engine's live Core ML status, or `null`
+before `load()`, while it runs, and after `unload()`. `model` is the loaded
+model's status, and `speakerAttribution` the diarizer's when
+`speakerAttribution` is configured. Each lists its sidecars with their
+`state` (`queued`, `loading`, `ready`, `failed`, `retired`, ...), `route`
+(`prebuilt`, `cached`, `generated` or `none`) and compute label:
+
+```javascript
+await model.load()
+const status = model.getCoremlStatus()
+// { model: { schema: 1, engine: 'parakeet', cache_dir: '...',
+//            stages: [{ stage: 'diarizer-358', state: 'loading', ... }] } }
+```
+
+`coremlPrewarm({ scope, wait })` requests sidecars after `load()` on a worker
+thread. `scope` is `'minimal'`, `'predicted'` or `'all'` (default `'all'`;
+`'none'` requests nothing), and with `wait: true` it resolves only once every
+requested sidecar is ready or has failed. It resolves with each engine's group
+result (`success`, `nothing_to_prepare`, and the final state of each sidecar),
+in the same `{ model, speakerAttribution? }` shape. Other engines reject it
+with `NOT_SUPPORTED`, and their `getCoremlStatus()` returns `null`.
+
+```javascript
+const { model: result } = await model.coremlPrewarm({ scope: 'all', wait: true })
+if (!result.success) console.warn('some sidecars failed', result.slots)
+```
+
+After an offline job, `response.stats` reports where the job ran:
+
+- `encoderBackend`: offline ASR only. `'ggml'`, a Core ML label
+  (`'coreml-ane'`, `'coreml-all'`, `'coreml-cpu-gpu'`, `'coreml-cpu'`), or
+  `'mixed'` when the job's calls or windows ran on both.
+- `diarizerBackend`: batch diarization and speaker-attributed jobs, with the
+  same labels.
+- `coremlPending`: present with either label. `1` when a call ran on ggml only
+  because its sidecar was still loading or being generated, else `0`.
+
+Streaming jobs carry none of the three.
 
 ## Examples
 

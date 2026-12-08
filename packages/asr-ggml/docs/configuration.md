@@ -102,6 +102,7 @@ key is documented inline there, and any key outside it throws
 | Speaker-attributed batch ASR | `speakerAttribution: { modelPath, mergeSameSpeaker?, minSegmentMs?, padSegmentMs? }`; see [text per speaker turn](parakeet.md#text-per-speaker-turn) for its native defaults |
 | Engine | `prewarm`, `prewarmAudioSeconds`, `longFormWindowFrames`, `longFormContextFrames` |
 | Backends | `backendsDir`, `openclCacheDir` |
+| Core ML (Apple) | `useCoreML`, `coremlCacheDir`, `coreml: { use?, generate?, wait?, computeUnits?, prewarm?, strictWaitMs?, memoryBudgetBytes? }`; see [Core ML options](parakeet.md#core-ml-options-status-and-prewarm) |
 
 The `streamingSpkCache*` / `streamingFifoLen` /
 `streamingChunk{Left,Right}ContextMs` defaults follow the loaded model's

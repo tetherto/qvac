@@ -52,6 +52,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **GPU and Core ML:** Metal, Vulkan, CUDA and OpenCL come with the shared
   `@qvac/fabric` runtime, and optional Core ML sidecars run encoders on the
   Apple Neural Engine. See [GPU and backends](docs/gpu-and-backends.md).
+  Parakeet's `useCoreML` option builds missing diarizer sidecars in the
+  background, and `getCoremlStatus()` reports their state. See
+  [Core ML options](docs/parakeet.md#core-ml-options-status-and-prewarm).
 - **Memory preflight:** `assessFit()` projects whether a load fits in the
   memory free right now, before the model is downloaded.
   See [Assessing fit](docs/assessing-fit.md).

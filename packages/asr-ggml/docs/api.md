@@ -24,7 +24,7 @@ Every verb has one signature and one meaning regardless of engine.
 | Member | Description |
 | --- | --- |
 | `new ASRGgml({ files, config?, engine?, enableStats?, logger?, exclusiveRun? })` | Resolves the engine, validates model files and the engine config vocabulary. Throws on any problem — nothing is deferred to `load()`. |
-| `load()` | Creates the native instance and activates the model. Calling it on a loaded instance unloads first. Throws `INSTANCE_DESTROYED` after `destroy()`. |
+| `load()` | Creates the native instance and activates the model. Calling it on a loaded instance unloads first. Throws `INSTANCE_DESTROYED` after `destroy()`. Parakeet builds its engine on a worker thread, so the event loop keeps running during the load. |
 | `run(audio, options?)` | Batch transcription. Returns a `QvacResponse`; drain it with `onUpdate(cb)` (push) or `iterate()` (pull). `options` (`hotwords`, `prompt`, `maxNewTokens`) is moss-transcribe only; the other engines reject a non-empty object. |
 | `runStreaming(audio, opts?)` | Duplex/VAD-segmented streaming. Resolves once the native session is open; `opts` is the engine's streaming vocabulary. |
 | `reload(newConfig?)` | Applies an engine-scoped partial config in place where possible. Rejects with `NOT_SUPPORTED` (6019) on an engine whose driver has no native reload. |
@@ -35,6 +35,8 @@ Every verb has one signature and one meaning regardless of engine.
 | `getState()` | `{ configLoaded, weightsLoaded, destroyed }`. |
 | `getEngineType()` | `'whisper'` \| `'parakeet'` \| `'moss-transcribe'`. |
 | `getBackendInfo()` | `BackendInfo` or `null` before `load()`. Parakeet reports `supportsCacheAwareStreaming` for the loaded checkpoint. |
+| `getCoremlStatus()` | Parakeet: the live Core ML status, `{ model, speakerAttribution? }`, or `null` before `load()` completes and after `unload()`. `null` on the other engines. See [Core ML options](parakeet.md#core-ml-options-status-and-prewarm). |
+| `coremlPrewarm({ scope?, wait? })` | Parakeet: requests Core ML sidecars after `load()` and resolves with each engine's group result. Rejects with `NOT_SUPPORTED` (6019) on the other engines. |
 | `pause()` / `unpause()` | Always reject with `NOT_SUPPORTED` (6019). No engine implements a correct pause/resume. |
 
 ## Constructor options

@@ -296,6 +296,16 @@ void ParakeetModel::validateConfig(const ParakeetConfig& cfg) {
   if (!std::isfinite(cfg.streamingEnergyVadThresholdDb)) {
     throwInvalidConfig("streamingEnergyVadThresholdDb must be finite");
   }
+  if (!cfg.useCoreML &&
+      cfg.coreml.generate == pkt::CoremlOptions::Generate::background) {
+    throwInvalidConfig("coreml.generate 'background' requires useCoreML: true");
+  }
+  if (cfg.coreml.strict_wait_ms.value_or(0) < 0) {
+    throwInvalidConfig("coreml.strictWaitMs must be non-negative");
+  }
+  if (cfg.coreml.memory_budget_bytes.value_or(0) < 0) {
+    throwInvalidConfig("coreml.memoryBudgetBytes must be non-negative");
+  }
 }
 
 float ParakeetModel::resolveDiarizationThreshold(const ParakeetConfig& cfg) {
@@ -333,7 +343,26 @@ pkt::EngineOptions ParakeetModel::buildEngineOptions(
   eopts.prewarm_audio_seconds = cfg.prewarmAudioSeconds;
   eopts.long_form_window_frames = cfg.longFormWindowFrames;
   eopts.long_form_context_frames = cfg.longFormContextFrames;
+  eopts.coreml = buildCoremlOptions(cfg);
   return eopts;
+}
+
+pkt::CoremlOptions
+ParakeetModel::buildCoremlOptions(const ParakeetConfig& cfg) {
+  pkt::CoremlOptions coreml = cfg.coreml;
+  // An empty directory leaves cache_dir unset, so the engine still falls
+  // back to QVAC_COREML_CACHE_DIR.
+  if (!cfg.coremlCacheDir.empty())
+    coreml.cache_dir = cfg.coremlCacheDir;
+  // useCoreML is the only switch for generation: with it the engine builds
+  // missing sidecars in the background unless coreml.generate says never;
+  // without it nothing is generated, and prebuilt or cached sidecars are
+  // still used.
+  if (!cfg.useCoreML)
+    coreml.generate = pkt::CoremlOptions::Generate::never;
+  else if (coreml.generate == pkt::CoremlOptions::Generate::unset)
+    coreml.generate = pkt::CoremlOptions::Generate::background;
+  return coreml;
 }
 
 pkt::SortformerStreamingOptions ParakeetModel::buildSortformerStreamingOptions(
@@ -734,6 +763,9 @@ void ParakeetModel::reset() {
   jobCoremlEncoderCalls_ = 0;
   jobTranscriptionCalls_ = 0;
   jobCoremlDecoderCalls_ = 0;
+  jobEncoderBackend_.clear();
+  jobDiarizerBackend_.clear();
+  jobCoremlPending_ = false;
   cancelGeneration_.store(0, std::memory_order_relaxed);
   activeGeneration_.store(0, std::memory_order_relaxed);
 }
@@ -988,11 +1020,13 @@ ParakeetModel::runAttributedProcess(const Input& input, float offset) {
       sample_rate_,
       options,
       [&] {
-        return diarizer->diarize_samples(
+        auto result = diarizer->diarize_samples(
             input.data(),
             static_cast<int>(input.size()),
             sample_rate_,
             options.diarization);
+        recordDiarizerBackend(result);
+        return result;
       },
       [&](std::span<const float> slice) {
         auto result = asr->transcribe_samples(
@@ -1019,6 +1053,8 @@ void ParakeetModel::recordTranscriptionResult(const pkt::EngineResult& result) {
   ++jobTranscriptionCalls_;
   if (result.decoder_used_coreml)
     ++jobCoremlDecoderCalls_;
+  foldBackendLabel(jobEncoderBackend_, result.encoder_backend);
+  jobCoremlPending_ = jobCoremlPending_ || result.coreml_pending;
 }
 
 void ParakeetModel::recordDiarizationResult(
@@ -1031,6 +1067,59 @@ void ParakeetModel::recordDiarizationResult(
   ++jobEncoderCalls_;
   if (result.encoder_used_coreml)
     ++jobCoremlEncoderCalls_;
+  recordDiarizerBackend(result);
+}
+
+void ParakeetModel::recordDiarizerBackend(
+    const pkt::DiarizationResult& result) {
+  foldBackendLabel(jobDiarizerBackend_, result.encoder_backend);
+  jobCoremlPending_ = jobCoremlPending_ || result.coreml_pending;
+}
+
+void ParakeetModel::foldBackendLabel(
+    std::string& job, const std::string& call) {
+  if (job.empty())
+    job = call;
+  else if (job != call)
+    job = "mixed";
+}
+
+std::optional<ParakeetModel::CoremlReport> ParakeetModel::coremlStatus() const {
+  // try_lock: load() holds the mutex for the whole engine construction,
+  // which can wait for Core ML (coreml.wait "construct"); a status query
+  // must not block behind it.
+  std::unique_lock<std::mutex> lock(engine_mutex_, std::try_to_lock);
+  if (!lock.owns_lock() || !engine_)
+    return std::nullopt;
+  CoremlReport report;
+  report.model = engine_->coreml_status_json();
+  if (attribution_engine_)
+    report.speakerAttribution = attribution_engine_->coreml_status_json();
+  return report;
+}
+
+ParakeetModel::CoremlReport
+ParakeetModel::coremlPrewarm(pkt::CoremlOptions::Prewarm scope, bool wait) {
+  pkt::Engine* engine = nullptr;
+  pkt::Engine* diarizer = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(engine_mutex_);
+    engine = engine_.get();
+    diarizer = attribution_engine_.get();
+  }
+  if (engine == nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InternalError,
+        "coremlPrewarm: the Parakeet engine is not loaded");
+  }
+  // Called outside the mutex, so cancel() can still reach the engines and
+  // interrupt a waiting prewarm. The caller keeps this model (and so the
+  // engines) alive until the call returns.
+  CoremlReport report;
+  report.model = engine->coreml_prewarm(scope, wait);
+  if (diarizer != nullptr)
+    report.speakerAttribution = diarizer->coreml_prewarm(scope, wait);
+  return report;
 }
 
 std::string ParakeetModel::runSortformerProcess(
@@ -1526,6 +1615,16 @@ RuntimeStats ParakeetModel::runtimeStats() const {
         "decoderUsedCoreml",
         static_cast<int64_t>(
             jobCoremlDecoderCalls_ == jobTranscriptionCalls_ ? 1 : 0));
+  }
+  // Per-job backend labels: "ggml", a Core ML label ("coreml-ane",
+  // "coreml-all", ...) or "mixed", present once a call of that kind ran.
+  if (!jobEncoderBackend_.empty())
+    stats.emplace_back("encoderBackend", jobEncoderBackend_);
+  if (!jobDiarizerBackend_.empty())
+    stats.emplace_back("diarizerBackend", jobDiarizerBackend_);
+  if (!jobEncoderBackend_.empty() || !jobDiarizerBackend_.empty()) {
+    stats.emplace_back(
+        "coremlPending", static_cast<int64_t>(jobCoremlPending_ ? 1 : 0));
   }
   if (isDiarization()) {
     stats.emplace_back("aoscActive", aoscActive_);

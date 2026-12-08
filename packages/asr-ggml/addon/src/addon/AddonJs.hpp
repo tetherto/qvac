@@ -37,6 +37,7 @@
 #include <inference-addon-cpp/handlers/OutputHandler.hpp>
 #include <inference-addon-cpp/queue/OutputCallbackJs.hpp>
 #include <js.h>
+#include <parakeet/coreml_exit.h>
 #include <parakeet/fit.h>
 #include <parakeet/log.h>
 #include <parakeet/moss_transcribe_fit.h>
@@ -405,6 +406,13 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
 
   installNativeLogForwarderOnce();
 
+  // Parakeet loads its engine on a worker thread (see activate below), so
+  // libqvac-parakeet cannot arm its Core ML exit guard by itself. Arm it
+  // here, on the JS thread: when that is the process's main thread, exit()
+  // waits for a running Core ML compile or load instead of crashing in the
+  // frameworks. Elsewhere (BareKit) it returns false and does nothing.
+  (void)::parakeet::coreml_arm_exit_guard();
+
   JsArgsParser args(env, info);
   auto configurationParams = args.getJsObject(1, "configurationParams");
 
@@ -474,6 +482,105 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
         });
   }
   return JsInterface::createInstance(env, std::move(addon));
+}
+JSCATCH
+
+// ── activate ─────────────────────────────────────────────────────────────
+//
+// Parakeet builds its engine (GGUF parse, weight upload, Core ML sidecar
+// planning, and with coreml.wait "construct" the sidecar loads) on a
+// JsAsyncTask worker and returns a Promise, so the JS event loop keeps
+// running during the load. ParakeetModel already defers that work to
+// IModelAsyncLoad::waitForLoadInitialization(), which AddonCpp::activate()
+// calls. Whisper and MOSS-Transcribe keep the framework's synchronous
+// activate and return undefined.
+
+inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
+  if (dynamic_cast<parakeet::ParakeetModel*>(&instance.addonCpp->model.get()) ==
+      nullptr) {
+    instance.addonCpp->activate();
+    return nullptr;
+  }
+  return js::JsAsyncTask::run(
+      env, [addonCpp = instance.addonCpp]() { addonCpp->activate(); });
+}
+JSCATCH
+
+// ── Core ML status and prewarm (Parakeet) ────────────────────────────────
+//
+// Both return the engine's JSON as strings, which the JS driver parses:
+// `{ model, speakerAttribution? }`, the second for the speaker-attribution
+// diarizer when one is configured.
+
+inline js_value_t* coremlReportObject(
+    js_env_t* env, const parakeet::ParakeetModel::CoremlReport& r) {
+  auto result = js::Object::create(env);
+  result.setProperty(env, "model", js::String::create(env, r.model));
+  if (r.speakerAttribution) {
+    result.setProperty(
+        env,
+        "speakerAttribution",
+        js::String::create(env, *r.speakerAttribution));
+  }
+  return result;
+}
+
+// Returns null for engines without Core ML runtime status (Whisper,
+// MOSS-Transcribe) and while the Parakeet engine is not loaded, including
+// during activate(). Never blocks the JS thread.
+inline js_value_t*
+getCoremlStatus(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
+  auto* parakeetModel =
+      dynamic_cast<parakeet::ParakeetModel*>(&instance.addonCpp->model.get());
+  std::optional<parakeet::ParakeetModel::CoremlReport> report;
+  if (parakeetModel != nullptr)
+    report = parakeetModel->coremlStatus();
+  if (!report) {
+    js_value_t* nullValue = nullptr;
+    JS(js_get_null(env, &nullValue));
+    return nullValue;
+  }
+  return coremlReportObject(env, *report);
+}
+JSCATCH
+
+// `{ scope, wait }`: scope is "none" | "minimal" | "predicted" | "all"
+// (default "all"); with wait (default false) the Promise settles once every
+// requested sidecar is ready or has failed. Runs on a JsAsyncTask worker.
+inline js_value_t* coremlPrewarm(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  AddonJs& instance = JsInterface::getInstance(env, args.get(0, "instance"));
+  if (dynamic_cast<parakeet::ParakeetModel*>(&instance.addonCpp->model.get()) ==
+      nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "coremlPrewarm is supported by the parakeet engine only");
+  }
+  auto options = args.getJsObject(1, "options");
+  const auto scope = parakeet::parseCoremlPrewarm(
+      options.getOptionalPropertyAs<js::String, std::string>(env, "scope")
+          .value_or("all"));
+  const bool wait =
+      options.getOptionalPropertyAs<js::Boolean, bool>(env, "wait")
+          .value_or(false);
+  return js::JsAsyncTask::run(
+      env,
+      [addonCpp = instance.addonCpp, scope, wait]() {
+        auto& model =
+            dynamic_cast<parakeet::ParakeetModel&>(addonCpp->model.get());
+        return model.coremlPrewarm(scope, wait);
+      },
+      coremlReportObject);
 }
 JSCATCH
 

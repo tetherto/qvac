@@ -47,8 +47,12 @@ auto qvac_asr_ggml_exports(js_env_t* env, js_value_t* exports)
   V("startStreaming", qvac::asrggml::addon_js::startStreaming)
   V("appendStreamingAudio", qvac::asrggml::addon_js::appendStreamingAudio)
   V("endStreaming", qvac::asrggml::addon_js::endStreaming)
+  V("getCoremlStatus", qvac::asrggml::addon_js::getCoremlStatus)
+  V("coremlPrewarm", qvac::asrggml::addon_js::coremlPrewarm)
   V("loadWeights", qvac_lib_inference_addon_cpp::JsInterface::loadWeights)
-  V("activate", qvac_lib_inference_addon_cpp::JsInterface::activate)
+  // Replaces the framework's synchronous activate: Parakeet loads on a
+  // JsAsyncTask worker and returns a Promise.
+  V("activate", qvac::asrggml::addon_js::activate)
   V("cancel", qvac::asrggml::addon_js::cancelWithStreaming)
   V("destroyInstance", qvac::asrggml::addon_js::destroyInstanceWithStreaming)
   V("setLogger", qvac_lib_inference_addon_cpp::JsInterface::setLogger)

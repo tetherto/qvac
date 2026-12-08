@@ -42,6 +42,8 @@ std::string findStatStr(
   for (const auto& [k, v] : stats) {
     if (k != key)
       continue;
+    if (const auto* text = std::get_if<std::string>(&v))
+      return *text;
     if (std::holds_alternative<int64_t>(v))
       return std::to_string(std::get<int64_t>(v));
     return std::to_string(std::get<double>(v));
@@ -75,7 +77,7 @@ bool hasStatKey(
 // shipping CTC / TDT / RNN-T / EOU / Sortformer GGUFs is fine; the tests don't
 // care which engine is loaded). Falls back to an empty string so the
 // guarded tests can skip cleanly when no model is available.
-std::string gguf_test_path() {
+std::string ggufTestPath() {
   if (const char* env = std::getenv("QVAC_TEST_GGUF"))
     return env;
   return "";
@@ -83,7 +85,7 @@ std::string gguf_test_path() {
 
 // Read a file into a vector<uint8_t>. Used to exercise the
 // setWeightsForFile() byte-buffer path with real GGUF bytes.
-std::vector<uint8_t> read_file_bytes(const std::filesystem::path& p) {
+std::vector<uint8_t> readFileBytes(const std::filesystem::path& p) {
   std::ifstream f(p, std::ios::binary);
   if (!f)
     return {};
@@ -122,6 +124,22 @@ pkt::EngineResult makeDecodedResult(bool decoderUsedCoreml) {
 pkt::DiarizationResult makeDiarizationResult(bool usedCoreml) {
   pkt::DiarizationResult result;
   result.encoder_used_coreml = usedCoreml;
+  return result;
+}
+
+pkt::EngineResult
+makeLabelledResult(const std::string& backend, bool pending = false) {
+  pkt::EngineResult result;
+  result.encoder_backend = backend;
+  result.coreml_pending = pending;
+  return result;
+}
+
+pkt::DiarizationResult
+makeLabelledDiarization(const std::string& backend, bool pending = false) {
+  pkt::DiarizationResult result;
+  result.encoder_backend = backend;
+  result.coreml_pending = pending;
   return result;
 }
 
@@ -538,6 +556,78 @@ TEST_F(ParakeetModelTest, EncoderUsedCoremlStartsOverForEachJob) {
   EXPECT_FALSE(hasStatKey(m.runtimeStats(), "encoderUsedCoreml"));
 }
 
+TEST_F(ParakeetModelTest, BackendLabelsAbsentBeforeAnyCall) {
+  ParakeetModel m(cfg);
+  const auto stats = m.runtimeStats();
+  EXPECT_FALSE(hasStatKey(stats, "encoderBackend"));
+  EXPECT_FALSE(hasStatKey(stats, "diarizerBackend"));
+  EXPECT_FALSE(hasStatKey(stats, "coremlPending"));
+}
+
+TEST_F(ParakeetModelTest, EncoderBackendReportsTheLabelEveryCallShared) {
+  ParakeetModel m(cfg);
+  m.recordTranscriptionResult(makeLabelledResult("coreml-ane"));
+  m.recordTranscriptionResult(makeLabelledResult("coreml-ane"));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_EQ(findStatStr(stats, "encoderBackend"), "coreml-ane");
+  EXPECT_FALSE(hasStatKey(stats, "diarizerBackend"));
+  ASSERT_TRUE(hasStatKey(stats, "coremlPending"));
+  EXPECT_EQ(findStatInt(stats, "coremlPending"), 0);
+}
+
+TEST_F(ParakeetModelTest, EncoderBackendIsMixedWhenASidecarWasPending) {
+  ParakeetModel m(cfg);
+  m.recordTranscriptionResult(makeLabelledResult("ggml", true));
+  m.recordTranscriptionResult(makeLabelledResult("coreml-ane"));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_EQ(findStatStr(stats, "encoderBackend"), "mixed");
+  EXPECT_EQ(findStatInt(stats, "coremlPending"), 1);
+}
+
+TEST_F(ParakeetModelTest, DiarizerBackendIsReportedApartFromTheEncoder) {
+  ParakeetModel m(cfg);
+  m.recordDiarizationResult(makeLabelledDiarization("coreml-all"));
+  m.recordTranscriptionResult(makeLabelledResult("ggml"));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_EQ(findStatStr(stats, "diarizerBackend"), "coreml-all");
+  EXPECT_EQ(findStatStr(stats, "encoderBackend"), "ggml");
+  EXPECT_EQ(findStatInt(stats, "coremlPending"), 0);
+}
+
+TEST_F(ParakeetModelTest, CoremlPendingReportedForDiarizationAlone) {
+  ParakeetModel m(cfg);
+  m.recordDiarizationResult(makeLabelledDiarization("ggml", true));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_EQ(findStatStr(stats, "diarizerBackend"), "ggml");
+  EXPECT_FALSE(hasStatKey(stats, "encoderBackend"));
+  EXPECT_EQ(findStatInt(stats, "coremlPending"), 1);
+}
+
+TEST_F(ParakeetModelTest, BackendLabelsStartOverForEachJob) {
+  ParakeetModel m(cfg);
+  m.recordDiarizationResult(makeLabelledDiarization("ggml", true));
+  m.recordTranscriptionResult(makeLabelledResult("ggml", true));
+  ASSERT_TRUE(hasStatKey(m.runtimeStats(), "coremlPending"));
+
+  m.process(std::any(ParakeetModel::Input(4000, 0.0f)));
+
+  const auto stats = m.runtimeStats();
+  EXPECT_FALSE(hasStatKey(stats, "encoderBackend"));
+  EXPECT_FALSE(hasStatKey(stats, "diarizerBackend"));
+  EXPECT_FALSE(hasStatKey(stats, "coremlPending"));
+}
+
+TEST_F(ParakeetModelTest, CoremlStatusIsEmptyBeforeLoad) {
+  ParakeetModel m(cfg);
+  EXPECT_FALSE(m.coremlStatus().has_value());
+  EXPECT_ANY_THROW(
+      (void)m.coremlPrewarm(pkt::CoremlOptions::Prewarm::all, false));
+}
+
 TEST_F(ParakeetModelTest, EncoderOnCoremlKeepsReportingLoadStatus) {
   ParakeetModel m(cfg);
   m.recordTranscriptionResult(makeEngineResult(true));
@@ -626,12 +716,12 @@ TEST(ParakeetStaticHelpers, PreprocessAudioDataRejectsUnknownFormat) {
 // ─────────────────────────────────────────────────────────────────────
 
 TEST_F(ParakeetModelTest, GgufLoadAndProcessRealAudioIfAvailable) {
-  const auto path = gguf_test_path();
+  const auto path = ggufTestPath();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
   }
   ParakeetModel m(cfg);
-  auto bytes = read_file_bytes(path);
+  auto bytes = readFileBytes(path);
   ASSERT_FALSE(bytes.empty());
 
   m.set_weights_for_file(
@@ -651,12 +741,12 @@ TEST_F(ParakeetModelTest, GgufLoadAndProcessRealAudioIfAvailable) {
 }
 
 TEST_F(ParakeetModelTest, GgufStreambufOverloadIfAvailable) {
-  const auto path = gguf_test_path();
+  const auto path = ggufTestPath();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
   }
   ParakeetModel m(cfg);
-  auto bytes = read_file_bytes(path);
+  auto bytes = readFileBytes(path);
   ASSERT_FALSE(bytes.empty());
 
   auto sb = std::make_unique<TestStreamBuf>(std::move(bytes));
@@ -672,7 +762,7 @@ TEST_F(ParakeetModelTest, GgufStreambufOverloadIfAvailable) {
 // sanitizer build cpp:tests uses, that is a heap-use-after-free; any GGUF
 // works, since every model type opens a streaming session.
 TEST_F(ParakeetModelTest, GgufCancelRacesStreamingSessionLifecycleIfAvailable) {
-  const auto path = gguf_test_path();
+  const auto path = ggufTestPath();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
   }
@@ -710,7 +800,7 @@ TEST_F(ParakeetModelTest, GgufCancelRacesStreamingSessionLifecycleIfAvailable) {
 // An engine failure leaves process() as InferenceFailed, which the
 // scheduler reports on the job's error channel, and the model stays usable.
 TEST_F(ParakeetModelTest, GgufEngineFailureThrowsInferenceFailedIfAvailable) {
-  const auto path = gguf_test_path();
+  const auto path = ggufTestPath();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
   }
@@ -742,7 +832,7 @@ TEST_F(ParakeetModelTest, GgufEngineFailureThrowsInferenceFailedIfAvailable) {
 // fails, instead of completing with partial output, and the next run gets a
 // fresh session.
 TEST_F(ParakeetModelTest, GgufStreamingTailDecodeFailureFailsRunIfAvailable) {
-  const auto path = gguf_test_path();
+  const auto path = ggufTestPath();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
   }
@@ -779,7 +869,7 @@ TEST_F(ParakeetModelTest, GgufStreamingTailDecodeFailureFailsRunIfAvailable) {
 // session call while another thread unloads. unload() destroys the session,
 // so it must wait until cancel() is done with it.
 TEST_F(ParakeetModelTest, GgufUnloadWaitsForInFlightSessionCancelIfAvailable) {
-  const auto path = gguf_test_path();
+  const auto path = ggufTestPath();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
   }
