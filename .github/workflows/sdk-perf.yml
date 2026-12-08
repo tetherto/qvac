@@ -1,7 +1,7 @@
 name: SDK perf
 
 # SDK perf check (packages/sdk-e2e/perf/README.md): nightly A/B of main against @qvac/sdk@latest and an A/A of the
-# release.
+# release. sdk-e2e.yml dispatches one A/B per SDK release PR, which gets the qvac/sdk-perf status.
 on:
   schedule:
     - cron: "0 1 * * *"
@@ -15,6 +15,12 @@ on:
       baseline:
         description: "@qvac/sdk version or dist-tag to compare against"
         default: latest
+      pr:
+        description: Release PR to report qvac/sdk-perf on; set by sdk-e2e.yml
+        default: ""
+      sha:
+        description: Commit to measure, the PR head; empty measures this ref
+        default: ""
 
 permissions:
   contents: read
@@ -23,8 +29,9 @@ permissions:
 cache-mode: read
 
 concurrency:
-  group: sdk-perf-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: sdk-perf-${{ inputs.pr || format('{0}-{1}', github.event_name, github.ref) }}
+  # A release PR's newer head replaces its older run.
+  cancel-in-progress: ${{ inputs.pr != '' }}
 
 jobs:
   runner_names:
@@ -59,6 +66,7 @@ jobs:
 
       - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
+          ref: ${{ inputs.sha || github.sha }}
           path: src
           persist-credentials: "false"
 
@@ -104,6 +112,43 @@ jobs:
             src/packages/sdk-e2e/perf-out/*.md
           retention-days: "90"
           if-no-files-found: warn
+
+  status:
+    needs: perf
+    # Also on cancel (a newer head, a manual cancel, a GPU job that never got a runner): error lets the PR's next e2e
+    # measure the head again.
+    if: ${{ always() && inputs.pr != '' && inputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        continue-on-error: true
+        with:
+          pattern: sdk-perf-ab-*
+          path: verdicts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          RESULT: ${{ needs.perf.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # A green job can still hold report-only regressions or runtimes too noisy to measure.
+          notes=$( (find verdicts -name verdict.json -exec cat {} + 2>/dev/null || true) | jq -rs '
+            ([.[].inconclusive[]] | unique) as $i
+            | ([.[].runtimes[].metrics[]? | select(.state == "regression" and (.red | not))] | length) as $r
+            | [if $r > 0 then "\($r) report-only regressions" else empty end,
+               if ($i | length) > 0 then "inconclusive: \($i | join(", "))" else empty end] | join("; ")')
+          state=success; description="No regression${notes:+; $notes}"
+          [ "$RESULT" = success ] || { state=failure; description="Regression or failed run: see the summary"; }
+          # A measurement whose verdicts cannot be read has nothing to report.
+          [ "$RESULT" != success ] || [ -n "$(find verdicts -name verdict.json 2>/dev/null)" ] ||
+            { state=error; description="No verdict found: re-run the PR's e2e to measure again"; }
+          [ "$RESULT" != cancelled ] || { state=error; description="Cancelled: re-run the PR's e2e to measure again"; }
+          # GitHub rejects a status description over 140 characters.
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=qvac/sdk-perf \
+            -f description="${description:0:140}" -f target_url="$RUN_URL" > /dev/null
 
   notify-on-failure:
     name: Open or update tracking issue
