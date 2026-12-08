@@ -66,6 +66,7 @@ add_executable(
   test_job_cancel_registry.cpp
   test_parse_unsigned.cpp
   test_app_memory_budget.cpp
+  test_fit_row_usage.cpp
   test_json_depth.cpp
   test_parallel_ceiling.cpp
   test_finetune_cancel_action.cpp
