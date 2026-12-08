@@ -179,6 +179,15 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { ctxSize: 4096, tools: true }
   },
 
+  // Pythonic tool calls (LFM2): the `llm-dspark` file, so no leg downloads more.
+  'tools-pythonic': {
+    on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
+    modelSrc:
+      'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+    type: 'llamacpp-completion',
+    config: { ctxSize: 4096, tools: true }
+  },
+
   'tools-gemma4': {
     on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
     constant: { $const: 'GEMMA4_2B_MULTIMODAL_Q4_K_M' },
