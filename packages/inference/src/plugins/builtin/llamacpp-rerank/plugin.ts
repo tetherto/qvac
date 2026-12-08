@@ -1,4 +1,4 @@
-import { Reranker } from '@qvac/embed-llamacpp'
+import { Reranker, assessFit as embedAssessFit } from '@qvac/embed-llamacpp'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import {
   definePlugin,
@@ -15,6 +15,7 @@ import { isMobile } from '@/runtime/state'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
 import { getFirstShardPath } from '@/utils/shard-utils'
 import { rerank } from './ops/rerank'
+import { rerankFitRequest } from './fit'
 import { transformRerankConfig } from './helpers'
 
 function createRerankModel(params: CreateModelParams): Reranker {
@@ -42,6 +43,8 @@ export const rerankPlugin = definePlugin({
   addonPackage: ADDON_EMBEDDING,
   loadConfigSchema: rerankConfigSchema,
   createModel: (params) => ({ model: createRerankModel(params) }),
+  fitRequest: rerankFitRequest,
+  assessFit: embedAssessFit,
   provides: [CAPABILITY_CONTRACTS.reranking],
   handlers: {
     rerank: defineHandler({

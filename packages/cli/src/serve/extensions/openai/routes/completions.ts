@@ -5,6 +5,7 @@ import { HttpError } from '@/serve/lib/http-error'
 import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import {
   drainCompletion,
+  stopOptions,
   type OpenAiFinishReason
 } from '@/serve/extensions/openai/adapters/completion-result'
 import { requireModel } from '@/serve/core/plugins/require-model'
@@ -27,6 +28,7 @@ interface SharedParams {
   sdkModelId: string
   modelAlias: string
   generationParams: GenerationParams | undefined
+  stopSequences: string[] | undefined
 }
 
 async function runBlockingSingle(
@@ -91,11 +93,18 @@ async function runOne(
   const result = completionFn({
     modelId: p.sdkModelId,
     history: legacyPromptToHistory(prompt),
-    stream: false,
+    // Non-streaming runs deliver their events only at the end, too late to stop on a match.
+    stream: p.stopSequences !== undefined,
     ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {})
   })
   req.bindCancel(result.requestId)
-  const { text, completionTokens, finishReason } = await drainCompletion(result)
+  const { text, completionTokens, finishReason } = await drainCompletion(
+    result,
+    undefined,
+    undefined,
+    undefined,
+    stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
+  )
   return {
     public: { text, index, logprobs: null, finish_reason: finishReason },
     tokenCount: completionTokens,
@@ -134,8 +143,12 @@ async function runStreaming(
     ...extra
   })
 
-  const { completionTokens, finishReason } = await drainCompletion(result, (token) =>
-    sendSSE(raw, chunk(token, null))
+  const { completionTokens, finishReason } = await drainCompletion(
+    result,
+    (token) => sendSSE(raw, chunk(token, null)),
+    undefined,
+    undefined,
+    stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
   )
 
   req.server.qvac.logger.info(
@@ -167,9 +180,14 @@ each prompt would need its own SSE stream which we don't support.
 as a single \`user\` turn. The SDK chat template still applies, so legacy
 clients expecting raw completion semantics may see template-shaped output.
 
+**\`stop\`**: a string or an array of up to 4 strings. Generation ends at the first
+match, the match is cut from \`text\`, and \`finish_reason\` is \`stop\`. Matching
+is case-sensitive and runs on the text the SDK returns, so a reasoning model's
+\`<think>\` text can match when the SDK leaves it in that text. Reasoning the
+SDK removes, such as GPT-OSS's, is not matched.
+
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\` (>1),
-\`user\`, \`seed\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`,
-\`frequency_penalty\`, \`presence_penalty\`, \`stop\`.
+\`user\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`.
 `.trim()
 }
 
@@ -209,7 +227,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       const shared: SharedParams = {
         sdkModelId: req.qvacModel!.sdkModelId,
         modelAlias: req.qvacModel!.alias,
-        generationParams: sdk.generationParams
+        generationParams: sdk.generationParams,
+        stopSequences: sdk.stopSequences
       }
 
       const promptCount = sdk.prompt.kind === 'single' ? 1 : sdk.prompt.values.length

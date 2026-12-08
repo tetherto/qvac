@@ -76,6 +76,7 @@ function startProxy(
     getApiKey: () => SERVE_KEY,
     whenUpstream: Promise.resolve(),
     openAICompatTransforms: true,
+    getImageInput: () => 'off',
     upstreamTimeoutMs: 1000,
     logger,
     ...overrides
@@ -363,6 +364,34 @@ test('proxy flattens OpenCode array message content before forwarding', async ()
   }
 })
 
+test('proxy forwards a user image as parts only when the model reads images', async () => {
+  const forwarded: unknown[] = []
+  const upstreamServer = await startServer((req, res) => {
+    void readBody(req).then((body) => {
+      forwarded.push(JSON.parse(body.toString('utf8')))
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+    })
+  })
+  const upstream = { hostname: '127.0.0.1', port: String(upstreamServer.port) }
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }
+  const content = [{ type: 'text', text: 'what is this?' }, image]
+  const textOnly = await startProxy({ getUpstream: () => upstream })
+  const vision = await startProxy({ getUpstream: () => upstream, getImageInput: () => 'on' })
+  try {
+    await postJson(textOnly.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
+    await postJson(vision.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
+    assert.deepEqual(forwarded, [
+      { messages: [{ role: 'user', content: 'what is this?' }] },
+      { messages: [{ role: 'user', content }] }
+    ])
+  } finally {
+    await textOnly.close()
+    await vision.close()
+    await upstreamServer.close()
+  }
+})
+
 test('proxy passes through non-SSE upstream responses', async () => {
   const upstreamServer = await startServer((_req, res) => {
     res.writeHead(202, { 'content-type': 'application/json' })
@@ -485,6 +514,44 @@ test('proxy times out wedged upstream requests', async () => {
   try {
     const res = await postJson(proxy.port, '/v1/chat/completions', { messages: [] })
     assert.equal(res.statusCode, 504)
+  } finally {
+    await proxy.close()
+    await upstreamServer.close()
+  }
+})
+
+test('proxy does not forward a request whose caller left while it was queued', async () => {
+  let forwarded = 0
+  const upstreamServer = await startServer((_req, res) => {
+    forwarded++
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{}')
+  })
+  let ready!: () => void
+  const whenUpstream = new Promise<void>((resolve) => {
+    ready = resolve
+  })
+  const proxy = await startProxy({
+    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
+    whenUpstream
+  })
+  try {
+    const abandon = new AbortController()
+    const abandoned = fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${PROXY_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [] }),
+      signal: abandon.signal
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    abandon.abort()
+    await assert.rejects(abandoned)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    ready()
+
+    const res = await postJson(proxy.port, '/v1/chat/completions', { messages: [] })
+    assert.equal(res.statusCode, 200)
+    assert.equal(forwarded, 1)
   } finally {
     await proxy.close()
     await upstreamServer.close()

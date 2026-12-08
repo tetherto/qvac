@@ -23,17 +23,17 @@ type DrainedTurn = {
   finishReason: 'stop' | 'length' | 'tool_calls'
 }
 
-/**
- * Drop any `tool_search` call still on the turn and recompute the finish
- * reason. Only reachable when the round cap ended the loop mid-search: the
- * client has no handler for the SDK's own tool, so surfacing it would strand
- * the conversation.
- */
 /** A `tool_search` call serve answers itself; it never reaches the client. */
 export function isInternalToolSearch(tools: Tool[] | undefined, call: ToolCall): boolean {
   return defersAny(tools) && call.name === TOOL_SEARCH_NAME
 }
 
+/**
+ * Drop any `tool_search` call still on the turn and recompute the finish
+ * reason. Reached when the round cap or a matched `stop` string ended the loop
+ * mid-search: the client has no handler for the SDK's own tool, so surfacing it
+ * would strand the conversation.
+ */
 export function stripToolSearchCalls<T extends DrainedTurn>(
   tools: Tool[] | undefined,
   drained: T
