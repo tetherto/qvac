@@ -1424,6 +1424,9 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
     ggml_backend_free(m->backend);
     m->backend = m->backend_cpu;
     m->has_gpu = false;
+    // Both pick a GPU-only path; CPU runs the tested default.
+    m->vision_flash_attn = false;
+    m->text_prec_f32 = false;
     m->backend_name = ggml_backend_name(m->backend_cpu);
     if (!loadWeights(*m, path)) {
       throw std::runtime_error("MolmoAct2: weight load failed on CPU");
