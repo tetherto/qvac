@@ -34,7 +34,8 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   are rejected when the session starts.
 - Whisper streaming segment and token timestamps restarted at zero, and
   segment ids at zero, for each VAD slice. They now count from the start of
-  the session, across leading silence and separated utterances.
+  the session, across leading silence, separated utterances and audio dropped
+  under backpressure.
 
 ### Changed
 

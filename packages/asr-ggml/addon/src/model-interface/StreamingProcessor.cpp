@@ -44,21 +44,95 @@ int StreamingProcessor::Config::maxSpeechSamples(
   return static_cast<int>(samples);
 }
 
+void StreamingProcessor::BufferTimeline::restart(std::int64_t sessionSample) {
+  start = sessionSample;
+  gaps.clear();
+}
+
+void StreamingProcessor::BufferTimeline::addGap(
+    std::int64_t index, std::int64_t samples) {
+  if (samples <= 0) {
+    return;
+  }
+  if (index <= 0) {
+    start += samples;
+    return;
+  }
+  if (!gaps.empty() && gaps.back().index == index) {
+    gaps.back().samples += samples;
+    return;
+  }
+  gaps.push_back(Gap{index, samples});
+}
+
+std::int64_t
+StreamingProcessor::BufferTimeline::sessionSample(std::int64_t index) const {
+  std::int64_t sample = start + index;
+  for (const auto& gap : gaps) {
+    if (gap.index <= index) {
+      sample += gap.samples;
+    }
+  }
+  return sample;
+}
+
+void StreamingProcessor::BufferTimeline::trim(std::int64_t count) {
+  if (count <= 0) {
+    return;
+  }
+  std::vector<Gap> kept;
+  for (const auto& gap : gaps) {
+    if (gap.index <= count) {
+      start += gap.samples;
+    } else {
+      kept.push_back(Gap{gap.index - count, gap.samples});
+    }
+  }
+  gaps = std::move(kept);
+  start += count;
+}
+
+std::vector<StreamingProcessor::SliceGap>
+StreamingProcessor::BufferTimeline::gapsWithin(
+    std::int64_t begin, std::int64_t end, int sampleRate) const {
+  const auto rate = static_cast<double>(sampleRate);
+  std::vector<SliceGap> within;
+  for (const auto& gap : gaps) {
+    if (gap.index > begin && gap.index < end) {
+      within.push_back(
+          SliceGap{
+              static_cast<double>(gap.index - begin) / rate,
+              static_cast<double>(gap.samples) / rate});
+    }
+  }
+  return within;
+}
+
 void StreamingProcessor::rebaseSliceTranscripts(
     std::vector<Transcript>& transcripts, double sliceOffsetS,
-    std::size_t& nextId) {
-  const auto rebase = [sliceOffsetS](float& seconds) {
-    if (seconds >= 0.0F) {
-      seconds = static_cast<float>(static_cast<double>(seconds) + sliceOffsetS);
+    std::size_t& nextId, const std::vector<SliceGap>& gaps) {
+  // A start at a gap belongs to the audio after it; an end at a gap, to the
+  // audio before it.
+  const auto rebase = [sliceOffsetS, &gaps](float& seconds, bool isEnd) {
+    if (seconds < 0.0F) {
+      return;
     }
+    const auto sliceS = static_cast<double>(seconds);
+    double sessionS = sliceS + sliceOffsetS;
+    for (const auto& gap : gaps) {
+      if (isEnd ? gap.atS < sliceS : gap.atS <= sliceS) {
+        sessionS += gap.lengthS;
+      }
+    }
+    seconds = static_cast<float>(sessionS);
   };
   for (auto& transcript : transcripts) {
-    rebase(transcript.start);
-    rebase(transcript.end);
+    rebase(transcript.start, false);
+    rebase(transcript.end, true);
     if (transcript.tokens.has_value()) {
       for (auto& token : *transcript.tokens) {
-        rebase(token.start);
-        rebase(token.end);
+        rebase(token.start, false);
+        rebase(token.end, true);
       }
     }
     transcript.id = nextId++;
@@ -134,6 +208,8 @@ void StreamingProcessor::appendAudio(std::vector<float>&& samples) {
           static_cast<int>(pendingAudio_.size()) - config_.maxBufferSamples;
       pendingAudio_.erase(
           pendingAudio_.begin(), pendingAudio_.begin() + excess);
+      // The dropped audio keeps its place on the session clock.
+      pendingDroppedSamples_ += excess;
       QLOG(
           qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
           "StreamingProcessor: dropped " + std::to_string(excess) +
@@ -189,9 +265,13 @@ void StreamingProcessor::processAudioRange(int startSample, int endSample) {
     auto transcripts = model_.takeOutput();
     if (!transcripts.empty()) {
       const double sliceOffsetS =
-          static_cast<double>(processBufferStartSample_ + startSample) /
+          static_cast<double>(timeline_.sessionSample(startSample)) /
           static_cast<double>(config_.sampleRate);
-      rebaseSliceTranscripts(transcripts, sliceOffsetS, nextSegmentId_);
+      rebaseSliceTranscripts(
+          transcripts,
+          sliceOffsetS,
+          nextSegmentId_,
+          timeline_.gapsWithin(startSample, endSample, config_.sampleRate));
       outputQueue_->queueResult(std::any(std::move(transcripts)));
     }
   } catch (const std::exception& e) {
@@ -232,8 +312,7 @@ void StreamingProcessor::emitConversationEvents(
   }
 
   const std::int64_t currentSample =
-      processBufferStartSample_ +
-      static_cast<std::int64_t>(processBuffer_.size());
+      timeline_.sessionSample(static_cast<std::int64_t>(processBuffer_.size()));
   const int silenceDurationMs = static_cast<int>(
       (currentSample - silenceStartSample_) * 1000 /
       static_cast<std::int64_t>(config_.sampleRate));
@@ -281,15 +360,22 @@ void StreamingProcessor::drainPendingAudio(bool& done, bool& wasCancelled) {
   std::unique_lock lock(mtx_);
   cv_.wait(lock, [this]() { return ended_ || !pendingAudio_.empty(); });
 
+  // Audio dropped from the front of pendingAudio_ came between what the
+  // buffer holds and what it is about to receive.
+  const std::int64_t droppedSampleCount = pendingDroppedSamples_;
+  pendingDroppedSamples_ = 0;
   if (processBuffer_.empty()) {
-    processBufferStartSample_ = totalSamplesReceived_;
+    timeline_.restart(totalSamplesReceived_ + droppedSampleCount);
+  } else {
+    timeline_.addGap(
+        static_cast<std::int64_t>(processBuffer_.size()), droppedSampleCount);
   }
   const std::int64_t pendingSampleCount =
       static_cast<std::int64_t>(pendingAudio_.size());
   processBuffer_.insert(
       processBuffer_.end(), pendingAudio_.begin(), pendingAudio_.end());
   pendingAudio_.clear();
-  totalSamplesReceived_ += pendingSampleCount;
+  totalSamplesReceived_ += droppedSampleCount + pendingSampleCount;
 
   done = ended_;
   wasCancelled = cancelled_;
@@ -302,9 +388,8 @@ void StreamingProcessor::updateSpeakingState(
   if (nSeg > 0) {
     const float lastSegmentT1S = segmentEndSeconds(segments, nSeg - 1);
     speaking = lastSegmentT1S + speechPadSeconds() >= totalDurationS;
-    lastSpeechEndSample_ =
-        processBufferStartSample_ +
-        std::min(secondsToSample(lastSegmentT1S), bufferSize);
+    lastSpeechEndSample_ = timeline_.sessionSample(
+        std::min(secondsToSample(lastSegmentT1S), bufferSize));
     hasSeenSpeech_ = true;
   }
   // whisper.cpp's public VAD API gives us the speech decision here; it does
@@ -355,7 +440,7 @@ void StreamingProcessor::trimProcessedAudio(
   const int trimPoint = std::min(secondsToSample(lastT1S), bufferSize);
   processBuffer_.erase(
       processBuffer_.begin(), processBuffer_.begin() + trimPoint);
-  processBufferStartSample_ += trimPoint;
+  timeline_.trim(trimPoint);
   bufferSizeAtLastVadRun_ = 0;
 }
 
@@ -369,7 +454,7 @@ void StreamingProcessor::forceProcessOnOverflow() {
           std::to_string(processBuffer_.size()) + " samples");
   processAudioRange(0, static_cast<int>(processBuffer_.size()));
   processBuffer_.clear();
-  processBufferStartSample_ = totalSamplesReceived_;
+  timeline_.restart(totalSamplesReceived_);
   bufferSizeAtLastVadRun_ = 0;
 }
 
@@ -428,7 +513,7 @@ void StreamingProcessor::finalizeStream() {
             std::to_string(processBuffer_.size()) + " samples");
     processAudioRange(0, static_cast<int>(processBuffer_.size()));
     processBuffer_.clear();
-    processBufferStartSample_ = totalSamplesReceived_;
+    timeline_.restart(totalSamplesReceived_);
   }
 
   if (hasError_) {

@@ -466,8 +466,5 @@ module.exports = {
   buildLabel,
   buildParakeetEnv,
   prepareCoremlEntry,
-  runMatrix,
-  snapshotReports,
-  reportsWrittenSince,
   SkipEntryError
 }

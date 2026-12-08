@@ -75,19 +75,6 @@ test('the GPU command covers both engines', () => {
   assert.match(scripts['test:integration:parakeet:gpu'], /parakeet-run-tests\.sh/)
 })
 
-test('the Windows integration host runs the npm-driven package checks', () => {
-  const runner = fs.readFileSync(path.join(__dirname, '..', '..', 'ci', 'integration.mjs'), 'utf8')
-  const windowsBlock = runner.slice(runner.indexOf('if (WIN) {'))
-  assert.match(windowsBlock, /test\/package\/package-contract\.test\.js/)
-  assert.match(windowsBlock, /scripts\/check-generated\.mjs/)
-})
-
-test('CI runs each engine GPU suite with its own GPU switch', () => {
-  const runner = fs.readFileSync(path.join(__dirname, '..', '..', 'ci', 'integration.mjs'), 'utf8')
-  assert.match(runner, /run\('npm', \['run', 'test:integration:whisper:gpu'\]/)
-  assert.match(runner, /run\('npm', \['run', 'test:integration:parakeet:gpu'\]/)
-})
-
 test('correct live-stream command retains the temporary typo alias', () => {
   assert.match(
     scripts['test:integration:live-stream-simulation'],

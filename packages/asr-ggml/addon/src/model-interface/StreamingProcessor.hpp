@@ -86,14 +86,49 @@ public:
   }
   int sampleRate() const override { return config_.sampleRate; }
 
+  // Audio the session received but dropped under backpressure, as seen from
+  // one VAD slice: `atS` seconds into the slice, `lengthS` seconds of audio
+  // are missing.
+  struct SliceGap {
+    double atS;
+    double lengthS;
+  };
+
+  // Where the samples of the processing buffer sit on the session clock.
+  // Backpressure drops the oldest pending audio, so audio drained after a
+  // drop follows a gap: buffer index i holds session sample
+  // `start + i + every gap recorded at or before i`.
+  struct BufferTimeline {
+    struct Gap {
+      std::int64_t index;
+      std::int64_t samples;
+    };
+
+    std::int64_t start = 0;
+    std::vector<Gap> gaps;
+
+    // The buffer was emptied; its next sample is `sessionSample`.
+    void restart(std::int64_t sessionSample);
+    // `samples` dropped samples precede buffer index `index`.
+    void addGap(std::int64_t index, std::int64_t samples);
+    // The session sample held at buffer index `index`.
+    std::int64_t sessionSample(std::int64_t index) const;
+    // The first `count` buffer samples were erased.
+    void trim(std::int64_t count);
+    // Gaps strictly inside buffer range (begin, end), relative to `begin`.
+    std::vector<SliceGap>
+    gapsWithin(std::int64_t begin, std::int64_t end, int sampleRate) const;
+  };
+
   // Whisper times each VAD slice from the slice's own start and numbers its
   // segments from 0. Moves one slice's transcripts onto the session
   // timeline: adds `sliceOffsetS` (seconds from the session start to the
-  // slice) to segment and token times, and renumbers segments from
-  // `nextId`, which it advances. Unknown (negative) times stay unknown.
+  // slice) to segment and token times, plus the length of every gap in
+  // `gaps` that the time falls after, and renumbers segments from `nextId`,
+  // which it advances. Unknown (negative) times stay unknown.
   static void rebaseSliceTranscripts(
       std::vector<Transcript>& transcripts, double sliceOffsetS,
-      std::size_t& nextId);
+      std::size_t& nextId, const std::vector<SliceGap>& gaps = {});
 
 private:
   void processLoop();
@@ -133,8 +168,11 @@ private:
 
   whisper_vad_context* vadCtx_ = nullptr;
   int bufferSizeAtLastVadRun_ = 0;
+  // Session samples received, including any dropped under backpressure.
   std::int64_t totalSamplesReceived_ = 0;
-  std::int64_t processBufferStartSample_ = 0;
+  // Samples dropped from pendingAudio_ since it was last drained.
+  std::int64_t pendingDroppedSamples_ = 0;
+  BufferTimeline timeline_;
   std::int64_t lastSpeechEndSample_ = 0;
   bool hasSeenSpeech_ = false;
   bool wasSpeaking_ = false;

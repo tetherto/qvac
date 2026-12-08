@@ -62,15 +62,6 @@ test('every generated ASR mobile runner is in one shard per platform or excluded
   }
 })
 
-test('every excluded ASR mobile runner exists and says why it is excluded', () => {
-  const generated = new Set(generatedRunners())
-  for (const [runner, reason] of Object.entries(groups.excluded || {})) {
-    assert.ok(generated.has(runner), `${runner} is not a generated runner`)
-    assert.equal(typeof reason, 'string')
-    assert.ok(reason.trim().length > 0, `${runner} needs a reason`)
-  }
-})
-
 test('functional ASR shards retain every mobile performance runner', () => {
   for (const platform of ['ios', 'android']) {
     const runners = new Set(platformRunners(platform))

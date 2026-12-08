@@ -1762,3 +1762,104 @@ TEST(WhisperStreamingTimeline, UnknownTimesStayUnknown) {
   EXPECT_FLOAT_EQ((*slice[0].tokens)[0].start, -1.0F);
   EXPECT_EQ(slice[0].id, 4U);
 }
+
+// Backpressure drops the oldest pending audio. The audio that remains keeps
+// its place on the session clock, so its transcripts are not pulled earlier.
+TEST(WhisperStreamingTimeline, AudioDroppedBeforeTheBufferMovesItsStart) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  constexpr std::int64_t RATE = 16000;
+
+  // One 40 s append under the default 30 s cap: the first 10 s are dropped
+  // before the worker drains, so the buffer starts 10 s into the session.
+  StreamingProcessor::BufferTimeline timeline;
+  timeline.restart(0 + 10 * RATE);
+  EXPECT_EQ(timeline.sessionSample(0), 10 * RATE);
+  EXPECT_EQ(timeline.sessionSample(5 * RATE), 15 * RATE);
+
+  // A gap recorded at index 0 is the same thing.
+  StreamingProcessor::BufferTimeline atZero;
+  atZero.restart(0);
+  atZero.addGap(0, 10 * RATE);
+  EXPECT_EQ(atZero.start, 10 * RATE);
+  EXPECT_TRUE(atZero.gaps.empty());
+}
+
+TEST(WhisperStreamingTimeline, AudioDroppedInsideTheBufferShiftsWhatFollows) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  constexpr std::int64_t RATE = 16000;
+
+  // 2 s are buffered, then 1 s is dropped before the next drain appends.
+  StreamingProcessor::BufferTimeline timeline;
+  timeline.restart(0);
+  timeline.addGap(2 * RATE, RATE);
+  EXPECT_EQ(timeline.sessionSample(2 * RATE - 1), 2 * RATE - 1);
+  EXPECT_EQ(timeline.sessionSample(2 * RATE), 3 * RATE);
+
+  // A second drop before the same drain extends the gap.
+  timeline.addGap(2 * RATE, RATE / 2);
+  EXPECT_EQ(timeline.sessionSample(2 * RATE), 3 * RATE + RATE / 2);
+  ASSERT_EQ(timeline.gaps.size(), 1U);
+
+  // Trimming before the gap keeps it, moved with the buffer.
+  timeline.trim(RATE);
+  EXPECT_EQ(timeline.start, RATE);
+  ASSERT_EQ(timeline.gaps.size(), 1U);
+  EXPECT_EQ(timeline.gaps[0].index, RATE);
+  EXPECT_EQ(timeline.sessionSample(RATE), 3 * RATE + RATE / 2);
+
+  // Trimming past the gap folds it into the start.
+  timeline.trim(RATE + RATE / 4);
+  EXPECT_TRUE(timeline.gaps.empty());
+  EXPECT_EQ(timeline.sessionSample(0), 3 * RATE + RATE / 2 + RATE / 4);
+
+  // Emptying the buffer forgets every gap.
+  timeline.addGap(RATE, RATE);
+  timeline.restart(9 * RATE);
+  EXPECT_TRUE(timeline.gaps.empty());
+  EXPECT_EQ(timeline.sessionSample(RATE), 10 * RATE);
+}
+
+TEST(WhisperStreamingTimeline, SliceSpanningADropKeepsBothSidesInPlace) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::TokenData;
+  using qvac::asrggml::whisper::Transcript;
+  constexpr std::int64_t RATE = 16000;
+
+  StreamingProcessor::BufferTimeline timeline;
+  timeline.restart(0);
+  timeline.addGap(2 * RATE, RATE);
+
+  // A slice over buffer [0.5 s, 2.5 s) crosses the 1 s gap 1.5 s in. Gaps at
+  // either edge of a slice are outside it: the offset carries a gap at its
+  // start, and a gap at its end belongs to the next slice.
+  const auto gaps = timeline.gapsWithin(RATE / 2, 2 * RATE + RATE / 2, RATE);
+  ASSERT_EQ(gaps.size(), 1U);
+  EXPECT_DOUBLE_EQ(gaps[0].atS, 1.5);
+  EXPECT_DOUBLE_EQ(gaps[0].lengthS, 1.0);
+  EXPECT_TRUE(timeline.gapsWithin(2 * RATE, 3 * RATE, RATE).empty());
+  EXPECT_TRUE(timeline.gapsWithin(0, 2 * RATE, RATE).empty());
+
+  std::vector<Transcript> slice(2);
+  slice[0].start = 0.2F;
+  slice[0].end = 1.5F;
+  slice[0].tokens = std::vector<TokenData>{TokenData{"a", 1.2F, 1.5F, 0.9F}};
+  slice[1].start = 1.5F;
+  slice[1].end = 1.9F;
+  slice[1].tokens = std::vector<TokenData>{TokenData{"b", 1.5F, 1.9F, 0.9F}};
+  std::size_t nextId = 0;
+  const double sliceOffsetS =
+      static_cast<double>(timeline.sessionSample(RATE / 2)) /
+      static_cast<double>(RATE);
+  StreamingProcessor::rebaseSliceTranscripts(slice, sliceOffsetS, nextId, gaps);
+
+  // Before the gap: only the slice offset. An end at the gap stays before it.
+  EXPECT_FLOAT_EQ(slice[0].start, 0.7F);
+  EXPECT_FLOAT_EQ(slice[0].end, 2.0F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].start, 1.7F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].end, 2.0F);
+  // After it: the offset plus the dropped second.
+  EXPECT_FLOAT_EQ(slice[1].start, 3.0F);
+  EXPECT_FLOAT_EQ(slice[1].end, 3.4F);
+  EXPECT_FLOAT_EQ((*slice[1].tokens)[0].start, 3.0F);
+  EXPECT_FLOAT_EQ((*slice[1].tokens)[0].end, 3.4F);
+}

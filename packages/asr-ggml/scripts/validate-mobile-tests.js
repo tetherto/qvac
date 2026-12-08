@@ -184,7 +184,7 @@ function printMismatchDetails(label, items) {
   items.forEach((item) => console.error(`     - ${item}`))
 }
 
-function main() {
+try {
   const integrationFiles = getIntegrationTestFiles()
   if (!fs.existsSync(mobileAutoFile)) {
     console.error('❌ Mobile integration tests not generated!')
@@ -233,15 +233,7 @@ function main() {
 
   console.log('✅ Mobile integration tests are up to date')
   process.exit(0)
+} catch (error) {
+  console.error('Error validating mobile tests:', error.message)
+  process.exit(1)
 }
-
-if (require.main === module) {
-  try {
-    main()
-  } catch (error) {
-    console.error('Error validating mobile tests:', error.message)
-    process.exit(1)
-  }
-}
-
-module.exports = { findShardProblems }
