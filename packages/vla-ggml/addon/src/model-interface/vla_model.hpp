@@ -134,6 +134,10 @@ public:
   // before the first run and after a run that failed.
   virtual std::vector<int32_t> lastDepthBins() const { return {}; }
 
+  // Drops the last run's depth codes. VlaModel::runInternal calls it before
+  // validating the input, so a run refused there leaves no stale map.
+  virtual void clearLastDepthBins() {}
+
   // Run a single inference. Returns true on success. On failure, the
   // implementation should leave `actions_out`/`n_actions_out`/`timing_out`
   // unspecified — the caller treats the return value as authoritative.

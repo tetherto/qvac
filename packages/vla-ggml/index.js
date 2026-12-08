@@ -378,6 +378,10 @@ class VlaModel {
     _hparams;
     _backendName;
     _hasActiveResponse;
+    // Set until the worker accepts a run(), so a run refused before it reaches
+    // native, which clears the depth map at the start of every run, does not
+    // report the previous run's map.
+    _lastRunRefused;
     _nativeLoggerActive;
     _packageName;
     _packageVersion;
@@ -419,6 +423,7 @@ class VlaModel {
         this._hparams = null;
         this._backendName = null;
         this._hasActiveResponse = false;
+        this._lastRunRefused = false;
         this._nativeLoggerActive = false;
         this._packageName = "@qvac/vla-ggml";
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- package metadata is read from the package root at runtime.
@@ -602,7 +607,8 @@ class VlaModel {
         if (!this._handle) {
             return null;
         }
-        return binding.getVlaDepthBins(this._handle);
+        const bins = binding.getVlaDepthBins(this._handle);
+        return bins && this._lastRunRefused ? new Int32Array(0) : bins;
     }
     // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
     // in the same GGUF — no reload, only that embodiment's weight rows are re-read
@@ -685,6 +691,7 @@ class VlaModel {
         if (this._hasActiveResponse) {
             throw new QvacErrorAddonVla({ code: ERR_CODES.JOB_ALREADY_RUNNING });
         }
+        this._lastRunRefused = true;
         const { imgWidth, imgHeight } = validateRunInput(input, this._hparams);
         this.logger.info("Starting inference");
         const response = this._job.start();
@@ -720,6 +727,7 @@ class VlaModel {
             this._job.fail(err);
             throw err;
         }
+        this._lastRunRefused = false;
         // Only mark the model busy once the worker has actually accepted the job.
         // Clear via `.finally()` on the response promise, not from inside the
         // native event callback — if the worker thread aborts mid-inference

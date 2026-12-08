@@ -321,6 +321,7 @@ public:
   // Selects the norm tag as molmoact2ResolveNormTag does.
   void setEmbodiment(const VlaEmbodimentRequest& request) override;
   std::vector<int32_t> lastDepthBins() const override;
+  void clearLastDepthBins() override;
 
   // Vision tower + connector + text prefill. Throws on invalid input or a
   // compute failure.

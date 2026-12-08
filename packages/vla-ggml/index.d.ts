@@ -25,6 +25,7 @@ declare class VlaModel {
     private _hparams;
     private _backendName;
     private _hasActiveResponse;
+    private _lastRunRefused;
     private _nativeLoggerActive;
     private _packageName;
     private _packageVersion;

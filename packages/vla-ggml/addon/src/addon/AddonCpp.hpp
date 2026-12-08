@@ -240,6 +240,7 @@ private:
   // vector, copies the bool mask, runs IVlaModel::infer, and captures the
   // timing into lastTiming_ for runtimeStats().
   std::vector<float> runInternal(const VlaInput& in) {
+    model_->clearLastDepthBins();
     if (in.images.empty()) {
       throw std::invalid_argument("VlaModel::run: images must not be empty");
     }

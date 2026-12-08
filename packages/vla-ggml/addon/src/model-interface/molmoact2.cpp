@@ -2949,6 +2949,11 @@ std::vector<int32_t> MolmoAct2Model::lastDepthBins() const {
   return last_depth_bins_;
 }
 
+void MolmoAct2Model::clearLastDepthBins() {
+  const std::lock_guard<std::mutex> guard(depth_bins_mutex_);
+  last_depth_bins_.clear();
+}
+
 MolmoAct2NormTag MolmoAct2Model::activeNormTag() const {
   const std::lock_guard<std::mutex> guard(impl_->tag_mutex);
   return impl_->norm_tags[impl_->active_tag];
@@ -3034,10 +3039,7 @@ bool MolmoAct2Model::infer(
   const MolmoAct2Hparams& h = impl_->hp;
   // Cleared first so a failed run never leaves the previous frame's map to be
   // read as this one's.
-  {
-    const std::lock_guard<std::mutex> guard(depth_bins_mutex_);
-    last_depth_bins_.clear();
-  }
+  clearLastDepthBins();
   if (images == nullptr || langTokens == nullptr || noise == nullptr ||
       actionsOut == nullptr || nActionsOut == nullptr || nImages < 1 ||
       nImages > MAX_CAMERAS || langLen < 1 || imgWidth != h.vision_image_size ||

@@ -1,4 +1,5 @@
 #include <any>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -58,12 +59,19 @@ public:
       VlaTimingGeneric* /*timingOut*/) override {
     ++*inferCalls_;
     *nActionsOut = 0;
+    depthBins_ = {1, 2, 3};
     return true;
   }
+
+  // Stands in for a depth-reasoning model: every successful infer() leaves a
+  // map.
+  std::vector<int32_t> lastDepthBins() const override { return depthBins_; }
+  void clearLastDepthBins() override { depthBins_.clear(); }
 
 private:
   VlaHparamsGeneric hp_;
   int* inferCalls_;
+  std::vector<int32_t> depthBins_;
 };
 
 VlaInput pixelsInput(size_t imageElems) {
@@ -134,6 +142,20 @@ TEST(AddonImageBuffers, ProcessRejectsShortImageBeforeInfer) {
       model.process(std::any{pixelsInput(PIXEL_ELEMS - 1)}),
       std::invalid_argument);
   EXPECT_EQ(inferCalls, 0);
+}
+
+// A run refused before infer() must not leave the previous run's depth map
+// to be read as its own.
+TEST(AddonImageBuffers, RejectedRunClearsTheLastDepthMap) {
+  int inferCalls = 0;
+  VlaModel model(std::make_unique<FakeVlaModel>(pixelsHparams(), &inferCalls));
+  model.process(std::any{pixelsInput(PIXEL_ELEMS)});
+  ASSERT_FALSE(model.lastDepthBins().empty());
+  EXPECT_THROW(
+      model.process(std::any{pixelsInput(PIXEL_ELEMS - 1)}),
+      std::invalid_argument);
+  EXPECT_EQ(inferCalls, 1);
+  EXPECT_TRUE(model.lastDepthBins().empty());
 }
 
 TEST(AddonImageBuffers, ProcessPassesExactImageToInfer) {
