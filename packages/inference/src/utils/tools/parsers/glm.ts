@@ -8,7 +8,8 @@ import {
 } from '@/utils/tools/shared'
 import { parseHermesFormat } from '@/utils/tools/parsers/hermes'
 
-const FRAME_REGEX = /<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g
+// A frame left open ends where the next one starts.
+const FRAME_REGEX = /<tool_call>([\s\S]*?)(?:<\/tool_call>|(?=<tool_call>)|$)/g
 const ARG_KEY = '<arg_key>'
 const CLOSE_TAG = '</tool_call>'
 const PAIR_REGEX = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/y
@@ -17,6 +18,8 @@ const PAIR_REGEX = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg
 function coerceBySchemaType(raw: string, type: string): unknown {
   if (type === 'string') return raw
   const value: unknown = JSON.parse(raw)
+  // A number or array written as a JSON string (`"5"`, `"[1,2]"`) is read as one.
+  if (typeof value === 'string') return coerceBySchemaType(value, type)
   const ok =
     type === 'integer'
       ? Number.isInteger(value)
@@ -122,8 +125,7 @@ export function parseGlmFormat(text: string, tools: Tool[]): ParserResult {
       errors.push({ code: 'PARSE_ERROR', message: decoded.error, raw: frame.raw })
       continue
     }
-    // Values are typed per parameter above.
-    const accepted = acceptToolCall(decoded, tools, frame.raw, { repair: false })
+    const accepted = acceptToolCall(decoded, tools, frame.raw)
     if (accepted.error) errors.push(accepted.error)
     else toolCalls.push(accepted.call)
   }

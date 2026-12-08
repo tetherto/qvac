@@ -1839,13 +1839,14 @@ function replayCalls(
   text: string,
   dialect: NonNullable<NormalizerConfig['toolDialect']>,
   size: number,
-  tools: Tool[] = [GET_WEATHER_TOOL, ECHO_TOOL]
+  tools: Tool[] = [GET_WEATHER_TOOL, ECHO_TOOL],
+  captureThinking = true
 ) {
   const n = createCompletionNormalizer(
     baseConfig({
       capabilities: TEXT_PARSE_CAPS,
       tools,
-      captureThinking: true,
+      captureThinking,
       toolDialect: dialect
     })
   )
@@ -1915,11 +1916,143 @@ for (const { label, dialect, one, two } of TEMPLATE_CALLS) {
   }
 }
 
+test('DSML streaming: every wrapper the parser reads makes its call', (t) => {
+  for (const gap of ['', ' ']) {
+    for (const block of ['tool_calls', 'function_calls', 'calls']) {
+      const text =
+        `<｜DSML｜${gap}${block}>\n<｜DSML｜${gap}invoke name="get_weather">\n` +
+        `<｜DSML｜${gap}parameter name="city" string="true">Paris</｜DSML｜${gap}parameter>\n` +
+        `</｜DSML｜${gap}invoke>\n</｜DSML｜${gap}${block}>`
+      for (const size of PIECE_SIZES) {
+        const out = replayCalls(text, 'dsml', size)
+        const why = `${JSON.stringify(gap + block)} size=${size}`
+        t.alike(out.calls, [['get_weather', { city: 'Paris' }]], why)
+        t.is(out.content, '', why)
+      }
+    }
+  }
+})
+
+test('GLM and DSML streaming: <think> text inside an argument value is kept', (t) => {
+  const msg = '<think>keep</think>'
+  const calls: Array<[NonNullable<NormalizerConfig['toolDialect']>, string]> = [
+    [
+      'glm',
+      `<think>Echo it.</think><tool_call>echo<arg_key>msg</arg_key><arg_value>${msg}</arg_value></tool_call>`
+    ],
+    [
+      'dsml',
+      `<think>Echo it.</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="echo">\n<｜DSML｜ parameter name="msg" string="true">${msg}</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>`
+    ]
+  ]
+  for (const [dialect, text] of calls) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, dialect, size)
+      t.alike(out.calls, [['echo', { msg }]], `${dialect} size=${size}`)
+      t.alike(out.errors, [], `${dialect} size=${size}`)
+      t.is(out.content, '', `${dialect} size=${size}`)
+      t.is(out.thinking, 'Echo it.', `${dialect} size=${size}`)
+    }
+  }
+})
+
 test('Llama 3.x streaming: the json dialect holds bare calls too', (t) => {
   for (const size of PIECE_SIZES) {
     const out = replayCalls(TEMPLATE_CALLS[2]!.two, 'json', size)
     t.is(out.calls.length, 2, `size=${size}`)
     t.is(out.content, '', `size=${size}`)
+  }
+})
+
+test('bare JSON streaming: a {"tool_calls": […]} envelope is held, not streamed as text', (t) => {
+  const text =
+    '{"tool_calls": [{"name": "get_weather", "arguments": {"city": "Tokyo"}}, {"name": "echo", "arguments": {"msg": "Paris"}}]}'
+  for (const dialect of ['json', 'hermes'] as const) {
+    for (const size of PIECE_SIZES) {
+      const out = replayCalls(text, dialect, size)
+      t.alike(
+        out.calls,
+        [
+          ['get_weather', { city: 'Tokyo' }],
+          ['echo', { msg: 'Paris' }]
+        ],
+        `${dialect} size=${size}`
+      )
+      t.is(out.content, '', `${dialect} size=${size}`)
+    }
+  }
+})
+
+test('bare JSON streaming: an envelope streams as text where the dialect does not parse it', (t) => {
+  const text = '{"tool_calls": [{"name": "get_weather", "arguments": {"city": "Tokyo"}}]}'
+  for (const dialect of ['dsml', 'glm'] as const) {
+    const n = createCompletionNormalizer(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        captureThinking: true,
+        toolDialect: dialect
+      })
+    )
+    const early = texts(n.push(text.slice(0, 40)), 'contentDelta').join('')
+    t.is(early, text.slice(0, 40), dialect)
+  }
+})
+
+test('bare JSON streaming: reasoning not captured streams as text, the call after it is made', (t) => {
+  const call = '{"name": "get_weather", "parameters": {"city": "Rome"}}'
+  const tools = [GET_WEATHER_TOOL, ECHO_TOOL]
+  for (const size of PIECE_SIZES) {
+    for (const [text, content] of [
+      [`<think>hmm</think>\n\n${call}`, '<think>hmm</think>'],
+      [`<think>a</think>\n<think>b</think>\n${call}`, '<think>a</think>\n<think>b</think>'],
+      [`\n<think>a {"name": "x"}</think>${call}`, '\n<think>a {"name": "x"}</think>']
+    ]) {
+      const out = replayCalls(text!, 'hermes', size, tools, false)
+      t.alike(out.calls, [['get_weather', { city: 'Rome' }]], `size=${size}: ${text}`)
+      t.is(out.content, content, `size=${size}: ${text}`)
+    }
+    for (const text of [
+      `<think>hmm</think>\n\nThe call is ${call}`,
+      `<think>hmm</think>${call} is how you would call it.`,
+      '<b>bold</b> answer',
+      '<think>cut off'
+    ]) {
+      const out = replayCalls(text, 'hermes', size, tools, false)
+      t.alike(out.calls, [], `size=${size}: ${text}`)
+      t.is(out.content, text, `size=${size}: ${text}`)
+    }
+  }
+})
+
+test('bare JSON streaming: reasoning not captured after or between calls keeps them calls', (t) => {
+  const first = '{"name": "get_weather", "parameters": {"city": "Paris"}}'
+  const second = '{"name": "get_weather", "parameters": {"city": "Rome"}}'
+  const tools = [GET_WEATHER_TOOL, ECHO_TOOL]
+  for (const size of PIECE_SIZES) {
+    for (const [text, calls, content] of [
+      [`${first}<think>more</think>; ${second}`, 2, '<think>more</think>'],
+      [
+        `${first}\n<think>a</think>\n<think>b</think>\n${second}\n`,
+        2,
+        '<think>a</think>\n<think>b</think>'
+      ],
+      [`${first}<think>Done.</think>`, 1, '<think>Done.</think>'],
+      [`${first}<think>never closes`, 1, '<think>never closes']
+    ] as const) {
+      const out = replayCalls(text, 'hermes', size, tools, false)
+      t.is(out.calls.length, calls, `size=${size}: ${text}`)
+      t.alike(out.errors, [], `size=${size}: ${text}`)
+      t.is(out.content, content, `size=${size}: ${text}`)
+    }
+    for (const text of [
+      `${first}<think>Hm.</think> is how you call it.`,
+      `${first}\n<think>more</think>\nOk then.`
+    ]) {
+      const example = replayCalls(text, 'hermes', size, tools, false)
+      t.alike(example.calls, [], `size=${size}: ${text}`)
+      t.is(example.content, text, `size=${size}: ${text}`)
+    }
   }
 })
 
@@ -2042,6 +2175,31 @@ test('bare JSON streaming: leading whitespace stays ahead of a bare <function=> 
     ...n.finish({ stopReason: 'eos' })
   ]
   t.is(texts(events, 'contentDelta').join(''), `\n${block} is an example.`)
+})
+
+test('bare JSON streaming: leading whitespace stays ahead of captured reasoning', (t) => {
+  const answers = ['\n\nHi there', '\n\n{"name": "get_weather", "arguments": {"city": "Paris"}}']
+  for (const answer of answers) {
+    const n = createCompletionNormalizer(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes',
+        captureThinking: true
+      })
+    )
+    const events = [...pushAll(n, ['\n', '<think>r</think>', answer]), ...n.finish()]
+    const order = events
+      .filter(
+        (e) => e.type === 'contentDelta' || e.type === 'thinkingDelta' || e.type === 'toolCall'
+      )
+      .map((e) => e.type)
+    const isCall = answer.includes('{')
+    t.is(order[0], 'contentDelta', answer)
+    t.is(order[1], 'thinkingDelta', answer)
+    t.is(texts(events, 'contentDelta').join(''), isCall ? '\n' : '\n\n\nHi there', answer)
+    t.is(events.filter((e) => e.type === 'toolCall').length, isCall ? 1 : 0, answer)
+  }
 })
 
 test('bare JSON streaming: a long open call is not rescanned on every token', (t) => {

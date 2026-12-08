@@ -1,5 +1,5 @@
 import type { Tool, ToolCall, ToolCallError, ToolDialect } from '@/schemas/index'
-import { jsonObjectEnd, stripThinkingBlocks, type ParserResult } from '@/utils/tools/shared'
+import { jsonObjectEnd, type ParserResult } from '@/utils/tools/shared'
 import {
   parseGemmaFormat,
   parseGenericFormat,
@@ -46,13 +46,37 @@ function stripThinkingOutsideJson(text: string): string {
   return out + text.slice(i)
 }
 
+// A `<think>` block, an argument value of a tag-based call format (GLM, Qwen
+// XML, DSML), or a `<tool_call>` opener followed by JSON. Whichever opens first
+// wins, so a value's `<think>` text is kept and a value written inside
+// reasoning goes with it.
+const THINKING_OR_TAGGED_VALUE_REGEX =
+  /<think>[\s\S]*?<\/think>|<tool_call>\s*(?=\{)|<arg_value>[\s\S]*?<\/arg_value>|<parameter=[^>\s]+\s*>[\s\S]*?<\/parameter>|<｜DSML｜ ?parameter(?:[ \t\r\n][^>]*)?>[\s\S]*?<\/｜DSML｜ ?parameter>/gi
+
+function stripThinkingOutsideTaggedValues(text: string): string {
+  const regex = new RegExp(THINKING_OR_TAGGED_VALUE_REGEX)
+  let out = ''
+  let kept = 0
+  for (let m = regex.exec(text); m; m = regex.exec(text)) {
+    if (/^<think>/i.test(m[0])) {
+      out += text.slice(kept, m.index)
+      kept = regex.lastIndex
+    } else if (/^<tool_call>/i.test(m[0])) {
+      // The frame's JSON is skipped whole: `<think>` in a string is the argument.
+      const end = jsonObjectEnd(text, regex.lastIndex)
+      if (end !== -1) regex.lastIndex = end
+    }
+  }
+  return out + text.slice(kept)
+}
+
 const NO_MATCH: ParserResult = { matched: false, toolCalls: [], errors: [] }
 
 function parseQwenXmlFrames(text: string, tools: Tool[]): ParserResult {
   return /<tool_call>\s*<function=/.test(text) ? parseQwen35Format(text, tools) : NO_MATCH
 }
 
-const GLM_FRAME_REGEX = /<tool_call>[^<{]*<arg_key>|<tool_call>\s*[\w.-]+\s*<\/tool_call>/
+const GLM_FRAME_REGEX = /<tool_call>[^<{]*<arg_key>|<tool_call>\s*[^\s<>{"]+\s*<\/tool_call>/
 
 function parseGlmFrames(text: string, tools: Tool[]): ParserResult {
   // A call with no arguments is only its name: `<tool_call>NAME</tool_call>`.
@@ -128,6 +152,11 @@ function pickFormatParsers(
   }
 }
 
+// Whether the dialect reads a `{"tool_calls": […]}` envelope as calls.
+export function parsesToolCallsEnvelope(dialect: ToolDialect | undefined) {
+  return pickFormatParsers(dialect).includes(parseGemmaFormat)
+}
+
 export function parseToolCalls(
   text: string,
   tools: Tool[],
@@ -149,7 +178,7 @@ export function parseToolCalls(
     }
   }
 
-  const cleaned = stripThinkingBlocks(text)
+  const cleaned = stripThinkingOutsideTaggedValues(text)
 
   for (const parser of formatParsers) {
     const result = parser(cleaned, tools)

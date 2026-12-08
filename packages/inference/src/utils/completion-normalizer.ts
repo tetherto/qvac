@@ -4,9 +4,11 @@ import type {
   CompletionStats,
   NormalizerConfig,
   StopReason,
+  Tool,
   ToolCall
 } from '@/schemas/index'
 import { parseToolCalls } from '@/utils/tools/index'
+import { parsesToolCallsEnvelope } from '@/utils/tools/parser'
 import {
   BARE_FUNCTION_CLOSE,
   BARE_FUNCTION_OPEN,
@@ -93,8 +95,16 @@ const MAX_TOOL_HEADER_NAME = 128
 
 type Dialect = NonNullable<NormalizerConfig['toolDialect']>
 
-// V4.1 puts a space after the DSML token: `<｜DSML｜ invoke name=…>`.
-const DSML_INVOKE_FRAMES: readonly FrameSpec[] = ['', ' '].flatMap((gap) =>
+// V4.1 puts a space after the DSML token: `<｜DSML｜ invoke name=…>`. Every
+// wrapper the parser reads is framed, so its calls are not demoted as text.
+const DSML_GAPS = ['', ' ']
+const DSML_BLOCK_FRAMES: readonly FrameSpec[] = DSML_GAPS.flatMap((gap) =>
+  ['tool_calls', 'function_calls', 'calls'].map((block) => ({
+    open: `<｜DSML｜${gap}${block}>`,
+    close: `</｜DSML｜${gap}${block}>`
+  }))
+)
+const DSML_INVOKE_FRAMES: readonly FrameSpec[] = DSML_GAPS.flatMap((gap) =>
   [' ', '\n', '\t', '\r'].map((sep) => ({
     open: `<｜DSML｜${gap}invoke${sep}`,
     close: `</｜DSML｜${gap}invoke>`
@@ -149,12 +159,7 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
     callEndsTurn: true
   },
   dsml: {
-    toolFrames: [
-      { open: '<｜DSML｜tool_calls>', close: '</｜DSML｜tool_calls>' },
-      { open: '<｜DSML｜function_calls>', close: '</｜DSML｜function_calls>' },
-      { open: '<｜DSML｜ calls>', close: '</｜DSML｜ calls>' },
-      ...DSML_INVOKE_FRAMES
-    ],
+    toolFrames: [...DSML_BLOCK_FRAMES, ...DSML_INVOKE_FRAMES],
     callEndsTurn: true,
     // The fallback chain reads bare JSON calls, so they must not stream as text.
     bareJsonCalls: true
@@ -183,7 +188,9 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
 // convention used by reasoning-tuned models. When the gate is off the
 // markers pass through into `contentDelta` unchanged (preserves the
 // pre-dialect behavior).
-const BUILTIN_THINKING: FrameSpec = { open: '<think>', close: '</think>' }
+const THINK_OPEN = '<think>'
+const THINK_CLOSE = '</think>'
+const BUILTIN_THINKING: FrameSpec = { open: THINK_OPEN, close: THINK_CLOSE }
 
 type FrameKind = 'tool' | 'thinking' | 'content'
 
@@ -212,11 +219,23 @@ function frameEndMarkers(frame: FrameSpec) {
   return frame.endsBefore ? [frame.close, frame.endsBefore] : [frame.close]
 }
 
-// A complete JSON object that is a call to a declared tool.
-function isDeclaredJsonCall(raw: string, tools: readonly { name: string }[]) {
+function isDeclaredCall(value: unknown, tools: readonly Tool[]) {
+  const item = withObjectArguments(value, tools)
+  return isValidToolCall(item) && tools.some((tool) => tool.name === item.name)
+}
+
+// A complete JSON object that is a call to a declared tool, or, when the
+// dialect parses `envelopes`, a `{"tool_calls": […]}` of only such calls.
+function isDeclaredJsonCall(raw: string, tools: readonly Tool[], envelopes: boolean) {
   try {
-    const item = withObjectArguments(JSON.parse(raw))
-    return isValidToolCall(item) && tools.some((tool) => tool.name === item.name)
+    const item: unknown = JSON.parse(raw)
+    if (envelopes && item && typeof item === 'object' && 'tool_calls' in item) {
+      const calls = item.tool_calls
+      return (
+        Array.isArray(calls) && calls.length > 0 && calls.every((c) => isDeclaredCall(c, tools))
+      )
+    }
+    return isDeclaredCall(item, tools)
   } catch {
     return false
   }
@@ -224,7 +243,7 @@ function isDeclaredJsonCall(raw: string, tools: readonly { name: string }[]) {
 
 // Keys a bare call can open with; any other first key is an answer. Llama 3.x
 // sometimes opens with `"type": "function"`, so `type` must be that.
-const CALL_FIRST_KEYS = new Set(['name', 'arguments', 'parameters', 'id', 'type'])
+const CALL_FIRST_KEYS = new Set(['name', 'arguments', 'parameters', 'id', 'type', 'tool_calls'])
 // Longer than any tool name or call key: an unfinished one this long is text.
 const MAX_CALL_HEAD = 256
 const STRING_BODY = '(?:[^"\\\\]|\\\\.)*'
@@ -236,11 +255,11 @@ const PARTIAL_STRING_VALUE = new RegExp(`^(?:"${STRING_BODY}\\\\?)?$`)
 
 // What the start of an unclosed object says: 'ok' when it opens like a call to
 // a declared tool, 'text' when it cannot be one, 'undecided' until then.
-function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
+function checkOpenCallHead(obj: string, tools: readonly { name: string }[], envelopes: boolean) {
   const key = FIRST_KEY.exec(obj)
   if (!key) return PARTIAL_FIRST_KEY.test(obj) && obj.length < MAX_CALL_HEAD ? 'undecided' : 'text'
   const keyName = decodeJsonStringBody(key[1]!)
-  if (!CALL_FIRST_KEYS.has(keyName)) return 'text'
+  if (!CALL_FIRST_KEYS.has(keyName) || (keyName === 'tool_calls' && !envelopes)) return 'text'
   if (keyName !== 'name' && keyName !== 'type') return 'ok'
   const rest = obj.slice(key[0].length)
   const value = STRING_VALUE.exec(rest)
@@ -254,7 +273,12 @@ function checkOpenCallHead(obj: string, tools: readonly { name: string }[]) {
   return PARTIAL_STRING_VALUE.test(rest) && rest.length < MAX_CALL_HEAD ? 'undecided' : 'text'
 }
 
-type BareJsonScan = { kind: 'calls' | 'pending' | 'undecided' | 'text'; openAt: number }
+// `textAt`: where text after complete calls starts.
+type BareJsonScan = {
+  kind: 'calls' | 'pending' | 'undecided' | 'text'
+  openAt: number
+  textAt?: number
+}
 
 // Leading whitespace and call separators, as text that follows earlier calls has.
 const LEADING_SEPARATORS = /^[\s;,]+/
@@ -266,7 +290,8 @@ const LEADING_SEPARATORS = /^[\s;,]+/
 // `followsCalls` may open with a separator.
 function scanBareJsonCalls(
   text: string,
-  tools: readonly { name: string }[],
+  tools: readonly Tool[],
+  envelopes: boolean,
   followsCalls = false
 ): BareJsonScan {
   let calls = 0
@@ -277,15 +302,15 @@ function scanBareJsonCalls(
       i++
       continue
     }
-    if (ch !== '{') return { kind: 'text', openAt: -1 }
+    if (ch !== '{') return { kind: 'text', openAt: -1, ...(calls > 0 && { textAt: i }) }
     const end = jsonObjectEnd(text, i)
     if (end === -1) {
       if (text.length > MAX_TOOL_FRAME_CHARS) return { kind: 'text', openAt: -1 }
-      const head = checkOpenCallHead(text.slice(i), tools)
+      const head = checkOpenCallHead(text.slice(i), tools, envelopes)
       return { kind: head === 'ok' ? 'pending' : head, openAt: i }
     }
     const object = text.slice(i, end)
-    if (!isDeclaredJsonCall(object, tools) && !isBrokenJsonCall(object, tools)) {
+    if (!isDeclaredJsonCall(object, tools, envelopes) && !isBrokenJsonCall(object, tools)) {
       return { kind: 'text', openAt: -1 }
     }
     calls++
@@ -376,6 +401,13 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   let bareJsonOpenObject: OpenObject | null = null
   // Bare calls were followed by reasoning: more bare calls may come after it.
   let bareJsonResumes = false
+  // Reasoning not captured streams as text, `<think>` and all; the answer after
+  // it can still be bare calls. Content parts that are only that reasoning:
+  let rawThinkingParts = 0
+  let rawThinkingOpen = false
+  // That reasoning after held calls: shown once they are made, or in place
+  // with them if they turn out to be examples.
+  let heldRawThinking = ''
 
   // Set when a thinking frame closes before any content. Reasoning templates
   // put a blank line between the close marker and the answer; it belongs to
@@ -414,6 +446,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
   const toolFrames: readonly FrameSpec[] = useToolFraming ? dialectSpec.toolFrames : []
   let bareJsonPossible = useToolFraming && dialectSpec.bareJsonCalls === true
+  // Held as calls only where the dialect's parsers read them.
+  const envelopeCalls = parsesToolCallsEnvelope(dialect)
   const thinkingFrames: readonly FrameSpec[] = [
     ...(useBuiltinThinkTags ? [BUILTIN_THINKING] : []),
     ...(dialectSpec.thinkingFrames ?? [])
@@ -436,6 +470,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   registerFrames(toolFrames, 'tool')
   const toolOpeners: readonly string[] = toolFrames.map((f) => f.open)
   registerFrames(thinkingFrames, 'thinking')
+  const thinkTagsAreText = !markerToEntry.has(THINK_OPEN)
+  // Off once the answer after the leading reasoning starts.
+  let rawThinkingPasses = thinkTagsAreText
   registerFrames(contentFrames, 'content')
   const textFrameOpeners = [...thinkingFrames, ...contentFrames].map((f) => f.open)
   for (const t of dropTokens) {
@@ -467,13 +504,61 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     events.push({ type: 'contentDelta', seq: nextSeq(), text })
   }
 
+  // Streams leading `<think>` blocks that are not thinking frames as text.
+  // Returns the text after them, or '' while it is still reasoning.
+  function passRawThinking(events: CompletionEvent[], text: string) {
+    let rest = text
+    for (;;) {
+      if (rawThinkingOpen) {
+        const close = rest.indexOf(THINK_CLOSE)
+        if (close === -1) {
+          const keep = trailingPartialMarkerLen(rest, [THINK_CLOSE])
+          pushRawThinking(events, rest.slice(0, rest.length - keep))
+          bareJsonBuffer = rest.slice(rest.length - keep)
+          return ''
+        }
+        pushRawThinking(events, rest.slice(0, close + THINK_CLOSE.length))
+        rest = rest.slice(close + THINK_CLOSE.length)
+        rawThinkingOpen = false
+      }
+      const start = rest.trimStart()
+      if (start.length < THINK_OPEN.length && THINK_OPEN.startsWith(start)) {
+        bareJsonBuffer = rest
+        return ''
+      }
+      if (!start.startsWith(THINK_OPEN)) {
+        rawThinkingPasses = false
+        return rest
+      }
+      rawThinkingOpen = true
+    }
+  }
+
+  function pushRawThinking(events: CompletionEvent[], text: string) {
+    if (!text) return
+    if (trailingCalls.active) {
+      trailingCalls.pad(text)
+      heldRawThinking += text
+      return
+    }
+    pushContent(events, text)
+    rawThinkingParts = contentParts.length
+  }
+
   // Whitespace after held calls stays with them; any other text makes them examples.
   function emitContent(events: CompletionEvent[], text: string) {
     let normalized = normalizeContent(text)
     if (!normalized) return
+    if (bareJsonPossible && rawThinkingPasses && contentParts.length === rawThinkingParts) {
+      const held = bareJsonBuffer
+      bareJsonBuffer = ''
+      normalized = passRawThinking(events, held + normalized)
+      if (!normalized) return
+    }
     if (bareJsonPossible) {
       const held = bareJsonBuffer + normalized
-      const opensAnswer = bareJsonResumes || (contentParts.length === 0 && !trailingCalls.active)
+      const opensAnswer =
+        bareJsonResumes || (contentParts.length === rawThinkingParts && !trailingCalls.active)
       const stillOpen =
         bareJsonOpenObject !== null &&
         held.length <= MAX_TOOL_FRAME_CHARS &&
@@ -481,10 +566,29 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       let scan: BareJsonScan['kind'] = 'text'
       if (opensAnswer && stillOpen) scan = 'pending'
       else if (opensAnswer) {
-        const result = scanBareJsonCalls(held, config.tools, bareJsonResumes)
+        const result = scanBareJsonCalls(held, config.tools, envelopeCalls, bareJsonResumes)
         scan = result.kind
         bareJsonOpenObject =
           result.kind === 'pending' ? trackOpenObject(held.slice(result.openAt)) : null
+        const after = result.textAt === undefined ? '' : held.slice(result.textAt)
+        if (
+          thinkTagsAreText &&
+          after &&
+          (after.startsWith(THINK_OPEN) || THINK_OPEN.startsWith(after))
+        ) {
+          if (!after.startsWith(THINK_OPEN)) {
+            bareJsonBuffer = held
+            return
+          }
+          // Reasoning after calls, as text: the calls stay held across it.
+          bareJsonBuffer = held.slice(0, result.textAt)
+          const attempted = settleBareJsonCalls(events, false)
+          bareJsonResumes = attempted || trailingCalls.active
+          bareJsonPossible = bareJsonResumes
+          rawThinkingPasses = true
+          rawThinkingParts = contentParts.length
+          return emitContent(events, after)
+        }
       }
       if (scan !== 'text') {
         bareJsonBuffer = held
@@ -738,9 +842,13 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // Held calls came before any reasoning block still open, so they go out directly.
   function releaseTrailingCalls(events: CompletionEvent[]) {
     for (const call of trailingCalls.take().calls) emitStreamedToolCall(events, call)
+    const reasoning = heldRawThinking
+    heldRawThinking = ''
+    pushContent(events, reasoning)
   }
 
   function demoteTrailingCalls(events: CompletionEvent[]) {
+    heldRawThinking = ''
     const { raw, calls } = trailingCalls.take()
     for (const call of calls) demotedToolCallKeys.add(getToolCallKey(call))
     pushContent(events, normalizeContent(raw))
@@ -1064,6 +1172,16 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
           // Reasoning may sit between bare calls, so one after it is still a call.
           bareJsonResumes = !opensCall && (attempted || trailingCalls.active)
           bareJsonPossible = bareJsonResumes
+        } else if (
+          bareJsonBuffer &&
+          !bareJsonResumes &&
+          !trailingCalls.active &&
+          contentParts.length === rawThinkingParts
+        ) {
+          // Whitespace before a reasoning block stays before it; the answer after can still be calls.
+          pushContent(events, bareJsonBuffer)
+          bareJsonBuffer = ''
+          rawThinkingParts = contentParts.length
         }
 
         if (hit.marker === toolHeader) {
@@ -1155,6 +1273,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // it were made, and one that opened as a call is reported like an open frame.
   // True when the held text was a call attempt: calls held or made, or an error.
   function settleBareJsonCalls(events: CompletionEvent[], failed: boolean, atEnd = false) {
+    if (rawThinkingOpen) {
+      // A partial close tag held inside reasoning shown as text.
+      pushRawThinking(events, bareJsonBuffer)
+      bareJsonBuffer = ''
+      rawThinkingOpen = false
+    }
     const raw = bareJsonBuffer
     const resumed = bareJsonResumes
     bareJsonBuffer = ''
@@ -1172,7 +1296,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       trailingCalls.pad(raw)
       return false
     }
-    const scan = scanBareJsonCalls(raw, config.tools, resumed)
+    const scan = scanBareJsonCalls(raw, config.tools, envelopeCalls, resumed)
     const cut = atEnd && scan.openAt >= 0
     const made = cut ? raw.slice(0, scan.openAt) : raw
     // The parser reads calls from the start of the text, so a separator left by
@@ -1188,7 +1312,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       return true
     }
     // A call that failed beside made ones still reports its error.
-    const madeKind = cut ? scanBareJsonCalls(made, config.tools, resumed).kind : scan.kind
+    const madeKind = cut
+      ? scanBareJsonCalls(made, config.tools, envelopeCalls, resumed).kind
+      : scan.kind
     const reported = toolCalls.length > 0 || madeKind === 'calls' ? errors : []
     const cutHead = cut && scan.kind === 'pending' ? FIRST_KEY.exec(raw.slice(scan.openAt)) : null
     const cutKey = cutHead ? decodeJsonStringBody(cutHead[1]!) : ''

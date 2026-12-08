@@ -29,7 +29,7 @@ export function parseGemmaFormat(text: string, tools: Tool[]): ParserResult {
   }
 
   for (const entry of (parsed as { tool_calls: unknown[] }).tool_calls) {
-    const callItem = withObjectArguments(entry)
+    const callItem = withObjectArguments(entry, tools)
     if (!isValidToolCall(callItem)) {
       errors.push({
         code: 'PARSE_ERROR',
@@ -47,9 +47,9 @@ export function parseGemmaFormat(text: string, tools: Tool[]): ParserResult {
   return { matched: true, toolCalls, errors }
 }
 
-function parseCallObject(text: string) {
+function parseCallObject(text: string, tools: Tool[]) {
   try {
-    const item = withObjectArguments(JSON.parse(text))
+    const item = withObjectArguments(JSON.parse(text), tools)
     return isValidToolCall(item) ? item : undefined
   } catch {
     return undefined
@@ -66,7 +66,7 @@ export function parseLlamacppFormat(text: string, tools: Tool[]): ParserResult {
   const errors: ToolCallError[] = []
 
   const objects = splitJsonObjects(text)
-  const calls = objects?.map((raw) => ({ raw, item: parseCallObject(raw) })) ?? []
+  const calls = objects?.map((raw) => ({ raw, item: parseCallObject(raw, tools) })) ?? []
   const several = calls.length > 1
   const notCalls = calls.some(({ raw, item }) =>
     item === undefined
@@ -106,7 +106,7 @@ export function parseGenericFormat(text: string, tools: Tool[]): ParserResult {
     if (text.slice(end, matches[i + 1]?.index ?? text.length).trim()) continue
     matched = true
     try {
-      const objItem = withObjectArguments(JSON.parse(match[0]))
+      const objItem = withObjectArguments(JSON.parse(match[0]), tools)
       if (isValidToolCall(objItem)) {
         const accepted = acceptToolCall(objItem, tools, match[0])
         if (accepted.error) errors.push(accepted.error)

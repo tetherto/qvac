@@ -16,7 +16,7 @@ chosen when the model loads.
    templates write Hermes calls or Llama 3.x's bare `{"name", "parameters"}`
    JSON, this is checked; for any other it is a guess (`source: 'unknown'`).
    `llama` is in the list, so a Mistral model on it, whose `[TOOL_CALLS]` no
-   dialect parses, is not flagged by the CI check.
+   dialect parses, is not flagged by the CI check or the load warning below.
 
 A wrong guess fails silently: the calls stay in the text. Loading such a model
 with `tools: true` logs a warning, and `completion({ toolDialect })` overrides

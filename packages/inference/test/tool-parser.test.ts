@@ -1,5 +1,5 @@
 import test from 'brittle'
-import type { Tool } from '@/schemas'
+import type { Tool, ToolDialect } from '@/schemas'
 import { parseToolCalls, matchToolDialectFromName } from '@/utils/tools'
 import { parseHarmonyFormat } from '@/utils/tools/parsers/harmony'
 import { parseQwen35Format } from '@/utils/tools/parsers/qwen35'
@@ -103,6 +103,51 @@ Let me call the weather tool.
 
   const { toolCalls } = parseToolCalls(text, tools)
   t.is(toolCalls.length, 0)
+})
+
+test('Hermes frame keeps <think> text inside its JSON string argument', (t) => {
+  const call =
+    '<tool_call>{"name":"get_weather","arguments":{"city":"<think>keep</think>"}}</tool_call>'
+  for (const dialect of ['hermes', 'glm', 'dsml'] as const) {
+    for (const text of [call, `<think>reason</think>${call}`, `${call}<think>Done.</think>`]) {
+      const { toolCalls, errors } = parseToolCalls(text, [getWeatherTool], dialect)
+      t.alike(
+        toolCalls.map((c) => c.arguments),
+        [{ city: '<think>keep</think>' }],
+        `${dialect}: ${text}`
+      )
+      t.alike(errors, [], `${dialect}: ${text}`)
+    }
+  }
+  const planned = parseToolCalls(`<think>Plan: ${call}</think>Paris is sunny.`, [getWeatherTool])
+  t.alike(planned.toolCalls, [])
+})
+
+test('bare Llama call to a tool that takes a schema is a call, an echoed definition is not', (t) => {
+  const makeSchema: Tool = {
+    type: 'function',
+    name: 'make_schema',
+    description: 'Store a JSON Schema',
+    parameters: {
+      type: 'object',
+      properties: { type: { type: 'string' }, properties: { type: 'object' } },
+      required: ['type', 'properties']
+    }
+  }
+  const args = { type: 'object', properties: { city: { type: 'string' } } }
+  const call = parseToolCalls(JSON.stringify({ name: 'make_schema', parameters: args }), [
+    makeSchema,
+    getWeatherTool
+  ])
+  t.alike(
+    call.toolCalls.map((c) => [c.name, c.arguments]),
+    [['make_schema', args]]
+  )
+  const echoed = parseToolCalls(JSON.stringify({ name: 'get_weather', parameters: args }), [
+    makeSchema,
+    getWeatherTool
+  ])
+  t.alike(echoed.toolCalls, [])
 })
 
 test('bare call beside reasoning keeps <think> text inside its string argument', (t) => {
@@ -2006,6 +2051,93 @@ test('parseToolCalls(dialect=glm): parallel calls after reasoning', (t) => {
     toolCalls.map((c) => c.arguments),
     [{ city: 'Tokyo' }, { city: 'Paris', country: 'FR' }]
   )
+})
+
+test('parseToolCalls(dialect=glm): a frame left open ends at the next one', (t) => {
+  const text =
+    '<tool_call>get_weather<arg_key>city</arg_key>' + glmCall('get_weather', { city: 'Rome' })
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(
+    toolCalls.map((c) => c.arguments),
+    [{ city: 'Rome' }]
+  )
+  t.is(errors.length, 1)
+})
+
+test('tagged argument values keep <think> text; calls inside reasoning are not made', (t) => {
+  const msg = '<think>keep</think>'
+  const calls: Array<[ToolDialect, string]> = [
+    ['glm', glmCall('get_weather', { city: msg })],
+    [
+      'qwen35',
+      `<tool_call>\n<function=get_weather>\n<parameter=city>${msg}</parameter>\n</function>\n</tool_call>`
+    ],
+    [
+      'dsml',
+      `<｜DSML｜ calls>\n<｜DSML｜ invoke name="get_weather">\n<｜DSML｜ parameter name="city" string="true">${msg}</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>`
+    ]
+  ]
+  for (const [dialect, call] of calls) {
+    for (const text of [call, `<think>reason</think>${call}`, `${call}<think>Done.</think>`]) {
+      const { toolCalls, errors } = parseToolCalls(text, glmTools, dialect)
+      t.alike(errors, [], `${dialect}: ${text}`)
+      t.alike(
+        toolCalls.map((c) => c.arguments),
+        [{ city: msg }],
+        `${dialect}: ${text}`
+      )
+    }
+    const planned = parseToolCalls(`<think>Plan: ${call}</think>Paris is sunny.`, glmTools, dialect)
+    t.alike(planned.toolCalls, [], dialect)
+  }
+})
+
+test('GLM call without arguments to a namespaced tool, under the hermes dialect', (t) => {
+  const tool: Tool = {
+    type: 'function',
+    name: 'fs:list',
+    description: 'List files',
+    parameters: { type: 'object', properties: {} }
+  }
+  for (const dialect of ['hermes', undefined] as const) {
+    const { toolCalls, errors } = parseToolCalls('<tool_call>fs:list</tool_call>', [tool], dialect)
+    t.alike(errors, [], String(dialect))
+    t.alike(
+      toolCalls.map((c) => c.name),
+      ['fs:list'],
+      String(dialect)
+    )
+  }
+})
+
+test('parseToolCalls(dialect=glm): arguments are repaired against the schema', (t) => {
+  const tool: Tool = {
+    type: 'function',
+    name: 'set_unit',
+    description: 'Set the unit',
+    parameters: {
+      type: 'object',
+      properties: { unit: { type: 'string', enum: ['celsius', 'fahrenheit'] } },
+      required: ['unit']
+    }
+  }
+  const { toolCalls, errors } = parseToolCalls(
+    glmCall('set_unit', { unit: 'Celsius' }),
+    [tool],
+    'glm'
+  )
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { unit: 'celsius' })
+})
+
+test('parseToolCalls(dialect=glm): a number or array written as a JSON string is read as one', (t) => {
+  const text =
+    '<tool_call>book<arg_key>place</arg_key><arg_value>Nord</arg_value>' +
+    '<arg_key>guests</arg_key><arg_value>"4"</arg_value>' +
+    '<arg_key>dishes</arg_key><arg_value>"[\\"soup\\"]"</arg_value></tool_call>'
+  const { toolCalls, errors } = parseToolCalls(text, glmTools, 'glm')
+  t.alike(errors, [])
+  t.alike(toolCalls[0]?.arguments, { place: 'Nord', guests: 4, dishes: ['soup'] })
 })
 
 test('parseToolCalls(dialect=glm): whitespace between pairs and a call without arguments', (t) => {

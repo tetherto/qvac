@@ -77,10 +77,6 @@ export function parameterAllowsNull(schema: unknown): boolean {
   return branches.some(parameterAllowsNull)
 }
 
-export function stripThinkingBlocks(text: string): string {
-  return text.replace(/<think>[\s\S]*?<\/think>/gi, '')
-}
-
 let toolCallSequence = 0
 
 export function generateStableToolCallId(name: string, args: Record<string, unknown>) {
@@ -95,21 +91,33 @@ export function generateStableToolCallId(name: string, args: Record<string, unkn
   return `call_${Math.abs(hash).toString(36)}_${sequence}`
 }
 
+type DeclaredTool = { name: string; parameters?: { properties?: object } }
+
 // A tool definition echoed back, not a call: it has a description, or a JSON
-// Schema where a call has its arguments.
-function isToolDefinition(obj: object, parameters: unknown) {
+// Schema where a call has its arguments, unless the tool takes a `properties`
+// argument.
+function isToolDefinition(obj: object, parameters: unknown, tools: readonly DeclaredTool[]) {
   if ('description' in obj) return true
   if (!parameters || typeof parameters !== 'object') return false
-  return 'properties' in parameters && 'type' in parameters && parameters.type === 'object'
+  if (!('properties' in parameters && 'type' in parameters && parameters.type === 'object')) {
+    return false
+  }
+  const name = 'name' in obj ? obj.name : undefined
+  const declared = tools.find((tool) => tool.name === name)?.parameters?.properties
+  return !(declared && 'properties' in declared)
 }
 
 // OpenAI-style calls carry `arguments` as a JSON string; Llama 3.x names
 // them `parameters`.
-export function withObjectArguments(obj: unknown): unknown {
+export function withObjectArguments(obj: unknown, tools: readonly DeclaredTool[] = []): unknown {
   if (!obj || typeof obj !== 'object') return obj
-  if (!('arguments' in obj) && 'parameters' in obj && !isToolDefinition(obj, obj.parameters)) {
+  if (
+    !('arguments' in obj) &&
+    'parameters' in obj &&
+    !isToolDefinition(obj, obj.parameters, tools)
+  ) {
     const { parameters, ...rest } = obj
-    return withObjectArguments({ ...rest, arguments: parameters })
+    return withObjectArguments({ ...rest, arguments: parameters }, tools)
   }
   if (!('arguments' in obj) || typeof obj.arguments !== 'string') return obj
   const parsed = readStructured(obj.arguments, new Set(['object']))
