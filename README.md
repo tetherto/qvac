@@ -279,7 +279,7 @@ The response comes back as a single JSON payload with the model's answer. Add `"
 | **Image generation** | Text-to-image and image-to-image generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
 | **Video generation** | Text-to-video and image-to-video generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
 | **Music generation** | Music generation from text, lyrics, and musical controls via ACE-Step or MiniMax-Music3, with a reproducible [RTF benchmark](packages/audiogen-ggml/benchmarks/RTF-BENCHMARKS.md#result-validation). | [`@qvac/audiogen-ggml`](packages/audiogen-ggml) |
-| **Transcription** | Speech-to-text via Whisper, NVIDIA Parakeet, or MOSS-Transcribe-Diarize. | [`@qvac/asr-ggml`](packages/asr-ggml) |
+| **Transcription** | Speech-to-text via Whisper, NVIDIA Parakeet, or MOSS-Transcribe-Diarize, batch or live; streaming timestamps count from the session start ([Whisper streaming](packages/asr-ggml/docs/whisper.md#timestamps-and-segment-ids)). | [`@qvac/asr-ggml`](packages/asr-ggml) |
 | **Speaker diarization** | Speaker turns and speaker-labelled transcripts. | [`@qvac/asr-ggml`](packages/asr-ggml) |
 | **Audio decoding** | Audio decoding to streaming PCM via FFmpeg. | [`@qvac/decoder-audio`](packages/decoder-audio) |
 | **Text-to-Speech** | Speech synthesis, voice cloning, speech-to-speech replies, and sound-effect generation. | [`@qvac/tts-ggml`](packages/tts-ggml) |
