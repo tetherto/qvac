@@ -20,6 +20,7 @@ function warningContext(warnings: string[]): QvacContext {
 describe('unsupported parameter warnings', () => {
   it('reports field names without retaining private values or injecting log lines', async (t) => {
     const warnings: string[] = []
+    let received: unknown
     const app = Fastify()
     t.after(() => app.close())
     app.decorate('qvac', warningContext(warnings))
@@ -30,7 +31,10 @@ describe('unsupported parameter warnings', () => {
         preHandler: logUnsupported
       },
       // lunte-disable-next-line require-await
-      async (req) => req.body
+      async (req) => {
+        received = req.body
+        return { ok: true }
+      }
     )
     const payload = {
       user: 'private-person@example.invalid\nforged log line',
@@ -43,7 +47,7 @@ describe('unsupported parameter warnings', () => {
     const response = await app.inject({ method: 'POST', url: '/warnings', payload })
 
     assert.equal(response.statusCode, 200)
-    assert.deepEqual(response.json(), payload, 'logging must not alter the request body')
+    assert.deepEqual(received, payload, 'logging must not alter the request body')
     assert.deepEqual(warnings, [
       'Ignoring unsupported param: user',
       'Ignoring unsupported param: instructions',
