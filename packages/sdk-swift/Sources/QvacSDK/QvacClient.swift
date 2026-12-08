@@ -7,7 +7,7 @@ public enum QvacProgressEvent<Progress: Sendable, Output: Sendable>: Sendable {
 
 /// Sends typed requests to a worker over a ``QvacTransport``.
 public final class QvacClient: Sendable {
-    private let transport: any QvacTransport
+    let transport: any QvacTransport
 
     public init(transport: any QvacTransport) {
         self.transport = transport

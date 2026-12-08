@@ -389,4 +389,27 @@ def render_methods(graph, manifest, header):
                     f"        progressTyped(request, progressType: {literal(discriminator)})", "    }"]
         out += [""]
     out[-1] = "}"
+    owner_only = sorted(m["name"] for m in manifest["methods"] if m.get("ownerOnly"))
+    untracked = sorted(m["name"] for m in manifest["methods"]
+                       if not takes_deadline(graph, graph.defs[m["requestSchema"].split("/$defs/")[-1]]))
+    out += ["",
+            "/// The request types only the owner client sends. A session refuses them",
+            "/// before any wire traffic.",
+            "let ownerOnlyRequestTypes: Set<String> = ["]
+    out += [f"    {literal(name)}," for name in owner_only]
+    out += ["]", "",
+            "/// The request types that register no work on the worker. Their schemas take",
+            "/// no `deadline`, and several refuse unknown fields.",
+            "let untrackedRequestTypes: Set<String> = ["]
+    out += [f"    {literal(name)}," for name in untracked]
+    out += ["]"]
     return "\n".join(out) + "\n"
+
+
+def takes_deadline(graph, schema):
+    schema = graph.dereference(schema)
+    if not isinstance(schema, dict):
+        return False
+    if "deadline" in schema.get("properties", {}):
+        return True
+    return any(takes_deadline(graph, arm) for key in ("oneOf", "anyOf") for arm in schema.get(key, []))
