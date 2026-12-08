@@ -82,12 +82,14 @@ export const readinessSchema = z.object({
   capabilities: z
     .array(capabilityReadinessSchema)
     .describe(
-      'One entry per contract ID and major a registered plugin declares, sorted like `getRuntimeCapabilities`.'
+      'One entry per contract ID and major a registered plugin declares, sorted like `getRuntimeCapabilities`. ' +
+        'For a session with a grant, only the contracts the grant holds an operation of.'
     ),
   models: z
     .array(modelReadinessSchema)
     .describe(
-      'Models loading or loaded, then the most recent failed and unloaded ones (at most 32), sorted by model ID.'
+      'Models loading or loaded, then the most recent failed and unloaded ones (at most 32), sorted by model ID. ' +
+        'For a session with a grant, only the models whose plugin provides a contract the grant holds an operation of.'
     )
 })
 

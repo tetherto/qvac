@@ -10,6 +10,8 @@ schemaType: HowTo
 
 [`getRuntimeCapabilities()`](/sdk/runtime/capabilities) lists the contracts the runtime's plugins declare. A declared contract is not yet usable: its native addon, model files and device resources are prepared only when a model loads. [`getReadiness()`](/sdk/reference/api#getreadiness) reports which of them are ready now, and [`watchReadiness()`](/sdk/reference/api#watchreadiness) reports each change. Both are available on the root API and on session handles, while the runtime is suspended, and before any plugin registers.
 
+A session opened with a grant sees only the capabilities its grant holds an operation of, and only the models whose plugin provides one of them, whichever session loaded the model. The `runtime` state is always shown in full. The owner and sessions without a grant see everything.
+
 ```ts
 {
   runtime: {

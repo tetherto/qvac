@@ -1,4 +1,5 @@
 import type { Request } from '@/schemas/common'
+import type { Readiness } from '@/schemas/readiness'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import {
   RUNTIME_PERMISSION_NAMESPACE,
@@ -178,6 +179,52 @@ function pluginInvokePermission(modelId: string, handler: string): string | null
     }
   }
   return null
+}
+
+/**
+ * The readiness a session may see. A session with a grant sees the contracts
+ * its grant holds any operation permission of, and the models whose plugin
+ * provides one of them. Models are shared by ID, so which session loaded a
+ * model does not matter. The runtime state is always shown in full; the owner
+ * and sessions without a grant see everything.
+ */
+export function readinessForSession(
+  readiness: Readiness,
+  sessionId: string | undefined
+): Readiness {
+  const grant = sessionId === undefined ? undefined : getSessionGrant(sessionId)
+  if (!grant) return readiness
+
+  const covered = new Set<string>()
+  const coveredModelTypes = new Set<string>()
+  for (const plugin of getAllPlugins()) {
+    for (const declaration of plugin.provides ?? []) {
+      const contract = resolveCapabilityDeclaration(declaration)
+      if (typeof contract === 'string') continue
+      const operations = [...contract.operations, ...contract.optionalOperations]
+      const granted = operations.some((operation) =>
+        grant.has(qvacOperationPermission(operation) ?? permissionFor(contract.id, operation))
+      )
+      if (!granted) continue
+      covered.add(`${contract.id}@${contract.version}`)
+      coveredModelTypes.add(plugin.modelType)
+    }
+  }
+  const modelCovered = (modelType: string | undefined) =>
+    modelType !== undefined && coveredModelTypes.has(getPlugin(modelType)?.modelType ?? modelType)
+
+  const models = readiness.models.filter((model) => modelCovered(model.modelType))
+  const visibleIds = new Set(models.map((model) => model.modelId))
+  return {
+    runtime: readiness.runtime,
+    capabilities: readiness.capabilities
+      .filter((capability) => covered.has(`${capability.id}@${capability.version}`))
+      .map((capability) => ({
+        ...capability,
+        modelIds: capability.modelIds.filter((id) => visibleIds.has(id))
+      })),
+    models
+  }
 }
 
 /**

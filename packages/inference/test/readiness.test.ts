@@ -5,7 +5,8 @@ import os from 'bare-os'
 import path from 'bare-path'
 import { AbortController } from 'bare-abort-controller'
 import { z } from 'zod'
-import { send, close } from '@/dispatch'
+import { send, stream, close } from '@/dispatch'
+import { clearSessions, openSession } from '@/runtime/session-registry'
 import { getReadiness, watchReadiness } from '@/api/readiness'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
@@ -371,4 +372,133 @@ test('readiness: an aborted watch ends', async (t) => {
   controller.abort(undefined)
   await watching
   t.is(count, 1)
+})
+
+const COMPLETION_MODEL_TYPE = 'readiness-completion'
+
+function completionPlugin(): QvacPlugin {
+  return definePlugin({
+    modelType: COMPLETION_MODEL_TYPE,
+    displayName: 'Readiness completion',
+    addonPackage: '@acme/readiness-completion',
+    loadConfigSchema: z.looseObject({}),
+    skipPrimaryModelPathValidation: true,
+    createModel() {
+      return { model: { load: async () => {}, unload: async () => {} } }
+    },
+    handlers: {
+      completionStream: {
+        requestSchema: z.object({}),
+        responseSchema: z.object({ ok: z.boolean() }),
+        streaming: true,
+        handler: async function* () {
+          yield { ok: true }
+        }
+      } as PluginHandlerDefinition
+    },
+    provides: [CAPABILITY_CONTRACTS.completion]
+  })
+}
+
+async function setupGranted(t: { teardown(fn: () => Promise<void>): void }) {
+  await setup(t, { fail: false })
+  registerPlugin(completionPlugin())
+  t.teardown(async () => clearSessions())
+  const embed = await load('granted-embed.bin')
+  const completionResponse = await send({
+    type: 'loadModel',
+    modelSrc: modelFile('granted-completion.bin'),
+    modelType: COMPLETION_MODEL_TYPE,
+    modelConfig: {},
+    modelFitPolicy: 'off'
+  } as never)
+  const completion = completionResponse as { modelId?: string }
+  openSession('embed-only', undefined, ['embedding/embed'])
+  openSession('completion-only', undefined, ['completion/completionStream'])
+  openSession('unrestricted')
+  return { embedId: embed.modelId!, completionId: completion.modelId! }
+}
+
+async function readinessOf(sessionId: string): Promise<Readiness> {
+  const response = await send({ type: 'getReadiness', sessionId } as never)
+  return (response as { readiness: Readiness }).readiness
+}
+
+test('readiness: an embed-only grant sees only embedding and its model', async (t) => {
+  const { embedId } = await setupGranted(t)
+  const readiness = await readinessOf('embed-only')
+  t.alike(
+    readiness.capabilities.map((c) => c.id),
+    ['embedding']
+  )
+  t.alike(embedding(readiness)?.modelIds, [embedId])
+  t.alike(
+    readiness.models.map((m) => m.modelId),
+    [embedId]
+  )
+  t.is(readiness.runtime.state, 'active', 'the runtime state is shown')
+})
+
+test('readiness: a completion grant sees the completion model the owner loaded', async (t) => {
+  const { completionId } = await setupGranted(t)
+  const readiness = await readinessOf('completion-only')
+  t.alike(
+    readiness.capabilities.map((c) => [c.id, c.state, c.modelIds]),
+    [['completion', 'ready', [completionId]]]
+  )
+  t.alike(
+    readiness.models.map((m) => m.modelId),
+    [completionId]
+  )
+})
+
+test('readiness: the owner and a session without a grant see everything', async (t) => {
+  const { embedId, completionId } = await setupGranted(t)
+  const expected = [embedId, completionId].sort()
+  for (const readiness of [await getReadiness(), await readinessOf('unrestricted')]) {
+    t.alike(readiness.capabilities.map((c) => c.id).sort(), ['completion', 'embedding'])
+    t.alike(
+      readiness.models.map((m) => m.modelId),
+      expected
+    )
+  }
+})
+
+test('readiness: a watch from a granted session receives only filtered states', async (t) => {
+  const { embedId } = await setupGranted(t)
+  const controller = new AbortController()
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const response of stream(
+      { type: 'watchReadiness', sessionId: 'embed-only' } as never,
+      {
+        signal: controller.signal
+      }
+    )) {
+      states.push((response as { readiness: Readiness }).readiness)
+    }
+  })()
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  await send({
+    type: 'loadModel',
+    modelSrc: modelFile('granted-completion-2.bin'),
+    modelType: COMPLETION_MODEL_TYPE,
+    modelConfig: {},
+    modelFitPolicy: 'off'
+  } as never)
+  await load('granted-embed-2.bin')
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
+  controller.abort(undefined)
+  await watching
+
+  t.ok(states.length >= 2, 'the embedding load was reported')
+  t.ok(
+    states.every(
+      (s) =>
+        s.capabilities.every((c) => c.id === 'embedding') &&
+        s.models.every((m) => m.modelType === MODEL_TYPE)
+    ),
+    'no state shows completion'
+  )
+  t.ok(states[0]?.models.some((m) => m.modelId === embedId))
 })
