@@ -139,6 +139,80 @@ test('a runtime at its connection limit refuses a caller with reason capacity', 
   await (session as { close(): Promise<void> }).close()
 })
 
+test('a caller that closes its session at the connection limit can connect again at once', async function (t) {
+  t.timeout(60_000)
+
+  delete process.env['QVAC_WORKER_PATH']
+
+  const net = await import('node:net')
+  const { MAX_ENDPOINT_CONNECTIONS, parseSessionDescriptor } =
+    await import('@qvac/inference/surface')
+  const { mintSessionToken } = await import('@/client/api')
+  const { connectSession } = await import('@/client/connect-session')
+  const { close } = await import('@/client/rpc/rpc-client')
+  const { resetSessionRegistry } = await import('@/client/session-registry')
+
+  const held: import('node:net').Socket[] = []
+  t.teardown(async () => {
+    for (const socket of held) socket.destroy()
+    resetSessionRegistry()
+    await close()
+  })
+
+  const first = await mintSessionToken({ grant: [] })
+  const second = await mintSessionToken({ grant: [] })
+  const { address } = parseSessionDescriptor(first.descriptor)
+  for (let i = 0; i < MAX_ENDPOINT_CONNECTIONS - 1; i++) {
+    const socket = net.createConnection(address)
+    socket.on('error', () => {})
+    await new Promise<void>((resolve) => socket.once('connect', () => resolve()))
+    held.push(socket)
+  }
+  const session = await connectSession(first.descriptor)
+  await session.close()
+
+  const next = await connectSession(second.descriptor).catch((error: unknown) => error)
+  t.is(
+    (next as { sessionId?: string }).sessionId,
+    second.sessionId,
+    'the slot of the closed session is free when close() resolves'
+  )
+  await (next as { close(): Promise<void> }).close()
+})
+
+test('the owner closing a minted session ends the caller handle as disconnected', async function (t) {
+  t.timeout(60_000)
+
+  delete process.env['QVAC_WORKER_PATH']
+
+  const { mintSessionToken } = await import('@/client/api')
+  const { connectSession } = await import('@/client/connect-session')
+  const { close, send } = await import('@/client/rpc/rpc-client')
+  const { resetSessionRegistry } = await import('@/client/session-registry')
+  const { SessionInvalidatedError } = await import('@/utils/errors-client')
+
+  t.teardown(async () => {
+    resetSessionRegistry()
+    await close()
+  })
+
+  const access = await mintSessionToken({ grant: [] })
+  const session = await connectSession(access.descriptor)
+  await session.heartbeat()
+
+  await send({ type: 'closeSession', sessionId: access.sessionId })
+
+  let later: unknown
+  for (let i = 0; i < 40; i++) {
+    later = await session.heartbeat().catch((error: unknown) => error)
+    if (later instanceof SessionInvalidatedError) break
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+  }
+  t.ok(later instanceof SessionInvalidatedError, 'a later call fails locally')
+  t.is((later as InstanceType<typeof SessionInvalidatedError>).reason, 'disconnected')
+  t.ok(await (await import('@/client/api')).heartbeat(), 'the owner keeps its runtime')
+})
+
 test('a caller loses its session when the owner closes the worker', async function (t) {
   t.timeout(60_000)
 
@@ -156,19 +230,23 @@ test('a caller loses its session when the owner closes the worker', async functi
     await close()
   })
 
-  const access = await mintSessionToken({ grant: [] })
-  const session = await connectSession(access.descriptor)
-  await session.heartbeat()
+  const sessions = [
+    await connectSession((await mintSessionToken({ grant: [] })).descriptor),
+    await connectSession((await mintSessionToken({ grant: [] })).descriptor)
+  ]
+  for (const session of sessions) await session.heartbeat()
 
   await close()
 
-  // Whether the socket has reported its end yet decides which of the two it is.
-  const lost = await session.heartbeat().catch((error: unknown) => error)
-  t.ok(
-    lost instanceof EndpointConnectionLostError || lost instanceof SessionInvalidatedError,
-    'a call after the worker stopped fails with the end of the connection'
-  )
-  const later = await session.heartbeat().catch((error: unknown) => error)
-  t.ok(later instanceof SessionInvalidatedError, 'and the handle has ended')
-  t.is((later as InstanceType<typeof SessionInvalidatedError>).reason, 'disconnected')
+  for (const session of sessions) {
+    // Whether the socket has reported its end yet decides which of the two it is.
+    const lost = await session.heartbeat().catch((error: unknown) => error)
+    t.ok(
+      lost instanceof EndpointConnectionLostError || lost instanceof SessionInvalidatedError,
+      'a call after the worker stopped fails with the end of the connection'
+    )
+    const later = await session.heartbeat().catch((error: unknown) => error)
+    t.ok(later instanceof SessionInvalidatedError, 'and the handle has ended')
+    t.is((later as InstanceType<typeof SessionInvalidatedError>).reason, 'disconnected')
+  }
 })
