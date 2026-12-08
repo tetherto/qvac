@@ -102,13 +102,47 @@ test('thinkingFraming none: <think> text stays in content', (t) => {
   t.is(n.getAccumulated().thinkingText, undefined)
 })
 
-test('captureThinking false: <think> text stays in content', (t) => {
+test('captureThinking false: <think> block is dropped from content and not emitted', (t) => {
   const n = createCompletionNormalizer(baseConfig({ capabilities: THINKING_CAPS }))
-  const events = [...pushAll(n, ['Before <think>inner</think> After']), ...n.finish()]
+  const events = [
+    ...pushAll(n, ['<think>\n', 'plan', ' it', '\n</think>', '\n\n', 'Answer']),
+    ...n.finish()
+  ]
 
-  t.alike(texts(events, 'contentDelta'), ['Before <think>inner</think> After'])
+  t.alike(texts(events, 'contentDelta'), ['Answer'])
   t.ok(!types(events).includes('thinkingDelta'), 'no thinkingDelta when not captured')
-  t.is(n.getAccumulated().contentText, 'Before <think>inner</think> After')
+  t.is(n.getAccumulated().contentText, 'Answer')
+  t.is(n.getAccumulated().thinkingText, undefined)
+})
+
+test('captureThinking false: reasoning tokens produce no events', (t) => {
+  const n = createCompletionNormalizer(baseConfig({ capabilities: THINKING_CAPS }))
+  t.alike(n.push('<think>'), [])
+  t.alike(n.push('step one'), [])
+  t.alike(n.push(' step two'), [])
+  t.alike(types(n.push('</think>Done')), ['contentDelta'])
+})
+
+test('captureThinking false: raw.fullText keeps the reasoning', (t) => {
+  const n = createCompletionNormalizer(baseConfig({ capabilities: THINKING_CAPS }))
+  pushAll(n, ['<think>inner</think>', 'After'])
+  const done = n.finish().find((e) => e.type === 'completionDone')
+
+  t.is(
+    done?.type === 'completionDone' ? done.raw?.fullText : undefined,
+    '<think>inner</think>After'
+  )
+})
+
+test('captureThinking false: turn that stops inside <think> promotes it to the answer', (t) => {
+  const n = createCompletionNormalizer(baseConfig({ capabilities: THINKING_CAPS }))
+  const events = [
+    ...pushAll(n, ['<think>\n', 'only reasoning']),
+    ...n.finish({ stopReason: 'eos' })
+  ]
+
+  t.alike(texts(events, 'contentDelta'), ['only reasoning'])
+  t.ok(!types(events).includes('thinkingDelta'))
 })
 
 test('captureThinking true: strips <think> content and emits thinkingDelta events', (t) => {
@@ -207,12 +241,12 @@ test('captureThinking true: a think block inside the answer keeps surrounding sp
   t.is(n.getAccumulated().contentText, 'The answer is  42.')
 })
 
-test('captureThinking false: think tags and the blank line stay in content', (t) => {
+test('captureThinking false: think tags and the blank line after them are dropped', (t) => {
   const n = createCompletionNormalizer(baseConfig({ capabilities: THINKING_CAPS }))
   pushAll(n, ['<think>\nx\n</think>', '\n\n', 'Answer'])
   n.finish()
 
-  t.is(n.getAccumulated().contentText, '<think>\nx\n</think>\n\nAnswer')
+  t.is(n.getAccumulated().contentText, 'Answer')
 })
 
 test('gemma4 thought frame: blank line after the frame is dropped', (t) => {

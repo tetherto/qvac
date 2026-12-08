@@ -111,7 +111,7 @@ const batchCompletionClientParamsBaseSchema = z
       .boolean()
       .optional()
       .describe(
-        'When `true`, capture and emit reasoning/thinking deltas separately from content deltas.'
+        'When `true`, capture and emit reasoning/thinking deltas separately from content deltas. When `false`, framed reasoning is left out of both content and events; `raw.fullText` still holds it.'
       ),
     emitRawDeltas: z
       .boolean()

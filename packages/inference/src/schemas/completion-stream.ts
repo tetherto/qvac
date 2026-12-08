@@ -353,7 +353,7 @@ const completionClientParamsBaseSchema = completionParamsSchema.extend({
     .boolean()
     .optional()
     .describe(
-      'When `true`, capture and emit reasoning/thinking deltas separately from content deltas; requires a model that frames its thinking output.'
+      'When `true`, capture and emit reasoning/thinking deltas separately from content deltas; requires a model that frames its thinking output. When `false`, framed reasoning is left out of both content and events; `raw.fullText` still holds it.'
     ),
   emitRawDeltas: z
     .boolean()
