@@ -33,11 +33,13 @@ runs:
     - name: Create shims (Unix)
       if: runner.os != 'Windows'
       shell: bash
+      env:
+        INPUT_MANAGERS: ${{ inputs.managers }}
       run: |
         set -euo pipefail
         dir="${{ github.workspace }}/.sfw-shims"
         mkdir -p "$dir"
-        IFS=, read -ra M <<< "${{ inputs.managers }}"
+        IFS=, read -ra M <<< "${INPUT_MANAGERS}"
         make_shim () {
           local name="$1"
           printf '#!/usr/bin/env bash\nexec sfw %q "$@"\n' "$name" > "$dir/$name"
@@ -49,11 +51,13 @@ runs:
     - name: Create shims (Windows)
       if: runner.os == 'Windows'
       shell: bash
+      env:
+        INPUT_MANAGERS: ${{ inputs.managers }}
       run: |
         set -euo pipefail
         dir="${{ github.workspace }}\\.sfw-shims"
         mkdir -p "$dir"
-        IFS=, read -ra M <<< "${{ inputs.managers }}"
+        IFS=, read -ra M <<< "${INPUT_MANAGERS}"
         for m in "${M[@]}"; do
           cat > "$dir/${m}.cmd" <<EOF
         @echo off
@@ -78,9 +82,11 @@ runs:
 
     - name: Diagnostics — prove guard is active
       shell: bash
+      env:
+        INPUT_WORKDIR: ${{ inputs.workdir }}
       run: |
         set -euo pipefail
-        echo "workdir: ${{ inputs.workdir }}"
+        echo "workdir: ${INPUT_WORKDIR}"
         echo "sfw version:"; sfw --version || true
         echo "PATH head:"; echo "$PATH" | awk -F: '{print $1}'
         for exe in npm pip pip3 uv cargo; do

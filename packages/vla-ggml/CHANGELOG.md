@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.41.0] - 2026-12-04
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- GR00T and pi0.5 set their flash-attention precision with
+  `ggml_prec_set_acc`, which replaces `ggml_flash_attn_ext_set_prec`, removed
+  in `b12429`. The precision is unchanged.
+
 ## [0.40.0] - 2026-12-02
 
 ### Changed

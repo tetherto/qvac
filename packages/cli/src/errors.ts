@@ -37,6 +37,7 @@ const ERROR_LABELS: Record<string, string> = {
   INVALID_PLUGIN_SPECIFIER: 'Plugin Error',
   BARE_PACK_NODE_UNSUPPORTED: 'Bundler Error',
   BUNDLE_TARGET_NOT_INSTALLED: 'Bundler Error',
+  BUNDLE_TARGET_UNSUPPORTED: 'Bundler Error',
   BUNDLE_FAILED: 'Bundle Failed',
   BUNDLE_VERIFICATION_FAILED: 'Bundle Failed',
   ADDON_LINK_FAILED: 'Bundle Failed',
