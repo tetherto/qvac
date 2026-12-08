@@ -21,7 +21,7 @@ async function main(): Promise<void> {
     config,
     logger,
     emitHandshake: writeHostListening,
-    startManagedServe: () => createManagedServe(config)
+    startManagedServe: createManagedServe
   })
 
   async function stop(reason: string): Promise<void> {

@@ -76,7 +76,7 @@ runs:
         CUDA_VERSION: ${{ inputs.cuda-version }}
       run: |
         if [ "$RUNNER_OS" = "Windows" ]; then
-          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-Windows-$RUNNER_ARCH-r1"
+          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-Windows-$RUNNER_ARCH-r2"
         else
           key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-$RUNNER_ARCH-r5"
         fi
@@ -123,10 +123,9 @@ runs:
         # Jetson (supply-chain pin: a silent re-upload fails the sha256 check).
         # Each list below is the minimal set that compiles and links the ggml
         # CUDA backend for its target: nvcc, cudart, cccl and cublas, plus on
-        # 13.x libnvvm (cicc lives there in the 13.x split) and crt, plus
-        # culibos and nvrtc on Linux 13.x (nvrtc for qvac-fabric's
-        # GGML_CUDA_NVRTC_FUSION). The runtime-loaded module resolves CUDA
-        # libraries at run time.
+        # 13.x libnvvm (cicc lives there in the 13.x split), crt and nvrtc
+        # (for qvac-fabric's GGML_CUDA_NVRTC_FUSION), plus culibos on Linux
+        # 13.x. The runtime-loaded module resolves CUDA libraries at run time.
         #
         # NVIDIA publishes separate server ARM and Jetson distributions. CUDA
         # 13 is available for SBSA, while Orin is tied to CUDA 12 and needs the
@@ -187,6 +186,7 @@ runs:
         cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.0.88-archive.zip ff413c89dbd96ed3b3dcfac923437de78acea32fb90309277197c8a127588112
         cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.0.96-archive.zip a2ed875f9997aa24904fb70cc9db3acd9308433cde99bc8e63ec1271c9da31b4
         cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-13.0.85-archive.zip f4f5187f7976d8057d76e1e04e72c8b7d0a2a22793107a671ad709b1d8d3408d
+        cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-13.0.88-archive.zip 8c50a52467826167e0dbe99936140c52d62272bfc5849fe2d6587d050c8c5d29
         libcublas/windows-x86_64/libcublas-windows-x86_64-13.1.1.3-archive.zip d6dfb0f7ad09730bafa1fd948bc65472e28c8a6dc30b4a2b32191f2380f9282b"
 
         # An explicit case rather than an indirect expansion fails closed if a
