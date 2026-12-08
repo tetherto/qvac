@@ -39,6 +39,10 @@ namespace {
 
 constexpr const char* WHO = "DiffusionPolicyModel";
 constexpr const char* KV = "diffusion_policy.";
+// The rgb normalizer must be scalar: torch's _normalize reshapes x to
+// (-1, scale.shape[0]), so a 3-entry scale would cycle along flattened W, not
+// over channels.
+constexpr int64_t RGB_NORMALIZER_ELEMS = 1;
 // Same default the converter writes when the cfg has no action.rotation_rep.
 constexpr const char* ROTATION_REP_DEFAULT = "none";
 
@@ -938,18 +942,17 @@ ggml_tensor* mustGet(DiffusionPolicyInternal& m, const std::string& name) {
 }
 
 DpNormalizer readNormalizer(
-    DiffusionPolicyInternal& m, const std::string& key, int64_t wantElems,
-    bool allowScalar) {
+    DiffusionPolicyInternal& m, const std::string& key, int64_t wantElems) {
   const std::string base = "normalizer." + key;
   DpNormalizer n;
   n.scale = readF32Tensor(mustGet(m, base + ".scale"), base + ".scale");
   n.offset = readF32Tensor(mustGet(m, base + ".offset"), base + ".offset");
-  const auto ok = [&](size_t sz) {
-    return static_cast<int64_t>(sz) == wantElems || (allowScalar && sz == 1);
-  };
-  if (!ok(n.scale.size()) || n.offset.size() != n.scale.size()) {
+  if (static_cast<int64_t>(n.scale.size()) != wantElems ||
+      n.offset.size() != n.scale.size()) {
     throw std::runtime_error(
-        std::string(WHO) + ": " + base + " scale/offset size mismatch");
+        std::string(WHO) + ": " + base + " scale/offset have " +
+        std::to_string(n.scale.size()) + "/" + std::to_string(n.offset.size()) +
+        " entries, expected " + std::to_string(wantElems));
   }
   return n;
 }
@@ -1153,13 +1156,13 @@ void bindWeights(DiffusionPolicyInternal& m) {
 void readNormalizers(DiffusionPolicyInternal& m) {
   const DpObsHparams& o = m.hp.obs;
   for (const std::string& key : o.rgb_keys) {
-    m.rgbNorm.push_back(readNormalizer(m, key, o.image_channels, true));
+    m.rgbNorm.push_back(readNormalizer(m, key, RGB_NORMALIZER_ELEMS));
   }
   for (size_t i = 0; i < o.low_dim_keys.size(); ++i) {
     m.lowDimNorm.push_back(
-        readNormalizer(m, o.low_dim_keys[i], o.low_dim_dims[i], false));
+        readNormalizer(m, o.low_dim_keys[i], o.low_dim_dims[i]));
   }
-  m.actionNorm = readNormalizer(m, "action", m.hp.action.dim, false);
+  m.actionNorm = readNormalizer(m, "action", m.hp.action.dim);
   // Unnormalise divides by the scale.
   for (float sc : m.actionNorm.scale) {
     if (sc == 0.0f || !std::isfinite(sc)) {
@@ -1173,19 +1176,19 @@ void readNormalizers(DiffusionPolicyInternal& m) {
 // like the flattened Conv2d kernel, patches row-major over the grid as timm
 // flattens them. The rgb normalizer is applied on the way. Patch embed is
 // then one matmul, which every backend has, instead of conv2d/im2col.
+// readNormalizers only accepts a scalar rgb normalizer.
 void patchifyFrame(
     const float* chw, const DpVitHparams& v, int channels,
     const DpNormalizer& norm, float* out) {
   const int p = v.patch_size;
   const int s = v.image_size;
   const size_t k = static_cast<size_t>(channels) * p * p;
+  const float sc = norm.scale[0];
+  const float of = norm.offset[0];
   for (int py = 0; py < v.grid; ++py) {
     for (int px = 0; px < v.grid; ++px) {
       float* dst = out + (static_cast<size_t>(py) * v.grid + px) * k;
       for (int c = 0; c < channels; ++c) {
-        const float sc = norm.scale.size() == 1 ? norm.scale[0] : norm.scale[c];
-        const float of =
-            norm.offset.size() == 1 ? norm.offset[0] : norm.offset[c];
         for (int kh = 0; kh < p; ++kh) {
           const float* row = chw + static_cast<size_t>(c) * s * s +
                              static_cast<size_t>(py * p + kh) * s + px * p;
