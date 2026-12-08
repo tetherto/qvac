@@ -43,6 +43,14 @@ Source: https://github.com/DepthAnything/Depth-Anything-V2
 Model weights are not included in this package.
 
 --------------------------------------------------------------------------------
+CleanPose — category-level object pose estimator
+Copyright (c) 2025 Xiao Lin
+Licensed under the MIT License. See LICENSE-CleanPose.
+Source: https://github.com/chrislin0621/CleanPose
+The inference graph follows CleanPose and uses the DINOv2 architecture.
+The checkpoint and category feature bank are not included in this package.
+
+--------------------------------------------------------------------------------
 ggml — a tensor library for machine learning
 Copyright (c) 2022-2025 Georgi Gerganov
 Licensed under the MIT License.

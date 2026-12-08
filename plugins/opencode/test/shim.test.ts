@@ -5,6 +5,8 @@ import {
   flattenContent,
   flattenMessages,
   makeThinkSplitter,
+  OMITTED_IMAGE_NOTE,
+  UNAVAILABLE_IMAGE_NOTE,
   transformSSEChunk,
   type SSEChunk
 } from '../src/shim.ts'
@@ -15,13 +17,72 @@ test('flattenContent leaves strings and nullish untouched', () => {
   assert.equal(flattenContent(undefined), undefined)
 })
 
-test('flattenContent concatenates text parts and drops non-text parts', () => {
+test('flattenContent concatenates text parts and drops other non-image parts', () => {
   const parts = [
     { type: 'text', text: 'Hello ' },
     { type: 'text', text: 'world' },
-    { type: 'image_url', image_url: { url: 'data:...' } }
+    { type: 'input_audio', input_audio: { data: '...' } }
   ]
   assert.equal(flattenContent(parts), 'Hello world')
+})
+
+const PNG = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }
+const JPEG = { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/4A==' } }
+const WEBP = { type: 'image_url', image_url: { url: 'data:image/webp;base64,AAAA' } }
+const REMOTE = { type: 'image_url', image_url: 'https://example.com/cat.png' }
+// A JPEG payload sent as PNG, which serve answers 400 for.
+const MISLABELED = { type: 'image_url', image_url: { url: 'data:image/png;base64,/9j/4A==' } }
+
+test('flattenContent drops images for a text-only model', () => {
+  assert.equal(flattenContent([{ type: 'text', text: 'What is this?' }, PNG]), 'What is this?')
+})
+
+test('flattenContent keeps text and readable images as parts when asked to', () => {
+  const text = { type: 'text', text: 'Compare these.' }
+  const parts = [
+    text,
+    { type: 'file', file: { filename: 'spec.pdf', file_data: 'data:application/pdf;base64,AAAA' } },
+    PNG,
+    { type: 'input_audio', input_audio: { data: '...' } }
+  ]
+  assert.deepEqual(flattenContent(parts, 'keep'), [text, PNG])
+})
+
+test('flattenContent replaces an image serve cannot read with a note', () => {
+  const text = { type: 'text', text: 'Look: ' }
+  const note = { type: 'text', text: OMITTED_IMAGE_NOTE }
+  assert.deepEqual(flattenContent([text, WEBP, PNG, REMOTE], 'keep'), [text, note, PNG, note])
+  assert.equal(flattenContent([text, WEBP], 'keep'), `Look: ${OMITTED_IMAGE_NOTE}`)
+})
+
+test('flattenContent replaces an image whose bytes do not match its type with a note', () => {
+  const note = { type: 'text', text: OMITTED_IMAGE_NOTE }
+  const empty = { type: 'image_url', image_url: { url: 'data:image/png;base64,' } }
+  assert.deepEqual(flattenContent([JPEG, MISLABELED, empty], 'keep'), [JPEG, note, note])
+})
+
+test('flattenMessages keeps images on user messages only', () => {
+  const body = {
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'See ' }, PNG] },
+      { role: 'tool', content: [{ type: 'text', text: 'shot ' }, PNG] }
+    ]
+  }
+  const out = flattenMessages(body, { images: 'on' })
+  assert.deepEqual(out.messages?.[0]?.content, [{ type: 'text', text: 'See ' }, PNG])
+  assert.equal(out.messages?.[1]?.content, `shot ${OMITTED_IMAGE_NOTE}`)
+})
+
+test('flattenMessages says so when the model was loaded without image support', () => {
+  const body = {
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'See ' }, PNG] },
+      { role: 'tool', content: [PNG] }
+    ]
+  }
+  const out = flattenMessages(body, { images: 'unavailable' })
+  assert.equal(out.messages?.[0]?.content, `See ${UNAVAILABLE_IMAGE_NOTE}`)
+  assert.equal(out.messages?.[1]?.content, UNAVAILABLE_IMAGE_NOTE)
 })
 
 test('flattenMessages flattens every message content in place', () => {

@@ -59,6 +59,8 @@ JavaScript Dependencies
     https://github.com/tetherto/qvac
   @qvac/registry-schema@0.4.0
     https://github.com/tetherto/qvac
+  @qvac/sdk-tools@0.22.0
+    https://github.com/tetherto/qvac
   @qvac/sdk@0.25.2
     https://github.com/tetherto/qvac
   @qvac/translation-nmtcpp@0.28.1

@@ -46,7 +46,7 @@ struct MeasuredBuffers {
   bool deviceIsCpu = true;
 };
 
-enum class ModelKind { MobileNet, MegaLoc, BridgeDepth };
+enum class ModelKind { MobileNet, MegaLoc, BridgeDepth, CleanPose };
 
 // Every byte is in exactly one field. When the selected device is the CPU
 // (deviceIsCpu) the device fields are 0 and the weight and compute buffers are
@@ -67,11 +67,13 @@ struct ModelFootprint {
   // Largest host memory the addon allocates itself at one time, the larger of
   // the load and the inference phase plus what stays allocated between them.
   // It does not count allocations inside a backend, or ggml's tensor and
-  // graph metadata apart from the BridgeDepth graph memory below. MobileNet
+  // graph metadata except where noted below. MobileNet
   // and MegaLoc do not count the caller's input image.
   //   MobileNet: the GGUF data section (the loader reads it whole), or the
   //     [224, 224, 3] float input.
   //   MegaLoc: the 8 MiB read chunk, or the patch input plus the descriptor.
+  //   CleanPose: weight and graph metadata plus the largest of the tensor read
+  //     buffer, position interpolation, and one pose job's host buffers.
   //   BridgeDepth: the host copies of pos_embed, its copy resized for the
   //     size the model runs at and the relative position indices, plus the
   //     larger of the read buffer (the largest tensor) and the size's slot
@@ -93,8 +95,8 @@ struct ModelFootprint {
 };
 
 // Reads only GGUF metadata. The model kind comes from the file:
-// general.architecture "megaloc" or "bridgedepth", otherwise the MobileNet
-// tensor layout; anything else throws InvalidArgument.
+// general.architecture "megaloc", "bridgedepth" or "cleanpose", otherwise the
+// MobileNet tensor layout; anything else throws InvalidArgument.
 //
 // `backend` and `backendsDir` follow GgmlBackends. MobileNet always loads on
 // the CPU, so `backend` is ignored for it. `width` and `height` are the

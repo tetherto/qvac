@@ -929,10 +929,18 @@ async def _images_stream(run: Any, collect: str, method: str) -> Any:
     return {"all": outputs, "events": events, "stats": stats}
 
 
+# The catalog names reference images as the wire does; the SDK's diffusion helper
+# takes them by their Python names, which are the ones it base64-encodes.
+_DIFFUSION_IMAGE_ARGS = {"initImage": "init_image", "initImages": "init_images"}
+
+
 async def _diffusion_stream(
     transport: Any, params: dict[str, Any], collect: str
 ) -> Any:
     request_id, rest = _split_request_id(params, "modelId")
+    for wire_name, python_name in _DIFFUSION_IMAGE_ARGS.items():
+        if wire_name in rest:
+            rest[python_name] = rest.pop(wire_name)
     run = streams.diffusion(
         transport, model_id=params["modelId"], request_id=request_id, **rest
     )

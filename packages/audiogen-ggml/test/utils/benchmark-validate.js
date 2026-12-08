@@ -1,5 +1,18 @@
 'use strict'
 
+const { backendIdToName } = require('./benchmark-report')
+
+// Silence floors, as in test/integration/gpu-smoke.test.js: a real render
+// measures rms ~0.08-0.14 and a peak near the 0.9 the addon normalizes to, and
+// a miscomputing kernel tends to produce an all-zero or near-zero buffer.
+const MIN_PEAK = 0.1
+const MIN_RMS = 0.005
+
+// The LM quantizes the request into whole audio codes, so a render lands near
+// the requested length rather than on it (6 s -> ~5.6 s).
+const MIN_DURATION_RATIO = 0.5
+const MAX_DURATION_RATIO = 1.5
+
 class BenchmarkResultError extends Error {
   constructor(failures) {
     super(`benchmark result is not usable: ${failures.join('; ')}`)
@@ -37,6 +50,56 @@ function checkRenderedAudio(runs) {
   }
 }
 
+function checkAudioEnergy(runs) {
+  const quiet = runs.filter((run) => !(run.peak > MIN_PEAK && run.rms > MIN_RMS)).length
+  return {
+    ok: quiet === 0,
+    message:
+      `every run's audio carries energy (peak > ${MIN_PEAK}, rms > ${MIN_RMS}), ` +
+      `${quiet} run(s) were silent`
+  }
+}
+
+// A requested duration of 0 lets the LM pick the length, so only a positive
+// request bounds the render.
+function checkRenderedDuration(settings, runs) {
+  const requestedMs = settings.durationS * 1000
+  if (!isPositiveFinite(requestedMs)) return null
+  const minMs = requestedMs * MIN_DURATION_RATIO
+  const maxMs = requestedMs * MAX_DURATION_RATIO
+  const off = runs.filter((run) => !(run.audioDurationMs >= minMs && run.audioDurationMs <= maxMs))
+  return {
+    ok: off.length === 0,
+    message:
+      `every run rendered ${minMs}-${maxMs} ms of the requested ${requestedMs} ms, ` +
+      `${off.length} run(s) did not`
+  }
+}
+
+// The backend a row asked for: the CPU without useGPU, the hinted backend with
+// one, or any GPU when the row names none.
+function expectedBackend(settings) {
+  if (!settings.useGPU) return 'cpu'
+  return String(settings.backendHint || '').toLowerCase()
+}
+
+// Every run must report the backend it executed on and match the request: a
+// GPU row that fell back to the CPU, or ran on another GPU backend, measured
+// something else.
+function checkBackend(settings, runs) {
+  const expected = expectedBackend(settings)
+  const observed = runs.map((run) => backendIdToName(run.backendId))
+  const matches = (name) => (expected ? name === expected : name !== '' && name !== 'cpu')
+  const wrong = observed.filter((name) => !matches(name)).length
+  const seen = [...new Set(observed.map((name) => name || 'unreported'))].join(', ')
+  return {
+    ok: wrong === 0,
+    message:
+      `every run executed on ${expected || 'a GPU backend'}, ` +
+      `${wrong} run(s) did not (observed: ${seen || 'none'})`
+  }
+}
+
 function checkPeakMemory(summary) {
   const peak = summary.memory && summary.memory.peakRssMb
   return {
@@ -69,6 +132,9 @@ function evaluateBenchmarkResult({ settings, summary, runs }) {
     checkRunCount(settings, runs),
     checkMeanRtf(summary),
     checkRenderedAudio(runs),
+    checkAudioEnergy(runs),
+    checkRenderedDuration(settings, runs),
+    checkBackend(settings, runs),
     checkPeakMemory(summary),
     checkMemoryOrdering(summary),
     checkUpperBound(settings, summary)

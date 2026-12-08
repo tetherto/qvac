@@ -1833,8 +1833,8 @@ SdModel::processVideo(const GenerationJob& job, const picojson::value& parsed) {
       vid.vaeExtraTilingArgs.empty() ? nullptr : vid.vaeExtraTilingArgs.c_str();
 
   // Step-caching
-  sd_cache_params_init(&vidParams.cache);
-  vidParams.cache.mode = vid.cacheMode;
+  if (vid.cacheMode.has_value())
+    vidParams.cache.mode = vid.cacheMode.value();
   if (vid.cacheThreshold > 0.0f)
     vidParams.cache.reuse_threshold = vid.cacheThreshold;
 

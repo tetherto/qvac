@@ -1,5 +1,104 @@
 # Changelog
 
+## [0.79.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- `assessFit()` follows the fabric's fit, which now counts the host weights a
+  load keeps resident, so some verdicts change. The host row's `usedBytes`
+  counts the same weights as the verdict: evictable mapped pages stay out,
+  while weights the CPU repacks, weights a load reads or locks into memory,
+  and mapped weights next to a GPU that shares host memory (as on Apple
+  silicon) count. A draft model's host weights count the same way.
+- The browser build compiles the fabric from the `v12429.2.0` tag.
+
+## [0.78.0] - 2026-12-08
+
+### Added
+
+- Browser builds run `assessFit()`, persistent caches and finetuning
+  ([#5926](https://github.com/tetherto/qvac/pull/5926),
+  [#6192](https://github.com/tetherto/qvac/pull/6192)). `docs/browser.md`
+  describes each one.
+  - `assessFit()` checks the request and, except for a CPU load, the GGUF
+    metadata and load configuration as native does, then returns `unknown`,
+    because WebGPU does not report free or total device memory. The reason is
+    the native one: `cpu-load`, `lora-adapter`, `projector` or
+    `fit-disabled`, else `measurement-failed`. As natively, a LoRA adapter is
+    named without being opened, so it need not be downloaded yet.
+  - `saveCache()` and keyed runs keep their cache files in OPFS, so a
+    conversation continues after a page reload, and `discardCache()` leaves
+    the file, as natively. As natively, `unload()` writes every conversation
+    with unsaved turns, except ephemeral ones.
+  - `finetune()` reports progress, pauses to a checkpoint and resumes from it,
+    also after a reload, cancels, and stores periodic checkpoints and the final
+    adapter in OPFS. It requires OPFS. Without `checkpointSaveDir`, checkpoints
+    go to the `checkpoints` folder at the OPFS root, which every page of the
+    origin shares. Operations the WebGPU backend does not implement run on the
+    CPU, single-threaded, so browser training is much slower than native GPU
+    training.
+- `LlamaInterface.clearsPauseCheckpoints` reports whether the binding clears
+  pause checkpoints itself on `cancel()`; `cancel()` then leaves them to it.
+  Native bindings do not, so native `cancel()` is unchanged
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+
+### Changed
+
+- Browser keyed runs, except ephemeral ones, and `saveCache()` reject when
+  OPFS is unavailable; cache files used to live only in the worker's memory.
+  Browser `unload()` rejects when copying a cache file or a pending finetune
+  output to OPFS fails, so that it can be retried; native logs a failed cache
+  write at unload. Browser cache keys must be paths that name a file: a key with
+  a `.` or `..` segment or a NUL is refused, and so is one that names a
+  directory or sits under a file, where natively such a request runs without
+  its cache
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- With `cache_checkpoint_storage: 'disk'`, browser builds keep the sequence
+  snapshots in the worker's memory, never in OPFS, so they are lost on reload;
+  saved cache files are separate and do persist. A `cache_checkpoint_dir`
+  inside a `pause_checkpoint_step_*` folder is refused at load
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- Browser `cancel()` rejects when it cannot remove the pause checkpoint, where
+  native only logs the failure. The removal is retried before the next
+  `finetune()` and at `unload()`, which rejects while it still fails
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- Native and browser builds read finetune options, finetune event fields and
+  the fit request through shared definitions, so a new native option reaches
+  the browser too. Native behaviour is unchanged
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- The browser build compiles the fabric from the `v12429.1.0` tag, matching
+  `@qvac/fabric` 0.36.1
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+
+### Fixed
+
+- In browser builds, a job that ends after the WebAssembly engine has failed
+  reports the engine failure, even when it succeeded or an output or progress
+  listener threw, so the caller knows the model must be loaded again
+  ([#6192](https://github.com/tetherto/qvac/pull/6192)).
+
 ## [0.77.0] - 2026-12-04
 
 ### Added

@@ -21,7 +21,11 @@ import type { ChildProcess } from 'node:child_process'
 
 import { Plugin } from '@opencode/plugin'
 
-import { createManagedProviderConfig, PROVIDER_ID } from './managed-serve-handshake.js'
+import {
+  createManagedProviderConfig,
+  NO_REASONING_VARIANT,
+  PROVIDER_ID
+} from './managed-serve-handshake.js'
 import { resolveOptions, type RawOptions } from './options.js'
 import { spawnManagedServeHost } from './spawn-host.js'
 
@@ -37,6 +41,42 @@ function watchHostExit(child: ChildProcess): void {
         'Restart opencode after resolving the error above.\n'
     )
   })
+}
+
+const TITLE_AGENT = 'title'
+
+type SetupContext = Parameters<Parameters<typeof Plugin.define>[0]['setup']>[0]
+
+// The title request shares the single serve slot with the first prompt, so a
+// title written with reasoning on holds that prompt back. Best effort: an
+// OpenCode without the agent API, or without a title agent, keeps its own choice.
+async function useNoReasoningForTitles(
+  ctx: { readonly agent?: SetupContext['agent'] },
+  modelId: string
+): Promise<void> {
+  function warn(err: unknown): void {
+    process.stderr.write(`[qvac] could not set the title model: ${String(err)}\n`)
+  }
+  try {
+    // The host may run the edit again on a later agent reload, outside this call.
+    await ctx.agent?.transform((editor) => {
+      try {
+        const title = editor.get(TITLE_AGENT)
+        if (title === undefined || title.model !== undefined) return
+        editor.update(TITLE_AGENT, (agent) => {
+          agent.model = {
+            providerID: PROVIDER_ID,
+            id: modelId,
+            variant: NO_REASONING_VARIANT
+          } as typeof agent.model
+        })
+      } catch (err) {
+        warn(err)
+      }
+    })
+  } catch (err) {
+    warn(err)
+  }
 }
 
 export const QvacManagedServe = Plugin.define({
@@ -63,6 +103,7 @@ export const QvacManagedServe = Plugin.define({
         await ctx.model.transform((editor) => {
           editor.default.set(PROVIDER_ID, listening.modelId)
         })
+        await useNoReasoningForTitles(ctx, listening.modelId)
       }
     } catch (err) {
       child.kill('SIGTERM')

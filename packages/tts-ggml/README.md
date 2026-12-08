@@ -53,8 +53,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **Memory preflight:** `assessFit()` projects whether a load fits from GGUF
   metadata, before you download or load anything. See
   [Assessing fit](docs/assessing-fit.md).
-- **Cancellation:** `cancel()`, or an `AbortSignal` on a batch run, stops
-  in-flight work. See [API](docs/api.md#methods).
+- **Cancellation:** `cancel()`, or an `AbortSignal` passed to `run()`,
+  `runStream()` or `runStreaming()`, stops in-flight work, batch and
+  streaming alike. See [API](docs/api.md#methods).
 
 ## Models
 

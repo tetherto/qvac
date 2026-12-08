@@ -260,6 +260,19 @@
       "tools": true
     }
   },
+  "tools-pythonic": {
+    "on": [
+      "desktop-linux",
+      "desktop-python",
+      "desktop-kotlin"
+    ],
+    "modelSrc": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+    "type": "llamacpp-completion",
+    "config": {
+      "ctxSize": 4096,
+      "tools": true
+    }
+  },
   "tools-gemma4": {
     "on": [
       "desktop-linux",

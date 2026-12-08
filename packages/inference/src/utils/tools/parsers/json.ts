@@ -1,7 +1,10 @@
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
 import {
   acceptToolCall,
+  isBrokenJsonCall,
   isValidToolCall,
+  opensLikeCall,
+  splitJsonObjects,
   withObjectArguments,
   type ParserResult
 } from '@/utils/tools/shared'
@@ -27,7 +30,7 @@ export function parseGemmaFormat(text: string, tools: Tool[]): ParserResult {
   }
 
   for (const entry of (parsed as { tool_calls: unknown[] }).tool_calls) {
-    const callItem = withObjectArguments(entry)
+    const callItem = withObjectArguments(entry, tools)
     if (!isValidToolCall(callItem)) {
       errors.push({
         code: 'PARSE_ERROR',
@@ -45,24 +48,46 @@ export function parseGemmaFormat(text: string, tools: Tool[]): ParserResult {
   return { matched: true, toolCalls, errors }
 }
 
+function parseCallObject(text: string, tools: Tool[]) {
+  try {
+    const item = withObjectArguments(JSON.parse(text), tools)
+    return isValidToolCall(item) ? item : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// One bare `{"name": …, "arguments": …}` call, or several separated by `;`
+// or `,` as Llama 3.x writes parallel calls. Llama's `"parameters"` is read as
+// `"arguments"`. A malformed call among them is an error beside the others.
+// Several objects are calls only when each names a declared tool, as the
+// streaming normalizer decides it. A lone call to an unknown tool is an error
+// here, but the stream shows it as text, as it does a framed one.
 export function parseLlamacppFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
 
-  let parsedItem: unknown
-  try {
-    parsedItem = withObjectArguments(JSON.parse(text))
-  } catch {
+  const objects = splitJsonObjects(text)
+  const calls = objects?.map((raw) => ({ raw, item: parseCallObject(raw, tools) })) ?? []
+  const several = calls.length > 1
+  const notCalls = calls.some(({ raw, item }) =>
+    item === undefined
+      ? !isBrokenJsonCall(raw, tools)
+      : !opensLikeCall(raw) || (several && !tools.some((tool) => tool.name === item.name))
+  )
+  if (calls.length === 0 || notCalls) {
     return { matched: false, toolCalls, errors }
   }
 
-  if (!isValidToolCall(parsedItem)) {
-    return { matched: false, toolCalls, errors }
+  for (const { raw, item } of calls) {
+    if (item === undefined) {
+      errors.push({ code: 'PARSE_ERROR', message: 'Tool call is not valid JSON', raw })
+      continue
+    }
+    const accepted = acceptToolCall(item, tools, calls.length === 1 ? text : raw)
+    if (accepted.error) errors.push(accepted.error)
+    else toolCalls.push(accepted.call)
   }
-
-  const accepted = acceptToolCall(parsedItem, tools, text)
-  if (accepted.error) errors.push(accepted.error)
-  else toolCalls.push(accepted.call)
 
   return { matched: true, toolCalls, errors }
 }
@@ -83,7 +108,7 @@ export function parseGenericFormat(text: string, tools: Tool[]): ParserResult {
     if (text.slice(end, matches[i + 1]?.index ?? text.length).trim()) continue
     matched = true
     try {
-      const objItem = withObjectArguments(JSON.parse(match[0]))
+      const objItem = withObjectArguments(JSON.parse(match[0]), tools)
       if (isValidToolCall(objItem)) {
         const accepted = acceptToolCall(objItem, tools, match[0])
         if (accepted.error) errors.push(accepted.error)

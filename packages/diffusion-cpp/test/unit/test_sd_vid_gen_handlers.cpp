@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 #include <picojson/picojson.h>
@@ -474,14 +475,25 @@ TEST(SdVidGenHandlers_VaeTileOverlap, OneOrAboveRejected) {
 // 13. Cache mode / preset / threshold
 // -----------------------------------------------------------------------------
 
-TEST(SdVidGenHandlers_CacheMode, SupportedValuesMap) {
-  EXPECT_EQ(applyOne("cache_mode", str("")).cacheMode, SD_CACHE_DISABLED);
-  EXPECT_EQ(
-      applyOne("cache_mode", str("disabled")).cacheMode, SD_CACHE_DISABLED);
-  EXPECT_EQ(
-      applyOne("cache_mode", str("easycache")).cacheMode, SD_CACHE_EASYCACHE);
-  EXPECT_EQ(
-      applyOne("cache_mode", str("cache-dit")).cacheMode, SD_CACHE_CACHE_DIT);
+TEST(SdVidGenHandlers_CacheMode, OmittedDefersToEngine) {
+  const auto cfg = applyOne("mode", str("txt2vid"));
+  EXPECT_FALSE(cfg.cacheMode.has_value());
+  EXPECT_FLOAT_EQ(cfg.cacheThreshold, 0.0f);
+}
+
+TEST(SdVidGenHandlers_CacheMode, ExplicitValuesOverrideEngineDefault) {
+  constexpr std::pair<const char*, sd_cache_mode_t> cases[]{
+      {"", SD_CACHE_DISABLED},
+      {"disabled", SD_CACHE_DISABLED},
+      {"easycache", SD_CACHE_EASYCACHE},
+      {"ucache", SD_CACHE_UCACHE},
+      {"dbcache", SD_CACHE_DBCACHE},
+      {"taylorseer", SD_CACHE_TAYLORSEER},
+      {"cache-dit", SD_CACHE_CACHE_DIT},
+  };
+  for (const auto& [name, mode] : cases) {
+    EXPECT_EQ(applyOne("cache_mode", str(name)).cacheMode, mode) << name;
+  }
 }
 
 TEST(SdVidGenHandlers_CacheMode, UnknownRejected) {
@@ -502,8 +514,20 @@ TEST(SdVidGenHandlers_CachePreset, UnknownRejected) {
   expectThrows("cache_preset", str("lightning"));
 }
 
-TEST(SdVidGenHandlers_CacheThreshold, DirectOverrideAccepted) {
-  EXPECT_FLOAT_EQ(applyOne("cache_threshold", num(0.42)).cacheThreshold, 0.42f);
+TEST(SdVidGenHandlers_CacheThreshold, ThresholdAloneDefersModeToEngine) {
+  const auto cfg = applyOne("cache_threshold", num(0.42));
+  EXPECT_FALSE(cfg.cacheMode.has_value());
+  EXPECT_FLOAT_EQ(cfg.cacheThreshold, 0.42f);
+}
+
+TEST(SdVidGenHandlers_CacheThreshold, ExplicitThresholdOverridesPreset) {
+  auto obj = makeObj("cache_preset", str("fast"));
+  obj["cache_threshold"] = num(0.42);
+  SdVidGenConfig cfg;
+  applySdVidGenHandlers(cfg, obj);
+
+  EXPECT_EQ(cfg.cacheMode, SD_CACHE_EASYCACHE);
+  EXPECT_FLOAT_EQ(cfg.cacheThreshold, 0.42f);
 }
 
 // -----------------------------------------------------------------------------
@@ -533,7 +557,7 @@ TEST(SdVidGenHandlers_Defaults, MatchWan21T2vRecommendedConfig) {
   EXPECT_EQ(cfg.vaeTileSizeX, 512);
   EXPECT_EQ(cfg.vaeTileSizeY, 512);
   EXPECT_FLOAT_EQ(cfg.vaeTileOverlap, 0.5f);
-  EXPECT_EQ(cfg.cacheMode, SD_CACHE_DISABLED);
+  EXPECT_FALSE(cfg.cacheMode.has_value());
 }
 
 // -----------------------------------------------------------------------------
