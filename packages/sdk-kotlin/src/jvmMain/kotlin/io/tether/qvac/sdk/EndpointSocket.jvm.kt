@@ -65,6 +65,11 @@ private class UnixSocket(private val channel: SocketChannel) : EndpointSocket {
         while (buffer.hasRemaining()) channel.write(buffer)
     }
 
+    override fun endOutput(): Boolean {
+        channel.shutdownOutput()
+        return true
+    }
+
     override fun close() = channel.close()
 
     companion object {
@@ -104,6 +109,9 @@ private class NamedPipeSocket(private val channel: AsynchronousFileChannel) : En
         val buffer = ByteBuffer.wrap(bytes)
         while (buffer.hasRemaining()) transfer { channel.write(buffer, 0L, Unit, it) }
     }
+
+    // A named pipe has no half-close.
+    override fun endOutput(): Boolean = false
 
     override fun close() = channel.close()
 

@@ -11,16 +11,19 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -68,6 +71,21 @@ class SessionEndpointTest {
         runtime.connectionEnded.await()
         val error = assertFailsWith<QvacSessionClosedException> { session.call(buildJsonObject { put("type", "heartbeat") }) }
         assertEquals("closed", error.reason)
+    }
+
+    @Test
+    fun closeReturnsOnlyOnceTheRuntimeHasEndedTheConnection() = withRuntime(
+        holdOpen = CompletableDeferred(),
+    ) { runtime ->
+        val session = connectSession(runtime.descriptor)
+
+        val closing = async { session.close() }
+        runtime.connectionEnded.await()
+        delay(100)
+        assertFalse(closing.isCompleted, "close() returned while the runtime still had the connection open")
+
+        runtime.dropConnection()
+        closing.await()
     }
 
     @Test
@@ -241,9 +259,10 @@ private fun descriptorText(address: String, token: ByteArray): String {
 private fun withRuntime(
     runtimeProof: String? = null,
     answer: suspend (JsonObject) -> JsonObject? = { null },
+    holdOpen: Deferred<Unit> = CompletableDeferred(Unit),
     block: suspend CoroutineScope.(FakeRuntime) -> Unit,
 ) = runBlocking {
-    val runtime = FakeRuntime(runtimeProof, answer)
+    val runtime = FakeRuntime(runtimeProof, answer, holdOpen)
     try {
         withTimeout(20_000) { block(runtime) }
     } finally {
@@ -254,11 +273,13 @@ private fun withRuntime(
 /**
  * The runtime's side of one caller connection: it answers `__endpointHello`
  * and `__endpointProve` as the contract says, unless [answer] returns a reply
- * for a request, and passes every later request to [answer].
+ * for a request, and passes every later request to [answer]. When the caller
+ * ends its side, the runtime keeps its own open until [holdOpen] completes.
  */
 private class FakeRuntime(
     private val runtimeProof: String?,
     private val answer: suspend (JsonObject) -> JsonObject?,
+    private val holdOpen: Deferred<Unit>,
 ) {
     // The socket path has to fit the platform's limit of about 100 bytes.
     private val directory = Files.createTempDirectory("qe")
@@ -287,7 +308,7 @@ private class FakeRuntime(
         val runtimeNonce = "cc".repeat(32)
         var callerNonce = ""
         Rpc(
-            Transport(channel.chunks(connectionEnded), { bytes -> channel.writeAll(bytes) }, { channel.close() }),
+            Transport(channel.chunks(connectionEnded, holdOpen), { bytes -> channel.writeAll(bytes) }, { channel.close() }),
             scope,
             { request ->
                 val body = Json.parseToJsonElement(request.data?.decodeToString().orEmpty()).jsonObject
@@ -338,7 +359,7 @@ private class FakeRuntime(
     }
 }
 
-private fun SocketChannel.chunks(ended: CompletableDeferred<Unit>): Flow<ByteArray> = flow {
+private fun SocketChannel.chunks(ended: CompletableDeferred<Unit>, holdOpen: Deferred<Unit>): Flow<ByteArray> = flow {
     val buffer = ByteBuffer.allocate(64 * 1024)
     try {
         while (read(buffer) >= 0) {
@@ -348,6 +369,8 @@ private fun SocketChannel.chunks(ended: CompletableDeferred<Unit>): Flow<ByteArr
             buffer.clear()
             emit(chunk)
         }
+        ended.complete(Unit)
+        holdOpen.await()
     } finally {
         ended.complete(Unit)
     }

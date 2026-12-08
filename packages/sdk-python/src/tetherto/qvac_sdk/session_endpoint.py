@@ -188,10 +188,29 @@ class EndpointTransport:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         self.session_id = ""
+        self._writer = writer
         self.rpc = bare_rpc.RPC(bare_rpc.StreamTransport(reader, writer))
 
     async def close(self) -> None:
+        """Ends the connection without waiting for the runtime."""
         await self.rpc.close()
+
+    async def disconnect(self) -> None:
+        """Ends the connection and returns once the runtime has ended its side
+        too. The runtime closes the session and frees the connection's slot as
+        it ends the connection, so a connect made right after finds the slot
+        free. A named pipe has no half-close, so it is closed at once."""
+        try:
+            if self._writer.can_write_eof():
+                try:
+                    self._writer.write_eof()
+                except OSError:
+                    pass
+                else:
+                    with contextlib.suppress(Exception):
+                        await self.rpc.wait()
+        finally:
+            await self.rpc.close()
 
     @contextmanager
     def _lost_errors(self) -> Iterator[None]:
@@ -304,13 +323,19 @@ async def _connect(descriptor: SessionDescriptor, client: str | None) -> Session
     except BaseException:
         await transport.close()
         raise
+    return _session_on(transport, session)
+
+
+def _session_on(transport: EndpointTransport, session: ConnectedSession) -> Session:
+    """The handle of a session over a connection whose handshake has finished.
+    The handle ends with the connection."""
     transport.session_id = session.session_id
     handle = Session(
         transport,
         session.session_id,
         None,
         grant=session.grant,
-        disconnect=transport.close,
+        disconnect=transport.disconnect,
     )
     watcher = asyncio.ensure_future(_end_with_connection(transport, handle))
     _watchers.add(watcher)

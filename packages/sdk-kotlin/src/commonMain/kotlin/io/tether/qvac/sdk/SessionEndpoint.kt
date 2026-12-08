@@ -89,6 +89,12 @@ internal interface EndpointSocket {
 
     suspend fun write(bytes: ByteArray)
 
+    /**
+     * Ends this side's sending and keeps receiving; the runtime then ends the
+     * connection. Returns false when the socket cannot end one side only.
+     */
+    fun endOutput(): Boolean
+
     /** Ends the connection, which ends a read or write in progress. */
     fun close()
 }
@@ -212,8 +218,18 @@ internal class EndpointConnection private constructor(
         emitAll(replies.catch { throw lostError() ?: it })
     }
 
-    /** Ends the connection; the runtime closes the session when it sees that. */
+    /**
+     * Ends the connection and returns once the runtime has ended its side too.
+     * The runtime closes the session and frees the connection's slot as it
+     * ends the connection, so a connect made right after finds the slot free.
+     */
     override suspend fun close() {
+        if (!ended.value && runCatching { socket.endOutput() }.getOrDefault(false)) lostSignal.await()
+        abort()
+    }
+
+    /** Ends the connection without waiting for the runtime. */
+    suspend fun abort() {
         end()
         rpc.close()
     }
@@ -245,7 +261,7 @@ internal class EndpointConnection private constructor(
                     opened to opened.admit(descriptor, client)
                 } ?: throw connectFailed("timeout", "no session within ${timeout.inWholeMilliseconds} ms")
             } catch (error: Throwable) {
-                withContext(NonCancellable) { connection?.close() }
+                withContext(NonCancellable) { connection?.abort() }
                 throw error
             }
         }

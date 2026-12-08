@@ -161,6 +161,43 @@ async def test_a_runtime_that_closes_the_connection_on_accept_fails_as_unreachab
         await server.wait_closed()
 
 
+async def test_close_returns_once_the_runtime_has_ended_the_connection(
+    socket_path: str,
+):
+    if not hasattr(asyncio, "start_unix_server"):
+        pytest.skip("asyncio cannot serve a Unix socket on this platform")
+    caller_ended = asyncio.Event()
+    release = asyncio.Event()
+
+    async def runtime(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        # Keeps its side open after the caller ended its own, until released.
+        while await reader.read(65536):
+            pass
+        caller_ended.set()
+        await release.wait()
+        writer.close()
+
+    server = await asyncio.start_unix_server(runtime, socket_path)
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        transport = ep.EndpointTransport(reader, writer)
+        session = ep._session_on(transport, ep.ConnectedSession("s-1", (), "r1"))
+
+        closing = asyncio.ensure_future(session.close())
+        await asyncio.wait_for(caller_ended.wait(), 5)
+        await asyncio.sleep(0.05)
+        assert (
+            not closing.done()
+        ), "close() returned while the runtime had the connection open"
+
+        release.set()
+        await asyncio.wait_for(closing, 5)
+    finally:
+        release.set()
+        server.close()
+        await server.wait_closed()
+
+
 def test_a_capacity_refusal_becomes_a_recoverable_connect_failure():
     error = reconstruct_error(
         {
