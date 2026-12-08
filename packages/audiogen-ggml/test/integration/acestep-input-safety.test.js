@@ -19,10 +19,20 @@ const INT32_OVERFLOW = 2147483648
 
 const MISSING_MODELS = '/models/not-loaded'
 
+// The raw native config has no defaults, so this passes the required keys
+// with the values the JS wrapper sends when the caller leaves them out.
 function createAcestepAddon() {
   return new AudioGenInterface(
     binding,
-    { engineType: 'acestep', modelDir: MISSING_MODELS, useGPU: false },
+    {
+      engineType: 'acestep',
+      modelDir: MISSING_MODELS,
+      inferenceSteps: 0,
+      shift: 0,
+      threads: 0,
+      useGPU: false,
+      nGpuLayers: 99
+    },
     () => {}
   )
 }
