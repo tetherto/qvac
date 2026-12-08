@@ -16,7 +16,7 @@ const UNIT = join(PKG, 'build/test/unit')
 const SWEEP_ROW = /\[GrootEmbodimentSweep\]/
 
 // The Diffusion Policy cases read DP_TEST_DIR (oracle dumps) and DP_TEST_GGUF_DIR (GGUFs), laid out as in
-// dp_test_support.hpp; the manifest stages these files there.
+// diffusion_policy_test_util.hpp; the manifest stages these files there.
 export const DP_MODELS = {
   DP_TEST_VITL_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
   DP_TEST_VITL_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',

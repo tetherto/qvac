@@ -2,8 +2,8 @@
 // step-1 fixture vs the PyTorch stage dump, every stage from patch embed to
 // encoder.global_cond.
 //
-// DP_TEST_DIR layout: dp_test_support.hpp. A case skips when its files are
-// absent, and the GPU cases skip when no GPU backend is picked.
+// DP_TEST_DIR layout: diffusion_policy_test_util.hpp. A case skips when its
+// files are absent, and the GPU cases skip when no GPU backend is picked.
 //
 // Gates: F32 weights, every stage cos >= 0.9999 on CPU and >= 0.999 on GPU.
 // F16 weights: encoder.global_cond cos >= 0.999, earlier stages are printed
@@ -16,7 +16,7 @@
 
 #include <gtest/gtest.h>
 
-#include "dp_test_support.hpp"
+#include "diffusion_policy_test_util.hpp"
 #include "model-interface/diffusion_policy.hpp"
 #include "utils/safetensors_lite.hpp"
 

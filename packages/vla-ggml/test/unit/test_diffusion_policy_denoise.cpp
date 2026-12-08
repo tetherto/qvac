@@ -9,8 +9,8 @@
 // infer() give, for new inputs, what a freshly loaded model gives.
 // InferLatency prints p50/p95 of infer() and runs only with DP_TEST_BENCH=1.
 //
-// DP_TEST_DIR layout: dp_test_support.hpp. A case skips when its files are
-// absent, and the GPU cases skip when no GPU backend is picked.
+// DP_TEST_DIR layout: diffusion_policy_test_util.hpp. A case skips when its
+// files are absent, and the GPU cases skip when no GPU backend is picked.
 //
 // Gates: F32 on CPU, every stage and the final action cos >= 0.9999. F32 on
 // GPU, every stage and the final action cos >= 0.999. F16: the final action
@@ -26,7 +26,7 @@
 
 #include <gtest/gtest.h>
 
-#include "dp_test_support.hpp"
+#include "diffusion_policy_test_util.hpp"
 #include "model-interface/diffusion_policy.hpp"
 #include "utils/safetensors_lite.hpp"
 
