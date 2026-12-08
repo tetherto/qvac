@@ -27,11 +27,12 @@
   must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
   `@qvac/fabric-ios` to `0.38.0` together.
 - `assessFit()` follows the fabric's fit, which now counts the host weights a
-  load keeps resident: next to discrete GPUs a default mapped load is charged
-  less host memory, and where the GPU shares host memory, as on Apple silicon,
-  more, so some verdicts change.
+  load keeps resident, so some verdicts change. The host row's `usedBytes`
+  counts the same weights as the verdict: evictable mapped pages stay out,
+  while weights the CPU repacks, weights a load reads or locks into memory,
+  and mapped weights next to a GPU that shares host memory (as on Apple
+  silicon) count. A draft model's host weights count the same way.
 - The browser build compiles the fabric from the `v12429.2.0` tag.
-- This package needed no other code change for the new fabric.
 
 ## [0.78.0] - 2026-12-08
 
