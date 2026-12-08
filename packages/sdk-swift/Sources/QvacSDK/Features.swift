@@ -275,12 +275,7 @@ private struct Transcript {
 
     mutating func add(_ piece: String?, _ segment: (any TranscriptSegment)?, _ frameStats: TranscribeResponseStats?) {
         if let piece { text = replacesText ? piece : text + piece }
-        if let segment {
-            segments.append(
-                QvacTranscriptionSegment(
-                    text: segment.text, startMs: segment.startMs, endMs: segment.endMs, append: segment.append,
-                    id: segment.id, windowStartTimestep: segment.windowStartTimestep))
-        }
+        if let segment { segments.append(QvacTranscriptionSegment(segment)) }
         if let frameStats { stats = frameStats }
     }
 
