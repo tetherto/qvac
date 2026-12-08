@@ -157,8 +157,8 @@ test('checkModel: an unknown family without tool calling is a notice', async () 
 })
 
 test('checkModel: a family known only by name is a warning', async () => {
-  const files = { [hf('DeepSeek-V4.1-Flash.gguf')]: gguf([['general.architecture', 'deepseek41']]) }
-  const result = await checkModel(model('DeepSeek-V4.1-Flash.gguf'), readerFor(files))
+  const files = { [hf('DeepSeek-V4.2-Flash.gguf')]: gguf([['general.architecture', 'deepseek42']]) }
+  const result = await checkModel(model('DeepSeek-V4.2-Flash.gguf'), readerFor(files))
   assert.equal(result.level, 'warning')
   assert.equal(result.match.dialect, 'dsml')
   assert.match(result.reason, /only its name selects dsml/)
@@ -231,6 +231,10 @@ test('checkAgainstBase reports a warning the base had as a notice, but not one a
   const known = await checkAgainstBase(model('gone.gguf', 'GONE'), readerFor(files), { base })
   assert.equal(known.level, 'notice')
   assert.match(known.reason, /^already on the base branch/)
+
+  const noTables = { models: base.models }
+  const unreadable = await checkAgainstBase(model('gone.gguf', 'GONE'), readerFor(files), { base: noTables })
+  assert.equal(unreadable.level, 'notice', 'a base without the tables file is checked with the current ones')
 
   const renamed = await checkAgainstBase({ ...model('qwen-tune.gguf', 'LFM2_TUNE'), key: 'qwen-tune.gguf' }, readerFor(files), { base })
   assert.equal(renamed.level, 'warning', 'the base name matched no family, so the mismatch is new')
@@ -334,6 +338,16 @@ test('httpRangeReader sends a Range header and retries network errors and 5xx', 
   ])
   assert.deepEqual([...(await read(2, 5))], [2, 3, 4])
   assert.deepEqual(requests, ['bytes=2-4', 'bytes=2-4', 'bytes=2-4'])
+})
+
+test('httpRangeReader retries a body cut off mid-read', async () => {
+  const cut = new ReadableStream({ start: (controller) => controller.error(new Error('terminated')) })
+  const { requests, read } = fakeFetch([
+    { status: 206, body: cut },
+    { status: 206, body: new Uint8Array([7]) },
+  ])
+  assert.deepEqual([...(await read(0, 1))], [7])
+  assert.equal(requests.length, 2)
 })
 
 test('httpRangeReader fails at once on 4xx and on a reply that ignores Range', async () => {

@@ -24,6 +24,8 @@ export function matchToolDialectFromName(
   if (/deepseek[-_. ]?v(?:4|3[._-]?2)(?![0-9])/.test(tag)) return 'dsml'
   if (/lfm[_-]?\d/.test(tag)) return 'pythonic'
   if (/inkling/.test(tag)) return 'inkling'
+  // Not a size: `glm-4-9b` is GLM-4, whose calls are not key/value pairs.
+  if (/glm[-_.]?(?:4[._-]?[5-9]|5)(?![0-9]|b(?![a-z]))/.test(tag)) return 'glm'
   return undefined
 }
 
@@ -35,18 +37,23 @@ const ARCHITECTURE_DIALECTS = new Map<string, ToolDialect>([
   ['gpt-oss', 'harmony'],
   ['deepseek32', 'dsml'],
   ['deepseek4', 'dsml'],
+  ['deepseek41', 'dsml'],
   ['lfm2', 'pythonic'],
   ['lfm2moe', 'pythonic'],
   ['inkling2', 'inkling'],
-  ['inkling2_loop', 'inkling']
+  ['inkling2_loop', 'inkling'],
+  ['glm4moe', 'glm'],
+  ['glm5-next', 'glm']
 ])
 
 /**
- * Architectures whose chat templates write Hermes calls, which the default
- * "hermes" chain parses: `<tool_call>{"name": …, "arguments": …}</tool_call>`.
- * Not `llama`: Llama 3.x writes `"parameters"`, which it does not parse.
+ * Architectures whose chat templates write calls the default "hermes" chain
+ * parses: `<tool_call>{"name": …, "arguments": …}</tool_call>`, or Llama 3.x's
+ * bare `{"name": …, "parameters": …}`. Mistral models also use `llama` and write
+ * `[TOOL_CALLS]`, which no dialect parses.
  */
 export const DEFAULT_DIALECT_ARCHITECTURES: ReadonlySet<string> = new Set([
+  'llama',
   'qwen2',
   'qwen3',
   'qwen3moe',

@@ -208,8 +208,20 @@ function modelSizeBytesFor(variant, dir) {
   return collectFilesSizeBytes(expectedModelFiles(variant).map((name) => path.join(dir, name)))
 }
 
+// The ggml device each GPU backend hint names. Without one the engine picks a
+// GPU itself (CUDA on a host that also has Vulkan, say) and falls back to the
+// CPU when none initializes; a named device runs there or fails the load.
+const EXPLICIT_BACKENDS = { metal: 'MTL0', vulkan: 'Vulkan0', cuda: 'CUDA0', opencl: 'opencl' }
+
+function explicitBackendFor(settings) {
+  if (!settings.useGPU) return undefined
+  return EXPLICIT_BACKENDS[String(settings.backendHint || '').toLowerCase()]
+}
+
 function loadEngine(settings, modelDir) {
   const options = { modelDir, ditVariant: settings.ditVariant, useGPU: settings.useGPU }
+  const backend = explicitBackendFor(settings)
+  if (backend !== undefined) options.backend = backend
   if (settings.inferenceSteps !== undefined) options.inferenceSteps = settings.inferenceSteps
   if (settings.shift !== undefined) options.shift = settings.shift
   if (settings.numThreads !== undefined) options.threads = settings.numThreads
@@ -539,6 +551,7 @@ module.exports = {
   CAPTIONS,
   DEVICE_INFO,
   envKey,
+  explicitBackendFor,
   loadDeviceEnvOnce,
   readBenchmarkSettings,
   resultsDir,

@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- The devDependency `@qvac/asr-ggml`, which the WER tests use, moves
+  `^0.16.0` -> `^0.17.0`.
+- This package needed no code change for the new fabric.
+- The WER helper no longer names `@qvac/asr-ggml` in a literal `require`, so
+  bare-pack keeps the desktop-only ASR addon out of mobile bundles.
+
+### Fixed
+
+- `exclusiveRun: true` now serializes every synthesis entry point (`run`,
+  streaming `run`, `runStream`, `runStreaming` and `warmUp`) through one queue,
+  and a request holds its slot until its response settles and the native job
+  it dispatched has reported back. Before, the slot was released while
+  synthesis was still running, and streaming used a separate queue.
+- Streaming requests honour `signal`. An already-aborted signal rejects without
+  native dispatch and leaves any request in flight running; an abort
+  mid-stream fails the response with the signal's reason, cancels the chunk in
+  flight and dispatches no further chunks. With sentence accumulation, the
+  abort also stops reading the text stream and drops its buffered text.
+  Without `exclusiveRun`, a request started while an abort is still cancelling
+  waits to dispatch until the cancelled job has reported back, so the cancel
+  and the cancelled job's late report cannot reach it, and a request aborted
+  during that wait never starts its native job.
+- `reload()` after `destroy()` rejects instead of creating a new native
+  instance. Overlapping non-Pocket reloads run one after another, and a failed
+  one leaves the model unloaded with the previous configuration restored, so a
+  later `load()` uses it.
+- The published package includes the test helpers its packaged integration
+  and benchmark tests import (`test/utils/kvCacheMatrix.js` among them, and
+  `test/benchmark/`).
+
 ## [0.19.0] - 2026-12-04
 
 ### Changed
