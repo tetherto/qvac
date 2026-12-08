@@ -16,8 +16,10 @@
 //   MOLMOACT2_TEST_BENCH=1            also time infer() (warmup + runs)
 //
 // Gates: decoded tokens and bins equal on every weight type. f32 weights,
-// gates, K/V and the final action cos >= 0.9999; f16 weights, the final
-// action cos >= 0.999 and the rest printed only.
+// gates, K/V and the final action cos >= 0.9999; f16 weights, the gated K/V
+// and the final action cos >= 0.999 and the per-layer gates >= 0.99. The
+// end-to-end chunk is also gated in normalised units, on cosine and on max
+// abs (MAX_ABS_NORMALISED).
 
 #include <algorithm>
 #include <cmath>
@@ -39,8 +41,11 @@ namespace {
 using molmoact2_test::Cmp;
 using molmoact2_test::compare;
 using molmoact2_test::envOrNull;
+using molmoact2_test::MAX_ABS_NORMALISED;
 using molmoact2_test::MIN_COS_F16;
+using molmoact2_test::MIN_COS_F16_STAGE;
 using molmoact2_test::MIN_COS_F32;
+using molmoact2_test::normaliseActions;
 using qvac_lib_infer_vla_ggml::molmoact2ApplyDepthGate;
 using qvac_lib_infer_vla_ggml::molmoact2DepthBins;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
@@ -256,7 +261,7 @@ TEST_F(MolmoAct2ThinkParity, StepLogitsMatchTheReferenceTopK) {
 TEST_F(MolmoAct2ThinkParity, GatesAndGatedKvMatchReference) {
   const MolmoAct2PrefillOutput& pre = suite().pre;
   const auto& h = suite().model->molmoHparams();
-  const double minCos = isF32() ? MIN_COS_F32 : 0.0;
+  const double minCos = isF32() ? MIN_COS_F32 : MIN_COS_F16_STAGE;
   std::vector<float> got;
   std::vector<float> ref;
   for (int l = 0; l < h.expert_num_layers; ++l) {
@@ -330,11 +335,17 @@ TEST_F(MolmoAct2ThinkParity, EndToEndInferMatchesReference) {
   EXPECT_TRUE(suite().model->hparams().depth_reasoning);
   EXPECT_EQ(suite().model->lastDepthBins(), refInts("depth.bins"));
   EXPECT_GT(timing.depth_ms, 0.0);
-  check(
-      "end to end: unnormalised",
-      actions,
-      suite().acts->readF32("out.actions_unnormalised"),
-      isF32() ? MIN_COS_F32 : MIN_COS_F16);
+  const double gate = isF32() ? MIN_COS_F32 : MIN_COS_F16;
+  const std::vector<float> ref =
+      suite().acts->readF32("out.actions_unnormalised");
+  check("end to end: unnormalised", actions, ref, gate);
+  // Both chunks mapped back by the active norm tag, so they carry the same
+  // clip.
+  const auto tag = suite().model->activeNormTag();
+  const std::vector<float> got = normaliseActions(actions, tag);
+  const std::vector<float> refNorm = normaliseActions(ref, tag);
+  check("end to end: normalised", got, refNorm, gate);
+  EXPECT_LE(compare(got, refNorm).max_abs, MAX_ABS_NORMALISED);
 }
 
 // The expert graph spans the prompt plus the whole decode budget and masks
@@ -439,7 +450,7 @@ TEST_F(MolmoAct2ThinkParity, DeviceKvAndGateMatchTheHostPath) {
     ref.push_back(s.acts->readF32(name)[0]);
     EXPECT_NEAR(gates[l], s.pre.captures.at(name)[0], GATE_TOLERANCE) << name;
   }
-  check("device gates", gates, ref, isF32() ? MIN_COS_F32 : 0.0);
+  check("device gates", gates, ref, isF32() ? MIN_COS_F32 : MIN_COS_F16_STAGE);
 
   // A host-fed call overwrites the device rows.
   in.capture.clear();

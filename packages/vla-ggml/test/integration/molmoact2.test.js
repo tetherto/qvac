@@ -56,6 +56,11 @@ const DUMP_CAMERAS = 2
 // Step 5 plan gate for the f16 GGUF, the same as the C++ f16 end-to-end gate
 // (MIN_COS_F16 in test_molmoact2_expert.cpp).
 const ACTION_COS_BAR = 0.999
+// The same chunk gated in the model's normalised [-1, 1] units, as
+// MAX_ABS_NORMALISED in molmoact2_test_util.hpp: on robot units the cosine
+// barely rejects a chunk that repeats the per-dim mean on every row (0.9989 on
+// this dump), in normalised units that chunk is off by 0.77 at its worst.
+const ACTION_MAX_ABS_NORMALISED = 0.02
 
 // Printed per backend after each parity run; ci/run-integration.mjs looks for
 // the cpu one, which every host prints, and for the GPU ones its host expects.
@@ -115,7 +120,7 @@ const SKIP_REASON = 'set MOLMOACT2_TEST_GGUF / MOLMOACT2_TEST_FIXTURE / MOLMOACT
 
 // One tensor out of a safetensors v1 file (8-byte LE header length, JSON
 // header, data) without reading the rest: activations.safetensors is 238 MB
-// and only four of its tensors are needed.
+// and only a few of its tensors are needed.
 const SAFETENSORS_HEADER_LEN_BYTES = 8
 const DTYPE_BYTES = { F32: 4, I64: 8, U8: 1, BOOL: 1 }
 
@@ -185,6 +190,37 @@ function maxAbsDiff(a, b) {
   return m
 }
 
+// Unnormalisation is affine per action dim (q01/q99 scaling, or identity for
+// a pass-through dim), and the GGUF's statistics are not exposed to JS, so
+// the map is recovered from the dump, which holds the chunk both ways: per
+// dim, from the two rows with the lowest and highest normalised value. The
+// dump's chunk stays inside [-1, 1], so the clip does not hide the map.
+function normaliserFrom(normalised, unnormalised) {
+  const scale = new Float64Array(ACTION_DIM)
+  const offset = new Float64Array(ACTION_DIM)
+  for (let d = 0; d < ACTION_DIM; d++) {
+    let lo = d
+    let hi = d
+    for (let i = d; i < normalised.length; i += ACTION_DIM) {
+      if (normalised[i] < normalised[lo]) lo = i
+      if (normalised[i] > normalised[hi]) hi = i
+    }
+    if (!(normalised[hi] > normalised[lo])) {
+      throw new Error(`out.actions_normalised dim ${d} is constant, cannot recover its scale`)
+    }
+    scale[d] = (unnormalised[hi] - unnormalised[lo]) / (normalised[hi] - normalised[lo])
+    offset[d] = unnormalised[lo] - scale[d] * normalised[lo]
+  }
+  return (actions) => {
+    const out = new Float32Array(actions.length)
+    for (let i = 0; i < actions.length; i++) {
+      const d = i % ACTION_DIM
+      out[i] = (actions[i] - offset[d]) / scale[d]
+    }
+    return out
+  }
+}
+
 // The same inputs as EndToEndInferMatchesReference in test_molmoact2_expert.cpp:
 // the processor's patches, `tokens.input_ids`, and the unmasked
 // `fixture.noise_raw` the flow starts from.
@@ -210,6 +246,7 @@ function loadInputs() {
 
   const tokens = i64ToI32(readTensor(activations, 'tokens.input_ids'))
   const expected = readTensor(activations, 'out.actions_unnormalised')
+  const expectedNormalised = asF32(readTensor(activations, 'out.actions_normalised'))
   return {
     patchImages,
     rawImages,
@@ -219,7 +256,9 @@ function loadInputs() {
     mask: new Uint8Array(tokens.length).fill(1),
     noise: asF32(readTensor(fixture, 'fixture.noise_raw')),
     expected: asF32(expected),
-    expectedShape: expected.shape
+    expectedShape: expected.shape,
+    expectedNormalised,
+    normalise: normaliserFrom(expectedNormalised, asF32(expected))
   }
 }
 
@@ -284,12 +323,25 @@ async function runParity(t, model, inputs, tag, source, images) {
   t.is(model.lastDepthBins(), null, `[${tag} ${source}] no depth map`)
   const cos = cosineSim(actions, inputs.expected)
   const diff = maxAbsDiff(actions, inputs.expected)
+  const normalised = inputs.normalise(actions)
+  const normCos = cosineSim(normalised, inputs.expectedNormalised)
+  const normDiff = maxAbsDiff(normalised, inputs.expectedNormalised)
   console.log(
     `${QUALITY_PREFIX}${tag.split('/')[1]}] source=${source} backend=${model.backendName} ` +
-      `cos=${cos.toFixed(6)} max|d|=${diff.toFixed(5)} vision=${stats.vision_ms.toFixed(0)}ms ` +
+      `cos=${cos.toFixed(6)} max|d|=${diff.toFixed(5)} ` +
+      `norm_cos=${normCos.toFixed(6)} norm_max|d|=${normDiff.toFixed(5)} ` +
+      `vision=${stats.vision_ms.toFixed(0)}ms ` +
       `expert=${stats.ode_ms.toFixed(0)}ms total=${stats.total_ms.toFixed(0)}ms`
   )
   t.ok(cos > ACTION_COS_BAR, `[${tag} ${source}] action cos ${cos} > ${ACTION_COS_BAR}`)
+  t.ok(
+    normCos > ACTION_COS_BAR,
+    `[${tag} ${source}] normalised action cos ${normCos} > ${ACTION_COS_BAR}`
+  )
+  t.ok(
+    normDiff <= ACTION_MAX_ABS_NORMALISED,
+    `[${tag} ${source}] normalised max |d| ${normDiff} <= ${ACTION_MAX_ABS_NORMALISED}`
+  )
   if (_perfReporter) {
     _perfReporter.record(
       `end-to-end inference (${tag}, ${source})`,

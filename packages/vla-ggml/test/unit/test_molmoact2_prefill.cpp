@@ -15,7 +15,7 @@
 //   MOLMOACT2_TEST_BENCH=1      also time the prefill (warmup + runs)
 //
 // Gates: f32 weights, every stage cos >= 0.9999. f16 weights, the last text
-// block and the layer-35 K/V cos >= 0.999; earlier stages are printed only.
+// block and the layer-35 K/V cos >= 0.999, every earlier stage >= 0.99.
 // Activations reach ~1.8e4, so the gate is cosine; the relative L2 is printed.
 
 #include <algorithm>
@@ -41,6 +41,7 @@ using molmoact2_test::Cmp;
 using molmoact2_test::compare;
 using molmoact2_test::envOrNull;
 using molmoact2_test::MIN_COS_F16;
+using molmoact2_test::MIN_COS_F16_STAGE;
 using molmoact2_test::MIN_COS_F32;
 using qvac_lib_infer_vla_ggml::MolmoAct2Hparams;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
@@ -436,7 +437,7 @@ TEST_F(MolmoAct2Parity, StagesMatchReference) {
     }
     return (name == lastBlock || name == lastK + ".K" || name == lastK + ".V")
                ? MIN_COS_F16
-               : 0.0;
+               : MIN_COS_F16_STAGE;
   };
   auto check = [&](const std::string& name, const std::vector<float>& got) {
     const std::vector<float> ref = suite().acts->readF32(name);

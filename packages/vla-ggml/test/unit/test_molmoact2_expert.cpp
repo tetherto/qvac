@@ -17,8 +17,9 @@
 //   MOLMOACT2_TEST_BENCH=1      also time infer() (warmup + runs)
 //
 // Gates: f32 weights, every stage and the final action cos >= 0.9999. f16
-// weights, the final action cos >= 0.999 on both paths; stages are printed
-// only. The max abs diff of the unnormalised chunk is printed in action units.
+// weights, the final action cos >= 0.999 on both paths and every stage
+// >= 0.99. The end-to-end chunk is also gated in normalised units, on cosine
+// and on max abs (MAX_ABS_NORMALISED).
 
 #include <algorithm>
 #include <cmath>
@@ -41,8 +42,11 @@ namespace {
 using molmoact2_test::Cmp;
 using molmoact2_test::compare;
 using molmoact2_test::envOrNull;
+using molmoact2_test::MAX_ABS_NORMALISED;
 using molmoact2_test::MIN_COS_F16;
+using molmoact2_test::MIN_COS_F16_STAGE;
 using molmoact2_test::MIN_COS_F32;
+using molmoact2_test::normaliseActions;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertOutput;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
@@ -319,6 +323,18 @@ protected:
     }
   }
 
+  // Both chunks mapped back to normalised units by the active norm tag, so
+  // they carry the same clip, then gated on cosine and on max abs.
+  static void checkNormalised(
+      const std::string& name, const std::vector<float>& got,
+      const std::vector<float>& ref, double minCos) {
+    const MolmoAct2NormTag tag = suite().model->activeNormTag();
+    const std::vector<float> g = normaliseActions(got, tag);
+    const std::vector<float> r = normaliseActions(ref, tag);
+    check(name, g, r, minCos);
+    EXPECT_LE(compare(g, r).max_abs, MAX_ABS_NORMALISED) << name;
+  }
+
   static void checkCaptures(
       const MolmoAct2ExpertOutput& out, const std::vector<std::string>& stages,
       double minCos) {
@@ -393,7 +409,8 @@ TEST_F(MolmoAct2ExpertParity, Step0StagesMatchReference) {
   stages.push_back("expert.step_0.final_out");
   stages.push_back("flow.step_0.v");
   stages.push_back("flow.step_0.x_next");
-  checkCaptures(runStep(0, stages), stages, isF32() ? MIN_COS_F32 : 0.0);
+  checkCaptures(
+      runStep(0, stages), stages, isF32() ? MIN_COS_F32 : MIN_COS_F16_STAGE);
 }
 
 TEST_F(MolmoAct2ExpertParity, EveryStepMatchesWithReferenceInput) {
@@ -408,7 +425,8 @@ TEST_F(MolmoAct2ExpertParity, EveryStepMatchesWithReferenceInput) {
     stages.push_back(e + "final_out");
     stages.push_back(f + "v");
     stages.push_back(f + "x_next");
-    checkCaptures(runStep(k, stages), stages, isF32() ? MIN_COS_F32 : 0.0);
+    checkCaptures(
+        runStep(k, stages), stages, isF32() ? MIN_COS_F32 : MIN_COS_F16_STAGE);
   }
 }
 
@@ -566,11 +584,11 @@ TEST_F(MolmoAct2ExpertParity, EndToEndInferMatchesReference) {
   EXPECT_FALSE(suite().model->hparams().depth_reasoning);
   EXPECT_TRUE(suite().model->lastDepthBins().empty());
   EXPECT_EQ(timing.depth_ms, 0.0);
-  check(
-      "end to end: unnormalised",
-      actions,
-      "out.actions_unnormalised",
-      isF32() ? MIN_COS_F32 : MIN_COS_F16);
+  const double gate = isF32() ? MIN_COS_F32 : MIN_COS_F16;
+  const std::vector<float> ref =
+      suite().acts->readF32("out.actions_unnormalised");
+  check("end to end: unnormalised", actions, ref, gate);
+  checkNormalised("end to end: normalised", actions, ref, gate);
 
   // Missing noise is refused rather than replaced by an unseeded draw.
   const auto& hp = suite().model->hparams();
