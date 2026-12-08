@@ -2,9 +2,11 @@
 """Convert the pinned RTMDet-Ins-m COCO checkpoint to GGUF."""
 
 import argparse
+import errno
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import tempfile
 
 import gguf
@@ -97,6 +99,26 @@ def inference_tensors(state):
     return tensors
 
 
+def publish(temporary, output):
+    try:
+        os.link(temporary, output)
+        return
+    except FileExistsError:
+        raise
+    except OSError as error:
+        if (error.errno not in {errno.ENOSYS, errno.ENOTSUP, errno.EPERM, errno.EXDEV}
+                and getattr(error, "winerror", None) not in {1, 50, 1314}):
+            raise
+    with temporary.open("rb") as source:
+        destination = output.open("xb")
+        try:
+            with destination:
+                shutil.copyfileobj(source, destination, 8 * 1024 * 1024)
+        except BaseException:
+            output.unlink()
+            raise
+
+
 def write_gguf(output, tensors, precision):
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         path = Path(directory) / "model.gguf"
@@ -122,7 +144,7 @@ def write_gguf(output, tensors, precision):
             writer.write_tensors_to_file()
         finally:
             writer.close()
-        os.link(path, output)
+        publish(path, output)
 
 
 def main():

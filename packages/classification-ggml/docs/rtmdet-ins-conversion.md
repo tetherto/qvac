@@ -8,8 +8,8 @@ state dictionary. The converter verifies the input SHA-256 before deserializatio
 
 Download `LibreRTMDetm-seg.pt` from the
 [pinned release](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c).
-With CPU PyTorch, NumPy, and `gguf` installed in a Python environment, run from
-`packages/classification-ggml`:
+Use Python 3.11 or newer with CPU PyTorch, NumPy, and `gguf` installed. Run the
+converter from `packages/classification-ggml`.
 
 ```sh
 python scripts/convert-rtmdet-ins.py LibreRTMDetm-seg.pt rtmdet-ins-m-f16.gguf

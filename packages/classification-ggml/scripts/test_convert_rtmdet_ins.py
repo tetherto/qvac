@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 
+import errno
 import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import gguf
 import numpy as np
@@ -92,6 +94,36 @@ class RTMDetConverterTest(unittest.TestCase):
                     with self.assertRaises(FileExistsError):
                         converter.write_gguf(output, tensors, precision)
                     self.check_gguf(output, tensors, precision, storage_type)
+
+    def test_publication_without_hard_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "temporary.gguf"
+            output = Path(directory) / "published.gguf"
+            source.write_bytes(b"GGUF fixture")
+            with patch.object(converter.os, "link",
+                              side_effect=OSError(errno.ENOTSUP, "no hard links")):
+                converter.publish(source, output)
+                self.assertEqual(output.read_bytes(), source.read_bytes())
+                with self.assertRaises(FileExistsError):
+                    converter.publish(source, output)
+                self.assertEqual(output.read_bytes(), source.read_bytes())
+
+    def test_failed_fallback_removes_partial_output(self):
+        def partial_copy(source, destination, length):
+            destination.write(source.read(4))
+            raise OSError(errno.ENOSPC, "disk full")
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "temporary.gguf"
+            output = Path(directory) / "published.gguf"
+            source.write_bytes(b"GGUF fixture")
+            with patch.object(converter.os, "link",
+                              side_effect=OSError(errno.ENOTSUP, "no hard links")), \
+                    patch.object(converter.shutil, "copyfileobj", side_effect=partial_copy):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    converter.publish(source, output)
+            self.assertFalse(output.exists())
+            self.assertEqual(source.read_bytes(), b"GGUF fixture")
 
     def check_gguf(self, output, expected, precision, storage_type):
         reader = gguf.GGUFReader(output)
