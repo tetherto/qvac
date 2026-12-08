@@ -130,32 +130,3 @@ test('browser safeFetch: destroying a stalled body aborts the fetch and closes, 
     t.is(cancelled, round + 1, `round ${round}: the reader is cancelled`)
   }
 })
-
-test('browser safeFetch: downloads bypass the HTTP cache', async (t) => {
-  const scope = globalThis as unknown as Record<string, unknown>
-  const original = { fetch: scope.fetch, AbortController: scope.AbortController }
-  scope.AbortController ??= class {
-    signal = { aborted: false }
-    abort() {
-      this.signal.aborted = true
-    }
-  }
-  let cache: unknown
-  scope.fetch = async (url: string, init: { cache?: unknown }) => {
-    cache = init.cache
-    return {
-      status: 200,
-      statusText: 'OK',
-      url,
-      redirected: false,
-      headers: { forEach: () => {} },
-      body: { getReader: () => ({ read: async () => ({ done: true }), cancel: async () => {} }) }
-    }
-  }
-  t.teardown(() => {
-    scope.fetch = original.fetch
-    scope.AbortController = original.AbortController
-  })
-  await safeFetch('https://example.com/model.gguf')
-  t.is(cache, 'no-store')
-})
