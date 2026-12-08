@@ -6,8 +6,7 @@
 // files are absent, and the GPU cases skip when no GPU backend is picked.
 //
 // Gates: F32 weights, every stage cos >= 0.9999 on CPU and >= 0.999 on GPU.
-// F16 weights: encoder.global_cond cos >= 0.999, earlier stages are printed
-// only.
+// F16 weights: encoder.global_cond cos >= 0.999, earlier stages cos >= 0.99.
 
 #include <iomanip>
 #include <iostream>
@@ -31,6 +30,10 @@ using qvac_lib_infer_vla_ggml::DpEncoderTrace;
 constexpr float COS_GATE_F32_CPU = 0.9999f;
 constexpr float COS_GATE_F32_GPU = 0.999f;
 constexpr float COS_GATE_F16_COND = 0.999f;
+// Worst f16 stage measured on CPU and Metal is cos 0.99998 (vitb
+// vit.final_norm_out); CUDA and Vulkan are not measured per stage, so the
+// floor leaves room for their f16 paths and still catches a broken op.
+constexpr float COS_GATE_F16_STAGE = 0.99f;
 constexpr const char* FINAL_STAGE = "encoder.global_cond";
 
 // Stages in pipeline order, so the printout reads top to bottom.
@@ -108,8 +111,10 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
               << " maxabs=" << maxAbsDiff(got, want) << "\n";
     if (f32) {
       EXPECT_GE(cos, stageGate) << stage;
-    } else if (stage == FINAL_STAGE) {
-      EXPECT_GE(cos, COS_GATE_F16_COND) << stage;
+    } else {
+      EXPECT_GE(
+          cos, stage == FINAL_STAGE ? COS_GATE_F16_COND : COS_GATE_F16_STAGE)
+          << stage;
     }
   }
   EXPECT_EQ(trace.at(FINAL_STAGE), cond);

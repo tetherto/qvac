@@ -42,6 +42,10 @@ const FRAME_ELEMS = IMAGE_CHANNELS * IMAGE_SIZE * IMAGE_SIZE
 // Action cos gate for the f16 GGUF on every backend; measured 0.9999+ on CPU,
 // Metal, CUDA and Vulkan.
 const ACTION_COS_BAR = 0.999
+// Max abs error on the unnormalised action, in action units (metres for xyz).
+// The cos gate cannot see +2 cm on every xyz waypoint (cos 0.99966), so this
+// has to fail it. Measured: 3e-4 on CPU and Metal, 1.4e-3 on CUDA.
+const ACTION_MAX_ABS_BAR = 1e-2
 
 // Set per host by ci/run-integration.mjs: the backend `auto` must resolve to
 // (so a GPU host that silently falls back to CPU fails), and the extra
@@ -241,6 +245,7 @@ async function runParity(t, inputs, backend) {
         `ddim=${stats.ode_ms.toFixed(0)}ms total=${stats.total_ms.toFixed(0)}ms`
     )
     t.ok(cos > ACTION_COS_BAR, `[${tag}] action cos ${cos} > ${ACTION_COS_BAR}`)
+    t.ok(diff < ACTION_MAX_ABS_BAR, `[${tag}] action max|d| ${diff} < ${ACTION_MAX_ABS_BAR}`)
 
     if (_perfReporter) {
       _perfReporter.record(
@@ -336,6 +341,10 @@ test(
       const { actions } = await response.await()
       t.is(actions.length, ACTION_ELEMS, 'a valid run still succeeds after the rejections')
       t.ok(cosineSim(actions, inputs.expected) > ACTION_COS_BAR, 'and still matches the reference')
+      t.ok(
+        maxAbsDiff(actions, inputs.expected) < ACTION_MAX_ABS_BAR,
+        'and stays within the max abs bar'
+      )
     } finally {
       await model.unload().catch(() => {})
     }

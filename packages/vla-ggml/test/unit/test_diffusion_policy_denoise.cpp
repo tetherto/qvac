@@ -13,8 +13,9 @@
 // files are absent, and the GPU cases skip when no GPU backend is picked.
 //
 // Gates: F32 on CPU, every stage and the final action cos >= 0.9999. F32 on
-// GPU, every stage and the final action cos >= 0.999. F16: the final action
-// cos >= 0.999, stages are printed only.
+// GPU, every stage and the final action cos >= 0.999. F16: every stage
+// cos >= 0.99 and the final action cos >= 0.999. On the real checkpoint (vitl)
+// the unnormalised action is also gated on max abs error.
 
 #include <algorithm>
 #include <chrono>
@@ -41,6 +42,14 @@ using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
 
 constexpr double COS_GATE_F32_CPU = 0.9999;
 constexpr double COS_GATE_GPU_OR_F16 = 0.999;
+// Worst f16 stage measured on CPU and Metal is cos 0.99998 (vitb); CUDA and
+// Vulkan are not measured per stage, so the floor leaves room for their f16
+// paths and still catches a broken op.
+constexpr double COS_GATE_F16_STAGE = 0.99;
+// In action units (metres for xyz). The cos gate cannot see +2 cm on every
+// xyz waypoint (cos 0.99966), so this has to fail it. Measured max abs on the
+// vitl f16 action: 3e-4 on CPU and Metal, 1.4e-3 on CUDA.
+constexpr double ACTION_MAX_ABS = 1e-2;
 // ddimStep on the dumped unet_out has no model error left: only double here
 // against float32 in diffusers, on values of magnitude about 1.
 constexpr double DDIM_HOST_MAX_ABS = 1e-5;
@@ -57,11 +66,21 @@ constexpr float LOW_DIM_SHIFT = 0.25f;
 bool isF32(const Case& tc) { return std::string(tc.precision) == "f32"; }
 
 double stageGate(const Case& tc) {
+  if (!isF32(tc)) {
+    return COS_GATE_F16_STAGE;
+  }
   return tc.gpu ? COS_GATE_GPU_OR_F16 : COS_GATE_F32_CPU;
 }
 
 double finalGate(const Case& tc) {
   return isF32(tc) && !tc.gpu ? COS_GATE_F32_CPU : COS_GATE_GPU_OR_F16;
+}
+
+// vitl is the UMI cup checkpoint, whose actions are in physical units. vitb has
+// a random U-Net and normalizer (see the converter README), so its actions
+// have no unit and an absolute bound would mean nothing; it keeps the cos gate.
+bool hasPhysicalActionUnits(const Case& tc) {
+  return std::string(tc.variant) == "vitl";
 }
 
 // Step-0 U-Net internals in forward order.
@@ -159,7 +178,6 @@ TEST_P(DiffusionPolicyDenoiseParity, TeacherForcedStepsMatchPytorch) {
   ASSERT_NO_THROW(act.open(paths.activations.string()));
 
   const std::string tag = "[dp-unet " + dp_test::caseLabel(tc) + "] ";
-  const bool gated = isF32(tc);
   const std::vector<float> cond = act.readF32("encoder.global_cond");
   const size_t actionElems =
       static_cast<size_t>(hp.action.horizon) * hp.action.dim;
@@ -185,19 +203,15 @@ TEST_P(DiffusionPolicyDenoiseParity, TeacherForcedStepsMatchPytorch) {
         ASSERT_TRUE(act.has(stage)) << "dump lacks " << stage;
         const std::vector<float> want = act.readF32(stage);
         ASSERT_EQ(trace.at(stage).size(), want.size()) << stage;
-        const double cos = report(tag, stage, trace.at(stage), want);
-        if (gated) {
-          EXPECT_GE(cos, stageGate(tc)) << stage;
-        }
+        EXPECT_GE(report(tag, stage, trace.at(stage), want), stageGate(tc))
+            << stage;
       }
     }
     const double cosEps = report(tag, p + "unet_out", eps, wantEps);
     const std::vector<float> next = model.ddimStep(t, xIn.data(), eps.data());
     const double cosNext = report(tag, p + "x_next", next, wantNext);
-    if (gated) {
-      EXPECT_GE(cosEps, stageGate(tc)) << p << "unet_out";
-      EXPECT_GE(cosNext, stageGate(tc)) << p << "x_next";
-    }
+    EXPECT_GE(cosEps, stageGate(tc)) << p << "unet_out";
+    EXPECT_GE(cosNext, stageGate(tc)) << p << "x_next";
     const std::vector<float> hostNext =
         model.ddimStep(t, xIn.data(), wantEps.data());
     EXPECT_LE(maxAbsDiff(hostNext, wantNext), DDIM_HOST_MAX_ABS)
@@ -246,10 +260,9 @@ TEST_P(DiffusionPolicyDenoiseParity, FreeRunningChainMatchesPytorch) {
   for (size_t k = 0; k < hp.scheduler.timesteps.size(); ++k) {
     const std::string stage = "ddim.step_" + std::to_string(k) + ".x_next";
     ASSERT_TRUE(trace.count(stage)) << stage;
-    const double cos = report(tag, stage, trace.at(stage), act.readF32(stage));
-    if (isF32(tc)) {
-      EXPECT_GE(cos, gate) << stage;
-    }
+    EXPECT_GE(
+        report(tag, stage, trace.at(stage), act.readF32(stage)), stageGate(tc))
+        << stage;
   }
   const std::string normStage = "action.denoised_normalized";
   EXPECT_GE(
@@ -276,14 +289,11 @@ TEST_P(DiffusionPolicyDenoiseParity, FreeRunningChainMatchesPytorch) {
   EXPECT_EQ(nActions, hp.action.horizon);
   printFallbackOps(tag, "encoder", model.lastFallbackOps());
   printFallbackOps(tag, "U-Net", model.lastDenoiseFallbackOps());
-  // maxabs here is in action units.
-  EXPECT_GE(
-      report(
-          tag,
-          "infer action.unnormalized",
-          action,
-          act.readF32("action.unnormalized")),
-      gate);
+  const std::vector<float> wantAction = act.readF32("action.unnormalized");
+  EXPECT_GE(report(tag, "infer action.unnormalized", action, wantAction), gate);
+  if (hasPhysicalActionUnits(tc)) {
+    EXPECT_LE(maxAbsDiff(action, wantAction), ACTION_MAX_ABS);
+  }
   EXPECT_GT(timing.vision_ms, 0.0);
   EXPECT_GT(timing.ode_ms, 0.0);
   EXPECT_GE(timing.total_ms, timing.vision_ms);
