@@ -13,7 +13,8 @@ The browser runtime supports the `llamacpp-completion` model type only. Other mo
 
 ## Requirements
 
-- A browser with WebGPU, `shader-f16` and the Origin Private File System (OPFS), Web Locks and module workers. Without a WebGPU adapter that has `shader-f16`, the engine runs on the CPU.
+- A browser with the Origin Private File System (OPFS), Web Locks and module workers.
+- For the GPU, WebGPU with `shader-f16`. Without such an adapter, the engine runs on the CPU.
 - A bundler that serves the SDK's worker file, which the SDK loads with `new URL(..., import.meta.url)`. The SDK's browser examples use [Vite](https://vite.dev).
 
 No cross-origin isolation headers are needed.
@@ -24,7 +25,8 @@ A model source is one of:
 
 - An HTTPS URL. The file downloads into OPFS once and later loads reuse it.
 - A registry model served over HTTPS. Models served only through the peer-to-peer registry fail to load with an error that says so.
-- Files the user picks, mounted in the worker with `mountBrowserFiles`. Mounted files are read in place, never copied.
+- An absolute path in OPFS, such as a LoRA adapter that `finetune` saved.
+- Files the user picks, mounted in the worker with `mountBrowserFile` or `mountBrowserFiles`. Mounted files are read in place, never copied.
 
 ```js
 import { completion, loadModel, mountBrowserFiles } from '@qvac/sdk'
@@ -37,9 +39,9 @@ const result = completion({ modelId, history: [{ role: 'user', content: 'Hello' 
 for await (const token of result.tokenStream) console.log(token)
 ```
 
-Mount related files in one call so that they stay siblings, such as every shard of a split GGUF. The paths `mountBrowserFiles` returns work for `modelSrc`, `projectionModelSrc`, `draftModelSrc`, `lora`, media parts and finetuning datasets. They stay valid until `close()` ends the worker, and the worker keeps each mounted file until then.
+Mount related files in one call so that they stay siblings, such as every shard of a split GGUF. The paths `mountBrowserFiles` returns work for `modelSrc`, `projectionModelSrc`, `draftModelSrc`, `lora`, media parts and finetuning datasets. They stay valid while the worker runs, and the worker keeps each mounted file until then: after `close()` or a worker crash, mount the files again.
 
-`mountBrowserFiles` rejects with `RequestValidationFailedError` when it gets no files, a file without a name, or two files with the same name, and with `WorkerShutdownError` when `close()` has started.
+`mountBrowserFiles` rejects with `RequestValidationFailedError` when it gets no files, an invalid file name, or two files with the same name. A mount still waiting for the worker when `close()` begins rejects with `WorkerShutdownError`; a mount called after that waits for the close and starts a new worker.
 
 ## Storage
 
@@ -59,4 +61,5 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 - `assessModelFit` returns `unknown` for URL and file sources, with a `reason`: it sizes a model from its registry description, and WebGPU does not expose free GPU memory.
 - Finetuning runs the operations WebGPU lacks on the CPU, so it is slow.
 - A download interrupted by closing the tab restarts from the beginning.
+- A model file served compressed (`Content-Encoding`) downloads again on each load, and a server that answers Range requests with slices of a compressed file cannot resume a download.
 - Each load of a cached registry model checks the whole file's checksum again.
