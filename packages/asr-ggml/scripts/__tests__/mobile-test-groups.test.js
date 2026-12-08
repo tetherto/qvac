@@ -12,8 +12,11 @@ const { WHISPER_TEST_MODEL_NAMES } = require('../generate-prestage-block')
 
 const integrationAutoPath = path.resolve(__dirname, '../../test/mobile/integration.auto.cjs')
 const EXPECTED_GROUPS = ['whisper-perf', 'parakeet-perf']
-const EXPECTED_WHISPER_RUNNER_COUNT = 13
-const EXPECTED_PARAKEET_RUNNER_COUNT = 25
+const EXPECTED_WHISPER_RUNNER_COUNT = 14
+const EXPECTED_PARAKEET_RUNNER_COUNT = 26
+// MOSS-Transcribe runs through the Parakeet interface, so its runners share
+// the Parakeet shard.
+const PARAKEET_SHARD_PREFIXES = ['runParakeet', 'runMoss']
 
 function sorted(values) {
   return [...values].sort()
@@ -40,14 +43,17 @@ test('ASR mobile groups split runners into Whisper and Parakeet shards', () => {
     assert.deepEqual(Object.keys(groups[platform]), EXPECTED_GROUPS)
     assert.equal(groups[platform]['whisper-perf'].length, EXPECTED_WHISPER_RUNNER_COUNT)
     assert.equal(groups[platform]['parakeet-perf'].length, EXPECTED_PARAKEET_RUNNER_COUNT)
-    assert.ok(groups[platform]['whisper-perf'].every((runner) => !runner.startsWith('runParakeet')))
-    assert.ok(groups[platform]['parakeet-perf'].every((runner) => runner.startsWith('runParakeet')))
+    const inParakeetShard = (runner) =>
+      PARAKEET_SHARD_PREFIXES.some((prefix) => runner.startsWith(prefix))
+    assert.ok(groups[platform]['whisper-perf'].every((runner) => !inParakeetShard(runner)))
+    assert.ok(groups[platform]['parakeet-perf'].every(inParakeetShard))
   }
   assert.deepEqual(groups.ios, groups.android)
 })
 
-test('every generated ASR mobile runner appears exactly once per platform', () => {
-  const expected = generatedRunners()
+test('every generated ASR mobile runner is in one shard per platform or excluded', () => {
+  const excluded = groups.excluded || {}
+  const expected = generatedRunners().filter((runner) => !(runner in excluded))
 
   for (const platform of ['ios', 'android']) {
     const runners = platformRunners(platform)
