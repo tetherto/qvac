@@ -207,6 +207,18 @@ constexpr uint32_t MISMATCHED_HEAD_DIM = 2 * HEAD_DIM;
 // MAX_LOW_DIM_TOTAL and MAX_FRAMES in diffusion_policy.cpp.
 constexpr uint32_t MAX_LOW_DIM_TOTAL = 65536;
 constexpr uint32_t MAX_FRAMES = 64;
+// MAX_VIT_HEADS in diffusion_policy.cpp is 64; twice that, with head_dim cut
+// so heads * head_dim still equals EMBED_DIM.
+constexpr uint32_t OVER_CAP_HEADS = 128;
+constexpr uint32_t OVER_CAP_HEADS_HEAD_DIM = EMBED_DIM / OVER_CAP_HEADS;
+// 1024 / 16 = 64x64 patches, 4097 tokens: 4097^2 * 12 heads * 2 frames * 4 B
+// is about 1.6 GB of scores, over the 1 GiB MAX_VIT_SCORE_BYTES.
+constexpr uint32_t OVER_CAP_SCORE_IMAGE_SIZE = 1024;
+// The shipped ViT-L/14 encoder (dp-vitl), the largest real score tensor.
+constexpr uint32_t VITL_PATCH_SIZE = 14;
+constexpr uint32_t VITL_EMBED_DIM = 1024;
+constexpr uint32_t VITL_NUM_HEADS = 16;
+constexpr uint32_t VITL_MLP_DIM = 4096;
 // One frame per rgb key: each key is in range, the total is one over the cap.
 constexpr size_t RGB_KEYS_OVER_CAP = MAX_FRAMES + 1;
 constexpr uint32_t FRAMES_PER_RGB_KEY = 1;
@@ -276,6 +288,52 @@ TEST(DiffusionPolicyHparams, RejectsRgbFramesOverCapAcrossKeys) {
             std::vector<uint32_t>(RGB_KEYS_OVER_CAP, FRAMES_PER_RGB_KEY));
       },
       "too many rgb frames");
+}
+
+TEST(DiffusionPolicyHparams, RejectsTooManyVitHeads) {
+  expectRejected(
+      [](gguf_context* g) {
+        setU32(g, "vit.num_heads", OVER_CAP_HEADS);
+        setU32(g, "vit.head_dim", OVER_CAP_HEADS_HEAD_DIM);
+      },
+      VIT_RANGE);
+}
+
+TEST(DiffusionPolicyHparams, RejectsVitScoreTensorOverCap) {
+  // Every ViT hparam is within its own cap; only the score tensor is not.
+  expectRejected(
+      [](gguf_context* g) {
+        constexpr uint32_t grid = OVER_CAP_SCORE_IMAGE_SIZE / PATCH_SIZE;
+        setU32(g, "vit.image_size", OVER_CAP_SCORE_IMAGE_SIZE);
+        setU32(g, "vit.num_patches", grid * grid);
+        setU32(g, "vit.num_tokens", grid * grid + 1);
+        setU32s(
+            g,
+            "obs.image_shape",
+            {RGB_CHANNELS,
+             OVER_CAP_SCORE_IMAGE_SIZE,
+             OVER_CAP_SCORE_IMAGE_SIZE});
+      },
+      "vit attention scores need");
+}
+
+TEST(DiffusionPolicyHparams, AcceptsVitLAtMaxFrames) {
+  // The score cap must leave room for the real ViT-L/14 at every frame count.
+  const std::string what = loadError([](gguf_context* g) {
+    constexpr uint32_t grid = IMAGE_SIZE / VITL_PATCH_SIZE;
+    const uint32_t condDim = MAX_FRAMES * VITL_EMBED_DIM + lowDimTotal();
+    setU32(g, "vit.patch_size", VITL_PATCH_SIZE);
+    setU32(g, "vit.num_patches", grid * grid);
+    setU32(g, "vit.num_tokens", grid * grid + 1);
+    setU32(g, "vit.embed_dim", VITL_EMBED_DIM);
+    setU32(g, "vit.num_heads", VITL_NUM_HEADS);
+    setU32(g, "vit.head_dim", VITL_EMBED_DIM / VITL_NUM_HEADS);
+    setU32(g, "vit.mlp_dim", VITL_MLP_DIM);
+    setU32s(g, "obs.rgb_horizons", {MAX_FRAMES});
+    setU32(g, "obs.global_cond_dim", condDim);
+    setU32(g, "unet.cond_dim", STEP_EMBED_DIM + condDim);
+  });
+  EXPECT_NE(what.find("tensor missing from GGUF"), std::string::npos) << what;
 }
 
 TEST(DiffusionPolicyHparams, RejectsHorizonNotMultipleOfDownsampling) {

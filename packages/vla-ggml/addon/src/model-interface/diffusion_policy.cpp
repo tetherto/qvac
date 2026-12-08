@@ -49,6 +49,14 @@ constexpr int MAX_VIT_BLOCKS = 256;
 constexpr int MAX_EMBED_DIM = 16384;
 constexpr int MAX_MLP_DIM = 65536;
 constexpr int MAX_FRAMES = 64;
+// 4x the 16 heads of ViT-L/14, the widest encoder the converter maps.
+constexpr int MAX_VIT_HEADS = 64;
+// Each ViT block holds an F32 score tensor [tokens, tokens, heads, frames].
+// The per-hparam caps alone allow hundreds of GB (image 4096 / patch 16 is
+// 65537 tokens). At MAX_FRAMES, ViT-L/14 (257 tokens, 16 heads) needs about
+// 270 MB and ViT-B/16 (197 tokens, 12 heads) about 120 MB, so 1 GiB keeps
+// about 4x margin over the real checkpoints.
+constexpr int64_t MAX_VIT_SCORE_BYTES = int64_t{1} << 30;
 constexpr int MAX_LOW_DIM_TOTAL = 65536;
 constexpr int MAX_COND_DIM = 1 << 20;
 // UMI uses a kernel of 5.
@@ -171,7 +179,8 @@ linear(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w, ggml_tensor* b) {
 // timm CLIP block: pre-LN attention and MLP, exact erf GELU. x is
 // [D, T, B]; attention runs per (head, frame) with no mask. Attention is
 // unfused in F32: flash attention casts K/V to F16, which costs parity
-// across 24 blocks, and T <= 257 keeps the score matrix small.
+// across 24 blocks, and readHparams caps the score tensor at
+// MAX_VIT_SCORE_BYTES.
 ggml_tensor* vitBlock(
     ggml_context* ctx, ggml_tensor* x, const DpVitBlockWeights& w,
     const DpVitHparams& hp) {
@@ -488,7 +497,7 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
       v.image_size % v.patch_size != 0 || v.num_blocks <= 0 ||
       v.num_blocks > MAX_VIT_BLOCKS || v.embed_dim <= 0 ||
       v.embed_dim > MAX_EMBED_DIM || v.num_heads <= 0 ||
-      v.num_heads > MAX_EMBED_DIM || v.head_dim <= 0 ||
+      v.num_heads > MAX_VIT_HEADS || v.head_dim <= 0 ||
       v.head_dim > MAX_EMBED_DIM ||
       int64_t{v.num_heads} * v.head_dim != v.embed_dim || v.mlp_dim <= 0 ||
       v.mlp_dim > MAX_MLP_DIM || !(v.layer_norm_eps > 0.0f)) {
@@ -529,6 +538,16 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
       fail("too many rgb frames");
     }
     o.total_frames += h;
+  }
+  // Every factor is capped above, so the product fits int64.
+  const int64_t scoreBytes = int64_t{v.num_tokens} * v.num_tokens *
+                             v.num_heads * o.total_frames *
+                             static_cast<int64_t>(sizeof(float));
+  if (scoreBytes > MAX_VIT_SCORE_BYTES) {
+    fail(
+        "vit attention scores need " + std::to_string(scoreBytes) +
+        " bytes per block, over the " + std::to_string(MAX_VIT_SCORE_BYTES) +
+        " cap");
   }
   int64_t lowDimTotal = 0;
   for (size_t i = 0; i < o.low_dim_keys.size(); ++i) {
