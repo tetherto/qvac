@@ -8,6 +8,10 @@ import {
   stopOptions,
   type OpenAiFinishReason
 } from '@/serve/extensions/openai/adapters/completion-result'
+import {
+  completionLogprobs,
+  type CompletionLogprobs
+} from '@/serve/extensions/openai/adapters/logprobs'
 import { requireModel } from '@/serve/core/plugins/require-model'
 import { logUnsupported } from '@/serve/core/plugins/log-unsupported'
 import { openaiState } from '@/serve/extensions/openai/state'
@@ -29,6 +33,7 @@ interface SharedParams {
   modelAlias: string
   generationParams: GenerationParams | undefined
   stopSequences: string[] | undefined
+  logprobs: number | undefined
 }
 
 async function runBlockingSingle(
@@ -85,7 +90,12 @@ async function runOne(
   prompt: string,
   index: number
 ): Promise<{
-  public: { text: string; index: number; logprobs: null; finish_reason: OpenAiFinishReason }
+  public: {
+    text: string
+    index: number
+    logprobs: CompletionLogprobs | null
+    finish_reason: OpenAiFinishReason
+  }
   tokenCount: number
   finishReason: OpenAiFinishReason
 }> {
@@ -98,7 +108,7 @@ async function runOne(
     ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {})
   })
   req.bindCancel(result.requestId)
-  const { text, completionTokens, finishReason } = await drainCompletion(
+  const { text, completionTokens, finishReason, logprobs } = await drainCompletion(
     result,
     undefined,
     undefined,
@@ -106,7 +116,12 @@ async function runOne(
     stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
   )
   return {
-    public: { text, index, logprobs: null, finish_reason: finishReason },
+    public: {
+      text,
+      index,
+      logprobs: p.logprobs === undefined ? null : completionLogprobs(logprobs, p.logprobs),
+      finish_reason: finishReason
+    },
     tokenCount: completionTokens,
     finishReason
   }
@@ -133,19 +148,26 @@ async function runStreaming(
   const chunk = (
     text: string,
     finishReason: string | null,
-    extra?: Record<string, unknown>
+    extra?: Record<string, unknown>,
+    logprobs: CompletionLogprobs | null = null
   ): Record<string, unknown> => ({
     id,
     object: 'text_completion',
     created,
     model: p.modelAlias,
-    choices: [{ text, index: 0, logprobs: null, finish_reason: finishReason }],
+    choices: [{ text, index: 0, logprobs, finish_reason: finishReason }],
     ...extra
   })
 
+  let textOffset = 0
   const { completionTokens, finishReason } = await drainCompletion(
     result,
-    (token) => sendSSE(raw, chunk(token, null)),
+    (token, logprobs) => {
+      const tokenLogprobs =
+        p.logprobs === undefined ? null : completionLogprobs(logprobs, p.logprobs, textOffset)
+      textOffset += logprobs.reduce((length, entry) => length + entry.text.length, 0)
+      sendSSE(raw, chunk(token, null, undefined, tokenLogprobs))
+    },
     undefined,
     undefined,
     stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride)
@@ -186,8 +208,13 @@ is case-sensitive and runs on the text the SDK returns, so a reasoning model's
 \`<think>\` text can match when the SDK leaves it in that text. Reasoning the
 SDK removes, such as GPT-OSS's, is not matched.
 
+**Logprobs**: \`logprobs: n\` (0 to 5) returns \`choices[].logprobs\` with
+\`tokens\`, \`token_logprobs\`, \`top_logprobs\` (the \`n\` most likely tokens
+plus the sampled one) and \`text_offset\` (into the completion text), computed
+from the raw logits before temperature or any other sampler.
+
 **Ignored params** (warned, not rejected): \`logit_bias\`, \`n\` (>1),
-\`user\`, \`logprobs\`, \`best_of\`, \`echo\`, \`suffix\`.
+\`user\`, \`best_of\`, \`echo\`, \`suffix\`.
 `.trim()
 }
 
@@ -228,7 +255,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         sdkModelId: req.qvacModel!.sdkModelId,
         modelAlias: req.qvacModel!.alias,
         generationParams: sdk.generationParams,
-        stopSequences: sdk.stopSequences
+        stopSequences: sdk.stopSequences,
+        logprobs: sdk.logprobs
       }
 
       const promptCount = sdk.prompt.kind === 'single' ? 1 : sdk.prompt.values.length

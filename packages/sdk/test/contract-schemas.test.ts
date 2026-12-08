@@ -337,3 +337,34 @@ test('contract diffusion request carries custom schedules and VAE tile sizes', (
     t.is(contractValidate('diffusionStream.request', { ...request, vaeTileSize }).valid, false)
   }
 })
+
+test('contract completionStream: topLogprobs and continueFinalMessage requests, scored content deltas', (t) => {
+  const request = {
+    type: 'completionStream',
+    modelId: 'model',
+    history: [
+      { role: 'user', content: 'Which agent?' },
+      { role: 'assistant', content: '{"agent": "' }
+    ],
+    stream: true,
+    generationParams: { continueFinalMessage: true, topLogprobs: 5, predict: 1 }
+  }
+  t.ok(contractValidate('completionStream.request', request).valid)
+  for (const topLogprobs of [0, 51, 1.5]) {
+    const invalid = { ...request, generationParams: { topLogprobs } }
+    t.is(contractValidate('completionStream.request', invalid).valid, false, String(topLogprobs))
+  }
+
+  const entry = { id: 12, text: ' research', logprob: -0.4 }
+  const delta = { type: 'contentDelta', seq: 0, text: ' research' }
+  const chunk = (logprobs: unknown) => ({
+    type: 'completionStream',
+    events: [{ ...delta, logprobs }]
+  })
+  const accepted = contractValidate(
+    'completionStream.response',
+    chunk([{ ...entry, topLogprobs: [entry] }])
+  )
+  t.ok(accepted.valid, `contract accepts a scored contentDelta: ${accepted.errors}`)
+  t.is(contractValidate('completionStream.response', chunk([entry])).valid, false)
+})

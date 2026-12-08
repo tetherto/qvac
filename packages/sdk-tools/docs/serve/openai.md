@@ -320,12 +320,23 @@ Matching is case-sensitive and runs on the text the SDK returns, so a reasoning
 model's `<think>` text can match when the SDK leaves it in that text. Reasoning
 the SDK removes, such as GPT-OSS's, is not matched.
 
+`logprobs: n` (0 to 5) fills `choices[].logprobs` with `tokens`,
+`token_logprobs`, `top_logprobs` (the `n` most likely tokens plus the sampled
+one) and `text_offset` (offsets into the completion text). They are computed
+from the raw logits, before temperature or any other sampler. Without
+`logprobs`, the field stays `null`. Known limits:
+
+- Content promoted from a thinking block the model never closed carries no scores.
+- Scores of tool-call tokens may land on adjacent content.
+- A token holding part of a multi-byte character has the replacement character as its text.
+- `text_offset` can drift where the server trims text from the reply.
+
 ### Ignored parameters (warning logged)
 
-`logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`,
+`echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`,
 `user`, `response_format`, and `n` when greater than `1`. Legacy OpenAI
-semantics for these (logprob distributions, prompt echo, best-of-N sampling,
-suffix insertion, multi-choice `n`) are not implemented.
+semantics for these (prompt echo, best-of-N sampling, suffix insertion,
+multi-choice `n`) are not implemented.
 `remove_thinking_from_context` is also ignored: it is no longer a parameter,
 and the chat template decides how much earlier reasoning stays in the cache.
 

@@ -3,7 +3,8 @@ import {
   drainCompletion as drainCompletionRun,
   type DrainedCompletion,
   type StopMatcher,
-  type StopSequenceOptions
+  type StopSequenceOptions,
+  type TokenLogprobs
 } from '@/serve/core/completion'
 
 export type OpenAiFinishReason = 'stop' | 'length' | 'tool_calls'
@@ -32,7 +33,7 @@ function toOpenAiFinishReason(
 
 export async function drainCompletion(
   result: CompletionRun,
-  onToken?: (token: string) => void,
+  onToken?: (token: string, logprobs: TokenLogprobs[]) => void,
   onThinking?: (token: string) => void,
   onToolCall?: (call: ToolCall) => void,
   stop?: StopSequenceOptions

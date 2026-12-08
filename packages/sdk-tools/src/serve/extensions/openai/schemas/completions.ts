@@ -3,6 +3,7 @@ import {
   extractGenerationParams,
   extractStopSequences,
   stopParam,
+  withTopLogprobs,
   type GenerationParams
 } from '@/serve/extensions/openai/schemas/common'
 
@@ -14,7 +15,8 @@ export const completionsBody = z
     temperature: z.number().optional(),
     top_p: z.number().optional(),
     max_tokens: z.number().int().optional(),
-    stop: stopParam
+    stop: stopParam,
+    logprobs: z.number().int().min(0).max(5).nullable().optional()
   })
   .passthrough()
 
@@ -22,7 +24,6 @@ export const COMPLETIONS_UNSUPPORTED_PARAMS = [
   'logit_bias',
   'n',
   'user',
-  'logprobs',
   'best_of',
   'echo',
   'suffix',
@@ -89,13 +90,20 @@ export interface SdkCompletionsArgs {
   generationParams: GenerationParams | undefined
   stopSequences: string[] | undefined
   stream: boolean
+  /** Alternatives per token for `logprobs.top_logprobs`; undefined when logprobs are off. */
+  logprobs: number | undefined
 }
 
 export function toSdkCompletionsArgs(body: CompletionsBody): SdkCompletionsArgs {
+  const logprobs = body.logprobs ?? undefined
   return {
     prompt: parseLegacyPrompt(body.prompt),
-    generationParams: extractGenerationParams(body as Record<string, unknown>),
+    generationParams: withTopLogprobs(
+      extractGenerationParams(body as Record<string, unknown>),
+      logprobs
+    ),
     stopSequences: extractStopSequences(body.stop),
-    stream: Boolean(body.stream)
+    stream: Boolean(body.stream),
+    logprobs
   }
 }

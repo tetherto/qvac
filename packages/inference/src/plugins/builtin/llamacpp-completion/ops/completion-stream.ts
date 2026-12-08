@@ -6,6 +6,7 @@ import type {
   GenerationParams,
   HistoryContent,
   ResponseFormat,
+  TokenLogprobs,
   Tool,
   ToolCall,
   ToolDialect,
@@ -60,6 +61,12 @@ const logger = getEngineLogger()
 
 interface ResponseWithStats {
   stats?: LlmStats
+}
+
+type CompletionChunk = { token: string } | { logprobs: TokenLogprobs }
+
+interface ResponseEvents {
+  on(event: 'output' | 'logprobs', listener: (data: unknown) => void): unknown
 }
 
 interface CompletionResult {
@@ -277,7 +284,7 @@ async function* processModelResponse(
   cacheOptions?: CacheRunOptions,
   dialect?: ToolDialect,
   onResponse?: (response: { cancel(): Promise<void> }) => void
-): AsyncGenerator<{ token: string }, ProcessModelResponseResult, unknown> {
+): AsyncGenerator<CompletionChunk, ProcessModelResponseResult, unknown> {
   const runOptions: CacheRunOptions & {
     generationParams?: NativeGenerationParams
   } = {
@@ -309,7 +316,24 @@ async function* processModelResponse(
   let emittedPieces = 0
   let toolCallsResult: ToolCall[] = []
 
+  // Counting outputs keeps each entry ahead of its token when iterate() reads outputs in bulk.
+  const logprobs: { outputsBefore: number; data: TokenLogprobs }[] = []
+  if (generationParams?.top_logprobs !== undefined) {
+    let outputs = 0
+    const events = response as unknown as ResponseEvents
+    events.on('output', () => outputs++)
+    events.on('logprobs', (data) => {
+      const { id, text, logprob, topLogprobs } = data as TokenLogprobs
+      logprobs.push({ outputsBefore: outputs, data: { id, text, logprob, topLogprobs } })
+    })
+  }
+
+  let yieldedOutputs = 0
   for await (const token of response.iterate()) {
+    while (logprobs.length > 0 && logprobs[0]!.outputsBefore <= yieldedOutputs) {
+      yield { logprobs: logprobs.shift()!.data }
+    }
+    yieldedOutputs++
     const tokenStr = token as string
     if (tokenStr.length > 0) {
       producedTokens = true
@@ -358,7 +382,7 @@ export async function* completion(
      */
     logger?: Logger
   }
-): AsyncGenerator<{ token: string }, CompletionResult, unknown> {
+): AsyncGenerator<CompletionChunk, CompletionResult, unknown> {
   const {
     history: requestHistory,
     modelId,

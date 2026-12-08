@@ -1955,6 +1955,7 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
 | `reasoning_effort` | `reasoningEffort` | Choose `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. `none` turns reasoning off on chat templates that support it, as `reasoning_budget: false` does. GPT-OSS templates ignore it and still reason. Any other level needs a chat template that supports it and reasoning enabled. `none` with `reasoning_budget: true`, or another level with `reasoning_budget: false`, returns `400 invalid_reasoning_effort`. Omit the field to use the model default. |
+| `logprobs`, `top_logprobs` | `topLogprobs` | `logprobs: true` returns `choices[].logprobs.content`: each content token with its `logprob`, `bytes` and `top_logprobs` (0 to 20) alternatives, on the blocking response or on each streamed chunk. Computed from the raw logits, before temperature or any other sampler. Reasoning, tool-call and end-of-turn tokens are left out. `top_logprobs` without `logprobs: true` returns `400 invalid_logprobs`. |
 
 `stop` takes a string or an array of up to 4 strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop` (`tool_calls` when the model called a tool before the match). Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
 
@@ -2029,7 +2030,14 @@ The QVAC plugins for OpenCode and OpenClaw have the host send its session id as 
 
 #### Unsupported parameters
 
-The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logprobs`, `top_logprobs`, `logit_bias`.
+Known limits of `logprobs`:
+
+- Content promoted from a thinking block the model never closed carries no scores.
+- Scores of tool-call tokens may land on adjacent content.
+- `bytes` comes from the token text, so a token holding part of a multi-byte character reports the bytes of the replacement character.
+- On `/v1/completions`, `text_offset` can drift where the server trims text from the reply.
+
+The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logit_bias`.
 
 `stream_options.include_usage` is supported — see [Response: `finish_reason` and token usage](#response-finish_reason-and-token-usage).
 
@@ -2195,7 +2203,7 @@ curl http://localhost:11435/v1/completions \
 **Chat-template caveat.** The prompt is wrapped as a single `{ role: 'user' }` chat turn before being fed to the SDK, so the model's chat template (system prompt, role tags) still runs on every call. Legacy clients that expect raw text-completion semantics (no system prompt, no role formatting around the prompt) will see template-shaped output. Use `/v1/chat/completions` directly if you need explicit control over message structure.
 </Callout>
 
-The same generation parameters as `/v1/chat/completions` are accepted, `stop` included. Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
+The same generation parameters as `/v1/chat/completions` are accepted, `stop` included, except that `logprobs` takes OpenAI's legacy form: `logprobs: n` (0 to 5) returns `choices[].logprobs` with `tokens`, `token_logprobs`, `top_logprobs` (the `n` most likely tokens plus the sampled one) and `text_offset` (offsets into the completion text). Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
 
 `choices[].finish_reason` follows the same rules as [Chat](#response-finish_reason-and-token-usage): `stop` for a natural end, `length` when output is truncated by `max_tokens`. Token usage uses the same SDK-stats accounting; for multi-prompt requests, `usage` aggregates `completion_tokens` across every prompt.
 

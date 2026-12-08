@@ -32,10 +32,30 @@ export type CompletionStats = z.infer<typeof completionStatsSchema>
 
 export const seqSchema = z.number().int().nonnegative()
 
+const tokenLogprobSchema = z.object({
+  id: z.number().int().describe('Token id in the model vocabulary.'),
+  text: z
+    .string()
+    .describe('The token as text, special tokens rendered; may be part of a UTF-8 character.'),
+  logprob: z.number().describe('Natural-log probability of the token.')
+})
+
+export const tokenLogprobsSchema = tokenLogprobSchema.extend({
+  topLogprobs: z
+    .array(tokenLogprobSchema)
+    .describe('The `generationParams.topLogprobs` most likely tokens, most likely first.')
+})
+
 export const contentDeltaEventSchema = z.object({
   type: z.literal('contentDelta'),
   seq: seqSchema,
-  text: z.string()
+  text: z.string(),
+  logprobs: z
+    .array(tokenLogprobsSchema)
+    .optional()
+    .describe(
+      'With `generationParams.topLogprobs`, the scores of the tokens behind this delta, in order. One delta can carry several tokens.'
+    )
 })
 
 export const rawDeltaEventSchema = z.object({
@@ -125,6 +145,7 @@ export type RawDeltaEvent = z.infer<typeof rawDeltaEventSchema>
 export type ThinkingDeltaEvent = z.infer<typeof thinkingDeltaEventSchema>
 export type ToolCallEvent = z.infer<typeof toolCallEventSchema>
 export type ToolErrorEvent = z.infer<typeof toolErrorEventSchema>
+export type TokenLogprobs = z.infer<typeof tokenLogprobsSchema>
 export type StatsEvent = z.infer<typeof statsEventSchema>
 export type CompletionError = z.infer<typeof completionErrorSchema>
 export type DoneEvent = z.infer<typeof doneEventSchema>

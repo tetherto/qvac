@@ -443,7 +443,13 @@ export const llmPlugin = definePlugin({
           let result = await stream.next()
 
           while (!result.done) {
-            const events = normalizer.push(result.value.token)
+            const chunk = result.value
+            if ('logprobs' in chunk) {
+              normalizer.logprobs(chunk.logprobs)
+              result = await stream.next()
+              continue
+            }
+            const events = normalizer.push(chunk.token)
 
             if (request.stream) {
               yield {

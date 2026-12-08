@@ -4,6 +4,7 @@ import type {
   CompletionStats,
   NormalizerConfig,
   StopReason,
+  TokenLogprobs,
   Tool,
   ToolCall
 } from '@/schemas/index'
@@ -430,6 +431,17 @@ function isMarkupTail(tail: string, toolOpeners: readonly string[]) {
   return !trimmed || /^<[|｜]/.test(trimmed) || toolOpeners.some((m) => m.startsWith(trimmed))
 }
 
+// Leading whitespace of a token may have been trimmed from the content.
+function keptTokenText(token: string, rest: string): string | null {
+  if (!token) return token
+  const lead = token.length - token.trimStart().length
+  for (let cut = 0; cut <= lead && cut < token.length; cut++) {
+    const kept = token.slice(cut)
+    if (rest.startsWith(kept) || kept.startsWith(rest)) return kept
+  }
+  return null
+}
+
 export function createCompletionNormalizer(config: NormalizerConfig) {
   let seq = 0
   let state: NormalizerState = 'content'
@@ -569,6 +581,45 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return seq++
   }
 
+  let unpushedScores: TokenLogprobs[] = []
+  let scoredTokens: { text: string; logprobs: TokenLogprobs[] }[] = []
+
+  function dropLogprobs() {
+    scoredTokens = []
+  }
+
+  // Harmony's `final` can start the reply: a longer match after a dropped token wins.
+  function framingSharesStart(rest: string, kept: string) {
+    const next = scoredTokens.findIndex(
+      (token, i) => i > 0 && keptTokenText(token.text, rest) !== null
+    )
+    return next > 1 && keptTokenText(scoredTokens[next]!.text, rest)!.length > kept.length
+  }
+
+  // Content is raw text minus framing, so a scored token missing from it was framing.
+  function takeLogprobs(text: string) {
+    const taken: TokenLogprobs[] = []
+    let at = 0
+    while (scoredTokens.length > 0 && at < text.length) {
+      const rest = text.slice(at)
+      const kept = keptTokenText(scoredTokens[0]!.text, rest)
+      if (kept === null || framingSharesStart(rest, kept)) {
+        scoredTokens.shift()
+        continue
+      }
+      const token = scoredTokens[0]!
+      taken.push(...token.logprobs)
+      if (kept.length > rest.length) {
+        token.text = kept.slice(rest.length)
+        token.logprobs = []
+        break
+      }
+      at += kept.length
+      scoredTokens.shift()
+    }
+    return taken
+  }
+
   function normalizeContent(text: string) {
     let normalized = text
     for (const token of contentDropTokens) {
@@ -584,7 +635,13 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function pushContent(events: CompletionEvent[], text: string) {
     if (!text) return
     contentParts.push(text)
-    events.push({ type: 'contentDelta', seq: nextSeq(), text })
+    const logprobs = takeLogprobs(text)
+    events.push({
+      type: 'contentDelta',
+      seq: nextSeq(),
+      text,
+      ...(logprobs.length > 0 && { logprobs })
+    })
   }
 
   // Streams leading `<think>` blocks that are not thinking frames as text.
@@ -708,6 +765,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // is false (e.g. harmony's analysis channel, to strip markers from
   // `contentDelta`) — drop the inner here instead of buffering it.
   function emitThinking(events: CompletionEvent[], text: string) {
+    dropLogprobs()
     let normalized = text
     if (trimThinkingStart) {
       normalized = normalized.trimStart()
@@ -733,6 +791,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   }
 
   function emitStreamedToolCall(events: CompletionEvent[], call: ToolCall) {
+    dropLogprobs()
     streamedToolCallKeys.add(getToolCallKey(call))
     events.push({ type: 'toolCall', seq: nextSeq(), call })
   }
@@ -746,6 +805,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function emitFinalToolCall(events: CompletionEvent[], call: ToolCall) {
     const key = getToolCallKey(call)
     if (streamedToolCallKeys.has(key) || demotedToolCallKeys.has(key)) return
+    dropLogprobs()
     events.push({ type: 'toolCall', seq: nextSeq(), call })
   }
 
@@ -1374,6 +1434,10 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function push(token: string): CompletionEvent[] {
     const events: CompletionEvent[] = []
     rawText += token
+    if (unpushedScores.length > 0) {
+      scoredTokens.push({ text: token, logprobs: unpushedScores })
+      unpushedScores = []
+    }
 
     if (config.emitRawDeltas) {
       events.push({ type: 'rawDelta', seq: nextSeq(), text: token })
@@ -1596,6 +1660,11 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     return events
   }
 
+  // Arrives before its token; tokens that printed nothing share the next one's text.
+  function logprobs(data: TokenLogprobs) {
+    unpushedScores.push(data)
+  }
+
   function getAccumulated() {
     return {
       rawText,
@@ -1604,5 +1673,5 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     }
   }
 
-  return { push, finish, getAccumulated }
+  return { push, logprobs, finish, getAccumulated }
 }
