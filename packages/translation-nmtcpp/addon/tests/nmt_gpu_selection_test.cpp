@@ -1,11 +1,34 @@
 #include <string>
 #include <vector>
 
+#include <ggml.h>
 #include <gtest/gtest.h>
 
-#include "model-interface/nmt_utils.hpp"
+#include <fabric-indictrans/nmt_utils.hpp>
 
 namespace {
+class WarningCapture {
+public:
+  WarningCapture() {
+    ggml_log_get(&previousCallback, &previousData);
+    ggml_log_set(
+        [](enum ggml_log_level level, const char* message, void* data) {
+          if (level == GGML_LOG_LEVEL_WARN) {
+            static_cast<WarningCapture*>(data)->text.append(message);
+          }
+        },
+        this);
+  }
+
+  ~WarningCapture() { ggml_log_set(previousCallback, previousData); }
+
+  std::string text;
+
+private:
+  ggml_log_callback previousCallback;
+  void* previousData;
+};
+
 struct MockDevice {
   std::string name;
   std::string registry;
@@ -342,31 +365,26 @@ TEST_F(NmtGpuSelectionTest, MainGpuDoesNotInheritLegacySelection) {
       deviceGet(1));
 }
 
-// QLOG (inference-addon-cpp/Logger.hpp) writes to std::cout, so the warning
-// has to be captured from stdout; a stderr capture stays empty and the
-// assertions below fail while the message shows up in the runner log.
 TEST_F(NmtGpuSelectionTest, CpuFallbackWarnsWithEveryRefusedGpuIdentity) {
   inventory = {
       {"rocm0", "ROCm", GGML_BACKEND_DEVICE_TYPE_GPU},
       {"CPU", "CPU", GGML_BACKEND_DEVICE_TYPE_CPU},
       {"sycl0", "SYCL", GGML_BACKEND_DEVICE_TYPE_GPU}};
-  testing::internal::CaptureStdout();
+  WarningCapture warning;
   const auto selected = nmtSelectGpuDevice(
       backend, true, {}, 0, "refused-test", false, {}, false);
-  const std::string warning = testing::internal::GetCapturedStdout();
   EXPECT_EQ(selected, nullptr);
-  EXPECT_NE(warning.find("no eligible device is available"), std::string::npos);
-  EXPECT_NE(warning.find("rocm0 (ROCm)"), std::string::npos);
-  EXPECT_NE(warning.find("sycl0 (SYCL)"), std::string::npos);
+  EXPECT_NE(warning.text.find("no eligible device is available"), std::string::npos);
+  EXPECT_NE(warning.text.find("rocm0 (ROCm)"), std::string::npos);
+  EXPECT_NE(warning.text.find("sycl0 (SYCL)"), std::string::npos);
 }
 
 TEST_F(NmtGpuSelectionTest, MainGpuIneligibleTargetNamesRefusedDevice) {
   inventory = {{"rocm0", "ROCm", GGML_BACKEND_DEVICE_TYPE_GPU}};
-  testing::internal::CaptureStdout();
+  WarningCapture warning;
   const auto selected = nmtSelectGpuDevice(
       backend, true, {}, 0, "main-gpu-test", false, int64_t{0}, false);
-  const std::string warning = testing::internal::GetCapturedStdout();
   EXPECT_EQ(selected, nullptr);
-  EXPECT_NE(warning.find("rocm0 (ROCm)"), std::string::npos);
+  EXPECT_NE(warning.text.find("rocm0 (ROCm)"), std::string::npos);
 }
 } // namespace

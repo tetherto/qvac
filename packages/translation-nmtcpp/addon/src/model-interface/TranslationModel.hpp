@@ -8,7 +8,7 @@
 #include <variant>
 
 #include "NmtLazyInitializeBackend.hpp"
-#include "nmt.hpp"
+#include <fabric-indictrans/nmt.hpp>
 #ifdef HAVE_BERGAMOT
 #include "bergamot.hpp"
 #endif

@@ -17,15 +17,6 @@ set(TEST_SOURCES
   nmt_thread_count_test.cpp
   backend_env.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/TranslationModel.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_tokenization.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_state_backend.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader_parse.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_graph_decoder.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_graph_encoder.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_beam_search.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_utils.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/NmtLazyInitializeBackend.cpp
 )
 
@@ -40,6 +31,7 @@ if(USE_BERGAMOT)
 endif()
 
 add_executable(addon-test ${TEST_SOURCES})
+link_fabric_indictrans(addon-test)
 
 target_compile_options(
   addon-test

@@ -5,7 +5,7 @@
 
 #include <gtest/gtest.h>
 
-#include "model-interface/nmt_loader.hpp"
+#include <fabric-indictrans/nmt_loader.hpp>
 
 namespace {
 

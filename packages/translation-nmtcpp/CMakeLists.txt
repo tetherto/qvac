@@ -11,6 +11,9 @@ qvac_addon_preproject()
 option(USE_BERGAMOT "Enable Bergamot backend support" ON)
 # Off by default: Adreno 830 ggml-opencl M%4 assertion (QVAC-17790)
 option(USE_OPENCL "Prefer/allow OpenCL backend for GPU inference" OFF)
+if(USE_OPENCL AND NOT BUILD_FUZZING)
+  list(APPEND VCPKG_MANIFEST_FEATURES indictrans-opencl)
+endif()
 
 # NMT's production graph (sentencepiece / marian-dev / bergamot) resolves
 # abseil@onnxruntime#1. FuzzTest needs abseil[asan] 20260526.0. Those cannot
@@ -125,6 +128,28 @@ endif()
 # ggml runtime is the shared @qvac/fabric prebuild (dynamically linked, loaded
 # once per process); sets qvac_fabric_target.
 qvac_addon_use_fabric()
+find_package(fabric-indictrans CONFIG REQUIRED)
+
+# The archive must use the same GGML ABI as the runtime that loads the addon.
+get_filename_component(_fabric_install_root "${fabric-indictrans_DIR}/../.." ABSOLUTE)
+qvac_fabric_installed_port_version("${_fabric_install_root}" _indictrans_fabric_version)
+if(NOT _indictrans_fabric_version STREQUAL QVAC_FABRIC_PORT_VERSION)
+  message(FATAL_ERROR
+    "fabric-indictrans uses qvac-fabric ${_indictrans_fabric_version}, "
+    "but the installed @qvac/fabric uses ${QVAC_FABRIC_PORT_VERSION}.")
+endif()
+
+set(_indictrans_port_header_dir "${CMAKE_CURRENT_BINARY_DIR}/indictrans-fabric-port")
+qvac_fabric_write_port_header(
+  "${_indictrans_port_header_dir}/qvac-fabric-indictrans-port.h"
+  QVAC_FABRIC_INDICTRANS_PORT "${_indictrans_fabric_version}")
+
+function(link_fabric_indictrans target)
+  target_include_directories(${target} PRIVATE
+    $<TARGET_PROPERTY:fabric-indictrans::fabric-indictrans,INTERFACE_INCLUDE_DIRECTORIES>)
+  # The addon resolves GGML from @qvac/fabric, so link only the engine archive.
+  target_link_libraries(${target} PRIVATE "$<TARGET_LINKER_FILE:fabric-indictrans::fabric-indictrans>")
+endfunction()
 
 add_bare_module(translation-nmtcpp EXPORTS)
 
@@ -134,15 +159,6 @@ target_sources(
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/TranslationModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/PivotTranslationModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_tokenization.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_state_backend.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_loader.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_loader_parse.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_graph_decoder.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_graph_encoder.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_beam_search.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/nmt_utils.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/NmtLazyInitializeBackend.cpp
 )
 
@@ -159,6 +175,7 @@ target_include_directories(
   PRIVATE
     ${PROJECT_SOURCE_DIR}/addon/src
     ${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}
+    ${_indictrans_port_header_dir}
 )
 
 if("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "^(arm|aarch64|ARM64)")
@@ -178,14 +195,6 @@ if(USE_BERGAMOT)
   )
 endif()
 
-if(USE_OPENCL)
-  target_compile_definitions(
-    ${infer-nmtcpp}
-    PRIVATE
-      QVAC_NMTCPP_USE_OPENCL
-  )
-endif()
-
 if(DEFINED SENTENCEPIECE_INCLUDE_DIRS)
   target_include_directories(
     ${translation-nmtcpp}
@@ -194,6 +203,7 @@ if(DEFINED SENTENCEPIECE_INCLUDE_DIRS)
   )
 endif()
 
+link_fabric_indictrans(${translation-nmtcpp})
 qvac_addon_link_fabric(${translation-nmtcpp} ${qvac_fabric_target})
 
 # When using Bergamot, we configured SPM_PROTOBUF_PROVIDER=package, which means sentencepiece

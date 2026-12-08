@@ -21,7 +21,7 @@
 
 #include <unistd.h>
 
-#include "model-interface/nmt_utils.hpp"
+#include <fabric-indictrans/nmt_utils.hpp>
 #endif
 #endif
 

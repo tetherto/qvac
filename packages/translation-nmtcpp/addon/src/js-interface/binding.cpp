@@ -1,5 +1,10 @@
+#include <string>
+#include <string_view>
+
 #include <bare.h>
 #include <qvac-addon/fabric-bind.h>
+#include <qvac-fabric-indictrans-port.h>
+#include <qvac-fabric.h>
 
 #include "../addon/AddonJs.hpp"
 
@@ -8,6 +13,16 @@ qvac_lib_infer_nmtcpp_exports( // NOLINT(readability-identifier-naming)
     js_env_t* env, js_value_t* exports) {
   if (!qvacAddonBindFabric()) {
     js_throw_error(env, nullptr, "failed to bind " QVAC_FABRIC_MODULE_NAME);
+    return nullptr;
+  }
+
+  const char* runtime_version = qvac_fabric_port_version();
+  if (runtime_version == nullptr ||
+      std::string_view(runtime_version) != QVAC_FABRIC_INDICTRANS_PORT) {
+    const std::string message = std::string("IndicTrans requires qvac-fabric ") +
+        QVAC_FABRIC_INDICTRANS_PORT + ", but the loaded runtime is " +
+        (runtime_version != nullptr ? runtime_version : "unknown");
+    js_throw_error(env, nullptr, message.c_str());
     return nullptr;
   }
 

@@ -7,6 +7,16 @@
   "registries": [
     {
       "kind": "git",
+      "baseline": "7ab9c2e286f16234f39ce59f5f62b415624d6429",
+      "reference": "7ab9c2e286f16234f39ce59f5f62b415624d6429",
+      "repository": "https://github.com/tetherto/qvac-registry-vcpkg.git",
+      "packages": [
+        "fabric-indictrans",
+        "qvac-fabric"
+      ]
+    },
+    {
+      "kind": "git",
       "baseline": "16c71a39e5a0fc0bdb3fad03beef8f38ee00ee3b",
       "repository": "https://github.com/microsoft/vcpkg",
       "packages": [

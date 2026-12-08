@@ -12,9 +12,9 @@
 
 #include <gtest/gtest.h>
 
-#include "model-interface/nmt.hpp"
-#include "model-interface/nmt_beam_search.hpp"
-#include "model-interface/nmt_state_backend.hpp"
+#include <fabric-indictrans/nmt.hpp>
+#include <fabric-indictrans/nmt_beam_search.hpp>
+#include <fabric-indictrans/nmt_state_backend.hpp>
 
 class Nmt : public ::testing::Test {
 protected:
@@ -130,10 +130,7 @@ TEST_F(Nmt, SetTemperature_ValidAndInvalid) {
 
 TEST_F(Nmt, SetTopK_ValidAndInvalid_DependsOnVocabSize) {
   auto ctx = makeCtx();
-  // Simulate a vocab of size 100
-  for (int i = 0; i < VOCAB_SIZE; ++i) {
-    ctx.vocab.src_token_to_id[std::to_string(i)] = i;
-  }
+  ctx.model.hparams.n_tgt_vocab = VOCAB_SIZE;
 
   EXPECT_NO_THROW(ctx.setTopK(TOP_K_MIN));
   EXPECT_EQ(ctx.model.config.top_k, TOP_K_MIN);

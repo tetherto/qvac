@@ -5,8 +5,16 @@
       "version>=": "1.0.2#1"
     },
     {
+      "name": "fabric-indictrans",
+      "version>=": "0.1.0"
+    },
+    {
       "name": "marian-dev",
       "version>=": "1.0.0#3"
+    },
+    {
+      "name": "qvac-fabric",
+      "default-features": false
     },
     {
       "name": "qvac-lib-inference-addon-cpp",
@@ -23,7 +31,24 @@
     "tests": {
       "description": "Build tests",
       "dependencies": [
+        {
+          "name": "fabric-indictrans",
+          "features": [
+            "test-hooks"
+          ]
+        },
         "gtest"
+      ]
+    },
+    "indictrans-opencl": {
+      "description": "Allow automatic selection of registered OpenCL devices for IndicTrans",
+      "dependencies": [
+        {
+          "name": "fabric-indictrans",
+          "features": [
+            "opencl"
+          ]
+        }
       ]
     }
   },
@@ -31,6 +56,10 @@
     {
       "name": "flatbuffers",
       "version": "23.5.26"
+    },
+    {
+      "name": "qvac-fabric",
+      "version": "12429.2.0"
     }
   ]
 }

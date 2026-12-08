@@ -7,7 +7,7 @@
 #include <ggml.h>
 #include <qvac-fabric.h>
 
-#include "nmt_utils.hpp"
+#include <fabric-indictrans/nmt_utils.hpp>
 #include "inference-addon-cpp/Logger.hpp"
 
 #ifdef __ANDROID__

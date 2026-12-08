@@ -15,7 +15,7 @@
 #include <inference-addon-cpp/Errors.hpp>
 
 #include "inference-addon-cpp/Logger.hpp"
-#include "nmt_utils.hpp"
+#include <fabric-indictrans/nmt_utils.hpp>
 
 namespace qvac_lib_inference_addon_nmt {
 
