@@ -182,7 +182,8 @@ TEST(NeuralProcessor, PaddedFramesAreZero) {
 namespace {
 
 // Loads a synthetic embedder with nf features into processor.
-bool loadSyntheticEmbedder(NeuralProcessor& processor, uint32_t nf, uint32_t r) {
+bool loadSyntheticEmbedder(
+    NeuralProcessor& processor, uint32_t nf, uint32_t r) {
   std::vector<float> dayA(static_cast<size_t>(nf) * r);
   std::vector<float> dayB(static_cast<size_t>(r) * nf);
   std::vector<float> dayBias(nf);
@@ -217,7 +218,8 @@ TEST(NeuralProcessor, DayProjectionRejectsMoreChannelsThanTheEmbedder) {
   NeuralProcessor processor;
   ASSERT_TRUE(loadSyntheticEmbedder(processor, 8, 2));
   EXPECT_THROW(
-      processor.processToMel(createTestSignal(4, 12)), qvac_errors::StatusError);
+      processor.processToMel(createTestSignal(4, 12)),
+      qvac_errors::StatusError);
 }
 
 TEST(NeuralProcessor, ApplyDayProjectionRejectsMismatchedChannels) {
@@ -225,7 +227,8 @@ TEST(NeuralProcessor, ApplyDayProjectionRejectsMismatchedChannels) {
   ASSERT_TRUE(loadSyntheticEmbedder(processor, 8, 2));
   const std::vector<float> features(static_cast<size_t>(3) * 4, 0.5F);
   EXPECT_THROW(
-      processor.applyDayProjection(features, 3, 4, 0), qvac_errors::StatusError);
+      processor.applyDayProjection(features, 3, 4, 0),
+      qvac_errors::StatusError);
 }
 
 TEST(NeuralProcessor, ApplyDayProjectionReportsAWrongSampleCount) {

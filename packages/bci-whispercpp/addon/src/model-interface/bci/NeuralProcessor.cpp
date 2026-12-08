@@ -452,7 +452,8 @@ std::vector<float> NeuralProcessor::applyDayProjection(
             ") does not match the embedder's numFeatures (" +
             std::to_string(nf) + ")");
   }
-  const size_t expectedSamples = static_cast<size_t>(numTimesteps) * numChannels;
+  const size_t expectedSamples =
+      static_cast<size_t>(numTimesteps) * numChannels;
   if (features.size() != expectedSamples) {
     throw qvac_errors::bci_error::makeStatus(
         qvac_errors::bci_error::Code::InvalidNeuralSignal,
