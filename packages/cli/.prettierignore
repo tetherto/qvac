@@ -1,3 +1,2 @@
-# Large fixed prompt bodies and local sweep outputs
-benchmarks/**/prompts.json
-benchmarks/**/results
+dist
+node_modules

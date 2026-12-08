@@ -608,88 +608,28 @@ importers:
 
   packages/cli:
     dependencies:
-      '@fastify/cors':
-        specifier: ^11.0.0
-        version: 11.3.0
-      '@fastify/multipart':
-        specifier: ^9.0.0
-        version: 9.4.0
-      '@fastify/swagger':
-        specifier: ^9.0.0
-        version: 9.8.1(supports-color@8.1.1)
-      '@fastify/swagger-ui':
-        specifier: ^6.1.1
-        version: 6.1.1
-      '@fastify/websocket':
-        specifier: ^11.3.7
-        version: 11.3.8
-      '@inquirer/prompts':
-        specifier: ^8.5.2
-        version: 8.5.2(@types/node@25.9.5)
-      '@qvac/rag':
-        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0
-        version: link:../rag
-      '@qvac/sdk':
-        specifier: ^0.26.0
-        version: link:../sdk
-      close-with-grace:
-        specifier: ^2.1.0
-        version: 2.5.0
-      commander:
-        specifier: ^14.0.3
-        version: 14.0.3
-      corestore:
-        specifier: ^7.11.0
-        version: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
-      fastify:
-        specifier: ^5.0.0
-        version: 5.10.0
-      fastify-plugin:
-        specifier: ^6.0.0
-        version: 6.0.0
-      fastify-type-provider-zod:
-        specifier: ^5.0.0
-        version: 5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.4.3)
-      js-yaml:
-        specifier: ^4.1.0
-        version: 4.3.0
-      semver:
-        specifier: ^7.8.0
-        version: 7.8.5
-      tsx:
-        specifier: ^4.21.0
-        version: 4.23.1
-      zod:
-        specifier: ^4.0.0
-        version: 4.4.3
+      '@qvac/sdk-tools':
+        specifier: ^0.22.0
+        version: link:../sdk-tools
     devDependencies:
-      '@types/js-yaml':
-        specifier: ^4.0.9
-        version: 4.0.9
       '@types/node':
         specifier: ^25.3.3
         version: 25.9.5
-      '@types/semver':
-        specifier: ^7.7.1
-        version: 7.7.1
       lunte:
         specifier: ^1.8.2
         version: 1.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      openai:
-        specifier: ^6.48.0
-        version: 6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.6.10)(ws@8.21.3)(zod@4.4.3)
       prettier:
         specifier: ^3.9.4
         version: 3.9.6
       prettier-config-holepunch:
         specifier: ^2.0.0
         version: 2.0.0(prettier@3.9.6)
-      react-native-bare-kit:
-        specifier: ^0.17.1
-        version: 0.17.1(bare-abort-controller@1.1.2)(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)
       tsc-alias:
         specifier: ^1.8.17
         version: 1.9.1
+      tsx:
+        specifier: ^4.21.0
+        version: 4.23.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -2407,6 +2347,94 @@ importers:
       tsx:
         specifier: 4.23.1
         version: 4.23.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/sdk-tools:
+    dependencies:
+      '@fastify/cors':
+        specifier: ^11.0.0
+        version: 11.3.0
+      '@fastify/multipart':
+        specifier: ^9.0.0
+        version: 9.4.0
+      '@fastify/swagger':
+        specifier: ^9.0.0
+        version: 9.8.1(supports-color@8.1.1)
+      '@fastify/swagger-ui':
+        specifier: ^6.1.1
+        version: 6.1.1
+      '@fastify/websocket':
+        specifier: ^11.3.7
+        version: 11.3.8
+      '@inquirer/prompts':
+        specifier: ^8.5.2
+        version: 8.5.2(@types/node@25.9.5)
+      '@qvac/rag':
+        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0
+        version: link:../rag
+      '@qvac/sdk':
+        specifier: ^0.26.0
+        version: link:../sdk
+      close-with-grace:
+        specifier: ^2.1.0
+        version: 2.5.0
+      commander:
+        specifier: ^14.0.3
+        version: 14.0.3
+      corestore:
+        specifier: ^7.11.0
+        version: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      fastify:
+        specifier: ^5.0.0
+        version: 5.10.0
+      fastify-plugin:
+        specifier: ^6.0.0
+        version: 6.0.0
+      fastify-type-provider-zod:
+        specifier: ^5.0.0
+        version: 5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.6.5)
+      js-yaml:
+        specifier: ^4.1.0
+        version: 4.3.0
+      semver:
+        specifier: ^7.8.0
+        version: 7.8.5
+      tsx:
+        specifier: ^4.21.0
+        version: 4.23.1
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.5
+    devDependencies:
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
+      '@types/node':
+        specifier: ^25.3.3
+        version: 25.9.5
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.7.1
+      lunte:
+        specifier: ^1.8.2
+        version: 1.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      openai:
+        specifier: ^6.48.0
+        version: 6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.7.5)(ws@8.22.0)(zod@4.6.5)
+      prettier:
+        specifier: ^3.9.4
+        version: 3.9.6
+      prettier-config-holepunch:
+        specifier: ^2.0.0
+        version: 2.0.0(prettier@3.9.6)
+      react-native-bare-kit:
+        specifier: ^0.17.1
+        version: 0.17.1(bare-abort-controller@1.1.2)(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)
+      tsc-alias:
+        specifier: ^1.8.17
+        version: 1.9.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -8984,6 +9012,7 @@ packages:
     engines: {node: ^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0}
     hasBin: true
     peerDependencies:
+      '@expo/dom-webview': '*'
       '@expo/metro-runtime': '*'
       react: '*'
       react-dom: '*'
@@ -8991,6 +9020,8 @@ packages:
       react-native-web: '*'
       react-native-webview: '*'
     peerDependenciesMeta:
+      '@expo/dom-webview':
+        optional: true
       '@expo/metro-runtime':
         optional: true
       react-dom:
@@ -21747,13 +21778,13 @@ snapshots:
 
   fastify-plugin@6.0.0: {}
 
-  fastify-type-provider-zod@5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.4.3):
+  fastify-type-provider-zod@5.1.0(@fastify/swagger@9.8.1(supports-color@8.1.1))(fastify@5.10.0)(openapi-types@12.1.3)(zod@4.6.5):
     dependencies:
       '@fastify/error': 4.2.0
       '@fastify/swagger': 9.8.1(supports-color@8.1.1)
       fastify: 5.10.0
       openapi-types: 12.1.3
-      zod: 4.4.3
+      zod: 4.6.5
 
   fastify@5.10.0:
     dependencies:
@@ -25478,12 +25509,12 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.6.10)(ws@8.21.3)(zod@4.4.3):
+  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.7.5)(ws@8.22.0)(zod@4.6.5):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.72
-      '@smithy/signature-v4': 5.6.10
-      ws: 8.21.3
-      zod: 4.4.3
+      '@smithy/signature-v4': 5.7.5
+      ws: 8.22.0
+      zod: 4.6.5
 
   openai@7.28.0(@aws-sdk/credential-provider-node@3.972.72)(@smithy/signature-v4@5.7.5)(undici@8.12.2)(ws@8.22.0)(zod@4.6.5):
     optionalDependencies:
