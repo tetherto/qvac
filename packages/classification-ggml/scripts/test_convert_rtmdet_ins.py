@@ -17,6 +17,23 @@ spec.loader.exec_module(converter)
 
 
 class RTMDetConverterTest(unittest.TestCase):
+    def test_shared_detection_tower_is_written_once(self):
+        prefix = "head.cls_convs.0.0"
+        state = {
+            f"{prefix}.conv.weight": np.ones((1, 1, 1, 1), np.float32),
+            f"{prefix}.bn.weight": np.ones(1, np.float32),
+            f"{prefix}.bn.bias": np.zeros(1, np.float32),
+            f"{prefix}.bn.running_mean": np.zeros(1, np.float32),
+            f"{prefix}.bn.running_var": np.ones(1, np.float32),
+        }
+        state.update({name.replace(".cls_convs.", ".reg_convs."): data
+                      for name, data in state.items()})
+        self.assertEqual(set(converter.inference_tensors(state)),
+                         {f"{prefix}.weight", f"{prefix}.bias"})
+        state["head.reg_convs.0.0.bn.bias"] = np.ones(1, np.float32)
+        with self.assertRaisesRegex(ValueError, "regression tower differs"):
+            converter.inference_tensors(state)
+
     def test_batch_norm_fold_matches_unfused_convolution(self):
         weight = np.array([3, -2, 1, 4], dtype=np.float32).reshape(2, 2, 1, 1)
         gamma, beta, mean, variance = np.array(

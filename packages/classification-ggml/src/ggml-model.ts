@@ -9,6 +9,7 @@ import {
   type ClassificationBinding,
   type ImageEmbeddingJob,
   type PoseJob,
+  type SegmentationJob,
   type StereoDepthJob,
 } from "./addon";
 import type { ImageClassifierLogger } from "./index";
@@ -61,7 +62,7 @@ export abstract class GgmlModel {
   /** `name` starts every error message; `modelType` selects the native model. */
   protected constructor(
     private readonly name: string,
-    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose",
+    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose" | "rtmdet-ins",
     options: GgmlModelOptions,
   ) {
     if (!options || typeof options.modelPath !== "string" || !options.modelPath) {
@@ -120,7 +121,7 @@ export abstract class GgmlModel {
    * for an output of the wrong shape, which rejects with `invalidMessage`.
    */
   protected runJob<T>(
-    input: ImageEmbeddingJob | StereoDepthJob | PoseJob,
+    input: ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob,
     jobName: string,
     extract: (collected: unknown) => T | null,
     invalidMessage: string,
@@ -183,7 +184,7 @@ export abstract class GgmlModel {
 }
 
 /** Copies the raw RGB dimensions onto a job; JPEG/PNG input passes none. */
-export function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob>(input: J, options?: RawRgbOptions): J {
+export function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob | SegmentationJob>(input: J, options?: RawRgbOptions): J {
   if (options) {
     if (options.width !== undefined) input.width = options.width;
     if (options.height !== undefined) input.height = options.height;

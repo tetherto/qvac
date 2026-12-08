@@ -1,4 +1,4 @@
-import { type ImageEmbeddingJob, type PoseJob, type StereoDepthJob } from "./addon";
+import { type ImageEmbeddingJob, type PoseJob, type SegmentationJob, type StereoDepthJob } from "./addon";
 import type { ImageClassifierLogger } from "./index";
 /** Options shared by the GGUF models loaded through the native addon. */
 export interface GgmlModelOptions {
@@ -40,7 +40,7 @@ export declare abstract class GgmlModel {
     private stats;
     private readonly options;
     /** `name` starts every error message; `modelType` selects the native model. */
-    protected constructor(name: string, modelType: "megaloc" | "bridgedepth" | "cleanpose", options: GgmlModelOptions);
+    protected constructor(name: string, modelType: "megaloc" | "bridgedepth" | "cleanpose" | "rtmdet-ins", options: GgmlModelOptions);
     getState(): {
         configLoaded: boolean;
         destroyed: boolean;
@@ -59,11 +59,11 @@ export declare abstract class GgmlModel {
      * `jobName` names the job in the rejection message; `extract` returns null
      * for an output of the wrong shape, which rejects with `invalidMessage`.
      */
-    protected runJob<T>(input: ImageEmbeddingJob | StereoDepthJob | PoseJob, jobName: string, extract: (collected: unknown) => T | null, invalidMessage: string): Promise<T>;
+    protected runJob<T>(input: ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob, jobName: string, extract: (collected: unknown) => T | null, invalidMessage: string): Promise<T>;
     private onEvent;
     private release;
     unload(): Promise<void>;
     destroy(): Promise<void>;
 }
 /** Copies the raw RGB dimensions onto a job; JPEG/PNG input passes none. */
-export declare function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob>(input: J, options?: RawRgbOptions): J;
+export declare function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob | SegmentationJob>(input: J, options?: RawRgbOptions): J;

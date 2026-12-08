@@ -60,7 +60,13 @@ def inference_tensors(state):
     remaining = set(state)
     tensors = {}
     for name in sorted(state):
-        if not name.endswith(".weight") or ".bn." in name:
+        if name.startswith("head.reg_convs."):
+            shared = name.replace("head.reg_convs.", "head.cls_convs.", 1)
+            if shared not in state or not np.array_equal(state[name], state[shared]):
+                raise ValueError(f"RTMDet regression tower differs from its shared tensor {shared}")
+            remaining.remove(name)
+    for name in sorted(state):
+        if name not in remaining or not name.endswith(".weight") or ".bn." in name:
             continue
         weight = state[name]
         remaining.remove(name)
