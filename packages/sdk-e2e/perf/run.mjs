@@ -1,9 +1,10 @@
 // Runs the installed baseline and candidate alternately in fresh processes, in random order, and writes a record
 // per process of each round's kept attempt to <dir>/records.ndjson. Round 0 warms caches and is discarded by the
 // report.
-// Usage: node perf/run.mjs [--dir perf-out] [--rounds 12] [--runtimes node,bare] [--retries 12] [--seed-ms <ms>]
+// Usage: node perf/run.mjs [--dir perf-out] [--rounds 12] [--runtimes node,bare[,python]] [--retries 12]
+//   [--seed-ms <ms>]
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -22,10 +23,16 @@ const dir = resolve(args.dir)
 const out = join(dir, 'records.ndjson')
 rmSync(out, { force: true })
 const setup = JSON.parse(readFileSync(join(dir, 'setup.json'), 'utf8'))
-// Bare runs only where setup.mjs installed the Bare runtime the arm's SDK worker runs, in both arms.
+// Bare runs only where setup.mjs installed the Bare runtime the arm's SDK worker runs, and Python where it installed
+// the client, in both arms.
 const runtimes = args.runtimes
   .split(',')
   .filter((r) => r !== 'bare' || (setup.baseline.bare && setup.candidate.bare))
+  .filter(
+    (r) =>
+      r !== 'python' ||
+      ['baseline', 'candidate'].every((arm) => existsSync(join(dir, arm, 'probe.py')))
+  )
 // The arm's own Bare runtime binary, not npm's launcher, which would add a Node process (and a .cmd shim on Windows).
 const bareBin = (arm) => createRequire(join(dir, arm, 'package.json'))('bare-runtime')()
 const win = process.platform === 'win32'
@@ -168,14 +175,24 @@ async function measure(arm, runtime) {
   await new Promise((resolve) => setTimeout(resolve, 250))
   const before = machineBusy()
   const [busy0, all0] = cpuTotals()
+  const [cmd, script] = {
+    node: () => [process.execPath, 'probe.mjs'],
+    bare: () => [bareBin(arm), 'probe.mjs'],
+    python: () => [join(root, 'venv', win ? 'Scripts/python.exe' : 'bin/python'), 'probe.py']
+  }[runtime]()
   const seed = arm === 'candidate' && args['seed-ms'] ? [args['seed-ms']] : []
-  const cmd = runtime === 'bare' ? bareBin(arm) : process.execPath
-  const child = spawn(cmd, ['probe.mjs', ...seed], {
+  const child = spawn(cmd, [script, ...seed], {
     cwd: root,
     env: {
       ...process.env,
       // Each arm runs its own worker, never a developer's override.
       QVAC_WORKER_PATH: undefined,
+      // The Python client runs the worker Node runs, the arm's three-plugin bundle, on the arm's @qvac/sdk, and sends
+      // it its own config, not qvac.config.json.
+      QVAC_SDK_DIR: join(root, 'node_modules', '@qvac', 'sdk'),
+      ...(runtime === 'python' && { QVAC_WORKER_PATH: join(root, 'qvac', 'worker.entry.mjs') }),
+      QVAC_CACHE_DIR: JSON.parse(readFileSync(join(root, 'qvac.config.json'), 'utf8'))
+        .cacheDirectory,
       HOME: join(root, 'home'),
       USERPROFILE: join(root, 'home'),
       QVAC_CONFIG_PATH: join(root, 'qvac.config.json')
