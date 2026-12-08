@@ -218,7 +218,7 @@ TEST(VlaModelFactory, DispatchesDiffusionPolicyArchitecture) {
 
 // ─── Backend override never lands on CPU ────────────────────────────────────
 
-// Backend selection runs before any of the three loaders reads the GGUF, so a
+// Backend selection runs before every loader reads the GGUF, so a
 // metadata-only file is enough to see which error comes first. An override
 // that matches no family falls back to the default GPU order, so only a host
 // with no usable GPU at all must refuse with "matched no usable GPU device"
