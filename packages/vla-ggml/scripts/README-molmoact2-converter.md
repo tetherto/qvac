@@ -42,7 +42,9 @@ The converter reads hparams from `config.json` and `processor_config.json`
 and checks each one against the tensor shapes. Config variants the schema
 does not describe (a single shared depth gate, a per-layer depth gate whose layer count differs from the LLM, post-norm decoder, rope scaling layers,
 qkv bias, continuous state, tied embeddings) are rejected, as is any
-checkpoint tensor that is neither mapped nor in the skip list.
+checkpoint tensor that is neither mapped nor in the skip list. Depth reasoning
+needs the per-layer depth gate, so MolmoAct2-Think-LIBERO converts and the
+base MolmoAct2-Think checkpoint (`action_expert_depth_gate=false`) is rejected.
 
 ## Tensor naming
 

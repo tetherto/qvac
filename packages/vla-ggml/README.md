@@ -184,6 +184,13 @@ It returns `null` on a model without depth reasoning or before `load()`.
 models). The converter writes the extra Think tensors and keys on its own, see
 [`scripts/README-molmoact2-converter.md`](./scripts/README-molmoact2-converter.md).
 
+The depth tokens are decoded greedily, without the adaptive depth mode that
+the reference `predict_action` turns on by default (`enable_adaptive_depth`),
+so a run matches the reference with that mode off. Only checkpoints with a
+per-layer depth gate convert, such as MolmoAct2-Think-LIBERO; the base
+MolmoAct2-Think checkpoint (`action_expert_depth_gate=false`) is rejected by
+the converter.
+
 ## Installation
 
 ```bash

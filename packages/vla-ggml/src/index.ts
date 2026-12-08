@@ -773,7 +773,8 @@ class VlaModel {
   // (`hparams.depthReasoning`): one depth code per cell, row-major over the
   // grid. Empty before the first run and after a run that failed, null for a
   // model without depth reasoning or before load. Read it after awaiting
-  // run(); a later run() replaces it.
+  // run(); a later run() replaces it. The map is decoded greedily, without the
+  // adaptive depth mode the reference predict_action enables by default.
   lastDepthBins(): Int32Array | null {
     if (!this._handle) {
       return null;
@@ -1087,7 +1088,9 @@ namespace VlaModel {
     /**
      * MolmoAct2-Think: run() decodes a depth map before the actions, read back
      * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
-     * Think GGUF; omitted for every other model.
+     * Think GGUF; omitted for every other model. The depth tokens are decoded
+     * greedily, without the adaptive depth mode the reference `predict_action`
+     * enables by default.
      */
     depthReasoning?: boolean;
   }

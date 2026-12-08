@@ -136,7 +136,9 @@ declare namespace VlaModel {
         /**
          * MolmoAct2-Think: run() decodes a depth map before the actions, read back
          * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
-         * Think GGUF; omitted for every other model.
+         * Think GGUF; omitted for every other model. The depth tokens are decoded
+         * greedily, without the adaptive depth mode the reference `predict_action`
+         * enables by default.
          */
         depthReasoning?: boolean;
     }

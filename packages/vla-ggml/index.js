@@ -604,7 +604,8 @@ class VlaModel {
     // (`hparams.depthReasoning`): one depth code per cell, row-major over the
     // grid. Empty before the first run and after a run that failed, null for a
     // model without depth reasoning or before load. Read it after awaiting
-    // run(); a later run() replaces it.
+    // run(); a later run() replaces it. The map is decoded greedily, without the
+    // adaptive depth mode the reference predict_action enables by default.
     lastDepthBins() {
         if (!this._handle) {
             return null;
