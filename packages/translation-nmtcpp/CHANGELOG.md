@@ -60,13 +60,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (sdk-kotlin on Linux desktop) aborted on its own `SIGSEGV`. `bergamotInit`
   now opts out of Marian's handlers explicitly; the `marian-dev` port this
   package has required since 0.30.0 already leaves them alone by default.
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time
+  ([#6134](https://github.com/tetherto/qvac/pull/6134)).
+- Buffer sizes and offsets computed from the model's hyperparameters and the
+  decode position are multiplied in `size_t`, so large values no longer
+  overflow `int` first ([#6096](https://github.com/tetherto/qvac/pull/6096)).
 
 ## [0.30.0] - 2026-12-04
-
-### Fixed
-
-- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
-  latency when multiple translations compete for CPU time.
 
 ### Changed
 
