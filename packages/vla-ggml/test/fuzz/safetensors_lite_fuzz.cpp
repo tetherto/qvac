@@ -2,6 +2,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -91,12 +92,45 @@ std::vector<uint8_t> validOneTensorSeed() {
   return makeSafetensors(header, blob);
 }
 
+// One tensor per integer dtype readInt() accepts, each one element wide.
+std::vector<uint8_t> intTensorsSeed() {
+  const std::string header =
+      R"({"i32":{"dtype":"I32","shape":[1],"data_offsets":[0,4]},)"
+      R"("i64":{"dtype":"I64","shape":[1],"data_offsets":[4,12]},)"
+      R"("b":{"dtype":"BOOL","shape":[1],"data_offsets":[12,13]}})";
+  return makeSafetensors(header, std::vector<uint8_t>(13, 1));
+}
+
+// A range that ends at INT64_MAX, the largest offset the parser accepts:
+// offset + length must not wrap past the blob check.
+std::vector<uint8_t> offsetNearInt64MaxSeed(const std::string& dtype) {
+  constexpr int64_t maxOffset = std::numeric_limits<int64_t>::max();
+  const std::string end = std::to_string(maxOffset);
+  const std::string start =
+      std::to_string(maxOffset - static_cast<int64_t>(sizeof(int64_t)));
+  const std::string header = R"({"w":{"dtype":")" + dtype +
+                             R"(","shape":[1],"data_offsets":[)" + start + "," +
+                             end + "]}}";
+  return makeSafetensors(header, std::vector<uint8_t>(sizeof(int64_t), 0));
+}
+
 void HeaderNeverCrashes(const std::vector<uint8_t>& bytes) {
   try {
     Reader reader;
     reader.openFromMemory(bytes.data(), bytes.size());
-    if (reader.has("w")) {
-      (void)reader.record("w");
+    // Every tensor through both readers: each indexes the blob with the
+    // header's offsets. A dtype the reader does not take throws, which is
+    // fine; it must not stop the other reader or tensor from running.
+    for (const std::string& name : reader.names()) {
+      (void)reader.record(name);
+      try {
+        (void)reader.readF32(name);
+      } catch (const std::runtime_error&) {
+      }
+      try {
+        (void)reader.readInt(name);
+      } catch (const std::runtime_error&) {
+      }
     }
   } catch (const std::runtime_error&) {
     // Rejected as invalid — not a defect.
@@ -110,6 +144,9 @@ FUZZ_TEST(SafetensorsLiteFuzz, HeaderNeverCrashes)
           {makeSafetensors("{}", {})},
           {makeSafetensors(R"({"__metadata__":{}})", {})},
           {std::vector<uint8_t>(4, 0)},
+          {intTensorsSeed()},
+          {offsetNearInt64MaxSeed("F32")},
+          {offsetNearInt64MaxSeed("I64")},
       };
     });
 
@@ -122,6 +159,27 @@ TEST(SafetensorsLiteFuzzSeeds, ValidSeedParsesAndReadsF32) {
   EXPECT_NO_THROW(values = reader.readF32("w"));
   ASSERT_EQ(values.size(), 1U);
   EXPECT_EQ(values[0], 0.0F);
+}
+
+TEST(SafetensorsLiteFuzzSeeds, IntSeedReadsEveryIntegerDtype) {
+  const std::vector<uint8_t> bytes = intTensorsSeed();
+  Reader reader;
+  ASSERT_NO_THROW(reader.openFromMemory(bytes.data(), bytes.size()));
+  EXPECT_EQ(reader.names().size(), 3U);
+  // Every byte of the blob is 1, read little-endian.
+  EXPECT_EQ(reader.readInt("i32"), std::vector<int64_t>({0x01010101}));
+  EXPECT_EQ(reader.readInt("i64"), std::vector<int64_t>({0x0101010101010101}));
+  EXPECT_EQ(reader.readInt("b"), std::vector<int64_t>({1}));
+}
+
+TEST(SafetensorsLiteFuzzSeeds, OffsetNearInt64MaxIsRejectedOnRead) {
+  for (const char* dtype : {"F32", "I64"}) {
+    const std::vector<uint8_t> bytes = offsetNearInt64MaxSeed(dtype);
+    Reader reader;
+    ASSERT_NO_THROW(reader.openFromMemory(bytes.data(), bytes.size())) << dtype;
+    EXPECT_THROW((void)reader.readF32("w"), std::runtime_error) << dtype;
+    EXPECT_THROW((void)reader.readInt("w"), std::runtime_error) << dtype;
+  }
 }
 
 TEST(SafetensorsLiteFuzzSeeds, FileOpenRejectsZeroHeaderWithoutReadingPayload) {

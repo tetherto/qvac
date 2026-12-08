@@ -114,6 +114,15 @@ public:
     return it->second;
   }
 
+  std::vector<std::string> names() const {
+    std::vector<std::string> out;
+    out.reserve(tensors_.size());
+    for (const auto& entry : tensors_) {
+      out.push_back(entry.first);
+    }
+    return out;
+  }
+
   // Returns a copy of the tensor bytes as float32. Throws if the dtype is
   // not "F32" (a deliberate constraint — the C++ parity tests only ever
   // compare F32 activations to ggml's F32 graph outputs).
