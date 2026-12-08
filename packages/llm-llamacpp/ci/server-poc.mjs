@@ -8,10 +8,8 @@ import {
   openSync,
   closeSync,
   readFileSync,
-  readlinkSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -58,29 +56,29 @@ function required(command, args, cwd = addon, log) {
   }
 }
 
-// Restore downloaded prebuilds and dependency links even when a build/test fails.
+// Restore downloaded prebuilds and dependency entries even when a build/test fails.
+// link:platform creates real package directories; pnpm also uses symlinks.
+// Rename either kind intact, including any relative links inside the package.
 // Never remove an existing build backup: its presence means a previous run needs
 // inspection rather than another destructive overwrite.
 const backups = []
-const links = [
-  join(fabric, 'node_modules/@qvac/fabric-linux-x64'),
-  join(addon, 'node_modules/@qvac/fabric-linux-x64'),
-  join(addon, 'node_modules/@qvac/fabric')
-].map((path) => {
-  const stat = lstatSync(path, { throwIfNoEntry: false })
-  if (stat && !stat.isSymbolicLink()) throw new Error(`Expected a dependency symlink: ${path}`)
-  return { path, target: stat ? readlinkSync(path) : null }
+const entries = [
+  ['fabric-platform', join(fabric, 'node_modules/@qvac/fabric-linux-x64')],
+  ['addon-platform', join(addon, 'node_modules/@qvac/fabric-linux-x64')],
+  ['addon-fabric', join(addon, 'node_modules/@qvac/fabric')],
+  ['fabric-prebuilds', join(fabric, 'prebuilds')],
+  ['addon-prebuilds', join(addon, 'prebuilds')]
+].map(([name, path]) => {
+  const backup = join(build, `${name}-original`)
+  if (lstatSync(backup, { throwIfNoEntry: false })) {
+    throw new Error(`Refusing to overwrite a previous backup: ${backup}`)
+  }
+  return { path, backup }
 })
 
 try {
-  for (const [name, pkg] of [
-    ['fabric', fabric],
-    ['addon', addon]
-  ]) {
-    const path = join(pkg, 'prebuilds')
-    const backup = join(build, `${name}-original-prebuilds`)
-    if (existsSync(backup)) throw new Error(`Refusing to overwrite a previous backup: ${backup}`)
-    if (existsSync(path)) {
+  for (const { path, backup } of entries) {
+    if (lstatSync(path, { throwIfNoEntry: false })) {
       renameSync(path, backup)
       backups.push({ path, backup })
     } else {
@@ -155,10 +153,6 @@ try {
     ) + '\n'
   )
 } finally {
-  for (const { path, target } of links) {
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(path)
-    if (target !== null) symlinkSync(target, path, 'dir')
-  }
   for (const { path, backup } of backups.reverse()) {
     rmSync(path, { recursive: true, force: true })
     if (backup !== null) renameSync(backup, path)
