@@ -301,13 +301,13 @@
           }
         },
         "darwin-arm64": {
-          "args": "--set QVAC_MEGALOC_EXPECT_GPU=1 --set QVAC_BRIDGEDEPTH_EXPECT_GPU=1",
+          "args": "--set QVAC_MEGALOC_EXPECT_GPU=1 --set QVAC_BRIDGEDEPTH_EXPECT_GPU=1 --set QVAC_CLEANPOSE_TEST_BACKENDS=MTL0",
           "ci": {
             "runner": "macos_arm64_gpu"
           }
         },
         "win32-x64": {
-          "args": "--set QVAC_MEGALOC_EXPECT_GPU=1 --set QVAC_BRIDGEDEPTH_EXPECT_GPU=1",
+          "args": "--set QVAC_MEGALOC_EXPECT_GPU=1 --set QVAC_BRIDGEDEPTH_EXPECT_GPU=1 --set QVAC_CLEANPOSE_TEST_BACKENDS=CUDA0,Vulkan0",
           "ci": {
             "runner": "win_2025_x64_gpu"
           }
