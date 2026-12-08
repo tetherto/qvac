@@ -1,3 +1,4 @@
+import type RPC from 'bare-rpc'
 import {
   ENDPOINT_CONNECT_TIMEOUT_MS,
   openCallerConnection,
@@ -5,7 +6,7 @@ import {
 } from '@qvac/inference/surface'
 import { endpointCrypto, openEndpointSocket } from '#rpc'
 import { createSessionHandle, type QvacSession } from '@/client/session'
-import { createSessionRecord, endSession } from '@/client/session-registry'
+import { createSessionRecord, endSession, type SessionRecord } from '@/client/session-registry'
 
 export interface ConnectSessionOptions {
   /** Label of this program in the runtime's logs. */
@@ -63,11 +64,41 @@ export async function connectSession(
     timeoutMs: options.timeoutMs ?? ENDPOINT_CONNECT_TIMEOUT_MS,
     client: options.client
   })
-  const record = createSessionRecord(session.sessionId, Promise.resolve(), {
-    rpc,
-    end: () => connection.end()
-  })
-  connection.on('error', () => {})
-  connection.once('close', () => endSession(record, 'disconnected'))
+  const record = connectionSessionRecord(connection, rpc, session.sessionId)
   return createSessionHandle(record, undefined, session.grant)
+}
+
+/** The socket of a caller connection, as `#rpc` opens it. */
+export interface EndpointSocket {
+  end(): void
+  on(event: 'error', listener: (error: Error) => void): unknown
+  once(event: 'close', listener: () => void): unknown
+}
+
+/**
+ * The record of a session over a connection whose handshake has finished. The
+ * session ends when the connection closes.
+ */
+export function connectionSessionRecord(
+  socket: EndpointSocket,
+  rpc: RPC,
+  sessionId: string
+): SessionRecord {
+  let markClosed = () => {}
+  const closed = new Promise<void>((resolve) => {
+    markClosed = resolve
+  })
+  const record = createSessionRecord(sessionId, Promise.resolve(), {
+    rpc,
+    end: () => {
+      socket.end()
+      return closed
+    }
+  })
+  socket.on('error', () => {})
+  socket.once('close', () => {
+    endSession(record, 'disconnected')
+    markClosed()
+  })
+  return record
 }

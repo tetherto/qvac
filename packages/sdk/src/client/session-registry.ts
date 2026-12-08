@@ -25,8 +25,11 @@ export const OWNER_HANDLE_ID = 'owner'
 /** The connection of a session on a runtime that another process owns. */
 export interface SessionConnection {
   readonly rpc: RPC
-  /** Ends the connection; the runtime then closes the session. */
-  end(): void
+  /**
+   * Ends the connection and resolves once it has closed. The runtime closes
+   * the session and frees the connection's slot when the connection closes.
+   */
+  end(): Promise<void>
 }
 
 export interface SessionRecord {

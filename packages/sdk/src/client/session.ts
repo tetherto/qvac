@@ -187,10 +187,11 @@ export async function closeSessionRecord(
   }
   assertNotEnded()
   // A session on another process's runtime ends with its connection: the
-  // runtime closes it when the connection ends.
+  // runtime closes it when the connection ends. Waiting for the close means a
+  // connect made right after `close()` finds the connection's slot free.
   if (record.connection) {
     endSession(record, 'closed')
-    record.connection.end()
+    await record.connection.end()
     return
   }
   await record.opened
