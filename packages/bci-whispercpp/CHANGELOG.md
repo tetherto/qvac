@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The speech engines move from `cbba0e2ef` to
+  [`ee2b8a9a1`](https://github.com/tetherto/qvac-fabric-llm.cpp/commit/ee2b8a9a138d4ae77942f97d895aa2687e75839a),
+  the commit of the `qvac-fabric-llm.cpp` tag `v12032.5.0`. A tag commit stays
+  available if the `temp-12032` branch is rewritten.
+- Whisper: a file that is not a whisper model, such as a Silero VAD model,
+  given as the model now fails to load, and `assessFit` rejects it with
+  `InvalidArgument` (`model-unreadable`). Before, the process aborted on its
+  weight type
+  ([qvac-fabric-llm.cpp#645](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/645)).
+
 ## [0.20.0] - 2026-12-08
 
 ### Changed

@@ -12,6 +12,27 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Changed
+
+- The speech engines move from `cbba0e2ef` to
+  [`ee2b8a9a1`](https://github.com/tetherto/qvac-fabric-llm.cpp/commit/ee2b8a9a138d4ae77942f97d895aa2687e75839a),
+  the commit of the `qvac-fabric-llm.cpp` tag `v12032.5.0`. A tag commit stays
+  available if the `temp-12032` branch is rewritten.
+- Whisper: a file that is not a whisper model, such as a Silero VAD model,
+  given as the model now fails to load, and `assessFit` rejects it with
+  `InvalidArgument` (`model-unreadable`). Before, the process aborted on its
+  weight type
+  ([qvac-fabric-llm.cpp#645](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/645)).
+- With `QVAC_COREML_CACHE_DIR` set, the Core ML diarizers built for Nemotron 3
+  Diarization and Sortformer v2.1 charge more memory, following the largest
+  values measured on the fabric macOS CI runners. Nemotron: 141 MiB to load
+  (was 121), 155 MiB resident per capacity (was 137), and 923 MiB free before
+  a cold Neural Engine load (was 786). Sortformer: 117 MiB to load (was 113)
+  and 1,237 MiB free before a cold load (was 843). The generated weights are
+  unchanged.
+
 ## [0.17.0] - 2026-12-08
 
 ### Changed
