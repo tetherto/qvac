@@ -151,6 +151,41 @@ for (const [engine, create] of ENGINES) {
     await model.destroy()
   })
 
+  test(`${engine}: a replaced source that resumes while the replacement starts does not reach it`, async (t) => {
+    const expected = await reference(create, samples(2))
+    const { model } = create({ options: { exclusiveRun: false } })
+    await model.load()
+
+    const oldSource = pushable()
+    const replaced = await model.run(oldSource)
+    const replacedSettled = replaced.await().then(
+      () => 'resolved',
+      () => 'rejected'
+    )
+    oldSource.push(samples(3))
+    await wait(5)
+
+    // Every await inside the replacement's run() is a point where the old
+    // source can resume: push its next chunk at each one.
+    const addon = getDriver(model).addon
+    const append = addon.append.bind(addon)
+    addon.append = async (data) => {
+      if (data?.type === 'audio' && data.input?.byteLength === 0) {
+        oldSource.push(samples(4))
+        await wait(5)
+      }
+      return append(data)
+    }
+
+    const next = await model.run(samples(2))
+    addon.append = append
+    t.is(await replacedSettled, 'rejected', 'the replaced request fails')
+    t.is(await settledTranscript(next), expected, 'the new request transcribes only its own audio')
+
+    oldSource.end()
+    await model.destroy()
+  })
+
   test(`${engine}: a source that throws leaves nothing buffered for the next run`, async (t) => {
     const expected = await reference(create, samples(2))
     const { model } = create()

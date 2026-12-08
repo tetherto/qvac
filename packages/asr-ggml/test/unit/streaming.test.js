@@ -134,6 +134,11 @@ test('runStreaming treats max_speech_duration_s 0 as the 30-second default', asy
     }
   })
   await model.load()
+  const loadVadParams = JSON.stringify(binding._configurationParams)
+  t.absent(
+    /max_speech_duration_s/.test(loadVadParams),
+    'the load config leaves the cap to native instead of sending 0, which native rejects'
+  )
 
   const response = await model.runStreaming(makeAudioChunks(1, 16000))
   await response.await()

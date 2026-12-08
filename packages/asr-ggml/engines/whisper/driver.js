@@ -173,11 +173,13 @@ class WhisperDriver {
     async run(audio, options = {}) {
         (0, driver_1.assertNoRunOptions)(options, "whisper");
         const addon = this._requiredAddon();
-        this._dropReplacedBatchAudio();
         this._pendingJobId = await addon.append({
             type: "audio",
             input: new Uint8Array(),
         });
+        // No await between dropping the replaced request's audio and taking
+        // ownership: its source could otherwise refill the buffer in between.
+        this._dropReplacedBatchAudio();
         const response = this.ctx.job.start();
         const finalized = response.await();
         void finalized.catch(() => { });
@@ -403,9 +405,18 @@ class WhisperDriver {
         if (!vadModelPath)
             return;
         whisperConfig.vad_model_path = vadModelPath;
-        whisperConfig.vadParams =
-            overrideWhisperConfig.vad_params ||
-                this.params.vad_params || { threshold: DEFAULT_VAD_THRESHOLD };
+        const vadParams = overrideWhisperConfig.vad_params ||
+            this.params.vad_params || { threshold: DEFAULT_VAD_THRESHOLD };
+        // `max_speech_duration_s: 0` means "use the default" (see
+        // _buildStreamingConfig); native rejects 0, so leave it to native's own.
+        if (vadParams.max_speech_duration_s === 0) {
+            const rest = { ...vadParams };
+            delete rest.max_speech_duration_s;
+            whisperConfig.vadParams = rest;
+        }
+        else {
+            whisperConfig.vadParams = vadParams;
+        }
     }
     _buildStreamingConfig(vadModelPath, streamingOpts) {
         const vadParams = this.params?.vad_params || {};
