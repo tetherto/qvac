@@ -1,0 +1,31 @@
+---
+title: "MegaLoc image embeddings"
+description: Use @qvac/classification-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/classification-ggml`. See [Installation](/packages/classification-ggml/v0.42#installation).
+
+## MegaLoc image embeddings
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { MegaLoc } = require('@qvac/classification-ggml')
+
+const model = new MegaLoc({ modelPath: './megaloc-f16.gguf' })
+await model.load()
+const descriptor = await model.embed(jpegBuffer) // Float32Array(8448), L2-normalized
+await model.destroy()
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

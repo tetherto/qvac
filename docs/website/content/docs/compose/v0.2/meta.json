@@ -1,0 +1,20 @@
+{
+  "title": "Compose",
+  "description": "Compose agents, harnesses, and peers into one system",
+  "root": true,
+  "pages": [
+    "---Getting started---",
+    "index",
+    "---Systems---",
+    "...systems",
+    "---Peers---",
+    "...peers",
+    "---Messaging---",
+    "...messaging",
+    "---Deploy---",
+    "...deploy",
+    "---Reference---",
+    "api",
+    "troubleshooting"
+  ]
+}

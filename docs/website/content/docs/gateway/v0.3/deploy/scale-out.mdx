@@ -1,0 +1,16 @@
+---
+title: "Scale out"
+description: "Run several gateway instances behind a load balancer."
+---
+
+## Share the state
+
+Point every instance at the same records store and the same Qdrant cluster.
+
+## Pin models to GPUs
+
+Set `models[].device` per instance. Each instance loads only its models.
+
+## Balance the load
+
+Route by session id. A session stays on the instance that started it.

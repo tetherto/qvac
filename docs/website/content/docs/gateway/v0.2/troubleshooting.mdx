@@ -1,0 +1,34 @@
+---
+title: "Troubleshooting"
+description: "Fix the problems gateways most often meet."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Auth: users get 401 after sign-in
+
+### Situation
+
+Users sign in, then every request returns `401`.
+
+### Cause
+
+The gateway clock and the identity provider clock differ.
+
+### Solution
+
+Enable NTP on the gateway server.
+
+## Models: a model never becomes ready
+
+### Situation
+
+The admin console shows the model as `loading` for minutes.
+
+### Cause
+
+The server does not have enough memory for the model.
+
+### Solution
+
+Serve a smaller quantization, or add memory.

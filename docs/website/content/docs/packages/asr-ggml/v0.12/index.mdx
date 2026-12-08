@@ -1,0 +1,84 @@
+---
+title: asr-ggml
+sidebarTitle: Overview
+description: "Multi-engine ASR (Whisper + NVIDIA Parakeet + MOSS-Transcribe-Diarize) inference addon for qvac on the Bare runtime"
+---
+
+<Callout type="warn">You are reading v0.12. The current line is v0.14.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/asr-ggml` | npm | v0.12 | platform | Inference engine | shipped |
+
+## Overview
+
+Speech-to-text addon for the [Bare](https://docs.pears.com/bare-reference/overview)
+runtime: it turns 16 kHz mono audio into timestamped transcript segments, with
+optional speaker labels. One `ASRGgml` class runs three ggml-based engines:
+Whisper, NVIDIA Parakeet (with Sortformer and Nemotron 3 diarization) and
+MOSS-Transcribe-Diarize, on macOS, iOS, Linux, Android and Windows, on the CPU
+or a GPU.
+
+`@qvac/asr-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/asr-ggml@0.12
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/asr-ggml
+```
+
+## Quickstart
+
+```js
+const model = new ASRGgml({
+  files: { model: './models/ggml-tiny.bin' },
+  config: {
+    engine: 'whisper',
+    whisperConfig: {
+      language: 'en',
+      audio_format: 's16le'   // how raw Uint8Array bytes are decoded
+    }
+  }
+})
+
+await model.load()
+
+const audioStream = fs.createReadStream('./audio.raw', { highWaterMark: 16000 })
+const response = await model.run(audioStream)
+
+// Push-based: segments arrive as whisper.cpp emits them.
+await response
+  .onUpdate((out) => {
+    for (const segment of Array.isArray(out) ? out : [out]) {
+      console.log(segment.start, '→', segment.end, segment.text)
+    }
+  })
+  .await()
+
+await model.destroy()
+```

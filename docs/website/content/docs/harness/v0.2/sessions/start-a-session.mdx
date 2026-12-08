@@ -1,0 +1,20 @@
+---
+title: "Start a session"
+description: "Run an agent inside a harness session."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Start the session
+
+```ts
+const session = await harness.start(agent, { id: 'ticket-4521' })
+```
+
+## Run inside it
+
+Call `session.run()` or `session.stream()`. Every step is recorded.
+
+## End the session
+
+Call `session.end()`. The harness writes the trace and releases the sandbox.

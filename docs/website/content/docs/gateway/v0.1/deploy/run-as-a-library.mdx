@@ -1,0 +1,20 @@
+---
+title: "Run as a library"
+description: "Embed the gateway in your own Node.js server."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Create the gateway
+
+Call `createGateway()` in your server. See the Quickstart on the Overview page.
+
+## Mount it on your server
+
+```ts
+app.use('/qvac', gateway.handler())
+```
+
+## Stop it
+
+Call `gateway.close()`. The gateway ends every session and unloads the models.

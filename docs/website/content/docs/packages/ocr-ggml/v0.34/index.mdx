@@ -1,0 +1,82 @@
+---
+title: ocr-ggml
+sidebarTitle: Overview
+description: "GGML-backed OCR addon for qvac (EasyOCR and DocTR pipelines on GGUF weights)"
+---
+
+<Callout type="warn">You are reading v0.34. The current line is v0.36.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/ocr-ggml` | npm | v0.34 | platform | Inference engine | shipped |
+
+## Overview
+
+GGML-backed OCR addon for [QVAC](https://github.com/tetherto/qvac).
+
+`@qvac/ocr-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/ocr-ggml@0.34
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/ocr-ggml
+```
+
+## Quickstart
+
+```js
+const { OcrGgml } = require('@qvac/ocr-ggml')
+
+const ocr = new OcrGgml({
+  params: {
+    pathDetector: '/abs/path/craft_mlt_25k.gguf',
+    pathRecognizer: '/abs/path/english_g2.gguf',
+    langList: ['en'],
+    magRatio: 1.5
+  },
+  opts: { stats: true }
+})
+
+await ocr.load()
+
+const response = await ocr.run({
+  path: '/abs/path/photo.jpg',
+  options: { paragraph: false }
+})
+
+response.onUpdate(rows => {
+  for (const [box, text, conf] of rows) {
+    console.log(`[${conf.toFixed(2)}] ${text}`, box)
+  }
+})
+
+await response.await() // resolves with the full output rows
+console.log(response.stats) // RuntimeStats (populated when opts.stats: true)
+
+await ocr.unload()
+```

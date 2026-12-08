@@ -1,0 +1,25 @@
+---
+title: "Run with Docker"
+description: "Run the gateway from the official image."
+---
+
+## Pull the image
+
+```bash
+docker pull ghcr.io/tetherto/qvac-gateway:0.3
+```
+
+## Run
+
+```bash
+docker run -d -p 8443:8443 \
+  -v ./gateway.config.ts:/app/gateway.config.ts \
+  -v qvac-models:/models \
+  ghcr.io/tetherto/qvac-gateway:0.3
+```
+
+## Check the health
+
+```bash
+curl https://localhost:8443/health
+```

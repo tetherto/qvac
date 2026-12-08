@@ -1,0 +1,62 @@
+---
+title: "Features"
+description: Use @qvac/error for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/error`. See [Installation](/packages/error/v0.1#installation).
+
+## Features
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+import { QvacErrorBase, addCodes } from '@qvac/error'
+
+// Create your own error class extending the base
+class QvacErrorCustom extends QvacErrorBase {}
+
+// Example codes only: reserve your package's range before using real codes.
+const ERR_CODES = Object.freeze({
+  VALIDATION_ERROR: 1000,
+  CONNECTION_ERROR: 1001,
+  TIMEOUT_ERROR: 1002
+})
+
+// Register your error codes and their messages
+addCodes({
+  [ERR_CODES.VALIDATION_ERROR]: {
+    name: 'VALIDATION_ERROR',
+    message: (...field) => `Validation failed for field: ${field}`
+  },
+  [ERR_CODES.CONNECTION_ERROR]: {
+    name: 'CONNECTION_ERROR',
+    message: 'Failed to establish connection'
+  },
+  [ERR_CODES.TIMEOUT_ERROR]: {
+    name: 'TIMEOUT_ERROR',
+    message: (timeout) => `Operation timed out after ${timeout}ms`
+  }
+})
+
+// Using your custom errors
+try {
+  // Some operation that fails
+  throw new QvacErrorCustom({ code: ERR_CODES.VALIDATION_ERROR, adds: 'username' })
+} catch (error) {
+  console.error(error.message) // "Validation failed for field: username"
+  console.error(error.code) // 1000
+  console.error(error.name) // "VALIDATION_ERROR"
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

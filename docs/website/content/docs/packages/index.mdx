@@ -1,0 +1,51 @@
+---
+title: Packages
+sidebarTitle: Catalog
+description: "Every package QVAC publishes, with its registry, latest version, and kind."
+full: true
+---
+
+QVAC publishes 40 packages. A **product** is built for you to use directly and has its own collection. A **platform** package is what the products are built on; each one is documented here, at every version it supports. **Layer** places the package in the ecosystem architecture. **Status** is `shipped`, `POC`, or `planned`.
+
+| Name | Package | Registry | Latest | Kind | Layer | Status | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [sdk](/sdk/v0.25) | `@qvac/sdk` | npm | 0.25.2 | product | Inference engine | shipped | Local AI inference SDK: LLMs, speech, vision, translation, and more, on every device. |
+| [sdk-python](/sdk/v0.25) | `qvac` | PyPI | 0.25.2 | product | Inference engine | shipped | Python client of the SDK. |
+| [sdk-kotlin](/sdk/v0.25) | `io.tether.qvac:sdk` | Maven | 0.25.2 | product | Inference engine | shipped | Kotlin client of the SDK, for Android and the JVM. |
+| [cli](/cli/v0.21) | `@qvac/cli` | npm | 0.21.0 | product | Inference engine | shipped | Command-line interface: OpenAI-compatible server, bundling, and diagnostics. |
+| [rag](/rag/v0.12) | `@qvac/rag` | npm | 0.12.0 | product | Providers | shipped | Embedded ingestion and retrieval for QVAC applications. |
+| [compose](/compose/v0.3) | `@qvac/compose` | npm | 0.3.0 | product | Composition | POC | Compose agents, harnesses, and peers into one system. |
+| [agents](/agents/v0.3) | `@qvac/agents` | npm | 0.3.0 | product | Execution | POC | Build local AI agents with tools, memory, and skills. |
+| [harness](/harness/v0.3) | `@qvac/harness` | npm | 0.3.0 | product | Execution | POC | Run, observe, and evaluate agents in a controlled harness. |
+| [gateway](/gateway/v0.3) | `@qvac/gateway` | npm | 0.3.0 | product | Composition | POC | Serve the QVAC core to a team behind one API. Serves QV.AC in team mode. |
+| [ai-sdk-provider](/packages/ai-sdk-provider/v0.13) | `@qvac/ai-sdk-provider` | npm | 0.13.0 | platform | Inference engine | shipped | Vercel AI SDK provider for the QVAC local AI runtime (chat, embeddings, transcription, translation, speech, OCR, image) |
+| [asr-ggml](/packages/asr-ggml/v0.14) | `@qvac/asr-ggml` | npm | 0.14.1 | platform | Inference engine | shipped | Multi-engine ASR (Whisper + NVIDIA Parakeet + MOSS-Transcribe-Diarize) inference addon for qvac on the Bare runtime |
+| [audiogen-ggml](/packages/audiogen-ggml/v0.12) | `@qvac/audiogen-ggml` | npm | 0.12.1 | platform | Inference engine | shipped | Audio generation (music) addon for qvac |
+| [bci-whispercpp](/packages/bci-whispercpp/v0.17) | `@qvac/bci-whispercpp` | npm | 0.17.1 | platform | Inference engine | shipped | Brain-Computer Interface (BCI) neural signal transcription addon for qvac, powered by whisper.cpp |
+| [classification-ggml](/packages/classification-ggml/v0.43) | `@qvac/classification-ggml` | npm | 0.43.1 | platform | Inference engine | shipped | GGML vision addon for QVAC: MobileNet classification, MegaLoc image embeddings and BridgeDepth stereo disparity |
+| [config](/packages/config/v0.1) | `@qvac/config` | npm | 0.1.0 | platform | Leaf utilities | POC | Typed configuration shared by every package: files, environment, and defaults in one resolved object. |
+| [decoder-audio](/packages/decoder-audio/v0.9) | `@qvac/decoder-audio` | npm | 0.9.0 | platform | Inference engine | shipped | Decodes audio such as MP3, M4A, OGG, FLAC, AAC and WAV into raw mono PCM with FFmpeg through the `bare-ffmpeg` addon, typically as a preprocessing step for other addons |
+| [diagnostics](/packages/diagnostics/v0.3) | `@qvac/diagnostics` | npm | 0.3.0 | platform | Leaf utilities | shipped | Structured diagnostics shared by every package: health checks, environment reports, and support bundles. |
+| [diffusion-cpp](/packages/diffusion-cpp/v0.38) | `@qvac/diffusion-cpp` | npm | 0.38.3 | platform | Inference engine | shipped | stable-diffusion.cpp addon for qvac image/video generation |
+| [dl-hyperdrive](/packages/dl-hyperdrive/v0.6) | `@qvac/dl-hyperdrive` | npm | 0.6.0 | platform | Inference engine | shipped | Model download over Hyperdrive: resumable, verified, peer-to-peer. |
+| [embed-llamacpp](/packages/embed-llamacpp/v0.60) | `@qvac/embed-llamacpp` | npm | 0.60.0 | platform | Inference engine | shipped | bert addon for qvac |
+| [error](/packages/error/v0.2) | `@qvac/error` | npm | 0.2.0 | platform | Leaf utilities | shipped | Base error handling library for QVAC |
+| [fabric](/packages/fabric/v0.35) | `@qvac/fabric` | npm | 0.35.0 | platform | Inference engine | shipped | Shared bare addon hosting the qvac-fabric (forked llama.cpp + ggml) runtime for QVAC inference addons |
+| [ggml-rpc-server](/packages/ggml-rpc-server/v0.12) | `@qvac/ggml-rpc-server` | npm | 0.12.1 | platform | Inference engine | shipped | Managed ggml RPC server for QVAC LLM inference |
+| [infer-base](/packages/infer-base/v0.8) | `@qvac/infer-base` | npm | 0.8.0 | platform | Inference engine | shipped | Base class for inference clients |
+| [inference](/packages/inference/v0.25) | `@qvac/inference` | npm | 0.25.2 | platform | Inference engine | shipped | Bare-only in-process core of the QVAC SDK. Runs inference directly on the Bare runtime with explicit plugin assembly and no RPC, worker, or subprocess layer. |
+| [inference-provider](/packages/inference-provider/v0.2) | `@qvac/inference-provider` | npm | 0.2.0 | platform | Providers | POC | The CompletionPort provider: wraps the SDK model lifecycle as one unit the harness consumes. |
+| [langdetect-text](/packages/langdetect-text/v0.1) | `@qvac/langdetect-text` | npm | 0.1.2 | platform | Inference engine | shipped | `@qvac/langdetect-text` is a language detection library for qvac |
+| [llm-llamacpp](/packages/llm-llamacpp/v0.75) | `@qvac/llm-llamacpp` | npm | 0.75.0 | platform | Inference engine | shipped | llama addon for qvac |
+| [logging](/packages/logging/v0.2) | `@qvac/logging` | npm | 0.2.0 | platform | Leaf utilities | shipped | `logging` wraps any logger you supply and normalizes the interface. |
+| [model-fit](/packages/model-fit/v0.16) | `@qvac/model-fit` | npm | 0.16.1 | platform | Inference engine | shipped | Memory-fit preflight addon for QVAC — wraps llama.cpp's common_fit_params to project whether a GGUF model fits available device memory before loading it |
+| [ocr-ggml](/packages/ocr-ggml/v0.36) | `@qvac/ocr-ggml` | npm | 0.36.1 | platform | Inference engine | shipped | GGML-backed OCR addon for qvac (EasyOCR and DocTR pipelines on GGUF weights) |
+| [qdrant-provider](/packages/qdrant-provider/v0.1) | `@qvac/qdrant-provider` | npm | 0.1.0 | platform | Providers | POC | The team-stack vector store: a CapabilityProviderPort provider backed by Qdrant. |
+| [registry-server](/packages/registry-server/v0.1) | `@qvac/registry-server` | npm | 0.1.0 | platform | Tooling | shipped | QVAC Registry server: exposes replication endpoints and lifecycle scripts for bare/pear |
+| [skills](/packages/skills/v0.4) | `@qvac/skills` | npm | 0.4.1 | platform | Leaf utilities | shipped | Skill loader and registry: parse SKILL.md bundles and expose them to agents. |
+| [sync](/packages/sync/v0.2) | `@qvac/sync` | npm | 0.2.0 | platform | Providers | POC | P2P state and identity: the consumer-stack DurableStatePort provider, replicated over the mesh. |
+| [test-suite](/packages/test-suite/v0.15) | `@qvac/test-suite` | npm | 0.15.1 | platform | Tooling | shipped | Generic distributed testing framework for multi-platform execution |
+| [translation-nmtcpp](/packages/translation-nmtcpp/v0.28) | `@qvac/translation-nmtcpp` | npm | 0.28.1 | platform | Inference engine | shipped | translation addon for qvac |
+| [tts-ggml](/packages/tts-ggml/v0.17) | `@qvac/tts-ggml` | npm | 0.17.2 | platform | Inference engine | shipped | Text to Speech (TTS) addon for qvac (ggml backend, wrapping the chatterbox + supertonic + parler + cosyvoice3 + audio8 + moss + moss-sfx + moss-speech + Pocket engines from tts-cpp) |
+| [turbovec-ggml](/packages/turbovec-ggml/v0.9) | `@qvac/turbovec-ggml` | npm | 0.9.0 | platform | Providers | shipped | CPU vector index with TurboVec quantization for qvac |
+| [vla-ggml](/packages/vla-ggml/v0.39) | `@qvac/vla-ggml` | npm | 0.39.1 | platform | Inference engine | shipped | VLA vision-language-action inference addon for QVAC (ggml backend) |

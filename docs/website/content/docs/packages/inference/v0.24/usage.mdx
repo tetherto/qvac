@@ -1,0 +1,36 @@
+---
+title: "Why this exists"
+description: Use @qvac/inference for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/inference`. See [Installation](/packages/inference/v0.24#installation).
+
+## Why this exists
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+import { plugins } from '@qvac/inference'
+import { nmtPlugin } from '@qvac/inference/nmtcpp-translation/plugin'
+
+const sdk = plugins([nmtPlugin])
+
+const result = await sdk.translate({
+  modelId: 'my-model',
+  text: 'Hello world',
+  sourceLang: 'en',
+  targetLang: 'fr'
+})
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

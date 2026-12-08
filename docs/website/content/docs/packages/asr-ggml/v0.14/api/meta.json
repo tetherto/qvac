@@ -1,0 +1,8 @@
+{
+  "title": "API reference",
+  "pages": [
+    "addonlogging",
+    "setlogger",
+    "releaselogger"
+  ]
+}

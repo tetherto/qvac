@@ -1,0 +1,22 @@
+{
+  "title": "Gateway",
+  "description": "Serve the QVAC core to a team behind one API",
+  "root": true,
+  "pages": [
+    "---Getting started---",
+    "index",
+    "---Deploy---",
+    "...deploy",
+    "---Models and knowledge---",
+    "...knowledge",
+    "---Access---",
+    "...access",
+    "admin-console",
+    "connect-qv-ac",
+    "---Operate---",
+    "...operate",
+    "---Reference---",
+    "api",
+    "troubleshooting"
+  ]
+}

@@ -1,0 +1,63 @@
+---
+title: translation-nmtcpp
+sidebarTitle: Overview
+description: "translation addon for qvac"
+---
+
+<Callout type="warn">You are reading v0.26. The current line is v0.28.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/translation-nmtcpp` | npm | v0.26 | platform | Inference engine | shipped |
+
+## Overview
+
+This library simplifies the process of running various translation models within `QVAC` runtime applications. It provides a seamless interface to load, execute, and manage translation addons, offering support for multiple data sources (called data loaders).
+
+`@qvac/translation-nmtcpp` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/translation-nmtcpp@0.26
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/translation-nmtcpp
+```
+
+## Quickstart
+
+```js
+const model = new TranslationNmtcpp({
+  files: { model: './models/ggml-indictrans2-en-indic-dist-200M.bin' },
+  params: {
+    srcLang: 'eng_Latn',   // Source language (ISO 15924 code)
+    dstLang: 'hin_Deva'    // Target language (ISO 15924 code)
+  },
+  config: {
+    modelType: TranslationNmtcpp.ModelTypes.IndicTrans
+  }
+})
+```

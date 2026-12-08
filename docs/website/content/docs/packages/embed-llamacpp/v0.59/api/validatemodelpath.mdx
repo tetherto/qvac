@@ -1,0 +1,34 @@
+---
+title: validateModelPath
+description: "Function exported by @qvac/embed-llamacpp."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/embed-llamacpp` v0.59.</Callout>
+
+## Signature
+
+```ts
+function validateModelPath(files: string[]): string;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `files` | `string[]` | Yes | The files to use. |
+
+## Returns
+
+The result of `validateModelPath()`. Await it when the function is asynchronous.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The package is not initialized. |
+
+## Used in
+
+- [Quickstart](/packages/embed-llamacpp/v0.59#quickstart)

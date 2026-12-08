@@ -1,0 +1,62 @@
+---
+title: inference
+sidebarTitle: Overview
+description: "Bare-only in-process core of the QVAC SDK. Runs inference directly on the Bare runtime with explicit plugin assembly and no RPC, worker, or subprocess layer."
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/inference` | npm | v0.25 | platform | Inference engine | shipped |
+
+## Overview
+
+The Bare-only engine of the QVAC SDK. It runs inference directly on the [Bare runtime](https://bare.pears.com) in a single process without a worker or subprocess. Native GGML RPC is available as an opt-in distributed GPU path. You register the inference engines you need and call the same API surface as `@qvac/sdk`, in-process.
+
+`@qvac/inference` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/inference@0.25
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/inference
+```
+
+## Quickstart
+
+```js
+import { plugins } from '@qvac/inference'
+import { nmtPlugin } from '@qvac/inference/nmtcpp-translation/plugin'
+
+const sdk = plugins([nmtPlugin])
+
+const result = await sdk.translate({
+  modelId: 'my-model',
+  text: 'Hello world',
+  sourceLang: 'en',
+  targetLang: 'fr'
+})
+```

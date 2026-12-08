@@ -20,7 +20,11 @@
     "docs:generate-release-notes": "bun run scripts/generate-release-notes.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:examples": "bun run scripts/test-code-examples.ts"
+    "test:examples": "bun run scripts/test-code-examples.ts",
+    "mock:generate": "python3.12 mock/generate_packages.py && python3.12 mock/generate_products.py",
+    "mock:dev": "bun run scripts/materialize-lines.ts --include-dev && npm run prebuild:examples && DOCS_BUILD_TARGET=all next dev --turbo -p 3001",
+    "mock:build": "bun run scripts/materialize-lines.ts && npm run prebuild:examples && bun run scripts/copy-line-images.ts && DOCS_BUILD_TARGET=all next build && DOCS_BUILD_TARGET=all DOCS_OBJECTS_ORIGIN= bun run scripts/write-line-redirects.ts",
+    "mock:serve": "bun run scripts/serve.ts --port 8080"
   },
   "dependencies": {
     "@icons-pack/react-simple-icons": "^13.8.0",

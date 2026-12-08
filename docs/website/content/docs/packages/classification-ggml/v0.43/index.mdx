@@ -1,0 +1,57 @@
+---
+title: classification-ggml
+sidebarTitle: Overview
+description: "GGML vision addon for QVAC: MobileNet classification, MegaLoc image embeddings and BridgeDepth stereo disparity"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/classification-ggml` | npm | v0.43 | platform | Inference engine | shipped |
+
+## Overview
+
+GGML-powered vision addon for QVAC. `ImageClassifier` runs a MobileNetV3-Small triage model on CPU from a weights path you pass in. `MegaLoc` produces visual place descriptors using a local GGUF on CPU or a Fabric GPU backend. `BridgeDepth` estimates stereo disparity from a rectified image pair, also from a local GGUF. `@qvac/inference` downloads the default classifier from the registry when `modelSrc` is omitted.
+
+`@qvac/classification-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/classification-ggml@0.43
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/classification-ggml
+```
+
+## Quickstart
+
+```js
+const { MegaLoc } = require('@qvac/classification-ggml')
+
+const model = new MegaLoc({ modelPath: './megaloc-f16.gguf' })
+await model.load()
+const descriptor = await model.embed(jpegBuffer) // Float32Array(8448), L2-normalized
+await model.destroy()
+```

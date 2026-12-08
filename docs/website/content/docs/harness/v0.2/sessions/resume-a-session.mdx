@@ -1,0 +1,16 @@
+---
+title: "Resume a session"
+description: "Continue a session after a restart."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Persist sessions
+
+Pass `store` to `createHarness()`. The harness saves each session after every step.
+
+## Resume
+
+```ts
+const session = await harness.resume('ticket-4521')
+```

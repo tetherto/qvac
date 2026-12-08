@@ -1,0 +1,37 @@
+---
+title: "Supported platforms"
+description: Use @qvac/llm-llamacpp for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/llm-llamacpp`. See [Installation](/packages/llm-llamacpp/v0.75#installation).
+
+## Supported platforms
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const dirPath = path.resolve('./models')
+const modelName = 'Llama-3.2-1B-Instruct-Q4_0.gguf'
+
+const args = {
+  files: {
+    model: [path.join(dirPath, modelName)]
+    // projectionModel: path.join(dirPath, 'mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf') // for multimodal support pass the projection model path
+  },
+  config,
+  opts: { stats: true },
+  logger: console
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

@@ -1,0 +1,21 @@
+---
+title: "Declare a system"
+description: "Name the agents of a system and the channels between them."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Declare the agents
+
+Pass every agent in `agents`, keyed by name.
+
+## Declare the channels
+
+Each channel is a pair of agent names. Messages flow both ways.
+
+```ts
+defineSystem({
+  agents: { planner, coder, reviewer },
+  channels: [['planner', 'coder'], ['coder', 'reviewer']],
+})
+```

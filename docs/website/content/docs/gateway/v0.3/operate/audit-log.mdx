@@ -1,0 +1,14 @@
+---
+title: "Audit log"
+description: "Record who did what, and when."
+---
+
+## Read the log
+
+```bash
+curl 'https://gateway.example.com/v1/audit?user=ana@example.com'
+```
+
+## Export the log
+
+Set `audit.sink` to a file, S3, or an OpenTelemetry collector.

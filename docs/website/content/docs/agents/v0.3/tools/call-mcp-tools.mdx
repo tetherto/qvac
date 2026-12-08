@@ -1,0 +1,21 @@
+---
+title: "Call MCP tools"
+description: "Expose the tools of an MCP server to an agent."
+---
+
+## Connect the server
+
+```ts
+import { mcpTools } from '@qvac/agents/mcp'
+
+const tools = await mcpTools({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', './data'] })
+const agent = await createAgent({ model, instructions, tools })
+```
+
+## Filter the tools
+
+Pass `include` to expose only some tools of the server.
+
+## Close the server
+
+Call `agent.close()`. The agent closes every MCP server it started.

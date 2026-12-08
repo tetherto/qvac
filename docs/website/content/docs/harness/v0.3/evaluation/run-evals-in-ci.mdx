@@ -1,0 +1,14 @@
+---
+title: "Run evals in CI"
+description: "Block a merge when an agent regresses."
+---
+
+## Add the step
+
+```yaml
+- run: npx qvac-harness eval ./evals --min-score 0.9
+```
+
+## Read the scorecard
+
+The command writes `scorecard.json` and exits non-zero below the minimum score.

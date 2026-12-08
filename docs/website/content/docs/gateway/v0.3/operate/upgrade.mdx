@@ -1,0 +1,16 @@
+---
+title: "Upgrade"
+description: "Move the gateway to a new line."
+---
+
+## Read the release notes
+
+Read the release notes of every line between yours and the target.
+
+## Upgrade
+
+```bash
+docker pull ghcr.io/tetherto/qvac-gateway:0.3 && docker compose up -d
+```
+
+The gateway migrates its records at start. Sessions in progress end.

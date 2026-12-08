@@ -1,0 +1,31 @@
+---
+title: "Supported Models"
+description: Use @qvac/diffusion-cpp for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/diffusion-cpp`. See [Installation](/packages/diffusion-cpp/v0.38#installation).
+
+## Supported Models
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const files = {
+  model: '/absolute/models/moss-image/moss_image_sft_bf16.safetensors',
+  llm: '/absolute/models/moss-image/Qwen3.5-9B-Q4_K_M.gguf',
+  vae: '/absolute/models/moss-image/flux2-vae_small.safetensors',
+  tokenizer: '/absolute/models/moss-image/tokenizer.json'
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

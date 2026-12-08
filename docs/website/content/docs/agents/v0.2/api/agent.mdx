@@ -1,0 +1,37 @@
+---
+title: "Agent"
+description: "A running agent: run it, stream it, stop it."
+titleStyle: code
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+<Callout type="info">Generated from the public types of `@qvac/agents`.</Callout>
+
+## Signature
+
+```ts
+interface Agent {
+  run(input: string, options?: RunOptions): Promise<RunResult>;
+  stream(input: string, options?: RunOptions): AsyncIterable<AgentEvent>;
+  close(): Promise<void>;
+}
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | `string` | Yes | The user message. |
+| `options.maxSteps` | `number` | No | The maximum number of reasoning steps. Default: 8. |
+
+## Returns
+
+`run()` resolves to a `RunResult`. `stream()` yields `AgentEvent` values.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

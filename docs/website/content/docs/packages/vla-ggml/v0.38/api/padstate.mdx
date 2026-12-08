@@ -1,0 +1,35 @@
+---
+title: padState
+description: "Function exported by @qvac/vla-ggml."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/vla-ggml` v0.38.</Callout>
+
+## Signature
+
+```ts
+function padState(state: ArrayLike<number>, targetDim?: number): Float32Array;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `state` | `ArrayLike<number>` | Yes | The state to use. |
+| `targetDim` | `number` | No | The targetDim to use. |
+
+## Returns
+
+The result of `padState()`. Await it when the function is asynchronous.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The package is not initialized. |
+
+## Used in
+
+- [Quickstart](/packages/vla-ggml/v0.38#quickstart)

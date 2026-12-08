@@ -1,0 +1,12 @@
+---
+title: "Network policy"
+description: "Allow or deny network access per host."
+---
+
+## Deny by default
+
+Set `network: 'deny'`. Then allow hosts one by one.
+
+```ts
+sandbox: { network: { allow: ['api.example.com'] } }
+```

@@ -1,0 +1,18 @@
+---
+title: "Troubleshooting"
+description: "Fix the problems harnesses most often meet."
+---
+
+## Sandbox: a tool fails with EACCES
+
+### Situation
+
+A tool that reads a file fails with `EACCES`.
+
+### Cause
+
+The path is outside `sandbox.files`.
+
+### Solution
+
+Add the folder to `sandbox.files`.

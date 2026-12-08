@@ -1,0 +1,61 @@
+---
+title: ggml-rpc-server
+sidebarTitle: Overview
+description: "Managed ggml RPC server for QVAC LLM inference"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/ggml-rpc-server` | npm | v0.12 | platform | Inference engine | shipped |
+
+## Overview
+
+Managed in-process GGML RPC server for Bare applications.
+
+`@qvac/ggml-rpc-server` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/ggml-rpc-server@0.12
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/ggml-rpc-server
+```
+
+## Quickstart
+
+```js
+const { startRpcServer } = require('@qvac/ggml-rpc-server')
+
+const server = await startRpcServer({ device: 'Vulkan0' })
+
+try {
+  console.log(server.url)
+  console.log(server.rdmaCapable)
+} finally {
+  await server.stop()
+}
+```

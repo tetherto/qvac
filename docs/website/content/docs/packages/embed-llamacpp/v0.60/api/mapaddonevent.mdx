@@ -1,0 +1,36 @@
+---
+title: mapAddonEvent
+description: "Function exported by @qvac/embed-llamacpp."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/embed-llamacpp` v0.60.</Callout>
+
+## Signature
+
+```ts
+function mapAddonEvent(rawEvent: unknown, rawData: unknown, rawError: unknown): MappedAddonEvent | null;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `rawEvent` | `unknown` | Yes | The rawEvent to use. |
+| `rawData` | `unknown` | Yes | The rawData to use. |
+| `rawError` | `unknown` | Yes | The rawError to use. |
+
+## Returns
+
+The result of `mapAddonEvent()`. Await it when the function is asynchronous.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The package is not initialized. |
+
+## Used in
+
+- [Quickstart](/packages/embed-llamacpp/v0.60#quickstart)

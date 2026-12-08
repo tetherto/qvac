@@ -1,0 +1,30 @@
+---
+title: "Usage"
+description: Use @qvac/dl-hyperdrive for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/dl-hyperdrive`. See [Installation](/packages/dl-hyperdrive/v0.5#installation).
+
+## Usage
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+import { createDownloader } from '@qvac/dl-hyperdrive'
+
+// Create an instance with the default options.
+const instance = await createDownloader({})
+console.log('ready', instance)
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

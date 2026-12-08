@@ -1,0 +1,65 @@
+---
+title: llm-llamacpp
+sidebarTitle: Overview
+description: "llama addon for qvac"
+---
+
+<Callout type="warn">You are reading v0.74. The current line is v0.75.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/llm-llamacpp` | npm | v0.74 | platform | Inference engine | shipped |
+
+## Overview
+
+This package simplifies running Large Language Models (LLMs) within QVAC applications. It uses a native C++ addon on Bare and a WebAssembly build with WebGPU in browsers, while exposing the same JavaScript API.
+
+`@qvac/llm-llamacpp` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/llm-llamacpp@0.74
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/llm-llamacpp
+```
+
+## Quickstart
+
+```js
+const dirPath = path.resolve('./models')
+const modelName = 'Llama-3.2-1B-Instruct-Q4_0.gguf'
+
+const args = {
+  files: {
+    model: [path.join(dirPath, modelName)]
+    // projectionModel: path.join(dirPath, 'mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf') // for multimodal support pass the projection model path
+  },
+  config,
+  opts: { stats: true },
+  logger: console
+}
+```

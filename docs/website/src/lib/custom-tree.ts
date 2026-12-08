@@ -10,6 +10,7 @@ import {
   type DocumentedSoftware,
   type DocumentedVersion,
   type NavigableLine,
+  MOCK_PACKAGES,
 } from '@/lib/versions';
 import { rendersLine } from '@/lib/build-target';
 import { resolveIcon } from '@/lib/resolveIcon';
@@ -74,14 +75,19 @@ export function packagesSection(
   packages: readonly DocumentedSoftware[] = documentedSoftwareOfKind('platform'),
   open?: OpenPackageLine,
 ): Node[] {
-  if (packages.length === 0) return [];
+  // MOCK: Packages is a collection of its own; its sidebar lists every
+  // package, the products departing to their collections.
+  const products = MOCK_PACKAGES.filter((entry) => entry.kind === 'product');
   return [
-    {
-      name: 'Packages',
-      type: 'folder',
-      icon: resolveIcon('Package'),
-      defaultOpen: open !== undefined,
-      children: packages.map((software): Node =>
+    { name: 'Catalog', url: '/packages', type: 'page', icon: resolveIcon('Table') },
+    { type: 'separator', name: 'Products' },
+    ...products.map((entry): Node => ({
+      type: 'page',
+      name: entry.name,
+      url: `${entry.path}/${getCurrentLine(getDocumentedSoftware(entry.path)!)?.version ?? ''}/`,
+    })),
+    { type: 'separator', name: 'Platform' },
+    ...packages.map((software): Node =>
         open?.software.path === software.path
           ? {
               type: 'folder',
@@ -90,9 +96,10 @@ export function packagesSection(
               defaultOpen: true,
               children: open.children,
             }
-          : { type: 'page', name: packageName(software), url: software.path },
-      ),
-    },
+          // MOCK: trailing slash, like `intoCollection`, so the catalog never
+          // claims a package page: the package's own root does.
+          : { type: 'page', name: packageName(software), url: `${lineIndexUrl(software.path, getCurrentLine(software)!)}/` },
+    ),
   ];
 }
 
@@ -136,7 +143,8 @@ function intoCollection(name: string, url: `/${string}/`, icon: string): Node[] 
 function throughLatest(url: string): string {
   const software = getDocumentedSoftware(url.replace(/\/$/, ''));
   if (software?.kind !== 'product') return url;
-  return `${software.path}/latest${url.slice(software.path.length)}`;
+  // MOCK: no CDN aliases in the mock; depart to the current line directly.
+  return `${software.path}/${getCurrentLine(software)!.version}${url.slice(software.path.length)}`;
 }
 
 /**
@@ -200,7 +208,6 @@ function ecosystemChildren(
         { name: 'diffusion-cpp', url: '/ecosystem/addons/diffusion-cpp', type: 'page' },
       ],
     },
-    ...packagesSection(packages, open),
     {
       type: 'separator',
       name: 'Research',
@@ -313,6 +320,44 @@ const DECLARED_COLLECTIONS: Collection[] = [
     name: 'RAG',
     description: 'Embedded ingestion and retrieval with @qvac/rag',
     path: '/rag',
+  },
+  // MOCK: the collections the mock adds.
+  {
+    name: 'Compose',
+    description: 'Compose agents, harnesses, and peers into one system',
+    path: '/compose',
+  },
+  {
+    name: 'Agents',
+    description: 'Build local AI agents with tools, memory, and skills',
+    path: '/agents',
+  },
+  {
+    name: 'Harness',
+    description: 'Run, observe, and evaluate agents in a controlled harness',
+    path: '/harness',
+  },
+  {
+    name: 'Gateway',
+    description: 'Serve the QVAC core to a team behind one API',
+    path: '/gateway',
+  },
+  {
+    name: 'Packages',
+    description: 'Every QVAC package, product and platform, at every version',
+    path: '/packages',
+    children: packagesSection(),
+  },
+  // MOCK: the QVAC apps, documented for their users.
+  {
+    name: 'Apps',
+    description: 'The apps QVAC ships for end users',
+    path: '/apps',
+    children: [
+      { name: 'Overview', url: '/apps', type: 'page', icon: resolveIcon('LayoutGrid') },
+      { name: 'QV.AC', url: '/apps/qvac', type: 'page', icon: resolveIcon('Bot') },
+      { name: 'Dictation', url: '/apps/dictation', type: 'page', icon: resolveIcon('Mic') },
+    ],
   },
   {
     name: 'Resources',
@@ -448,7 +493,8 @@ export function packageRoots(
   pageTree: Root,
   packages: readonly DocumentedSoftware[] = documentedSoftwareOfKind('platform'),
 ): Node[] {
-  const ecosystem = COLLECTIONS.find((collection) => collection.path === '/ecosystem')!;
+  // MOCK: a package line is a sub-collection of its own, like a product
+  // line: its sidebar lists only its pages, under a link back to the catalog.
   return packages.flatMap((software) => {
     return software.versions
       .filter((line) => rendersLine(software.path, line.version))
@@ -457,14 +503,14 @@ export function packageRoots(
         return {
           type: 'folder',
           root: true,
-          name: ecosystem.name,
-          description: ecosystem.description,
-          index: { type: 'page', name: packageName(software), url: index },
-          children: ecosystemChildren(packages, {
-            software,
-            index,
-            children: lineChildren(pageTree, `${software.path.slice(1)}/${line.folder}`),
-          }),
+          name: packageName(software),
+          description: software.package,
+          index: { type: 'page', name: 'Overview', url: index },
+          children: [
+            { type: 'page', name: 'All packages', url: '/packages/', icon: resolveIcon('ArrowLeft') },
+            { type: 'separator', name: software.package },
+            ...lineChildren(pageTree, `${software.path.slice(1)}/${line.folder}`),
+          ],
         };
       });
   });
@@ -511,7 +557,8 @@ export function collectionBarTabs(pageUrls: readonly string[]) {
     const normalized = pageUrls.map((url) => url.replace(/\/+$/, '') || '/');
     return {
       ...tab,
-      url: `${tab.url}/latest/`,
+      // MOCK: no CDN aliases in the mock; the tab enters the current line.
+      url: `${tab.url}/${getCurrentLine(software)!.version}/`,
       urls: new Set(normalized.filter((url) => url === tab.url || url.startsWith(`${tab.url}/`))),
     };
   });

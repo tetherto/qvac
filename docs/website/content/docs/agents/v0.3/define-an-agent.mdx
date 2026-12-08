@@ -1,0 +1,28 @@
+---
+title: "Define an agent"
+description: "Give an agent a model, instructions, and tools."
+---
+
+## Before you begin
+
+1. Install `@qvac/agents`.
+2. Download a model with the `tools` capability.
+
+## Choose the model
+
+Pass a model constant or a model path in `model`. The agent loads the model through the SDK the first time it runs.
+
+## Write the instructions
+
+Write the instructions as orders. State the task, the limits, and the format of the answer.
+
+```ts
+const agent = await createAgent({
+  model: 'QWEN3_4B_INST_Q4_K_M',
+  instructions: 'You summarize support tickets. Answer in three bullets.',
+})
+```
+
+## Add tools
+
+Pass every tool in `tools`. See [Define a tool](./tools/define-a-tool).

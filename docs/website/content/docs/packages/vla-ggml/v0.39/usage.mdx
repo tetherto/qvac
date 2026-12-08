@@ -1,0 +1,61 @@
+---
+title: "Key Features"
+description: Use @qvac/vla-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/vla-ggml`. See [Installation](/packages/vla-ggml/v0.39#installation).
+
+## Key Features
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { VlaModel, preprocessImage, padState } = require('@qvac/vla-ggml')
+
+const model = new VlaModel({
+  files: { model: ['/path/to/smolvla-libero-vision-q8.gguf'] },
+  opts: { stats: true } // populate per-stage timings on the response
+})
+await model.load() // backend defaults to 'auto' (GPU when available, CPU otherwise)
+
+const { hparams } = model
+const size = hparams.visionImageSize // 512
+
+// Note: `imgWidth` and `imgHeight` passed to `model.run` MUST equal
+// `hparams.visionImageSize`. Resize / letterbox up front with
+// `preprocessImage(..., { size })`; the addon rejects mismatches.
+const front = preprocessImage(frontPixels, frontW, frontH, { size })
+const wrist = preprocessImage(wristPixels, wristW, wristH, { size })
+
+const tokens = new Int32Array(hparams.tokenizerMaxLength)
+const mask = new Uint8Array(hparams.tokenizerMaxLength)
+// ... tokenize the instruction with SmolVLM2 tokenizer (consumer-side) ...
+
+const state = padState(robotEefAndGripperState, hparams.maxStateDim)
+const noise = new Float32Array(hparams.chunkSize * hparams.maxActionDim)
+crypto.getRandomValues(new Uint8Array(noise.buffer)) // or your seeded prior
+
+const response = await model.run({
+  images: [front, wrist],
+  imgWidth: size,
+  imgHeight: size,
+  state,
+  tokens,
+  mask,
+  noise
+})
+const { actions, stats } = await response.await()
+// actions: Float32Array, length = chunkSize * actionDim (50 × 7 by default)
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

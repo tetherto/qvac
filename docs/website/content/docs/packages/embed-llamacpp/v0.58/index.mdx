@@ -1,0 +1,66 @@
+---
+title: embed-llamacpp
+sidebarTitle: Overview
+description: "bert addon for qvac"
+---
+
+<Callout type="warn">You are reading v0.58. The current line is v0.60.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/embed-llamacpp` | npm | v0.58 | platform | Inference engine | shipped |
+
+## Overview
+
+This native C++ addon, built using the `Bare` Runtime, simplifies running text embedding models to enable efficient generation of high-quality contextual text embeddings. It provides an easy interface to load, execute, and manage embedding model instances.
+
+`@qvac/embed-llamacpp` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/embed-llamacpp@0.58
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/embed-llamacpp
+```
+
+## Quickstart
+
+```js
+const path = require('bare-path')
+
+const args = {
+  files: { model: [path.join(dirPath, modelName)] },
+  config: {
+    device: 'gpu',
+    gpu_layers: '99',
+    batch_size: '1024',
+    ctx_size: '512'
+  },
+  logger: console,
+  opts: { stats: true }
+}
+```

@@ -1,0 +1,31 @@
+---
+title: "defineSystem"
+description: "Declare the agents and channels of a system."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/compose`.</Callout>
+
+## Signature
+
+```ts
+function defineSystem(spec: SystemSpec): System;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `spec.agents` | `Record<string, Agent>` | Yes | The agents, by name. |
+| `spec.channels` | `[string, string][]` | No | The channels between agents. |
+
+## Returns
+
+A [`System`](./system).
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

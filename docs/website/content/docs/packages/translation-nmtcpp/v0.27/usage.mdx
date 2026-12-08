@@ -1,0 +1,35 @@
+---
+title: "Supported Platforms"
+description: Use @qvac/translation-nmtcpp for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/translation-nmtcpp`. See [Installation](/packages/translation-nmtcpp/v0.27#installation).
+
+## Supported Platforms
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const model = new TranslationNmtcpp({
+  files: { model: './models/ggml-indictrans2-en-indic-dist-200M.bin' },
+  params: {
+    srcLang: 'eng_Latn',   // Source language (ISO 15924 code)
+    dstLang: 'hin_Deva'    // Target language (ISO 15924 code)
+  },
+  config: {
+    modelType: TranslationNmtcpp.ModelTypes.IndicTrans
+  }
+})
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

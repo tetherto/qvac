@@ -1,0 +1,59 @@
+---
+title: logging
+sidebarTitle: Overview
+description: "`logging` wraps any logger you supply and normalizes the interface."
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/logging` | npm | v0.2 | platform | Leaf utilities | shipped |
+
+## Overview
+
+`logging` wraps any logger you supply and normalizes the interface.
+
+`@qvac/logging` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/logging@0.2
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/logging
+```
+
+## Quickstart
+
+```js
+console.log(QvacLogger.LOG_LEVELS)
+// {
+//   OFF:   'off',
+//   ERROR: 'error',
+//   WARN:  'warn',
+//   INFO:  'info',
+//   DEBUG: 'debug'
+// }
+```

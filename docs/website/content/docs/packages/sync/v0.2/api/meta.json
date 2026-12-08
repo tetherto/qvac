@@ -1,0 +1,7 @@
+{
+  "title": "API reference",
+  "pages": [
+    "createsync",
+    "syncstore"
+  ]
+}

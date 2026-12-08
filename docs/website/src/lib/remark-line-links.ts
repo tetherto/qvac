@@ -167,8 +167,10 @@ export function resolveLink(
   const first = rest.split('/')[1] ?? ''
   if (namesALine(first)) return url
 
-  const segment =
+  const resolved =
     target.path === `/${line.collection}` ? line.segment : dependencySegment(target, line.dependencies)
+  // MOCK: no CDN aliases in the mock; `latest` resolves to the current line.
+  const segment = resolved === LATEST ? (target.versions.find((entry) => entry.current)?.version ?? resolved) : resolved
 
   // A link to the collection lands on the line's index, whose last segment
   // carries the dot. The CDN reads that as a file request, so it reaches the

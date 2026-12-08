@@ -1,0 +1,9 @@
+{
+  "title": "qdrant-provider",
+  "pages": [
+    "index",
+    "usage",
+    "---Reference---",
+    "api"
+  ]
+}

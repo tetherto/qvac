@@ -1,0 +1,35 @@
+---
+title: "Gateway"
+description: "A running gateway: listen, mount, close."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/gateway`.</Callout>
+
+## Signature
+
+```ts
+interface Gateway {
+  listen(): Promise<void>;
+  handler(): RequestHandler;
+  url: string;
+  close(): Promise<void>;
+}
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `—` | `—` | — | The methods take no parameters. |
+
+## Returns
+
+`listen()` resolves when the gateway accepts requests.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

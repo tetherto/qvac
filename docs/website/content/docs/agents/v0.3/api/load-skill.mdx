@@ -1,0 +1,30 @@
+---
+title: "loadSkill"
+description: "Load a skill bundle from a folder or a registry."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/agents`.</Callout>
+
+## Signature
+
+```ts
+function loadSkill(source: string | URL): Promise<Skill>;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `source` | `string | URL` | Yes | A folder holding `SKILL.md`, or a registry URL. |
+
+## Returns
+
+A `Promise` resolving to a `Skill`.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

@@ -1,0 +1,37 @@
+---
+title: "Harness"
+description: "A harness: start and resume sessions."
+titleStyle: code
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+<Callout type="info">Generated from the public types of `@qvac/harness`.</Callout>
+
+## Signature
+
+```ts
+interface Harness {
+  start(agent: Agent, options?: SessionOptions): Promise<Session>;
+  resume(id: string): Promise<Session>;
+  close(): Promise<void>;
+}
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `agent` | `Agent` | Yes | The agent to run. |
+| `options.id` | `string` | No | The session id. |
+
+## Returns
+
+`start()` and `resume()` resolve to a [`Session`](./session).
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

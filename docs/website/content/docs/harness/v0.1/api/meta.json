@@ -1,0 +1,8 @@
+{
+  "title": "API reference",
+  "pages": [
+    "create-harness",
+    "harness",
+    "session"
+  ]
+}

@@ -1,0 +1,88 @@
+---
+title: error
+sidebarTitle: Overview
+description: "Base error handling library for QVAC"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/error` | npm | v0.2 | platform | Leaf utilities | shipped |
+
+## Overview
+
+This library provides standardized error handling capabilities for all QVAC libraries. It ensures consistency in error reporting, serialization, and handling across the entire QVAC ecosystem.
+
+`@qvac/error` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/error@0.2
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/error
+```
+
+## Quickstart
+
+```js
+import { QvacErrorBase, addCodes } from '@qvac/error'
+
+// Create your own error class extending the base
+class QvacErrorCustom extends QvacErrorBase {}
+
+// Example codes only: reserve your package's range before using real codes.
+const ERR_CODES = Object.freeze({
+  VALIDATION_ERROR: 1000,
+  CONNECTION_ERROR: 1001,
+  TIMEOUT_ERROR: 1002
+})
+
+// Register your error codes and their messages
+addCodes({
+  [ERR_CODES.VALIDATION_ERROR]: {
+    name: 'VALIDATION_ERROR',
+    message: (...field) => `Validation failed for field: ${field}`
+  },
+  [ERR_CODES.CONNECTION_ERROR]: {
+    name: 'CONNECTION_ERROR',
+    message: 'Failed to establish connection'
+  },
+  [ERR_CODES.TIMEOUT_ERROR]: {
+    name: 'TIMEOUT_ERROR',
+    message: (timeout) => `Operation timed out after ${timeout}ms`
+  }
+})
+
+// Using your custom errors
+try {
+  // Some operation that fails
+  throw new QvacErrorCustom({ code: ERR_CODES.VALIDATION_ERROR, adds: 'username' })
+} catch (error) {
+  console.error(error.message) // "Validation failed for field: username"
+  console.error(error.code) // 1000
+  console.error(error.name) // "VALIDATION_ERROR"
+}
+```

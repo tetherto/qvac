@@ -1,0 +1,22 @@
+---
+title: "Long-term memory"
+description: "Store facts an agent recalls across sessions."
+---
+
+## Create a store
+
+```ts
+import { createSync } from '@qvac/sync'
+
+// @qvac/sync implements the DurableStatePort on personal devices.
+const store = await createSync({ dir: './memory' })
+const agent = await createAgent({ model, instructions, memory: { store } })
+```
+
+## Recall
+
+The agent embeds each input and recalls the closest facts before it calls the model.
+
+## Forget
+
+Call `store.forget(id)` to delete one fact.

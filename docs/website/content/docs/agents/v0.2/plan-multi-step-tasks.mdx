@@ -1,0 +1,22 @@
+---
+title: "Plan multi-step tasks"
+description: "Let an agent plan and execute a task in steps."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Enable planning
+
+Set `planning: true`. The agent writes a plan before it acts and revises it after each tool result.
+
+```ts
+const agent = await createAgent({ model, instructions, tools, planning: true })
+```
+
+## Limit the steps
+
+Set `maxSteps`. The agent stops and returns the partial result when it reaches the limit.
+
+## Read the plan
+
+Read `result.plan` after the run. Each entry holds the step, the tool, and the outcome.

@@ -1,0 +1,20 @@
+---
+title: "Conversation memory"
+description: "Keep the turns of a conversation across runs."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Enable conversation memory
+
+```ts
+const agent = await createAgent({ model, instructions, memory: { conversation: true } })
+```
+
+## Limit the window
+
+Set `memory.window` to the number of turns the agent keeps in context. Older turns are summarized.
+
+## Clear the memory
+
+Call `agent.memory.clear()`.

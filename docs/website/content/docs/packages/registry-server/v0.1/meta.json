@@ -1,0 +1,9 @@
+{
+  "title": "registry-server",
+  "pages": [
+    "index",
+    "usage",
+    "---Reference---",
+    "api"
+  ]
+}

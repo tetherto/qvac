@@ -1,0 +1,33 @@
+---
+title: "Usage"
+description: Use @qvac/langdetect-text for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/langdetect-text`. See [Installation](/packages/langdetect-text/v0.1#installation).
+
+## Usage
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const LangDetect = require("@qvac/langdetect-text");
+
+const langDetect = new LangDetect();
+
+const text = "This is a sample text.";
+
+const lang = langDetect.detectOne(text);
+const langs = langDetect.detectMultiple(text, 3);
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

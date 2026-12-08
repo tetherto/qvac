@@ -1,0 +1,9 @@
+{
+  "title": "API reference",
+  "pages": [
+    "fitparams",
+    "fitparamsasync",
+    "parsefitprocessrequest",
+    "encodefitprocessresponse"
+  ]
+}

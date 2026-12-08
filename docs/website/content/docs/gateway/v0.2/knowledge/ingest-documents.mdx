@@ -1,0 +1,16 @@
+---
+title: "Ingest documents"
+description: "Add documents to the team knowledge."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Upload
+
+```bash
+curl -F file=@handbook.pdf https://gateway.example.com/v1/knowledge/documents
+```
+
+## Sync a folder
+
+Set `knowledge.sources` to a folder, an S3 bucket, or a Git repository. The gateway ingests changes every hour.

@@ -1,0 +1,35 @@
+---
+title: "System"
+description: "A declared system: start it on a topic."
+titleStyle: code
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+<Callout type="info">Generated from the public types of `@qvac/compose`.</Callout>
+
+## Signature
+
+```ts
+interface System {
+  start(options: StartOptions): Promise<RunningSystem>;
+}
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options.topic` | `string` | Yes | The swarm topic. |
+| `options.placement` | `Placement` | No | Which device runs which agent. |
+
+## Returns
+
+A `Promise` resolving to a [`RunningSystem`](./running-system).
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

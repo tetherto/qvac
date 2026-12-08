@@ -1,0 +1,20 @@
+---
+title: "Troubleshooting"
+description: "Fix the problems systems most often meet."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Peers: no peer is found
+
+### Situation
+
+`running.peers` stays empty.
+
+### Cause
+
+The devices joined different topics, or a firewall blocks UDP.
+
+### Solution
+
+Use the same `topic` on every device. Allow UDP.

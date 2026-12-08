@@ -1,0 +1,54 @@
+---
+title: "Usage"
+description: Use @qvac/ocr-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/ocr-ggml`. See [Installation](/packages/ocr-ggml/v0.34#installation).
+
+## Usage
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { OcrGgml } = require('@qvac/ocr-ggml')
+
+const ocr = new OcrGgml({
+  params: {
+    pathDetector: '/abs/path/craft_mlt_25k.gguf',
+    pathRecognizer: '/abs/path/english_g2.gguf',
+    langList: ['en'],
+    magRatio: 1.5
+  },
+  opts: { stats: true }
+})
+
+await ocr.load()
+
+const response = await ocr.run({
+  path: '/abs/path/photo.jpg',
+  options: { paragraph: false }
+})
+
+response.onUpdate(rows => {
+  for (const [box, text, conf] of rows) {
+    console.log(`[${conf.toFixed(2)}] ${text}`, box)
+  }
+})
+
+await response.await() // resolves with the full output rows
+console.log(response.stats) // RuntimeStats (populated when opts.stats: true)
+
+await ocr.unload()
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

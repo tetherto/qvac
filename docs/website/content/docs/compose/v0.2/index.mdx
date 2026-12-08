@@ -1,0 +1,77 @@
+---
+title: "Compose"
+description: "@qvac/compose is the composition root of a QVAC app: one lifecycle and one facade over agents, harnesses, providers, and peers."
+sidebarTitle: Overview
+icon: House
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+| Package | Registry | Kind | Layer | Status |
+| --- | --- | --- | --- | --- |
+| `@qvac/compose` | npm | product | Composition | POC |
+
+## Overview
+
+`@qvac/compose` is the composition root of a QVAC app: one lifecycle and one facade over agents, harnesses, providers, and peers. A system declares its agents, how they talk, and which devices they run on. Agents on different devices talk peer to peer; no server sits between them.
+
+## How it works
+
+A system is a graph. Each node is an agent inside a harness; each edge is a channel. Compose starts every node in one lifecycle, wires the providers of the consumer stack, connects the channels over the P2P mesh of `@qvac/sync`, and routes messages and skills between them.
+
+Compose is the consumer-stack composition root. On servers, the team stack uses the Gateway instead, which exposes the same core behind one API.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux, macOS, Windows, Android, iOS |
+| Depends on | `@qvac/agents` 0.3, `@qvac/harness` 0.3, `@qvac/sync` 0.2 |
+
+
+
+## Limitations
+
+- A system spans devices on the same swarm topic only.
+- Messages are not persisted. Use a harness store to keep sessions.
+
+## Installation
+
+### Prerequisites
+
+1. Install `@qvac/agents` and `@qvac/harness`.
+2. Define the agents of the system.
+
+### Install
+
+```bash
+npm install @qvac/compose
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/compose
+```
+
+## Quickstart
+
+```ts
+import { defineSystem } from '@qvac/compose'
+
+const system = defineSystem({
+  agents: { researcher, writer },
+  channels: [['researcher', 'writer']],
+})
+
+const running = await system.start({ topic: 'newsroom' })
+const answer = await running.ask('writer', 'Write a brief on local AI')
+console.log(answer.text)
+```
+
+Expected output:
+
+```text
+Local AI runs models on the device that holds the data...
+```

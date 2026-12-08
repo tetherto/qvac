@@ -1,0 +1,46 @@
+---
+title: "Contents"
+description: Use @qvac/bci-whispercpp for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/bci-whispercpp`. See [Installation](/packages/bci-whispercpp/v0.16#installation).
+
+## Contents
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const BCIWhispercpp = require('@qvac/bci-whispercpp')
+const { flattenSegments } = require('@qvac/bci-whispercpp/util')
+
+async function main () {
+  // bci-embedder.bin must sit next to the model file
+  const bci = new BCIWhispercpp(
+    { files: { model: './models/ggml-bci-windowed.bin' } },
+    { whisperConfig: { language: 'en', temperature: 0.0 } }
+  )
+
+  try {
+    await bci.load()
+    const response = await bci.transcribeFile('./signal.bin')
+    const segments = flattenSegments(await response.await())
+    console.log(segments.map((s) => s.text).join('').trim())
+  } finally {
+    await bci.destroy()
+  }
+}
+
+main().catch(console.error)
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

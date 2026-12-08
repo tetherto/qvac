@@ -1,0 +1,20 @@
+---
+title: "Permissions"
+description: "Ask a person before an agent runs a sensitive tool."
+---
+
+## Declare the policy
+
+```ts
+permissions: { allow: ['read-file'], ask: ['shell', 'send-email'], deny: ['delete-file'] }
+```
+
+## Answer a request
+
+Handle the `permission` event. Call `approve()` or `deny()`.
+
+```ts
+session.on('permission', (request) => {
+  request.tool === 'shell' ? request.approve() : request.deny()
+})
+```

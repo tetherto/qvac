@@ -1,0 +1,38 @@
+---
+title: "Supported platforms"
+description: Use @qvac/embed-llamacpp for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/embed-llamacpp`. See [Installation](/packages/embed-llamacpp/v0.60#installation).
+
+## Supported platforms
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const path = require('bare-path')
+
+const args = {
+  files: { model: [path.join(dirPath, modelName)] },
+  config: {
+    device: 'gpu',
+    gpu_layers: '99',
+    batch_size: '1024',
+    ctx_size: '512'
+  },
+  logger: console,
+  opts: { stats: true }
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

@@ -1,0 +1,16 @@
+---
+title: "Single sign-on"
+description: "Sign users in with your identity provider."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Configure OIDC
+
+```ts
+auth: { oidc: { issuer: 'https://login.example.com', clientId: 'qvac-gateway' } }
+```
+
+## Map groups to roles
+
+Set `auth.roles` to map identity-provider groups to gateway roles.

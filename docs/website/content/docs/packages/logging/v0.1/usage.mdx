@@ -1,0 +1,33 @@
+---
+title: "Usage"
+description: Use @qvac/logging for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/logging`. See [Installation](/packages/logging/v0.1#installation).
+
+## Usage
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+console.log(QvacLogger.LOG_LEVELS)
+// {
+//   OFF:   'off',
+//   ERROR: 'error',
+//   WARN:  'warn',
+//   INFO:  'info',
+//   DEBUG: 'debug'
+// }
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

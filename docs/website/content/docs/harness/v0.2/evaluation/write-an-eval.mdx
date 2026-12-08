@@ -1,0 +1,23 @@
+---
+title: "Write an eval"
+description: "Score an agent against a dataset."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Declare the eval
+
+```ts
+import { defineEval } from '@qvac/harness/eval'
+
+export default defineEval({
+  dataset: './cases.jsonl',
+  grader: 'exact-match',
+})
+```
+
+## Run it
+
+```bash
+npx qvac-harness eval ./evals/summaries.eval.ts
+```

@@ -1,0 +1,25 @@
+---
+title: "Define a tool"
+description: "Declare a tool with a JSON schema and a function."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Declare the tool
+
+```ts
+const weather = defineTool({
+  name: 'weather',
+  description: 'Current weather for a city',
+  input: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+  run: async ({ city }) => fetchWeather(city),
+})
+```
+
+## Validate the input
+
+The agent validates the model's input against `input` before it calls `run`. An invalid input returns an error to the model, which retries.
+
+## Return the result
+
+Return a string or a JSON-serializable value. The agent passes it back to the model.

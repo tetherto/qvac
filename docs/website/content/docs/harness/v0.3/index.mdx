@@ -1,0 +1,83 @@
+---
+title: "Harness"
+description: "@qvac/harness is ready-to-run execution for agents."
+sidebarTitle: Overview
+icon: House
+---
+
+| Package | Registry | Kind | Layer | Status |
+| --- | --- | --- | --- | --- |
+| `@qvac/harness` | npm | product | Execution | POC |
+
+## Overview
+
+`@qvac/harness` is ready-to-run execution for agents. A harness gives each agent a session, a sandbox, and a permission policy, wires its ports to providers, records every step, and evaluates the results. The consumer stack and the team stack share the same harness, unchanged.
+
+## How it works
+
+A harness wraps an agent. It starts a session, routes every tool call through the sandbox and the permission policy, and writes each step to a trace. The agent does not change; the harness decides what the agent can reach.
+
+The harness connects the agent to the providers layer through three ports:
+
+| Port | Consumer stack | Team stack |
+| --- | --- | --- |
+| `DurableStatePort` | `@qvac/sync` | Records and blobs (planned) |
+| `CompletionPort` | Inference provider (SDK) | Inference provider (SDK) |
+| `CapabilityProviderPort` | `@qvac/rag` 2.0 | Qdrant provider |
+
+A supervisor owns the process lifecycle. Use an external one, or the QVAC one.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux, macOS, Windows, Android, iOS |
+| Depends on | `@qvac/agents` 0.3 or later |
+
+
+
+## Limitations
+
+- The sandbox isolates the file system and the network, not the CPU or memory.
+- One harness runs on one device. Use Compose to span devices.
+
+## Installation
+
+### Prerequisites
+
+1. Install `@qvac/agents`.
+2. Define an agent. See the Agents collection.
+
+### Install
+
+```bash
+npm install @qvac/harness
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/harness
+```
+
+## Quickstart
+
+```ts
+import { createHarness } from '@qvac/harness'
+
+const harness = await createHarness({
+  sandbox: { files: ['./workspace'], network: 'deny' },
+  permissions: { ask: ['shell'] },
+})
+
+const session = await harness.start(agent)
+const result = await session.run('Clean the CSV files in ./workspace')
+console.log(result.text, session.trace.length)
+```
+
+Expected output:
+
+```text
+Cleaned 3 files. 12
+```

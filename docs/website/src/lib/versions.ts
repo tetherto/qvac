@@ -26,6 +26,9 @@ import { parseVersionsFile, type VersionsFile } from './versions-file'
 import sdkVersions from '../../versions/sdk.json'
 import cliVersions from '../../versions/cli.json'
 import ragVersions from '../../versions/rag.json'
+// MOCK: the software the ecosystem mock adds — dummy products and the
+// Packages catalog. Lines are committed folders, never materialized.
+import mockCatalog from '../../versions/mock/catalog.json'
 
 /** Every versions file, by file name. */
 const VERSIONS_FILES: Readonly<Record<string, unknown>> = {
@@ -113,7 +116,34 @@ export function documentedSoftwareFrom(
     .map(({ declaration }) => toDocumentedSoftware(declaration));
 }
 
-export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = documentedSoftwareFrom();
+/** MOCK: one catalog row — every package the Packages collection lists. */
+export interface MockPackage {
+  name: string;
+  package: string;
+  registry: 'npm' | 'PyPI' | 'Maven';
+  kind: DocumentedSoftwareKind;
+  description: string;
+  path: `/${string}`;
+  /** Lines with committed mock content, newest first. Empty for a row that departs to a real collection. */
+  lines: VersionNumber[];
+}
+
+export const MOCK_PACKAGES: readonly MockPackage[] = mockCatalog as MockPackage[];
+
+const MOCK_SOFTWARE: readonly DocumentedSoftware[] = MOCK_PACKAGES
+  .filter((entry) => entry.lines.length > 0)
+  .map((entry) => ({
+    package: entry.package,
+    kind: entry.kind,
+    path: entry.path,
+    versions: entry.lines.map((version, index) => ({ version, folder: version, current: index === 0 })),
+    retired: [],
+  }));
+
+export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = [
+  ...documentedSoftwareFrom(),
+  ...MOCK_SOFTWARE,
+];
 
 /**
  * True when the folder is written as a Fumadocs folder group. No line folder

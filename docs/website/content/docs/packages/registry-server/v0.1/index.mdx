@@ -1,0 +1,67 @@
+---
+title: registry-server
+sidebarTitle: Overview
+description: "QVAC Registry server: exposes replication endpoints and lifecycle scripts for bare/pear"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/registry-server` | npm | v0.1 | platform | Tooling | shipped |
+
+## Overview
+
+Distributed model registry for QVAC. Download AI models for local inference, or contribute new models to the registry.
+
+`@qvac/registry-server` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/registry-server@0.1
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/registry-server
+```
+
+## Quickstart
+
+```js
+const { QVACRegistryClient } = require('@qvac/registry-client')
+
+const client = new QVACRegistryClient({
+  registryCoreKey: process.env.QVAC_REGISTRY_CORE_KEY
+})
+
+// List all available models
+const models = await client.findModels({})
+console.log('Available models:', models)
+
+// Download a model
+const result = await client.downloadModel('hf/ggml-tiny.bin', 'hf', {
+  outputFile: './whisper-tiny.ggml'
+})
+
+await client.close()
+```

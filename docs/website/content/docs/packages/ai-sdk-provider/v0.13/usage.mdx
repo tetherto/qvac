@@ -1,0 +1,41 @@
+---
+title: "Quickstart"
+description: Use @qvac/ai-sdk-provider for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/ai-sdk-provider`. See [Installation](/packages/ai-sdk-provider/v0.13#installation).
+
+## Quickstart
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+import { createQvac } from '@qvac/ai-sdk-provider'
+import { streamText } from 'ai'
+
+const qvac = createQvac({
+  baseURL: 'http://127.0.0.1:11435/v1', // match your `qvac serve` port
+  apiKey: process.env.QVAC_API_KEY // must match the serve's --api-key value
+})
+
+const { textStream } = streamText({
+  model: qvac('qwen3-600m'),
+  prompt: 'Write a haiku about local-first AI.'
+})
+
+for await (const chunk of textStream) {
+  process.stdout.write(chunk)
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

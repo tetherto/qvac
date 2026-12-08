@@ -1,0 +1,38 @@
+---
+title: "RunningSystem"
+description: "A started system: ask, broadcast, stop."
+titleStyle: code
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+<Callout type="info">Generated from the public types of `@qvac/compose`.</Callout>
+
+## Signature
+
+```ts
+interface RunningSystem {
+  ask(agent: string, input: string): Promise<RunResult>;
+  broadcast(input: string): Promise<void>;
+  peers: Peer[];
+  stop(): Promise<void>;
+}
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `agent` | `string` | Yes | The agent to ask. |
+| `input` | `string` | Yes | The message. |
+
+## Returns
+
+`ask()` resolves to a `RunResult`.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

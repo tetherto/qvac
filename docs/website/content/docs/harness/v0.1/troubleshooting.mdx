@@ -1,0 +1,20 @@
+---
+title: "Troubleshooting"
+description: "Fix the problems harnesses most often meet."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Sandbox: a tool fails with EACCES
+
+### Situation
+
+A tool that reads a file fails with `EACCES`.
+
+### Cause
+
+The path is outside `sandbox.files`.
+
+### Solution
+
+Add the folder to `sandbox.files`.

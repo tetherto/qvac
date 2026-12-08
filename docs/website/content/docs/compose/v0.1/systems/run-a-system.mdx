@@ -1,0 +1,20 @@
+---
+title: "Run a system"
+description: "Start a system and send it work."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Start
+
+```ts
+const running = await system.start({ topic: 'build-team' })
+```
+
+## Ask an agent
+
+Call `running.ask(name, input)`. The agent can delegate over its channels.
+
+## Stop
+
+Call `running.stop()`. Compose ends every harness session.

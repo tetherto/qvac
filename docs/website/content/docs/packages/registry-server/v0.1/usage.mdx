@@ -1,0 +1,41 @@
+---
+title: "For Users"
+description: Use @qvac/registry-server for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/registry-server`. See [Installation](/packages/registry-server/v0.1#installation).
+
+## For Users
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { QVACRegistryClient } = require('@qvac/registry-client')
+
+const client = new QVACRegistryClient({
+  registryCoreKey: process.env.QVAC_REGISTRY_CORE_KEY
+})
+
+// List all available models
+const models = await client.findModels({})
+console.log('Available models:', models)
+
+// Download a model
+const result = await client.downloadModel('hf/ggml-tiny.bin', 'hf', {
+  outputFile: './whisper-tiny.ggml'
+})
+
+await client.close()
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

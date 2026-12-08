@@ -1,0 +1,19 @@
+---
+title: "Serve models"
+description: "Choose the models the gateway serves."
+---
+
+## Declare the models
+
+```ts
+export default {
+  models: [
+    { id: 'QWEN3_4B_INST_Q4_K_M', roles: ['member'] },
+    { id: 'GPT_OSS_20B_Q4_K_M', roles: ['admin'] },
+  ],
+}
+```
+
+## Restrict by role
+
+`roles` lists who can use a model. A user without the role does not see it in QV.AC.

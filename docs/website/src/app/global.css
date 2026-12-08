@@ -464,3 +464,15 @@
   }
 }
 
+
+/* MOCK: the site footer sits after the docs grid, so near the bottom the
+   sticky sidebar slides up; keep the header above it. */
+#nd-subnav {
+  z-index: 30;
+}
+
+/* MOCK: a page with no table of contents (the Packages catalog) gives the
+   TOC column to its content, so wide tables fit without scrolling. */
+#nd-notebook-layout:not(:has(#nd-toc)) {
+  --fd-toc-width: 0px !important;
+}

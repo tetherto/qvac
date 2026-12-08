@@ -1,0 +1,32 @@
+---
+title: "defineTool"
+description: "Declare a tool the agent can call."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/agents`.</Callout>
+
+## Signature
+
+```ts
+function defineTool<I, O>(spec: ToolSpec<I, O>): Tool<I, O>;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `spec.name` | `string` | Yes | The name the model calls the tool by. |
+| `spec.input` | `JSONSchema` | Yes | The schema of the tool input. |
+| `spec.run` | `(input: I) => Promise<O>` | Yes | The function that runs the tool. |
+
+## Returns
+
+A `Tool` you pass to `createAgent()`.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

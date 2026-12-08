@@ -1,0 +1,60 @@
+---
+title: diffusion-cpp
+sidebarTitle: Overview
+description: "stable-diffusion.cpp addon for qvac image/video generation"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/diffusion-cpp` | npm | v0.38 | platform | Inference engine | shipped |
+
+## Overview
+
+Native C++ addon for image, video, interactive world-walk, and ESRGAN
+inference through
+[qvac-ext-stable-diffusion.cpp](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp),
+built for the Bare Runtime.
+
+`@qvac/diffusion-cpp` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/diffusion-cpp@0.38
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/diffusion-cpp
+```
+
+## Quickstart
+
+```js
+const files = {
+  model: '/absolute/models/moss-image/moss_image_sft_bf16.safetensors',
+  llm: '/absolute/models/moss-image/Qwen3.5-9B-Q4_K_M.gguf',
+  vae: '/absolute/models/moss-image/flux2-vae_small.safetensors',
+  tokenizer: '/absolute/models/moss-image/tokenizer.json'
+}
+```

@@ -1,0 +1,22 @@
+{
+  "title": "Harness",
+  "description": "Run, observe, and evaluate agents in a controlled harness",
+  "root": true,
+  "pages": [
+    "---Getting started---",
+    "index",
+    "---Sessions---",
+    "...sessions",
+    "---Sandbox---",
+    "...sandbox",
+    "permissions",
+    "connect-providers",
+    "---Observability---",
+    "...observability",
+    "---Evaluation---",
+    "...evaluation",
+    "---Reference---",
+    "api",
+    "troubleshooting"
+  ]
+}

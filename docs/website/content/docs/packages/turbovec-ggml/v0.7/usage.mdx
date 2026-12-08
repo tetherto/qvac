@@ -1,0 +1,35 @@
+---
+title: "Usage"
+description: Use @qvac/turbovec-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/turbovec-ggml`. See [Installation](/packages/turbovec-ggml/v0.7#installation).
+
+## Usage
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const IdMapIndex = require('@qvac/turbovec-ggml')
+
+const index = new IdMapIndex({ dim: 768, storage: 'turbovec-q4' })
+try {
+  await index.addWithIds(vectors, new BigUint64Array([1n, 2n]))
+  await index.prepare()
+  const { ids, scores } = await index.search(query, 2)
+} finally {
+  await index.dispose()
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

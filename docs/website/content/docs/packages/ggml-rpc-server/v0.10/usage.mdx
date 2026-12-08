@@ -1,0 +1,35 @@
+---
+title: "Errors"
+description: Use @qvac/ggml-rpc-server for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/ggml-rpc-server`. See [Installation](/packages/ggml-rpc-server/v0.10#installation).
+
+## Errors
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { startRpcServer } = require('@qvac/ggml-rpc-server')
+
+const server = await startRpcServer({ device: 'Vulkan0' })
+
+try {
+  console.log(server.url)
+  console.log(server.rdmaCapable)
+} finally {
+  await server.stop()
+}
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

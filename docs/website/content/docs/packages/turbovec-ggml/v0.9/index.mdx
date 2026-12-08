@@ -1,0 +1,63 @@
+---
+title: turbovec-ggml
+sidebarTitle: Overview
+description: "CPU vector index with TurboVec quantization for qvac"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/turbovec-ggml` | npm | v0.9 | platform | Providers | shipped |
+
+## Overview
+
+`IdMapIndex` is a CPU vector index with stable unsigned 64-bit IDs.
+It stores vectors as full `f32`, generic `q8`/`q4` quantized codes, or
+TurboVec `q4`/`q3`/`q2` codes searched directly in their quantized form.
+
+`@qvac/turbovec-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/turbovec-ggml@0.9
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/turbovec-ggml
+```
+
+## Quickstart
+
+```js
+const IdMapIndex = require('@qvac/turbovec-ggml')
+
+const index = new IdMapIndex({ dim: 768, storage: 'turbovec-q4' })
+try {
+  await index.addWithIds(vectors, new BigUint64Array([1n, 2n]))
+  await index.prepare()
+  const { ids, scores } = await index.search(query, 2)
+} finally {
+  await index.dispose()
+}
+```

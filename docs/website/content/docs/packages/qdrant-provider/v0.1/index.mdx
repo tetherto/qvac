@@ -1,0 +1,56 @@
+---
+title: qdrant-provider
+sidebarTitle: Overview
+description: "The team-stack vector store: a CapabilityProviderPort provider backed by Qdrant."
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/qdrant-provider` | npm | v0.1 | platform | Providers | POC |
+
+## Overview
+
+The team-stack vector store: a CapabilityProviderPort provider backed by Qdrant.
+
+`@qvac/qdrant-provider` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/qdrant-provider@0.1
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/qdrant-provider
+```
+
+## Quickstart
+
+```js
+import { createQdrantProvider } from '@qvac/qdrant-provider'
+
+// Create an instance with the default options.
+const instance = await createQdrantProvider({})
+console.log('ready', instance)
+```

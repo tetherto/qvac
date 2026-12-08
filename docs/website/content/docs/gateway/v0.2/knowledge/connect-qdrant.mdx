@@ -1,0 +1,16 @@
+---
+title: "Connect Qdrant"
+description: "Store the team's knowledge in Qdrant."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Configure the provider
+
+```ts
+knowledge: { provider: 'qdrant', url: process.env.QDRANT_URL, apiKey: process.env.QDRANT_API_KEY }
+```
+
+## Check the connection
+
+Open the admin console. **Knowledge** shows the collection count.

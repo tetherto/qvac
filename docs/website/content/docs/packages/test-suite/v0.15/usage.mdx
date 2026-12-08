@@ -1,0 +1,36 @@
+---
+title: "Features"
+description: Use @qvac/test-suite for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/test-suite`. See [Installation](/packages/test-suite/v0.15#installation).
+
+## Features
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+// tests/test-definitions.ts
+import type { TestDefinition } from '@qvac/test-suite'
+
+export const tests: TestDefinition[] = [
+  {
+    testId: 'api-create-user',
+    params: { name: 'John', email: 'john@example.com' },
+    expectation: { validation: 'type', expectedType: 'string' },
+    metadata: { category: 'api', estimatedDurationMs: 5000 }
+  }
+]
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

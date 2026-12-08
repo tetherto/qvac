@@ -1,0 +1,9 @@
+{
+  "title": "API reference",
+  "pages": [
+    "mapaddonevent",
+    "readimagedimensions",
+    "sdinterface",
+    "esrganupscalerinterface"
+  ]
+}

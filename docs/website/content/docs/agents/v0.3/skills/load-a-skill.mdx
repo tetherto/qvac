@@ -1,0 +1,17 @@
+---
+title: "Load a skill"
+description: "Give an agent a packaged skill."
+---
+
+## Load from a folder
+
+```ts
+import { loadSkill } from '@qvac/skills'
+
+const skill = await loadSkill('./skills/invoice-reader')
+const agent = await createAgent({ model, instructions, skills: [skill] })
+```
+
+## Load from a registry
+
+Pass a registry URL instead of a folder. The agent verifies the skill's signature before it loads it.

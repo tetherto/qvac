@@ -1,0 +1,18 @@
+---
+title: "Connect over P2P"
+description: "Run agents of one system on different devices."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Place the agents
+
+Set `placement` to pin an agent to a device role.
+
+```ts
+system.start({ topic, placement: { coder: 'desktop', reviewer: 'mobile' } })
+```
+
+## Encrypt the channels
+
+Channels are end-to-end encrypted by the transport. No setting is needed.

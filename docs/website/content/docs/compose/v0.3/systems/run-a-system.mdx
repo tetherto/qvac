@@ -1,0 +1,18 @@
+---
+title: "Run a system"
+description: "Start a system and send it work."
+---
+
+## Start
+
+```ts
+const running = await system.start({ topic: 'build-team' })
+```
+
+## Ask an agent
+
+Call `running.ask(name, input)`. The agent can delegate over its channels.
+
+## Stop
+
+Call `running.stop()`. Compose ends every harness session.

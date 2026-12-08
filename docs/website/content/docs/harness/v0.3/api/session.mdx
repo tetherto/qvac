@@ -1,0 +1,35 @@
+---
+title: "Session"
+description: "One recorded run of an agent inside a harness."
+titleStyle: code
+---
+
+<Callout type="info">Generated from the public types of `@qvac/harness`.</Callout>
+
+## Signature
+
+```ts
+interface Session {
+  run(input: string): Promise<RunResult>;
+  stream(input: string): AsyncIterable<SessionEvent>;
+  trace: TraceStep[];
+  end(): Promise<void>;
+}
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | `string` | Yes | The user message. |
+
+## Returns
+
+`run()` resolves to a `RunResult`.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

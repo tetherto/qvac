@@ -1,0 +1,30 @@
+---
+title: "Usage"
+description: Use @qvac/inference-provider for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/inference-provider`. See [Installation](/packages/inference-provider/v0.2#installation).
+
+## Usage
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+import { createInferenceProvider } from '@qvac/inference-provider'
+
+// Create an instance with the default options.
+const instance = await createInferenceProvider({})
+console.log('ready', instance)
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

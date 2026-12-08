@@ -1,0 +1,51 @@
+---
+title: "Contents"
+description: Use @qvac/asr-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/asr-ggml`. See [Installation](/packages/asr-ggml/v0.14#installation).
+
+## Contents
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const model = new ASRGgml({
+  files: { model: './models/ggml-tiny.bin' },
+  config: {
+    engine: 'whisper',
+    whisperConfig: {
+      language: 'en',
+      audio_format: 's16le'   // how raw Uint8Array bytes are decoded
+    }
+  }
+})
+
+await model.load()
+
+const audioStream = fs.createReadStream('./audio.raw', { highWaterMark: 16000 })
+const response = await model.run(audioStream)
+
+// Push-based: segments arrive as whisper.cpp emits them.
+await response
+  .onUpdate((out) => {
+    for (const segment of Array.isArray(out) ? out : [out]) {
+      console.log(segment.start, '→', segment.end, segment.text)
+    }
+  })
+  .await()
+
+await model.destroy()
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

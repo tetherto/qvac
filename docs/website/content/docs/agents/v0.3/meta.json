@@ -1,0 +1,22 @@
+{
+  "title": "Agents",
+  "description": "Build local AI agents with tools, memory, and skills",
+  "root": true,
+  "pages": [
+    "---Getting started---",
+    "index",
+    "---Agents---",
+    "define-an-agent",
+    "run-an-agent",
+    "plan-multi-step-tasks",
+    "---Tools---",
+    "...tools",
+    "---Memory---",
+    "...memory",
+    "---Skills---",
+    "...skills",
+    "---Reference---",
+    "api",
+    "troubleshooting"
+  ]
+}

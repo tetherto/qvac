@@ -1,0 +1,9 @@
+{
+  "title": "test-suite",
+  "pages": [
+    "index",
+    "usage",
+    "---Reference---",
+    "api"
+  ]
+}

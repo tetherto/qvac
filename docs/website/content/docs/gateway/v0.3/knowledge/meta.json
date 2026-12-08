@@ -1,0 +1,8 @@
+{
+  "title": "Knowledge",
+  "pages": [
+    "serve-models",
+    "connect-qdrant",
+    "ingest-documents"
+  ]
+}

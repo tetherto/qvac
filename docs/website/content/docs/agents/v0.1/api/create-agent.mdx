@@ -1,0 +1,35 @@
+---
+title: "createAgent"
+description: "Create an agent from a model, instructions, and tools."
+titleStyle: code
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+<Callout type="info">Generated from the public types of `@qvac/agents`.</Callout>
+
+## Signature
+
+```ts
+function createAgent(options: AgentOptions): Promise<Agent>;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options.model` | `ModelRef` | Yes | The model the agent reasons with. |
+| `options.instructions` | `string` | Yes | The system instructions. |
+| `options.tools` | `Tool[]` | No | The tools the agent can call. |
+| `options.memory` | `MemoryStore` | No | Where the agent keeps memory. |
+
+## Returns
+
+A `Promise` resolving to an [`Agent`](./agent).
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

@@ -1,0 +1,56 @@
+---
+title: dl-hyperdrive
+sidebarTitle: Overview
+description: "Model download over Hyperdrive: resumable, verified, peer-to-peer."
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/dl-hyperdrive` | npm | v0.6 | platform | Inference engine | shipped |
+
+## Overview
+
+Model download over Hyperdrive: resumable, verified, peer-to-peer.
+
+`@qvac/dl-hyperdrive` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/dl-hyperdrive@0.6
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/dl-hyperdrive
+```
+
+## Quickstart
+
+```js
+import { createDownloader } from '@qvac/dl-hyperdrive'
+
+// Create an instance with the default options.
+const instance = await createDownloader({})
+console.log('ready', instance)
+```

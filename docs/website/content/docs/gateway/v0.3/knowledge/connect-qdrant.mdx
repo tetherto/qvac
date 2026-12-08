@@ -1,0 +1,14 @@
+---
+title: "Connect Qdrant"
+description: "Store the team's knowledge in Qdrant."
+---
+
+## Configure the provider
+
+```ts
+knowledge: { provider: 'qdrant', url: process.env.QDRANT_URL, apiKey: process.env.QDRANT_API_KEY }
+```
+
+## Check the connection
+
+Open the admin console. **Knowledge** shows the collection count.

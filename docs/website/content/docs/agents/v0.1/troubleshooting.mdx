@@ -1,0 +1,34 @@
+---
+title: "Troubleshooting"
+description: "Fix the problems agents most often meet."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Tools: the model never calls a tool
+
+### Situation
+
+The agent answers without calling any tool.
+
+### Cause
+
+The model does not support tool calling.
+
+### Solution
+
+Use a model with the `tools` capability.
+
+## Runs: the run stops early
+
+### Situation
+
+`result.stopReason` is `max-steps`.
+
+### Cause
+
+The task needs more steps than `maxSteps`.
+
+### Solution
+
+Raise `maxSteps`, or split the task.

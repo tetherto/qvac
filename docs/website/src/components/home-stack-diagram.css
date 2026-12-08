@@ -1,0 +1,141 @@
+/* MOCK: the home stack diagram. Coordinates are in stage units (680 × 460),
+   and the stage is scaled to fill the desktop viewport. */
+.hsd {
+  /* QVAC brand: the logo's #16E3C1 and the theme primary (#00AF92 light,
+     #16E3C1 dark), mixed into the page background for fills. */
+  --brand: #16e3c1;
+  --tf: color-mix(in srgb, var(--brand) 14%, var(--color-fd-background));
+  --ts: var(--color-fd-primary);
+  --tt: color-mix(in srgb, #00af92 55%, #000);
+  --te: color-mix(in srgb, var(--brand) 55%, var(--color-fd-background));
+  --tz: color-mix(in srgb, var(--brand) 38%, var(--color-fd-background));
+  --cf: #faece7; --cs: #993c1d; --ct: #712b13; --ce: #f0997b; --cz: #f5c4b3;
+  --gf: #f1efe8; --gs: #888780; --gt: #444441; --ge: #d3d1c7;
+  position: relative;
+  width: 100%;
+  margin-top: 1.5rem;
+}
+.dark .hsd {
+  /* Dark theme (the mock's target): translucent mint plates, so the layers
+     behind show through when the stack separates in depth. */
+  --tf: rgb(22 227 193 / 0.06);
+  --ts: #16e3c1;
+  --tt: #16e3c1;
+  --te: #16e3c1;
+  --tz: rgb(22 227 193 / 0.24);
+  --cf: rgb(255 138 101 / 0.1); --cs: rgb(255 138 101 / 0.75); --ct: #fff1eb; --ce: rgb(255 138 101 / 0.35); --cz: rgb(255 138 101 / 0.28);
+  --gf: rgb(255 255 255 / 0.03); --gs: rgb(255 255 255 / 0.28); --gt: #d9d9d9; --ge: rgb(255 255 255 / 0.1);
+}
+.hsd-scaler { position: absolute; left: 50%; top: 0; width: 680px; height: 460px; transform-origin: top center; }
+.hsd-scene { position: absolute; inset: 0; perspective: 1400px; }
+.hsd-plane {
+  --gap: 0px;
+  position: absolute; inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 12deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.hsd-plane.exp { --gap: 20px; }
+.hsd-frame {
+  position: absolute; box-sizing: border-box; pointer-events: none;
+  transform: translateZ(-1px);
+}
+.hsd-frame.eco { left: 12px; top: 12px; width: 656px; height: 426px; border: 1px dashed var(--gs); border-radius: 16px; opacity: 0.7; }
+.hsd-frame.stack { left: 144px; top: 30px; width: 392px; height: 367px; border: 1.5px solid var(--ts); border-radius: 12px; }
+.hsd-label {
+  position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 50%);
+  padding: 1px 10px; border-radius: 999px; white-space: nowrap;
+  font-size: 11px; font-weight: 500; letter-spacing: 0.02em;
+  background: var(--color-fd-background);
+}
+.hsd-frame.eco .hsd-label { color: var(--gt); border: 1px dashed var(--gs); }
+.hsd-frame.stack .hsd-label { color: var(--tt); background: var(--tf); border: 1px solid var(--ts); }
+.hsd-b {
+  position: absolute; box-sizing: border-box; border-radius: 6px;
+  border: 0.5px solid var(--s); border-bottom: 5px solid var(--e);
+  background: var(--f); color: var(--t);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  cursor: default; opacity: 0;
+  transform: translateY(-28px) translateZ(calc(var(--z) * var(--gap) + 60px));
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s, background-color 0.25s;
+}
+.hsd-b.in { opacity: 1; transform: translateZ(calc(var(--z) * var(--gap))); }
+.hsd-b.tl { --f: var(--tf); --s: var(--ts); --t: var(--tt); --e: var(--te); }
+.hsd-b.co { --f: var(--cf); --s: var(--cs); --t: var(--ct); --e: var(--ce); }
+.hsd-b.gr { --f: var(--gf); --s: var(--gs); --t: var(--gt); --e: var(--ge); border-style: dashed; border-bottom-style: solid; }
+.hsd-b.tl.zap { background: var(--tz); }
+.hsd-b.co.zap { background: var(--cz); }
+.hsd-b h4 { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.25; }
+.hsd-b p { margin: 2px 0 0; font-size: 11px; line-height: 1.3; opacity: 0.85; }
+.hsd-b .list { margin-top: 10px; line-height: 1.9; }
+.hsd-plane.focus .hsd-b.in { opacity: 0.22; }
+.hsd-plane.focus .hsd-b.in.lit { opacity: 1; transform: translateZ(calc(var(--z) * var(--gap) + 22px)); }
+.hsd-plane.focus .hsd-b.in.hot { transform: translateZ(calc(var(--z) * var(--gap) + 36px)); }
+.hsd-ar {
+  position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible;
+  transform: translateZ(calc(var(--z) * var(--gap) + 2px));
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.hsd-w { stroke: var(--gs); stroke-width: 1.2; stroke-dasharray: 3 3; fill: none; transition: opacity 0.3s, stroke-width 0.3s; }
+.hsd-plane.focus .hsd-w { opacity: 0.15; }
+.hsd-plane.focus .hsd-w.lit { opacity: 1; stroke-width: 2; stroke: var(--ts); }
+.hsd-ov { stroke: var(--ts); stroke-width: 2; fill: none; stroke-dasharray: 4 3; opacity: 0; transition: opacity 0.3s; }
+.hsd-ov.lit { opacity: 1; }
+.hsd-pu { position: absolute; left: 150px; width: 380px; height: 3px; background: var(--ts); border-radius: 2px; opacity: 0; pointer-events: none; }
+.hsd-pu::after { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 1px; background: var(--ts); opacity: 0.4; }
+.hsd-tip {
+  position: absolute; z-index: 30; width: 280px; padding: 10px 12px; pointer-events: none;
+  background: var(--color-fd-popover); color: var(--color-fd-muted-foreground);
+  border: 1px solid var(--color-fd-border); border-radius: 10px;
+  font-size: 14px; line-height: 1.5; opacity: 0; transition: opacity 0.15s;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.hsd-tip b { display: block; margin-bottom: 3px; color: var(--color-fd-foreground); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .hsd-w { animation: hsd-flow 1.2s linear infinite; }
+  .hsd-ov { animation: hsd-flow 0.9s linear infinite; }
+}
+@keyframes hsd-flow { to { stroke-dashoffset: -12; } }
+
+/* Dark-theme light effects: the brand mint glows where something is active. */
+.dark .hsd-b { backdrop-filter: blur(2px); }
+.dark .hsd-b.tl.zap { box-shadow: 0 0 28px rgb(22 227 193 / 0.35), inset 0 0 18px rgb(22 227 193 / 0.15); }
+.dark .hsd-b.co.zap { box-shadow: 0 0 28px rgb(255 138 101 / 0.3); }
+.dark .hsd-plane.focus .hsd-b.in.lit.tl { box-shadow: 0 0 22px rgb(22 227 193 / 0.22); }
+.dark .hsd-plane.focus .hsd-b.in.hot.tl { box-shadow: 0 0 36px rgb(22 227 193 / 0.4); border-color: #16e3c1; }
+.dark .hsd-frame.stack { border-color: rgb(22 227 193 / 0.55); box-shadow: 0 0 40px rgb(22 227 193 / 0.12), inset 0 0 40px rgb(22 227 193 / 0.05); }
+.dark .hsd-frame.stack .hsd-label { color: #0b0b0b; background: #16e3c1; border-color: #16e3c1; }
+.dark .hsd-frame.eco { opacity: 1; }
+.dark .hsd-pu { background: #16e3c1; box-shadow: 0 0 14px 2px rgb(22 227 193 / 0.8), 0 0 40px 6px rgb(22 227 193 / 0.25); }
+.dark .hsd-pu::after { background: #16e3c1; box-shadow: 0 0 8px rgb(22 227 193 / 0.6); }
+.dark .hsd-w { stroke: rgb(255 255 255 / 0.4); }
+.dark .hsd-plane.focus .hsd-w.lit, .dark .hsd-ov { stroke: #16e3c1; filter: drop-shadow(0 0 3px rgb(22 227 193 / 0.8)); }
+/* Dark theme: the logo's look, mint type on black; subtitles a lighter mint. */
+.dark .hsd-b.tl p { color: #b9f6eb; opacity: 1; }
+.dark .hsd-b.tl { border-width: 1px 1px 5px; }
+
+/* MOCK: the home's blueprint paper (dark theme only). A two-scale grid —
+   minor lines every 24px, major every 120px, in a faint brand mint — that fades out toward the
+   edges, plus a faint mint halo behind the diagram. */
+.home-blueprint { position: relative; isolation: isolate; }
+.dark .home-blueprint::before,
+.dark .home-blueprint::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.dark .home-blueprint::before {
+  background-image:
+    linear-gradient(rgb(22 227 193 / 0.075) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(22 227 193 / 0.075) 1px, transparent 1px),
+    linear-gradient(rgb(22 227 193 / 0.034) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(22 227 193 / 0.034) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 75% 80% at 50% 55%, #000 35%, transparent 100%);
+}
+.dark .home-blueprint::after {
+  background: radial-gradient(ellipse 45% 40% at 50% 62%, rgb(22 227 193 / 0.07), transparent 100%);
+}

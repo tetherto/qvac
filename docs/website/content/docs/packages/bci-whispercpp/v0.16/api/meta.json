@@ -1,0 +1,9 @@
+{
+  "title": "API reference",
+  "pages": [
+    "nextsafeid",
+    "concatchunks",
+    "bciinterface",
+    "checkconfig"
+  ]
+}

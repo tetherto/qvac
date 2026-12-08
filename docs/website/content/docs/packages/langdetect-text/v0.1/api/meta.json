@@ -1,0 +1,9 @@
+{
+  "title": "API reference",
+  "pages": [
+    "detectone",
+    "detectmultiple",
+    "getlangname",
+    "getiso2fromname"
+  ]
+}

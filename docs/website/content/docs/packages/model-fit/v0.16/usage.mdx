@@ -1,0 +1,55 @@
+---
+title: "Why a separate addon / process runner"
+description: Use @qvac/model-fit for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/model-fit`. See [Installation](/packages/model-fit/v0.16#installation).
+
+## Why a separate addon / process runner
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { fitParams, FIT_STATUS } = require('@qvac/model-fit')
+
+const plan = fitParams({
+  modelPath: '/abs/path/model.gguf',
+  nCtx: 4096,        // 0 => let the fitter choose (down to nCtxMin)
+  nCtxMin: 4096,     // lower bound when reducing context to save memory
+  marginMiB: 1024,   // free headroom to leave on every device
+  backendsDir: '…'   // where the packaged ggml backends live (see below)
+  // nBatch, nUbatch, nGpuLayers are optional
+})
+
+// plan = {
+//   status,       // 0 SUCCESS | 1 FAILURE (won't fit) | 2 ERROR (unknown)
+//   fits,         // status === SUCCESS
+//   reason,       // 'fits' | 'does-not-fit' | 'model-unreadable' |
+//                 // 'no-backend-device' | 'unsupported-config'
+//   buftOverrides,// placement the projection depended on, [] when none
+//   nGpuLayers,   // fitted offload layer count
+//   nCtx,         // fitted context size
+//   nBatch, nUbatch,
+//   splitMode,    // llama_split_mode — how the model splits across GPUs
+//   mainGpu,      // 0 for a GPU plan, -1 for any CPU-only plan
+//   typeK, typeV, // ggml_type of the K/V cache — changes KV memory
+//   flashAttnType,// llama_flash_attn_type — changes KV/compute memory
+//   maxDevices,   // llama_max_devices() — a build-time bound, NOT a detection
+//   nDevices,     // devices actually registered; 0 => ERROR
+//   nGpuDevices,  // raw GPU/iGPU count; may include unsupported families
+//   tensorSplit,  // number[] offload proportion per device
+//   projection    // per-device projected memory (see below); optional
+// }
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

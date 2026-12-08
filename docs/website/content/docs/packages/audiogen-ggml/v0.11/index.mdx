@@ -1,0 +1,94 @@
+---
+title: audiogen-ggml
+sidebarTitle: Overview
+description: "Audio generation (music) addon for qvac"
+---
+
+<Callout type="warn">You are reading v0.11. The current line is v0.12.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/audiogen-ggml` | npm | v0.11 | platform | Inference engine | shipped |
+
+## Overview
+
+Generate music from a text description, with optional lyrics and musical
+hints, and get it back as interleaved stereo Int16 PCM. The addon runs
+[ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) on desktop and mobile
+and [MiniMax-Music3](https://huggingface.co/MiniMaxAI/MiniMax-Music3) on
+desktop, on the CPU or a GPU.
+
+`@qvac/audiogen-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/audiogen-ggml@0.11
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/audiogen-ggml
+```
+
+## Quickstart
+
+```js
+const { AudioGen } = require('@qvac/audiogen-ggml')
+
+// files.modelDir is a local folder with the 4 GGUFs; files.ditVariant picks the DiT.
+const gen = new AudioGen({
+  files: { modelDir: '/path/to/acestep/models', ditVariant: 'turbo-q4' },
+  config: { useGPU: true }
+})
+
+await gen.load() // loads the 4 model stages
+
+// iterate() streams live progress, then one interleaved-Int16 PCM item.
+const response = await gen.run('lo-fi hip hop, mellow piano, rainy night', {
+  lyrics: '[Instrumental]' // no vocals
+})
+for await (const item of response.iterate()) {
+  if ('progress' in item) {
+    console.log(item.progress.stage, item.progress.step, item.progress.total)
+  } else {
+    const pcmBytes = Buffer.from(
+      item.outputArray.buffer,
+      item.outputArray.byteOffset,
+      item.outputArray.byteLength
+    )
+    // Copy pcmBytes if it must outlive item.outputArray.
+  }
+}
+const stats = await response.await()
+// { audioDurationMs, totalTimeMs, realTimeFactor, backendDevice, backendId,
+//   gpuFallbackReason, qualityScore? }
+// backendDevice:     0 = CPU, 1 = GPU
+// backendId:         0 = CPU, 1 = Metal, 2 = CUDA, 3 = Vulkan, 4 = OpenCL, 99 = other
+// gpuFallbackReason: 0 = none, 1 = not requested, 2 = no devices, 3 = init failed
+// lyricsScore + lrc: alignment confidence and LRC text, only with generateLrc
+// qualityScore:      [0, 1], present only when the run set computeQualityScore
+// metadata:          what the run rendered (see below), ACE-Step only
+
+await gen.destroy()
+```

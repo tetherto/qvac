@@ -1,0 +1,86 @@
+---
+title: "Gateway"
+description: "@qvac/gateway serves the QVAC core to a team."
+sidebarTitle: Overview
+icon: House
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+| Package | Registry | Kind | Layer | Status |
+| --- | --- | --- | --- | --- |
+| `@qvac/gateway` | npm | product | Composition | POC |
+
+## Overview
+
+`@qvac/gateway` serves the QVAC core to a team. It runs the same agents and harness as a personal device, on a server, behind one API. QV.AC connects to it in team mode, and administrators manage it from the admin console.
+
+## How it works
+
+The gateway is the team-stack composition root, the counterpart of Compose on personal devices. It loads the core as a library, wires the team providers to the harness ports, and exposes one HTTP API.
+
+| Port | Team provider |
+| --- | --- |
+| `DurableStatePort` | Records and blobs: Postgres and S3 (planned) |
+| `CompletionPort` | Inference provider (SDK) |
+| `CapabilityProviderPort` | Qdrant provider |
+
+Every request is authenticated, checked against the user's role, run in a harness session, and written to the audit log.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux, macOS, Windows, Android, iOS |
+| Depends on | `@qvac/harness` 0.3, `@qvac/agents` 0.3, `@qvac/qdrant-provider` 0.1 |
+
+## Models
+
+The gateway serves any model the SDK runs. Declare the models in `gateway.config.ts`; the gateway downloads them at start. See [Serve models](/gateway/v0.3/knowledge/serve-models).
+
+## Limitations
+
+- One gateway serves one organization. Run one gateway per tenant.
+- GPU scheduling is per process. Run more instances to add GPUs.
+
+## Installation
+
+### Prerequisites
+
+1. Provision a Linux server with 16 GB RAM or more.
+2. Install Docker 24 or later, or Node.js 22.17 or later.
+3. Create an OIDC application in your identity provider.
+
+### Install
+
+```bash
+npm install @qvac/gateway
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/gateway
+```
+
+## Quickstart
+
+```ts
+import { createGateway } from '@qvac/gateway'
+
+const gateway = await createGateway({
+  port: 8443,
+  models: ['QWEN3_4B_INST_Q4_K_M'],
+  auth: { oidc: { issuer: process.env.OIDC_ISSUER, clientId: process.env.OIDC_CLIENT_ID } },
+})
+
+await gateway.listen()
+console.log('gateway ready on', gateway.url)
+```
+
+Expected output:
+
+```text
+gateway ready on https://localhost:8443
+```

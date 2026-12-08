@@ -1,0 +1,9 @@
+{
+  "title": "API reference",
+  "pages": [
+    "qvacerrorbase",
+    "addcodes",
+    "getregisteredcodes",
+    "iscoderegistered"
+  ]
+}

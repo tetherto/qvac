@@ -1,0 +1,14 @@
+---
+title: "Discover peers"
+description: "Find the devices that run the same system."
+---
+
+## Join a topic
+
+Every device that starts the system with the same `topic` joins the swarm.
+
+## List the peers
+
+```ts
+for (const peer of running.peers) console.log(peer.id, peer.agents)
+```

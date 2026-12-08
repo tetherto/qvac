@@ -1,0 +1,49 @@
+---
+title: "Contents"
+description: Use @qvac/tts-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/tts-ggml`. See [Installation](/packages/tts-ggml/v0.15#installation).
+
+## Contents
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const TTSGgml = require('@qvac/tts-ggml')
+
+const model = new TTSGgml({
+  files: { modelDir: './models' }, // contains chatterbox-{t3-turbo,s3gen}.gguf
+  config: { language: 'en' },
+  opts: { stats: true }
+})
+
+await model.load()
+
+const response = await model.run({
+  type: 'text',
+  input: 'Hello from qvac tts ggml.'
+})
+
+let pcm = []
+await response
+  .onUpdate(data => {
+    if (data && data.outputArray) pcm = pcm.concat(Array.from(data.outputArray))
+  })
+  .await()
+
+// pcm is Int16 mono @ 24 kHz for Chatterbox (rate varies by engine — see data.sampleRate)
+await model.unload()
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

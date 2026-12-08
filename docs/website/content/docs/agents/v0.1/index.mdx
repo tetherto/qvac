@@ -1,0 +1,86 @@
+---
+title: "Agents"
+description: "@qvac/agents provides the transport-free primitives of an agent: the agent loop, tools, memory, and skills."
+sidebarTitle: Overview
+icon: House
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+| Package | Registry | Kind | Layer | Status |
+| --- | --- | --- | --- | --- |
+| `@qvac/agents` | npm | product | Execution | POC |
+
+## Overview
+
+`@qvac/agents` provides the transport-free primitives of an agent: the agent loop, tools, memory, and skills. An agent reasons with a local model, calls tools, keeps memory, and loads skills. It knows nothing about processes, networks, or storage: the harness supplies them.
+
+## How it works
+
+An agent runs a loop: it reads the input, asks the model for the next step, runs the tool the model chose, and feeds the result back. The loop ends when the model answers or when the agent reaches `maxSteps`.
+
+`@qvac/agents` sits in the execution layer, under Compose and above the providers. It reaches a model through the `CompletionPort` and durable state through the `DurableStatePort`; it never imports a provider. Run it inside `@qvac/harness` to get those ports wired, or pass your own implementations for tests.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux, macOS, Windows, Android, iOS |
+| Depends on | `@qvac/skills` 0.4 or later, a `CompletionPort` provider |
+
+## Models
+
+An agent needs a model that supports tool calling. Use a model from the SDK model registry with the `tools` capability, such as `QWEN3_4B_INST_Q4_K_M`.
+
+## Limitations
+
+- An agent runs one loop at a time. Create one agent per concurrent conversation.
+- Tool calls run in the agent's process. Use a harness to isolate them.
+
+## Installation
+
+### Prerequisites
+
+1. Install the SDK. See the SDK installation.
+2. Download a model with the `tools` capability.
+
+### Install
+
+```bash
+npm install @qvac/agents
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/agents
+```
+
+## Quickstart
+
+```ts
+import { createAgent, defineTool } from '@qvac/agents'
+
+const clock = defineTool({
+  name: 'clock',
+  input: { type: 'object', properties: {} },
+  run: async () => new Date().toISOString(),
+})
+
+const agent = await createAgent({
+  model: 'QWEN3_4B_INST_Q4_K_M',
+  instructions: 'You answer questions about time.',
+  tools: [clock],
+})
+
+const result = await agent.run('What time is it?')
+console.log(result.text)
+await agent.close()
+```
+
+Expected output:
+
+```text
+It is 14:32 UTC.
+```

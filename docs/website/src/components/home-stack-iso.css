@@ -1,0 +1,122 @@
+/* MOCK: design 2 of the home — an isometric, exploded stack of glass plates
+   in the QVAC mint, after the main site's isometric line art. Tuned for the
+   dark theme only. Coordinates are in stage units (1000 × 540). */
+.iso {
+  --mint: #16e3c1;
+  --mint-a: 22 227 193;
+  --coral-a: 255 138 101;
+  position: relative;
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.iso-scaler { position: absolute; left: 50%; top: 0; width: 1000px; height: 540px; transform-origin: top center; }
+.iso-scene { position: absolute; inset: 0; perspective: 2600px; perspective-origin: 50% 40%; }
+.iso-stack {
+  --gap: 56px;
+  position: absolute; left: 350px; top: 128px; width: 300px; height: 300px;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 58deg)) rotateZ(var(--rz, -45deg));
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.iso-stack.exp { --gap: 74px; }
+.iso-plate {
+  position: absolute; inset: 0;
+  transform-style: preserve-3d;
+  opacity: 0;
+  transform: translateZ(calc((var(--i) - 2.5) * var(--gap) + 260px));
+  transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s;
+}
+.iso-plate.in { opacity: 1; transform: translateZ(calc((var(--i) - 2.5) * var(--gap))); }
+.iso-plate.in.lit { transform: translateZ(calc((var(--i) - 2.5) * var(--gap) + 18px)); }
+.iso-stack.focus .iso-plate.in:not(.lit) { opacity: 0.28; }
+.iso-face {
+  position: absolute; inset: 0; box-sizing: border-box;
+  transform-style: preserve-3d;
+  border: 1px solid rgb(var(--mint-a) / 0.55);
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(0deg, rgb(var(--mint-a) / 0.05) 0 1px, transparent 1px 20px),
+    repeating-linear-gradient(90deg, rgb(var(--mint-a) / 0.05) 0 1px, transparent 1px 20px),
+    rgb(var(--mint-a) / 0.045);
+  box-shadow: 0 0 40px rgb(var(--mint-a) / 0.12), inset 0 0 30px rgb(var(--mint-a) / 0.08);
+  transition: border-color 0.3s, box-shadow 0.3s, background-color 0.3s;
+}
+.iso-plate.sdk .iso-face { border-color: rgb(var(--mint-a) / 0.85); box-shadow: 0 0 60px rgb(var(--mint-a) / 0.22), inset 0 0 40px rgb(var(--mint-a) / 0.14); }
+.iso-plate.zap .iso-face,
+.iso-plate.lit .iso-face {
+  border-color: var(--mint);
+  box-shadow: 0 0 80px rgb(var(--mint-a) / 0.45), inset 0 0 60px rgb(var(--mint-a) / 0.25);
+}
+.iso-face svg { position: absolute; inset: 0; overflow: visible; }
+.iso-trace { fill: none; stroke: rgb(var(--mint-a) / 0.45); stroke-width: 1; }
+.iso-trace.flow { stroke: var(--mint); stroke-width: 1.2; stroke-dasharray: 4 14; filter: drop-shadow(0 0 2px var(--mint)); }
+.iso-node { fill: rgb(var(--mint-a) / 0.25); stroke: var(--mint); stroke-width: 1; }
+.iso-chip {
+  position: absolute; box-sizing: border-box;
+  transform: translateZ(4px);
+  border: 1px solid rgb(var(--mint-a) / 0.8);
+  border-radius: 2px;
+  background: rgb(var(--mint-a) / 0.16);
+  box-shadow: 0 0 10px rgb(var(--mint-a) / 0.35);
+}
+.iso-chip.hot { background: rgb(var(--mint-a) / 0.55); box-shadow: 0 0 18px rgb(var(--mint-a) / 0.8), 0 0 40px rgb(var(--mint-a) / 0.4); }
+.iso-chip.core { transform: translateZ(8px); background: rgb(var(--mint-a) / 0.75); border-color: #c9fff5; box-shadow: 0 0 30px rgb(var(--mint-a) / 0.9), 0 0 80px rgb(var(--mint-a) / 0.5); }
+.iso-chip.module { transform: translateZ(7px); background: rgb(var(--mint-a) / 0.1); border-radius: 4px; }
+.iso-chip.module.coral { border-color: rgb(var(--coral-a) / 0.9); background: rgb(var(--coral-a) / 0.12); box-shadow: 0 0 22px rgb(var(--coral-a) / 0.45); }
+.iso-cell { position: absolute; width: 8px; height: 8px; transform: translateZ(2px); background: rgb(var(--mint-a) / 0.35); box-shadow: 0 0 6px rgb(var(--mint-a) / 0.4); }
+.iso-side {
+  position: absolute; left: 0; box-sizing: border-box;
+  width: 300px; height: var(--t);
+  transform-origin: 0 0;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, rgb(var(--mint-a) / 0.22), rgb(var(--mint-a) / 0.04));
+  border: 1px solid rgb(var(--mint-a) / 0.45);
+  overflow: hidden;
+}
+.iso-side.l { top: 0; transform: rotateZ(90deg) rotateX(-90deg); }
+.iso-side.b { top: 100%; transform: rotateX(-90deg); }
+.iso-side span {
+  font-family: var(--font-inconsolata), ui-monospace, monospace;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.22em; white-space: nowrap;
+  color: var(--mint); text-shadow: 0 0 6px rgb(var(--mint-a) / 0.9);
+}
+.iso-side.coral { background: linear-gradient(180deg, rgb(var(--coral-a) / 0.25), rgb(var(--coral-a) / 0.04)); border-color: rgb(var(--coral-a) / 0.5); }
+.iso-side.coral span { color: #ffb59c; text-shadow: 0 0 6px rgb(var(--coral-a) / 0.9); }
+.iso-beam {
+  position: absolute; left: 138px; top: 150px; width: 24px;
+  height: calc(5 * var(--gap) + 90px);
+  transform-origin: 50% 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(var(--mint-a) / 0.55) 45%, #e6fffa 50%, rgb(var(--mint-a) / 0.55) 55%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 15%, #000 80%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 15%, #000 80%, transparent);
+  opacity: 0.55;
+  transition: height 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.4s;
+}
+.iso-beam.a { transform: translateZ(calc(-2.5 * var(--gap) - 20px)) rotateX(90deg); }
+.iso-beam.b { transform: translateZ(calc(-2.5 * var(--gap) - 20px)) rotateZ(90deg) rotateX(90deg); }
+.iso-stack.pulsing .iso-beam { opacity: 1; }
+.iso-canvas { position: absolute; inset: 0; width: 1000px; height: 540px; pointer-events: none; }
+.iso-hud {
+  position: absolute; pointer-events: none;
+  font-family: var(--font-inconsolata), ui-monospace, monospace;
+  font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase;
+}
+.iso-hud.in { left: 40px; top: 250px; color: rgb(255 255 255 / 0.55); }
+.iso-hud.out { right: 40px; top: 190px; text-align: right; color: var(--mint); text-shadow: 0 0 8px rgb(var(--mint-a) / 0.6); }
+.iso-hud.base { left: 0; right: 0; top: 528px; text-align: center; color: var(--mint); text-shadow: 0 0 8px rgb(var(--mint-a) / 0.6); }
+.iso-hud i { display: block; margin-top: 6px; font-style: normal; font-size: 12px; letter-spacing: 0.12em; opacity: 0.6; text-transform: none; }
+.iso-tip {
+  position: absolute; z-index: 30; width: 290px; padding: 12px 14px; pointer-events: none;
+  background: rgb(10 14 13 / 0.92); color: rgb(255 255 255 / 0.72);
+  border: 1px solid rgb(22 227 193 / 0.45); border-radius: 10px;
+  box-shadow: 0 0 30px rgb(22 227 193 / 0.18);
+  font-size: 14px; line-height: 1.5; opacity: 0; transition: opacity 0.15s;
+}
+.iso-tip b { display: block; margin-bottom: 4px; color: #16e3c1; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .iso-trace.flow { animation: iso-flow 1.6s linear infinite; }
+  .iso-chip.hot { animation: iso-blink 2.4s ease-in-out infinite; }
+}
+@keyframes iso-flow { to { stroke-dashoffset: -36; } }
+@keyframes iso-blink { 50% { opacity: 0.55; } }

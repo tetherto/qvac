@@ -1,0 +1,9 @@
+{
+  "title": "API reference",
+  "pages": [
+    "create-agent",
+    "define-tool",
+    "agent",
+    "load-skill"
+  ]
+}

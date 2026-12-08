@@ -1,0 +1,63 @@
+---
+title: fabric
+sidebarTitle: Overview
+description: "Shared bare addon hosting the qvac-fabric (forked llama.cpp + ggml) runtime for QVAC inference addons"
+---
+
+<Callout type="warn">You are reading v0.34. The current line is v0.35.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/fabric` | npm | v0.34 | platform | Inference engine | shipped |
+
+## Overview
+
+Shared bare addon that hosts the **qvac-fabric** runtime (Tether's fork of
+`llama.cpp` + `ggml`) as a single prebuilt shared library. Consumer addons
+(`@qvac/llm-llamacpp`, `@qvac/embed-llamacpp`, …) declare `@qvac/fabric` as an
+npm dependency and dynamically link against it, so the multi-hundred-megabyte
+llama/ggml runtime is **built once** and **loaded once per process** instead of
+being statically embedded into every addon.
+
+`@qvac/fabric` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/fabric@0.34
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/fabric
+```
+
+## Quickstart
+
+```js
+import { create } from '@qvac/fabric'
+
+// Create an instance with the default options.
+const instance = await create({})
+console.log('ready', instance)
+```

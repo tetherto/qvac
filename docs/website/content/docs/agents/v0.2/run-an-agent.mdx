@@ -1,0 +1,30 @@
+---
+title: "Run an agent"
+description: "Run an agent to completion or stream its steps."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Run to completion
+
+Call `run()` to wait for the final answer.
+
+```ts
+const result = await agent.run('Summarize ticket 4521')
+console.log(result.text)
+```
+
+## Stream the steps
+
+Call `stream()` to read every step as it happens: model tokens, tool calls, and tool results.
+
+```ts
+for await (const event of agent.stream('Summarize ticket 4521')) {
+  if (event.type === 'token') process.stdout.write(event.text)
+  if (event.type === 'tool-call') console.log('calling', event.tool)
+}
+```
+
+## Stop a run
+
+Pass an `AbortSignal` in `signal`. The agent stops after the current step.

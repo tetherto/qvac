@@ -1,0 +1,45 @@
+/* MOCK: design 3 of the home — the AI ecosystem as an isometric city, with
+   QVAC as its mint-floored centre. Dark theme only. Stage: 1000 × 600. */
+.city { position: relative; width: 100%; margin-top: 0.5rem; }
+.city-scaler { position: absolute; left: 50%; top: 0; width: 1400px; height: 600px; transform-origin: top center; }
+.city svg { position: absolute; inset: 0; overflow: visible; touch-action: none; cursor: grab; user-select: none; }
+.city svg.dragging { cursor: grabbing; }
+.city svg { will-change: transform; }
+.city svg.city-over { pointer-events: none; }
+.city-b { transition: opacity 0.25s; }
+.city svg.focus .city-b:not(.lit),
+.city svg.focus .city-road:not(.lit),
+.city svg.focus .city-label:not(.lit) { opacity: 0.3; }
+.city-road { transition: opacity 0.25s; }
+.city-road .core { stroke-dasharray: 2 6; }
+.city svg.focus .city-road.lit .core { stroke: #16e3c1; stroke-width: 2; }
+.city-label { transition: opacity 0.25s; pointer-events: none; }
+.city-label text { font-family: var(--font-inconsolata), ui-monospace, monospace; font-size: 12px; letter-spacing: 0.04em; }
+.city-hint {
+  position: absolute; left: 0; right: 0; top: 576px; text-align: center; pointer-events: none;
+  font-family: var(--font-inconsolata), ui-monospace, monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
+  color: rgb(255 255 255 / 0.4);
+}
+.city-tip {
+  position: absolute; z-index: 30; width: 290px; padding: 12px 14px; pointer-events: none;
+  background: rgb(10 14 13 / 0.92); color: rgb(255 255 255 / 0.72);
+  border: 1px solid rgb(22 227 193 / 0.45); border-radius: 10px;
+  box-shadow: 0 0 30px rgb(22 227 193 / 0.18);
+  font-size: 14px; line-height: 1.5; opacity: 0; transition: opacity 0.15s;
+}
+.city-tip b { display: block; margin-bottom: 4px; color: #16e3c1; font-weight: 600; }
+.city-tip.eco { border-color: rgb(255 255 255 / 0.3); box-shadow: none; }
+.city-tip.eco b { color: #e8ecef; }
+.city-tip.apps { border-color: rgb(255 138 101 / 0.6); box-shadow: 0 0 30px rgb(255 138 101 / 0.18); }
+.city-tip.apps b { color: #ff9f7f; }
+.city-a-piston, .city-a-hop { transform-box: view-box; }
+@media (prefers-reduced-motion: no-preference) {
+  .city-a-piston { animation: city-piston 0.8s ease-in-out infinite; }
+  .city-a-hop { animation: city-hop 1.6s ease-in-out infinite; }
+  .city-a-blink { animation: city-blink 1.4s steps(2, jump-none) infinite; }
+  .city-a-pulse { animation: city-pulse 2.4s ease-in-out infinite; }
+}
+@keyframes city-piston { 50% { transform: translateY(-7px); } }
+@keyframes city-hop { 0%, 60%, 100% { transform: translateY(0); } 75% { transform: translateY(-4px); } }
+@keyframes city-blink { 50% { opacity: 0.25; } }
+@keyframes city-pulse { 50% { opacity: 0.55; } }

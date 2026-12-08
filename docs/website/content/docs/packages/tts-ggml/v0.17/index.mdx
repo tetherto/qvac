@@ -1,0 +1,80 @@
+---
+title: tts-ggml
+sidebarTitle: Overview
+description: "Text to Speech (TTS) addon for qvac (ggml backend, wrapping the chatterbox + supertonic + parler + cosyvoice3 + audio8 + moss + moss-sfx + moss-speech + Pocket engines from tts-cpp)"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/tts-ggml` | npm | v0.17 | platform | Inference engine | shipped |
+
+## Overview
+
+Text-to-speech Bare addon backed by the [`qvac-tts.cpp`][qvac-tts-cpp] GGML
+library: it turns text into mono PCM audio with Chatterbox, Supertonic,
+Parler, CosyVoice3, Audio8, MOSS and Pocket TTS, generates sound effects with
+MOSS-SoundEffect and answers spoken questions with MOSS-Speech, plus optional
+LavaSR denoising and 48 kHz enhancement. It runs on Linux, macOS, Windows,
+Android and iOS, on the CPU by default with opt-in GPU acceleration.
+
+`@qvac/tts-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/tts-ggml@0.17
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/tts-ggml
+```
+
+## Quickstart
+
+```js
+const TTSGgml = require('@qvac/tts-ggml')
+
+const model = new TTSGgml({
+  files: { modelDir: './models' }, // contains chatterbox-{t3-turbo,s3gen}.gguf
+  config: { language: 'en' },
+  opts: { stats: true }
+})
+
+await model.load()
+
+const response = await model.run({
+  type: 'text',
+  input: 'Hello from qvac tts ggml.'
+})
+
+let pcm = []
+await response
+  .onUpdate(data => {
+    if (data && data.outputArray) pcm = pcm.concat(Array.from(data.outputArray))
+  })
+  .await()
+
+// pcm is Int16 mono @ 24 kHz for Chatterbox (rate varies by engine — see data.sampleRate)
+await model.unload()
+```

@@ -1,0 +1,18 @@
+---
+title: "Troubleshooting"
+description: "Fix the problems systems most often meet."
+---
+
+## Peers: no peer is found
+
+### Situation
+
+`running.peers` stays empty.
+
+### Cause
+
+The devices joined different topics, or a firewall blocks UDP.
+
+### Solution
+
+Use the same `topic` on every device. Allow UDP.

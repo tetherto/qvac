@@ -1,0 +1,96 @@
+---
+title: vla-ggml
+sidebarTitle: Overview
+description: "VLA vision-language-action inference addon for QVAC (ggml backend)"
+---
+
+<Callout type="warn">You are reading v0.38. The current line is v0.39.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/vla-ggml` | npm | v0.38 | platform | Inference engine | shipped |
+
+## Overview
+
+A vision-language-action (VLA) inference addon for the Bare runtime, running
+[SmolVLA](https://huggingface.co/HuggingFaceVLA/smolvla_libero), Physical
+Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05), and
+NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B) on ggml. Given
+camera frames and a natural-language instruction, it produces a chunk of robot
+actions ready to dispatch to a manipulator. The model architecture is selected
+automatically from the GGUF `general.architecture` key, so the same `VlaModel`
+API serves all three.
+
+`@qvac/vla-ggml` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/vla-ggml@0.38
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/vla-ggml
+```
+
+## Quickstart
+
+```js
+const { VlaModel, preprocessImage, padState } = require('@qvac/vla-ggml')
+
+const model = new VlaModel({
+  files: { model: ['/path/to/smolvla-libero-vision-q8.gguf'] },
+  opts: { stats: true } // populate per-stage timings on the response
+})
+await model.load() // backend defaults to 'auto' (GPU when available, CPU otherwise)
+
+const { hparams } = model
+const size = hparams.visionImageSize // 512
+
+// Note: `imgWidth` and `imgHeight` passed to `model.run` MUST equal
+// `hparams.visionImageSize`. Resize / letterbox up front with
+// `preprocessImage(..., { size })`; the addon rejects mismatches.
+const front = preprocessImage(frontPixels, frontW, frontH, { size })
+const wrist = preprocessImage(wristPixels, wristW, wristH, { size })
+
+const tokens = new Int32Array(hparams.tokenizerMaxLength)
+const mask = new Uint8Array(hparams.tokenizerMaxLength)
+// ... tokenize the instruction with SmolVLM2 tokenizer (consumer-side) ...
+
+const state = padState(robotEefAndGripperState, hparams.maxStateDim)
+const noise = new Float32Array(hparams.chunkSize * hparams.maxActionDim)
+crypto.getRandomValues(new Uint8Array(noise.buffer)) // or your seeded prior
+
+const response = await model.run({
+  images: [front, wrist],
+  imgWidth: size,
+  imgHeight: size,
+  state,
+  tokens,
+  mask,
+  noise
+})
+const { actions, stats } = await response.await()
+// actions: Float32Array, length = chunkSize * actionDim (50 × 7 by default)
+```

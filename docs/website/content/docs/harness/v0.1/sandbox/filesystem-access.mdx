@@ -1,0 +1,18 @@
+---
+title: "File system access"
+description: "Limit the files an agent can read and write."
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+## Grant folders
+
+List the folders in `sandbox.files`. Every other path is denied.
+
+```ts
+sandbox: { files: ['./workspace', { path: './docs', mode: 'read' }] }
+```
+
+## Read the denials
+
+Each denied access is a `sandbox.denied` event in the trace.

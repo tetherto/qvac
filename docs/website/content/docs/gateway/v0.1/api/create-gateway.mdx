@@ -1,0 +1,35 @@
+---
+title: "createGateway"
+description: "Create a gateway with its models, providers, and auth."
+titleStyle: code
+---
+
+<Callout type="warn">You are reading v0.1. The current line is v0.3.</Callout>
+
+<Callout type="info">Generated from the public types of `@qvac/gateway`.</Callout>
+
+## Signature
+
+```ts
+function createGateway(options: GatewayOptions): Promise<Gateway>;
+```
+
+## Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options.port` | `number` | No | The port to listen on. Default: 8443. |
+| `options.models` | `ModelSpec[]` | Yes | The models to serve. |
+| `options.auth` | `AuthOptions` | Yes | How users sign in. |
+| `options.knowledge` | `KnowledgeOptions` | No | Where the team knowledge lives. |
+
+## Returns
+
+A `Promise` resolving to a [`Gateway`](./gateway).
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A parameter fails validation. |
+| `NOT_READY` | The runtime is not initialized. |

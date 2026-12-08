@@ -1,0 +1,91 @@
+---
+title: decoder-audio
+sidebarTitle: Overview
+description: "Decodes audio such as MP3, M4A, OGG, FLAC, AAC and WAV into raw mono PCM with FFmpeg through the `bare-ffmpeg` addon, typically as a preprocessing step for other addons"
+---
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/decoder-audio` | npm | v0.9 | platform | Inference engine | shipped |
+
+## Overview
+
+Decodes audio such as MP3, M4A, OGG, FLAC, AAC and WAV into raw mono PCM with FFmpeg through the `bare-ffmpeg` addon, typically as a preprocessing step for other addons. It runs in Bare on macOS, iOS, Linux, Android and Windows, on the CPU.
+
+`@qvac/decoder-audio` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/decoder-audio@0.9
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/decoder-audio
+```
+
+## Quickstart
+
+```js
+'use strict'
+
+const fs = require('bare-fs')
+const { FFmpegDecoder } = require('@qvac/decoder-audio')
+
+const audioFilePath = './path/to/audio/file.ogg'
+const outputFilePath = './path/to/output/file.raw'
+
+async function main () {
+  const decoder = new FFmpegDecoder({
+    config: {
+      audioFormat: 's16le',
+      sampleRate: 16000
+    }
+  })
+
+  try {
+    await decoder.load()
+
+    const audioStream = fs.createReadStream(audioFilePath)
+    const response = await decoder.run(audioStream)
+
+    const decodedFileBuffer = []
+
+    await response
+      .onUpdate(output => {
+        const bytes = new Uint8Array(output.outputArray)
+        decodedFileBuffer.push(bytes)
+      })
+      .onFinish(() => {
+        fs.writeFileSync(outputFilePath, Buffer.concat(decodedFileBuffer))
+        console.log('Decoded file saved to', outputFilePath)
+      })
+      .await()
+  } finally {
+    await decoder.unload()
+  }
+}
+
+main().catch(console.error)
+```

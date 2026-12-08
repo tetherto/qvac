@@ -1,0 +1,9 @@
+{
+  "title": "ggml-rpc-server",
+  "pages": [
+    "index",
+    "usage",
+    "---Reference---",
+    "api"
+  ]
+}

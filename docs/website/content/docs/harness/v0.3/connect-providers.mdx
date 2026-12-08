@@ -1,0 +1,33 @@
+---
+title: "Connect providers"
+description: "Wire the harness ports to the providers of your stack."
+---
+
+## Choose the stack
+
+Pick the providers of the stack you deploy to. The harness code does not change.
+
+| Port | Consumer stack | Team stack |
+| --- | --- | --- |
+| `DurableStatePort` | `@qvac/sync` | Records and blobs |
+| `CompletionPort` | `@qvac/inference-provider` | `@qvac/inference-provider` |
+| `CapabilityProviderPort` | `@qvac/rag` 2.0 | `@qvac/qdrant-provider` |
+
+## Wire the ports
+
+```ts
+import { createHarness } from '@qvac/harness'
+import { createSync } from '@qvac/sync'
+import { createInferenceProvider } from '@qvac/inference-provider'
+
+const harness = await createHarness({
+  ports: {
+    state: await createSync({ dir: './state' }),
+    completion: await createInferenceProvider({ model: 'QWEN3_4B_INST_Q4_K_M' }),
+  },
+})
+```
+
+## Replace a provider in tests
+
+Pass an object that implements the port. The harness checks the shape when it starts.

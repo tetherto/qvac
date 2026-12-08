@@ -1,0 +1,65 @@
+---
+title: "Contents"
+description: Use @qvac/decoder-audio for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/decoder-audio`. See [Installation](/packages/decoder-audio/v0.7#installation).
+
+## Contents
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+'use strict'
+
+const fs = require('bare-fs')
+const { FFmpegDecoder } = require('@qvac/decoder-audio')
+
+const audioFilePath = './path/to/audio/file.ogg'
+const outputFilePath = './path/to/output/file.raw'
+
+async function main () {
+  const decoder = new FFmpegDecoder({
+    config: {
+      audioFormat: 's16le',
+      sampleRate: 16000
+    }
+  })
+
+  try {
+    await decoder.load()
+
+    const audioStream = fs.createReadStream(audioFilePath)
+    const response = await decoder.run(audioStream)
+
+    const decodedFileBuffer = []
+
+    await response
+      .onUpdate(output => {
+        const bytes = new Uint8Array(output.outputArray)
+        decodedFileBuffer.push(bytes)
+      })
+      .onFinish(() => {
+        fs.writeFileSync(outputFilePath, Buffer.concat(decodedFileBuffer))
+        console.log('Decoded file saved to', outputFilePath)
+      })
+      .await()
+  } finally {
+    await decoder.unload()
+  }
+}
+
+main().catch(console.error)
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

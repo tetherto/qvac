@@ -1,0 +1,16 @@
+---
+title: "Traces"
+description: "Record and read every step of a session."
+---
+
+<Callout type="warn">You are reading v0.2. The current line is v0.3.</Callout>
+
+## Read the trace
+
+```ts
+for (const step of session.trace) console.log(step.type, step.durationMs)
+```
+
+## Export the trace
+
+Call `session.exportTrace()` to write OpenTelemetry spans.

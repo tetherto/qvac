@@ -1,0 +1,30 @@
+---
+title: "What it ships"
+description: Use @qvac/fabric for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/fabric`. See [Installation](/packages/fabric/v0.34#installation).
+
+## What it ships
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+import { create } from '@qvac/fabric'
+
+// Create an instance with the default options.
+const instance = await create({})
+console.log('ready', instance)
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

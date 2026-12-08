@@ -1,0 +1,62 @@
+---
+title: "Contents"
+description: Use @qvac/audiogen-ggml for its main task.
+---
+
+## Before you begin
+
+1. Install `@qvac/audiogen-ggml`. See [Installation](/packages/audiogen-ggml/v0.11#installation).
+
+## Contents
+
+1. Import the package.
+2. Create an instance.
+3. Call the operation and read the result.
+
+```js
+const { AudioGen } = require('@qvac/audiogen-ggml')
+
+// files.modelDir is a local folder with the 4 GGUFs; files.ditVariant picks the DiT.
+const gen = new AudioGen({
+  files: { modelDir: '/path/to/acestep/models', ditVariant: 'turbo-q4' },
+  config: { useGPU: true }
+})
+
+await gen.load() // loads the 4 model stages
+
+// iterate() streams live progress, then one interleaved-Int16 PCM item.
+const response = await gen.run('lo-fi hip hop, mellow piano, rainy night', {
+  lyrics: '[Instrumental]' // no vocals
+})
+for await (const item of response.iterate()) {
+  if ('progress' in item) {
+    console.log(item.progress.stage, item.progress.step, item.progress.total)
+  } else {
+    const pcmBytes = Buffer.from(
+      item.outputArray.buffer,
+      item.outputArray.byteOffset,
+      item.outputArray.byteLength
+    )
+    // Copy pcmBytes if it must outlive item.outputArray.
+  }
+}
+const stats = await response.await()
+// { audioDurationMs, totalTimeMs, realTimeFactor, backendDevice, backendId,
+//   gpuFallbackReason, qualityScore? }
+// backendDevice:     0 = CPU, 1 = GPU
+// backendId:         0 = CPU, 1 = Metal, 2 = CUDA, 3 = Vulkan, 4 = OpenCL, 99 = other
+// gpuFallbackReason: 0 = none, 1 = not requested, 2 = no devices, 3 = init failed
+// lyricsScore + lrc: alignment confidence and LRC text, only with generateLrc
+// qualityScore:      [0, 1], present only when the run set computeQualityScore
+// metadata:          what the run rendered (see below), ACE-Step only
+
+await gen.destroy()
+```
+
+## Release resources
+
+Call `close()` when you no longer need the instance.
+
+```js
+await instance.close()
+```

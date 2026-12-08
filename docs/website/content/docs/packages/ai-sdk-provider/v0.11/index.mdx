@@ -1,0 +1,69 @@
+---
+title: ai-sdk-provider
+sidebarTitle: Overview
+description: "Vercel AI SDK provider for the QVAC local AI runtime (chat, embeddings, transcription, translation, speech, OCR, image)"
+---
+
+<Callout type="warn">You are reading v0.11. The current line is v0.13.</Callout>
+
+| Package | Registry | Version | Kind | Layer | Status |
+| --- | --- | --- | --- | --- | --- |
+| `@qvac/ai-sdk-provider` | npm | v0.11 | platform | Inference engine | shipped |
+
+## Overview
+
+QVAC is an open-source, cross-platform ecosystem for **local-first, peer-to-peer AI** — LLMs, embeddings, transcription, translation, speech, OCR, and image generation, all running on the user's own hardware. This package implements the native provider contracts for language, embedding, image, file-reference, transcription, and speech operations against a local `qvac serve --openai` runtime. It also re-exports QVAC's model metadata so callers can introspect typed model constants without an HTTP round-trip.
+
+`@qvac/ai-sdk-provider` is a platform package: the QVAC products build on it. Use it directly only when no product covers your case.
+
+## Requirements
+
+| Requirement | Value |
+| --- | --- |
+| Runtime | Bare 1.24 or later, Node.js 22.17 or later |
+| Platforms | Linux x64/arm64, macOS arm64, Windows x64, Android arm64, iOS arm64 |
+| Products built on it | SDK |
+
+## Limitations
+
+- This line does not support 32-bit platforms.
+- One instance holds its resources until you call `close()`.
+
+## Installation
+
+### Prerequisites
+
+1. Install Node.js 22.17 or later, or Bare 1.24 or later.
+
+### Install
+
+```bash
+npm install @qvac/ai-sdk-provider@0.11
+```
+
+### Uninstall and clean up
+
+```bash
+npm uninstall @qvac/ai-sdk-provider
+```
+
+## Quickstart
+
+```js
+import { createQvac } from '@qvac/ai-sdk-provider'
+import { streamText } from 'ai'
+
+const qvac = createQvac({
+  baseURL: 'http://127.0.0.1:11435/v1', // match your `qvac serve` port
+  apiKey: process.env.QVAC_API_KEY // must match the serve's --api-key value
+})
+
+const { textStream } = streamText({
+  model: qvac('qwen3-600m'),
+  prompt: 'Write a haiku about local-first AI.'
+})
+
+for await (const chunk of textStream) {
+  process.stdout.write(chunk)
+}
+```
