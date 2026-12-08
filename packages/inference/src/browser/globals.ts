@@ -60,6 +60,7 @@ export interface FetchInit {
   method?: string
   headers?: Record<string, string>
   redirect?: 'follow'
+  cache?: 'no-store'
   signal?: AbortSignal
 }
 

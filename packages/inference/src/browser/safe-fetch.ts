@@ -102,6 +102,9 @@ export async function safeFetch(
       method: options.method ?? 'GET',
       headers: options.headers ?? {},
       redirect: 'follow',
+      // The file lands in OPFS. A partial entry in the HTTP cache would also be
+      // joined with a later Range request, which fails for a compressed body.
+      cache: 'no-store',
       signal: controller.signal as never
     })
   } catch (error) {
