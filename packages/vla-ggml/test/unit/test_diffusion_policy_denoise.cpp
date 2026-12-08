@@ -301,6 +301,7 @@ TEST_P(DiffusionPolicyDenoiseParity, RepeatedInferMatchesFreshModel) {
       /*forceCpu=*/!tc.gpu,
       "",
       dp_test::backendOverride());
+  ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
   qvac_vla_safetensors_lite::Reader fixture;
   ASSERT_NO_THROW(fixture.open(paths.fixture.string()));
@@ -352,6 +353,7 @@ TEST_P(DiffusionPolicyDenoiseParity, InferLatency) {
       /*forceCpu=*/!tc.gpu,
       "",
       dp_test::backendOverride());
+  ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
   qvac_vla_safetensors_lite::Reader fixture;
   ASSERT_NO_THROW(fixture.open(paths.fixture.string()));
