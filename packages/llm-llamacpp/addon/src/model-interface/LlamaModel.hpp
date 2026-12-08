@@ -100,6 +100,8 @@ public:
     std::function<void(const std::string&)> outputCallback;
     LlmContext::CancelRequested cancelRequested;
     LlamaFinetuner::ProgressCallback progressCallback;
+    LlamaFinetuner::ControlCallback controlCallback;
+    LlamaFinetuner::CheckpointCallback checkpointCallback;
     std::optional<qvac_lib_inference_addon_llama::LlamaFinetuningParams>
         finetuningParams;
 
@@ -204,6 +206,11 @@ public:
   /// `saveCache`. The file, if any, is left alone. A no-op when nothing is
   /// kept for the key.
   void discardCache(const std::string& cacheKey);
+
+  /// Writes what unload writes: every non-ephemeral conversation with unsaved
+  /// turns. A failed write is logged, as at unload. For a host that must
+  /// persist those files before it destroys the model.
+  void flushCachesForUnload();
 
   using CooperativeCacheOutcome = batching::SlotStateCache::SaveOutcome;
   std::future<CooperativeCacheOutcome>

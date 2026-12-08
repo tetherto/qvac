@@ -47,6 +47,10 @@ on:
         description: Test filters for every leg, comma-separated categories or prefixes; empty runs all
         type: string
         default: ""
+      expo-bare-kit:
+        description: Build the mobile apps with expo-bare-kit adding Bare Kit and the SDK worker
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -81,7 +85,7 @@ jobs:
       kind: ${{ steps.kind.outputs.kind }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -162,7 +166,7 @@ jobs:
       run_verified_checks: ${{ steps.route.outputs.run_verified_checks }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -185,7 +189,7 @@ jobs:
       allowed: ${{ steps.trust.outputs.allowed }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -215,7 +219,7 @@ jobs:
       json: ${{ steps.impacted.outputs.impacted-json }}
     steps:
       - name: Checkout pull request
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ needs.context.outputs.repository }}
           ref: ${{ needs.context.outputs.sha }}
@@ -227,7 +231,7 @@ jobs:
             packages/inference/src/registry.ts
           sparse-checkout-cone-mode: "false"
           persist-credentials: "false"
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: "22"
       - id: impacted
@@ -262,13 +266,13 @@ jobs:
       comments: ${{ steps.plan.outputs.comments }}
     steps:
       - name: Checkout actions and the report script
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: |
             .github/actions
             packages/sdk/ci
           persist-credentials: false
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
       - id: plan
@@ -355,44 +359,45 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       # The PR's base for the baseline comparison; a workflow_run build has no GITHUB_BASE_REF.
       CI_BASE_REF: ${{ needs.context.outputs.base-ref }}
+      QVAC_E2E_EXPO_BARE_KIT: ${{ inputs.expo-bare-kit && '1' || '' }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: |
             .github/actions
             .github/scripts
           persist-credentials: false
       - name: Checkout source
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ needs.context.outputs.repository || github.repository }}
           ref: ${{ needs.context.outputs.sha }}
           allow-unsafe-pr-checkout: ${{ needs.context.outputs.fork == 'true' }}
           path: src
           persist-credentials: "false"
-      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: "22"
-      - uses: tetherto/qvac-actions/setup-pnpm@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           package-json-file: src/package.json
       - name: Install
         working-directory: src
         run: pnpm install --frozen-lockfile --ignore-scripts --filter .
-      - uses: tetherto/qvac-actions/configure-aws-credentials@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+      - uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
           aws-region: us-west-2
           role-duration-seconds: "7200"
       - if: env.PLATFORM == 'Android'
-        uses: tetherto/qvac-actions/setup-java@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           java-version: "17"
       - if: env.PLATFORM == 'Android'
-        uses: tetherto/qvac-actions/setup-android@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       - if: env.PLATFORM == 'iOS'
-        uses: tetherto/qvac-actions/setup-xcode@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-xcode@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # Expo 58's expo-modules-jsi does not compile with the Swift in Xcode 26.3.
           xcode-versions: "26.6"
@@ -402,7 +407,7 @@ jobs:
           sdk: iphoneos
       - id: signing
         if: env.PLATFORM == 'iOS'
-        uses: tetherto/qvac-actions/ios-import-signing@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/ios-import-signing@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           certificate-base64: ${{ secrets.TEST_APP_APPLE_DISTRIBUTION_CERTIFICATE }}
           certificate-password: ${{ secrets.APPLE_P12_PASSWORD }}
@@ -418,7 +423,7 @@ jobs:
           IOS_SIGNING: ${{ env.PLATFORM == 'iOS' && format('{0},{1},{2}', steps.signing.outputs.profile-uuid, steps.signing.outputs.export-method, secrets.APPLE_TEAM_ID) || '' }}
         run: pnpm --config.verify-deps-before-run=false exec nx run-many -t test:mobile -p "$PROJECT" -c "$CONFIG" --outputStyle=stream
       - id: app
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: ${{ steps.prepare.outputs.app-type }}
@@ -426,13 +431,13 @@ jobs:
           name: ${{ steps.prepare.outputs.app-name }}
           max-wait-seconds: "600"
       - id: package
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: APPIUM_NODE_TEST_PACKAGE
           files: ${{ steps.prepare.outputs.test-package }}
       - id: spec
-        uses: tetherto/qvac-actions/devicefarm-upload@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           project-arn: ${{ env.PROJECT_ARN }}
           type: APPIUM_NODE_TEST_SPEC
@@ -454,12 +459,12 @@ jobs:
           pnpm --config.verify-deps-before-run=false exec nx run-many -t test:mobile -p "$PROJECT" -c "$CONFIG" --outputStyle=stream
       # Fresh credentials before the cancel: an expired session fails the run step and would leave the run billing.
       - if: always() && steps.pool.outputs.run-count == '1'
-        uses: tetherto/qvac-actions/configure-aws-credentials@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
           aws-region: us-west-2
       - if: (failure() || cancelled()) && steps.pool.outputs.run-count == '1'
-        uses: tetherto/qvac-actions/devicefarm-cancel-runs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-cancel-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           run-arns: ${{ steps.pool.outputs.run-arns }}
       - if: always() && steps.pool.outputs.run-count == '1'
@@ -468,7 +473,7 @@ jobs:
         run: node .github/scripts/devicefarm-pool-run.mjs stop
       - id: logs
         if: always() && steps.pool.outputs.run-count == '1'
-        uses: tetherto/qvac-actions/devicefarm-download-logs@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/devicefarm-download-logs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           platform: ${{ env.PLATFORM }}
           run-arns: ${{ steps.pool.outputs.run-arns }}
@@ -480,14 +485,14 @@ jobs:
             appium.log
           skip-extensions: ${{ env.PLATFORM == 'Android' && 'mp4' || '' }}
       - if: always() && steps.logs.outcome == 'success'
-        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: console-logs-${{ matrix.row.slug }}-${{ env.PLATFORM }}
           path: ${{ steps.logs.outputs.console-dir }}
           retention-days: "30"
           if-no-files-found: ignore
       - if: always()
-        uses: tetherto/qvac-actions/upload-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: ${{ matrix.row.slug }}-results-${{ matrix.row.config }}
           path: ${{ env.WORKDIR }}/test/results/e2e/
@@ -509,7 +514,7 @@ jobs:
       REPORTED: ${{ contains(fromJSON('["base","rerun"]'), needs.plan.outputs.mode) }}
     steps:
       - name: Checkout actions and the report script
-        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           sparse-checkout: |
             .github/actions
@@ -529,11 +534,11 @@ jobs:
           [ "$current" = true ] || echo "::notice::PR moved from $SHA to $head; not reporting this run on it"
           echo "current=$current" >> "$GITHUB_OUTPUT"
       - if: "!cancelled() && steps.head.outputs.current == 'true'"
-        uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
       - if: "!cancelled() && steps.head.outputs.current == 'true'"
-        uses: tetherto/qvac-actions/download-artifact@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           pattern: "*-results-*"
           path: results

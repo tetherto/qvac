@@ -1,5 +1,64 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- `qvac-fabric` dependency bumped `12429.1.0` -> `12429.1.0#1`, the same
+  `v12429.1.0` source with two CUDA build changes and the `coreml-ffn`
+  feature below
+  ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)):
+  CUDA flash attention also compiles the `q8_0-q4_0`, `f16-q8_0`, `f16-q4_0`
+  and `q4_1-q4_1` K/V pairs, where other pairs convert K and V to f16 first;
+  and the Windows x64 CUDA module builds NVRTC fusion, as Linux does. The
+  Windows CUDA module now also needs `nvrtc64_*.dll` in the CUDA toolkit's
+  `bin\x64` (`CUDA_PATH` or `CUDA_PATH_V*`), where it finds cudart; without it
+  the module does not load and backend selection falls back to Vulkan.
+
+### Added
+
+- macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
+  `coremlFfn: true` (the valueless `coreml-ffn` flag in llm-llamacpp's config)
+  can run the Core ML FFN sidecar for Qwen3.5-0.8B to 9B and Qwen3.8-27B on
+  macOS 15+ and iOS 18+, for prompt batches of 256 or more tokens. Other
+  models, older OS versions and Intel Macs still log a warning and run on
+  Metal.
+
+## [0.37.0] - 2026-12-07
+
+### Changed
+
+- Same `qvac-fabric` `12429.1.0` source as 0.36.1, with no header, struct or
+  RPC change (RPC protocol stays 121). Released as a minor because the
+  runtime exports more C++ symbols and the build records its port:
+  addons on `^0.36.0` stay on 0.36.1 until they move to `^0.37.0`.
+
+### Added
+
+- The runtime exports what upstream llama.cpp's `server-context` uses from
+  libcommon, for `@qvac/decision-ggml`, which links `server-context`
+  statically from its own build of the `qvac-fabric` port: four functions and
+  seven value classes' vtables and typeinfo of the `jinja` engine, named
+  exactly, plus `fs_validate_filename` and `glob_match`, and from the port's
+  vendored helpers `hash_sha256` and `httplib::hosted_at`, on ELF, Mach-O and
+  Windows. On ELF it also exports libcommon's `common_json::get<T>()`
+  specializations, which the existing `common_*` pattern missed there, and
+  `common_json_error`'s typeinfo and vtable. As the port defines its
+  destructor out of line since 0.35.0, the runtime holds the only copy, so an
+  addon catching it matches the type the runtime throws.
+  The Linux post-build check that an addon imports its C++ runtime from
+  ggml-base counts only std, cxxabi and fundamental types' typeinfo and
+  vtables as that runtime, so these classes', which the runtime exports
+  unversioned, pass it ([#5929](https://github.com/tetherto/qvac/pull/5929)).
+- The CMake config records the `qvac-fabric` port the runtime is built from, as
+  `QVAC_FABRIC_PORT_VERSION`; an addon that links code from the port itself is
+  checked against it when it configures. The runtime reports the same port from
+  the new `qvac_fabric_port_version()` (`qvac-fabric.h`), for the same check
+  when such an addon loads. `package.json` records the pinned port
+  as `qvac["qvac-fabric"]`, which `pr-checks.yml` now checks against the
+  `vcpkg.json` pins on every pull request; the build warns if it installed
+  another port ([#5929](https://github.com/tetherto/qvac/pull/5929)).
+
 ## [0.36.1] - 2026-12-04
 
 ### Changed

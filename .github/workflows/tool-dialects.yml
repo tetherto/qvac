@@ -1,0 +1,55 @@
+name: Tool dialects
+
+# Fails when a pull request adds an LLM whose tool-call format the SDK does not
+# recognize. Not an input to qvac-merge-guard, so a red check does not block
+# merging. See packages/inference/docs/tool-dialects.md.
+
+on:
+  pull_request:
+    paths:
+      - packages/registry-server/data/models.prod.json
+      - packages/inference/src/models/registry/models.ts
+      - packages/inference/package.json
+      - packages/sdk/package.json
+      - packages/inference/src/utils/tools/dialect-match.ts
+      - .github/scripts/check-tool-dialects.mjs
+      - .github/scripts/lib/tool-dialects.mjs
+      - .github/scripts/test/tool-dialects.test.mjs
+      - .github/workflows/tool-dialects.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tool-dialects:
+    name: New models have a known tool-call format
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          # Imports the SDK's TypeScript tables through Node's type stripping.
+          node-version: 24
+
+      - name: Unit tests
+        run: node --test .github/scripts/test/tool-dialects.test.mjs
+
+      - name: Check the tool-call format of new models
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node .github/scripts/check-tool-dialects.mjs --base "$BASE_SHA"
+
+      - name: Check the tool-call format of every model
+        if: github.event_name == 'workflow_dispatch'
+        run: node .github/scripts/check-tool-dialects.mjs --all
