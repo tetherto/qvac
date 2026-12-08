@@ -208,3 +208,16 @@ test('browser load: every shard and file beside the model must be present', asyn
   linked.hold.release()
   await t.exception(links.linkModelPath(first, [beside]), /was removed before it could be linked/)
 })
+
+test('browser load: a name that only looks like a shard loads as one file and leaves no hold, 20x', async (t) => {
+  useTempHome(t)
+  for (let round = 0; round < 20; round++) {
+    const model = file(`sharded/${unique('unit')}/model-00001-of-00000.gguf`)
+    const unit = links.unitOf(links.sharedRelPath(model)!)
+    const linked = await links.linkModelPath(model)
+    t.is(linked.path, model, `round ${round}: it loads where it is`)
+    linked.hold.release()
+    t.absent(links.isUnitInUse(unit), `round ${round}: and its hold is gone once released`)
+    t.is(await links.removeUnitForApp(unit), 'removed')
+  }
+})

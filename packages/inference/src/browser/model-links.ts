@@ -77,14 +77,17 @@ export async function linkModelPath(
         .map(unitOf)
     )
   ]
+  const files = filesToLoad(sharedPath, colocated)
   const hold = await exclusive(() => holdUnits(units))
   // A removal that ran before the hold was taken, even during the resolve, may
   // have removed some of the files, and a folder keeps its partial downloads.
-  for (const file of filesToLoad(sharedPath, colocated)) {
-    if (!(await statOrNull(file))) {
-      hold.release()
-      throw new SharedFileGoneError(file)
+  try {
+    for (const file of files) {
+      if (!(await statOrNull(file))) throw new SharedFileGoneError(file)
     }
+  } catch (error) {
+    hold.release()
+    throw error
   }
   return { path: sharedPath, hold }
 }
@@ -92,9 +95,12 @@ export async function linkModelPath(
 // Every file the load reads: the model, each of its shards, and the files beside it.
 function filesToLoad(sharedPath: string, colocated: readonly string[]): string[] {
   const name = path.basename(sharedPath)
-  const shards = detectShardedModel(name).isSharded
-    ? generateShardFilenames(name).map((shard) => path.join(path.dirname(sharedPath), shard))
-    : [sharedPath]
+  const shard = detectShardedModel(name)
+  // A name that only looks like a shard, such as one of 00000, is one file.
+  const shards =
+    shard.isSharded && shard.totalShards
+      ? generateShardFilenames(name).map((file) => path.join(path.dirname(sharedPath), file))
+      : [sharedPath]
   return [...new Set([...shards, ...colocated])]
 }
 
