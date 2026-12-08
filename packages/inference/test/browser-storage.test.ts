@@ -176,3 +176,35 @@ test('browser load started first: a removal arriving meanwhile leaves the model,
   }
   t.is(await links.removeUnitForApp(unit), 'removed')
 })
+
+test('browser load after a removal during its resolve: a removed shard is resolved again, 20x', async (t) => {
+  useTempHome(t)
+  for (let round = 0; round < 20; round++) {
+    const folder = `sharded/${unique('unit')}`
+    const first = file(`${folder}/m-00001-of-00002.gguf`)
+    const second = `${first.slice(0, -'00001-of-00002.gguf'.length)}00002-of-00002.gguf`
+    file(`${folder}/m-00002-of-00002.gguf.part`)
+    // The resolve has checked shard 1 and is still downloading shard 2.
+    t.is(await links.removeUnitForApp(links.unitOf(links.sharedRelPath(first)!)), 'kept')
+    fs.renameSync(`${second}.part`, second)
+    const load = await links.linkModelPath(first).then(
+      (linked) => linked,
+      (error: unknown) => error
+    )
+    t.ok(load instanceof links.SharedFileGoneError, `round ${round}: the load is told`)
+    t.is((load as InstanceType<typeof links.SharedFileGoneError>).sharedPath, first)
+    t.absent(links.isUnitInUse(links.unitOf(links.sharedRelPath(first)!)), 'and holds nothing')
+  }
+})
+
+test('browser load: every shard and file beside the model must be present', async (t) => {
+  useTempHome(t)
+  const folder = `sharded/${unique('unit')}`
+  const first = file(`${folder}/m-00001-of-00002.gguf`)
+  file(`${folder}/m-00002-of-00002.gguf`)
+  const beside = path.join(getConfiguredCacheDir(), unique('mmproj.gguf'))
+  const linked = await links.linkModelPath(first)
+  t.is(linked.path, first)
+  linked.hold.release()
+  await t.exception(links.linkModelPath(first, [beside]), /was removed before it could be linked/)
+})

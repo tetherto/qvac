@@ -74,8 +74,11 @@ KV caches and partial downloads are shared by every app of the origin.
 
 - `cleanupStorage()` rejects with `CleanupStorageFailedError` for every action, the default
   listing included, since there is no per-app storage to list or clean up.
-- `deleteCache({ modelSrc })` and `unloadModel({ clearStorage: true })` remove the model's files
-  from OPFS. `deleteCache` refuses a model loaded in the same worker; a model loaded in another
-  tab or worker does not count.
+- `deleteCache({ modelSrc })` removes a registry model's files from OPFS, partial downloads
+  included. It refuses a model loaded in the same worker; a model loaded in another tab or worker
+  does not count.
+- `unloadModel({ clearStorage: true })` removes the model's files unless another model in the
+  same worker uses them. It leaves a sharded model's partial downloads; for a registry model,
+  `deleteCache` removes them.
 - Saved KV caches (`kvCache`) persist in OPFS across reloads. Sequence snapshots kept with
   `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.

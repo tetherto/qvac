@@ -41,8 +41,7 @@ const logger = getEngineLogger()
 
 export async function findModelShards(
   registryPath: string,
-  signal?: AbortSignal,
-  _wait: 'download' | 'query' | 'status' = 'download'
+  signal?: AbortSignal
 ): Promise<
   {
     path: string

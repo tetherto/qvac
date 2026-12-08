@@ -3,10 +3,12 @@
 // resolved path. A loaded model holds its units in this worker, which keeps
 // deleteCache from removing them; deleteCache and unloadModel({ clearStorage })
 // remove the files themselves. Taking a hold and removing a unit run one at a
-// time, so a removal never deletes files a load has just held.
+// time, so a removal never deletes files a load has just held, and a load
+// finds files removed before its hold gone and resolves them again.
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import { getConfiguredCacheDir } from '@/runtime/state'
+import { detectShardedModel, generateShardFilenames } from '@/utils/shard-utils'
 import {
   SharedFileGoneError,
   fromUnit,
@@ -76,14 +78,24 @@ export async function linkModelPath(
     )
   ]
   const hold = await exclusive(() => holdUnits(units))
-  // A removal that ran before the hold was taken may have removed the files.
-  for (const unit of units) {
-    if (!(await statOrNull(fromUnit(modelsDir, unit)))) {
+  // A removal that ran before the hold was taken, even during the resolve, may
+  // have removed some of the files, and a folder keeps its partial downloads.
+  for (const file of filesToLoad(sharedPath, colocated)) {
+    if (!(await statOrNull(file))) {
       hold.release()
-      throw new SharedFileGoneError(fromUnit(modelsDir, unit))
+      throw new SharedFileGoneError(file)
     }
   }
   return { path: sharedPath, hold }
+}
+
+// Every file the load reads: the model, each of its shards, and the files beside it.
+function filesToLoad(sharedPath: string, colocated: readonly string[]): string[] {
+  const name = path.basename(sharedPath)
+  const shards = detectShardedModel(name).isSharded
+    ? generateShardFilenames(name).map((shard) => path.join(path.dirname(sharedPath), shard))
+    : [sharedPath]
+  return [...new Set([...shards, ...colocated])]
 }
 
 export async function holdModelsWhileResolving(): Promise<() => void> {
