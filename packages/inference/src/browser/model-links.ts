@@ -96,7 +96,8 @@ export async function linkModelPath(
 function filesToLoad(sharedPath: string, colocated: readonly string[]): string[] {
   const name = path.basename(sharedPath)
   const shard = detectShardedModel(name)
-  // A name that only looks like a shard, such as one of 00000, is one file.
+  // A name that only looks like a shard, such as one of 00000, is checked as
+  // one file; the addon rejects it when validating the filename.
   const shards =
     shard.isSharded && shard.totalShards
       ? generateShardFilenames(name).map((file) => path.join(path.dirname(sharedPath), file))
