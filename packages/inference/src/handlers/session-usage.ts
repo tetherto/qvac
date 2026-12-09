@@ -5,7 +5,7 @@ import type {
 } from '@/schemas/session-usage'
 import { getRequestRegistry } from '@/runtime/request-context'
 import { getModelEntry, getModelIdsLeasedBy } from '@/runtime/model-registry'
-import { listSessions } from '@/runtime/session-registry'
+import { listClosingSessions, listSessions, type SessionEntry } from '@/runtime/session-registry'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 
 const SHARED_RESOURCES =
@@ -14,21 +14,27 @@ const SHARED_RESOURCES =
   'device time by session. Requests and leases are counted per session.'
 
 /**
- * Reports, for the owner and each open session, its requests and the models it
- * holds a lease on. It reports ids, kinds, counts and times only: no request
- * input, no output and no grant.
+ * Reports, for the owner and each open or closing session, its requests and
+ * the models it holds a lease on. It reports ids, kinds, counts and times
+ * only: no request input, no output and no grant.
  */
 export function handleGetSessionUsage(_request: GetSessionUsageRequest): GetSessionUsageResponse {
   const sessions: SessionUsage[] = [
     usageOf(OWNER_SESSION_ID),
-    ...listSessions().map((session) => ({
-      ...usageOf(session.id),
-      ...(session.name !== undefined && { name: session.name }),
-      openedAt: session.openedAt.getTime(),
-      ...(session.limits && { limits: { ...session.limits } })
-    }))
+    ...listSessions().map((session) => sessionUsage(session, false)),
+    ...listClosingSessions().map((session) => sessionUsage(session, true))
   ]
   return { type: 'getSessionUsage', sessions, sharedResources: SHARED_RESOURCES }
+}
+
+function sessionUsage(session: SessionEntry, closing: boolean): SessionUsage {
+  return {
+    ...usageOf(session.id),
+    ...(session.name !== undefined && { name: session.name }),
+    openedAt: session.openedAt.getTime(),
+    ...(session.limits && { limits: { ...session.limits } }),
+    ...(closing && { closing: true as const })
+  }
 }
 
 function usageOf(sessionId: string): SessionUsage {

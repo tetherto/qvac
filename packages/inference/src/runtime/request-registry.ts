@@ -287,6 +287,7 @@ export interface RequestRegistry {
    * begin under `(sessionId, requestId)`, unless that begin passes its own
    * `parentSignal`. The host binds the transport's signal of a call before
    * dispatching it, so a cancel over the transport aborts the call's work. A
+   * request's own signal bound this way makes the begun request its child. A
    * call whose id is already in use binds nothing: its begin is refused, and
    * its signal must not reach the request that holds the id. Returns a
    * function that removes the binding; call it once the call has finished.
@@ -452,6 +453,8 @@ interface SlotWaiter {
   kind: RequestKind
   modelId: string | undefined
   enqueuedAt: number
+  /** Position in the order waiters queued, across every lane. */
+  arrival: number
   /** Started by a caller rather than by the engine inside another request. */
   topLevel: boolean
   /**
@@ -596,6 +599,9 @@ export function createRequestRegistry(options?: {
   // Active places each limited session holds: requests admitted under its
   // limits whose teardown has not finished.
   const sessionPlaces = new Map<string, number>()
+  // Counts waiters as they queue, so waiters in different lanes can be ordered
+  // by arrival; two can queue within the same millisecond.
+  let waiterArrivals = 0
 
   function logLifecycle(
     event: 'begin' | 'cancel' | 'end' | 'deadline',
@@ -706,20 +712,6 @@ export function createRequestRegistry(options?: {
   }
 
   /**
-   * Admission gate. Resolves to the slot key the caller must release on
-   * dispose, or `undefined` when the request is ungated (no policy, no
-   * `modelId`, an unbounded limit, or an already-aborted parent — which we
-   * let through so the normal abort path produces a clean cancelled
-   * outcome rather than queuing a doomed request).
-   *
-   * When the key is at capacity it either rejects (`onOverflow: "reject"`,
-   * queue-depth cap, or `queueTimeoutMs`) or enqueues a FIFO waiter and
-   * awaits it. The releaser hands a freed slot to the oldest waiter
-   * (`resolve(true)`), so `active` is never decremented and re-incremented
-   * across a hand-off — that's what guarantees FIFO fairness with no
-   * acquire/release race in the single-threaded event loop.
-   */
-  /**
    * The admission lane a request queues in, or `undefined` when nothing gates
    * it. A request with a policy-capped model lane uses that lane. A request of
    * a limited session that no model lane gates uses its session's own lane,
@@ -781,16 +773,23 @@ export function createRequestRegistry(options?: {
   }
 
   // Frees one of the session's places and admits its waiters the freed place
-  // lets through, in every lane they wait in.
+  // lets through. The lanes are drained in the order the session's waiters
+  // arrived, so the place goes to the session's oldest waiting request that a
+  // lane can admit, whichever lane it waits in.
   function releasePlace(sessionId: string): void {
     const left = placesOf(sessionId) - 1
     if (left > 0) sessionPlaces.set(sessionId, left)
     else sessionPlaces.delete(sessionId)
-    for (const [key, st] of Array.from(keyStates)) {
-      if (st.waiters.some((waiter) => waiter.gate && waiter.sessionId === sessionId)) {
-        drain(st, key)
+    const lanes: Array<{ key: string; st: KeyState; first: number }> = []
+    for (const [key, st] of keyStates) {
+      let first = Infinity
+      for (const waiter of st.waiters) {
+        if (waiter.gate && waiter.sessionId === sessionId) first = Math.min(first, waiter.arrival)
       }
+      if (first !== Infinity) lanes.push({ key, st, first })
     }
+    lanes.sort((a, b) => a.first - b.first)
+    for (const { key, st } of lanes) drain(st, key)
   }
 
   function gateOf(sessionId: string): SessionGate | undefined {
@@ -804,6 +803,23 @@ export function createRequestRegistry(options?: {
     }
   }
 
+  /**
+   * Admission gate. Resolves to `slotKey`, the lane key the caller releases on
+   * dispose (`undefined` when no lane gates the request: no policy, no
+   * `modelId`, an unbounded limit and no session limit, or an already-aborted
+   * parent, which is let through so the normal abort path produces a clean
+   * cancelled outcome); `exclusive`, whether it holds the lane as a writer;
+   * and `place`, whether it took one of its session's active places.
+   *
+   * When the lane or the session has no room it either rejects
+   * (`RequestRejectedByPolicyError` for `onOverflow: "reject"`, the model's
+   * queue-depth cap or `queueTimeoutMs`; `SessionLimitExceededError` when the
+   * session already has `maxQueuedRequests` waiting) or enqueues a FIFO waiter
+   * and awaits it. The releaser hands a freed slot to the oldest waiter
+   * (`resolve(true)`), so `active` is never decremented and re-incremented
+   * across a hand-off — that's what guarantees FIFO fairness with no
+   * acquire/release race in the single-threaded event loop.
+   */
   async function acquireSlot(
     opts: BeginOpts,
     sessionId: string,
@@ -860,6 +876,15 @@ export function createRequestRegistry(options?: {
       )
     }
 
+    // A lane that refuses instead of queueing never queues a request, so one
+    // its session's places hold back is refused too, whatever the session's
+    // `maxQueuedRequests`: by the time a place freed, another request could
+    // hold the model, and the request would wait for the model as well.
+    if (gate && lane.onOverflow === 'reject') {
+      if (st.active <= 0 && !st.exclusiveActive && st.waiters.length === 0) keyStates.delete(key)
+      throw new SessionLimitExceededError(sessionId, 'maxActiveRequests', gate.maxActive)
+    }
+
     // Past this point the request is queued, also when the lane has room and
     // only its session's limit holds it back, so the model's queue bound applies.
     if (st.waiters.length >= lane.maxQueueDepth) {
@@ -909,6 +934,7 @@ export function createRequestRegistry(options?: {
           kind: opts.kind,
           modelId,
           enqueuedAt: Date.now(),
+          arrival: waiterArrivals++,
           topLevel,
           gate,
           resolve,
@@ -1112,7 +1138,7 @@ export function createRequestRegistry(options?: {
         : { ...beginOpts, parentSignal: transportSignal }
     const deadline =
       deadlines.get(registryKey) ??
-      (beginOpts.parentSignal ? deadlineBySignal.get(beginOpts.parentSignal) : undefined)
+      (opts.parentSignal ? deadlineBySignal.get(opts.parentSignal) : undefined)
     // A request id is reserved for its whole lifecycle: the time it spends
     // *queued* for an admission slot, while it is active, and while it is
     // tearing down. `waitersById` holds the still-queued begins (not yet in
@@ -1145,9 +1171,9 @@ export function createRequestRegistry(options?: {
     // controller / scope behind. This may await: a gated `(kind, modelId)` at
     // capacity queues the begin FIFO and resolves once a slot frees (or rejects
     // on overflow / queue-depth cap / timeout).
-    const topLevel = !(
-      beginOpts.parentSignal !== undefined && entrySignals.has(beginOpts.parentSignal)
-    )
+    // A parent bound to the id (see `bindTransportSignal`) counts like one
+    // passed in: a request begun under another request's signal is its child.
+    const topLevel = !(opts.parentSignal !== undefined && entrySignals.has(opts.parentSignal))
     const gate = sessionId !== OWNER_SESSION_ID && topLevel ? gateOf(sessionId) : undefined
     let slotKey: string | undefined
     let exclusive = false

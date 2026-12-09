@@ -1180,10 +1180,13 @@ export class SessionGrantInvalidError extends QvacErrorBase {
 }
 
 /**
- * A session started a request while it already had as many requests as its
- * limits allow: `maxActiveRequests` running and `maxQueuedRequests` waiting.
- * The request was refused before it started, so it holds nothing. Trying again
- * once one of the session's requests has ended can succeed.
+ * A session's request would have to wait, and the session may not queue
+ * another request: it already has `maxQueuedRequests` waiting. A request waits
+ * when the session has `maxActiveRequests` active, or when the model it needs
+ * is busy with other requests, so a session with `maxQueuedRequests: 0` is
+ * refused also when it is under both limits and the model is busy. The request
+ * was refused before it started, so it holds nothing. Trying again can succeed
+ * once one of the session's requests has ended or the model has a free slot.
  */
 export class SessionLimitExceededError extends QvacErrorBase {
   readonly sessionId: string
@@ -1204,7 +1207,7 @@ export class SessionLimitExceededError extends QvacErrorBase {
           sessionId,
           limit === 'maxActiveRequests'
             ? `it has ${value} active request(s), its maxActiveRequests, and may queue none`
-            : `it has ${value} queued request(s), its maxQueuedRequests`
+            : `the request would have to wait and the session may queue at most ${value} request(s) (maxQueuedRequests)`
         ],
         cause
       )

@@ -174,6 +174,12 @@ test('usage: closing a session clears its accounting and keeps the models others
   const closing = handleCloseSession({ type: 'closeSession', sessionId })
   const queuedCtx = await queued
   t.is(queuedCtx.signal.aborted, true)
+  const whileClosing = usageOf(sessionId)
+  t.is(whileClosing?.closing, true, 'a closing session stays in the report, marked closing')
+  t.ok(
+    whileClosing?.requests.some((request) => request.requestId === 'close-r2'),
+    'the report shows the work still shutting down'
+  )
   await queuedCtx[Symbol.asyncDispose]()
   const response = await closing
 

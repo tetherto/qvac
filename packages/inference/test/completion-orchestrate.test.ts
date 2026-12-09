@@ -1,10 +1,13 @@
 import test from 'brittle'
 import {
+  beginOrchestratedCompletion,
   orchestrateCompletion,
   registeredToolWaits,
   ToolResultReader
 } from '@/handlers/completion-orchestrate'
 import { getRequestRegistry } from '@/runtime/request-context'
+import { clearSessions, openSession } from '@/runtime/session-registry'
+import { SessionLimitExceededError } from '@/errors'
 import { openTestSessions } from './fixtures/sessions'
 import type {
   CompletionOrchestrateRequest,
@@ -396,10 +399,11 @@ test('orchestrateCompletion: a session close during a tool wait ends the complet
   const request = baseRequest({ requestId: 'r-1', sessionId: 'A' })
   const frames: CompletionOrchestrateResponse[] = []
   const completion = (async () => {
+    await using held = await beginOrchestratedCompletion(request)
     for await (const frame of orchestrateCompletion(
       request,
       runTurn,
-      registeredToolWaits(reader, request)
+      registeredToolWaits(reader, held)
     )) {
       frames.push(frame)
     }
@@ -436,13 +440,71 @@ test('orchestrateCompletion: a cancel between turns wins over a tool result alre
   // No request is registered yet, so the cancel waits for the next begin under the id.
   getRequestRegistry().cancel({ requestId: 'r-1', sessionId: 'A' })
 
+  await using held = await beginOrchestratedCompletion(request)
   const frames = await collect(
-    orchestrateCompletion(request, runTurn, registeredToolWaits(reader, request))
+    orchestrateCompletion(request, runTurn, registeredToolWaits(reader, held))
   )
 
   t.is(turns, 1, 'no turn starts after the cancel')
   t.alike(frames.at(-2)?.events, [{ type: 'completionDone', seq: 0, stopReason: 'cancelled' }])
   t.is(frames.at(-1)?.done, true)
+})
+
+test('orchestrateCompletion: a limited session’s completion keeps its place between turns', async (t) => {
+  clearSessions()
+  openSession('L', undefined, undefined, { maxActiveRequests: 1, maxQueuedRequests: 0 })
+  t.teardown(() => clearSessions())
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  async function* client(): AsyncGenerator<Buffer> {
+    await answered
+    yield Buffer.from(JSON.stringify({ callId: 'call-1', result: 'sunny' }) + '\n')
+    await new Promise<void>(() => {})
+  }
+  const reader = new ToolResultReader(client())
+  t.teardown(() => reader.close())
+  const registry = getRequestRegistry()
+  let turns = 0
+  async function* runTurn(inner: CompletionStreamRequest) {
+    turns++
+    // A turn runs as a child of the completion, as the handler runs it.
+    await using turn = await registry.begin({
+      requestId: `${inner.requestId}-turn-${turns}`,
+      sessionId: 'L',
+      kind: 'completion',
+      parentSignal: held.signal
+    })
+    void turn
+    yield turns === 1 ? toolTurn('call-1', 'get_weather', { city: 'Tokyo' }) : contentTurn('Sunny.')
+  }
+  const request = baseRequest({ requestId: 'r-1', sessionId: 'L' })
+  await using held = await beginOrchestratedCompletion(request)
+  const frames = collect(orchestrateCompletion(request, runTurn, registeredToolWaits(reader, held)))
+  while (turns < 1) await new Promise<void>((resolve) => setTimeout(resolve, 1))
+
+  const refused = await registry
+    .begin({ requestId: 'other', sessionId: 'L', kind: 'embeddings' })
+    .then(
+      () => undefined,
+      (error: unknown) => error
+    )
+  t.ok(
+    refused instanceof SessionLimitExceededError,
+    'another request of the session is refused while the completion waits for its tool'
+  )
+  t.alike(
+    registry.sessionRequests('L').map((r) => [r.requestId, r.state]),
+    [['r-1', 'active']],
+    'the session reports the completion as its one active request'
+  )
+
+  answer()
+  const done = await frames
+  t.is(turns, 2, 'the second turn runs without being queued or refused')
+  t.is(done.at(-1)?.done, true)
+  t.absent(done.at(-1)?.stopReason, 'the completion finishes naturally')
 })
 
 test('orchestrateCompletion: a model-wide completion cancel reaches a tool wait', async (t) => {
@@ -456,8 +518,9 @@ test('orchestrateCompletion: a model-wide completion cancel reaches a tool wait'
     yield toolTurn('call-1', 'get_weather', { city: 'Tokyo' })
   }
   const request = baseRequest({ requestId: 'r-1', sessionId: 'A' })
+  await using held = await beginOrchestratedCompletion(request)
   const completion = collect(
-    orchestrateCompletion(request, runTurn, registeredToolWaits(reader, request))
+    orchestrateCompletion(request, runTurn, registeredToolWaits(reader, held))
   )
   const registry = getRequestRegistry()
   while (!registry.get('r-1', 'A')) await new Promise<void>((resolve) => setTimeout(resolve, 1))

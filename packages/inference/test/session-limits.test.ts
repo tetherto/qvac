@@ -145,6 +145,56 @@ test('limits: requests waiting on their session’s limit count against the mode
   t.is(r.__sessionPlacesSize(), 0)
 })
 
+test('limits: a freed place goes to the session’s oldest waiting request across models', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 2 })
+  // B's request makes m2's lane the older of the two lanes.
+  await using other = await r.begin({
+    requestId: 'b-1',
+    sessionId: 'B',
+    kind: 'completion',
+    modelId: 'm2'
+  })
+  const a1 = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'completion', modelId: 'm1' })
+  const older = begun(
+    r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'completion', modelId: 'm1' })
+  )
+  const newer = begun(
+    r.begin({ requestId: 'a-3', sessionId: 'A', kind: 'completion', modelId: 'm2' })
+  )
+  await settle()
+
+  await a1[Symbol.asyncDispose]()
+  await settle()
+  t.is(older.ctx?.state, 'running', 'the request that waited longest takes the freed place')
+  t.is(newer.ctx, undefined, 'the newer request keeps waiting')
+
+  await older.ctx?.[Symbol.asyncDispose]()
+  await settle()
+  t.is(newer.ctx?.state, 'running')
+  await newer.ctx?.[Symbol.asyncDispose]()
+  t.is(other.state, 'running')
+})
+
+test('limits: a request on a refusing model is refused, not queued, when its session is full', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 4 } })
+  r.policy({ kind: 'diffusion', maxConcurrentPerModel: 1, onOverflow: 'reject' })
+  await using first = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'embeddings' })
+  const lanes = r.__keyStateSize()
+
+  const refused = await refusal(
+    r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'diffusion', modelId: 'd' })
+  )
+  t.is(refused.limit, 'maxActiveRequests', 'refused although the session may still queue')
+  t.alike(
+    r.sessionRequests('A').map((request) => request.requestId),
+    ['a-1'],
+    'the refused request left nothing queued'
+  )
+  t.is(r.__keyStateSize(), lanes, 'the refused request left no lane behind')
+  t.is(first.state, 'running')
+})
+
 test('limits: a model full of other sessions’ work counts against maxQueuedRequests', async (t) => {
   const r = registryWith({ A: { maxQueuedRequests: 1 } })
   r.policy({ kind: 'completion', maxConcurrentPerModel: 1 })
@@ -222,6 +272,20 @@ test('limits: losing a session ends its work and clears its accounting, other se
   t.is(r.__sessionPlacesSize(), 0, 'the session holds no place after it is gone')
   t.is(other.state, 'running', 'the other session’s request is not touched')
   t.is(other.signal.aborted, false)
+})
+
+test('limits: a request begun under an id bound to another request’s signal is its child', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 0 } })
+  await using parent = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'completion' })
+  const unbind = r.bindTransportSignal('a-1-turn', 'A', parent.signal)
+  await using child = await r.begin({ requestId: 'a-1-turn', sessionId: 'A', kind: 'completion' })
+  unbind()
+  t.is(child.state, 'running', 'the child starts without a place of its own')
+  t.alike(
+    r.sessionRequests('A').map((request) => request.requestId),
+    ['a-1'],
+    'the session reports only its own request'
+  )
 })
 
 test('limits: work the engine starts inside a request counts under that request', async (t) => {

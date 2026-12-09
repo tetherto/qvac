@@ -746,10 +746,12 @@ class EndpointConnectFailedError(QvacError):
 
 
 class SessionLimitExceededError(QvacError):
-    """A session started a request while it already had as many as its limits
-    allow. `limit` is "maxActiveRequests" or "maxQueuedRequests" and `value`
-    its setting. The request was refused before it started; trying again once
-    one of the session's requests has ended can succeed."""
+    """A session's request would have to wait and the session may not queue
+    another one. A request waits when the session has "maxActiveRequests"
+    active or when the model it needs is busy with other requests. `limit` is
+    "maxActiveRequests" or "maxQueuedRequests" and `value` its setting. The
+    request was refused before it started; trying again can succeed once one of
+    the session's requests has ended or the model has a free slot."""
 
     recoverable = True
 

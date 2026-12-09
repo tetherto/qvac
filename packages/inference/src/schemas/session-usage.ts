@@ -28,6 +28,12 @@ export const sessionUsageSchema = z.object({
   name: z.string().optional(),
   openedAt: z.number().optional().describe('Unix time in milliseconds. Absent for the owner.'),
   limits: sessionLimitsSchema.optional(),
+  closing: z
+    .literal(true)
+    .optional()
+    .describe(
+      'Present while the session is closing: its requests are being cancelled and its leases released. The session leaves the report once that has finished.'
+    ),
   activeRequests: countSchema,
   queuedRequests: countSchema,
   requests: z.array(sessionRequestUsageSchema),

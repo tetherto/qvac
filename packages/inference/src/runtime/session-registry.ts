@@ -24,10 +24,10 @@ export interface SessionEntry {
  * owns the ordering between the request registry and the model registry.
  */
 const sessions = new Map<string, SessionEntry>()
-// Ids whose close is still releasing work, indexes and leases. Leases and
+// Sessions whose close is still releasing work, indexes and leases. Leases and
 // indexes are keyed by session id, so a session reopened under one of these
 // ids would have its resources released by the close still running.
-const closingSessions = new Set<string>()
+const closingSessions = new Map<string, SessionEntry>()
 // Work that is not a registered request but must end with its session, such
 // as a log subscription.
 const closeListeners = new Map<string, Set<() => void>>()
@@ -82,7 +82,7 @@ export function closeSession(id: string): SessionEntry {
   const entry = sessions.get(id)
   if (!entry) throw new SessionNotOpenError(id)
   sessions.delete(id)
-  closingSessions.add(id)
+  closingSessions.set(id, entry)
   logger.info(`Session closed: ${id}`)
   const listeners = closeListeners.get(id)
   closeListeners.delete(id)
@@ -153,6 +153,11 @@ export function assertOwnerOperation(request: {
 
 export function listSessions(): SessionEntry[] {
   return Array.from(sessions.values())
+}
+
+/** Sessions whose close has started and whose work and leases are still being released. */
+export function listClosingSessions(): SessionEntry[] {
+  return Array.from(closingSessions.values())
 }
 
 export function hasOpenSessions(): boolean {

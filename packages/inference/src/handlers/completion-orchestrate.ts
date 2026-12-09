@@ -12,6 +12,7 @@ import { CompletionFailedError, InferenceCancelledError } from '@/errors/index'
 import { dispatchPluginStream } from '@/handlers/plugin-dispatch'
 import { executeToolSearch, TOOL_SEARCH_NAME } from '@/utils/tools/defer'
 import { getRequestRegistry } from '@/runtime/request-context'
+import type { ManagedRequestContext } from '@/runtime/request-registry'
 import { generateRandomRequestId } from '@/runtime/request-id'
 
 const DEFAULT_MAX_TOOL_TURNS = 8
@@ -179,16 +180,10 @@ export async function* orchestrateCompletion(
   reader: Pick<ToolResultReader, 'waitFor'>
 ): AsyncGenerator<CompletionOrchestrateResponse> {
   // Pull the loop bound out of the per-turn base; everything else (including
-  // `requestId`) flows into each inner completionStream turn. Threading the
-  // orchestrate `requestId` down is what makes `cancel({ requestId })` reach
-  // the turn that's currently generating — the expensive part a Stop button
-  // targets. Turns run strictly sequentially: turn N's request-registry entry
-  // is disposed (on the `for await` break below) before turn N+1 calls
-  // `begin(...)`, so reusing the id can't collide in `entries`. The handler
-  // registers each tool-result wait under the same id (see
-  // `registeredToolWaits`), so a cancel during the wait ends it; one that
-  // lands between registrations is caught by the registry's
-  // cancel-before-begin tripwire. Each turn's `history` and `type` are set below.
+  // `requestId`) flows into each inner completionStream turn. The handler runs
+  // each turn and tool wait as a child of the completion's own request (see
+  // `beginOrchestratedCompletion`), so `cancel({ requestId })` reaches whichever
+  // of them is running. Each turn's `history` and `type` are set below.
   const { maxToolTurns, ...turnBase } = request
   const maxTurns = maxToolTurns ?? DEFAULT_MAX_TOOL_TURNS
   let history = [...request.history]
@@ -272,27 +267,43 @@ export async function* orchestrateCompletion(
 }
 
 /**
- * Waits for a tool result as a request of its own, under the completion's
- * `(sessionId, requestId)`, so the registry sees the completion between its
- * turns: a cancel by id or by model, the transport signal and a session close
- * stop the wait, and a session close waits for the completion to end.
+ * Registers the whole orchestrated completion as one request under its
+ * `(sessionId, requestId)`. It holds one of the session's active places from
+ * its first turn to its end, including while the client runs a tool, so a
+ * session limit never queues or refuses it partway through. Its turns and tool
+ * waits run as children of it under ids of their own: a cancel by id or by
+ * model, the transport signal and a session close reach them through it. An
+ * unbounded cap skips slot admission, so the entry holds none of the model's
+ * completion slots; each turn takes one while it generates.
+ */
+export function beginOrchestratedCompletion(
+  request: Pick<CompletionOrchestrateRequest, 'requestId' | 'sessionId' | 'modelId'>
+): Promise<ManagedRequestContext> {
+  return getRequestRegistry().begin({
+    requestId: request.requestId ?? generateRandomRequestId(),
+    sessionId: request.sessionId,
+    kind: 'completion',
+    modelId: request.modelId,
+    maxConcurrentPerModel: Infinity
+  })
+}
+
+/**
+ * Waits for each tool result as a child request of the completion, so the
+ * completion's deadline pauses while the client runs its tool, and a cancel
+ * of the completion stops the wait.
  */
 export function registeredToolWaits(
   reader: Pick<ToolResultReader, 'waitFor'>,
-  request: Pick<CompletionOrchestrateRequest, 'requestId' | 'sessionId' | 'modelId'>
+  completion: Pick<ManagedRequestContext, 'requestId' | 'sessionId' | 'signal'>
 ): Pick<ToolResultReader, 'waitFor'> {
-  const requestId = request.requestId ?? generateRandomRequestId()
   return {
     async waitFor(callId) {
-      // The model id lets `cancel({ modelId })` and an unload reach the wait.
-      // An unbounded cap skips slot admission, so the wait holds none of the
-      // model's completion slots while the client runs its tool.
       await using ctx = await getRequestRegistry().begin({
-        requestId,
-        sessionId: request.sessionId,
+        requestId: `${completion.requestId}${CHILD_ID_SEPARATOR}tool-${callId}`,
+        sessionId: completion.sessionId,
         kind: 'completion',
-        modelId: request.modelId,
-        maxConcurrentPerModel: Infinity,
+        parentSignal: completion.signal,
         waitsOnCaller: true
       })
       return await reader.waitFor(callId, undefined, ctx.signal)
@@ -300,20 +311,38 @@ export function registeredToolWaits(
   }
 }
 
+// Separates the completion's id from the suffix of a turn or tool wait run
+// under it; a control character keeps the child ids apart from caller ids.
+const CHILD_ID_SEPARATOR = '\u0001'
+
 export async function* handleCompletionOrchestrate(
   request: CompletionOrchestrateRequest,
   inputStream: AsyncIterable<Buffer>
 ): AsyncGenerator<CompletionOrchestrateResponse> {
   const reader = new ToolResultReader(inputStream)
+  await using completion = await beginOrchestratedCompletion(request)
+  const registry = getRequestRegistry()
+  let turnIndex = 0
   const runTurn: RunTurn = async function* (innerRequest) {
-    yield* dispatchPluginStream<CompletionStreamRequest, CompletionStreamResponse>(
-      innerRequest.modelId,
-      'completionStream',
-      innerRequest
-    )
+    const turnId = `${completion.requestId}${CHILD_ID_SEPARATOR}turn-${turnIndex++}`
+    // The turn's begin takes the completion's signal as its parent.
+    const unbind = registry.bindTransportSignal(turnId, completion.sessionId, completion.signal)
+    try {
+      yield* dispatchPluginStream<CompletionStreamRequest, CompletionStreamResponse>(
+        innerRequest.modelId,
+        'completionStream',
+        { ...innerRequest, requestId: turnId }
+      )
+    } finally {
+      unbind()
+    }
   }
   try {
-    yield* orchestrateCompletion(request, runTurn, registeredToolWaits(reader, request))
+    yield* orchestrateCompletion(
+      { ...request, requestId: completion.requestId },
+      runTurn,
+      registeredToolWaits(reader, completion)
+    )
   } finally {
     // Tear the reader down however orchestration ends -- natural finish, turn
     // cap, error, or the client abandoning the stream -- so the pump stops and
