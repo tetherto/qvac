@@ -23,3 +23,18 @@ adapts it to client/worker environments.
   lifecycle.
 - Inspect `package.json` and run the narrowest relevant format, lint, type, unit,
   integration, and generation checks before handoff.
+
+## Browser build
+
+The browser build swaps native modules for the ones in `src/browser/`, as the
+`browser` field in `package.json` lists; that field is the source of truth.
+
+- When a change touches a module the `browser` field maps, check whether it
+  changes browser behavior too, and update the replacement in the same PR when
+  it does. Keep logic shared where both runtimes can run it; a replacement holds
+  only what the browser does differently.
+- For a feature the browser cannot run yet, refuse it where the feature starts,
+  with its typed error, before any download or work. Do not add a stand-in for a
+  native module that fails only when called.
+- Cover browser behavior in `test/browser-*.test.ts`, and update the SDK's
+  browser page under `docs/website/content/_unpublished/sdk/next/` in place.
