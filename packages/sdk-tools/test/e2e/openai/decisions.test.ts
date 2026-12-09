@@ -85,7 +85,7 @@ const httpResult = {
   }
 }
 
-function modelInfo(noul: 'probability' | 'expected_rating') {
+function modelInfo(noul: 'probability' | 'expected_rating', images = false) {
   return () =>
     Promise.resolve({
       modelId: 'sdk-laya-id',
@@ -93,9 +93,11 @@ function modelInfo(noul: 'probability' | 'expected_rating') {
       handlers: ['decide'],
       loadedAt: 0,
       leaseCount: 0,
-      decision: { noul }
+      decision: { noul, images }
     } as unknown as LoadedModelInfo)
 }
+
+const png = 'data:image/png;base64,iVBORw0KGgo='
 
 async function server(
   t: TestContext,
@@ -387,6 +389,10 @@ describe('OpenAI Decisions HTTP API', () => {
           }
         ]
       },
+      {
+        ...valid,
+        input: [{ role: 'assistant', content: [{ type: 'input_image', image_url: png }] }]
+      },
       { ...valid, prompt_cache_options: { mode: 'explicit' } }
     ]) {
       const response = await app.inject({ method: 'POST', url: '/v1/decisions', payload })
@@ -396,7 +402,7 @@ describe('OpenAI Decisions HTTP API', () => {
     assert.equal(loaded.length, 0)
   })
 
-  it('explains unsupported image inputs before loading or inference', async (t) => {
+  it('explains image inputs that are not data URLs before loading', async (t) => {
     const { app, loaded } = await server(t)
     const response = await app.inject({
       method: 'POST',
@@ -413,9 +419,64 @@ describe('OpenAI Decisions HTTP API', () => {
       }
     })
     assert.equal(response.statusCode, 400)
-    assert.equal(response.json().error.code, 'unsupported_input')
-    assert.match(response.json().error.message, /do not support image input/)
+    assert.match(response.json().error.message, /base64 data URL/)
     assert.equal(loaded.length, 0)
+  })
+
+  it('forwards user images as files and strips them from the messages', async (t) => {
+    const calls: Parameters<DecideFn>[0][] = []
+    const { app } = await server(t, {
+      getLoadedModelInfoOverride: modelInfo('probability', true),
+      decideOverride: (params) => {
+        calls.push(params)
+        return Object.assign(Promise.resolve(result), { requestId: 'decision-id' })
+      }
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/decisions',
+      payload: {
+        model: 'laya',
+        questions,
+        input: [
+          {
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Is this receipt a duplicate?' },
+              { type: 'input_image', image_url: png, detail: 'auto' }
+            ]
+          }
+        ]
+      }
+    })
+    assert.equal(response.statusCode, 200, response.body)
+    assert.deepEqual(calls[0]?.files, [png])
+    assert.deepEqual(calls[0]?.state, [
+      { role: 'user', content: [{ type: 'input_text', text: 'Is this receipt a duplicate?' }] }
+    ])
+  })
+
+  it('rejects images on a model without image support before inference', async (t) => {
+    let decided = false
+    const { app } = await server(t, {
+      decideOverride: () => {
+        decided = true
+        return Object.assign(Promise.resolve(result), { requestId: 'decision-id' })
+      }
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/decisions',
+      payload: {
+        model: 'laya',
+        questions: questions.slice(0, 2),
+        input: [{ role: 'user', content: [{ type: 'input_image', image_url: png }] }]
+      }
+    })
+    assert.equal(response.statusCode, 400, response.body)
+    assert.equal(response.json().error.code, 'unsupported_input')
+    assert.match(response.json().error.message, /projectionModelSrc/)
+    assert.equal(decided, false)
   })
 
   it('rejects unknown aliases and incompatible models', async (t) => {

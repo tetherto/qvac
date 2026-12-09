@@ -22,33 +22,16 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         tags: ['Decisions'],
         summary: 'Create a decision',
         description:
-          'Answer ordered predicate, choice, and score questions using a local decision model. Text inputs only. Returns JSON without streaming.'
-      },
-      preValidation: (req, _reply, done) => {
-        const raw = req.body as unknown as { input?: unknown } | null
-        if (Array.isArray(raw?.input)) {
-          for (const item of raw.input) {
-            if (item === null || typeof item !== 'object') continue
-            for (const parts of [item.content, item.output]) {
-              if (Array.isArray(parts) && parts.some((part) => part?.type === 'input_image')) {
-                throw new HttpError(
-                  400,
-                  'unsupported_input',
-                  'Local decision models do not support image input.'
-                )
-              }
-            }
-          }
-        }
-        done()
+          'Answer ordered predicate, choice, and score questions using a local decision model. Text and image inputs. Returns JSON without streaming.'
       },
       preHandler: requireModel('decision')
     },
     async (req) => {
       const { sdkModelId, alias } = req.qvacModel!
       const state = openaiState(app.qvac)
-      if (req.body.questions.some((question) => question.type === 'predicate')) {
-        // A LEV model answers a predicate with a normalized rating, not a probability.
+      const params = toDecideParams(req.body, sdkModelId)
+      const predicates = req.body.questions.some((question) => question.type === 'predicate')
+      if (predicates || params.files !== undefined) {
         const info = await (state.getLoadedModelInfoOverride ?? getLoadedModelInfo)({
           modelId: sdkModelId
         })
@@ -60,15 +43,23 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             'Failed to read the decision model capabilities.'
           )
         }
-        if (info.decision.noul !== 'probability') {
+        // A LEV model answers a predicate with a normalized rating, not a probability.
+        if (predicates && info.decision.noul !== 'probability') {
           throw new HttpError(
             400,
             'unsupported_question',
             'This decision model does not return predicate probabilities.'
           )
         }
+        if (params.files !== undefined && !info.decision.images) {
+          throw new HttpError(
+            400,
+            'unsupported_input',
+            'This decision model does not accept images. Its config needs a projectionModelSrc that reads images.'
+          )
+        }
       }
-      const run = (state.decideOverride ?? decide)(toDecideParams(req.body, sdkModelId))
+      const run = (state.decideOverride ?? decide)(params)
       req.bindCancel(run.requestId)
       app.qvac.logger.info(`  decisions model=${alias} questions=${req.body.questions.length}`)
       return toDecisionsResult(await run.catch(rethrow), req.body, alias)

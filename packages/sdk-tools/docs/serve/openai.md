@@ -449,6 +449,8 @@ constants select their plugin from the canonical engine, including when added
 through "Search all models". To use another decision GGUF, replace `model` with
 `src` and set it to a file path or URL. The GGUF needs upstream decision
 metadata (laya, openjev, lev, and others), and `src` needs the explicit `type`.
+To send images, set `projectionModelSrc` in the entry's `config` to the model's
+projector GGUF.
 
 ### Request
 
@@ -456,10 +458,13 @@ Send JSON with `model`, `input`, and `questions`:
 
 - `model` is a configured decision model alias. Use your local alias in place of
   the hosted OpenAI model name.
-- `input` is a string or an ordered array of text conversation items. Messages
+- `input` is a string or an ordered array of conversation items. Messages
   support user, developer, system, and assistant roles. System messages become
   developer messages. Non-assistant messages use `input_text` parts; assistant
   messages use `output_text` or `refusal` parts. String content is also accepted.
+  User messages can also carry `input_image` parts with a base64 data URL in
+  `image_url`. The SDK sends every image with the whole input, so the model does
+  not see which message held it.
   Function and custom tool calls and their matching outputs can be supplied as
   evidence. Each output must refer to an earlier call of the same type.
 - `questions` is an array of 1 to 200 questions. Each has `instructions`, `type`,
@@ -474,16 +479,19 @@ Send JSON with `model`, `input`, and `questions`:
 
 ### Local model limits
 
-The endpoint accepts text only. Images, files, audio, and item references are rejected
-with HTTP 400 before model loading. Local models require nonempty instructions
-and at least two score levels. Tool items are evidence, and the server does not
-execute them.
+Images must be base64 data URLs on user messages. The server rejects remote
+image URLs, file IDs, files, audio, and item references with HTTP 400 before
+model loading. A model loaded without a projector that reads images rejects
+image input with HTTP 400 `unsupported_input` before inference. Local models
+require nonempty instructions and at least two score levels. Tool items are
+evidence, and the server does not execute them.
 
 Predicates need a model that answers with a probability. A model that answers
 with a rating instead, such as a LEV model, rejects predicate questions with HTTP
-400 `unsupported_question` before inference. A question the loaded model cannot
-take, such as more score levels than it supports, returns HTTP 400
-`invalid_question` with the model's reason.
+400 `unsupported_question` before inference. A request the loaded model cannot
+take, such as more score levels than it supports or an image over its
+`imageMaxMegapixels` limit, returns HTTP 400 `invalid_question` with the model's
+reason.
 
 `safety_identifier` and `prompt_cache_key` are accepted as caller metadata and
 have no effect on local inference. Prompt caching is unavailable. Non-null

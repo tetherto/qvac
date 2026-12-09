@@ -208,6 +208,15 @@ describe('OpenAI Decisions adapter', () => {
         input: [
           {
             role: 'user',
+            content: [{ type: 'input_image', image_url: 'https://example.com/a.png' }]
+          }
+        ]
+      },
+      { input: [{ role: 'user', content: [{ type: 'input_image', file_id: 'file-1' }] }] },
+      {
+        input: [
+          {
+            role: 'developer',
             content: [{ type: 'input_image', image_url: 'data:image/png;base64,AAAA' }]
           }
         ]
