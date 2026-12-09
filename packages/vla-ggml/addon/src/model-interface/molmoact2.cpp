@@ -245,6 +245,202 @@ std::vector<uint8_t> molmoact2BuildCrossMask(
   return valid;
 }
 
+namespace {
+
+// Pillow's fixed-point resample (libImaging/Resample.c): coefficients carry
+// PRECISION_BITS fraction bits and every pass rounds back to uint8.
+constexpr int PIL_PRECISION_BITS = 32 - 8 - 2;
+constexpr int RGB_CHANNELS = 3;
+constexpr int UINT8_LEVELS = 256;
+// Pillow's bilinear filter reaches one source pixel each side at scale 1.
+constexpr double PIL_BILINEAR_SUPPORT = 1.0;
+// _compute_depth_update_mask: a cell whose norm product is below this is
+// treated as unchanged; the epsilon keeps the division finite.
+constexpr double DEPTH_SIMILARITY_MIN_DENOM = 1.0e-8;
+constexpr double DEPTH_SIMILARITY_EPS = 1.0e-12;
+
+// precompute_coeffs + normalize_coeffs_8bpc for one axis: per output pixel
+// the first source pixel, the count, and ksize fixed-point weights.
+struct PilAxis {
+  int ksize = 0;
+  std::vector<int> first;
+  std::vector<int> count;
+  std::vector<int32_t> weights;
+};
+
+PilAxis pilBilinearAxis(int inSize, int outSize) {
+  const double scale = static_cast<double>(inSize) / outSize;
+  const double filterScale = std::max(scale, 1.0);
+  const double support = PIL_BILINEAR_SUPPORT * filterScale;
+  PilAxis a;
+  a.ksize = static_cast<int>(std::ceil(support)) * 2 + 1;
+  a.first.resize(outSize);
+  a.count.resize(outSize);
+  a.weights.assign(static_cast<size_t>(outSize) * a.ksize, 0);
+  std::vector<double> k(a.ksize);
+  // Multiplied, not divided, as Pillow does: the last bit can differ.
+  const double ss = 1.0 / filterScale;
+  for (int xx = 0; xx < outSize; ++xx) {
+    const double center = (xx + 0.5) * scale;
+    // Pillow rounds by truncating x + 0.5, so (int) and not lround.
+    const int xmin = std::max(static_cast<int>(center - support + 0.5), 0);
+    const int xmax =
+        std::min(static_cast<int>(center + support + 0.5), inSize) - xmin;
+    double ww = 0.0;
+    for (int x = 0; x < xmax; ++x) {
+      const double t = std::fabs((x + xmin - center + 0.5) * ss);
+      k[x] = t < 1.0 ? 1.0 - t : 0.0;
+      ww += k[x];
+    }
+    for (int x = 0; x < xmax; ++x) {
+      const double w = ww != 0.0 ? k[x] / ww : k[x];
+      const double fixed = w * (1 << PIL_PRECISION_BITS);
+      a.weights[static_cast<size_t>(xx) * a.ksize + x] =
+          static_cast<int32_t>(fixed < 0 ? fixed - 0.5 : fixed + 0.5);
+    }
+    a.first[xx] = xmin;
+    a.count[xx] = xmax;
+  }
+  return a;
+}
+
+uint8_t pilClip8(int32_t v) {
+  if (v >= (UINT8_LEVELS << PIL_PRECISION_BITS)) {
+    return UINT8_LEVELS - 1;
+  }
+  if (v <= 0) {
+    return 0;
+  }
+  return static_cast<uint8_t>(v >> PIL_PRECISION_BITS);
+}
+
+} // namespace
+
+std::vector<uint8_t> molmoact2ResizeDepthImage(
+    const uint8_t* rgb, int width, int height, int target) {
+  if (rgb == nullptr || width <= 0 || height <= 0 || target <= 0) {
+    throw std::invalid_argument("molmoact2ResizeDepthImage: empty image");
+  }
+  const auto row = static_cast<size_t>(width) * RGB_CHANNELS;
+  if (width == target && height == target) {
+    return {rgb, rgb + row * height};
+  }
+  const int32_t half = 1 << (PIL_PRECISION_BITS - 1);
+  // ImagingResampleInner: a horizontal pass over the source rows the
+  // vertical pass reads, then the vertical pass. A pass is skipped when its
+  // axis keeps its size.
+  const PilAxis vert = pilBilinearAxis(height, target);
+  const int yFirst = vert.first[0];
+  const int yLast = vert.first[target - 1] + vert.count[target - 1];
+  std::vector<uint8_t> tmp;
+  const uint8_t* src = rgb;
+  int srcWidth = width;
+  int rowOffset = 0;
+  if (width != target) {
+    const PilAxis hor = pilBilinearAxis(width, target);
+    tmp.resize(static_cast<size_t>(yLast - yFirst) * target * RGB_CHANNELS);
+    for (int y = yFirst; y < yLast; ++y) {
+      const uint8_t* in = rgb + static_cast<size_t>(y) * row;
+      uint8_t* out =
+          tmp.data() + static_cast<size_t>(y - yFirst) * target * RGB_CHANNELS;
+      for (int xx = 0; xx < target; ++xx) {
+        const int32_t* k =
+            hor.weights.data() + static_cast<size_t>(xx) * hor.ksize;
+        for (int c = 0; c < RGB_CHANNELS; ++c) {
+          int32_t ss = half;
+          for (int x = 0; x < hor.count[xx]; ++x) {
+            ss += in[(x + hor.first[xx]) * RGB_CHANNELS + c] * k[x];
+          }
+          out[xx * RGB_CHANNELS + c] = pilClip8(ss);
+        }
+      }
+    }
+    src = tmp.data();
+    srcWidth = target;
+    rowOffset = yFirst;
+  }
+  if (height == target) {
+    return {src, src + static_cast<size_t>(target) * target * RGB_CHANNELS};
+  }
+  const auto srcRow = static_cast<size_t>(srcWidth) * RGB_CHANNELS;
+  std::vector<uint8_t> out(static_cast<size_t>(target) * srcRow);
+  for (int yy = 0; yy < target; ++yy) {
+    const int32_t* k =
+        vert.weights.data() + static_cast<size_t>(yy) * vert.ksize;
+    const int y0 = vert.first[yy] - rowOffset;
+    for (size_t e = 0; e < srcRow; ++e) {
+      int32_t ss = half;
+      for (int y = 0; y < vert.count[yy]; ++y) {
+        ss += src[static_cast<size_t>(y0 + y) * srcRow + e] * k[y];
+      }
+      out[yy * srcRow + e] = pilClip8(ss);
+    }
+  }
+  return out;
+}
+
+std::vector<double> molmoact2DepthCellSimilarity(
+    const uint8_t* current, int currentWidth, int currentHeight,
+    const uint8_t* previous, int previousWidth, int previousHeight,
+    int numCodes) {
+  const auto side = static_cast<int>(std::lround(std::sqrt(numCodes)));
+  if (numCodes <= 0 || side * side != numCodes) {
+    throw std::invalid_argument(
+        "molmoact2DepthCellSimilarity: adaptive depth needs a square depth "
+        "grid, got " +
+        std::to_string(numCodes) + " cells");
+  }
+  const int target = side * MOLMOACT2_DEPTH_CELL_PIXELS;
+  const std::vector<uint8_t> a =
+      molmoact2ResizeDepthImage(current, currentWidth, currentHeight, target);
+  const std::vector<uint8_t> b = molmoact2ResizeDepthImage(
+      previous, previousWidth, previousHeight, target);
+  std::vector<double> dot(numCodes, 0.0);
+  std::vector<double> na(numCodes, 0.0);
+  std::vector<double> nb(numCodes, 0.0);
+  for (int y = 0; y < target; ++y) {
+    for (int x = 0; x < target; ++x) {
+      const int cell = (y / MOLMOACT2_DEPTH_CELL_PIXELS) * side +
+                       x / MOLMOACT2_DEPTH_CELL_PIXELS;
+      const size_t at = (static_cast<size_t>(y) * target + x) * RGB_CHANNELS;
+      for (int c = 0; c < RGB_CHANNELS; ++c) {
+        const double p = a[at + c];
+        const double q = b[at + c];
+        dot[cell] += p * q;
+        na[cell] += p * p;
+        nb[cell] += q * q;
+      }
+    }
+  }
+  std::vector<double> sim(numCodes);
+  for (int i = 0; i < numCodes; ++i) {
+    const double denom = std::sqrt(na[i]) * std::sqrt(nb[i]);
+    sim[i] = denom < DEPTH_SIMILARITY_MIN_DENOM
+                 ? 1.0
+                 : dot[i] / (denom + DEPTH_SIMILARITY_EPS);
+  }
+  return sim;
+}
+
+std::vector<uint8_t> molmoact2DepthUpdateMask(
+    const uint8_t* current, int currentWidth, int currentHeight,
+    const uint8_t* previous, int previousWidth, int previousHeight,
+    int numCodes) {
+  const std::vector<double> sim = molmoact2DepthCellSimilarity(
+      current,
+      currentWidth,
+      currentHeight,
+      previous,
+      previousWidth,
+      previousHeight,
+      numCodes);
+  std::vector<uint8_t> mask(sim.size());
+  for (size_t i = 0; i < sim.size(); ++i) {
+    mask[i] = sim[i] < MOLMOACT2_DEPTH_CHANGE_THRESHOLD ? 1 : 0;
+  }
+  return mask;
+}
+
 std::vector<int32_t> molmoact2DepthBins(
     const std::vector<int32_t>& tokens, int startToken, int endToken,
     int codeToken, int numCodeTokens) {
@@ -627,6 +823,8 @@ struct MolmoAct2ModelInternal {
   PhaseSched sched_text;
   PhaseSched sched_expert;
   PhaseSched sched_decode;
+  // Depth reasoning: the multi-token steps that replay unchanged cells.
+  PhaseSched sched_replay;
   // Valid only while sched_expert holds its allocation and kv_store its
   // tensors.
   ExpertGraph expert_graph;
@@ -643,6 +841,7 @@ struct MolmoAct2ModelInternal {
     phaseFree(sched_text);
     phaseFree(sched_expert);
     phaseFree(sched_decode);
+    phaseFree(sched_replay);
     kvStoreFree(kv_store);
     for (ggml_backend_buffer_t b : bufs_w) {
       ggml_backend_buffer_free(b);
@@ -877,6 +1076,7 @@ void readHparams(MolmoAct2ModelInternal& m) {
     h.depth_end_token = requireInt(g, "token.depth_end_token");
     h.depth_code_token = requireInt(g, "token.depth_token_start");
     h.depth_num_tokens = requireInt(g, "depth.num_tokens");
+    h.depth_num_codes = requireInt(g, "depth.num_codes");
     h.depth_max_decode_steps = requireInt(g, "depth.max_decode_steps");
     h.depth_gate_token_ids = ggufRequireArray<int32_t>(
         g, key("expert.depth_gate_token_ids"), GGUF_TYPE_INT32, LOAD_WHO);
@@ -1002,6 +1202,7 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
   }
   if (h.depth_enabled) {
     ok = ok && inRange(h.depth_num_tokens, MAX_VOCAB) &&
+         inRange(h.depth_num_codes, h.depth_max_decode_steps) &&
          inRange(h.depth_max_decode_steps, MAX_VOCAB) &&
          h.depth_code_token >= 0 && !h.depth_gate_token_ids.empty();
   }
@@ -2166,50 +2367,66 @@ int32_t runText(
 
 // ── Phase 2b: depth reasoning decode ────────────────────────────────────────
 
-// Greedy decode from the prompt's argmax `firstToken` until <depth_end> is
-// consumed, as _generate_depth_prefix with adaptive depth off. Each step runs
-// one token through the text model against the K/V store, which the prefill
-// left holding the prompt rows, so the K/V of every decoded token,
-// <depth_end> included, end up in the store after the prompt's.
-void runDepthDecode(
-    MolmoAct2ModelInternal& m, const MolmoAct2PrefillInput& in,
-    int32_t firstToken, MolmoAct2PrefillOutput& out) {
+// _generate_depth_prefix with adaptive depth on: at most this many greedy
+// steps after the depth codes to reach <depth_end>, or the action horizon
+// when that is longer.
+constexpr int DEPTH_END_MIN_STEPS = 8;
+
+// A text-model step over `n` new tokens against the K/V store, which the
+// prefill left holding the prompt rows. The attention spans the whole store
+// and the mask hides the rows not written yet and, inside the step, the later
+// tokens, so n tokens in one step give the K/V and the last token's logits
+// that n single-token steps give. Each token's K and V are written twice: into
+// `k` and `v` for the expert, and into `attn_k` and `attn_v`, which the
+// step's own attention then reads without a copy.
+struct DecodeGraph {
+  std::unique_ptr<GraphCtx> g;
+  ggml_cgraph* gf = nullptr;
+  int n = 0;
+  ggml_tensor* tok = nullptr;
+  ggml_tensor* pos = nullptr;
+  ggml_tensor* row = nullptr;
+  ggml_tensor* head_rows = nullptr;
+  ggml_tensor* elem_rows = nullptr;
+  ggml_tensor* mask = nullptr;
+  // Of the last token: the full logits, their argmax, and the argmax over
+  // the depth code tokens only (an index into the codes).
+  ggml_tensor* logits = nullptr;
+  ggml_tensor* next = nullptr;
+  ggml_tensor* next_code = nullptr;
+};
+
+DecodeGraph buildDecodeGraph(MolmoAct2ModelInternal& m, int n) {
   const MolmoAct2Hparams& h = m.hp;
-  const int s = in.n_tokens;
   const int hd = h.text_head_dim;
   const int nh = h.text_num_heads;
   const int nkv = h.text_num_kv_heads;
   const int kvd = nkv * hd;
+  const int td = h.text_hidden_size;
   const KvStore& store = m.kv_store;
   const int cap = store.capacity;
-  if (cap < s + h.depth_max_decode_steps) {
-    throw std::runtime_error(
-        "MolmoAct2: K/V store too small for the depth decode");
-  }
 
-  // One graph serves every step: the attention spans the whole store and the
-  // mask hides the rows not written yet. A step writes its K and V twice:
-  // into `k` and `v` for the expert, and into `attn_k` and `attn_v`, which
-  // its own attention then reads without a copy.
+  DecodeGraph d;
+  d.n = n;
   const size_t graphSize = phaseGraphSize(h.text_num_layers, TEXT_GRAPH_MIN);
-  GraphCtx g(graphSize, phaseTensorSlots(graphSize));
-  ggml_context* ctx = g.ctx;
-  ggml_cgraph* gf = ggml_new_graph_custom(ctx, graphSize, false);
-  ggml_tensor* tok = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1);
-  setInput(tok, "depth_token");
-  ggml_tensor* pos = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1);
-  setInput(pos, "depth_pos");
-  ggml_tensor* row = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, 1);
-  setInput(row, "depth_row");
-  // Where the step's row lands in attn_k seen as [hd, cap * nkv] (one index
-  // per kv head) and in attn_v seen as [1, cap * kvd] (one per element), the
-  // way llama.cpp's KV cache writes its transposed V.
-  ggml_tensor* headRows = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, nkv);
-  setInput(headRows, "depth_head_rows");
-  ggml_tensor* elemRows = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, kvd);
-  setInput(elemRows, "depth_elem_rows");
-  ggml_tensor* mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cap, 1);
-  setInput(mask, "depth_mask");
+  d.g = std::make_unique<GraphCtx>(graphSize, phaseTensorSlots(graphSize));
+  ggml_context* ctx = d.g->ctx;
+  d.gf = ggml_new_graph_custom(ctx, graphSize, false);
+  d.tok = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, n);
+  setInput(d.tok, "depth_token");
+  d.pos = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, n);
+  setInput(d.pos, "depth_pos");
+  d.row = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, n);
+  setInput(d.row, "depth_row");
+  // Where the step's rows land in attn_k seen as [hd, cap * nkv] (one index
+  // per token and kv head) and in attn_v seen as [1, cap * kvd] (one per
+  // element), the way llama.cpp's KV cache writes its transposed V.
+  d.head_rows = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, int64_t{nkv} * n);
+  setInput(d.head_rows, "depth_head_rows");
+  d.elem_rows = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, int64_t{kvd} * n);
+  setInput(d.elem_rows, "depth_elem_rows");
+  d.mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cap, n);
+  setInput(d.mask, "depth_mask");
 
   auto textMulMat = [&m](ggml_context* c, ggml_tensor* a, ggml_tensor* b) {
     return m.text_prec_f32 ? mulMatF32(c, a, b) : ggml_mul_mat(c, a, b);
@@ -2218,7 +2435,7 @@ void runDepthDecode(
     return ggml_rope_ext(
         ctx,
         t,
-        pos,
+        d.pos,
         nullptr,
         hd,
         GGML_ROPE_TYPE_NEOX,
@@ -2232,47 +2449,53 @@ void runDepthDecode(
   };
   const float eps = h.text_rms_norm_eps;
   const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
-  ggml_tensor* x = ggml_get_rows(ctx, m.token_embd, tok); // [td, 1]
+  ggml_tensor* x = ggml_get_rows(ctx, m.token_embd, d.tok); // [td, n]
   for (int l = 0; l < h.text_num_layers; ++l) {
     const TextBlockW& w = m.tblocks[l];
     ggml_tensor* cur = rmsNorm(ctx, x, w.attn_norm, eps);
     ggml_tensor* q =
-        ggml_reshape_3d(ctx, textMulMat(ctx, w.q_w, cur), hd, nh, 1);
+        ggml_reshape_3d(ctx, textMulMat(ctx, w.q_w, cur), hd, nh, n);
     ggml_tensor* k =
-        ggml_reshape_3d(ctx, textMulMat(ctx, w.k_w, cur), hd, nkv, 1);
-    ggml_tensor* v = textMulMat(ctx, w.v_w, cur); // [kvd, 1]
+        ggml_reshape_3d(ctx, textMulMat(ctx, w.k_w, cur), hd, nkv, n);
+    ggml_tensor* v = textMulMat(ctx, w.v_w, cur); // [kvd, n]
     q = rope(rmsNorm(ctx, q, w.q_norm, eps));
     k = rope(rmsNorm(ctx, k, w.k_norm, eps));
     ggml_build_forward_expand(
-        gf,
+        d.gf,
         ggml_set_rows(
             ctx,
             kvStoreLayer(ctx, store.k, l),
-            ggml_reshape_2d(ctx, k, kvd, 1),
-            row));
+            ggml_reshape_2d(ctx, k, kvd, n),
+            d.row));
     ggml_build_forward_expand(
-        gf, ggml_set_rows(ctx, kvStoreLayer(ctx, store.v, l), v, row));
+        d.gf, ggml_set_rows(ctx, kvStoreLayer(ctx, store.v, l), v, d.row));
     ggml_tensor* kAll = ggml_set_rows(
         ctx,
         ggml_reshape_2d(
             ctx, store.attn_k[l], hd, static_cast<int64_t>(cap) * nkv),
-        ggml_reshape_2d(ctx, k, hd, nkv),
-        headRows);
+        ggml_reshape_2d(ctx, k, hd, int64_t{nkv} * n),
+        d.head_rows);
     ggml_tensor* vAll = ggml_set_rows(
         ctx,
         ggml_reshape_2d(
             ctx, store.attn_v[l], 1, static_cast<int64_t>(cap) * kvd),
-        ggml_reshape_2d(ctx, v, 1, kvd),
-        elemRows);
+        ggml_reshape_2d(ctx, v, 1, int64_t{kvd} * n),
+        d.elem_rows);
 
-    // q is one token: [hd, nh, 1] and [hd, 1, nh] are the same bytes.
-    ggml_tensor* qp = ggml_reshape_3d(ctx, q, hd, 1, nh);
+    // [hd, nh, n] -> [hd, n, nh]; for one token the same bytes.
+    ggml_tensor* qp = n == 1 ? ggml_reshape_3d(ctx, q, hd, 1, nh)
+                             : ggml_cont(ctx, ggml_permute(ctx, q, 0, 2, 1, 3));
     ggml_tensor* kp = ggml_reshape_3d(ctx, kAll, hd, cap, nkv);
     ggml_tensor* vt = ggml_reshape_3d(ctx, vAll, cap, hd, nkv);
-    ggml_tensor* kq = textMulMat(ctx, kp, qp); // [cap, 1, nh]
-    kq = ggml_soft_max_ext(ctx, kq, mask, scale, 0.0f);
-    ggml_tensor* o = textMulMat(ctx, vt, kq); // [hd, 1, nh]
-    o = ggml_reshape_2d(ctx, o, hd * nh, 1);  // from [hd, 1, nh]
+    ggml_tensor* kq = textMulMat(ctx, kp, qp); // [cap, n, nh]
+    kq = ggml_soft_max_ext(ctx, kq, d.mask, scale, 0.0f);
+    ggml_tensor* o = textMulMat(ctx, vt, kq); // [hd, n, nh]
+    o = n == 1 ? ggml_reshape_2d(ctx, o, hd * nh, 1)
+               : ggml_reshape_2d(
+                     ctx,
+                     ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3)),
+                     hd * nh,
+                     n);
     x = ggml_add(ctx, x, textMulMat(ctx, w.out_w, o));
 
     cur = rmsNorm(ctx, x, w.ffn_norm, eps);
@@ -2282,70 +2505,209 @@ void runDepthDecode(
         textMulMat(ctx, w.up_w, cur));
     x = ggml_add(ctx, x, textMulMat(ctx, w.down_w, cur));
   }
-  ggml_tensor* logits =
-      textMulMat(ctx, m.lm_head, rmsNorm(ctx, x, m.output_norm, eps));
-  ggml_tensor* next = ggml_argmax(ctx, logits);
-  ggml_set_output(logits);
-  ggml_set_output(next);
-  ggml_build_forward_expand(gf, next);
-  phaseAlloc(m.sched_decode, m, gf);
+  ggml_tensor* last =
+      n == 1 ? x : ggml_view_2d(ctx, x, td, 1, x->nb[1], x->nb[1] * (n - 1));
+  d.logits = textMulMat(ctx, m.lm_head, rmsNorm(ctx, last, m.output_norm, eps));
+  d.next = ggml_argmax(ctx, d.logits);
+  // _project_depth_logits: the code rows of lm_head, the same dot products
+  // as those rows of the full logits.
+  d.next_code = ggml_argmax(
+      ctx,
+      ggml_cont(
+          ctx,
+          ggml_view_1d(
+              ctx,
+              d.logits,
+              h.depth_num_tokens,
+              static_cast<size_t>(h.depth_code_token) * sizeof(float))));
+  ggml_set_output(d.logits);
+  ggml_set_output(d.next);
+  ggml_set_output(d.next_code);
+  ggml_build_forward_expand(d.gf, d.next);
+  ggml_build_forward_expand(d.gf, d.next_code);
+  return d;
+}
 
-  std::vector<float> maskHost(cap, -INFINITY);
-  std::fill_n(maskHost.begin(), s, 0.0f);
-  std::vector<int64_t> headRowsHost(nkv);
-  std::vector<int64_t> elemRowsHost(kvd);
-  const bool wantLogits = in.capture.count(DEPTH_LOGITS_CAPTURE) != 0;
-  const Readback logitsRb{
-      "", logits, 0, static_cast<size_t>(h.text_vocab_size)};
-  int32_t cur = firstToken;
-  bool hitEnd = false;
-  for (int step = 0; step < h.depth_max_decode_steps; ++step) {
-    if (cur < 0 || cur >= h.text_embd_rows) {
+// Feeds tokens [0, d.n) at store rows [firstRow, firstRow + d.n) and computes.
+// The rows before firstRow must already hold the prompt and the earlier
+// decoded tokens.
+void runDecodeGraph(
+    MolmoAct2ModelInternal& m, PhaseSched& sched, DecodeGraph& d,
+    const int32_t* tokens, int firstRow) {
+  const MolmoAct2Hparams& h = m.hp;
+  const int nkv = h.text_num_kv_heads;
+  const int kvd = nkv * h.text_head_dim;
+  const int cap = m.kv_store.capacity;
+  const int n = d.n;
+  for (int j = 0; j < n; ++j) {
+    if (tokens[j] < 0 || tokens[j] >= h.text_embd_rows) {
       throw std::runtime_error("MolmoAct2: decoded token id out of range");
     }
-    out.depth_tokens.push_back(cur);
-    const int32_t p = s + step;
-    const int64_t r = p;
-    maskHost[p] = 0.0f;
+  }
+  std::vector<int32_t> pos(n);
+  std::vector<int64_t> rows(n);
+  std::vector<int64_t> headRows(static_cast<size_t>(nkv) * n);
+  std::vector<int64_t> elemRows(static_cast<size_t>(kvd) * n);
+  std::vector<float> mask(static_cast<size_t>(cap) * n, -INFINITY);
+  for (int j = 0; j < n; ++j) {
+    const int p = firstRow + j;
+    pos[j] = p;
+    rows[j] = p;
     for (int i = 0; i < nkv; ++i) {
-      headRowsHost[i] = static_cast<int64_t>(i) * cap + r;
+      headRows[static_cast<size_t>(j) * nkv + i] =
+          static_cast<int64_t>(i) * cap + p;
     }
     for (int i = 0; i < kvd; ++i) {
-      elemRowsHost[i] = static_cast<int64_t>(i) * cap + r;
+      elemRows[static_cast<size_t>(j) * kvd + i] =
+          static_cast<int64_t>(i) * cap + p;
     }
-    ggml_backend_tensor_set(tok, &cur, 0, sizeof(cur));
-    ggml_backend_tensor_set(pos, &p, 0, sizeof(p));
-    ggml_backend_tensor_set(row, &r, 0, sizeof(r));
-    ggml_backend_tensor_set(
-        headRows,
-        headRowsHost.data(),
-        0,
-        headRowsHost.size() * sizeof(int64_t));
-    ggml_backend_tensor_set(
-        elemRows,
-        elemRowsHost.data(),
-        0,
-        elemRowsHost.size() * sizeof(int64_t));
-    ggml_backend_tensor_set(
-        mask, maskHost.data(), 0, maskHost.size() * sizeof(float));
-    phaseCompute(m.sched_decode, m, gf);
-    if (wantLogits) {
-      out.captures["depth.step_" + std::to_string(step + 1) + ".logits"] =
-          readF32(logitsRb);
-    }
-    if (cur == h.depth_end_token) {
-      hitEnd = true;
-      break;
-    }
-    ggml_backend_tensor_get(next, &cur, 0, sizeof(cur));
+    // Causal over the prompt, the earlier decoded tokens and this step's
+    // own earlier tokens, as _make_depth_decode_attention_bias.
+    std::fill_n(mask.begin() + static_cast<size_t>(j) * cap, p + 1, 0.0f);
   }
-  if (!hitEnd) {
+  ggml_backend_tensor_set(d.tok, tokens, 0, n * sizeof(int32_t));
+  ggml_backend_tensor_set(d.pos, pos.data(), 0, n * sizeof(int32_t));
+  ggml_backend_tensor_set(d.row, rows.data(), 0, n * sizeof(int64_t));
+  ggml_backend_tensor_set(
+      d.head_rows, headRows.data(), 0, headRows.size() * sizeof(int64_t));
+  ggml_backend_tensor_set(
+      d.elem_rows, elemRows.data(), 0, elemRows.size() * sizeof(int64_t));
+  ggml_backend_tensor_set(d.mask, mask.data(), 0, mask.size() * sizeof(float));
+  phaseCompute(sched, m, d.gf);
+}
+
+// Decodes the depth tokens after the prompt into the K/V store, so the K/V of
+// every decoded token, <depth_end> included, end up after the prompt's.
+//
+// adaptive_depth off: greedy from the prompt's argmax `firstToken` until
+// <depth_end> is consumed, as _generate_depth_prefix with adaptive depth off.
+//
+// adaptive_depth on, as its adaptive branch: <depth_start> is forced, then
+// each cell's code is the argmax over the code tokens, or with an update mask
+// the cached code of an unchanged cell. A run of unchanged cells is one
+// multi-token step, as _run_depth_decode_step does with the replayed ids.
+// Then greedy for at most max(DEPTH_END_MIN_STEPS, max_action_horizon) steps
+// until <depth_end>.
+void runDepthDecode(
+    MolmoAct2ModelInternal& m, const MolmoAct2PrefillInput& in,
+    int32_t firstToken, MolmoAct2PrefillOutput& out) {
+  const MolmoAct2Hparams& h = m.hp;
+  const int s = in.n_tokens;
+  const int cap = m.kv_store.capacity;
+  if (cap < s + h.depth_max_decode_steps) {
+    throw std::runtime_error(
+        "MolmoAct2: K/V store too small for the depth decode");
+  }
+  DecodeGraph step = buildDecodeGraph(m, 1);
+  phaseAlloc(m.sched_decode, m, step.gf);
+
+  const bool wantLogits = in.capture.count(DEPTH_LOGITS_CAPTURE) != 0;
+  // What the last step predicts: the full-vocab argmax and the code argmax.
+  int32_t nextToken = 0;
+  int32_t nextCode = 0;
+  // Feeds tokens through `d` and records them; captured logits are named
+  // after the index of the token they predict.
+  auto consume = [&](DecodeGraph& d, PhaseSched& sched, const int32_t* tokens) {
+    const int row = s + static_cast<int>(out.depth_tokens.size());
+    if (row + d.n > s + h.depth_max_decode_steps) {
+      throw std::runtime_error(
+          "MolmoAct2: depth decode ran past its budget of " +
+          std::to_string(h.depth_max_decode_steps) + " tokens");
+    }
+    runDecodeGraph(m, sched, d, tokens, row);
+    out.depth_tokens.insert(out.depth_tokens.end(), tokens, tokens + d.n);
+    ggml_backend_tensor_get(d.next, &nextToken, 0, sizeof(nextToken));
+    ggml_backend_tensor_get(d.next_code, &nextCode, 0, sizeof(nextCode));
+    if (wantLogits) {
+      const Readback rb{
+          "", d.logits, 0, static_cast<size_t>(h.text_vocab_size)};
+      out.captures
+          ["depth.step_" + std::to_string(out.depth_tokens.size()) +
+           ".logits"] = readF32(rb);
+    }
+  };
+
+  if (!in.adaptive_depth) {
+    int32_t cur = firstToken;
+    for (int i = 0; i < h.depth_max_decode_steps; ++i) {
+      consume(step, m.sched_decode, &cur);
+      if (cur == h.depth_end_token) {
+        out.n_tokens = s + static_cast<int>(out.depth_tokens.size());
+        out.depth_bins = molmoact2DepthBins(
+            out.depth_tokens,
+            h.depth_start_token,
+            h.depth_end_token,
+            h.depth_code_token,
+            h.depth_num_tokens);
+        return;
+      }
+      cur = nextToken;
+    }
     throw std::runtime_error(
         "MolmoAct2: depth decode did not emit <depth_end> within " +
         std::to_string(h.depth_max_decode_steps) + " steps");
   }
 
-  out.n_tokens = s + static_cast<int>(out.depth_tokens.size());
+  const int nCodes = h.depth_num_codes;
+  const std::vector<uint8_t>& update = in.depth_update_mask;
+  if (!update.empty() &&
+      (update.size() != static_cast<size_t>(nCodes) ||
+       in.depth_previous_bins.size() != static_cast<size_t>(nCodes))) {
+    throw std::invalid_argument(
+        "MolmoAct2::prefill: the depth update mask and the previous bins "
+        "need one entry per depth cell (" +
+        std::to_string(nCodes) + ")");
+  }
+  for (int32_t b : in.depth_previous_bins) {
+    if (b < 0 || b >= h.depth_num_tokens) {
+      throw std::invalid_argument(
+          "MolmoAct2::prefill: a previous depth bin is outside [0, " +
+          std::to_string(h.depth_num_tokens) + ")");
+    }
+  }
+  int32_t cur = h.depth_start_token;
+  consume(step, m.sched_decode, &cur);
+  out.depth_bins.assign(nCodes, 0);
+  for (int cell = 0; cell < nCodes;) {
+    const bool decode = update.empty() || update[cell] != 0;
+    int end = cell + 1;
+    while (end < nCodes && (update.empty() || (update[end] != 0) == decode)) {
+      ++end;
+    }
+    if (decode) {
+      for (; cell < end; ++cell) {
+        out.depth_bins[cell] = nextCode;
+        cur = h.depth_code_token + nextCode;
+        consume(step, m.sched_decode, &cur);
+      }
+      continue;
+    }
+    std::vector<int32_t> replay;
+    for (; cell < end; ++cell) {
+      out.depth_bins[cell] = in.depth_previous_bins[cell];
+      replay.push_back(h.depth_code_token + in.depth_previous_bins[cell]);
+    }
+    if (replay.size() == 1) {
+      consume(step, m.sched_decode, replay.data());
+    } else {
+      // Its own allocator, so the single-token graph keeps its allocation.
+      DecodeGraph chunk = buildDecodeGraph(m, static_cast<int>(replay.size()));
+      phaseAlloc(m.sched_replay, m, chunk.gf);
+      consume(chunk, m.sched_replay, replay.data());
+    }
+  }
+  const int endSteps = std::max(DEPTH_END_MIN_STEPS, h.max_action_horizon);
+  for (int i = 0; i < endSteps; ++i) {
+    cur = nextToken;
+    consume(step, m.sched_decode, &cur);
+    if (cur == h.depth_end_token) {
+      out.n_tokens = s + static_cast<int>(out.depth_tokens.size());
+      return;
+    }
+  }
+  throw std::runtime_error(
+      "MolmoAct2: depth decode did not emit <depth_end> within " +
+      std::to_string(endSteps) + " steps after the adaptive depth codes");
 }
 
 // ── Phase 3: action expert + flow loop ──────────────────────────────────────
@@ -2898,6 +3260,7 @@ MolmoAct2Model::MolmoAct2Model(
   // validateHparams bounded this to int range.
   hparams_.image_patch_elems = static_cast<int>(imagePatchElems(h));
   hparams_.depth_reasoning = h.depth_enabled;
+  hparams_.depth_codes = h.depth_num_codes;
   applyNormTag(
       impl_->norm_tags[impl_->active_tag], impl_->active_num_cameras, hparams_);
   QLOG_IF(
@@ -2980,12 +3343,6 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
     t0 = std::chrono::steady_clock::now();
     runDepthDecode(*impl_, input, firstDepthToken, out);
     ids.insert(ids.end(), out.depth_tokens.begin(), out.depth_tokens.end());
-    out.depth_bins = molmoact2DepthBins(
-        out.depth_tokens,
-        h.depth_start_token,
-        h.depth_end_token,
-        h.depth_code_token,
-        h.depth_num_tokens);
   }
   out.cross_mask_valid = molmoact2BuildCrossMask(
       ids.data(),
@@ -3045,6 +3402,25 @@ void MolmoAct2Model::clearLastDepthBins() {
   const std::lock_guard<std::mutex> guard(depth_bins_mutex_);
   last_depth_bins_.clear();
 }
+
+void MolmoAct2Model::setDepthRequest(VlaDepthRequest request) {
+  depth_request_ = std::move(request);
+}
+
+namespace {
+
+void requireRgbFrame(const VlaRgbFrame& f, const char* what) {
+  if (f.width <= 0 || f.height <= 0 ||
+      f.pixels.size() !=
+          static_cast<size_t>(f.width) * f.height * RGB_CHANNELS) {
+    throw std::invalid_argument(
+        std::string("MolmoAct2::infer: ") + what +
+        " must be width * height * 3 RGB bytes with a positive width and "
+        "height");
+  }
+}
+
+} // namespace
 
 MolmoAct2NormTag MolmoAct2Model::activeNormTag() const {
   const std::lock_guard<std::mutex> guard(impl_->tag_mutex);
@@ -3132,6 +3508,8 @@ bool MolmoAct2Model::infer(
   // Cleared first so a failed run never leaves the previous frame's map to be
   // read as this one's.
   clearLastDepthBins();
+  // Taken first so a refused call does not leave it to the next one.
+  const VlaDepthRequest depth = std::exchange(depth_request_, {});
   if (images == nullptr || langTokens == nullptr || noise == nullptr ||
       actionsOut == nullptr || nActionsOut == nullptr || nImages < 1 ||
       nImages > MAX_CAMERAS || langLen < 1 || imgWidth != h.vision_image_size ||
@@ -3157,6 +3535,31 @@ bool MolmoAct2Model::infer(
     pin.token_ids = langTokens;
     pin.n_tokens = langLen;
     pin.kv_on_device = true;
+    pin.adaptive_depth = depth.adaptive;
+    // predict_action replays cached cells only with both frames and the
+    // cache's codes; otherwise every cell is decoded.
+    if (h.depth_enabled && depth.adaptive && !depth.frame.empty() &&
+        !depth.cache_frame.empty()) {
+      requireRgbFrame(depth.frame, "the depth frame");
+      requireRgbFrame(depth.cache_frame, "the depth cache frame");
+      if (depth.cache_bins.size() != static_cast<size_t>(h.depth_num_codes)) {
+        throw std::invalid_argument(
+            "MolmoAct2::infer: the depth cache holds " +
+            std::to_string(depth.cache_bins.size()) +
+            " depth codes, the model "
+            "decodes " +
+            std::to_string(h.depth_num_codes));
+      }
+      pin.depth_update_mask = molmoact2DepthUpdateMask(
+          depth.frame.pixels.data(),
+          depth.frame.width,
+          depth.frame.height,
+          depth.cache_frame.pixels.data(),
+          depth.cache_frame.width,
+          depth.cache_frame.height,
+          h.depth_num_codes);
+      pin.depth_previous_bins = depth.cache_bins;
+    }
     const MolmoAct2PrefillOutput pre = prefill(pin);
 
     MolmoAct2ExpertInput ein;

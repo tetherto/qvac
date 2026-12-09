@@ -39,6 +39,8 @@ const MAX_EMBODIMENT_CAT_ID = 31;
 // `hparams.architecture` of a MolmoAct2 GGUF, the key the native factory
 // dispatches on (model_factory.cpp).
 const MOLMOACT2_ARCH = "molmoact2";
+// Bytes per pixel of an RGB depthImage.
+const RGB_CHANNELS = 3;
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
 // rewording one there is a visible break rather than a silent change of a
@@ -366,7 +368,87 @@ function validateRunInput(input, hparams) {
         // maxActionDim (max_action_dim maps to action_dim for pi05), copied blindly.
         requireExactNoise(input, hparams, "pi05", FLOW_MATCHING_NOISE);
     }
+    validateDepthInput(input, hparams);
     return { imgWidth, imgHeight };
+}
+function validateRgbImage(image, name) {
+    const img = image;
+    if (img == null ||
+        typeof img !== "object" ||
+        !(img.pixels instanceof Uint8Array || img.pixels instanceof Uint8ClampedArray)) {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: `${name} must be { pixels: Uint8Array of RGB bytes, width, height }`,
+        });
+    }
+    const { width, height } = img;
+    if (typeof width !== "number" ||
+        typeof height !== "number" ||
+        !Number.isInteger(width) ||
+        !Number.isInteger(height) ||
+        width <= 0 ||
+        height <= 0) {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: `${name}.width/height must be positive integers`,
+        });
+    }
+    const expected = width * height * RGB_CHANNELS;
+    if (img.pixels.length !== expected) {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: `${name}.pixels has ${img.pixels.length} values, expected width * height * 3 = ${expected}`,
+        });
+    }
+}
+// Adaptive depth inputs (MolmoAct2-Think). Checked here so a malformed cache
+// is an INVALID_INPUT before anything is copied to the worker.
+function validateDepthInput(input, hparams) {
+    const given = (v) => v !== undefined && v !== null;
+    const { adaptiveDepth, depthImage, depthCache } = input;
+    if (!given(adaptiveDepth) && !given(depthImage) && !given(depthCache)) {
+        return;
+    }
+    if (!hparams?.depthReasoning) {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: "adaptiveDepth, depthImage and depthCache need a depth reasoning model (hparams.depthReasoning)",
+        });
+    }
+    if (given(adaptiveDepth) && typeof adaptiveDepth !== "boolean") {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: "input.adaptiveDepth must be a boolean",
+        });
+    }
+    if (given(depthImage)) {
+        validateRgbImage(depthImage, "input.depthImage");
+    }
+    if (!given(depthCache)) {
+        return;
+    }
+    if (!given(depthImage)) {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: "input.depthCache needs input.depthImage, the frame it is compared with",
+        });
+    }
+    if (typeof depthCache !== "object") {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: "input.depthCache must be the object lastDepthCache() returned",
+        });
+    }
+    const cache = depthCache;
+    validateRgbImage(cache.image, "input.depthCache.image");
+    const codes = hparams.depthCodes;
+    if (!(cache.depthBins instanceof Int32Array) ||
+        (Number.isInteger(codes) && cache.depthBins.length !== codes)) {
+        throw new QvacErrorAddonVla({
+            code: ERR_CODES.INVALID_INPUT,
+            adds: `input.depthCache.depthBins must be an Int32Array of ${codes} depth codes`,
+        });
+    }
 }
 class VlaModel {
     logger;
@@ -384,6 +466,9 @@ class VlaModel {
     // native, which clears the depth map at the start of every run, does not
     // report the previous run's map.
     _lastRunRefused;
+    // A copy of the depthImage of the last run the worker accepted, the frame
+    // half of lastDepthCache().
+    _lastDepthImage;
     _nativeLoggerActive;
     _packageName;
     _packageVersion;
@@ -426,6 +511,7 @@ class VlaModel {
         this._backendName = null;
         this._hasActiveResponse = false;
         this._lastRunRefused = false;
+        this._lastDepthImage = null;
         this._nativeLoggerActive = false;
         this._packageName = "@qvac/vla-ggml";
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- package metadata is read from the package root at runtime.
@@ -604,14 +690,25 @@ class VlaModel {
     // (`hparams.depthReasoning`): one depth code per cell, row-major over the
     // grid. Empty before the first run and after a run that failed, null for a
     // model without depth reasoning or before load. Read it after awaiting
-    // run(); a later run() replaces it. The map is decoded greedily, without the
-    // adaptive depth mode the reference predict_action enables by default.
+    // run(); a later run() replaces it.
     lastDepthBins() {
         if (!this._handle) {
             return null;
         }
         const bins = binding.getVlaDepthBins(this._handle);
         return bins && this._lastRunRefused ? new Int32Array(0) : bins;
+    }
+    // The adaptive depth cache of the last run() (MolmoAct2-Think): its
+    // depthImage and the depth map it decoded. Pass it as `depthCache` to the
+    // next run() of the same camera stream; the caller owns it, so keep one per
+    // stream. null when the last run had no depthImage, failed or was refused,
+    // and for a model without depth reasoning. Read it after awaiting run().
+    lastDepthCache() {
+        const bins = this.lastDepthBins();
+        if (!bins || bins.length === 0 || !this._lastDepthImage) {
+            return null;
+        }
+        return { image: this._lastDepthImage, depthBins: bins };
     }
     // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
     // in the same GGUF — no reload, only that embodiment's weight rows are re-read
@@ -695,7 +792,16 @@ class VlaModel {
             throw new QvacErrorAddonVla({ code: ERR_CODES.JOB_ALREADY_RUNNING });
         }
         this._lastRunRefused = true;
+        this._lastDepthImage = null;
         const { imgWidth, imgHeight } = validateRunInput(input, this._hparams);
+        // Copied so a caller reusing its frame buffer cannot change the cache.
+        const depthImage = input.depthImage
+            ? {
+                pixels: new Uint8Array(input.depthImage.pixels),
+                width: input.depthImage.width,
+                height: input.depthImage.height,
+            }
+            : null;
         this.logger.info("Starting inference");
         const response = this._job.start();
         // Per-job accumulator. Two events flow through _onAddonEvent: the
@@ -714,6 +820,10 @@ class VlaModel {
                     tokens: input.tokens,
                     mask: input.mask,
                     noise: input.noise ?? undefined,
+                    adaptiveDepth: input.adaptiveDepth ?? undefined,
+                    depthFrame: depthImage ?? undefined,
+                    depthCacheFrame: input.depthCache?.image ?? undefined,
+                    depthCacheBins: input.depthCache?.depthBins ?? undefined,
                 },
             });
         }
@@ -731,6 +841,7 @@ class VlaModel {
             throw err;
         }
         this._lastRunRefused = false;
+        this._lastDepthImage = depthImage;
         // Only mark the model busy once the worker has actually accepted the job.
         // Clear via `.finally()` on the response promise, not from inside the
         // native event callback — if the worker thread aborts mid-inference

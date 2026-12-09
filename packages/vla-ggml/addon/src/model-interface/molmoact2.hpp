@@ -27,6 +27,13 @@ namespace qvac_lib_infer_vla_ggml {
 // far above any MolmoAct2 embodiment; public so the tests can step past it.
 constexpr int MOLMOACT2_MAX_CAMERAS = 16;
 
+// Adaptive depth, as _DEPTH_REASONING_PATCH_SIZE and
+// _DEPTH_REASONING_THRESHOLD in the reference: both frames are resized to
+// grid side * MOLMOACT2_DEPTH_CELL_PIXELS, and a cell whose cosine similarity
+// to the previous frame is below the threshold is decoded again.
+constexpr int MOLMOACT2_DEPTH_CELL_PIXELS = 32;
+constexpr double MOLMOACT2_DEPTH_CHANGE_THRESHOLD = 0.996;
+
 // Every value comes from the `molmoact2.*` GGUF KVs; a missing key fails the
 // load rather than falling back to a default.
 struct MolmoAct2Hparams {
@@ -97,17 +104,18 @@ struct MolmoAct2Hparams {
   bool flow_mask_action_dim_padding = false;
   int n_obs_steps = 0;
 
-  // Depth reasoning (MolmoAct2-Think). When enabled, prefill() greedily
-  // decodes <depth_start>, the depth codes and <depth_end> after the prompt,
-  // and the expert reads the K/V of the prompt plus those tokens with the
-  // depth positions scaled by a per-layer gate. GGUFs without the
-  // `depth.enabled` key are plain MolmoAct2.
+  // Depth reasoning (MolmoAct2-Think). When enabled, prefill() decodes
+  // <depth_start>, the depth codes and <depth_end> after the prompt (see
+  // MolmoAct2PrefillInput::adaptive_depth), and the expert reads the K/V of the
+  // prompt plus those tokens with the depth positions scaled by a per-layer
+  // gate. GGUFs without the `depth.enabled` key are plain MolmoAct2.
   bool depth_enabled = false;
   int text_vocab_size = 0; // lm_head rows
   int depth_start_token = 0;
   int depth_end_token = 0;
   int depth_code_token = 0; // id of depth code 0
   int depth_num_tokens = 0; // code ids [depth_code_token, + depth_num_tokens)
+  int depth_num_codes = 0;  // cells of the depth grid, one code each
   int depth_max_decode_steps = 0;
   // Context positions holding one of these ids get the depth gate.
   std::vector<int> depth_gate_token_ids;
@@ -145,6 +153,18 @@ struct MolmoAct2PrefillInput {
   // same model, and only until the next prefill() or host-fed runExpert().
   // infer() runs this way.
   bool kv_on_device = false;
+  // Depth reasoning only. false: greedy decode from the prompt until
+  // <depth_end> is consumed (the reference's enable_adaptive_depth=False).
+  // true: the reference's adaptive mode, which forces <depth_start>, takes
+  // each of the depth_num_codes codes as the argmax over the code tokens
+  // only, then decodes greedily until <depth_end>.
+  bool adaptive_depth = false;
+  // Adaptive only, and only with a cache: one entry per cell, 1 = decode the
+  // cell, 0 = replay depth_previous_bins[cell] (see
+  // molmoact2DepthUpdateMask). Each run of replayed cells is fed through the
+  // text model as one multi-token step. Empty = decode every cell.
+  std::vector<uint8_t> depth_update_mask;
+  std::vector<int32_t> depth_previous_bins;
 };
 
 // What the action expert reads. Layer i's K is post qk-norm and post RoPE,
@@ -261,6 +281,31 @@ std::vector<uint8_t> molmoact2BuildCrossMask(
     const int32_t* tokens, int nTokens, bool enabled,
     const std::vector<int>& maskedIds, int spanStart, int spanEnd);
 
+// _resize_depth_reasoning_image: PIL's bilinear resize of an RGB uint8 image
+// (row-major height x width x 3) to target x target, bit for bit, antialiased
+// when it shrinks. Returns the input unchanged when it is already that size.
+std::vector<uint8_t> molmoact2ResizeDepthImage(
+    const uint8_t* rgb, int width, int height, int target);
+
+// Per-cell cosine similarity of two RGB uint8 frames over a square grid of
+// numCodes cells, as _compute_depth_update_mask computes it: both frames
+// resized with molmoact2ResizeDepthImage, then each cell's pixels compared as
+// one vector; 1 when either cell is all black. Summed in double where the
+// reference sums in float32. Row-major over the grid. Throws
+// std::invalid_argument for an empty frame or a numCodes that is not a
+// square.
+std::vector<double> molmoact2DepthCellSimilarity(
+    const uint8_t* current, int currentWidth, int currentHeight,
+    const uint8_t* previous, int previousWidth, int previousHeight,
+    int numCodes);
+
+// 1 where the similarity is below MOLMOACT2_DEPTH_CHANGE_THRESHOLD: the
+// cells adaptive depth decodes again.
+std::vector<uint8_t> molmoact2DepthUpdateMask(
+    const uint8_t* current, int currentWidth, int currentHeight,
+    const uint8_t* previous, int previousWidth, int previousHeight,
+    int numCodes);
+
 // The depth codes between the first <depth_start> and the next <depth_end>,
 // as _extract_discrete_token_bins in the reference: ids outside
 // [codeToken, codeToken + numCodeTokens) are skipped.
@@ -322,6 +367,7 @@ public:
   void setEmbodiment(const VlaEmbodimentRequest& request) override;
   std::vector<int32_t> lastDepthBins() const override;
   void clearLastDepthBins() override;
+  void setDepthRequest(VlaDepthRequest request) override;
 
   // Vision tower + connector + text prefill. Throws on invalid input or a
   // compute failure.
@@ -341,7 +387,9 @@ public:
   // prompt (see the converter README), which already carries the discretised
   // state, so `state` and `langMask` are not read. `noise` is required,
   // [chunk_size, max_action_dim]. Writes [n_actions, action_dim] unnormalised
-  // actions. Returns false on a compute failure and throws
+  // actions. Depth reasoning follows the last setDepthRequest() (adaptive,
+  // no cache, by default), which this call consumes. Returns false on a
+  // compute failure and throws
   // std::invalid_argument when the images and the prompt do not fit the model,
   // so the caller sees which input was wrong.
   bool infer(
@@ -356,6 +404,8 @@ private:
   // Written by infer() on the worker thread, read from the JS thread.
   mutable std::mutex depth_bins_mutex_;
   std::vector<int32_t> last_depth_bins_;
+  // Set and consumed on the worker thread, right before and inside infer().
+  VlaDepthRequest depth_request_;
 };
 
 } // namespace qvac_lib_infer_vla_ggml

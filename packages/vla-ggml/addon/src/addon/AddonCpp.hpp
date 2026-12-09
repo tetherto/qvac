@@ -33,6 +33,8 @@ struct VlaInput {
   std::vector<int32_t> tokens; // length = nTokens
   std::vector<uint8_t> mask;   // length = nTokens
   std::vector<float> noise;    // empty if no noise was provided
+  // Depth reasoning models only (MolmoAct2-Think).
+  VlaDepthRequest depth;
 };
 
 // Floats one camera buffer must hold under the model's image contract, the
@@ -241,6 +243,9 @@ private:
   // timing into lastTiming_ for runtimeStats().
   std::vector<float> runInternal(const VlaInput& in) {
     model_->clearLastDepthBins();
+    // Before any check, so a refused run does not hand this request to the
+    // next one.
+    model_->setDepthRequest(in.depth);
     if (in.images.empty()) {
       throw std::invalid_argument("VlaModel::run: images must not be empty");
     }
@@ -250,6 +255,13 @@ private:
     }
     const auto& hp = model_->hparams();
     validateImageBuffers(in.images, in.imgWidth, in.imgHeight, hp);
+    if (!hp.depth_reasoning &&
+        (!in.depth.frame.empty() || !in.depth.cache_frame.empty() ||
+         !in.depth.cache_bins.empty())) {
+      throw std::invalid_argument(
+          "VlaModel::run: a depth frame or depth cache needs a depth reasoning "
+          "model");
+    }
     if (!in.noise.empty()) {
       const auto required =
           static_cast<size_t>(hp.chunk_size) * hp.max_action_dim;

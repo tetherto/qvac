@@ -13,6 +13,7 @@
 using qvac_lib_infer_vla_ggml::expectedImageElems;
 using qvac_lib_infer_vla_ggml::IVlaModel;
 using qvac_lib_infer_vla_ggml::validateImageBuffers;
+using qvac_lib_infer_vla_ggml::VlaDepthRequest;
 using qvac_lib_infer_vla_ggml::VlaHparamsGeneric;
 using qvac_lib_infer_vla_ggml::VlaInput;
 using qvac_lib_infer_vla_ggml::VlaModel;
@@ -67,6 +68,11 @@ public:
   // map.
   std::vector<int32_t> lastDepthBins() const override { return depthBins_; }
   void clearLastDepthBins() override { depthBins_.clear(); }
+  void setDepthRequest(VlaDepthRequest request) override {
+    depthRequest = std::move(request);
+  }
+
+  VlaDepthRequest depthRequest;
 
 private:
   VlaHparamsGeneric hp_;
@@ -156,6 +162,33 @@ TEST(AddonImageBuffers, RejectedRunClearsTheLastDepthMap) {
       std::invalid_argument);
   EXPECT_EQ(inferCalls, 1);
   EXPECT_TRUE(model.lastDepthBins().empty());
+}
+
+// The depth request reaches the model before infer(); a frame or cache sent
+// to a model without depth reasoning is refused before it.
+TEST(AddonDepthRequest, ProcessHandsTheRequestToTheModel) {
+  int inferCalls = 0;
+  VlaHparamsGeneric hp = pixelsHparams();
+  hp.depth_reasoning = true;
+  auto fake = std::make_unique<FakeVlaModel>(hp, &inferCalls);
+  FakeVlaModel* seen = fake.get();
+  VlaModel model(std::move(fake));
+  VlaInput in = pixelsInput(PIXEL_ELEMS);
+  in.depth.adaptive = false;
+  in.depth.cache_bins = {1, 2};
+  model.process(std::any{in});
+  EXPECT_EQ(inferCalls, 1);
+  EXPECT_FALSE(seen->depthRequest.adaptive);
+  EXPECT_EQ(seen->depthRequest.cache_bins, in.depth.cache_bins);
+}
+
+TEST(AddonDepthRequest, ProcessRejectsADepthFrameWithoutDepthReasoning) {
+  int inferCalls = 0;
+  VlaModel model(std::make_unique<FakeVlaModel>(pixelsHparams(), &inferCalls));
+  VlaInput in = pixelsInput(PIXEL_ELEMS);
+  in.depth.frame = {std::vector<uint8_t>(3), 1, 1};
+  EXPECT_THROW(model.process(std::any{in}), std::invalid_argument);
+  EXPECT_EQ(inferCalls, 0);
 }
 
 TEST(AddonImageBuffers, ProcessPassesExactImageToInfer) {

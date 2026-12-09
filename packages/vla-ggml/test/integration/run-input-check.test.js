@@ -129,3 +129,120 @@ test('molmoact2: a run refused before native leaves lastDepthBins() empty', asyn
   t.ok(bins instanceof Int32Array, 'still an Int32Array')
   t.is(bins.length, 0, 'empty after the refused run')
 })
+
+// Adaptive depth inputs are checked in JS, before anything reaches native.
+const DEPTH_CODES = 4
+const FRAME_SIDE = 2
+const frame = () => ({
+  pixels: new Uint8Array(FRAME_SIDE * FRAME_SIDE * 3),
+  width: FRAME_SIDE,
+  height: FRAME_SIDE
+})
+const cache = () => ({ image: frame(), depthBins: new Int32Array(DEPTH_CODES) })
+
+function thinkInput(extra) {
+  return {
+    images: [new Float32Array(PATCH_ELEMS)],
+    imgWidth: IMAGE_SIZE,
+    imgHeight: IMAGE_SIZE,
+    state: new Float32Array(0),
+    tokens: new Int32Array(TOKENS),
+    mask: new Uint8Array(TOKENS),
+    noise: new Float32Array(1),
+    ...extra
+  }
+}
+
+const BAD_DEPTH_INPUT = {
+  'adaptiveDepth that is not a boolean': { adaptiveDepth: 1 },
+  'a depthImage of the wrong length': {
+    depthImage: { ...frame(), pixels: new Uint8Array(FRAME_SIDE * FRAME_SIDE * 3 - 1) }
+  },
+  'a depthImage with a zero width': { depthImage: { ...frame(), width: 0 } },
+  'a depthImage of floats': {
+    depthImage: { ...frame(), pixels: new Float32Array(FRAME_SIDE * FRAME_SIDE * 3) }
+  },
+  'a depthCache without a depthImage': { depthCache: cache() },
+  'a depthCache with too few codes': {
+    depthImage: frame(),
+    depthCache: { ...cache(), depthBins: new Int32Array(DEPTH_CODES - 1) }
+  },
+  'a depthCache with codes that are not an Int32Array': {
+    depthImage: frame(),
+    depthCache: { ...cache(), depthBins: new Array(DEPTH_CODES).fill(0) }
+  },
+  'a depthCache without its image': {
+    depthImage: frame(),
+    depthCache: { depthBins: new Int32Array(DEPTH_CODES) }
+  }
+}
+
+for (const [what, extra] of Object.entries(BAD_DEPTH_INPUT)) {
+  test(`molmoact2-think: run rejects ${what} with INVALID_INPUT`, async (t) => {
+    const model = fakeLoadedModel({ ...THINK_HPARAMS, depthCodes: DEPTH_CODES })
+    try {
+      await model.run(thinkInput(extra))
+      t.fail('run resolved')
+    } catch (err) {
+      t.is(err.code, ERR_CODES.INVALID_INPUT, err.message)
+      t.ok(/depth|Depth/.test(err.message), err.message)
+    }
+  })
+}
+
+test('molmoact2: depth inputs on a model without depth reasoning are INVALID_INPUT', async (t) => {
+  const { depthReasoning, ...base } = THINK_HPARAMS
+  t.ok(depthReasoning)
+  for (const extra of [{ adaptiveDepth: false }, { depthImage: frame() }]) {
+    const model = fakeLoadedModel(base)
+    try {
+      await model.run(thinkInput(extra))
+      t.fail('run resolved')
+    } catch (err) {
+      t.is(err.code, ERR_CODES.INVALID_INPUT, err.message)
+      t.ok(/depth reasoning/.test(err.message), err.message)
+    }
+  }
+})
+
+// The native job gets the frame, the cache and the mode; lastDepthCache()
+// then pairs a copy of the frame with the map native decoded.
+test('molmoact2-think: run passes the depth request and lastDepthCache() returns its frame', async (t) => {
+  const BINS = [3, 2, 1, 0]
+  const originalRun = binding.runJob
+  const originalBins = binding.getVlaDepthBins
+  let job = null
+  binding.runJob = (handle, j) => {
+    job = j
+    return true
+  }
+  binding.getVlaDepthBins = () => Int32Array.from(BINS)
+  t.teardown(() => {
+    binding.runJob = originalRun
+    binding.getVlaDepthBins = originalBins
+  })
+
+  const model = fakeLoadedModel({ ...THINK_HPARAMS, depthCodes: DEPTH_CODES })
+  const current = frame()
+  current.pixels.fill(7)
+  const previous = cache()
+  await model.run(thinkInput({ depthImage: current, depthCache: previous }))
+  t.is(job.input.adaptiveDepth, undefined, 'adaptive is left to the native default')
+  t.alike(Array.from(job.input.depthFrame.pixels), Array.from(current.pixels))
+  t.is(job.input.depthCacheFrame, previous.image)
+  t.is(job.input.depthCacheBins, previous.depthBins)
+
+  current.pixels.fill(0)
+  const next = model.lastDepthCache()
+  t.alike(Array.from(next.depthBins), BINS)
+  t.is(next.image.width, FRAME_SIDE)
+  t.ok(
+    next.image.pixels.every((p) => p === 7),
+    'the cache keeps the frame as it was passed'
+  )
+
+  model._hasActiveResponse = false
+  await model.run(thinkInput({ adaptiveDepth: false }))
+  t.is(job.input.adaptiveDepth, false)
+  t.is(model.lastDepthCache(), null, 'no depthImage, no cache')
+})

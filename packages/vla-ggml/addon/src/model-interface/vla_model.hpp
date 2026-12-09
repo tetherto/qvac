@@ -73,6 +73,8 @@ struct VlaHparamsGeneric {
   // MolmoAct2-Think: infer() decodes a depth map before the actions, read
   // back with IVlaModel::lastDepthBins().
   bool depth_reasoning = false;
+  // Depth reasoning only: cells of the depth grid, one code each.
+  int depth_codes = 0;
 };
 
 // A caller's embodiment selection: by tag, by numeric id (`cat_id`), or neither
@@ -99,10 +101,33 @@ struct VlaTimingGeneric {
   double prefill_compute_ms = 0.0; // was smollm2_compute_ms in SmolVLA
   double prefill_total_ms = 0.0;   // was smollm2_total_ms
   double ode_ms = 0.0;
-  // Greedy depth-token decode between the prefill and the expert
+  // Depth-token decode between the prefill and the expert
   // (MolmoAct2-Think); 0 elsewhere.
   double depth_ms = 0.0;
   double total_ms = 0.0;
+};
+
+// An RGB frame, row-major height x width x 3 bytes.
+struct VlaRgbFrame {
+  std::vector<uint8_t> pixels;
+  int width = 0;
+  int height = 0;
+
+  bool empty() const { return pixels.empty(); }
+};
+
+// How the next infer() of a depth reasoning model (MolmoAct2-Think) decodes
+// its depth map. Mirrors predict_action's enable_adaptive_depth and
+// depth_cache: the cache is the frame and depth codes of an earlier run of
+// the same stream, owned by the caller.
+struct VlaDepthRequest {
+  bool adaptive = true;
+  // The first camera of this run, before preprocessing. Needed to use a
+  // cache; without one every cell is decoded.
+  VlaRgbFrame frame;
+  // The cache: an earlier run's frame and its depth codes. Empty = none.
+  VlaRgbFrame cache_frame;
+  std::vector<int32_t> cache_bins;
 };
 
 // Common interface every backend model implementation must conform to.
@@ -137,6 +162,11 @@ public:
   // Drops the last run's depth codes. VlaModel::runInternal calls it before
   // validating the input, so a run refused there leaves no stale map.
   virtual void clearLastDepthBins() {}
+
+  // Depth decode settings for the next infer(), which consumes them, so a
+  // later infer() without a new request runs with the defaults. VlaModel
+  // calls it before every infer(). Ignored by models without depth reasoning.
+  virtual void setDepthRequest(VlaDepthRequest /*request*/) {}
 
   // Run a single inference. Returns true on success. On failure, the
   // implementation should leave `actions_out`/`n_actions_out`/`timing_out`

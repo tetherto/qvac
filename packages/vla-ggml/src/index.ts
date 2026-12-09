@@ -64,6 +64,10 @@ interface VlaJob {
     tokens: Int32Array;
     mask: Uint8Array;
     noise?: Float32Array;
+    adaptiveDepth?: boolean;
+    depthFrame?: VlaModel.VlaRgbImage;
+    depthCacheFrame?: VlaModel.VlaRgbImage;
+    depthCacheBins?: Int32Array;
   };
 }
 
@@ -128,6 +132,9 @@ const MAX_EMBODIMENT_CAT_ID = 31;
 // `hparams.architecture` of a MolmoAct2 GGUF, the key the native factory
 // dispatches on (model_factory.cpp).
 const MOLMOACT2_ARCH = "molmoact2";
+
+// Bytes per pixel of an RGB depthImage.
+const RGB_CHANNELS = 3;
 
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
@@ -506,7 +513,101 @@ function validateRunInput(
     requireExactNoise(input, hparams, "pi05", FLOW_MATCHING_NOISE);
   }
 
+  validateDepthInput(input, hparams);
+
   return { imgWidth, imgHeight };
+}
+
+function validateRgbImage(image: unknown, name: string): void {
+  const img = image as Partial<VlaModel.VlaRgbImage> | null;
+  if (
+    img == null ||
+    typeof img !== "object" ||
+    !(
+      img.pixels instanceof Uint8Array || img.pixels instanceof Uint8ClampedArray
+    )
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${name} must be { pixels: Uint8Array of RGB bytes, width, height }`,
+    });
+  }
+  const { width, height } = img;
+  if (
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${name}.width/height must be positive integers`,
+    });
+  }
+  const expected = width * height * RGB_CHANNELS;
+  if (img.pixels.length !== expected) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${name}.pixels has ${img.pixels.length} values, expected width * height * 3 = ${expected}`,
+    });
+  }
+}
+
+// Adaptive depth inputs (MolmoAct2-Think). Checked here so a malformed cache
+// is an INVALID_INPUT before anything is copied to the worker.
+function validateDepthInput(
+  input: VlaModel.VlaRunInput,
+  hparams: VlaModel.VlaHparams | null,
+): void {
+  const given = (v: unknown): boolean => v !== undefined && v !== null;
+  const { adaptiveDepth, depthImage, depthCache } = input;
+  if (!given(adaptiveDepth) && !given(depthImage) && !given(depthCache)) {
+    return;
+  }
+  if (!hparams?.depthReasoning) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "adaptiveDepth, depthImage and depthCache need a depth reasoning model (hparams.depthReasoning)",
+    });
+  }
+  if (given(adaptiveDepth) && typeof adaptiveDepth !== "boolean") {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "input.adaptiveDepth must be a boolean",
+    });
+  }
+  if (given(depthImage)) {
+    validateRgbImage(depthImage, "input.depthImage");
+  }
+  if (!given(depthCache)) {
+    return;
+  }
+  if (!given(depthImage)) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "input.depthCache needs input.depthImage, the frame it is compared with",
+    });
+  }
+  if (typeof depthCache !== "object") {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "input.depthCache must be the object lastDepthCache() returned",
+    });
+  }
+  const cache = depthCache as Partial<VlaModel.VlaDepthCache>;
+  validateRgbImage(cache.image, "input.depthCache.image");
+  const codes = hparams.depthCodes;
+  if (
+    !(cache.depthBins instanceof Int32Array) ||
+    (Number.isInteger(codes) && cache.depthBins.length !== codes)
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `input.depthCache.depthBins must be an Int32Array of ${codes} depth codes`,
+    });
+  }
 }
 
 class VlaModel {
@@ -526,6 +627,9 @@ class VlaModel {
   // native, which clears the depth map at the start of every run, does not
   // report the previous run's map.
   private _lastRunRefused: boolean;
+  // A copy of the depthImage of the last run the worker accepted, the frame
+  // half of lastDepthCache().
+  private _lastDepthImage: VlaModel.VlaRgbImage | null;
   private _nativeLoggerActive: boolean;
   private _packageName: string;
   private _packageVersion: string;
@@ -582,6 +686,7 @@ class VlaModel {
     this._backendName = null;
     this._hasActiveResponse = false;
     this._lastRunRefused = false;
+    this._lastDepthImage = null;
     this._nativeLoggerActive = false;
     this._packageName = "@qvac/vla-ggml";
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- package metadata is read from the package root at runtime.
@@ -773,14 +878,26 @@ class VlaModel {
   // (`hparams.depthReasoning`): one depth code per cell, row-major over the
   // grid. Empty before the first run and after a run that failed, null for a
   // model without depth reasoning or before load. Read it after awaiting
-  // run(); a later run() replaces it. The map is decoded greedily, without the
-  // adaptive depth mode the reference predict_action enables by default.
+  // run(); a later run() replaces it.
   lastDepthBins(): Int32Array | null {
     if (!this._handle) {
       return null;
     }
     const bins = binding.getVlaDepthBins(this._handle);
     return bins && this._lastRunRefused ? new Int32Array(0) : bins;
+  }
+
+  // The adaptive depth cache of the last run() (MolmoAct2-Think): its
+  // depthImage and the depth map it decoded. Pass it as `depthCache` to the
+  // next run() of the same camera stream; the caller owns it, so keep one per
+  // stream. null when the last run had no depthImage, failed or was refused,
+  // and for a model without depth reasoning. Read it after awaiting run().
+  lastDepthCache(): VlaModel.VlaDepthCache | null {
+    const bins = this.lastDepthBins();
+    if (!bins || bins.length === 0 || !this._lastDepthImage) {
+      return null;
+    }
+    return { image: this._lastDepthImage, depthBins: bins };
   }
 
   // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
@@ -878,7 +995,16 @@ class VlaModel {
     }
 
     this._lastRunRefused = true;
+    this._lastDepthImage = null;
     const { imgWidth, imgHeight } = validateRunInput(input, this._hparams);
+    // Copied so a caller reusing its frame buffer cannot change the cache.
+    const depthImage = input.depthImage
+      ? {
+          pixels: new Uint8Array(input.depthImage.pixels),
+          width: input.depthImage.width,
+          height: input.depthImage.height,
+        }
+      : null;
 
     this.logger.info("Starting inference");
 
@@ -900,6 +1026,10 @@ class VlaModel {
           tokens: input.tokens,
           mask: input.mask,
           noise: input.noise ?? undefined,
+          adaptiveDepth: input.adaptiveDepth ?? undefined,
+          depthFrame: depthImage ?? undefined,
+          depthCacheFrame: input.depthCache?.image ?? undefined,
+          depthCacheBins: input.depthCache?.depthBins ?? undefined,
         },
       });
     } catch (err) {
@@ -918,6 +1048,7 @@ class VlaModel {
     }
 
     this._lastRunRefused = false;
+    this._lastDepthImage = depthImage;
     // Only mark the model busy once the worker has actually accepted the job.
     // Clear via `.finally()` on the response promise, not from inside the
     // native event callback — if the worker thread aborts mid-inference
@@ -1088,11 +1219,15 @@ namespace VlaModel {
     /**
      * MolmoAct2-Think: run() decodes a depth map before the actions, read back
      * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
-     * Think GGUF; omitted for every other model. The depth tokens are decoded
-     * greedily, without the adaptive depth mode the reference `predict_action`
-     * enables by default.
+     * Think GGUF; omitted for every other model. See
+     * {@link VlaRunInput.adaptiveDepth} for how the map is decoded.
      */
     depthReasoning?: boolean;
+    /**
+     * MolmoAct2-Think: cells of the depth grid, one depth code each (100 for
+     * MolmoAct2-Think-LIBERO). Present only with `depthReasoning`.
+     */
+    depthCodes?: number;
   }
 
   /**
@@ -1145,6 +1280,44 @@ namespace VlaModel {
     tokens: Int32Array;
     mask: Uint8Array;
     noise?: Float32Array | null;
+    /**
+     * MolmoAct2-Think only. Adaptive depth, the reference `predict_action`'s
+     * `enable_adaptive_depth`, on by default as the checkpoint recommends.
+     * With a `depthCache` from an earlier run of the same camera stream, only
+     * the depth cells whose part of the first camera changed are decoded and
+     * the others are reused from the cache. `false` decodes the whole depth
+     * map greedily every run (the reference's depth mode 1).
+     */
+    adaptiveDepth?: boolean;
+    /**
+     * MolmoAct2-Think only: the first camera of this run as RGB bytes, the
+     * frame `images[0]` was preprocessed from. Needed to use a `depthCache`
+     * and to get one back from {@link VlaModel.lastDepthCache}.
+     */
+    depthImage?: VlaRgbImage | null;
+    /**
+     * MolmoAct2-Think only: {@link VlaModel.lastDepthCache} of the previous
+     * run of the same camera stream. Needs `depthImage`. Ignored when
+     * `adaptiveDepth` is `false`.
+     */
+    depthCache?: VlaDepthCache | null;
+  }
+
+  /** An RGB frame, row-major `height x width x 3` bytes. */
+  export interface VlaRgbImage {
+    pixels: Uint8Array | Uint8ClampedArray;
+    width: number;
+    height: number;
+  }
+
+  /**
+   * The adaptive depth cache of one camera stream: a run's first camera and
+   * the depth codes it decoded, row-major over the depth grid. Owned by the
+   * caller, returned by {@link VlaModel.lastDepthCache}.
+   */
+  export interface VlaDepthCache {
+    image: VlaRgbImage;
+    depthBins: Int32Array;
   }
 
   export interface VlaRunStats {
@@ -1162,7 +1335,10 @@ namespace VlaModel {
     /** Architecture-neutral prefill total time (ms). */
     prefill_total_ms: number;
     ode_ms: number;
-    /** MolmoAct2-Think depth-token decode (ms); 0 for other models. */
+    /**
+     * MolmoAct2-Think depth-token decode (ms), shorter when adaptive depth
+     * reuses cached cells; 0 for other models.
+     */
     depth_ms: number;
     total_ms: number;
     /** 0 = CPU backend, 1 = GPU backend (Vulkan / Metal / OpenCL). */

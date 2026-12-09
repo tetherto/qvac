@@ -26,6 +26,7 @@ declare class VlaModel {
     private _backendName;
     private _hasActiveResponse;
     private _lastRunRefused;
+    private _lastDepthImage;
     private _nativeLoggerActive;
     private _packageName;
     private _packageVersion;
@@ -41,6 +42,7 @@ declare class VlaModel {
     get hparams(): VlaModel.VlaHparams | null;
     get backendName(): string | null;
     lastDepthBins(): Int32Array | null;
+    lastDepthCache(): VlaModel.VlaDepthCache | null;
     setEmbodiment(embodiment: VlaModel.VlaEmbodimentSelector): Promise<VlaModel.VlaHparams>;
     private _setEmbodimentInternal;
     run(input: VlaModel.VlaRunInput): Promise<VlaModel.QvacResponse>;
@@ -136,11 +138,15 @@ declare namespace VlaModel {
         /**
          * MolmoAct2-Think: run() decodes a depth map before the actions, read back
          * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
-         * Think GGUF; omitted for every other model. The depth tokens are decoded
-         * greedily, without the adaptive depth mode the reference `predict_action`
-         * enables by default.
+         * Think GGUF; omitted for every other model. See
+         * {@link VlaRunInput.adaptiveDepth} for how the map is decoded.
          */
         depthReasoning?: boolean;
+        /**
+         * MolmoAct2-Think: cells of the depth grid, one depth code each (100 for
+         * MolmoAct2-Think-LIBERO). Present only with `depthReasoning`.
+         */
+        depthCodes?: number;
     }
     /**
      * How an embodiment is named when selecting one: a tag string, its numeric
@@ -191,6 +197,42 @@ declare namespace VlaModel {
         tokens: Int32Array;
         mask: Uint8Array;
         noise?: Float32Array | null;
+        /**
+         * MolmoAct2-Think only. Adaptive depth, the reference `predict_action`'s
+         * `enable_adaptive_depth`, on by default as the checkpoint recommends.
+         * With a `depthCache` from an earlier run of the same camera stream, only
+         * the depth cells whose part of the first camera changed are decoded and
+         * the others are reused from the cache. `false` decodes the whole depth
+         * map greedily every run (the reference's depth mode 1).
+         */
+        adaptiveDepth?: boolean;
+        /**
+         * MolmoAct2-Think only: the first camera of this run as RGB bytes, the
+         * frame `images[0]` was preprocessed from. Needed to use a `depthCache`
+         * and to get one back from {@link VlaModel.lastDepthCache}.
+         */
+        depthImage?: VlaRgbImage | null;
+        /**
+         * MolmoAct2-Think only: {@link VlaModel.lastDepthCache} of the previous
+         * run of the same camera stream. Needs `depthImage`. Ignored when
+         * `adaptiveDepth` is `false`.
+         */
+        depthCache?: VlaDepthCache | null;
+    }
+    /** An RGB frame, row-major `height x width x 3` bytes. */
+    interface VlaRgbImage {
+        pixels: Uint8Array | Uint8ClampedArray;
+        width: number;
+        height: number;
+    }
+    /**
+     * The adaptive depth cache of one camera stream: a run's first camera and
+     * the depth codes it decoded, row-major over the depth grid. Owned by the
+     * caller, returned by {@link VlaModel.lastDepthCache}.
+     */
+    interface VlaDepthCache {
+        image: VlaRgbImage;
+        depthBins: Int32Array;
     }
     interface VlaRunStats {
         vision_ms: number;
@@ -207,7 +249,10 @@ declare namespace VlaModel {
         /** Architecture-neutral prefill total time (ms). */
         prefill_total_ms: number;
         ode_ms: number;
-        /** MolmoAct2-Think depth-token decode (ms); 0 for other models. */
+        /**
+         * MolmoAct2-Think depth-token decode (ms), shorter when adaptive depth
+         * reuses cached cells; 0 for other models.
+         */
         depth_ms: number;
         total_ms: number;
         /** 0 = CPU backend, 1 = GPU backend (Vulkan / Metal / OpenCL). */

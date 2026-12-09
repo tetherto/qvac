@@ -187,10 +187,40 @@ It returns `null` on a model without depth reasoning or before `load()`.
 models). The converter writes the extra Think tensors and keys on its own, see
 [`scripts/README-molmoact2-converter.md`](./scripts/README-molmoact2-converter.md).
 
-The depth tokens are decoded greedily, without the adaptive depth mode that
-the reference `predict_action` turns on by default (`enable_adaptive_depth`),
-so a run matches the reference with that mode off. Only checkpoints with a
-per-layer depth gate convert, such as MolmoAct2-Think-LIBERO; the base
+Adaptive depth is on by default, as the checkpoint recommends: the reference
+`predict_action` with `enable_adaptive_depth=True`. To use it, pass the first
+camera's RGB frame as `depthImage`, and from the second run of a stream on,
+the previous run's `model.lastDepthCache()` as `depthCache`. The run then
+compares the frame with the cached one cell by cell over the depth grid and
+decodes only the depth codes of the cells that changed; the other cells reuse
+the cached codes, so `stats.depth_ms` drops with the share of the scene that
+stayed still. The cache belongs to the caller: keep one per camera stream,
+and start a stream with no cache.
+
+```js
+let cache = null // one per camera stream
+for (const frame of stream) {
+  const input = {
+    images: [preprocessMolmoAct2Image(frame.agentview, 256, 256), wrist],
+    depthImage: { pixels: frame.agentview, width: 256, height: 256 },
+    depthCache: cache,
+    tokens, mask, state: new Float32Array(0), noise
+  }
+  const { actions } = await (await model.run(input)).await()
+  cache = model.lastDepthCache() // { image, depthBins }, null if the run failed
+}
+```
+
+Without `depthImage` every cell is decoded and `lastDepthCache()` is `null`.
+`adaptiveDepth: false` decodes the whole depth map greedily on every run, the
+reference's `enable_adaptive_depth=False`. A cell counts as changed when the
+cosine similarity of its pixels, after both frames are resized to 320x320 as
+the reference does, is below 0.996. `depthCache` needs `depthImage`, and its
+`depthBins` must hold `hparams.depthCodes` codes; otherwise the run is
+`INVALID_INPUT`. These inputs are `INVALID_INPUT` on a model without depth
+reasoning.
+
+Only checkpoints with a per-layer depth gate convert, such as MolmoAct2-Think-LIBERO; the base
 MolmoAct2-Think checkpoint (`action_expert_depth_gate=false`) is rejected by
 the converter.
 
@@ -264,6 +294,7 @@ runs by passing only the real views. Check `hparams.numCameras` /
 | `preprocessMolmoAct2Image(pixels, w, h)` | Turn one RGB `Uint8Array` frame (`h x w x 3`) into a MolmoAct2 patch buffer: stretch to 378x378, normalize to `[-1, 1]`, patchify to `729 x 588`. |
 | `MOLMOACT2_IMAGE_SIZE`, `MOLMOACT2_PATCH_SIZE` | MolmoAct2 input image side (378) and vision patch side (14), the sizes `preprocessMolmoAct2Image` uses. |
 | `model.lastDepthBins()` | MolmoAct2-Think only: the depth map the last `run()` decoded, an `Int32Array` of depth codes. Empty before the first run and after a failed run, `null` on other models or before `load()`. |
+| `model.lastDepthCache()` | MolmoAct2-Think only: `{ image, depthBins }`, the last run's `depthImage` and depth map, to pass as `depthCache` to the next run of the same camera stream. `null` when the last run had no `depthImage` or failed. |
 Full TypeScript types in [`index.d.ts`](./index.d.ts).
 
 ## Backend Selection

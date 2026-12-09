@@ -231,6 +231,25 @@ inline VlaInput parseRunInput(js_env_t* env, js_value_t* inputVal) {
     in.noise = copyFloat32(env, *noiseOpt);
   }
 
+  if (auto adaptive =
+          obj.getOptionalPropertyAs<js::Boolean, bool>(env, "adaptiveDepth")) {
+    in.depth.adaptive = *adaptive;
+  }
+  auto readFrame = [&](const char* name, VlaRgbFrame& frame) {
+    if (auto f = obj.getOptionalProperty<js::Object>(env, name)) {
+      frame.pixels = copyUint8(
+          env, f->getProperty<js::TypedArray<uint8_t>>(env, "pixels"));
+      frame.width = f->getPropertyAs<js::Number, int32_t>(env, "width");
+      frame.height = f->getPropertyAs<js::Number, int32_t>(env, "height");
+    }
+  };
+  readFrame("depthFrame", in.depth.frame);
+  readFrame("depthCacheFrame", in.depth.cache_frame);
+  if (auto bins = obj.getOptionalProperty<js::TypedArray<int32_t>>(
+          env, "depthCacheBins")) {
+    in.depth.cache_bins = copyInt32(env, *bins);
+  }
+
   return in;
 }
 
@@ -290,6 +309,7 @@ inline js_value_t* hparamsToJs(js_env_t* env, const VlaHparamsGeneric& hp) {
     js_value_t* depth = nullptr;
     js_get_boolean(env, true, &depth);
     js_set_named_property(env, obj, "depthReasoning", depth);
+    setInt("depthCodes", hp.depth_codes);
   }
   return obj;
 }
@@ -348,7 +368,11 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
 JSCATCH
 
 // runJob(instance, { type: 'vla', input: { images, imgWidth, imgHeight,
-//   state, tokens, mask, noise? } }) -> bool
+//   state, tokens, mask, noise?, adaptiveDepth?, depthFrame?,
+//   depthCacheFrame?, depthCacheBins? } }) -> bool
+//
+// The depth fields (MolmoAct2-Think) carry VlaDepthRequest: frames are
+// { pixels: Uint8Array, width, height } RGB bytes.
 //
 // Returns true if the job was accepted, false if a previous job is still
 // in flight. Output (Float32Array actions) and stats arrive asynchronously
@@ -457,7 +481,8 @@ JSCATCH
 //                              maxActionDim, maxStateDim, tokenizerMaxLength,
 //                              visionImageSize, numCameras, imagePatchElems,
 //                              stateInputMode, imageInputMode,
-//                              selectedEmbodimentTag?, depthReasoning? }
+//                              selectedEmbodimentTag?, depthReasoning?,
+//                              depthCodes? }
 //
 // `numCameras`, `stateInputMode`, and `imageInputMode` let JS-side input
 // validation tell the architectures apart: SmolVLA (2 cameras, continuous
