@@ -264,6 +264,23 @@ function validateRunInput(input, hparams) {
             adds: "input.noise must be a Float32Array when provided",
         });
     }
+    // Mirrors the native exact-length check in VlaModel::runInternal for every
+    // model, so a wrong length is INVALID_INPUT instead of INFERENCE_FAILED.
+    // Missing or empty noise stays legal here: models that need it reject that
+    // in requireExactNoise below.
+    if (input.noise instanceof Float32Array &&
+        input.noise.length > 0 &&
+        hparams &&
+        Number.isInteger(hparams.chunkSize) &&
+        Number.isInteger(hparams.maxActionDim)) {
+        const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+        if (input.noise.length !== expectedNoise) {
+            throw new QvacErrorAddonVla({
+                code: ERR_CODES.INVALID_INPUT,
+                adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+            });
+        }
+    }
     if (hparams &&
         hparams.stateInputMode === "continuous" &&
         Number.isInteger(hparams.maxStateDim)) {
