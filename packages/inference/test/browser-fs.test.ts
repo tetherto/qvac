@@ -569,6 +569,42 @@ test('a synchronous write made while a promise write or unlink persists wins, 20
   }
 })
 
+test('concurrent promise writes, unlinks, renames and copies leave the index as OPFS, 20x', async (t) => {
+  await fs.promises.mkdir('/.qvac/concurrent', { recursive: true })
+  for (let round = 0; round < 20; round++) {
+    const dir = `/.qvac/concurrent/${round}`
+    await fs.promises.mkdir(dir, { recursive: true })
+    const parts = ['.qvac', 'concurrent', String(round)]
+    const stored = (name: string) => opfsText(...parts, name).catch(() => null)
+    const indexed = (name: string) =>
+      fs.existsSync(`${dir}/${name}`) ? fs.readFileSync(`${dir}/${name}`, 'utf8') : null
+
+    await Promise.all([
+      fs.promises.writeFile(`${dir}/w`, 'a'),
+      fs.promises.writeFile(`${dir}/w`, 'b')
+    ])
+    t.is(indexed('w'), await stored('w'), `round ${round}: two writes agree`)
+
+    await fs.promises.writeFile(`${dir}/u`, 'old')
+    await Promise.all([fs.promises.unlink(`${dir}/u`), fs.promises.writeFile(`${dir}/u`, 'new')])
+    t.is(indexed('u'), await stored('u'), `round ${round}: unlink then write agree`)
+
+    await fs.promises.writeFile(`${dir}/src`, 'src')
+    await Promise.all([
+      fs.promises.rename(`${dir}/src`, `${dir}/dst`),
+      fs.promises.writeFile(`${dir}/dst`, 'w')
+    ])
+    t.is(indexed('dst'), await stored('dst'), `round ${round}: rename then write agree`)
+
+    await fs.promises.writeFile(`${dir}/from`, 'copied')
+    await Promise.all([
+      fs.promises.copyFile(`${dir}/from`, `${dir}/to`),
+      fs.promises.writeFile(`${dir}/to`, 'x')
+    ])
+    t.is(indexed('to'), await stored('to'), `round ${round}: copy then write agree`)
+  }
+})
+
 test('a background write does not bring back a folder another tab removed', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
   await fs.promises.mkdir('/.qvac/gone-elsewhere', { recursive: true })

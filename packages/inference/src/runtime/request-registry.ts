@@ -1207,6 +1207,17 @@ export function createRequestRegistry(options?: {
         cancelQueuedWaiterGracefully(queued.key, queued.waiter, target.reason)
         return cancelled + 1
       }
+      // Announced but not begun: its begin() starts aborted, and the cancel ends
+      // with the reservation.
+      const reserved = reservations.get(registryKey)
+      if (reserved) {
+        if (reserved.cancelled) return cancelled
+        reserved.cancelled =
+          target.reason !== undefined
+            ? { at: Date.now(), reason: target.reason }
+            : { at: Date.now() }
+        return cancelled + 1
+      }
       // Mid-disposal: the request already reached a terminal outcome and is
       // releasing its native context. There is nothing to cancel, and a
       // cancel-before-begin marker would wrongly abort a later begin that
@@ -1321,7 +1332,7 @@ export function createRequestRegistry(options?: {
   // a model release after this goes through `withModelDraining`, which waits
   // for those too.
   async function drainSession(sessionId: string, reason: string): Promise<number> {
-    let cancelled = 0
+    let cancelled = cancelReservations((reservation) => reservation.sessionId === sessionId, reason)
     const landing: Array<Promise<void>> = []
     for (const [key, pending] of pendingBegins) {
       if (pending.sessionId !== sessionId) continue
