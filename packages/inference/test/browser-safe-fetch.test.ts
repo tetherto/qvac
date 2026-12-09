@@ -75,11 +75,7 @@ test('browser safeFetch: a cross-origin body whose encoding CORS hides is not le
   stubFetch(t, { 'content-length': '51' })
   const response = await safeFetch('https://example.com/model.gguf')
   t.is(response.headers['content-length'], '51', 'the visible length is all the page gets')
-  t.is(
-    response.endsOnlyWhenComplete,
-    true,
-    'fetch errors on a cut transfer, so a clean end is complete'
-  )
+  t.is(response.status, 200, 'a 200 is not measured against its length')
   t.is(await bytesOf(response.body), decoded.length)
 })
 

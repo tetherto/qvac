@@ -250,17 +250,17 @@ interface HttpDownloadMeta {
 }
 
 /**
- * Whether a transfer that ended without an error is short of its total. A 206
- * is measured against its Content-Range total, the whole file. A body that ends
- * only when complete (browser fetch) is not measured against Content-Length.
+ * Whether a transfer that ended without an error is short of its total. Only a
+ * 206 can: it ends at the end of its range, which may stop short of its
+ * Content-Range total. A cut 200 errors instead, natively and in a browser,
+ * where fetch() may also decode a body so its Content-Length does not count it.
  */
 export function transferEndedEarly(
-  response: Pick<SafeFetchResponse, 'status' | 'endsOnlyWhenComplete'>,
+  response: Pick<SafeFetchResponse, 'status'>,
   totalBytes: number,
   downloadedBytes: number
 ): boolean {
-  const measured = response.status === 206 || response.endsOnlyWhenComplete !== true
-  return measured && totalBytes > 0 && downloadedBytes !== totalBytes
+  return response.status === 206 && totalBytes > 0 && downloadedBytes !== totalBytes
 }
 
 async function performHttpDownload(

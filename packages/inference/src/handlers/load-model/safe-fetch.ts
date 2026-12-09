@@ -32,12 +32,6 @@ export interface SafeFetchResponse {
    * passed through huggingface.co / hf.co and exposed a SHA-256-shaped hash.
    */
   hubSha256?: string | undefined
-  /**
-   * The body errors, instead of ending, when the transfer is cut short. A browser
-   * fetch() does this, and may decode a compressed body whose encoding CORS
-   * hides, so its Content-Length need not count the bytes the body yields.
-   */
-  endsOnlyWhenComplete?: boolean
 }
 
 export interface SafeFetchOptions {

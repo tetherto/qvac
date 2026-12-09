@@ -586,17 +586,14 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   t.ok(isResumableTransferError(new Error('socket hang up')))
 })
 
-test('transferEndedEarly: a 206 is always measured; a body that ends only when complete is not', (t) => {
-  t.ok(transferEndedEarly({ status: 200 }, 100, 50), 'a short native 200')
-  t.absent(transferEndedEarly({ status: 200 }, 100, 100))
-  t.absent(transferEndedEarly({ status: 200 }, 0, 50), 'no total, nothing to measure')
+test('transferEndedEarly: only a 206 is measured against its total', (t) => {
+  t.absent(transferEndedEarly({ status: 200 }, 100, 50), 'a cut 200 errors instead of ending')
   t.absent(
-    transferEndedEarly({ status: 200, endsOnlyWhenComplete: true }, 51, 16384),
+    transferEndedEarly({ status: 200 }, 51, 16384),
     'a decoded browser body is not measured against an encoded length'
   )
-  t.ok(
-    transferEndedEarly({ status: 206, endsOnlyWhenComplete: true }, 200000, 125000),
-    'a browser 206 short of its Content-Range total'
-  )
+  t.ok(transferEndedEarly({ status: 206 }, 200000, 125000), 'a 206 short of its total')
+  t.absent(transferEndedEarly({ status: 206 }, 200000, 200000))
+  t.absent(transferEndedEarly({ status: 206 }, 0, 50), 'no total, nothing to measure')
   t.ok(transferEndedEarly({ status: 206 }, 200000, 125000))
 })
