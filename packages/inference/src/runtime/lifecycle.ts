@@ -3,7 +3,7 @@ import { initEnv, type EnvOptions } from '@/runtime/env'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
 import { closeSeedingHyperdrives } from '@/handlers/load-model/hyperdrive'
-import { unloadAllModels } from '@/runtime/model-registry'
+import { getAllModelIds, unloadAllModels } from '@/runtime/model-registry'
 import { closeRegistryClient, setRegistryShuttingDown } from '@/runtime/registry-client'
 import {
   clearAllLoggingStreams,
@@ -137,8 +137,12 @@ export async function close(): Promise<void> {
     logger.error('❌ Error during cleanup:', error)
     throw error
   } finally {
-    releaseCacheLock()
-    releaseRunSlot()
+    // A model that failed to unload is still loaded, so its process keeps the
+    // cache and its app's storage until a later close unloads it.
+    if (getAllModelIds().length === 0) {
+      releaseCacheLock()
+      releaseRunSlot()
+    }
     setRegistryShuttingDown(false)
     initialized = false
     cleanupRan = false

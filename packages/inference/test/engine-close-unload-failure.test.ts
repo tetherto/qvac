@@ -3,6 +3,7 @@ import env from 'bare-env'
 import os from 'bare-os'
 import path from 'bare-path'
 import { close, initialize } from '@/runtime/lifecycle'
+import { claimAppForRemoval, getAppDir, getRunDir } from '@/runtime/app-storage'
 import { isModelLoaded, registerModel, unregisterModel } from '@/runtime/model-registry'
 import { ModelType } from '@/schemas'
 
@@ -36,15 +37,20 @@ test('close: a model that fails to unload stays loaded, and a later close retrie
       modelType: ModelType.llamacppCompletion
     } as never)
 
+    getRunDir()
     try {
       await t.exception(close(), /state not saved/, `run ${run}: close reports the failed unload`)
       t.ok(isModelLoaded(failing), `run ${run}: the failed model stays loaded`)
+      t.is(claimAppForRemoval(getAppDir()), null, `run ${run}: the app's storage stays in use`)
       t.absent(isModelLoaded(healthy), `run ${run}: the other model is unloaded`)
       t.is(healthyUnloads, 1, `run ${run}: the other model unloads once`)
 
       await close()
       t.is(failingUnloads, 2, `run ${run}: the retry unloads the failed model again`)
       t.absent(isModelLoaded(failing), `run ${run}: the retried model is gone`)
+      const claim = claimAppForRemoval(getAppDir())
+      t.ok(claim, `run ${run}: the app's storage is released once nothing is loaded`)
+      claim?.()
     } finally {
       for (const modelId of [failing, healthy]) {
         try {
