@@ -228,8 +228,13 @@ export function getRegistryStats(): {
   }
 }
 
+/**
+ * Unload every model. A model whose unload fails stays registered, so a later
+ * call retries it, and the first failure is thrown once the others are done.
+ */
 export async function unloadAllModels(): Promise<void> {
   const modelIds = getAllModelIds()
+  let failure: { error: unknown } | undefined
 
   for (const modelId of modelIds) {
     const entry = modelRegistry.get(modelId)
@@ -245,10 +250,13 @@ export async function unloadAllModels(): Promise<void> {
         `Error unloading model ${modelId}:`,
         error instanceof Error ? error.message : String(error)
       )
+      failure ??= { error }
+      continue
     }
     modelRegistry.delete(modelId)
     releaseModelFileHolds(modelId)
   }
 
+  if (failure) throw failure.error
   logger.info(`Unloaded ${modelIds.length} models`)
 }

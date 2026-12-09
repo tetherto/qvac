@@ -82,14 +82,18 @@ async function runCleanup(): Promise<void> {
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()
     clearRegistries()
+    const unloaded = unloadAllModels()
     await Promise.allSettled([
       disposeAllVectorIndexes(),
       cleanupDownloads(),
-      unloadAllModels(),
+      unloaded,
       closeRegistryClient()
     ])
     // After the downloads: one that finishes while they wind down may still start seeding.
     await closeSeedingHyperdrives()
+    // A model that failed to unload, such as one whose state was not saved,
+    // stays loaded for a retry, with the RPC servers its buffers may use.
+    await unloaded
     // Models may own buffers on our RPC servers. Release them before closing their sockets.
     await closeRpcResources()
     cleanupRan = true
