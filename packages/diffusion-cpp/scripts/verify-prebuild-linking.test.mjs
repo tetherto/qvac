@@ -3,63 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import vm from 'node:vm'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import {
-  SLICE_DEFINITIONS,
-  expectedAddonFile,
-  slicePlatformPackages
-} from '../../../scripts/ci/slice-platform-packages.mjs'
 
 const checker = fileURLToPath(new URL('./verify-prebuild-linking.mjs', import.meta.url))
 
-function assertCudaReleaseBuild(project, configuration) {
-  const commands = project.targets.build.configurations[configuration].commands
-  const generate = commands.find((entry) => entry.command.includes('bare-make generate'))
-  assert.ok(generate, `${configuration} must configure the native build`)
-  assert.match(generate.command, /(?:^|\s)-D\s+SD_CUDA=ON(?:\s|$)/)
-}
-
-test('CUDA is opt-in for source builds and enabled for Linux and Windows release prebuilds', () => {
-  const manifest = JSON.parse(fs.readFileSync(new URL('../vcpkg.json', import.meta.url), 'utf8'))
-  const project = JSON.parse(fs.readFileSync(new URL('../project.json', import.meta.url), 'utf8'))
-  const dependency = manifest.dependencies.find((entry) => entry.name === 'stable-diffusion-cpp')
-  assert.ok(
-    !(dependency.features || []).some(
-      (feature) => (typeof feature === 'string' ? feature : feature.name) === 'cuda'
-    ),
-    'ordinary source builds must not request CUDA'
-  )
-  assert.deepEqual(
-    dependency.features,
-    [{ name: 'coreml', platform: 'osx | ios' }],
-    'Core ML is enabled only for Apple targets'
-  )
-  assert.ok(
-    manifest.features.cuda.dependencies.some(
-      (entry) => entry.name === 'stable-diffusion-cpp' && entry.features.includes('cuda')
-    )
-  )
-  const cmake = fs.readFileSync(new URL('../CMakeLists.txt', import.meta.url), 'utf8')
-  assert.ok(cmake.includes('include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureCuda.cmake)'))
-  const cudaConfig = fs.readFileSync(
-    new URL('../cmake/ConfigureCuda.cmake', import.meta.url),
-    'utf8'
-  )
-  assert.match(cudaConfig, /if\(SD_CUDA\)\s+list\(APPEND VCPKG_MANIFEST_FEATURES "cuda"\)/)
-  const sourceGenerate = project.targets.build.options.commands.find(({ command }) =>
-    command.includes('bare-make generate')
-  )
-  assert.ok(sourceGenerate, 'ordinary source builds configure the addon')
-  assert.doesNotMatch(sourceGenerate.command, /-D\s*SD_CUDA=ON\b/)
-  assertCudaReleaseBuild(project, 'linux-x64')
-  assertCudaReleaseBuild(project, 'linux-arm64')
-  assertCudaReleaseBuild(project, 'win32-x64')
-})
-
-// Real ELF64 section and symbol layouts, including symbol binding/definition.
-// The dependency-only fixtures missed the CUDA module's unresolved std symbols.
 function elf(dependencies, symbols = []) {
   const names = Buffer.from(
     '\0' + [...dependencies, ...symbols.map((s) => s.name)].join('\0') + '\0'
@@ -102,180 +50,6 @@ function elf(dependencies, symbols = []) {
   return buffer
 }
 
-function fixture(
-  t,
-  { arch = 'arm64', cuda = ['libcudart.so.13'], addon = ['libc.so.6'], symbols = [] } = {}
-) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'diffusion-prebuild-'))
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
-  const moduleName = `qvac__diffusion-cpp-linux-${arch}`
-  const target = path.join(directory, `linux-${arch}`)
-  const backends = path.join(target, moduleName)
-  fs.mkdirSync(backends, { recursive: true })
-  fs.writeFileSync(path.join(target, `${moduleName}.bare`), elf(addon))
-  fs.writeFileSync(path.join(backends, 'libqvac-diffusion-ggml-vulkan.so'), elf(['libvulkan.so.1']))
-  if (cuda) {
-    fs.writeFileSync(path.join(backends, 'libqvac-diffusion-ggml-cuda.so'), elf(cuda, symbols))
-  }
-  const result = spawnSync(process.execPath, [checker, directory], {
-    encoding: 'utf8',
-    env: { ...process.env, BUILD_PLATFORM: 'linux' }
-  })
-  return { status: result.status, output: result.stdout + result.stderr }
-}
-
-for (const arch of ['arm64', 'x64']) {
-  test(`${arch} release ships CUDA and Vulkan without hard addon GPU dependencies`, (t) => {
-    const result = fixture(t, { arch })
-    assert.equal(result.status, 0, result.output)
-  })
-
-  test(`${arch} release fails when the CUDA module is missing`, (t) => {
-    const result = fixture(t, { arch, cuda: null })
-    assert.equal(result.status, 1)
-    assert.match(result.output, /CUDA DL backend module missing/)
-  })
-
-  test(`${arch} release fails when the CUDA module does not link its runtime`, (t) => {
-    const result = fixture(t, { arch, cuda: ['libc.so.6'] })
-    assert.equal(result.status, 1)
-    assert.match(result.output, /CUDA module does not link libcudart/)
-  })
-
-  test(`${arch} release fails when CUDA depends on an external C++ runtime`, (t) => {
-    const result = fixture(t, { arch, cuda: ['libcudart.so.13', 'libstdc++.so.6'] })
-    assert.equal(result.status, 1)
-    assert.match(result.output, /CUDA module depends on libstdc\+\+/)
-  })
-
-  test(`${arch} addon must stay loadable without CUDA installed`, (t) => {
-    const result = fixture(t, { arch, addon: ['libc.so.6', 'libcudart.so.13'] })
-    assert.equal(result.status, 1)
-    assert.match(result.output, /addon hard-links libcudart/)
-  })
-}
-
-test('split publication retains CUDA and Vulkan in Linux and Windows platform packages', (t) => {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'diffusion-slices-'))
-  t.after(() => fs.rmSync(workdir, { recursive: true, force: true }))
-  const meta = { name: '@qvac/diffusion-cpp', version: '0.30.0' }
-  fs.writeFileSync(path.join(workdir, 'package.json'), JSON.stringify(meta))
-  for (const definition of SLICE_DEFINITIONS) {
-    for (const host of definition.hosts) {
-      const hostDir = path.join(workdir, 'prebuilds', host)
-      fs.mkdirSync(hostDir, { recursive: true })
-      const addonName = expectedAddonFile(meta.name, host)
-      fs.writeFileSync(path.join(hostDir, addonName), elf(['libc.so.6']))
-      if (host === 'win32-x64') {
-        const backends = path.join(hostDir, addonName.replace(/\.bare$/, ''))
-        fs.mkdirSync(backends)
-        fs.writeFileSync(path.join(hostDir, addonName), pe(['kernel32.dll']))
-        fs.writeFileSync(
-          path.join(backends, 'qvac-diffusion-ggml-vulkan.dll'),
-          pe(['vulkan-1.dll'])
-        )
-        fs.writeFileSync(
-          path.join(backends, 'qvac-diffusion-ggml-cuda.dll'),
-          pe(['cudart64_13.dll', 'cublas64_13.dll'])
-        )
-      }
-      if (!host.startsWith('linux-')) continue
-      const backends = path.join(hostDir, addonName.replace(/\.bare$/, ''))
-      fs.mkdirSync(backends)
-      fs.writeFileSync(
-        path.join(backends, 'libqvac-diffusion-ggml-vulkan.so'),
-        elf(['libvulkan.so.1'])
-      )
-      fs.writeFileSync(
-        path.join(backends, 'libqvac-diffusion-ggml-cuda.so'),
-        elf(['libcudart.so.13'])
-      )
-    }
-  }
-  const slices = slicePlatformPackages({ workdir, outDir: path.join(workdir, 'slices') })
-  for (const host of ['linux-x64', 'linux-arm64', 'win32-x64']) {
-    const directory = slices.find((slice) => slice.endsWith(`-${host}`))
-    assert.ok(directory, `${host} platform package exists`)
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'))
-    assert.equal(manifest.name, `@qvac/diffusion-cpp-${host}`)
-    assert.equal(manifest.version, meta.version)
-    const result = spawnSync(process.execPath, [checker, path.join(directory, 'prebuilds')], {
-      encoding: 'utf8',
-      env: { ...process.env, BUILD_PLATFORM: host.split('-')[0] }
-    })
-    assert.equal(result.status, 0, result.stdout + result.stderr)
-  }
-})
-
-for (const name of [
-  '_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE10_M_replaceEmmPKcm',
-  '_ZSt21ios_base_library_initv',
-  '_ZNKSt8__detail20_Prime_rehash_policy11_M_next_bktEm',
-  '__cxa_throw',
-  '__gxx_personality_v0',
-  '_Znwm',
-  '_ZdlPv'
-]) {
-  test('rejects unresolved C++ runtime symbol ' + name, (t) => {
-    const result = fixture(t, { symbols: [{ name }] })
-    assert.equal(result.status, 1, result.output)
-    assert.ok(result.output.includes(name), result.output)
-    assert.match(result.output, /CUDA module has unresolved C\+\+ runtime symbols/)
-  })
-}
-
-test('accepts statically defined runtime symbols and optional weak references', (t) => {
-  const result = fixture(t, {
-    symbols: [
-      { name: '_ZSt21ios_base_library_initv', defined: true },
-      { name: '__cxa_pure_virtual', weak: true }
-    ]
-  })
-  assert.equal(result.status, 0, result.output)
-})
-
-test('accepts glibc-provided __cxa entry points', (t) => {
-  const result = fixture(t, {
-    cuda: ['libcudart.so.13', 'libc.so.6'],
-    symbols: ['__cxa_atexit', '__cxa_finalize', '__cxa_thread_atexit_impl'].map((name) => ({
-      name
-    }))
-  })
-  assert.equal(result.status, 0, result.output)
-})
-
-test('requires libc for its __cxa entry points', (t) => {
-  const result = fixture(t, { symbols: [{ name: '__cxa_finalize' }] })
-  assert.equal(result.status, 1, result.output)
-})
-
-test('standalone ELF reader rejects unresolved runtime-symbol failures', () => {
-  for (const [file, endMarker] of [['./verify-prebuild-linking.mjs', 'const prebuildsDir =']]) {
-    const source = fs.readFileSync(new URL(file, import.meta.url), 'utf8')
-    const start = source.indexOf('function readU64(')
-    const end = source.indexOf(endMarker, start)
-    assert.ok(start >= 0 && end > start, file)
-    const read = vm.runInNewContext(source.slice(start, end) + '\nelfInfo', { Buffer })
-    const cases = [
-      { name: '_ZSt21ios_base_library_initv', expected: ['_ZSt21ios_base_library_initv'] },
-      { name: '_ZSt21ios_base_library_initv', defined: true, expected: [] },
-      { name: '__cxa_throw', expected: ['__cxa_throw'] },
-      { name: '__cxa_pure_virtual', weak: true, expected: [] },
-      { name: '__cxa_finalize', expected: [] },
-      { name: 'cudaGetDevice', expected: [] }
-    ]
-    for (const { expected, ...symbol } of cases) {
-      const result = read(elf(['libcudart.so.13', 'libc.so.6'], [symbol]))
-      assert.deepEqual(Array.from(result.unresolvedCxx), expected, file + ': ' + symbol.name)
-    }
-    const missingSymbols = elf(['libcudart.so.13'])
-    missingSymbols.writeUInt32LE(0, 0x140 + 4)
-    assert.throws(() => read(missingSymbols), /missing or invalid .dynsym/)
-  }
-})
-
-// Smallest PE32+ the checker accepts: one section holding an import table
-// with one descriptor per DLL name.
 function pe(imports) {
   const header = 0x80
   const optional = header + 24
@@ -304,150 +78,64 @@ function pe(imports) {
   return buffer
 }
 
-// A merged artifact as the verify-prebuild-linking job sees it.
-function mergedFixture(
-  t,
-  {
-    linux = ['x64', 'arm64'],
-    win32 = true,
-    runtimeFiles = [],
-    addonImports,
-    cudaImports = ['cublas64_13.dll', 'kernel32.dll']
-  } = {}
-) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'diffusion-merged-'))
+function fixture(t, { platform = 'linux', dependencies, privateBackend = false } = {}) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'diffusion-shared-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
-  for (const arch of linux) {
-    const moduleName = `qvac__diffusion-cpp-linux-${arch}`
-    const backends = path.join(directory, `linux-${arch}`, moduleName)
-    fs.mkdirSync(backends, { recursive: true })
-    fs.writeFileSync(
-      path.join(directory, `linux-${arch}`, `${moduleName}.bare`),
-      elf(['libc.so.6'])
-    )
-    fs.writeFileSync(
-      path.join(backends, 'libqvac-diffusion-ggml-vulkan.so'),
-      elf(['libvulkan.so.1'])
-    )
-    fs.writeFileSync(
-      path.join(backends, 'libqvac-diffusion-ggml-cuda.so'),
-      elf(['libcudart.so.13'])
-    )
+  const host = `${platform}-x64`
+  const moduleName = `qvac__diffusion-cpp-${host}`
+  const target = path.join(directory, host)
+  fs.mkdirSync(target)
+  const names =
+    dependencies ??
+    (platform === 'linux'
+      ? ['libc.so.6', 'libqvac-ggml-base-1.so']
+      : ['kernel32.dll', 'qvac-ggml-base-1.dll'])
+  fs.writeFileSync(
+    path.join(target, `${moduleName}.bare`),
+    platform === 'linux' ? elf(names) : pe(names)
+  )
+  if (privateBackend) {
+    fs.mkdirSync(path.join(target, moduleName))
+    fs.writeFileSync(path.join(target, moduleName, 'libqvac-diffusion-ggml-vulkan.so'), '')
   }
-  if (win32) {
-    const moduleName = 'qvac__diffusion-cpp-win32-x64'
-    const backends = path.join(directory, 'win32-x64', moduleName)
-    fs.mkdirSync(backends, { recursive: true })
-    for (const name of runtimeFiles) {
-      fs.writeFileSync(path.join(directory, 'win32-x64', name), pe(['kernel32.dll']))
-    }
-    fs.writeFileSync(
-      path.join(directory, 'win32-x64', `${moduleName}.bare`),
-      pe(addonImports ?? ['kernel32.dll'])
-    )
-    fs.writeFileSync(
-      path.join(backends, 'qvac-diffusion-ggml-vulkan.dll'),
-      pe(['vulkan-1.dll', 'kernel32.dll'])
-    )
-    if (cudaImports) {
-      fs.writeFileSync(path.join(backends, 'qvac-diffusion-ggml-cuda.dll'), pe(cudaImports))
-    }
-  }
-  return (buildPlatform) => {
-    const env = { ...process.env, BUILD_PLATFORM: buildPlatform ?? '' }
-    const result = spawnSync(process.execPath, [checker, directory], { encoding: 'utf8', env })
-    return { status: result.status, output: result.stdout + result.stderr }
-  }
+  const result = spawnSync(process.execPath, [checker, directory], {
+    encoding: 'utf8',
+    env: { ...process.env, BUILD_PLATFORM: platform }
+  })
+  return { status: result.status, output: result.stdout + result.stderr }
 }
 
-test('merged artifact passes with linux and win32 prebuilds', (t) => {
-  const result = mergedFixture(t)()
-  assert.equal(result.status, 0, result.output)
-})
-
-test('merged artifact fails when the win32 prebuild is missing', (t) => {
-  const result = mergedFixture(t, { win32: false })()
-  assert.equal(result.status, 1)
-  assert.match(result.output, /win32-x64: no prebuild/)
-})
-
-test('a prebuild job directory skips the missing win32 prebuild', (t) => {
-  const result = mergedFixture(t, { linux: ['x64'], win32: false })('linux')
-  assert.equal(result.status, 0, result.output)
-  assert.match(result.output, /SKIP win32-x64/)
-})
-
-test('fails when only the win32 prebuild is present', (t) => {
-  const result = mergedFixture(t, { linux: [] })()
-  assert.equal(result.status, 1)
-  assert.match(result.output, /no linux prebuilds/)
-})
-
-test('fails when the win32 addon imports cuBLASLt', (t) => {
-  const result = mergedFixture(t, { addonImports: ['kernel32.dll', 'cublasLt64_12.dll'] })()
-  assert.equal(result.status, 1)
-  assert.match(result.output, /addon imports cublaslt64/)
-})
-
-test('Windows prebuild job validates its own artifact without Linux artifacts', (t) => {
-  const result = mergedFixture(t, { linux: [] })('win32')
-  assert.equal(result.status, 0, result.output)
-})
-
-test('Windows prebuild job fails when its artifact is absent', (t) => {
-  const result = mergedFixture(t, { linux: [], win32: false })('win32')
-  assert.equal(result.status, 1)
-  assert.match(result.output, /no win32 prebuilds/)
-})
-
-for (const [name, cudaImports, error] of [
-  ['missing DLL', null, /CUDA DL backend module missing/],
-  ['missing cuBLAS', ['cudart64_13.dll'], /does not import cublas64/],
-  [
-    'unpackaged Release CRT',
-    ['cudart64_13.dll', 'cublas64_13.dll', 'vcruntime140.dll'],
-    /missing packaged runtime vcruntime140.dll/
-  ]
-]) {
-  test(`Windows CUDA rejects ${name}`, (t) => {
-    const result = mergedFixture(t, { cudaImports })()
+for (const platform of ['linux', 'win32']) {
+  test(`${platform} addon links Fabric without private GPU modules`, (t) => {
+    const result = fixture(t, { platform })
+    assert.equal(result.status, 0, result.output)
+  })
+  test(`${platform} addon rejects a missing Fabric core`, (t) => {
+    const result = fixture(t, { platform, dependencies: [] })
     assert.equal(result.status, 1, result.output)
-    assert.match(result.output, error)
+    assert.match(result.output, /shared Fabric core/)
+  })
+  test(`${platform} addon rejects stale private backends`, (t) => {
+    const result = fixture(t, { platform, privateBackend: true })
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /private backend remains/)
   })
 }
 
-test('Windows checker accepts packaged Release CRTs and rejects packaged Debug or legacy CRTs', (t) => {
-  const cudaImports = ['cublas64_13.dll', 'msvcp140.dll', 'vcruntime140.dll', 'ucrtbase.dll']
-  const result = mergedFixture(t, {
-    cudaImports,
-    runtimeFiles: ['MSVCP140.dll', 'vcruntime140.dll']
-  })('win32')
-  assert.equal(result.status, 0, result.output)
-  for (const runtime of [
-    'msvcp140d.dll',
-    'msvcp140d_atomic_wait.dll',
-    'msvcp140d_codecvt_ids.dll',
-    'vcruntime140_1d.dll',
-    'ucrtbased.dll',
-    'msvcr120.dll',
-    'msvcp120.dll',
-    'concrt120.dll'
-  ]) {
-    const invalid = mergedFixture(t, {
-      cudaImports: ['cublas64_13.dll', runtime],
-      runtimeFiles: [runtime]
-    })('win32')
-    assert.equal(invalid.status, 1, invalid.output)
-    assert.match(invalid.output, /unsupported Debug\/legacy runtime/)
-  }
-})
+for (const library of ['libvulkan.so.1', 'libcudart.so.13', 'libstdc++.so.6']) {
+  test(`Linux addon rejects ${library}`, (t) => {
+    const result = fixture(t, { dependencies: ['libqvac-ggml-base-1.so', library] })
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /addon hard-links/)
+  })
+}
 
-for (const cudaImports of [
-  ['cublas64_13.dll', 'kernel32.dll'],
-  ['cudart64_13.dll', 'cublas64_13.dll', 'kernel32.dll']
-]) {
-  test(`Windows CUDA accepts static or dynamic cudart: ${cudaImports.join(', ')}`, (t) => {
-    const result = mergedFixture(t, { linux: [], cudaImports })('win32')
-    assert.equal(result.status, 0, result.output)
+for (const library of ['vulkan-1.dll', 'cudart64_13.dll', 'vcruntime140d.dll', 'msvcp140.dll']) {
+  test(`Windows addon rejects unprovided runtime ${library}`, (t) => {
+    const result = fixture(t, {
+      platform: 'win32',
+      dependencies: ['qvac-ggml-base-1.dll', library]
+    })
+    assert.equal(result.status, 1, result.output)
   })
 }
