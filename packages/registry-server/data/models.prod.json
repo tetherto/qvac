@@ -11609,7 +11609,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya"],
     "notes": "F16 GGUF conversion of convaiinnovations/laya. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya"
+    "link": "https://huggingface.co/convaiinnovations/laya",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-f16.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-Q8_0.gguf",
@@ -11620,7 +11623,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya"],
     "notes": "Q8_0 GGUF conversion of convaiinnovations/laya. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya"
+    "link": "https://huggingface.co/convaiinnovations/laya",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-Q8_0.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-multilingual-f16.gguf",
@@ -11631,7 +11637,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-multilingual"],
     "notes": "F16 GGUF conversion of convaiinnovations/laya-multilingual. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-f16.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-multilingual-Q8_0.gguf",
@@ -11642,7 +11651,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-multilingual"],
     "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-multilingual. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-Q8_0.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-typed-decisions-f16.gguf",
@@ -11653,7 +11665,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-typed-decisions"],
     "notes": "F16 GGUF conversion of convaiinnovations/laya-typed-decisions. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions"
+    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-f16.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-typed-decisions-Q8_0.gguf",
@@ -11664,6 +11679,75 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-typed-decisions"],
     "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-typed-decisions. Requires qvac-fabric >= 10549.5.1.",
+    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-Q8_0.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-f16.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya English decision model: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "f16",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya"],
+    "notes": "F16 GGUF conversion of convaiinnovations/laya in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
+    "link": "https://huggingface.co/convaiinnovations/laya"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-Q8_0.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya English decision model: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "q8_0",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya"],
+    "notes": "Q8_0 GGUF conversion of convaiinnovations/laya in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
+    "link": "https://huggingface.co/convaiinnovations/laya"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-f16.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya multilingual decision model (100+ languages): answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "f16",
+    "params": "322M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-multilingual"],
+    "notes": "F16 GGUF conversion of convaiinnovations/laya-multilingual in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter. The tokenizer.ggml.metaspace.prepend_scheme key is removed: qvac-fabric 12429 rejects it, and its runtime already applies that Metaspace handling to the mmbert tokenizer.",
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-Q8_0.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya multilingual decision model (100+ languages): answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "q8_0",
+    "params": "322M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-multilingual"],
+    "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-multilingual in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter. The tokenizer.ggml.metaspace.prepend_scheme key is removed: qvac-fabric 12429 rejects it, and its runtime already applies that Metaspace handling to the mmbert tokenizer.",
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-f16.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya decision model fine-tuned on typed-decisions data: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "f16",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-typed-decisions"],
+    "notes": "F16 GGUF conversion of convaiinnovations/laya-typed-decisions in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
+    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-Q8_0.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya decision model fine-tuned on typed-decisions data: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "q8_0",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-typed-decisions"],
+    "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-typed-decisions in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
     "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions"
   },
   {
