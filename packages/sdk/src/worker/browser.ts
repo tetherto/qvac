@@ -47,7 +47,7 @@ port.addEventListener('message', (event) => {
       }
       reply({ type: 'qvac:control-result', id })
     } catch (error) {
-      // Always answer: the client waits for this reply, a close without a timeout.
+      // Always answer: the client waits for this reply.
       try {
         reply({ type: 'qvac:control-result', id, error: createErrorResponse(error) })
       } catch {

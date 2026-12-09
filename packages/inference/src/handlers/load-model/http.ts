@@ -267,9 +267,16 @@ export function transferEndedEarly(
 export function parseContentRange(
   header: string | string[] | number | undefined
 ): { start: number; total: number } | null {
-  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(String(header ?? '').trim())
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(String(header ?? '').trim())
   if (!match) return null
-  return { start: parseInt(match[1]!), total: parseInt(match[3]!) }
+  const [start, end, total] = [match[1]!, match[2]!, match[3]!].map(Number) as [
+    number,
+    number,
+    number
+  ]
+  // An impossible range proves nothing about where the file ends.
+  if (![start, end, total].every(Number.isSafeInteger) || start > end || end >= total) return null
+  return { start, total }
 }
 
 async function performHttpDownload(

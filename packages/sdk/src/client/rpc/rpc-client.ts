@@ -33,9 +33,14 @@ import {
   getWorkerLifeSignal,
   notifyChannelClosed,
   mountBrowserFile as mountBrowserFileRPC,
-  mountBrowserFiles as mountBrowserFilesRPC
+  mountBrowserFiles as mountBrowserFilesRPC,
+  releaseBrowserMounts
 } from '#rpc'
-import { WorkerCrashedError, RequestValidationFailedError } from '@/utils/errors-client'
+import {
+  WorkerCrashedError,
+  WorkerShutdownError,
+  RequestValidationFailedError
+} from '@/utils/errors-client'
 import {
   assertOwnerModelUsable,
   assertSessionUsable,
@@ -60,6 +65,15 @@ import type { BrowserFiles } from '@/client/rpc/browser-files'
 const logger = getClientLogger()
 
 let rpcInstance: Promise<RPC> | null = null
+// The connection `rpcInstance` resolved to, and those a close retired: a call
+// that took one before the close began must not reach its worker after it.
+let currentRPC: RPC | null = null
+const retiredRPCs = new WeakSet<RPC>()
+
+function openRequest(rpc: RPC) {
+  if (retiredRPCs.has(rpc)) throw new WorkerShutdownError()
+  return rpc.request(getNextCommandId())
+}
 let closePromise: Promise<void> | null = null
 let commandCounter = 0
 let firstConnectionPending = true
@@ -360,7 +374,10 @@ function assertStampedSessionUsable(request: Request, options: RPCOptions | unde
 }
 
 async function getRPCInstance(): Promise<RPCResult> {
-  if (rpcInstance) return { rpc: await rpcInstance }
+  if (rpcInstance) {
+    const rpc = await rpcInstance
+    return { rpc }
+  }
 
   const connectionStart = firstConnectionPending ? nowMs() : null
   const connecting = getRPC()
@@ -368,6 +385,12 @@ async function getRPCInstance(): Promise<RPCResult> {
   let rpc: RPC
   try {
     rpc = await connecting
+    if (rpcInstance === connecting) {
+      // The transport hands back only a live connection, such as a worker kept
+      // after a failed close.
+      currentRPC = rpc
+      retiredRPCs.delete(rpc)
+    }
   } catch (error) {
     // A failed start is not cached, so the next call starts a new worker.
     if (rpcInstance === connecting) rpcInstance = null
@@ -441,7 +464,7 @@ async function sendBase<T extends Request>(
   signalDisable: boolean = false
 ): Promise<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = openRequest(rpc)
   logger.debug('RPC Client sending:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -475,7 +498,7 @@ async function sendProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = openRequest(rpc)
     logger.debug('RPC Client sending:', summarizeRequest(request))
 
     const profilingMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -551,7 +574,7 @@ async function* streamBase<T extends Request>(
   signalDisable: boolean = false
 ): AsyncGenerator<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = openRequest(rpc)
   logger.debug('RPC Client streaming:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -617,7 +640,7 @@ async function* streamProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = openRequest(rpc)
     logger.debug('RPC Client streaming:', summarizeRequest(request))
 
     const requestMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -903,9 +926,14 @@ async function duplexProfiled<T extends Request>(
 export async function close() {
   endAllSessions('shutdown')
   if (closePromise) return closePromise
-  if (!rpcInstance && !getWorkerLifeSignal()) return
+  if (!rpcInstance && !getWorkerLifeSignal()) {
+    releaseBrowserMounts()
+    return
+  }
 
   const closingRPC = rpcInstance
+  const retired = currentRPC
+  if (retired) retiredRPCs.add(retired)
   if (closingRPC) invalidateRPCInstance()
   const closing = (async () => {
     try {
@@ -913,7 +941,10 @@ export async function close() {
     } catch (error) {
       const lifeSignal = getWorkerLifeSignal()
       if (closingRPC && !rpcInstance && lifeSignal && !lifeSignal.aborted) {
+        // The worker was kept with a new life signal; its loss must drop it too.
         rpcInstance = closingRPC
+        if (retired) retiredRPCs.delete(retired)
+        lifeSignal.addEventListener('abort', onWorkerLost, { once: true })
       }
       throw error
     }

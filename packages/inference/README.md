@@ -176,7 +176,7 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 `close()` also clears the plugin registry, so if you keep using the API afterward you must `registerPlugin` / `plugins([...])` again first — otherwise the next call throws `PluginsNotRegisteredError`.
 
-If a model fails to unload, for example because its state could not be saved, `close()` rejects with that error and keeps the model loaded, along with the storage-root lock and its RPC servers. Call `close()` again to retry.
+If a model fails to unload, for example because its state could not be saved, `close()` still releases everything and then rejects with that error. Pass `close({ keepFailedModels: true })` to keep that model loaded instead, along with the storage-root lock and its RPC servers, and call `close()` again to retry.
 
 ## Custom plugins
 

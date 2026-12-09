@@ -520,3 +520,6 @@ export async function close() {
     closePromise = null
   }
 }
+
+/** Browser only: forget mounted files when close() finds no worker running. */
+export function releaseBrowserMounts(): void {}

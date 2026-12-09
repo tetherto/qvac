@@ -295,3 +295,6 @@ export function mountBrowserFile(_file: File): never {
 export function mountBrowserFiles(_files: BrowserFiles): never {
   throw new Error('mountBrowserFiles is only available in a browser.')
 }
+
+/** Browser only: forget mounted files when close() finds no worker running. */
+export function releaseBrowserMounts(): void {}

@@ -126,6 +126,16 @@ async function startServer(): Promise<Server> {
       res.end(CONTENT)
       return
     }
+    if (url === '/zero-total-range' && range !== undefined) {
+      // A start that matches, with a total no file can have.
+      const start = parseInt(/bytes=(\d+)-/.exec(String(range))![1]!)
+      res.writeHead(206, {
+        'content-range': `bytes ${start}-${start + 9}/0`,
+        'content-length': '10'
+      })
+      res.end(CONTENT.subarray(start, start + 10))
+      return
+    }
     if (url === '/wrong-start-range' && range !== undefined) {
       // A range that starts at the beginning, not where the partial ends.
       res.writeHead(206, {
@@ -265,7 +275,8 @@ test('downloadModelFromHttp: resumes a range reply that ends short of its total 
 for (const [route, what] of [
   ['/capped-range', 'without a Content-Range'],
   ['/wrong-start-range', 'starting elsewhere than the partial ends'],
-  ['/unknown-total-range', 'with an unknown total']
+  ['/unknown-total-range', 'with an unknown total'],
+  ['/zero-total-range', 'with an impossible total']
 ] as const) {
   test(`downloadModelFromHttp: a range reply ${what} restarts the download from the first byte`, async (t) => {
     const cacheDir = useTestCacheDir()
@@ -301,9 +312,14 @@ test('downloadModelFromHttp: a 206 to a request for the whole file fails instead
 
 test('parseContentRange: reads the start and total of a byte range only', (t) => {
   t.alike(parseContentRange('bytes 100-199/200'), { start: 100, total: 200 })
+  t.alike(parseContentRange('Bytes 100-199/200'), { start: 100, total: 200 }, 'units ignore case')
   t.is(parseContentRange(undefined), null)
   t.is(parseContentRange('bytes */200'), null)
   t.is(parseContentRange('bytes 100-199/*'), null, 'an unknown total cannot be checked')
+  t.is(parseContentRange('bytes 100-109/0'), null, 'a total of zero')
+  t.is(parseContentRange('bytes 100-199/150'), null, 'a range past the total')
+  t.is(parseContentRange('bytes 200-100/300'), null, 'a range that ends before it starts')
+  t.is(parseContentRange('bytes 0-1/99999999999999999999'), null, 'a total beyond safe integers')
 })
 
 test('downloadHttpFileToPath: resumes a range reply that ends short of its declared total', async (t) => {
@@ -663,7 +679,7 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   t.absent(isResumableTransferError(new HTTPError(404, 'Not Found')))
   t.ok(isResumableTransferError(new HTTPError(0, 'Connection failed')))
   t.ok(isResumableTransferError(new Error('socket hang up')))
-  // Full or read-only storage stays so; retrying only downloads again.
+  // Full storage stays full; retrying only downloads again.
   const quota = new Error('storage')
   quota.name = 'QuotaExceededError'
   t.absent(isResumableTransferError(quota), 'a full quota')

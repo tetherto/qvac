@@ -28,6 +28,8 @@ class FakeWorker extends EventTarget {
   closeFailures: number
   closeCrash: boolean
   closeRequests = 0
+  // What reached this worker, in order: RPC frames and close requests.
+  readonly received: Array<'rpc' | 'close'> = []
   terminated = false
   closed = false
   private workerMessageListener: ((event: MessageEvent) => void) | undefined
@@ -59,7 +61,10 @@ class FakeWorker extends EventTarget {
   }
 
   postMessage(message: unknown): void {
+    // A terminated worker receives nothing, as in a browser.
+    if (this.terminated) return
     if (message instanceof Uint8Array) {
+      this.received.push('rpc')
       queueMicrotask(() =>
         this.workerMessageListener?.(new MessageEvent('message', { data: message }))
       )
@@ -83,6 +88,7 @@ class FakeWorker extends EventTarget {
     }
     if (control.type !== 'qvac:close') return
 
+    this.received.push('close')
     this.closeRequests++
     void (async () => {
       await this.closeGate?.promise
@@ -119,8 +125,8 @@ class FakeWorker extends EventTarget {
     )
   }
 
-  private crash(): void {
-    const event = new Event('error') as ErrorEvent
+  crash(): void {
+    const event = new Event('error', { cancelable: true }) as ErrorEvent
     Object.defineProperties(event, {
       error: { value: new Error('worker crashed during close') },
       message: { value: 'worker crashed during close' }
@@ -267,5 +273,78 @@ test('concurrent public close shares delayed persistence and retry 20x', async (
     await Promise.all([close(), close(), close()])
     assert.equal(retryWorker.closeRequests, 2)
     assert.equal(retryWorker.terminated, true)
+  }
+})
+
+test('public calls start a new worker when one kept after a failed close crashes, 20x', async () => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    await heartbeat()
+    const kept = FakeWorker.instances.at(-1)!
+    kept.closeFailures = 1
+    await assert.rejects(close(), /persistence failed/)
+    await heartbeat()
+    assert.equal(FakeWorker.instances.at(-1), kept, 'the kept worker answers')
+
+    kept.crash()
+    const answered = await Promise.race([
+      heartbeat().then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000))
+    ])
+    assert.equal(answered, true, `iteration ${iteration}: the call did not hang on the lost worker`)
+    assert.notEqual(FakeWorker.instances.at(-1), kept, 'a new worker answered')
+    await close()
+  }
+})
+
+test('public close with no worker running still releases mounted files, 20x', async () => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const path = await mountBrowserFile(new File(['model'], `idle-${iteration}.gguf`))
+    FakeWorker.instances.at(-1)!.crash()
+    await close()
+    await heartbeat()
+    assert.equal(FakeWorker.instances.at(-1)!.mounted.has(path), false, 'not mounted again')
+    await close()
+  }
+})
+
+test('public calls made in the same tick as close never reach the closing worker, 20x', async () => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    await heartbeat()
+    const worker = FakeWorker.instances.at(-1)!
+    const call = heartbeat().then(
+      () => null,
+      (error: unknown) => error
+    )
+    await close()
+    const error = await call
+    assert.match(String((error as Error | null)?.name ?? error), /WorkerShutdown|WORKER_SHUTDOWN/)
+    const closeAt = worker.received.indexOf('close')
+    assert.equal(
+      worker.received.slice(closeAt).includes('rpc'),
+      false,
+      `iteration ${iteration}: nothing was sent after close`
+    )
+  }
+})
+
+test('public calls reach a worker kept after a failed close, even when a call waited on it, 20x', async () => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    await heartbeat()
+    const kept = FakeWorker.instances.at(-1)!
+    kept.closeFailures = 1
+    const gate = deferred()
+    kept.closeGate = gate
+    const closing = close()
+    const waiting = heartbeat()
+    gate.resolve()
+    await assert.rejects(closing, /persistence failed/)
+    await assert.rejects(waiting, /persistence failed/)
+    await heartbeat()
+    assert.equal(
+      FakeWorker.instances.at(-1),
+      kept,
+      `iteration ${iteration}: the kept worker answers`
+    )
+    await close()
   }
 })

@@ -203,6 +203,8 @@ async function sendControl(
       reject(signal.reason instanceof Error ? signal.reason : new WorkerCrashedError(null, null))
     }
     const onWorkerError = (event: ErrorEvent | MessageEvent) => {
+      // Handled here, so the page's own error handler does not report it too.
+      event.preventDefault()
       cleanup()
       reject(workerFailure(event))
     }
@@ -238,6 +240,11 @@ async function sendControl(
   })
 }
 
+/** Forget mounted files, as close() does, when it finds no worker running. */
+export function releaseBrowserMounts(): void {
+  mountedGroups.length = 0
+}
+
 export async function close(): Promise<void> {
   if (closePromise) return closePromise
 
@@ -261,6 +268,7 @@ export async function close(): Promise<void> {
       await pending.catch(() => {})
     })()
   } else if (!worker || !controller) {
+    mountedGroups.length = 0
     return
   } else {
     // As natively, calls in flight fail now and later ones wait for a new worker.
@@ -312,6 +320,10 @@ export async function close(): Promise<void> {
 
 export async function createDuplexSession(payload: string, commandId: number) {
   const rpc = await ensureRPC()
+  // A close or crash that began while this waited retired the connection.
+  if (rpc !== rpcInstance) {
+    throw closePromise ? new WorkerShutdownError() : new WorkerCrashedError(null, null)
+  }
   const req = rpc.request(commandId)
   const requestStream = req.createRequestStream()
   const responseStream = req.createResponseStream({ encoding: 'utf-8' })

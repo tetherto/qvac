@@ -6,6 +6,7 @@ import { cleanupForTerminate, close, initialize } from '@/runtime/lifecycle'
 import { claimAppForRemoval, getAppDir, getRunDir } from '@/runtime/app-storage'
 import { isModelLoaded, registerModel, unregisterModel } from '@/runtime/model-registry'
 import { ModelType } from '@/schemas'
+import { rpcServers } from '@/rpc/instance'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-engine-close-test-${os.pid()}`)
 
@@ -164,6 +165,48 @@ test('close keepFailedModels: a close that succeeds releases storage even if a m
         } catch {}
       }
       await close().catch(() => {})
+    }
+  }
+})
+
+test('a failed unload stops the RPC servers unless the model is kept for a retry, 20x', async (t) => {
+  const stop = rpcServers.close.bind(rpcServers)
+  let stops = 0
+  rpcServers.close = async () => {
+    stops++
+    await stop()
+  }
+  t.teardown(() => {
+    rpcServers.close = stop
+  })
+  for (let run = 0; run < 20; run++) {
+    for (const end of ['close', 'keep', 'terminate'] as const) {
+      initialize()
+      const failing = `rpc-${end}-${run}`
+      registerModel(failing, {
+        model: {
+          async unload() {
+            throw new Error('state not saved')
+          }
+        } as never,
+        path: '/tmp/failing.gguf',
+        config: {} as never,
+        modelType: ModelType.llamacppCompletion
+      } as never)
+      const before = stops
+      try {
+        const closing =
+          end === 'terminate'
+            ? cleanupForTerminate()
+            : close(end === 'keep' ? { keepFailedModels: true } : {})
+        await t.exception(closing, /state not saved/)
+        t.is(stops - before, end === 'keep' ? 0 : 1, `run ${run}, ${end}: RPC servers stopped`)
+      } finally {
+        try {
+          unregisterModel(failing)
+        } catch {}
+        await close().catch(() => {})
+      }
     }
   }
 })

@@ -178,6 +178,7 @@ Object.defineProperty(globalThis, 'Worker', {
 const {
   BROWSER_CLOSE_GRACE_MS,
   close,
+  createDuplexSession,
   getRPC,
   getWorkerLifeSignal,
   mountBrowserFile,
@@ -486,10 +487,7 @@ test('browser RPC reports a file-mount failure without poisoning the worker', as
   const failedGroup = [new File(['good'], 'first.gguf'), new File(['bad'], 'fail.gguf')]
   await t.exception(mountBrowserFiles(failedGroup), /mount failed/)
   const worker = FakeWorker.instances.at(-1)!
-  t.absent(
-    [...worker.mounted.values()].some((file) => failedGroup.includes(file)),
-    'a rejected group mounts no files'
-  )
+  t.is(worker.mounted.size, 0, 'a rejected group mounts no files')
   const path = await mountBrowserFile(new File(['good'], 'good.gguf'))
   t.ok(worker.mounted.has(path))
   await close()
@@ -556,10 +554,7 @@ test('browser RPC refuses a mount that races a close, 20x', async (t) => {
     const closing = close()
     await t.exception(mounting, WorkerShutdownError, `iteration ${iteration}: refused`)
     await closing
-    t.absent(
-      [...worker.mounted.values()].includes(raced),
-      'nothing was mounted into the closing worker'
-    )
+    t.is(worker.mounted.size, 0, 'nothing was mounted into the closing worker')
     t.ok(worker.terminated)
   }
 })
@@ -613,4 +608,16 @@ test('browser RPC rejects a file name the worker cannot hold with a validation e
     mountBrowserFile(new File(['a'], 'bad\0name.gguf')),
     RequestValidationFailedError
   )
+})
+
+test('browser RPC refuses a duplex session opened in the same tick as close, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    await getRPC()
+    const opening = createDuplexSession('{}', 1).then(
+      () => null,
+      (error: unknown) => error
+    )
+    await close()
+    t.ok((await opening) instanceof WorkerShutdownError, `iteration ${iteration}: refused`)
+  }
 })

@@ -67,7 +67,7 @@ This storage is best-effort: unless the app calls `navigator.storage.persist()` 
 
 ## Close
 
-When `close()` starts, calls still running reject with `WorkerShutdownError`, and calls made after it wait for the close and start a new worker. The worker then gets 60 seconds to save its state, such as KV caches, and unload. If it does not finish by then, `close()` ends the worker and rejects, since its state may not be saved. If saving fails, `close()` rejects with that error and keeps the worker with the model whose state was not saved. Other calls fail until a `close()` succeeds, so call it again. A worker that fails while starting rejects with `WorkerStartupError`, and one that fails later with `WorkerCrashedError`.
+When `close()` starts, calls still running reject with `WorkerShutdownError`, and calls made while it runs wait for it: after a successful close they start a new worker, and after a failed one they reject with its error. The worker gets 60 seconds to save its state, such as KV caches, and unload. If it does not finish by then, `close()` ends the worker and rejects, since its state may not be saved. If saving fails, `close()` rejects with that error and keeps the worker with the model whose state was not saved; call `close()` again to retry. Until a close succeeds, model calls on the kept worker fail, since closing already released its engines. A worker that fails while starting rejects with `WorkerStartupError`, and one that fails later with `WorkerCrashedError`.
 
 ## Limitations
 

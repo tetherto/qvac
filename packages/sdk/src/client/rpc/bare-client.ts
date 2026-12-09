@@ -35,3 +35,6 @@ export function mountBrowserFile(_file: File) {
 export function mountBrowserFiles(_files: BrowserFiles) {
   return notAvailable()
 }
+
+/** Browser only: forget mounted files when close() finds no worker running. */
+export function releaseBrowserMounts(): void {}
