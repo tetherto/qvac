@@ -268,7 +268,8 @@ export const decisionConfigBaseSchema = z
 export type DecisionConfigInput = z.infer<typeof decisionConfigBaseSchema>
 
 export const decisionLoadConfigSchema = decisionConfigBaseSchema.superRefine((config, ctx) => {
-  if (config.projectionModelSrc !== undefined) return
+  // Truthy, as the plugin's check: an empty projectionModelSrc loads no projector.
+  if (config.projectionModelSrc) return
   for (const key of ['imageMaxMegapixels', 'audioMaxSeconds'] as const) {
     if (config[key] !== undefined) {
       ctx.addIssue({ code: 'custom', path: [key], message: `${key} requires projectionModelSrc.` })

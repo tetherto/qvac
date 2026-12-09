@@ -152,6 +152,10 @@ test('Media limits need a projector', (t) => {
     const parsed = decisionLoadConfigSchema.safeParse({ [key]: 1 })
     t.absent(parsed.success, `${key} without projectionModelSrc`)
     t.ok(parsed.error?.issues.some((issue) => issue.path[0] === key))
+    t.absent(
+      decisionLoadConfigSchema.safeParse({ projectionModelSrc: '', [key]: 1 }).success,
+      `${key} with an empty projectionModelSrc`
+    )
     const fractional = decisionLoadConfigSchema.safeParse({
       projectionModelSrc: 'mmproj.gguf',
       [key]: 0.5
