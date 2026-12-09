@@ -276,4 +276,6 @@ MOLMOACT2_DUMP=/path/to/dump \
 python3 -m unittest discover -s packages/vla-ggml/scripts/__tests__ -p 'test_convert_molmoact2.py'
 ```
 
-Without the env vars only the synthetic-checkpoint tests run.
+Without the env vars only the synthetic-checkpoint tests run. From
+`packages/vla-ggml`, `npm run test:converter` runs the same suite. It needs
+numpy, safetensors and gguf; without them every test is skipped, not failed.

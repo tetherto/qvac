@@ -28,6 +28,7 @@
     "test:prestage": "node --test scripts/__tests__/generate-prestage-block.test.js",
     "test:mobile:groups": "node --test scripts/__tests__/mobile-test-groups.test.js",
     "test:scripts": "node --test scripts/__tests__/run-cpp-tests.test.js scripts/__tests__/run-cpp-fuzz.test.js",
+    "test:converter": "python3 -m unittest discover -s scripts/__tests__ -p 'test_convert_*.py'",
     "test:cpp:build": "bare-make generate -D BUILD_TESTING=ON -D BUILD_FUZZING=OFF && bare-make build --target addon-test",
     "test:cpp:run": "npm run test:scripts && node scripts/run-cpp-tests.js",
     "test:cpp": "npm run test:cpp:build && npm run test:cpp:run",
