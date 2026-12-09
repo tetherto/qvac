@@ -3,8 +3,11 @@ import Foundation
 /// A call through a session after it closed. Raised before any wire traffic.
 public struct QvacSessionClosedError: Error, Sendable, CustomStringConvertible {
     public let sessionId: String
+    /// `closed` after the session's `close()`, `disconnected` after the
+    /// connection of a session from `QvacSession.connect` ended.
+    public let reason: String
 
-    public var description: String { "Session \"\(sessionId)\" is closed; open a new session" }
+    public var description: String { "Session \"\(sessionId)\" is \(reason); open a new session" }
 }
 
 /// A call naming a model the session loaded, after the session closed. The
@@ -46,17 +49,19 @@ public final class QvacSession: Sendable {
     /// Its `close()` does nothing: `close()` on the session ends it.
     public let client: QvacClient
 
-    private let owner: QvacClient
     private let state: SessionState
+    private let closeOnRuntime: @Sendable () async throws -> Void
 
-    init(id: String, name: String?, grant: [String]?, owner: QvacClient) {
-        let state = SessionState()
+    init(
+        id: String, name: String?, grant: [String]?, over transport: any QvacTransport,
+        state: SessionState = SessionState(), closeOnRuntime: @escaping @Sendable () async throws -> Void
+    ) {
         self.id = id
         self.name = name
         self.grant = grant
-        self.owner = owner
         self.state = state
-        self.client = QvacClient(transport: SessionTransport(inner: owner.transport, sessionId: id, state: state))
+        self.closeOnRuntime = closeOnRuntime
+        self.client = QvacClient(transport: SessionTransport(inner: transport, sessionId: id, state: state))
     }
 
     /// Whether this session loaded `modelId` and has not unloaded it. Stays
@@ -69,11 +74,10 @@ public final class QvacSession: Sendable {
     /// Cancels this session's requests, releases its model leases and ends it.
     /// Throws `QvacSessionClosedError` when the session already closed.
     public func close() async throws {
-        guard state.end() else { throw QvacSessionClosedError(sessionId: id) }
-        let reply = try await owner.closeSession(CloseSessionRequest(sessionId: id))
-        guard reply.success else {
-            throw QvacFeatureError(message: reply.error ?? "Closing session \(id) failed")
+        guard state.end(reason: "closed") else {
+            throw QvacSessionClosedError(sessionId: id, reason: state.reason ?? "closed")
         }
+        try await closeOnRuntime()
     }
 }
 
@@ -94,21 +98,31 @@ extension QvacClient {
         guard reply.success else {
             throw QvacFeatureError(message: reply.error ?? "Opening a session failed")
         }
-        return QvacSession(id: id, name: name, grant: grant, owner: self)
+        return QvacSession(id: id, name: name, grant: grant, over: transport) { [self] in
+            let reply = try await closeSession(CloseSessionRequest(sessionId: id))
+            guard reply.success else {
+                throw QvacFeatureError(message: reply.error ?? "Closing session \(id) failed")
+            }
+        }
     }
 }
 
 final class SessionState: Sendable {
-    private let ended = Locked(false)
+    private let endReason = Locked<String?>(nil)
     private let heldModels = Locked<Set<String>>([])
 
-    var isEnded: Bool { ended.withLock { $0 } }
+    var isEnded: Bool { reason != nil }
 
-    /// Ends the session, and returns false when it had already ended.
-    func end() -> Bool {
-        ended.withLock { ended in
-            defer { ended = true }
-            return !ended
+    /// Why the session ended, nil while it is open.
+    var reason: String? { endReason.withLock { $0 } }
+
+    /// Ends the session, and returns false when it had already ended. The
+    /// first reason is kept.
+    func end(reason: String) -> Bool {
+        endReason.withLock { current in
+            guard current == nil else { return false }
+            current = reason
+            return true
         }
     }
 
@@ -178,7 +192,7 @@ struct SessionTransport: QvacTransport {
             if let modelId = request["modelId"]?.stringValue, state.isHeld(modelId) {
                 throw QvacModelHandleInvalidatedError(modelId: modelId, sessionId: sessionId)
             }
-            throw QvacSessionClosedError(sessionId: sessionId)
+            throw QvacSessionClosedError(sessionId: sessionId, reason: state.reason ?? "closed")
         }
         if let type = request["type"]?.stringValue, ownerOnlyRequestTypes.contains(type) {
             throw QvacOwnerOnlyError(operation: type, sessionId: sessionId)
