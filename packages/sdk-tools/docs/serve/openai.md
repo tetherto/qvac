@@ -413,17 +413,26 @@ for question design and answer interpretation.
 ### Loaded model
 
 Requires an alias whose endpoint category is `decision`. Register a decision
-GGUF in `serve.models` with SDK model type `llamacpp-decision`. The GGUF needs
-upstream decision metadata (laya, openjev, lev, and others). The registry's
-fabric-format Laya checkpoints do not load, so `qvac-sdk configure` has no decision
-starter. An embedding-only checkpoint cannot answer decision questions.
+model in `serve.models` with SDK model type `llamacpp-decision`. An
+embedding-only checkpoint cannot answer decision questions.
+
+```bash
+qvac-sdk configure --modality decision
+qvac-sdk serve --openai --no-default
+```
+
+`configure` selects `LAYA_MULTILINGUAL_322M_Q8_0` and writes the following entry.
+The interactive Decision capability lists models with the decision engine,
+with this Laya checkpoint marked as recommended. The SDK defaults to GPU; set
+`device` to `cpu` in the parameter editor
+or configuration to run on CPU.
 
 ```json
 {
   "serve": {
     "models": {
-      "decision": {
-        "src": "/path/to/decision-model.gguf",
+      "laya-multilingual-322m-q8-0": {
+        "model": "LAYA_MULTILINGUAL_322M_Q8_0",
         "type": "llamacpp-decision",
         "preload": false
       }
@@ -432,14 +441,14 @@ starter. An embedding-only checkpoint cannot answer decision questions.
 }
 ```
 
-```bash
-qvac-sdk serve --openai --no-default
-```
+The first request loads the model. Set `preload: true` or pass
+`--model laya-multilingual-322m-q8-0` to load it at startup.
 
-`src` takes a file path or URL, and both need the explicit `type`. The SDK
-defaults to GPU. Set `config.device` to `cpu` to run on CPU. The first request
-loads the model. Set `preload: true` or pass `--model decision` to load it at
-startup.
+Choose another Laya checkpoint in interactive configuration. Named model
+constants select their plugin from the canonical engine, including when added
+through "Search all models". To use another decision GGUF, replace `model` with
+`src` and set it to a file path or URL. The GGUF needs upstream decision
+metadata (laya, openjev, lev, and others), and `src` needs the explicit `type`.
 
 ### Request
 
@@ -511,7 +520,7 @@ requests receive HTTP 429 with error type `rate_limit_error` and code
 curl -sS http://127.0.0.1:11435/v1/decisions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "decision",
+    "model": "laya-multilingual-322m-q8-0",
     "input": "I was charged twice. Please refund.",
     "questions": [
       {

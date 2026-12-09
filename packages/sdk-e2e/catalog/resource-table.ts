@@ -75,8 +75,8 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { verbosity: 0, ctxSize: 2048 }
   },
 
-  // The decision models the addon's own tests use, pinned until upstream-format
-  // decision models are in the registry: a causal model (openjev) and Laya.
+  // The causal decision model (openjev) the addon's own tests use. The registry
+  // has no causal decision model.
   decision: {
     modelSrc:
       'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
@@ -84,8 +84,7 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   'decision-laya': {
-    modelSrc:
-      'https://huggingface.co/ggml-org/tinylaya-for-testing-gguf/resolve/db8373bdf1621f95b7db9eb0444539e1facbec96/tinylaya-for-testing-Q8_0.gguf',
+    constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision'
   },
 

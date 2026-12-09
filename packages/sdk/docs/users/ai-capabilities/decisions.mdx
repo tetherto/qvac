@@ -25,11 +25,17 @@ For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
 ## Models
 
-Use a GGUF that carries upstream decision metadata. Pass a local path, a URL, or another model source supported by [`loadModel()`](/sdk/reference/api#loadmodel) with explicit `modelType: 'llamacpp-decision'`. An embedding-only GGUF cannot answer decision questions. For checkpoints split into multiple GGUF files, see [Sharded models](/sdk/models/sharded-models).
+The SDK exports these decision registry constants from `@qvac/sdk` and `@qvac/sdk/models`:
+
+- Laya: `LAYA_421M_F16` and `LAYA_421M_Q8_0`.
+- Laya multilingual: `LAYA_MULTILINGUAL_322M_F16` and `LAYA_MULTILINGUAL_322M_Q8_0`.
+- Laya typed decisions: `LAYA_TYPED_DECISIONS_421M_F16` and `LAYA_TYPED_DECISIONS_421M_Q8_0`.
+
+Pass a registry constant as `modelSrc` to `loadModel()`. Its `llamacpp-decision` engine selects the decision plugin automatically. The example below loads `LAYA_MULTILINGUAL_322M_Q8_0` by default.
+
+You can also pass a GGUF that carries upstream decision metadata as a local path, a URL, or another model source supported by [`loadModel()`](/sdk/reference/api#loadmodel), with explicit `modelType: 'llamacpp-decision'`. An embedding-only GGUF cannot answer decision questions. For checkpoints split into multiple GGUF files, see [Sharded models](/sdk/models/sharded-models).
 
 Decision models that take images or audio also need their projector model. Pass it as `projectionModelSrc` in `modelConfig`.
-
-The `LAYA_*` registry constants exported from `@qvac/sdk/models` point at fabric-format Laya checkpoints, which `@qvac/decision-ggml` does not load.
 
 ## Questions and load options
 
@@ -64,7 +70,7 @@ Each loaded model runs one decision request at a time. Concurrent calls wait in 
 
 ## Example
 
-The following script loads the decision GGUF passed as its first argument and answers choice, urgency-score, and refund-probability questions about a support ticket:
+The following script loads the default registry checkpoint, or a GGUF path passed as its first argument, and answers choice, urgency-score, and refund-probability questions about a support ticket:
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>

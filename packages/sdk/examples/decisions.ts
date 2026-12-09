@@ -1,12 +1,13 @@
-import { loadModel, decide, getLoadedModelInfo, unloadModel, close } from '@qvac/sdk'
+import {
+  loadModel,
+  decide,
+  getLoadedModelInfo,
+  unloadModel,
+  close,
+  LAYA_MULTILINGUAL_322M_Q8_0
+} from '@qvac/sdk'
 
-// A GGUF with upstream decision metadata (laya, openjev, lev, kev, clef, ...).
-// Fabric-format Laya files (`general.architecture` laya) do not load.
-const modelSrc = process.argv[2]
-if (!modelSrc) {
-  console.error('Usage: decisions.ts <decision model GGUF path or URL>')
-  process.exit(1)
-}
+const modelSrc = process.argv[2] ?? LAYA_MULTILINGUAL_322M_Q8_0
 
 let modelId: string | undefined
 try {

@@ -51,10 +51,8 @@ export const MODEL_CONFIG = {
       'test-embed': { model: 'EMBEDDINGGEMMA_300M_Q4_0', preload: true, default: true },
       // preload:false — exercises real lazy-load on first request.
       'test-embed-lazy': { model: 'EMBEDDINGGEMMA_300M_Q4_0', preload: false },
-      // Pinned like the sdk-e2e decision model until the registry has decision
-      // models the decision addon loads.
       'test-decision': {
-        src: 'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+        model: 'LAYA_MULTILINGUAL_322M_Q8_0',
         type: 'llamacpp-decision',
         preload: true,
         config: { device: 'cpu', threads: 2 }

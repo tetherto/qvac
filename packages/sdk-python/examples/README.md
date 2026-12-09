@@ -131,7 +131,7 @@ extra.
 | `logging_global.py`                | `logging-global.ts`                                    | `subscribe_server_logs` fan-in; `config/logging/logging.config.json` passed as `Client(config=...)`                     |
 | `profiling_per_call.py`            | `profiling/per-call.ts`                                | `profiled_call` on `embed`, an unprofiled call, and an explicitly disabled `__profiling` meta; prints the `ProfilingReport` |
 | `classify_image.py`                | `classification/classify-image.ts`                     | `classify` (`ClassifyRequest`) with a base64 image on the `MOBILENETV3_3CLASS_V3_FP16` model                            |
-| `decisions.py`                     | `decisions.ts`                                         | `decide` (`DecideRequest`): choice, score and `noul` questions on one state; required decision GGUF argument            |
+| `decisions.py`                     | `decisions.ts`                                         | `decide` (`DecideRequest`): choice, score and `noul` questions on one state; optional local GGUF argument               |
 | `rerank.py`                        | `rerank.ts`                                            | `rerank` (`RerankRequest`): one score per document, sorted; optional GGUF path or URL argument                          |
 | `suspend_resume.py`                | `suspend-resume.ts`                                    | `suspend` / `resume` / `state`; a `completion` while suspended fails with `LIFECYCLE_OPERATION_BLOCKED`                |
 | `sessions.py`                      | `sessions.ts`                                          | `Client.open_session`: two sessions share one model by lease; a session's `cancel` reaches only its own requests         |

@@ -115,7 +115,9 @@
     "type": "llamacpp-decision"
   },
   "decision-laya": {
-    "modelSrc": "https://huggingface.co/ggml-org/tinylaya-for-testing-gguf/resolve/db8373bdf1621f95b7db9eb0444539e1facbec96/tinylaya-for-testing-Q8_0.gguf",
+    "constant": {
+      "$const": "LAYA_MULTILINGUAL_322M_Q8_0"
+    },
     "type": "llamacpp-decision"
   },
   "decision-parity": {

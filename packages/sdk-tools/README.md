@@ -227,17 +227,18 @@ aborts without writing. Existing entries are preserved; re-running is idempotent
 qvac-sdk configure                 # interactive
 qvac-sdk configure --yes           # non-interactive: write a chat + transcription starter
 qvac-sdk configure --modality chat --modality image
+qvac-sdk configure --modality decision
 ```
 
-| Flag                  | Description                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `-c, --config <path>` | Config file to write (default: `./qvac.config.json`). JSON only.                                            |
-| `-y, --yes`           | Non-interactive: write a sensible default starter (chat + transcription).                                   |
-| `--modality <name>`   | Non-interactive: add a modality (repeatable) — `chat` / `embedding` / `transcription` / `speech` / `image`. |
-| `--force`             | Re-add a model that is already configured (overwrites its existing entry in place).                         |
-| `-q, --quiet`         | Suppress output.                                                                                            |
+| Flag                  | Description                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `-c, --config <path>` | Config file to write (default: `./qvac.config.json`). JSON only.                                                         |
+| `-y, --yes`           | Non-interactive: write a sensible default starter (chat + transcription).                                                |
+| `--modality <name>`   | Non-interactive: add a modality (repeatable) — `chat` / `embedding` / `transcription` / `speech` / `image` / `decision`. |
+| `--force`             | Re-add a model that is already configured (overwrites its existing entry in place).                                      |
+| `-q, --quiet`         | Suppress output.                                                                                                         |
 
-Single-artifact modalities (chat, embedding, transcription, image) are runnable as written.
+Single-artifact modalities (chat, embedding, transcription, image, decision) are runnable as written.
 Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` placeholder —
 set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for
 non-TTY use `--yes` / `--modality`.

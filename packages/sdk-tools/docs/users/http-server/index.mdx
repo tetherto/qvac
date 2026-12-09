@@ -2243,14 +2243,21 @@ Evaluate one input against predicate, choice, and score questions. Body is JSON,
 
 ##### Loaded model
 
-Register a decision GGUF in `serve.models` with `type: "llamacpp-decision"`. The GGUF needs upstream decision metadata, such as `laya`, `openjev`, or `lev`. The registry's fabric-format Laya checkpoints do not load, so `qvac configure` has no decision starter. An embedding-only checkpoint cannot answer decision questions.
+Register a decision model in `serve.models`. The recommended starter is available through `qvac configure`:
+
+```bash
+qvac configure --modality decision
+qvac serve --openai
+```
+
+This writes the following model entry:
 
 ```json title="qvac.config.json"
 {
   "serve": {
     "models": {
-      "decision": {
-        "src": "/path/to/decision-model.gguf",
+      "laya-multilingual-322m-q8-0": {
+        "model": "LAYA_MULTILINGUAL_322M_Q8_0",
         "type": "llamacpp-decision",
         "preload": false
       }
@@ -2259,11 +2266,9 @@ Register a decision GGUF in `serve.models` with `type: "llamacpp-decision"`. The
 }
 ```
 
-```bash
-qvac serve --openai
-```
+The first request loads the model. Set `preload: true` or pass `--model laya-multilingual-322m-q8-0` to load it at startup. The SDK defaults to GPU; add `config: { "device": "cpu" }` to run on CPU.
 
-`src` takes a file path or URL, and both need the explicit `type`. The first request loads the model. Set `preload: true` or pass `--model decision` to load it at startup. The SDK defaults to GPU; add `config: { "device": "cpu" }` to run on CPU.
+Named decision model constants select the decision plugin automatically, including models added through "Search all models". For another decision GGUF, replace `model` with `src`, set it to a file path or URL, and set `type: "llamacpp-decision"`. The GGUF needs upstream decision metadata, such as `laya`, `openjev`, or `lev`. An embedding-only checkpoint cannot answer decision questions.
 
 ##### Request
 
@@ -2287,7 +2292,7 @@ Conversation items support user, developer, system, and assistant messages. Syst
 curl http://localhost:11435/v1/decisions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "decision",
+    "model": "laya-multilingual-322m-q8-0",
     "input": "I was charged twice. Please refund.",
     "questions": [
       {
