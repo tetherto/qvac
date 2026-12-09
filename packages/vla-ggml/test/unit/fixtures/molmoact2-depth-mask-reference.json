@@ -225,6 +225,66 @@
       "minThresholdMargin": 0.01582813262939453,
       "changed": 100,
       "mask": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "name": "horizontal_only_400x320_noise_checker",
+      "previous": {
+        "kind": "noise",
+        "width": 400,
+        "height": 320,
+        "seed": 8,
+        "edits": []
+      },
+      "current": {
+        "kind": "noise",
+        "width": 400,
+        "height": 320,
+        "seed": 8,
+        "edits": [
+          {
+            "op": "checker",
+            "x0": 120,
+            "y0": 64,
+            "x1": 280,
+            "y1": 192
+          }
+        ]
+      },
+      "previousResizedFnv1a32": 3574179118,
+      "currentResizedFnv1a32": 525040766,
+      "minThresholdMargin": 0.0038952231407165527,
+      "changed": 16,
+      "mask": "0000000000000000000000011110000001111000000111100000011110000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "horizontal_only_256x320_ramp_checker",
+      "previous": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 320,
+        "seed": 0,
+        "edits": []
+      },
+      "current": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 320,
+        "seed": 0,
+        "edits": [
+          {
+            "op": "checker",
+            "x0": 32,
+            "y0": 160,
+            "x1": 192,
+            "y1": 288
+          }
+        ]
+      },
+      "previousResizedFnv1a32": 2911934411,
+      "currentResizedFnv1a32": 700063187,
+      "minThresholdMargin": 0.003999888896942139,
+      "changed": 28,
+      "mask": "0000000000000000000000000000000000000000000000000001111111000111111100011111110001111111000000000000"
     }
   ]
 }

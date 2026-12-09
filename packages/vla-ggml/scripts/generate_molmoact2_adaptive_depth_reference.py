@@ -20,7 +20,7 @@ painted on camera 0 (``FRAME2_EDIT``), so no new image file is needed. Writes
 call 2's update mask, both calls' depth tokens and both action chunks.
 
 Image pairs are built from a short spec (base image plus edits) that the C++
-test rebuilds the same way, see syntheticImage() in test_molmoact2_think.cpp.
+test rebuilds the same way, see syntheticImage() in molmoact2_test_util.hpp.
 
 Usage:
 
@@ -175,6 +175,11 @@ MASK_CASES = [
      noise(320, 320, 6, [{"op": "zero", "x0": 0, "y0": 0, "x1": 32, "y1": 32}]),
      noise(320, 320, 7)),
     ("different_sizes_256_and_320x240_ramp", ramp(256, 256), ramp(320, 240)),
+    # Height already 320: PIL runs only the horizontal pass.
+    ("horizontal_only_400x320_noise_checker",
+     noise(400, 320, 8), noise(400, 320, 8, [checker(120, 64, 280, 192)])),
+    ("horizontal_only_256x320_ramp_checker",
+     ramp(256, 320), ramp(256, 320, [checker(32, 160, 192, 288)])),
 ]
 
 
