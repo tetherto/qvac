@@ -57,8 +57,8 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 
 - `cleanupStorage()` rejects with `CleanupStorageFailedError`, since there is no per-app storage to list or clean up.
 - `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in any tab or worker of the origin.
-- `unloadModel({ clearStorage: true })` removes the model's files unless a model loaded in any tab or worker of the origin uses them. It leaves partial downloads.
-- A model is protected only once it is loaded. If another tab removes its files while it is still downloading or being prepared to load, the load downloads them once more, and fails if they are removed again. An OPFS path the app passed cannot be downloaded again, so that load fails. Files the user picked are mounted in their own worker and not affected.
+- `unloadModel({ clearStorage: true })` removes a downloaded model's files unless a model loaded in any tab or worker of the origin uses them, and leaves partial downloads. For a model loaded from an OPFS path the app passed, it removes that file even when another tab has it loaded.
+- A downloaded model is protected only once it is loaded. If another tab removes its files while it is still downloading or being prepared to load, the load downloads them once more, and fails if they are removed again. Files the user picked are mounted in their own worker and not affected.
 - Saved KV caches (`kvCache`) persist across reloads. Snapshots kept with `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.
 
 ## Close
@@ -69,7 +69,7 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 
 - `assessModelFit` returns `unknown`, with a `reason` that depends on the source and the device. Treat it as "can't say", not as "does not fit".
 - Finetuning is much slower in a browser than natively.
-- A download interrupted by closing the tab restarts from the beginning.
+- A download interrupted by closing the tab restarts from the beginning, and resuming an interrupted download first copies what was already downloaded, which needs that much storage again.
 - A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that answers with the whole compressed file, or a slice of it, fails the download.
 - Each load of a cached registry model checks the whole file's checksum again.
 - Vite's development server cannot run the SDK installed from npm: its dependency pre-bundling moves the SDK away from its worker file. Run a production build (`vite build`, then `vite preview`) instead.

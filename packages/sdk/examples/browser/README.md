@@ -9,9 +9,9 @@ styles.
 
 ## Run it
 
-Install and activate the Emscripten version pinned in
-[`@qvac/llm-llamacpp`'s browser guide](../../../llm-llamacpp/docs/browser.md), then from the
-repository root:
+The engine's browser build (`build:web`) needs cmake, ninja, Python, tar and unzip. It uses the
+Emscripten version pinned in `packages/llm-llamacpp/web/source-lock.json` when that is on `PATH`,
+and installs it otherwise. From the repository root:
 
 ```sh
 corepack pnpm install --frozen-lockfile
