@@ -13,6 +13,10 @@ import {
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
 import { clearSessions } from '@/runtime/session-registry'
+import { startReadiness, stopReadiness } from '@/runtime/readiness'
+import { closeSessionEndpoint } from '@/runtime/session-endpoint'
+import { clearSessionTokens } from '@/runtime/session-tokens'
+import { resetRuntimeId } from '@/runtime/runtime-id'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { releaseRunSlot } from '@/runtime/app-storage'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
@@ -53,11 +57,17 @@ export function initialize(options: InitializeOptions = {}): void {
   stopLogBufferingWithTimeout(ALL_LOG_ID)
 
   initialized = true
+  startReadiness()
   logger.debug('Engine initialized')
 }
 
 export function isInitialized(): boolean {
   return initialized
+}
+
+/** True from `initialize` until cleanup starts. */
+export function isRuntimeOpen(): boolean {
+  return initialized && !cleanupPromise && !cleanupRan
 }
 
 function clearRegistries(): void {
@@ -78,6 +88,11 @@ async function runCleanup(): Promise<void> {
   cleanupPromise = (async () => {
     setRegistryShuttingDown(true)
     destroyResourceCollector()
+    // Callers in other processes lose their connection before their sessions
+    // are dropped, and no token of this start opens a session afterwards.
+    await closeSessionEndpoint()
+    clearSessionTokens()
+    resetRuntimeId()
     // Root shutdown ends every caller session; their models go with
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()
@@ -137,6 +152,7 @@ export async function close(): Promise<void> {
     releaseRunSlot()
     setRegistryShuttingDown(false)
     initialized = false
+    stopReadiness()
     cleanupRan = false
   }
 }

@@ -5,7 +5,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 // The package's and its providers' native code (a consumer links its providers' prebuilds); package.json names the
@@ -33,7 +33,7 @@ export const INPUTS = [
   '.github/workflows/_build.yml'
 ]
 
-export function legKey(row, tree) {
+export function legKey(row, tree, workflow = '') {
   const buildsWeb = row.slug === 'llm-llamacpp' && row.config === 'linux-x64'
   const nativeDirs = [row.dir, ...(row.providers ?? []).map((p) => `packages/${p}`)]
   // TTS desktop tests use a checkout-built ASR addon from the same artifact.
@@ -50,6 +50,7 @@ export function legKey(row, tree) {
     .update(JSON.stringify(row))
     .update(native)
     .update(tree(INPUTS))
+    .update(workflow)
     .digest('hex')
     .slice(0, 16)
 }
@@ -104,11 +105,11 @@ export function legs({ slugs, configs, dirs, runners, providers = [] }) {
 
 // Legs to build go back as their row index, which _build reads the full row by. A PR run looks for its own leg first,
 // then the default branch's; it uploads under its own name only.
-export async function plan(rows, { tree, list, getRun, prsOf, reuse, pr = '', branch = '', defaultBranch = '' }) {
+export async function plan(rows, { tree, workflow, list, getRun, prsOf, reuse, pr = '', branch = '', defaultBranch = '' }) {
   const build = []
   const reused = []
   for (const [i, row] of rows.entries()) {
-    const key = legKey(row, tree)
+    const key = legKey(row, tree, workflow)
     const own = cacheName(row, key, pr)
     let hit = null
     let name = own
@@ -175,6 +176,11 @@ async function main(env) {
   })
   const { build, reused } = await plan(rows, {
     tree,
+    // A PR can keep the same source SHA while main changes its executing workflow or installer.
+    workflow: Buffer.concat([
+      readFileSync(new URL('../workflows/_build.yml', import.meta.url)),
+      readFileSync(new URL('./workspace-install.mjs', import.meta.url))
+    ]),
     list,
     getRun,
     prsOf,
