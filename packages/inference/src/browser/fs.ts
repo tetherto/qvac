@@ -146,12 +146,17 @@ async function refreshDirectory(path: string): Promise<void> {
     }
     return
   }
-  // Removed while its handle was being found: what the handle lists is gone.
-  if (changedSince(path, mark) && !entries.has(path)) return
+  // The directory, or a folder above it, removed while its handle was being
+  // found: what the handle lists is gone.
+  const lineage: string[] = []
   let ancestor = ''
   for (const part of segments(path)) {
     ancestor += `/${part}`
-    if (!entries.has(ancestor)) entries.set(ancestor, { kind: 'directory', mtimeMs: Date.now() })
+    lineage.push(ancestor)
+  }
+  if (lineage.some((dir) => changedSince(dir, mark) && !entries.has(dir))) return
+  for (const dir of lineage) {
+    if (!entries.has(dir)) entries.set(dir, { kind: 'directory', mtimeMs: Date.now() })
   }
   const seen = new Set<string>()
   for await (const [name, handle] of directory) {

@@ -470,6 +470,30 @@ test('a refresh whose directory is removed after its handle was found leaves no 
   }
 })
 
+test('a refresh whose parent folder is removed after its handle was found leaves no entries, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (let round = 0; round < 20; round++) {
+    const dir = `/.qvac/parent-removed-${round}`
+    await fs.promises.mkdir(`${dir}/d`, { recursive: true })
+    await fs.promises.writeFile(`${dir}/d/f`, 'f')
+    const parent = await qvacDir.getDirectoryHandle(`parent-removed-${round}`)
+    const getDirectoryHandle = parent.getDirectoryHandle.bind(parent)
+    let removing = false
+    parent.getDirectoryHandle = async (name, options) => {
+      const handle = await getDirectoryHandle(name, options)
+      if (name === 'd' && !removing) {
+        removing = true
+        await fs.promises.rm(dir, { recursive: true })
+      }
+      return handle
+    }
+    await fs.promises.readdir(`${dir}/d`).catch(() => {})
+    t.absent(fs.existsSync(dir), `round ${round}: the parent folder is gone`)
+    t.absent(fs.existsSync(`${dir}/d`), `round ${round}: and so is the directory`)
+    t.absent(fs.existsSync(`${dir}/d/f`), `round ${round}: and its file`)
+  }
+})
+
 test('a later successful change of a path clears its failed background write', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
   await fs.promises.mkdir('/.qvac/superseded')
