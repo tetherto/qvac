@@ -116,14 +116,14 @@ async def test_load_model_infers_type_from_descriptor():
     assert transport.sent["modelSrc"] == QWEN3_600M_INST_Q4.src
 
 
-async def test_laya_constant_infers_decision_engine_with_shared_addon():
+async def test_laya_constant_infers_decision_engine():
     transport = FakeTransport(response=OK)
     await api.load_model(
         transport,
         model_src=LAYA_MULTILINGUAL_322M_Q8_0,
         model_config={"device": "cpu"},
     )
-    assert LAYA_MULTILINGUAL_322M_Q8_0.addon == "embeddings"
+    assert LAYA_MULTILINGUAL_322M_Q8_0.addon == "decision"
     assert transport.sent["modelType"] == "llamacpp-decision"
 
 

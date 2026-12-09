@@ -1,15 +1,15 @@
 """Python port of packages/sdk/examples/decisions.ts.
 
-Loads the default registry decision checkpoint, or a local GGUF path passed as
-the first argument, and answers choice, urgency-score, and refund-probability
-questions about a support ticket.
+Loads the decision GGUF passed as the first argument and answers choice,
+urgency-score, and refund-probability questions about a support ticket. The
+GGUF needs upstream decision metadata; fabric-format Laya files do not load.
 
 Python calls the generated `decide` stub, so the request is a `DecideRequest`
 and the result is dumped with its camelCase wire names, like the JS output.
 `Client` closes the SDK on exit, which the TypeScript example does with
 `close()`.
 
-RUN: python examples/decisions.py [path-to-decision.gguf]
+RUN: python examples/decisions.py <path-to-decision.gguf>
 """
 
 from __future__ import annotations
@@ -25,11 +25,13 @@ from tetherto.qvac_sdk import (
     load_model,
     unload_model,
 )
-from tetherto.qvac_sdk.models import LAYA_MULTILINGUAL_322M_Q8_0
 
 
 async def main() -> int:
-    model_src = sys.argv[1] if len(sys.argv) > 1 else LAYA_MULTILINGUAL_322M_Q8_0
+    if len(sys.argv) < 2:
+        print("Usage: decisions.py <decision model GGUF path or URL>", file=sys.stderr)
+        return 2
+    model_src = sys.argv[1]
 
     async with Client() as client:
         t = client.transport
@@ -54,7 +56,10 @@ async def main() -> int:
                         "department": {
                             "type": "choice",
                             "instructions": "Which team should handle this ticket?",
-                            "criteria": ["billing", "technical"],
+                            "criteria": {
+                                "billing": "Payments and refunds",
+                                "technical": "Bugs and outages",
+                            },
                         },
                         "urgency": {
                             "type": "score",

@@ -75,16 +75,37 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { verbosity: 0, ctxSize: 2048 }
   },
 
+  // The decision models the addon's own tests use, pinned until upstream-format
+  // decision models are in the registry: a causal model (openjev) and Laya.
   decision: {
-    constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    type: 'llamacpp-decision'
+  },
+
+  'decision-laya': {
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinylaya-for-testing-gguf/resolve/db8373bdf1621f95b7db9eb0444539e1facbec96/tinylaya-for-testing-Q8_0.gguf',
     type: 'llamacpp-decision'
   },
 
   'decision-parity': {
-    constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
     type: 'llamacpp-decision',
-    // Keep these short question/state sequences in separate forward passes for numerical parity.
-    config: { device: 'cpu', flashAttention: 'off', batchSize: 64 }
+    // One slot runs a batch's states one after another, as separate calls do.
+    config: { device: 'cpu', parallel: 1 }
+  },
+
+  // openjev with the projector the addon's own image tests pin.
+  'decision-image': {
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    type: 'llamacpp-decision',
+    config: {
+      projectionModelSrc:
+        'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf'
+    }
   },
 
   embeddings: {

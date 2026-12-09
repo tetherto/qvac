@@ -4,15 +4,14 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LAYA_MULTILINGUAL_322M_Q8_0, LAYA_TYPED_DECISIONS_421M_F16 } from '@qvac/sdk'
+import { LAYA_TYPED_DECISIONS_421M_F16 } from '@qvac/sdk'
 import {
   DEFAULT_STARTER,
   TTS_VOICE_PLACEHOLDER,
   aliasFor,
   buildAdditions,
   buildEntry,
-  buildGenericEntry,
-  modalityInfo
+  buildGenericEntry
 } from '@/configure/presets'
 import { CONFIG_DOCS_URL, docsUrlForAddon } from '@/configure/docs-links'
 import {
@@ -33,29 +32,6 @@ describe('configure: presets / buildEntry', () => {
 
   it('honors an explicit model choice', () => {
     assert.equal(buildEntry('chat', 'LLAMA3_2_1B_INST_Q4').entry.model, 'LLAMA3_2_1B_INST_Q4')
-  })
-
-  it('honors an explicit decision model choice without pinning a device', () => {
-    const built = buildEntry('decision', LAYA_TYPED_DECISIONS_421M_F16.name)
-    assert.equal(built.aliasBase, LAYA_TYPED_DECISIONS_421M_F16.name)
-    assert.equal(built.addon, 'llamacpp-decision')
-    assert.deepEqual(built.entry, {
-      model: LAYA_TYPED_DECISIONS_421M_F16.name,
-      type: 'llamacpp-decision',
-      preload: false
-    })
-  })
-
-  it('uses the recommended decision constant without requiring a source', () => {
-    assert.equal(modalityInfo('decision').role, 'decision')
-    const built = buildEntry('decision')
-    assert.equal(built.aliasBase, LAYA_MULTILINGUAL_322M_Q8_0.name)
-    assert.equal(built.addon, 'llamacpp-decision')
-    assert.deepEqual(built.entry, {
-      model: LAYA_MULTILINGUAL_322M_Q8_0.name,
-      type: 'llamacpp-decision',
-      preload: false
-    })
   })
 
   it('keeps search-all entries implicit so model engines select the plugin', () => {

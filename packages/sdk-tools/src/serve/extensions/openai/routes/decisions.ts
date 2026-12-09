@@ -1,5 +1,10 @@
 import { HttpError } from '@/serve/lib/http-error'
-import { decide } from '@qvac/sdk'
+import {
+  decide,
+  getLoadedModelInfo,
+  RequestValidationFailedError,
+  SDK_CLIENT_ERROR_CODES
+} from '@qvac/sdk'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { requireModel } from '@/serve/core/plugins/require-model'
 import { decisionsBody, decisionsResult } from '@/serve/extensions/openai/schemas/decisions'
@@ -41,14 +46,38 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const { sdkModelId, alias } = req.qvacModel!
-      const run = (openaiState(app.qvac).decideOverride ?? decide)(
-        toDecideParams(req.body, sdkModelId)
-      )
+      const state = openaiState(app.qvac)
+      if (req.body.questions.some((question) => question.type === 'predicate')) {
+        // A LEV model answers a predicate with a normalized rating, not a probability.
+        const info = await (state.getLoadedModelInfoOverride ?? getLoadedModelInfo)({
+          modelId: sdkModelId
+        })
+        if (info.decision?.noul !== 'probability') {
+          throw new HttpError(
+            400,
+            'unsupported_question',
+            'This decision model does not return predicate probabilities.'
+          )
+        }
+      }
+      const run = (state.decideOverride ?? decide)(toDecideParams(req.body, sdkModelId))
       req.bindCancel(run.requestId)
       app.qvac.logger.info(`  decisions model=${alias} questions=${req.body.questions.length}`)
-      return toDecisionsResult(await run, req.body, alias)
+      return toDecisionsResult(await run.catch(rethrow), req.body, alias)
     }
   )
+}
+
+// The model rejects questions it cannot take, such as more score levels than it supports.
+function rethrow(err: unknown): never {
+  const code = (err as { code?: unknown } | null)?.code
+  if (
+    err instanceof RequestValidationFailedError ||
+    code === SDK_CLIENT_ERROR_CODES.REQUEST_VALIDATION_FAILED
+  ) {
+    throw new HttpError(400, 'invalid_question', (err as Error).message)
+  }
+  throw err
 }
 
 export default plugin

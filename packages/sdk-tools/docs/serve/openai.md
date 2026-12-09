@@ -405,34 +405,25 @@ curl -sS http://127.0.0.1:11435/v1/responses \
 ## `POST /v1/decisions`
 
 `qvac-sdk serve --openai` mounts `POST /v1/decisions`, backed by SDK `decide()`
-and a local Laya checkpoint. The request and response follow the
+and a local decision model. The request and response follow the
 [official OpenAI Decisions API reference](https://developers.openai.com/api/reference/resources/decisions/methods/create).
 See the [OpenAI Decisions guide](https://developers.openai.com/api/docs/guides/decisions)
 for question design and answer interpretation.
 
 ### Loaded model
 
-Requires an alias whose endpoint category is `decision`. Register a Laya decision
-checkpoint in `serve.models` with SDK model type `llamacpp-decision`. An
-embedding-only checkpoint cannot answer decision questions.
-
-```bash
-qvac-sdk configure --modality decision
-qvac-sdk serve --openai --no-default
-```
-
-`configure` selects `LAYA_MULTILINGUAL_322M_Q8_0` and writes the following entry.
-The interactive Decision capability lists models with the decision engine,
-with this Laya checkpoint marked as recommended. The SDK defaults to GPU; set
-`device` to `cpu` in the parameter editor
-or configuration to run on CPU.
+Requires an alias whose endpoint category is `decision`. Register a decision
+GGUF in `serve.models` with SDK model type `llamacpp-decision`. The GGUF needs
+upstream decision metadata (laya, openjev, lev, and others). The registry's
+fabric-format Laya checkpoints do not load, so `qvac-sdk configure` has no decision
+starter. An embedding-only checkpoint cannot answer decision questions.
 
 ```json
 {
   "serve": {
     "models": {
-      "laya-multilingual-322m-q8-0": {
-        "model": "LAYA_MULTILINGUAL_322M_Q8_0",
+      "decision": {
+        "src": "/path/to/decision-model.gguf",
         "type": "llamacpp-decision",
         "preload": false
       }
@@ -441,14 +432,14 @@ or configuration to run on CPU.
 }
 ```
 
-The first request loads the model. Set `preload: true` or pass
-`--model laya-multilingual-322m-q8-0` to load it at startup.
+```bash
+qvac-sdk serve --openai --no-default
+```
 
-Choose another Laya checkpoint in interactive configuration. To use a local GGUF,
-replace `model` with `src` in the entry above and set it to the file path.
-Named model constants select their plugin from the canonical engine, including
-when added through "Search all models". An explicit `type` is needed for a local
-file path.
+`src` takes a file path or URL, and both need the explicit `type`. The SDK
+defaults to GPU. Set `config.device` to `cpu` to run on CPU. The first request
+loads the model. Set `preload: true` or pass `--model decision` to load it at
+startup.
 
 ### Request
 
@@ -474,17 +465,23 @@ Send JSON with `model`, `input`, and `questions`:
 
 ### Local model limits
 
-Laya accepts text only. Images, files, audio, and item references are rejected
+The endpoint accepts text only. Images, files, audio, and item references are rejected
 with HTTP 400 before model loading. Local models require nonempty instructions
 and at least two score levels. Tool items are evidence, and the server does not
 execute them.
+
+Predicates need a model that answers with a probability. A model that answers
+with a rating instead, such as a LEV model, rejects predicate questions with HTTP
+400 `unsupported_question` before inference. A question the loaded model cannot
+take, such as more score levels than it supports, returns HTTP 400
+`invalid_question` with the model's reason.
 
 `safety_identifier` and `prompt_cache_key` are accepted as caller metadata and
 have no effect on local inference. Prompt caching is unavailable. Non-null
 `prompt_cache_options` and content `prompt_cache_breakpoint` fields are rejected.
 
 The route returns a complete JSON response. Streaming and batching are unsupported.
-Use SDK `decide()` directly for Laya token budgets or batch inputs.
+Use SDK `decide()` directly for batch inputs.
 
 ### Response
 
@@ -494,15 +491,14 @@ selected typed `choice`, `confidence`, and a `probabilities` array with each
 original `value`. Score answers contain `score`, `confidence`, and a
 `probabilities` array with each level's numeric `value` and original `label`.
 
-Confidence uses Laya's entropy-based confidence. These values come from the
-local checkpoint and are not calibrated to OpenAI's hosted model. The response
-schema includes OpenAI's `refusal` answer type, but Laya does not emit refusals.
+Confidence values come from the local model and are not calibrated to OpenAI's
+hosted model. The response schema includes OpenAI's `refusal` answer type, but
+local decision models do not emit refusals.
 
 `usage` contains `input_tokens`, `output_tokens`, `total_tokens`,
 `input_tokens_details` with `cached_tokens` and `cache_write_tokens`, and
 `output_tokens_details` with `reasoning_tokens`. Cache and reasoning counts are
-zero. Laya's internal truncation, option, action, and answer-confidence fields
-are not included in the OpenAI response.
+zero.
 
 A client disconnect cancels the SDK request. Each model runs one decision
 request at a time, with up to 64 requests waiting in a FIFO queue. Additional
@@ -515,7 +511,7 @@ requests receive HTTP 429 with error type `rate_limit_error` and code
 curl -sS http://127.0.0.1:11435/v1/decisions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "laya-multilingual-322m-q8-0",
+    "model": "decision",
     "input": "I was charged twice. Please refund.",
     "questions": [
       {

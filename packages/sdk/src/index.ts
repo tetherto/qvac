@@ -121,6 +121,7 @@ export {
   type DecisionResult,
   type DecisionResponse,
   type DecisionConfig,
+  type DecisionInfo,
   type RerankParams,
   type RerankScores,
   type RerankConfig,

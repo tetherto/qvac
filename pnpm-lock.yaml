@@ -1312,6 +1312,9 @@ importers:
       '@qvac/classification-ggml':
         specifier: ^0.46.0
         version: link:../classification-ggml
+      '@qvac/decision-ggml':
+        specifier: ^0.2.0
+        version: link:../decision-ggml
       '@qvac/decoder-audio':
         specifier: ^0.9.0
         version: link:../decoder-audio
@@ -2122,6 +2125,9 @@ importers:
       '@qvac/classification-ggml':
         specifier: ^0.46.0
         version: link:../classification-ggml
+      '@qvac/decision-ggml':
+        specifier: ^0.2.0
+        version: link:../decision-ggml
       '@qvac/decoder-audio':
         specifier: ^0.9.0
         version: link:../decoder-audio

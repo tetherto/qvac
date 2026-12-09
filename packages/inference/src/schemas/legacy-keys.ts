@@ -177,7 +177,7 @@ export type WithLegacyCompletionParams<P> = Omit<P, 'generationParams' | 'respon
     P[Extract<keyof P, 'responseFormat'>] | LegacyJsonSchemaResponseFormat | undefined
 }
 
-export type LegacyEmbedLlamacppConfig<C extends DecisionConfigInput | RerankConfigInput> = {
+export type LegacyEmbedLlamacppConfig<C extends RerankConfigInput> = {
   /** @deprecated Use `gpuLayers`. */
   gpu_layers?: C['gpuLayers']
   /** @deprecated Use `batchSize`. */
@@ -192,6 +192,13 @@ export type LegacyEmbedLlamacppConfig<C extends DecisionConfigInput | RerankConf
   'split-mode'?: C['splitMode']
   /** @deprecated Use `tensorSplit`. */
   'tensor-split'?: C['tensorSplit']
+}
+
+export type LegacyDecisionKeys = {
+  /** @deprecated Use `gpuLayers`. */
+  gpu_layers?: DecisionConfigInput['gpuLayers']
+  /** @deprecated Use `batchSize`. */
+  batch_size?: DecisionConfigInput['batchSize']
 }
 
 type WhisperContextParams = NonNullable<WhisperConfig['contextParams']>
@@ -507,7 +514,7 @@ export type LegacyAudioGenParams = {
 
 export type LegacyModelConfigs = {
   'llamacpp-completion': LegacyLlmConfig
-  'llamacpp-decision': LegacyEmbedLlamacppConfig<DecisionConfigInput>
+  'llamacpp-decision': LegacyDecisionKeys
   'llamacpp-rerank': LegacyEmbedLlamacppConfig<RerankConfigInput>
   'whispercpp-transcription': LegacyWhisperConfig
   'bci-whispercpp-transcription': LegacyBciConfig
@@ -534,7 +541,7 @@ export type WithLegacyModelConfig<O> = O extends { modelType: infer T; modelConf
 // the camelCase-only types these are built on.
 export type LegacyAudioGenClientParams = AudioGenClientParams & LegacyAudioGenParams
 export type LegacyAudioEditClientParams = AudioEditClientParams & LegacyAudioGenParams
-export type LegacyDecisionConfig = DecisionConfig & LegacyEmbedLlamacppConfig<DecisionConfigInput>
+export type LegacyDecisionConfig = DecisionConfig & LegacyDecisionKeys
 export type LegacyRerankConfig = RerankConfig & LegacyEmbedLlamacppConfig<RerankConfigInput>
 export type LegacyBciPublicConfig = BciConfig & LegacyBciConfig
 export type LegacyAudioGenConfig = AudioGenConfig & LegacyUseGpuConfig
@@ -843,7 +850,7 @@ const AUDIO_GEN_PARAMS_KEYS: LegacyKeySpec = {
 
 export const LEGACY_MODEL_CONFIG_KEYS: Partial<Record<CanonicalModelType, LegacyKeySpec>> = {
   'llamacpp-completion': LLM_CONFIG_KEYS,
-  'llamacpp-decision': EMBED_LLAMACPP_CONFIG_KEYS,
+  'llamacpp-decision': { renames: { gpu_layers: 'gpuLayers', batch_size: 'batchSize' } },
   'llamacpp-rerank': EMBED_LLAMACPP_CONFIG_KEYS,
   'whispercpp-transcription': WHISPER_CONFIG_KEYS,
   'bci-whispercpp-transcription': BCI_CONFIG_KEYS,

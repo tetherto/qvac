@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { trackedRequestSchema } from '@/schemas/request-base'
+import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 
 // Nested JSON stays inline in the wire contract. The refinement rejects values
 // that JSON serialization would discard or change before reaching the model.
@@ -22,33 +23,39 @@ export const decisionStateSchema = z.union([
   z.array(z.unknown()).refine(isJson, 'Expected JSON values')
 ])
 
-const questionBase = {
-  instructions: decisionStateSchema.refine((value) => value !== '', 'Instructions cannot be empty'),
-  optionOrder: z.array(z.number().int().nonnegative()).optional()
-}
+const instructionsSchema = decisionStateSchema
+  .refine((value) => value !== '', 'Instructions cannot be empty')
+  .nullable()
+  .optional()
+  .describe(
+    'What the question asks. Most models require it. vllm-d3 and h2o-lightning have a default, and openbmb-minicpm-ocr-jev rejects it because its prompt carries one fixed question.'
+  )
 
 export const decisionQuestionSchema = z.discriminatedUnion('type', [
   z
     .object({
-      ...questionBase,
       type: z.literal('choice'),
-      criteria: z.union([
-        z.array(z.union([z.string(), z.number(), z.boolean()])),
-        z.record(z.string(), decisionStateSchema.nullable())
-      ])
+      instructions: instructionsSchema,
+      criteria: z
+        .record(z.string(), decisionStateSchema.nullable())
+        .describe('Option key to its description. Null shows the key alone.')
     })
     .strict(),
   z
     .object({
-      ...questionBase,
       type: z.literal('score'),
-      criteria: z.array(decisionStateSchema)
+      instructions: instructionsSchema,
+      criteria: z
+        .array(decisionStateSchema)
+        .describe(
+          "Level descriptions, lowest first. The model's `scoreLevels` bounds how many it takes."
+        )
     })
     .strict(),
   z
     .object({
-      ...questionBase,
       type: z.literal('noul'),
+      instructions: instructionsSchema,
       criteria: z
         .object({
           true: decisionStateSchema.nullable().optional(),
@@ -56,8 +63,7 @@ export const decisionQuestionSchema = z.discriminatedUnion('type', [
         })
         .strict()
         .nullable()
-        .optional(),
-      labels: z.object({ false: z.string(), true: z.string() }).strict().optional()
+        .optional()
     })
     .strict()
 ])
@@ -66,25 +72,26 @@ const decisionFields = {
   questions: z
     .record(z.string(), decisionQuestionSchema)
     .describe('Question ID to decision question.'),
-  maxLen: z
-    .number()
-    .int()
-    .positive()
+  files: z
+    .array(z.string().startsWith('data:', 'Expected a data URL'))
     .optional()
-    .describe('Token budget per sequence; unset uses the checkpoint budget.'),
-  headMaxLen: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('Token budget for each question and its options; unset uses the checkpoint budget.')
+    .describe(
+      'Images or audio clips as data URLs, sent with every state. Needs a model loaded with `projectionModelSrc` whose `images` or `audio` capability is true.'
+    )
 }
 
+const nullableStateSchema = decisionStateSchema.nullable()
+
 export const decisionSingleRequestSchema = z
-  .object({ ...decisionFields, state: decisionStateSchema })
+  .object({ ...decisionFields, state: nullableStateSchema })
   .strict()
 export const decisionBatchRequestSchema = z
-  .object({ ...decisionFields, states: z.array(decisionStateSchema) })
+  .object({
+    ...decisionFields,
+    states: z
+      .array(nullableStateSchema)
+      .describe('States answered with the same questions in one run, batched over the slots.')
+  })
   .strict()
 export const decisionRequestSchema = z.union([
   decisionSingleRequestSchema,
@@ -106,28 +113,34 @@ export const decideRequestSchema = z.union([
   decisionBatchRequestSchema.extend(wireEnvelope).meta({ title: 'DecideBatchRequest' })
 ])
 
-const answerBase = {
-  answerConfidence: z.number(),
-  confidence: z.number(),
-  action: z.object({
-    actProbability: z.number().describe('Currently unreliable; do not use to trigger actions.')
-  })
-}
 export const decisionAnswerSchema = z.discriminatedUnion('type', [
   z.object({
-    ...answerBase,
     type: z.literal('choice'),
-    choice: z.union([z.string(), z.number(), z.boolean()]),
-    probabilities: z.record(z.string(), z.number())
+    choice: z.string().describe('The most probable option key.'),
+    probabilities: z.record(z.string(), z.number()),
+    confidence: z.number()
   }),
   z.object({
-    ...answerBase,
     type: z.literal('score'),
-    score: z.number(),
-    legend: z.record(z.string(), z.string()),
-    probabilities: z.record(z.string(), z.number())
+    score: z
+      .number()
+      .describe(
+        "The expected level, or the median level when the model's `score` capability is `median_level`."
+      ),
+    legend: z
+      .record(z.string(), z.unknown())
+      .describe('Level index to its description, as the model read it.'),
+    probabilities: z.record(z.string(), z.number()),
+    confidence: z.number()
   }),
-  z.object({ ...answerBase, type: z.literal('noul'), noul: z.number() })
+  z.object({
+    type: z.literal('noul'),
+    noul: z
+      .number()
+      .describe(
+        "The probability of true, or the normalized expected rating when the model's `noul` capability is `expected_rating`."
+      )
+  })
 ])
 
 export const decisionResultSchema = z.object({
@@ -135,21 +148,7 @@ export const decisionResultSchema = z.object({
   answers: z.record(z.string(), decisionAnswerSchema),
   usage: z.object({
     inputTokens: z.number(),
-    outputTokens: z.number(),
-    stateTokens: z.number(),
-    stateTokensDropped: z.number(),
-    truncated: z.boolean(),
-    truncatedQuestions: z.array(z.string()),
-    options: z
-      .record(
-        z.string(),
-        z.object({
-          total: z.number(),
-          distinct: z.number(),
-          tokensPerOption: z.number().nullable()
-        })
-      )
-      .optional()
+    outputTokens: z.number()
   })
 })
 export const decisionResponseSchema = z.union([decisionResultSchema, z.array(decisionResultSchema)])
@@ -158,6 +157,41 @@ export const decideResponseSchema = z.object({
   result: decisionResponseSchema
 })
 
+export const decisionInfoSchema = z
+  .object({
+    decisionType: z
+      .string()
+      .describe('Upstream decision type, such as `laya`, `openjev` or `lev`.'),
+    noul: z
+      .enum(['probability', 'expected_rating', 'unknown'])
+      .describe(
+        'What a `noul` answer means: the probability of true, or the expected rating normalized to 0..1. `unknown` for a decision type the addon does not list; treat its `noul` as neither.'
+      ),
+    joint: z.boolean().describe('Whether the model answers all questions in one prompt.'),
+    sharedPrefix: z.boolean(),
+    images: z.boolean().describe('Whether requests may carry images in `files`.'),
+    audio: z.boolean().describe('Whether requests may carry audio in `files`.'),
+    scoreLevels: z
+      .object({ min: z.number(), max: z.number() })
+      .nullable()
+      .describe('How many levels a score question may have. Null when the model takes none.'),
+    score: z
+      .enum(['expected_level', 'median_level'])
+      .nullable()
+      .describe('What a score answer is. Null when the model takes no score questions.'),
+    maxJsonDepth: z
+      .number()
+      .describe('Deepest nesting a state, instructions or criterion may have.'),
+    ctxSize: z.number().describe('Loaded context size in tokens.'),
+    maxInputTokens: z
+      .number()
+      .describe(
+        'Longest input a request can have: a state with one question and its options. A non-causal model (Laya) rejects a longer one. A causal model may still fit one when fewer slots are busy.'
+      ),
+    model: z.string()
+  })
+  .meta({ title: 'DecisionModelInfo' })
+
 export const decisionConfigBaseSchema = z
   .object({
     device: z.enum(['cpu', 'gpu']).optional().describe("Compute device. Default 'gpu'."),
@@ -165,45 +199,51 @@ export const decisionConfigBaseSchema = z
       .number()
       .int()
       .optional()
-      .describe('Layers to offload. Unset lets the addon choose placement.'),
+      .describe('Layers to offload on gpu. Unset lets the addon choose placement.'),
+    ctxSize: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('Context size in tokens. Unset fits the context to free device memory.'),
     batchSize: z
       .number()
       .int()
       .positive()
       .optional()
-      .describe('Tokens per forward pass. Default 2048; each sequence must fit.'),
-    poll: z
-      .number()
-      .int()
-      .min(0)
-      .max(100)
-      .optional()
       .describe(
-        'CPU polling level, from 0 to 100. If omitted, uses the default native behavior. Higher values may reduce wake latency but consume more CPU during GPU work.'
+        'Tokens per forward pass. For a non-causal model (Laya) it is also the longest input, 2048 unless set.'
       ),
-    pollBatch: z
-      .number()
-      .int()
-      .min(0)
-      .max(100)
-      .optional()
-      .describe(
-        'CPU polling level for batch processing, from 0 to 100. If omitted, uses the default native behavior.'
-      ),
+    ubatchSize: z.number().int().positive().optional().describe('Micro-batch size in tokens.'),
     threads: z
       .number()
       .int()
+      .nonnegative()
       .optional()
-      .describe('CPU threads, at most the CPU count. Zero or below uses all logical CPUs.'),
-    threadsBatch: z
+      .describe('CPU threads, at most the CPU count. Zero uses every CPU.'),
+    parallel: z
       .number()
       .int()
+      .positive()
       .optional()
-      .describe('Batch CPU threads. Unset uses threads; zero or below uses all logical CPUs.'),
-    flashAttention: z
-      .enum(['on', 'off', 'auto'])
+      .describe(
+        "Slots that run a request's questions and a batch's states together. Unset uses 4 slots sharing one KV cache; set, each slot has its own share of the context."
+      ),
+    projectionModelSrc: modelSrcInputSchema
       .optional()
-      .describe('Flash attention mode. Default auto.'),
+      .describe('Projector model for decision models that take images or audio.'),
+    imageMaxMegapixels: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('Largest image a request may carry, in megapixels. Default 50.'),
+    audioMaxSeconds: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('Longest audio a request may carry, in seconds. Default 600.'),
     verbosity: z
       .number()
       .int()
@@ -211,12 +251,6 @@ export const decisionConfigBaseSchema = z
       .max(3)
       .optional()
       .describe('Native log level: 0 error, 1 warn, 2 info, 3 debug.'),
-    mainGpu: z
-      .union([z.number().int().nonnegative(), z.enum(['integrated', 'dedicated'])])
-      .optional()
-      .describe('GPU index or device class.'),
-    splitMode: z.enum(['none', 'layer']).optional().describe('Multi-GPU split mode.'),
-    tensorSplit: z.string().optional().describe('Per-GPU tensor split proportions.'),
     openclCacheDir: z
       .string()
       .optional()
@@ -225,6 +259,15 @@ export const decisionConfigBaseSchema = z
   .strict()
 
 export type DecisionConfigInput = z.infer<typeof decisionConfigBaseSchema>
+
+export const decisionLoadConfigSchema = decisionConfigBaseSchema.superRefine((config, ctx) => {
+  if (config.projectionModelSrc !== undefined) return
+  for (const key of ['imageMaxMegapixels', 'audioMaxSeconds'] as const) {
+    if (config[key] !== undefined) {
+      ctx.addIssue({ code: 'custom', path: [key], message: `${key} requires projectionModelSrc.` })
+    }
+  }
+})
 
 export const DECISION_CONFIG_DEFAULTS = {
   device: 'gpu'
@@ -248,3 +291,4 @@ export type DecideParams =
   | (Extract<InferredDecideParams, { states: unknown }> & { state?: never })
 export type DecideRequest = z.infer<typeof decideRequestSchema>
 export type DecisionConfig = z.infer<typeof decisionConfigSchema>
+export type DecisionInfo = z.infer<typeof decisionInfoSchema>

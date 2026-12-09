@@ -1,8 +1,8 @@
 // Kotlin port of packages/sdk/examples/decisions.ts.
 //
-// Loads the default registry decision checkpoint, or a local GGUF path passed
-// as the first argument, and answers choice, urgency-score, and
-// refund-probability questions about a support ticket.
+// Loads the decision GGUF passed as the first argument and answers choice,
+// urgency-score, and refund-probability questions about a support ticket. The
+// GGUF needs upstream decision metadata; fabric-format Laya files do not load.
 //
 // Kotlin calls the generated typed `decide` operation, so the request is built
 // from the generated `DecideRequest` classes: each question is an arm of the
@@ -12,17 +12,15 @@
 // with a missing field or a wrong type is a compile error. The result is
 // serialized back with its wire names, like the JS output.
 //
-// RUN: ./gradlew -p examples run -Pexample=Decisions --args="[path-to-decision.gguf]"
+// RUN: ./gradlew -p examples run -Pexample=Decisions --args="<path-to-decision.gguf>"
 
 import io.tether.qvac.sdk.QvacClient
 import io.tether.qvac.sdk.decide
-import io.tether.qvac.sdk.generated.Models
 import io.tether.qvac.sdk.generated.schema.DecideRequest
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequest
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValue
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoice
-import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceCriteria
-import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceCriteriaVariant1Item
+import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceCriteriaValue
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceInstructions
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueNoul
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueNoulInstructions
@@ -43,7 +41,7 @@ private val PRETTY = Json {
 }
 
 fun main(args: Array<String>): Unit = runBlocking {
-    val modelSrc = args.getOrNull(0) ?: Models.LAYA_MULTILINGUAL_322M_Q8_0.src
+    val modelSrc = args.getOrNull(0) ?: error("Usage: Decisions <decision model GGUF path or URL>")
 
     val client = QvacClient(JvmBareKitTransport.connect())
     var modelId: String? = null
@@ -68,10 +66,12 @@ fun main(args: Array<String>): Unit = runBlocking {
                             instructions = DecideSingleRequestQuestionsValueChoiceInstructions.Variant1(
                                 "Which team should handle this ticket?",
                             ),
-                            criteria = DecideSingleRequestQuestionsValueChoiceCriteria.Variant1(
-                                listOf("billing", "technical")
-                                    .map(DecideSingleRequestQuestionsValueChoiceCriteriaVariant1Item::Variant1),
-                            ),
+                            criteria = mapOf(
+                                "billing" to "Payments and refunds",
+                                "technical" to "Bugs and outages",
+                            ).mapValues { (_, description) ->
+                                DecideSingleRequestQuestionsValueChoiceCriteriaValue.Variant1(description)
+                            },
                         ),
                     ),
                     "urgency" to DecideSingleRequestQuestionsValue.Score(

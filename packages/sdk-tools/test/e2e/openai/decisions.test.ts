@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {
   RequestRejectedByPolicyError,
   LAYA_MULTILINGUAL_322M_Q8_0,
-  type DecisionResult
+  SDK_CLIENT_ERROR_CODES,
+  type DecisionResult,
+  type LoadedModelInfo
 } from '@qvac/sdk'
 import { buildServer } from '@/serve/index'
 import { buildGenericEntry } from '@/configure/presets'
@@ -28,7 +30,7 @@ const questions = [
   },
   { type: 'predicate' as const, name: 'urgent', instructions: 'Does this need a human now?' }
 ]
-const base = { answerConfidence: 0.9, confidence: 0.6, action: { actProbability: 0.1 } }
+const base = { confidence: 0.6 }
 const result: DecisionResult = {
   model: 'native-checkpoint-name',
   answers: {
@@ -45,17 +47,9 @@ const result: DecisionResult = {
       legend: { '0': 'Minor', '1': 'Major' },
       probabilities: { '0': 0.2, '1': 0.8 }
     },
-    question_2: { ...base, type: 'noul', noul: 0.7 }
+    question_2: { type: 'noul', noul: 0.7 }
   },
-  usage: {
-    inputTokens: 42,
-    outputTokens: 0,
-    stateTokens: 12,
-    stateTokensDropped: 0,
-    truncated: false,
-    truncatedQuestions: [],
-    options: { question_0: { total: 2, distinct: 2, tokensPerOption: null } }
-  }
+  usage: { inputTokens: 42, outputTokens: 0 }
 }
 const httpResult = {
   model: 'native-checkpoint-name',
@@ -91,10 +85,23 @@ const httpResult = {
   }
 }
 
+function modelInfo(noul: 'probability' | 'expected_rating') {
+  return () =>
+    Promise.resolve({
+      modelId: 'sdk-laya-id',
+      modelType: 'llamacpp-decision',
+      handlers: ['decide'],
+      loadedAt: 0,
+      leaseCount: 0,
+      decision: { noul }
+    } as unknown as LoadedModelInfo)
+}
+
 async function server(
   t: TestContext,
   options: {
     decideOverride?: DecideFn
+    getLoadedModelInfoOverride?: () => Promise<LoadedModelInfo>
     apiKey?: string
     lazy?: boolean
     constantModel?: boolean
@@ -126,7 +133,12 @@ async function server(
     quiet: true,
     extensions: ['openai'],
     ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
-    extensionOptions: { openai: options },
+    extensionOptions: {
+      openai: {
+        ...options,
+        getLoadedModelInfoOverride: options.getLoadedModelInfoOverride ?? modelInfo('probability')
+      }
+    },
     loadModelOverride: (params) => {
       loaded.push(params)
       return Object.assign(Promise.resolve('sdk-laya-id'), { requestId: 'load-id' })
@@ -281,6 +293,51 @@ describe('OpenAI Decisions HTTP API', () => {
     const response = await first
     assert.equal(response.statusCode, 200, response.body)
     assert.deepEqual(response.json(), { ...httpResult, model: 'laya' })
+  })
+
+  it('rejects predicates on a model that does not return probabilities', async (t) => {
+    let decided = false
+    const { app } = await server(t, {
+      getLoadedModelInfoOverride: modelInfo('expected_rating'),
+      decideOverride: () => {
+        decided = true
+        return Object.assign(Promise.resolve(result), { requestId: 'decision-id' })
+      }
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/decisions',
+      payload: { model: 'laya', input: 'a', questions }
+    })
+    assert.equal(response.statusCode, 400, response.body)
+    assert.equal(response.json().error.code, 'unsupported_question')
+    assert.equal(decided, false)
+    const withoutPredicate = await app.inject({
+      method: 'POST',
+      url: '/v1/decisions',
+      payload: { model: 'laya', input: 'a', questions: questions.slice(0, 2) }
+    })
+    assert.equal(withoutPredicate.statusCode, 200, withoutPredicate.body)
+  })
+
+  it('returns 400 with the reason when the model rejects a question', async (t) => {
+    const rejected = Object.assign(
+      new Error('Score question has 11 levels; this model takes 2-10'),
+      {
+        code: SDK_CLIENT_ERROR_CODES.REQUEST_VALIDATION_FAILED
+      }
+    )
+    const { app } = await server(t, {
+      decideOverride: () => Object.assign(Promise.reject(rejected), { requestId: 'decision-id' })
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/decisions',
+      payload: { model: 'laya', input: 'a', questions }
+    })
+    assert.equal(response.statusCode, 400, response.body)
+    assert.equal(response.json().error.code, 'invalid_question')
+    assert.match(response.json().error.message, /11 levels/)
   })
 
   it('rejects malformed requests, batching, and streaming before loading a model', async (t) => {

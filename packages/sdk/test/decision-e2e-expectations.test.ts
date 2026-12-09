@@ -4,34 +4,28 @@ import { decisionTests } from '../../sdk-e2e/catalog/decision-tests'
 import { RESOURCE_TABLE } from '../../sdk-e2e/catalog/resource-table'
 
 function result(billing = 0.2, noul = 0.3) {
-  const base = { confidence: 0.2, answerConfidence: 0.8, action: { actProbability: 0.5 } }
   return {
     model: 'test-checkpoint',
     answers: {
       department: {
-        ...base,
         type: 'choice',
         choice: billing > 0.5 ? 'billing' : 'technical',
-        answerConfidence: Math.max(billing, 1 - billing),
+        confidence: Math.max(billing, 1 - billing),
         probabilities: { billing, technical: 1 - billing }
       },
       urgency: {
-        ...base,
         type: 'score',
         score: 1.3,
+        confidence: 0.2,
         probabilities: { 0: 0.2, 1: 0.3, 2: 0.5 },
-        legend: { 0: 'not urgent', 1: 'somewhat urgent', 2: 'very urgent' }
+        legend: { 0: 'not urgent', 1: 'somewhat urgent', 2: 'very urgent' } as Record<
+          string,
+          unknown
+        >
       },
-      refund: { ...base, type: 'noul', noul }
+      refund: { type: 'noul', noul }
     },
-    usage: {
-      inputTokens: 30,
-      outputTokens: 0,
-      stateTokens: 10,
-      stateTokensDropped: 0,
-      truncated: false,
-      truncatedQuestions: [] as string[]
-    }
+    usage: { inputTokens: 30, outputTokens: 0 }
   }
 }
 
@@ -47,8 +41,12 @@ function validate(
   return expectation.fn({ results, reference }).passed
 }
 
-test('every decision test accepts consistent answers regardless of their classification', () => {
-  for (const definition of decisionTests) {
+test('every text decision test accepts consistent answers regardless of their classification', () => {
+  // The image tests ask other questions and compare each result with a text-only run.
+  const textTests = decisionTests.filter(
+    (definition) => definition.metadata.dependency !== 'decision-image'
+  )
+  for (const definition of textTests) {
     const count = 'states' in definition.params ? definition.params.states.length : 1
     assert.equal(
       validate(
@@ -73,7 +71,7 @@ test('batch and concurrent tests reject swapped or missing results', () => {
 })
 
 test('recovery and repeat tests reject changed answers', () => {
-  for (const testId of ['decision-invalid-budget', 'decision-ticket']) {
+  for (const testId of ['decision-invalid-request', 'decision-ticket', 'decision-ticket-laya']) {
     assert.equal(validate(testId, [result(0.8)], [result(0.2)]), false)
     assert.equal(validate(testId, [result(0.2, 0.9)], [result(0.2, 0.3)]), false)
   }
@@ -99,7 +97,7 @@ test('GPU batch accepts the observed CI drift while CPU parity keeps its toleran
   assert.equal(validate('decision-structured-batch-parity', reference), true)
 })
 
-test('CPU parity uses the same inputs and model with a fixed forward-pass size', () => {
+test('CPU parity uses the same inputs and model with one slot', () => {
   const batch = decisionTests.find(
     (definition) => definition.testId === 'decision-structured-batch'
   )!
@@ -109,12 +107,8 @@ test('CPU parity uses the same inputs and model with a fixed forward-pass size',
   assert.deepEqual(parity.params, batch.params)
   assert.equal(batch.metadata.dependency, 'decision')
   assert.equal(parity.metadata.dependency, 'decision-parity')
-  assert.deepEqual(RESOURCE_TABLE['decision-parity'].constant, RESOURCE_TABLE.decision.constant)
-  assert.deepEqual(RESOURCE_TABLE['decision-parity'].config, {
-    device: 'cpu',
-    flashAttention: 'off',
-    batchSize: 64
-  })
+  assert.equal(RESOURCE_TABLE['decision-parity'].modelSrc, RESOURCE_TABLE.decision.modelSrc)
+  assert.deepEqual(RESOURCE_TABLE['decision-parity'].config, { device: 'cpu', parallel: 1 })
   assert.equal(RESOURCE_TABLE.decision.config, undefined)
 })
 
@@ -122,7 +116,7 @@ test('GPU batch still rejects changed usage, legends, choices, and duplicated re
   const reference = [result(0.2), result(0.8)]
   const mutations = [
     (values: ReturnType<typeof result>[]) => {
-      values[0].usage.stateTokens += 1
+      values[0].usage.inputTokens += 1
     },
     (values: ReturnType<typeof result>[]) => {
       values[0].answers.urgency.legend[0] = 'urgent'
@@ -151,8 +145,8 @@ const invalidResults: Record<string, (value: ReturnType<typeof result>) => void>
   'choice disagrees with probabilities': (value) => {
     value.answers.department.choice = 'billing'
   },
-  'choice confidence disagrees with probabilities': (value) => {
-    value.answers.department.answerConfidence = 0.1
+  'out-of-range confidence': (value) => {
+    value.answers.department.confidence = 1.5
   },
   'unnormalized probabilities': (value) => {
     value.answers.department.probabilities.technical = 0.4
