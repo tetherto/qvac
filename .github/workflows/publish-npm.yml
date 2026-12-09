@@ -6,7 +6,7 @@ run-name: ${{ inputs.dry_run && format('Publish to npm (dry run) on {0}', github
 on:
   push:
     branches: [release-*, "!release-train-*"]
-    paths: ["packages/**", "plugins/**"]
+    paths: ["packages/**", "plugins/**", "!packages/*/docs/users/**"]
   workflow_dispatch:
     inputs:
       packages:

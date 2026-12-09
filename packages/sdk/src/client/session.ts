@@ -116,6 +116,8 @@ export interface QvacSession {
   getLoadedModelInfo: Api['getLoadedModelInfo']
   getSystemResources: Api['getSystemResources']
   getRuntimeCapabilities: Api['getRuntimeCapabilities']
+  getReadiness: Api['getReadiness']
+  watchReadiness: Api['watchReadiness']
   assessModelFit: Api['assessModelFit']
   heartbeat: Api['heartbeat']
   loggingStream: Api['loggingStream']
@@ -184,6 +186,14 @@ export async function closeSessionRecord(
     }
   }
   assertNotEnded()
+  // A session on another process's runtime ends with its connection: the
+  // runtime closes it when the connection ends. Waiting for the close means a
+  // connect made right after `close()` finds the connection's slot free.
+  if (record.connection) {
+    endSession(record, 'closed')
+    await record.connection.end()
+    return
+  }
   await record.opened
   // The owner's close can end the session during the wait. Sending then
   // would start a new worker only to close a session it never had.
@@ -200,7 +210,7 @@ export async function closeSessionRecord(
   }
 }
 
-function createSessionHandle(
+export function createSessionHandle(
   record: SessionRecord,
   name: string | undefined,
   grant: readonly string[] | undefined
@@ -305,6 +315,8 @@ function createSessionHandle(
     getLoadedModelInfo: (params, options) => api.getLoadedModelInfo(params, withSession(options)),
     getSystemResources: (input, options) => api.getSystemResources(input, withSession(options)),
     getRuntimeCapabilities: (options) => api.getRuntimeCapabilities(withSession(options)),
+    getReadiness: (options) => api.getReadiness(withSession(options)),
+    watchReadiness: (options) => api.watchReadiness(withSession(options)),
     assessModelFit: (input, options) => api.assessModelFit(input, withSession(options)),
     heartbeat: (options) => api.heartbeat(withSession(options)),
     loggingStream: (params, options) => api.loggingStream(params, withSession(options)),
