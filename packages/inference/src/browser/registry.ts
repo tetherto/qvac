@@ -10,10 +10,8 @@ import {
   detectShardedModel,
   generateShardFilenames,
   generateShortHash,
-  getCompanionSetCacheDir,
   getCompanionSetPath,
   getShardPath,
-  getShardedModelCacheDir,
   getSingleFileCachePath
 } from '@/utils/index'
 import { validateCachedFile } from '@/handlers/load-model/cached-file'
@@ -377,22 +375,6 @@ export async function downloadModelFromRegistry(
       } catch (error) {
         if (error instanceof DownloadCancelledError && ctx.shouldClearCache()) {
           await clearPartialFiles(files)
-          if (metadata?.shardMetadata) {
-            await fsPromises
-              .rm(getShardedModelCacheDir(generateShortHash(registryPath)), {
-                recursive: true,
-                force: true
-              })
-              .catch(() => {})
-          }
-          if (metadata?.companionSet) {
-            await fsPromises
-              .rm(getCompanionSetCacheDir(metadata.companionSet.setKey), {
-                recursive: true,
-                force: true
-              })
-              .catch(() => {})
-          }
         }
         throw error
       }
