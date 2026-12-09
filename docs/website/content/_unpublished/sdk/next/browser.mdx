@@ -54,7 +54,7 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 
 ## Close
 
-`close()` waits for the engine to save its state, such as KV caches, and then ends the worker, however long that takes. If saving fails, `close()` rejects and keeps the worker so you can call it again. A worker that fails while starting rejects with `WorkerStartupError`, and one that fails later with `WorkerCrashedError`.
+`close()` waits for the engine to save its state, such as KV caches, and then ends the worker, however long that takes. If saving fails, `close()` rejects and keeps the worker with the model whose state was not saved. Other calls fail until a `close()` succeeds, so call it again. A worker that fails while starting rejects with `WorkerStartupError`, and one that fails later with `WorkerCrashedError`.
 
 ## Limitations
 
