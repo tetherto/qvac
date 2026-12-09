@@ -116,7 +116,9 @@ const comparisons = selectedBackends.map((backend) => {
   const before = summarize('baseline'),
     after = summarize('candidate')
   const wallRatio = after.wallMs / before.wallMs,
-    generationRatio = after.generationTps / before.generationTps
+    generationRatio = after.generationTps / before.generationTps,
+    prefillRatio = after.prefillTps / before.prefillTps,
+    firstTokenRatio = after.firstTokenMs / before.firstTokenMs
   const equalWork =
     JSON.stringify(before.promptTokens) === JSON.stringify(after.promptTokens) &&
     JSON.stringify(before.generatedTokens) === JSON.stringify(after.generatedTokens)
@@ -126,15 +128,22 @@ const comparisons = selectedBackends.map((backend) => {
     candidate: after,
     wallRatio,
     generationRatio,
+    prefillRatio,
+    firstTokenRatio,
     equalWork,
-    comparable: equalWork && wallRatio <= 1.1 && generationRatio >= 0.9
+    comparable:
+      equalWork &&
+      wallRatio <= 1.1 &&
+      firstTokenRatio <= 1.1 &&
+      generationRatio >= 0.9 &&
+      prefillRatio >= 0.9
   }
 })
 const report = {
   status: comparisons.every((row) => row.comparable) ? 'passed' : 'needs-investigation',
   pairs,
   method:
-    'Alternating fresh processes, one warmup and one cold-prefill measurement per process, identical model/options, KV sharing disabled. Comparable means median wall time <= 110% and generation TPS >= 90% of baseline; MAD reports wall-time noise.',
+    'Alternating fresh processes, one warmup and one cold-prefill measurement per process, identical model/options, KV sharing disabled. Comparable means median wall and first-token time <= 110%, and generation and prefill TPS >= 90% of baseline; MAD reports wall-time noise.',
   baseline,
   candidate,
   versions,

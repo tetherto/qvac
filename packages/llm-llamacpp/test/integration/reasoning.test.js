@@ -5,12 +5,13 @@ const { cleanupIntegrationCacheFiles, ensureModel, safeTest } = require('./utils
 const { attachSpecLogger } = require('./spec-logger')
 const overflow = require('./_context-overflow')
 const os = require('bare-os')
+const process = require('bare-process')
 const LlmLlamacpp = require('../../index.js')
 
 const isDarwinX64 = os.platform() === 'darwin' && os.arch() === 'x64'
 const isLinuxArm64 = os.platform() === 'linux' && os.arch() === 'arm64'
 const isWindowsX64 = os.platform() === 'win32' && os.arch() === 'x64'
-const useCpu = isLinuxArm64
+const useCpu = isLinuxArm64 || process.env.NO_GPU === 'true'
 
 const MODEL = {
   name: 'Qwen3-0.6B-Q8_0.gguf',
@@ -62,8 +63,12 @@ async function setupReasoningModel(t, toolsEnabled, opts = {}) {
   // Only a pin that binds logs "(backend override)" with parentheses; a pin
   // that matches no device warns without them. Call after the first
   // completion: backend selection is lazy, so the log is empty right after load.
-  function assertBackendPin() {
-    if (!config.backend || config.device !== 'gpu') {
+  function assertBackendPin(stats) {
+    if (config.device === 'cpu') {
+      t.is(stats.backendDevice, 'cpu', 'CPU configuration took effect')
+      return
+    }
+    if (!config.backend) {
       return
     }
     t.ok(
@@ -333,7 +338,7 @@ const QWEN35_REASONING_CONFIG = {
   ctx_size: '8192',
   n_predict: '3072',
   reasoning_budget: '1024',
-  ...(os.platform() === 'linux' && os.arch() === 'x64' ? { backend: 'vulkan' } : {})
+  ...(os.platform() === 'linux' && os.arch() === 'x64' && !useCpu ? { backend: 'vulkan' } : {})
 }
 
 safeTest(
@@ -352,7 +357,7 @@ safeTest(
 
     const initial = createInitialMessages()
     const turn1 = await runCompletionWithStats(inference, initial, { cacheKey })
-    assertBackendPin()
+    assertBackendPin(turn1.stats)
     t.ok(turn1.response.length > 0, 'hybrid turn 1 should generate')
 
     const fullHistory = createFollowUpMessages(initial, stripReasoningForPrompt(turn1.response))
