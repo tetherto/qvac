@@ -188,6 +188,21 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage()
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+  // The SDK handles a worker's error events and prevents their default, so they never
+  // reach pageerror: record every one the page's workers fire, as they are constructed.
+  await page.addInitScript(() => {
+    const errors = (globalThis.smokeWorkerErrors = [])
+    const PageWorker = globalThis.Worker
+    globalThis.Worker = class extends PageWorker {
+      constructor(...args) {
+        super(...args)
+        this.addEventListener('error', (event) =>
+          errors.push(`worker error: ${event.message || event.error?.message || 'failed to load'}`)
+        )
+        this.addEventListener('messageerror', () => errors.push('worker messageerror'))
+      }
+    }
+  })
   page.on('console', (message) =>
     console.log(`browser smoke [${message.type()}] ${message.text()}`)
   )
@@ -197,6 +212,7 @@ try {
     timeout: DEADLINE_MS
   })
   const outcome = await page.evaluate(() => globalThis.smokeResult)
+  problems.push(...(await page.evaluate(() => globalThis.smokeWorkerErrors)))
   if (!outcome.ok) {
     problems.push(`smoke failed: ${outcome.error}`)
   } else {
