@@ -129,8 +129,9 @@ async function runFinetune() {
         trainDatasetDir: trainPath,
         validation: { type: 'dataset', path: evalPath },
         outputParametersDir: OUTPUT_DIR,
-        // Every page of the origin shares one OPFS, so this run keeps its own
-        // checkpoints instead of the shared default.
+        // Every page of the origin shares one OPFS. This keeps the example's
+        // checkpoints out of the default folder other apps use; tabs running
+        // this page still share it.
         checkpointSaveDir: `${OUTPUT_DIR}/checkpoints`,
         numberOfEpochs: 3,
         learningRate: 1e-3,
