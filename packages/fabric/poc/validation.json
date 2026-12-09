@@ -27,7 +27,7 @@
       "name": "Thin addon conformance",
       "status": "passed",
       "tests": 4,
-      "assertions": 21,
+      "assertions": 22,
       "backend": "packaged CPU"
     },
     {
