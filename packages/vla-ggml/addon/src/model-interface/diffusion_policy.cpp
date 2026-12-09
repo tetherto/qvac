@@ -42,10 +42,6 @@ namespace {
 constexpr const char* LOAD_WHO = "diffusionPolicyLoadModel";
 constexpr const char* WHO = "DiffusionPolicyModel";
 constexpr const char* KV = "diffusion_policy.";
-// The rgb normalizer must be scalar: torch's _normalize reshapes x to
-// (-1, scale.shape[0]), so a 3-entry scale would cycle along flattened W, not
-// over channels.
-constexpr int64_t RGB_NORMALIZER_ELEMS = 1;
 // Same default the converter writes when the cfg has no action.rotation_rep.
 constexpr const char* ROTATION_REP_DEFAULT = "none";
 
@@ -386,6 +382,18 @@ struct DpUnetGraph {
 };
 
 } // namespace
+
+void dpCheckNormalizerSize(
+    const std::string& base, size_t scaleElems, size_t offsetElems,
+    int64_t wantElems) {
+  if (static_cast<int64_t>(scaleElems) != wantElems ||
+      offsetElems != scaleElems) {
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": " + base + " scale/offset have " +
+        std::to_string(scaleElems) + "/" + std::to_string(offsetElems) +
+        " entries, expected " + std::to_string(wantElems));
+  }
+}
 
 struct DiffusionPolicyInternal {
   DiffusionPolicyHparams hp;
@@ -954,13 +962,7 @@ DpNormalizer readNormalizer(
   DpNormalizer n;
   n.scale = readF32Tensor(mustGet(m, base + ".scale"), base + ".scale");
   n.offset = readF32Tensor(mustGet(m, base + ".offset"), base + ".offset");
-  if (static_cast<int64_t>(n.scale.size()) != wantElems ||
-      n.offset.size() != n.scale.size()) {
-    throw std::runtime_error(
-        std::string(LOAD_WHO) + ": " + base + " scale/offset have " +
-        std::to_string(n.scale.size()) + "/" + std::to_string(n.offset.size()) +
-        " entries, expected " + std::to_string(wantElems));
-  }
+  dpCheckNormalizerSize(base, n.scale.size(), n.offset.size(), wantElems);
   return n;
 }
 
@@ -1163,7 +1165,7 @@ void bindWeights(DiffusionPolicyInternal& m) {
 void readNormalizers(DiffusionPolicyInternal& m) {
   const DpObsHparams& o = m.hp.obs;
   for (const std::string& key : o.rgb_keys) {
-    m.rgbNorm.push_back(readNormalizer(m, key, RGB_NORMALIZER_ELEMS));
+    m.rgbNorm.push_back(readNormalizer(m, key, DP_RGB_NORMALIZER_ELEMS));
   }
   for (size_t i = 0; i < o.low_dim_keys.size(); ++i) {
     m.lowDimNorm.push_back(

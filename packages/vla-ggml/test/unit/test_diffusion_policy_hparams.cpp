@@ -20,6 +20,8 @@
 namespace {
 
 using qvac_lib_infer_vla_ggml::DiffusionPolicyModel;
+using qvac_lib_infer_vla_ggml::DP_RGB_NORMALIZER_ELEMS;
+using qvac_lib_infer_vla_ggml::dpCheckNormalizerSize;
 
 constexpr const char* KV = "diffusion_policy.";
 
@@ -427,4 +429,37 @@ TEST(DiffusionPolicyHparams, RejectsNoLowDimObs) {
         setU32(g, "unet.cond_dim", STEP_EMBED_DIM + RGB_HORIZON * EMBED_DIM);
       },
       "Diffusion Policy needs low-dim obs");
+}
+
+// Normalizers are read after the weights, past where the KV-only GGUFs above
+// stop, so the size rule is checked directly with the constant the rgb call
+// site passes.
+TEST(DiffusionPolicyNormalizer, RejectsAPerChannelRgbNormalizer) {
+  constexpr size_t perChannelElems = 3;
+  EXPECT_NO_THROW(dpCheckNormalizerSize(
+      "normalizer.rgb",
+      DP_RGB_NORMALIZER_ELEMS,
+      DP_RGB_NORMALIZER_ELEMS,
+      DP_RGB_NORMALIZER_ELEMS));
+  try {
+    dpCheckNormalizerSize(
+        "normalizer.rgb",
+        perChannelElems,
+        perChannelElems,
+        DP_RGB_NORMALIZER_ELEMS);
+    FAIL() << "a 3-entry rgb normalizer was accepted";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(
+        std::string(e.what()).find("diffusionPolicyLoadModel: normalizer.rgb"),
+        std::string::npos)
+        << e.what();
+  }
+}
+
+TEST(DiffusionPolicyNormalizer, RejectsScaleAndOffsetOfDifferentLengths) {
+  constexpr int64_t actionDim = 2;
+  EXPECT_THROW(
+      dpCheckNormalizerSize(
+          "normalizer.action", actionDim, actionDim - 1, actionDim),
+      std::runtime_error);
 }

@@ -6,6 +6,8 @@
 //
 // The DDIM update runs on the host; the encoder and the U-Net are ggml graphs.
 
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -96,6 +98,17 @@ using DpEncoderTrace = std::map<std::string, std::vector<float>>;
 // `unet.up_<i>.res0|res1|upsample`, `unet.final_conv_out`, each (channels, T)
 // row-major. Then `action.denoised_normalized` and `action.unnormalized`.
 using DpDenoiseTrace = std::map<std::string, std::vector<float>>;
+
+// The rgb normalizer must be scalar: torch's _normalize reshapes x to
+// (-1, scale.shape[0]), so a 3-entry scale would cycle along flattened W, not
+// over channels.
+constexpr int64_t DP_RGB_NORMALIZER_ELEMS = 1;
+
+// Throws unless a normalizer's scale and offset both hold `wantElems`
+// entries. `base` is the GGUF tensor prefix, e.g. "normalizer.rgb".
+void dpCheckNormalizerSize(
+    const std::string& base, size_t scaleElems, size_t offsetElems,
+    int64_t wantElems);
 
 struct DiffusionPolicyInternal;
 
