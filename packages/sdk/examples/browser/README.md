@@ -24,8 +24,12 @@ unsafe browser flags are needed. If Chrome on Linux exposes no compatible adapte
 index page explains how to enable Vulkan; without WebGPU the engine runs on the CPU.
 
 Models download once into the browser's private storage (OPFS) and every page reuses them. Most
-pages default to Qwen3.5 0.8B Q8_0 (about 0.8 GB). Every page except `kv-cache/` and `fit-finetune/` also takes local files: picked files
-are mounted in the worker with `mountBrowserFiles` and read in place, never copied.
+pages default to Qwen3.5 0.8B Q8_0 (about 0.8 GB). Every page except `sharded/` also lists the
+QVAC registry models a browser can load, the ones served from Hugging Face, smallest first; the
+multimodal page pairs each with its projector and the speculative page with its MTP draft head.
+Picking one fills the source fields with its `registry://` source. Every page except `kv-cache/`
+and `fit-finetune/` also takes local files: picked files are mounted in the worker with
+`mountBrowserFiles` and read in place, never copied.
 
 ## Pages
 
@@ -75,10 +79,9 @@ KV caches and partial downloads are shared by every app of the origin.
 - `cleanupStorage()` rejects with `CleanupStorageFailedError` for every action, the default
   listing included, since there is no per-app storage to list or clean up.
 - `deleteCache({ modelSrc })` removes a registry model's files from OPFS, partial downloads
-  included. It refuses a model loaded in the same worker; a model loaded in another tab or worker
-  does not count.
-- `unloadModel({ clearStorage: true })` removes the model's files unless another model in the
-  same worker uses them. It leaves partial downloads; for a registry model, `deleteCache` removes
+  included. It refuses a model loaded in any tab or worker of the origin.
+- `unloadModel({ clearStorage: true })` removes the model's files unless a model loaded in any
+  tab or worker of the origin uses them. It leaves partial downloads; for a registry model, `deleteCache` removes
   them.
 - Saved KV caches (`kvCache`) persist in OPFS across reloads. Sequence snapshots kept with
   `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.

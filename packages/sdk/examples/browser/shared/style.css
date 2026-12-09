@@ -49,6 +49,7 @@ label {
 }
 
 input,
+select,
 textarea,
 button {
   box-sizing: border-box;

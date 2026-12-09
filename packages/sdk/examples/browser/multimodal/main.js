@@ -2,6 +2,7 @@
 
 import { close, completion, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
 import { closeWithPage } from '../shared/lifecycle.js'
+import { multimodalModels, registryPicker } from '../shared/registry-models.js'
 
 const REPO =
   'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0'
@@ -38,6 +39,10 @@ async function checkWebGpu() {
 
 $('#model-url').value = MODEL_URL
 $('#projection-url').value = PROJECTION_URL
+registryPicker($('#model-registry'), multimodalModels(), (choice) => {
+  $('#model-url').value = choice.model
+  $('#projection-url').value = choice.projection
+})
 
 let modelId
 

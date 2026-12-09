@@ -2,6 +2,7 @@
 
 import { batchCompletion, close, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
 import { closeWithPage } from '../shared/lifecycle.js'
+import { chatModels, registryPicker } from '../shared/registry-models.js'
 
 const MODEL_URL =
   'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q8_0.gguf'
@@ -35,6 +36,9 @@ async function checkWebGpu() {
 }
 
 $('#model-url').value = MODEL_URL
+registryPicker($('#model-registry'), chatModels(), (choice) => {
+  $('#model-url').value = choice.model
+})
 
 let modelId
 

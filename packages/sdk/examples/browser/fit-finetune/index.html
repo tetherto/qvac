@@ -19,7 +19,9 @@
 
       <section>
         <h2>1. Check the fit before loading</h2>
-        <label for="model-url">GGUF URL</label>
+        <label for="model-registry">Pick a model from the QVAC registry</label>
+        <select id="model-registry"></select>
+        <label for="model-url">Or a GGUF URL</label>
         <input id="model-url" type="url" />
         <button id="fit">Assess model fit</button>
         <pre id="fit-result"></pre>
