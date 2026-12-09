@@ -31,6 +31,13 @@
       "bytes": 106823104,
       "sha256": "92a7e78055adf8b1a8bbadfecf7d50ac45015135bf1081f7df175bf7da7de936",
       "targets": ["test:integration", "cpp:tests"]
+    },
+    "rtmdet-ins-m-coco-f16.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf",
+      "dest": "test/fixtures/rtmdet-ins-m-coco-f16.gguf",
+      "bytes": 57831552,
+      "sha256": "e43d60bc551ab4036cc89dbfa1a6bbfdbc6523dab2f29d2e0ea713f9381c5a35",
+      "targets": ["test:integration"]
     }
   }
 }

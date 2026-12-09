@@ -1,6 +1,7 @@
 'use strict'
 
 const test = require('brittle')
+const env = require('bare-env')
 const fs = require('bare-fs')
 const os = require('bare-os')
 const path = require('bare-path')
@@ -49,3 +50,107 @@ test('RTMDet runs the segmentation graph and returns masks through Bare', async 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+const side = 640
+const pixels = side * side
+const fullMask = [[0, pixels]]
+const backendIds = { CPU: 0, MTL0: 1, CUDA0: 2, Vulkan0: 3, Vulkan1: 3 }
+
+// PyTorch FP32 outputs for the pinned checkpoint on the generated RGB image.
+const reference = [
+  { classId: 6, score: 0.125579, box: [0, 0, 640, 640], ranges: fullMask },
+  { classId: 5, score: 0.074715, box: [0, 0, 640, 640], ranges: fullMask },
+  {
+    classId: 25,
+    score: 0.056301,
+    box: [215.42004, 621.51288, 250.28085, 639.63782],
+    ranges: [
+      [397683, 397689],
+      [398322, 398330],
+      [398961, 398970],
+      [399600, 399610],
+      [400239, 400250],
+      [400877, 400890],
+      [401515, 401530],
+      [402153, 402170],
+      [402791, 402810],
+      [403429, 403450],
+      [404067, 404090],
+      [404706, 404730],
+      [405344, 405370],
+      [405981, 406010],
+      [406618, 406650],
+      [407256, 407290],
+      [407896, 407930],
+      [408536, 408570],
+      [409176, 409210]
+    ]
+  }
+]
+
+function referenceImage() {
+  const image = new Uint8Array(pixels * 3)
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const offset = (y * side + x) * 3
+      image[offset] = x % 251
+      image[offset + 1] = y % 239
+      image[offset + 2] = (3 * x + 5 * y) % 256
+    }
+  }
+  return image
+}
+
+function maskIoU(mask, ranges) {
+  let rangeIndex = 0
+  let intersection = 0
+  let union = 0
+  for (let pixel = 0; pixel < pixels; pixel++) {
+    if (ranges[rangeIndex]?.[1] === pixel) rangeIndex++
+    const expected = rangeIndex < ranges.length && pixel >= ranges[rangeIndex][0]
+    const actual = (mask[pixel >> 3] & (1 << (pixel & 7))) !== 0
+    if (expected || actual) union++
+    if (expected && actual) intersection++
+  }
+  return intersection / union
+}
+
+const backends = new Set([
+  'CPU',
+  ...(env.QVAC_RTMDET_TEST_BACKENDS || '').split(',').filter(Boolean)
+])
+for (const backend of backends) {
+  test(`RTMDet COCO checkpoint on ${backend} matches PyTorch`, async function (t) {
+    t.timeout(TEST_TIMEOUT)
+    const modelPath = path.join(__dirname, '../fixtures/rtmdet-ins-m-coco-f16.gguf')
+    const model = new RtmDetIns({ modelPath, backend, threads: 4 })
+    try {
+      await model.load()
+      const result = await model.infer(referenceImage(), {
+        rawRgb: { width: side, height: side, channels: 3 },
+        scoreThreshold: 0.03,
+        maxInstances: reference.length
+      })
+      t.is(result.width, side, 'original image width')
+      t.is(result.height, side, 'original image height')
+      t.alike(
+        result.instances.map((instance) => instance.classId),
+        reference.map((instance) => instance.classId),
+        'class IDs and order'
+      )
+      for (const [i, instance] of result.instances.entries()) {
+        const expected = reference[i]
+        t.ok(Math.abs(instance.score - expected.score) < 0.01, `instance ${i} score`)
+        t.ok(
+          instance.box.every((value, j) => Math.abs(value - expected.box[j]) < 2),
+          `instance ${i} box within 2 pixels`
+        )
+        const overlap = maskIoU(instance.mask, expected.ranges)
+        t.ok(overlap >= 0.95, `instance ${i} mask IoU ${overlap.toFixed(5)}`)
+      }
+      t.is(model.getRuntimeStats().backend_id, backendIds[backend], 'requested backend ran')
+    } finally {
+      await model.destroy()
+    }
+  })
+}
