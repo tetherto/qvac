@@ -1,10 +1,10 @@
 {
   "ios": {
-    "smolvla": ["runAddonTest", "runEsmNamedExportsTest"],
+    "smolvla": ["runAddonTest", "runEsmNamedExportsTest", "runRunInputCheckTest"],
     "groot":   ["runGrootTest"]
   },
   "android": {
-    "smolvla": ["runAddonTest", "runEsmNamedExportsTest"],
+    "smolvla": ["runAddonTest", "runEsmNamedExportsTest", "runRunInputCheckTest"],
     "groot":   ["runGrootTest"]
   },
   "deferred": ["runPi05Test", "runBackendSelectionTest"]
