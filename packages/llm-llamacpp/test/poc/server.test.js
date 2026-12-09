@@ -90,6 +90,12 @@ test(
     const active = await model.run(prompt, {
       generationParams: { ...generationParams, predict: 512 }
     })
+    // Queued cancellation rejects before a native request starts; observe it
+    // before cancel() can deliver that error on a fast runner.
+    const activeDone = active.await().then(
+      () => null,
+      (error) => error
+    )
     try {
       await model.run(prompt, { generationParams })
       t.fail('busy request was accepted')
@@ -97,7 +103,11 @@ test(
       t.is(error.code, 'RUN_BUSY')
     }
     await active.cancel()
-    await active.await()
+    const cancellationError = await activeDone
+    t.ok(
+      cancellationError === null || cancellationError.message === 'Job cancelled',
+      'cancel completes an active request or reports queued cancellation'
+    )
     const cached = await model.run(prompt, { cacheKey: key, generationParams })
     await cached.await()
     await model.saveCache(key)
