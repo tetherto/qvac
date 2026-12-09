@@ -12,6 +12,7 @@ import {
   parsePatternBasedShardUrl,
   calculatePercentage,
   isArchiveUrl,
+  assertArchiveSupported,
   sanitizePathComponent,
   extractAndValidateShardedArchive,
   isShardedExtractionComplete,
@@ -694,6 +695,7 @@ export async function downloadModelFromHttp(
   const filename = extractFilenameFromUrl(url)
 
   if (isArchiveUrl(url)) {
+    assertArchiveSupported(url)
     return downloadShardedModelFromArchive(url, progressCallback, hooks, security)
   }
 

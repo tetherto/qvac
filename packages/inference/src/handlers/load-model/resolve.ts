@@ -11,6 +11,7 @@ import {
   getShardedModelCacheDir,
   generateShortHash,
   extractAndValidateShardedArchive,
+  assertArchiveSupported,
   measureChecksum
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
@@ -69,6 +70,9 @@ async function resolveLocalOrCachedFile(modelIdOrPath: string) {
       `Direct hyperdrive keys not supported. Use hyperdriveKey parameter instead. Example: loadModel("model.gguf", "${modelIdOrPath}")`
     )
   }
+
+  // Before the probes below, whose catch would report a refused archive as not found.
+  if (isArchivePath(modelIdOrPath)) assertArchiveSupported(modelIdOrPath)
 
   // Check if it's a cached file or local file
   const cacheDir = getModelsCacheDir()
@@ -374,6 +378,7 @@ async function resolveModelPathInner(
   let resolvedPath: string
   if (actualModelSrc.includes('/') || actualModelSrc.includes('\\')) {
     if (isArchivePath(actualModelSrc)) {
+      assertArchiveSupported(actualModelSrc)
       logger.info(`Extracting local archive: ${actualModelSrc}`)
       const archiveHash = generateShortHash(actualModelSrc)
       const extractDir = getShardedModelCacheDir(archiveHash)

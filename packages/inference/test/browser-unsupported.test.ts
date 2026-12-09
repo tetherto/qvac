@@ -1,7 +1,13 @@
 import test from 'brittle'
-import { HyperdriveDownloadFailedError, RpcServerOperationError } from '@/errors/index'
+import {
+  HyperdriveDownloadFailedError,
+  ModelLoadFailedError,
+  RpcServerOperationError
+} from '@/errors/index'
 import * as rpcServer from '@/browser/rpc-server'
 import * as hyperdrive from '@/browser/hyperdrive'
+import * as archive from '@/browser/archive'
+import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
 
 // The browser build swaps the RPC server and Hyperdrive handlers for ones that
 // refuse at the handler, so their native networking never reaches the bundle.
@@ -11,7 +17,16 @@ test('the browser build swaps in the RPC server and Hyperdrive handlers, with no
   const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
   t.is(pkg.browser['./dist/handlers/rpc-server.js'], './dist/browser/rpc-server.js')
   t.is(pkg.browser['./dist/handlers/load-model/hyperdrive.js'], './dist/browser/hyperdrive.js')
-  for (const name of ['bare-net', 'bare-http1', 'corestore', 'hyperdrive', 'hyperswarm']) {
+  t.is(pkg.browser['./dist/utils/archive.js'], './dist/browser/archive.js')
+  for (const name of [
+    'bare-net',
+    'bare-http1',
+    'corestore',
+    'hyperdrive',
+    'hyperswarm',
+    'bare-zlib',
+    'tar-stream'
+  ]) {
     t.absent(pkg.browser[name], `${name} is not stubbed`)
   }
 })
@@ -42,4 +57,26 @@ test('browser RPC server and Hyperdrive operations reject with their typed error
     await rpcServer.closeRpcResources()
     await hyperdrive.closeSeedingHyperdrives()
   }
+})
+
+test('browser archive sources are refused with a typed error, and recognized as natively', async (t) => {
+  for (const source of [
+    'https://example.com/models/model.tar.gz?download=1',
+    '/.qvac/mounted/picked/model.tgz',
+    'model.tar'
+  ]) {
+    t.ok(archive.isArchiveUrl(source), `${source} is an archive`)
+    t.is(archive.isArchiveUrl(source), nativeIsArchiveUrl(source))
+    let error: unknown = null
+    try {
+      archive.assertArchiveSupported(source)
+    } catch (caught) {
+      error = caught
+    }
+    t.ok(error instanceof ModelLoadFailedError, `${source} is refused`)
+    t.ok((error as Error).message.includes('Load the GGUF files it contains instead'))
+  }
+  t.absent(archive.isArchiveUrl('https://example.com/model.gguf'))
+  t.is(await archive.isShardedExtractionComplete(), false)
+  await t.exception(archive.extractAndValidateShardedArchive('model.tar'), /cannot extract/)
 })
