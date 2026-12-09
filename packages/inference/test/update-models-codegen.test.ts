@@ -56,7 +56,8 @@ test('codegen emits registry strings as data', (t) => {
   t.is(entry.engine, 'llamacpp-completion')
 })
 
-// A `find` over the const tuple stops compiling past about 1000 entries (TS2590).
+// Past about 1000 entries, a `find` over the const tuple combined with another
+// type, as in `find(...) ?? fallback`, stops compiling (TS2590).
 test('codegen looks models up through a RegistryItem[] view of the catalog', (t) => {
   const output = generateModelsFileContent([model()])
 

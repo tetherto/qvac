@@ -338,9 +338,10 @@ ${compatibilityAliases}
 
 /**
  * The built-in catalog as \`readonly RegistryItem[]\`. Search this instead of
- * \`models\`: past about 1000 entries, a \`find\` over the const tuple makes
- * TypeScript reduce one object type per entry and fail with TS2590 ("union
- * type that is too complex").
+ * \`models\`: past about 1000 entries, combining a \`find\` over the const
+ * tuple with another type, as in \`find(...) ?? fallback\`, makes TypeScript
+ * reduce one object type per entry and fail with TS2590 ("union type that is
+ * too complex").
  */
 export const catalog: readonly RegistryItem[] = models;
 
