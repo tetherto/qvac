@@ -244,15 +244,14 @@ through `index.js`.
 ## Asking a question that can actually fail
 
 `common_fit_params` fits to free **device** memory and, per `common/fit.h`, "assumes
-system memory is unlimited". Where a GPU is present, nothing stops it moving
-every layer to the host, so with default arguments it answers almost anything
-with `SUCCESS` — an unsatisfiable multi-TiB margin still returns `SUCCESS` with
-`nGpuLayers: 0`.
+system memory is unlimited". A discrete GPU can release device memory by moving
+every layer to the host, so an unsatisfiable multi-TiB device margin can still
+return `SUCCESS` with `nGpuLayers: 0`.
 
-(When no supported GPU is available that fallback does not exist: the host is
-the only execution device, the margin applies to it, and there is nowhere to
-move anything, so the same call returns `FAILURE`. Do not read that as "this
-hardware is too small"; it may just be an unmeetable margin on the host.)
+That fallback does not exist on a host-only machine or when the GPU and host
+share one memory pool, as on Apple silicon. Moving layers frees none of the
+shared pool, so an unmeetable margin returns `FAILURE`. This may mean the
+requested margin is impossible, rather than that the model alone is too large.
 
 **`fits` alone is therefore close to useless as an admission signal.** It means
 "this could run somehow", which wherever a CPU fallback exists is nearly always

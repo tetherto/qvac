@@ -4,9 +4,11 @@
 
 static void record_load(void) {
   const char *path = getenv("QVAC_TEST_BACKEND_MARKER");
-  if (path == NULL) return;
+  if (path == NULL)
+    return;
   FILE *marker = fopen(path, "wb");
-  if (marker == NULL) return;
+  if (marker == NULL)
+    return;
   fputs("loaded", marker);
   fclose(marker);
 }
@@ -15,9 +17,10 @@ static void record_load(void) {
 #include <windows.h>
 __declspec(dllexport) int ggml_backend_score(void) { return 0; }
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
-  (void) instance;
-  (void) reserved;
-  if (reason == DLL_PROCESS_ATTACH) record_load();
+  (void)instance;
+  (void)reserved;
+  if (reason == DLL_PROCESS_ATTACH)
+    record_load();
   return TRUE;
 }
 #else

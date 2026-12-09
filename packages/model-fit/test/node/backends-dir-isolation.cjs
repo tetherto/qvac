@@ -68,11 +68,19 @@ try {
   )
   const scanResult = JSON.parse(scanOutput.trim())
   assert.equal(scanResult.entryPoint, 'paramsFit')
-  // Dynamic builds have no registered device with this marker-only directory;
-  // builds with a static CPU can reach the missing-model check instead.
-  assert.ok(['no-backend-device', 'model-unreadable'].includes(scanResult.reason))
-  assert.equal(fs.readFileSync(scanMarker, 'utf8'), 'loaded', 'ggml scans the marker candidate')
-  console.log('PASS ggml directory-scan control writes its marker')
+  // Fabric links Apple's backends statically: its directory scan is a no-op.
+  // Check that contract too, then continue to all six isolation cases below.
+  if (process.platform === 'darwin') {
+    assert.equal(scanResult.reason, 'model-unreadable')
+    assert.equal(fs.existsSync(scanMarker), false, 'static backends do not scan the directory')
+    console.log('PASS static Apple discovery leaves the scan marker absent')
+  } else {
+    // Dynamic builds have no registered device with this marker-only directory;
+    // builds with a static CPU can reach the missing-model check instead.
+    assert.ok(['no-backend-device', 'model-unreadable'].includes(scanResult.reason))
+    assert.equal(fs.readFileSync(scanMarker, 'utf8'), 'loaded', 'ggml scans the marker candidate')
+    console.log('PASS ggml directory-scan control writes its marker')
+  }
 
   for (const entryPoint of [
     'fitParams',
