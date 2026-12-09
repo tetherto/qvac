@@ -398,21 +398,15 @@ test(
   }
 )
 
+// The centerCrop check runs before the GGUF is read, so it needs no DP assets:
+// load() only checks that the path exists, and this file does.
 test(
   'diffusion-policy integration: a non-boolean centerCrop rejects with INVALID_CONFIG',
   { timeout: 600000, skip: _isMobile },
   async (t) => {
-    if (_assetsState.state === 'SKIP') {
-      t.comment('skipping: ' + SKIP_REASON)
-      return
-    }
-    if (_assetsState.state === 'FAIL') {
-      t.fail(_assetsState.reason)
-      return
-    }
     for (const centerCrop of ['false', 0, null]) {
       const model = new VlaModel({
-        files: { model: [process.env.DP_TEST_GGUF] },
+        files: { model: [__filename] },
         config: { centerCrop }
       })
       let err = null
