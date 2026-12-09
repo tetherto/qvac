@@ -53,8 +53,8 @@ const NOISE_ELEMS = ACTION_HORIZON * MAX_ACTION_DIM
 // The dump's prompt has two image blocks (fixture.images_u8 is 2 frames).
 const DUMP_CAMERAS = 2
 
-// Step 5 plan gate for the f16 GGUF, the same as the C++ f16 end-to-end gate
-// (MIN_COS_F16 in test_molmoact2_expert.cpp).
+// The f16 end-to-end gate, the same as the C++ one (MIN_COS_F16 in
+// molmoact2_test_util.hpp).
 const ACTION_COS_BAR = 0.999
 // The same chunk gated in the model's normalised [-1, 1] units, as
 // MAX_ABS_NORMALISED in molmoact2_test_util.hpp: on robot units the cosine

@@ -24,8 +24,11 @@ API serves all of them.
   flow-matching action expert, with an optional depth-reasoning Think
   variant). The polymorphic `IVlaModel` interface dispatches on the GGUF
   `general.architecture` key; legacy weights without the key load as SmolVLA.
-  Every sub-graph of each model is parity-tested against a PyTorch
-  reference at cos > 0.999.
+  Every sub-graph of SmolVLA, π₀.₅ and GR00T is parity-tested against a
+  PyTorch reference at cos > 0.999. For MolmoAct2, CI stages the f16 base
+  GGUF and gates every stage at cos >= 0.99 and the end-to-end action chunk
+  at cos >= 0.999 and max abs error 0.02 in normalised units; Think is
+  parity-tested by hand, not in CI.
 - **Cross-platform GPU acceleration** — Vulkan on Linux/Windows/Android-Mali,
   Metal on Apple, OpenCL on Adreno 800+, CPU fallback everywhere else under
   `'auto'`. On Adreno the backend selector picks OpenCL (the path
