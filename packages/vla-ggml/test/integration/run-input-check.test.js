@@ -133,8 +133,11 @@ test('molmoact2: a run refused before native leaves lastDepthBins() empty', asyn
 // Adaptive depth inputs are checked in JS, before anything reaches native.
 const DEPTH_CODES = 4
 const FRAME_SIDE = 2
+// Bytes per pixel of an RGB frame.
+const RGB_CHANNELS = 3
+const FRAME_BYTES = FRAME_SIDE * FRAME_SIDE * RGB_CHANNELS
 const frame = () => ({
-  pixels: new Uint8Array(FRAME_SIDE * FRAME_SIDE * 3),
+  pixels: new Uint8Array(FRAME_BYTES),
   width: FRAME_SIDE,
   height: FRAME_SIDE
 })
@@ -156,11 +159,11 @@ function thinkInput(extra) {
 const BAD_DEPTH_INPUT = {
   'adaptiveDepth that is not a boolean': { adaptiveDepth: 1 },
   'a depthImage of the wrong length': {
-    depthImage: { ...frame(), pixels: new Uint8Array(FRAME_SIDE * FRAME_SIDE * 3 - 1) }
+    depthImage: { ...frame(), pixels: new Uint8Array(FRAME_BYTES - 1) }
   },
   'a depthImage with a zero width': { depthImage: { ...frame(), width: 0 } },
   'a depthImage of floats': {
-    depthImage: { ...frame(), pixels: new Float32Array(FRAME_SIDE * FRAME_SIDE * 3) }
+    depthImage: { ...frame(), pixels: new Float32Array(FRAME_BYTES) }
   },
   'a depthCache without a depthImage': { depthCache: cache() },
   'a depthCache with too few codes': {
@@ -205,6 +208,12 @@ test('molmoact2: depth inputs on a model without depth reasoning are INVALID_INP
   }
 })
 
+// The stubbed runJob never sends the events that end a job; this stands in
+// for the response settling.
+function finishRun(model) {
+  model._hasActiveResponse = false
+}
+
 // The native job gets the frame, the cache and the mode; lastDepthCache()
 // then pairs a copy of the frame with the map native decoded.
 test('molmoact2-think: run passes the depth request and lastDepthCache() returns its frame', async (t) => {
@@ -229,8 +238,12 @@ test('molmoact2-think: run passes the depth request and lastDepthCache() returns
   await model.run(thinkInput({ depthImage: current, depthCache: previous }))
   t.is(job.input.adaptiveDepth, undefined, 'adaptive is left to the native default')
   t.alike(Array.from(job.input.depthFrame.pixels), Array.from(current.pixels))
-  t.is(job.input.depthCacheFrame, previous.image)
+  t.alike(Array.from(job.input.depthCacheFrame.pixels), Array.from(previous.image.pixels))
   t.is(job.input.depthCacheBins, previous.depthBins)
+
+  // Native still holds the previous map until the run ends.
+  t.is(model.lastDepthCache(), null, 'no cache while the run is in flight')
+  finishRun(model)
 
   current.pixels.fill(0)
   const next = model.lastDepthCache()
@@ -240,9 +253,67 @@ test('molmoact2-think: run passes the depth request and lastDepthCache() returns
     next.image.pixels.every((p) => p === 7),
     'the cache keeps the frame as it was passed'
   )
+  next.image.pixels.fill(0)
+  t.ok(
+    model.lastDepthCache().image.pixels.every((p) => p === 7),
+    'changing a returned cache does not change the next one'
+  )
 
-  model._hasActiveResponse = false
+  finishRun(model)
   await model.run(thinkInput({ adaptiveDepth: false }))
   t.is(job.input.adaptiveDepth, false)
   t.is(model.lastDepthCache(), null, 'no depthImage, no cache')
+})
+
+// Records the jobs runJob gets; getVlaDepthBins returns `stub.bins`.
+function stubDepthBinding(t, bins) {
+  const originalRun = binding.runJob
+  const originalBins = binding.getVlaDepthBins
+  const stub = { jobs: [], bins }
+  binding.runJob = (handle, j) => {
+    stub.jobs.push(j)
+    return true
+  }
+  binding.getVlaDepthBins = () => Int32Array.from(stub.bins)
+  t.teardown(() => {
+    binding.runJob = originalRun
+    binding.getVlaDepthBins = originalBins
+  })
+  return stub
+}
+
+// The binding reads frames as Uint8Array only, and a Uint8ClampedArray fails
+// that check, so both frames must reach native as Uint8Array copies.
+test('molmoact2-think: Uint8ClampedArray frames reach native as Uint8Array', async (t) => {
+  const PIXEL = 5
+  const { jobs } = stubDepthBinding(t, new Array(DEPTH_CODES).fill(0))
+  const model = fakeLoadedModel({ ...THINK_HPARAMS, depthCodes: DEPTH_CODES })
+  const clamped = () => ({ ...frame(), pixels: new Uint8ClampedArray(FRAME_BYTES).fill(PIXEL) })
+  const previous = { image: clamped(), depthBins: new Int32Array(DEPTH_CODES) }
+  await model.run(thinkInput({ depthImage: clamped(), depthCache: previous }))
+  const { depthFrame, depthCacheFrame } = jobs[0].input
+  for (const [name, f] of [
+    ['depthFrame', depthFrame],
+    ['depthCacheFrame', depthCacheFrame]
+  ]) {
+    t.is(f.pixels.constructor, Uint8Array, name)
+    t.ok(
+      f.pixels.every((p) => p === PIXEL),
+      `${name} keeps the pixels`
+    )
+    t.is(f.width, FRAME_SIDE)
+    t.is(f.height, FRAME_SIDE)
+  }
+})
+
+// A map that is not a full depthCodes grid would be refused by the next run.
+test('molmoact2-think: lastDepthCache() is null when the map is not depthCodes long', async (t) => {
+  const stub = stubDepthBinding(t, [])
+  for (const length of [DEPTH_CODES - 1, DEPTH_CODES + 1]) {
+    stub.bins = new Array(length).fill(0)
+    const model = fakeLoadedModel({ ...THINK_HPARAMS, depthCodes: DEPTH_CODES })
+    await model.run(thinkInput({ adaptiveDepth: false, depthImage: frame() }))
+    finishRun(model)
+    t.is(model.lastDepthCache(), null, `${length} codes`)
+  }
 })

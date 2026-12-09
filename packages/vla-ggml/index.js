@@ -371,6 +371,14 @@ function validateRunInput(input, hparams) {
     validateDepthInput(input, hparams);
     return { imgWidth, imgHeight };
 }
+// A Uint8Array copy of an RGB frame; the native binding reads only Uint8Array.
+function copyRgbImage(image) {
+    return {
+        pixels: new Uint8Array(image.pixels),
+        width: image.width,
+        height: image.height,
+    };
+}
 function validateRgbImage(image, name) {
     const img = image;
     if (img == null ||
@@ -702,13 +710,20 @@ class VlaModel {
     // depthImage and the depth map it decoded. Pass it as `depthCache` to the
     // next run() of the same camera stream; the caller owns it, so keep one per
     // stream. null when the last run had no depthImage, failed or was refused,
-    // and for a model without depth reasoning. Read it after awaiting run().
+    // while a run is still in flight (its frame is set but native still holds
+    // the previous map), when the map is not a full depthCodes grid (an
+    // adaptiveDepth: false run can stop early), and for a model without depth
+    // reasoning. Read it after awaiting run(). The frame is a copy, so the
+    // caller can change it without touching the next cache.
     lastDepthCache() {
-        const bins = this.lastDepthBins();
-        if (!bins || bins.length === 0 || !this._lastDepthImage) {
+        if (this._hasActiveResponse || !this._lastDepthImage) {
             return null;
         }
-        return { image: this._lastDepthImage, depthBins: bins };
+        const bins = this.lastDepthBins();
+        if (!bins || bins.length !== this._hparams?.depthCodes) {
+            return null;
+        }
+        return { image: copyRgbImage(this._lastDepthImage), depthBins: bins };
     }
     // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
     // in the same GGUF — no reload, only that embodiment's weight rows are re-read
@@ -795,12 +810,11 @@ class VlaModel {
         this._lastDepthImage = null;
         const { imgWidth, imgHeight } = validateRunInput(input, this._hparams);
         // Copied so a caller reusing its frame buffer cannot change the cache.
-        const depthImage = input.depthImage
-            ? {
-                pixels: new Uint8Array(input.depthImage.pixels),
-                width: input.depthImage.width,
-                height: input.depthImage.height,
-            }
+        const depthImage = input.depthImage ? copyRgbImage(input.depthImage) : null;
+        // Copied as well because native reads a plain Uint8Array and rejects a
+        // Uint8ClampedArray, which the public type allows.
+        const depthCacheFrame = input.depthCache
+            ? copyRgbImage(input.depthCache.image)
             : null;
         this.logger.info("Starting inference");
         const response = this._job.start();
@@ -822,7 +836,7 @@ class VlaModel {
                     noise: input.noise ?? undefined,
                     adaptiveDepth: input.adaptiveDepth ?? undefined,
                     depthFrame: depthImage ?? undefined,
-                    depthCacheFrame: input.depthCache?.image ?? undefined,
+                    depthCacheFrame: depthCacheFrame ?? undefined,
                     depthCacheBins: input.depthCache?.depthBins ?? undefined,
                 },
             });
