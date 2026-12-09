@@ -172,6 +172,78 @@ for (const [name, expectType] of [
   )
 }
 
+// A production checkpoint: laya-multilingual in upstream format. The tiny
+// fixtures above answer at random, so only this one checks what a model
+// answers, and that the GPU answers as the CPU does. CI stages it from S3 for
+// the desktop integration jobs only, so it does not run on mobile.
+const LAYA_MULTILINGUAL = 'laya-multilingual-Q8_0.gguf'
+
+const TICKET_QUESTIONS = {
+  department: {
+    type: 'choice',
+    instructions: 'Which team should handle this ticket?',
+    criteria: { billing: 'payments, refunds, invoices', technical: 'bugs, outages, errors' }
+  },
+  urgency: {
+    type: 'score',
+    instructions: 'How urgent is this?',
+    criteria: ['not urgent', 'somewhat urgent', 'very urgent']
+  },
+  refund: { type: 'noul', instructions: 'The customer asks for a refund.' }
+}
+const TICKETS = [
+  STATE,
+  'The app crashes every time I open the settings page.',
+  'Can I get an invoice for last month?'
+]
+
+safeTest(
+  'laya-multilingual: a refund ticket goes to billing',
+  { skip: isMobile, timeout: 600_000 },
+  async (t) => {
+    await withEngine(t, LAYA_MULTILINGUAL, GPU, async (engine) => {
+      t.is(engine.info().decision_type, 'laya')
+      const { result } = await decide(engine, { state: TICKETS[0], questions: TICKET_QUESTIONS })
+      const { department, refund } = result.answers
+      t.is(
+        department.choice,
+        'billing',
+        `a refund ticket goes to billing: ${JSON.stringify(department.probabilities)}`
+      )
+      t.ok(refund.noul > 0.5, `the ticket asks for a refund: ${refund.noul}`)
+    })
+  }
+)
+
+// Only where the GPU config loads on a GPU: elsewhere it is the CPU config.
+safeTest(
+  'laya-multilingual: the CPU and the GPU give the same answers',
+  { skip: isMobile || GPU === CPU, timeout: 600_000 },
+  async (t) => {
+    const request = { states: TICKETS, questions: TICKET_QUESTIONS }
+    const answer = (config) =>
+      withEngine(
+        t,
+        LAYA_MULTILINGUAL,
+        config,
+        async (engine) => (await decide(engine, request)).result
+      )
+    const onGpu = await answer(GPU)
+    const onCpu = await answer(CPU)
+
+    t.is(onCpu.length, TICKETS.length, 'one result per state')
+    for (const [i, result] of onCpu.entries()) {
+      const cpu = result.answers
+      const gpu = onGpu[i].answers
+      t.is(cpu.department.choice, gpu.department.choice, `states[${i}]: same choice`)
+      t.ok(
+        Math.abs(cpu.refund.noul - gpu.refund.noul) < 0.05,
+        `states[${i}]: noul ${cpu.refund.noul} on the CPU, ${gpu.refund.noul} on the GPU`
+      )
+    }
+  }
+)
+
 safeTest('a batch with a rejected state fails naming it', { timeout: 600_000 }, async (t) => {
   await withEngine(t, OPENJEV, GPU, async (engine) => {
     // openjev needs a state: null is rejected for that one.

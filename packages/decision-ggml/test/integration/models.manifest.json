@@ -32,6 +32,13 @@
       "sha256": "5831d2b67fcf563ce6e6f80170847bffc0b361c2c3cc93ea6d700e3087a9f03a",
       "bytes": 3209216,
       "targets": ["test:integration", "test:mobile", "cpp:tests"]
+    },
+    "laya-multilingual-Q8_0.gguf": {
+      "s3Path": "qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-Q8_0.gguf",
+      "sha256": "351733a5afa2f88513f7b2d265f29b8a163fe170bc855d3f50ff768741428ddd",
+      "bytes": 356865856,
+      "dest": "test/model/laya-multilingual-Q8_0.gguf",
+      "targets": ["test:integration"]
     }
   }
 }
