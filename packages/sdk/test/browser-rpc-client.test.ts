@@ -1,7 +1,10 @@
 import test from 'brittle'
 import RPC from 'bare-rpc'
 import { decodeUtf8 } from '@/utils/encoding'
-import { createErrorResponse } from '@qvac/inference/surface'
+import {
+  createErrorResponse,
+  RequestValidationFailedError as EngineRequestValidationFailedError
+} from '@qvac/inference/surface'
 import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
 import {
   RequestValidationFailedError,
@@ -69,6 +72,23 @@ class FakeWorker extends EventTarget {
       files?: Array<{ path: string; file: File }>
     }
     if (control.type === 'qvac:mount-files' && control.files) {
+      if (control.files.some(({ file }) => file.name === 'refused.gguf')) {
+        // The worker's own preflight refuses it, as for a malformed group.
+        queueMicrotask(() =>
+          this.dispatchEvent(
+            new MessageEvent('message', {
+              data: {
+                type: 'qvac:control-result',
+                id: control.id,
+                error: createErrorResponse(
+                  new EngineRequestValidationFailedError('Invalid browser file mount request')
+                )
+              }
+            })
+          )
+        )
+        return
+      }
       if (control.files.some(({ file }) => file.name === 'fail.gguf')) {
         queueMicrotask(() =>
           this.dispatchEvent(
@@ -239,6 +259,34 @@ test('browser RPC refuses an object that is not a File before the worker sees it
   }
   t.ok(error instanceof RequestValidationFailedError, 'a validation error on the page')
   t.is(FakeWorker.instances.length, before, 'no worker was started for it')
+})
+
+test('browser RPC reports a mount the worker refuses as a validation error', async (t) => {
+  let error: unknown = null
+  try {
+    await mountBrowserFiles([new File(['x'], 'refused.gguf')])
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof RequestValidationFailedError, "the SDK's validation error")
+  t.ok(String((error as Error).message).includes('Invalid browser file mount request'))
+  await close()
+})
+
+test('browser RPC mounts a File from another realm, such as an iframe', async (t) => {
+  // Another realm's File carries the File brand without being this realm's instance.
+  const real = new File(['other realm'], 'iframe.gguf')
+  const foreign = Object.create(Object.getPrototypeOf(real), {
+    [Symbol.toStringTag]: { value: 'File' },
+    name: { value: 'iframe.gguf' },
+    size: { value: real.size }
+  }) as File
+  Object.setPrototypeOf(foreign, Object.prototype)
+  Object.defineProperty(foreign, Symbol.toStringTag, { value: 'File' })
+  t.absent(foreign instanceof File, 'not an instance of this realm')
+  const [path] = await mountBrowserFiles([foreign])
+  t.is(FakeWorker.instances.at(-1)!.mounted.get(path!), foreign)
+  await close()
 })
 
 test('browser RPC close during initialization cannot resurrect a worker', async (t) => {

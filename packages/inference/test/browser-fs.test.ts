@@ -614,6 +614,37 @@ test('a background write does not bring back a folder another tab removed', asyn
   t.absent(qvacDir.children.has('gone-elsewhere'), 'the folder stays removed in OPFS')
 })
 
+test('a refresh reading a folder that is removed and created again brings back nothing, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (let round = 0; round < 20; round++) {
+    const dir = `/.qvac/recreated-${round}`
+    await fs.promises.mkdir(dir, { recursive: true })
+    await fs.promises.writeFile(`${dir}/old`, 'old bytes')
+    const handle = await (
+      await qvacDir.getDirectoryHandle(`recreated-${round}`)
+    ).getFileHandle('old')
+    handle.lastModified = Date.now() + 60_000
+    const arrayBuffer = FakeBlob.prototype.arrayBuffer
+    let fired = false
+    FakeBlob.prototype.arrayBuffer = async function (this: FakeBlob) {
+      if (!fired) {
+        fired = true
+        await fs.promises.rm(dir, { recursive: true })
+        await fs.promises.mkdir(dir)
+      }
+      return arrayBuffer.call(this)
+    }
+    try {
+      await fs.promises.readdir(dir)
+    } finally {
+      FakeBlob.prototype.arrayBuffer = arrayBuffer
+    }
+    t.ok(fired, `round ${round}: the folder was replaced during the read`)
+    t.absent(fs.existsSync(`${dir}/old`), `round ${round}: the old file stays gone`)
+    t.alike(await fs.promises.readdir(dir), [], `round ${round}: the new folder is empty`)
+  }
+})
+
 test('a later successful change of a path clears its failed background write', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
   await fs.promises.mkdir('/.qvac/superseded')

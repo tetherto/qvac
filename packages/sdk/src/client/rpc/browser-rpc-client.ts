@@ -1,7 +1,7 @@
 /* global Worker */
 
 import RPC from 'bare-rpc'
-import type { RuntimeContext } from '@qvac/inference/surface'
+import type { ErrorResponse, RuntimeContext } from '@qvac/inference/surface'
 import { initializeConfig } from '@/client/init-hooks'
 import { getClientLogger } from '@/logging'
 import {
@@ -158,6 +158,15 @@ export async function getRPC() {
   return ensureRPC()
 }
 
+// The worker refuses a malformed control request with the engine's validation
+// error; callers get the SDK's, as for the checks made on the page.
+function controlError(error: ErrorResponse): Error {
+  if (error.name === 'REQUEST_VALIDATION_FAILED') {
+    return new RequestValidationFailedError(error.message.replace(/^Invalid request:\n/, ''), error)
+  }
+  return reconstructError(error)
+}
+
 // Control requests wait for the worker's answer, which it always sends; a
 // worker that crashes or is closed rejects them through `signal`. A busy worker,
 // such as one loading a large model on the CPU, may take a while to answer.
@@ -181,7 +190,7 @@ async function sendControl(
       const parsed = browserControlResultSchema.safeParse(event.data)
       if (!parsed.success || parsed.data.id !== id) return
       cleanup()
-      if (parsed.data.error) reject(reconstructError(parsed.data.error))
+      if (parsed.data.error) reject(controlError(parsed.data.error))
       else resolve()
     }
     const cleanup = () => {

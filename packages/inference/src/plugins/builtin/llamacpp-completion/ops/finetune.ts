@@ -248,7 +248,7 @@ export async function startFinetune(
   // The checkpoint read below comes before begin(), so announce the request:
   // a broad cancel({ modelId, kind: 'finetune' }) or an unload meanwhile then
   // reaches it. Taken first: it throws on a request id already in use.
-  const unreserve = getRequestRegistry().reserve({
+  const reservation = getRequestRegistry().reserve({
     requestId,
     // The session begin() runs as: the invoke's, when there is one.
     sessionId: tracked.sessionId,
@@ -258,7 +258,7 @@ export async function startFinetune(
   registerRunningFinetune(request.modelId)
   finetuneRequestIds.set(request.modelId, tracked)
   const release = () => {
-    unreserve()
+    reservation.release()
     clearFinetuneRuntimeState(request.modelId)
     if (finetuneRequestIds.get(request.modelId) === tracked) {
       finetuneRequestIds.delete(request.modelId)
@@ -278,6 +278,7 @@ export async function startFinetune(
   await using ctx = await getRequestRegistry()
     .begin({
       requestId,
+      reservation: reservation.token,
       sessionId: request.sessionId,
       ...requestParent(context),
       kind: 'finetune',

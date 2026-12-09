@@ -109,11 +109,15 @@ fillRegistryPicker(registryChoices, (choice) => {
 })
 
 let modelId
+// The source the loaded model came from, read before the load: the field can change meanwhile.
+let loadedSource
 
-// Turn 2 needs turn 1's answer in its history; keep it across the reload.
+// Turn 2 needs turn 1's answer in its history; keep it across the reload, with
+// the source that answered, since another model's answer would not match its cache.
 function turn2History() {
-  const answer = localStorage.getItem('qvac-kv-cache-turn-1')
-  if (answer === null) throw new Error('Run turn 1 first')
+  const saved = JSON.parse(localStorage.getItem('qvac-kv-cache-turn-1') ?? 'null')
+  if (saved?.source !== loadedSource) throw new Error('Run turn 1 first')
+  const answer = saved.answer
   return [
     ...TURN_1,
     { role: 'assistant', content: answer },
@@ -156,16 +160,18 @@ async function turn(name, history, kvCache) {
 
 async function load() {
   $('#load').disabled = true
+  const source = $('#model-url').value
   try {
     modelId = await loadModel({
       // A URL keeps the same source across the reload. The SDK keys a model's caches
       // by its source, and a picked file gets a new mount path on every page load.
-      modelSrc: $('#model-url').value,
+      modelSrc: source,
       modelType: 'llamacpp-completion',
       modelConfig: { ctxSize: 4096 },
       onProgress: (progress) => ($('#load-status').textContent = formatProgress(progress))
     })
-    localStorage.setItem('qvac-kv-cache-model', $('#model-url').value)
+    loadedSource = source
+    localStorage.setItem('qvac-kv-cache-model', source)
     $('#load-status').textContent = `Loaded ${modelId}`
     log(`▸ Loaded ${modelId}`)
     for (const id of ['#turn1', '#turn2', '#control', '#unload']) $(id).disabled = false
@@ -180,7 +186,13 @@ async function turn1() {
   const final = await turn('Turn 1, kvCache: true', TURN_1, true)
   // cacheableAssistantContent is the answer as the cache holds it.
   if (!final) return
-  localStorage.setItem('qvac-kv-cache-turn-1', final.cacheableAssistantContent ?? final.contentText)
+  localStorage.setItem(
+    'qvac-kv-cache-turn-1',
+    JSON.stringify({
+      source: loadedSource,
+      answer: final.cacheableAssistantContent ?? final.contentText
+    })
+  )
 }
 
 async function turn2(kvCache) {

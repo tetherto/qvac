@@ -282,6 +282,20 @@ export function markChanged(path: string, sync = false): void {
   }
 }
 
+// Removals by this worker, kept apart from other changes: a folder removed and
+// created again is present, yet what a refresh read in it before is gone.
+const lastRemoval = new Map<string, number>()
+
+/** Record that `path` was removed; call right after `markChanged(path)`. */
+export function markRemoved(path: string): void {
+  lastRemoval.set(path, changeCount)
+}
+
+/** Whether this worker removed `path` after `mark`. */
+export function removedSince(path: string, mark: number): boolean {
+  return (lastRemoval.get(path) ?? 0) > mark
+}
+
 /** Whether a synchronous call changed `path` after `mark`. */
 export function syncChangedSince(path: string, mark: number): boolean {
   return (lastSyncChange.get(path) ?? 0) > mark

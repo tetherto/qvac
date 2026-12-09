@@ -1661,22 +1661,32 @@ test('withModelDraining: waits for a request whose disposal already started', as
 
 test('reserve: a broad cancel before begin aborts the reserved request, and only while reserved', async (t) => {
   const r = createRequestRegistry()
-  r.reserve({ requestId: 'reserved', modelId: 'm', kind: 'finetune' })
+  const reservedReservation = r.reserve({ requestId: 'reserved', modelId: 'm', kind: 'finetune' })
   t.is(r.cancel({ modelId: 'm', kind: 'finetune' }), 1, 'the reserved request counts as cancelled')
-  const cancelled = await r.begin({ requestId: 'reserved', modelId: 'm', kind: 'finetune' })
+  const cancelled = await r.begin({
+    requestId: 'reserved',
+    reservation: reservedReservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
   t.ok(cancelled.signal.aborted, 'its begin returns an aborted context')
   await cancelled[Symbol.asyncDispose]()
 
-  const releaseOther = r.reserve({ requestId: 'released', modelId: 'm', kind: 'finetune' })
-  releaseOther()
+  const other = r.reserve({ requestId: 'released', modelId: 'm', kind: 'finetune' })
+  other.release()
   t.is(r.cancel({ modelId: 'm', kind: 'finetune' }), 0, 'a released reservation is not matched')
   t.is(r.cancel({ modelId: 'other', kind: 'finetune' }), 0)
   const running = await r.begin({ requestId: 'released', modelId: 'm', kind: 'finetune' })
   t.absent(running.signal.aborted, 'a released reservation begins normally')
   await running[Symbol.asyncDispose]()
 
-  r.reserve({ requestId: 'begun', modelId: 'm', kind: 'finetune' })
-  const begun = await r.begin({ requestId: 'begun', modelId: 'm', kind: 'finetune' })
+  const begunReservation = r.reserve({ requestId: 'begun', modelId: 'm', kind: 'finetune' })
+  const begun = await r.begin({
+    requestId: 'begun',
+    reservation: begunReservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
   t.is(
     r.cancel({ modelId: 'm', kind: 'finetune' }),
     1,
@@ -1688,20 +1698,20 @@ test('reserve: a broad cancel before begin aborts the reserved request, and only
 
 test('reserve: only the matching session, model and kind cancel a reservation', async (t) => {
   const r = createRequestRegistry()
-  const release = r.reserve({ requestId: 'x', sessionId: 'A', modelId: 'm', kind: 'finetune' })
+  const held = r.reserve({ requestId: 'x', sessionId: 'A', modelId: 'm', kind: 'finetune' })
   t.is(r.cancel({ modelId: 'm', kind: 'finetune', sessionId: 'B' }), 0, 'another session')
   t.is(r.cancel({ modelId: 'm', kind: 'completion', sessionId: 'A' }), 0, 'another kind')
   t.is(r.cancel({ modelId: 'n', kind: 'finetune', sessionId: 'A' }), 0, 'another model')
   t.is(r.cancel({ modelId: 'm', kind: 'finetune', allSessions: true }), 1, 'every session')
   t.is(r.cancel({ modelId: 'm', kind: 'finetune', allSessions: true }), 0, 'counted once')
-  release()
+  held.release()
 })
 
 test('reserve: a cancel of a released reservation does not outlive it', async (t) => {
   const r = createRequestRegistry()
-  const release = r.reserve({ requestId: 'gone', modelId: 'm', kind: 'finetune' })
+  const held = r.reserve({ requestId: 'gone', modelId: 'm', kind: 'finetune' })
   t.is(r.cancel({ modelId: 'm', kind: 'finetune' }), 1)
-  release()
+  held.release()
   const later = await r.begin({ requestId: 'gone', modelId: 'other', kind: 'completion' })
   t.absent(later.signal.aborted, 'a later request with the id is not aborted')
   await later[Symbol.asyncDispose]()
@@ -1709,19 +1719,29 @@ test('reserve: a cancel of a released reservation does not outlive it', async (t
 
 test('reserve: a reservation keeps its cancel however many other cancels race', async (t) => {
   const r = createRequestRegistry()
-  r.reserve({ requestId: 'kept', modelId: 'm', kind: 'finetune' })
+  const keptReservation = r.reserve({ requestId: 'kept', modelId: 'm', kind: 'finetune' })
   t.is(r.cancel({ modelId: 'm', kind: 'finetune' }), 1)
   for (let i = 0; i < 500; i++) r.cancel({ requestId: `stop-race-${i}` })
-  const begun = await r.begin({ requestId: 'kept', modelId: 'm', kind: 'finetune' })
+  const begun = await r.begin({
+    requestId: 'kept',
+    reservation: keptReservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
   t.ok(begun.signal.aborted, 'begin still starts aborted')
   await begun[Symbol.asyncDispose]()
 })
 
 test('reserve: a model drain cancels its reservations', async (t) => {
   const r = createRequestRegistry()
-  r.reserve({ requestId: 'unloading', modelId: 'm', kind: 'finetune' })
+  const unloadingReservation = r.reserve({ requestId: 'unloading', modelId: 'm', kind: 'finetune' })
   await r.withModelDraining('m', async () => {})
-  const begun = await r.begin({ requestId: 'unloading', modelId: 'm', kind: 'finetune' })
+  const begun = await r.begin({
+    requestId: 'unloading',
+    reservation: unloadingReservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
   t.ok(begun.signal.aborted, 'its begin starts aborted')
   await begun[Symbol.asyncDispose]()
 })
@@ -1736,9 +1756,9 @@ test('reserve: a request id already reserved or in use is refused', async (t) =>
     }
     return false
   }
-  const release = r.reserve({ requestId: 'dup', modelId: 'm', kind: 'finetune' })
+  const held = r.reserve({ requestId: 'dup', modelId: 'm', kind: 'finetune' })
   t.ok(refused('dup'), 'a reserved id')
-  release()
+  held.release()
   const active = await r.begin({ requestId: 'active', modelId: 'm', kind: 'finetune' })
   t.ok(refused('active'), 'an id in use')
   await active[Symbol.asyncDispose]()
@@ -1746,16 +1766,21 @@ test('reserve: a request id already reserved or in use is refused', async (t) =>
 
 test('reserve: a cancel by id reaches a reservation, counts once and ends with it', async (t) => {
   const r = createRequestRegistry()
-  r.reserve({ requestId: 'by-id', modelId: 'm', kind: 'finetune' })
+  const byidReservation = r.reserve({ requestId: 'by-id', modelId: 'm', kind: 'finetune' })
   t.is(r.cancel({ requestId: 'by-id' }), 1, 'the reserved request is cancelled')
   t.is(r.cancel({ requestId: 'by-id' }), 0, 'counted once')
-  const begun = await r.begin({ requestId: 'by-id', modelId: 'm', kind: 'finetune' })
+  const begun = await r.begin({
+    requestId: 'by-id',
+    reservation: byidReservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
   t.ok(begun.signal.aborted, 'its begin starts aborted')
   await begun[Symbol.asyncDispose]()
 
-  const release = r.reserve({ requestId: 'by-id-released', modelId: 'm', kind: 'finetune' })
+  const held = r.reserve({ requestId: 'by-id-released', modelId: 'm', kind: 'finetune' })
   r.cancel({ requestId: 'by-id-released' })
-  release()
+  held.release()
   const later = await r.begin({ requestId: 'by-id-released', modelId: 'm', kind: 'completion' })
   t.absent(later.signal.aborted, 'the cancel ended with the reservation')
   await later[Symbol.asyncDispose]()
@@ -1763,14 +1788,41 @@ test('reserve: a cancel by id reaches a reservation, counts once and ends with i
 
 test('reserve: closing a session cancels its reservations', async (t) => {
   const r = createRequestRegistry()
-  r.reserve({ requestId: 'session-held', sessionId: 'S', modelId: 'm', kind: 'finetune' })
+  const sessionheldReservation = r.reserve({
+    requestId: 'session-held',
+    sessionId: 'S',
+    modelId: 'm',
+    kind: 'finetune'
+  })
   t.is(await r.drainSession('S', 'sessionClosed'), 1)
   const begun = await r.begin({
     requestId: 'session-held',
+    reservation: sessionheldReservation.token,
     sessionId: 'S',
     modelId: 'm',
     kind: 'finetune'
   })
   t.ok(begun.signal.aborted)
   await begun[Symbol.asyncDispose]()
+})
+
+test('reserve: only the holder begins a reserved id; another request with it is refused', async (t) => {
+  const r = createRequestRegistry()
+  const reservation = r.reserve({ requestId: 'owned', modelId: 'm', kind: 'finetune' })
+  r.cancel({ modelId: 'm', kind: 'finetune' })
+  let error: unknown = null
+  try {
+    await r.begin({ requestId: 'owned', modelId: 'm', kind: 'completion' })
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof RequestIdConflictError, 'a begin without the token is refused')
+  const owner = await r.begin({
+    requestId: 'owned',
+    reservation: reservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
+  t.ok(owner.signal.aborted, 'the holder still gets the recorded cancel')
+  await owner[Symbol.asyncDispose]()
 })

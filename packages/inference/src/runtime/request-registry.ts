@@ -16,9 +16,19 @@ import type { DeadlineExceededError } from '@/errors/index'
  */
 export type RequestOutcome = 'completed' | 'failed' | 'cancelled'
 
+/** A request announced before its `begin(...)`; see `RequestRegistry.reserve`. */
+export interface RequestReservation {
+  /** Pass as `BeginOpts.reservation`: only its holder may begin the reserved id. */
+  readonly token: object
+  /** Drop the reservation, and a cancel it holds. */
+  release(): void
+}
+
 export interface BeginOpts {
   /** Stable identity. Caller-provided so a `cancel` can target it by id. */
   requestId: string
+  /** The token of this request's reservation, when it reserved its id first. */
+  reservation?: object | undefined
   /**
    * Caller session the request belongs to. The registry keys every request by
    * `(sessionId, requestId)`, so a cancel from another session never finds it.
@@ -196,16 +206,16 @@ export interface RequestRegistry {
    * Announce a request that will `begin(...)` shortly but awaits other work
    * first. A broad cancel that matches it meanwhile is recorded like a cancel
    * by its id, so its `begin(...)` returns an aborted context; so is a drain of
-   * its model. Returns the release, which also drops a cancel it holds;
-   * `begin(...)` takes the reservation over. Throws `RequestIdConflictError`
-   * when the id is reserved or in use.
+   * its model. A `begin(...)` given the reservation's token takes it over; any
+   * other `begin(...)` of the id is refused as a conflict. Throws
+   * `RequestIdConflictError` when the id is reserved or in use.
    */
   reserve(opts: {
     requestId: string
     sessionId?: string | undefined
     modelId?: string | undefined
     kind: RequestKind
-  }): () => void
+  }): RequestReservation
 
   /**
    * Register or replace the concurrency policy for a `RequestKind`.
@@ -582,6 +592,7 @@ export function createRequestRegistry(options?: {
   // matches one is kept on it, not in the shared cancel-before-begin markers,
   // so it lasts exactly as long as the reservation.
   interface Reservation {
+    token: object
     sessionId: string
     modelId: string | undefined
     kind: RequestKind
@@ -608,14 +619,18 @@ export function createRequestRegistry(options?: {
     sessionId?: string | undefined
     modelId?: string | undefined
     kind: RequestKind
-  }): () => void {
+  }): RequestReservation {
     const sessionId = opts.sessionId ?? OWNER_SESSION_ID
     const key = requestRegistryKey(sessionId, opts.requestId)
     if (reservations.has(key) || idInUse(key)) throw new RequestIdConflictError(opts.requestId)
-    const reservation: Reservation = { sessionId, modelId: opts.modelId, kind: opts.kind }
+    const token = {}
+    const reservation: Reservation = { token, sessionId, modelId: opts.modelId, kind: opts.kind }
     reservations.set(key, reservation)
-    return () => {
-      if (reservations.get(key) === reservation) reservations.delete(key)
+    return {
+      token,
+      release() {
+        if (reservations.get(key) === reservation) reservations.delete(key)
+      }
     }
   }
 
@@ -976,8 +991,15 @@ export function createRequestRegistry(options?: {
     const sessionId = beginOpts.sessionId ?? OWNER_SESSION_ID
     if (sessionId !== OWNER_SESSION_ID) options?.assertSessionOpen?.(sessionId)
     const registryKey = requestRegistryKey(sessionId, beginOpts.requestId)
+    // A reserved id belongs to its holder; another request with it is refused,
+    // and cannot take over the reservation or a cancel recorded on it.
     const reserved = reservations.get(registryKey)
-    reservations.delete(registryKey)
+    if (reserved) {
+      if (reserved.token !== beginOpts.reservation) {
+        throw new RequestIdConflictError(beginOpts.requestId)
+      }
+      reservations.delete(registryKey)
+    }
     const transportSignal = transportSignals.get(registryKey)
     const opts =
       beginOpts.parentSignal || !transportSignal

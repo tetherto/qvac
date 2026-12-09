@@ -4,8 +4,10 @@ import { errorResponseSchema } from '@qvac/inference/surface'
 // Control messages between the browser client and its worker, beside the RPC
 // bytes: mounting user-picked files, and closing the engine.
 
+// By brand, not `instanceof`: a File from another realm, such as a same-origin
+// iframe's file input, is a File without being an instance of this realm's.
 const browserFileSchema = z.custom<File>(
-  (value) => typeof File !== 'undefined' && value instanceof File,
+  (value) => Object.prototype.toString.call(value) === '[object File]',
   'Expected a browser File'
 )
 

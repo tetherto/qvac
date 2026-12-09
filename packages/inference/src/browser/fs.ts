@@ -10,6 +10,8 @@ import {
   hasMountedFile,
   changedSince,
   syncChangedSince,
+  markRemoved,
+  removedSince,
   children,
   concatBytes,
   decode,
@@ -108,6 +110,7 @@ export function unlinkSync(path: string | URL): void {
   if (entry.kind === 'directory') throw new FsError('EISDIR', 'unlink', target)
   entries.delete(target)
   markChanged(target, true)
+  markRemoved(target)
   if (mountedFiles.delete(target)) return
   // Already gone, by another worker's removal for instance, is removed.
   persistInBackground(target, () =>
@@ -130,7 +133,8 @@ async function refreshDirectory(path: string): Promise<void> {
   }
   // The directory, or a folder above it, removed meanwhile: what the refresh
   // read in it is gone.
-  const removed = () => lineage.some((dir) => changedSince(dir, mark) && !entries.has(dir))
+  const removed = () =>
+    lineage.some((dir) => removedSince(dir, mark) || (changedSince(dir, mark) && !entries.has(dir)))
   const keep = (child: string) =>
     hasMountedFile(child) || hasOpenWrite(child) || changedSince(child, mark) || removed()
   let directory
@@ -248,6 +252,7 @@ async function unlink(path: string | URL): Promise<void> {
   if (syncChangedSince(target, mark)) return
   entries.delete(target)
   markChanged(target)
+  markRemoved(target)
   mountedFiles.delete(target)
 }
 
@@ -276,6 +281,7 @@ async function rm(
   }
   removeTree(target)
   markChanged(target)
+  markRemoved(target)
   for (const mounted of [...mountedFiles.keys()]) {
     if (mounted === target || mounted.startsWith(`${target}/`)) mountedFiles.delete(mounted)
   }
@@ -292,6 +298,7 @@ async function rmdir(path: string | URL): Promise<void> {
   await persist(() => opfsRemove(target, false))
   entries.delete(target)
   markChanged(target)
+  markRemoved(target)
 }
 
 async function rename(from: string | URL, to: string | URL): Promise<void> {
@@ -326,6 +333,7 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
     entries.set(target, { ...entry, mtimeMs: Date.now() })
   }
   markChanged(source)
+  markRemoved(source)
   markChanged(target)
 }
 
