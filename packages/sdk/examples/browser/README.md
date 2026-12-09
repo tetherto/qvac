@@ -25,7 +25,7 @@ index page explains how to enable Vulkan; without WebGPU the engine runs on the 
 
 Models download once into the browser's private storage (OPFS) and every page reuses them. Most
 pages default to Qwen3.5 0.8B Q8_0 (about 0.8 GB). Every page except `sharded/` also lists the
-QVAC registry models a browser can load, the ones served from Hugging Face, smallest first; the
+QVAC registry models a browser can load, the ones served from Hugging Face up to 4 GB, smallest first; the
 multimodal page pairs each with its projector and the speculative page with its MTP draft head.
 Picking one fills the source fields with its `registry://` source. Every page except `kv-cache/`
 and `fit-finetune/` also takes local files: picked files are mounted in the worker with

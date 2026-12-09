@@ -3,9 +3,18 @@
 import { models } from '@qvac/sdk'
 
 // Registry models a browser can load: LLMs served over HTTPS from Hugging
-// Face. Sharded ones are left out, since every one is tens of gigabytes.
+// Face, up to MAX_BYTES per choice. Larger ones outgrow a browser's storage
+// and memory, and every sharded one is tens of gigabytes.
+const MAX_BYTES = 4e9
+
 const loadable = models
-  .filter((model) => model.addon === 'llm' && model.registrySource === 'hf' && !model.shardMetadata)
+  .filter(
+    (model) =>
+      model.addon === 'llm' &&
+      model.registrySource === 'hf' &&
+      !model.shardMetadata &&
+      model.expectedSize <= MAX_BYTES
+  )
   .sort((a, b) => a.expectedSize - b.expectedSize)
 
 const isProjector = (model) => model.name.startsWith('MMPROJ_')
@@ -44,6 +53,7 @@ export function multimodalModels() {
     )
     if (!projector) return []
     const total = model.expectedSize + projector.expectedSize
+    if (total > MAX_BYTES) return []
     return [
       {
         label: `${model.name} + ${projector.name} · ${size(total)}`,
@@ -67,6 +77,7 @@ export function mtpDraftModels() {
     )
     if (!model) return []
     const total = model.expectedSize + draft.expectedSize
+    if (total > MAX_BYTES) return []
     return [
       {
         label: `${model.name} + ${draft.name} · ${size(total)}`,
@@ -84,7 +95,7 @@ export function mtpDraftModels() {
 export function registryPicker(select, choices, onPick) {
   const none = document.createElement('option')
   none.value = ''
-  none.textContent = `Choose one of ${choices.length} registry models`
+  none.textContent = `Choose one of ${choices.length} registry models up to 4 GB`
   select.append(none)
   for (const [index, choice] of choices.entries()) {
     const option = document.createElement('option')
