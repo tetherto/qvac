@@ -469,14 +469,23 @@ test('orchestrateCompletion: a limited session’s completion keeps its place be
   let turns = 0
   async function* runTurn(inner: CompletionStreamRequest) {
     turns++
-    // A turn runs as a child of the completion, as the handler runs it.
-    await using turn = await registry.begin({
-      requestId: `${inner.requestId}-turn-${turns}`,
-      sessionId: 'L',
-      kind: 'completion',
-      parentSignal: held.signal
-    })
-    void turn
+    // Turns bind to the completion as the handler binds them: the first takes
+    // the session's place for the completion, the later ones are children.
+    const turnId = `${inner.requestId}-turn-${turns}`
+    const unbind =
+      turns === 1
+        ? registry.bindFirstTurn(turnId, 'L', held)
+        : registry.bindTransportSignal(turnId, 'L', held.signal)
+    try {
+      await using turn = await registry.begin({
+        requestId: turnId,
+        sessionId: 'L',
+        kind: 'completion'
+      })
+      void turn
+    } finally {
+      unbind()
+    }
     yield turns === 1 ? toolTurn('call-1', 'get_weather', { city: 'Tokyo' }) : contentTurn('Sunny.')
   }
   const request = baseRequest({ requestId: 'r-1', sessionId: 'L' })

@@ -268,13 +268,19 @@ export async function* orchestrateCompletion(
 
 /**
  * Registers the whole orchestrated completion as one request under its
- * `(sessionId, requestId)`. It holds one of the session's active places from
- * its first turn to its end, including while the client runs a tool, so a
- * session limit never queues or refuses it partway through. Its turns and tool
- * waits run as children of it under ids of their own: a cancel by id or by
- * model, the transport signal and a session close reach them through it. An
- * unbounded cap skips slot admission, so the entry holds none of the model's
- * completion slots; each turn takes one while it generates.
+ * `(sessionId, requestId)`. Its turns and tool waits run as children of it
+ * under ids of their own: a cancel by id or by model, the transport signal and
+ * a session close reach them through it.
+ *
+ * Under session limits the completion is one request from its first turn to
+ * its end. Its first turn is admitted under the limits like any request; the
+ * session place it takes passes to the completion when the turn ends and is
+ * held through tool waits and later turns, so a session limit never queues or
+ * refuses the completion partway through.
+ *
+ * Model slots work as without sessions: each turn takes one while it
+ * generates and queues for it like any request, and a tool wait holds none.
+ * An unbounded cap keeps the completion's own entry off the model's slots.
  */
 export function beginOrchestratedCompletion(
   request: Pick<CompletionOrchestrateRequest, 'requestId' | 'sessionId' | 'modelId'>
@@ -284,7 +290,8 @@ export function beginOrchestratedCompletion(
     sessionId: request.sessionId,
     kind: 'completion',
     modelId: request.modelId,
-    maxConcurrentPerModel: Infinity
+    maxConcurrentPerModel: Infinity,
+    placeFromFirstTurn: true
   })
 }
 
@@ -324,9 +331,13 @@ export async function* handleCompletionOrchestrate(
   const registry = getRequestRegistry()
   let turnIndex = 0
   const runTurn: RunTurn = async function* (innerRequest) {
+    const first = turnIndex === 0
     const turnId = `${completion.requestId}${CHILD_ID_SEPARATOR}turn-${turnIndex++}`
-    // The turn's begin takes the completion's signal as its parent.
-    const unbind = registry.bindTransportSignal(turnId, completion.sessionId, completion.signal)
+    // Every turn's begin takes the completion's signal as its parent; the
+    // first is also admitted under the session's limits for the completion.
+    const unbind = first
+      ? registry.bindFirstTurn(turnId, completion.sessionId, completion)
+      : registry.bindTransportSignal(turnId, completion.sessionId, completion.signal)
     try {
       yield* dispatchPluginStream<CompletionStreamRequest, CompletionStreamResponse>(
         innerRequest.modelId,

@@ -274,6 +274,82 @@ test('limits: losing a session ends its work and clears its accounting, other se
   t.is(other.signal.aborted, false)
 })
 
+// A completion with tools as the orchestrator registers it: its own entry takes
+// no place, and its first turn is admitted under the session's limits for it.
+async function completionWithFirstTurn(
+  r: ReturnType<typeof registryWith>,
+  sessionId: string,
+  modelId: string
+) {
+  const completion = await r.begin({
+    requestId: 'c',
+    sessionId,
+    kind: 'completion',
+    modelId,
+    maxConcurrentPerModel: Infinity,
+    placeFromFirstTurn: true
+  })
+  const unbind = r.bindFirstTurn('c-turn-0', sessionId, completion)
+  const firstTurn = r.begin({ requestId: 'c-turn-0', sessionId, kind: 'completion', modelId })
+  void firstTurn.then(unbind, unbind)
+  return { completion, firstTurn }
+}
+
+const reportOf = (r: ReturnType<typeof registryWith>, sessionId: string) =>
+  r.sessionRequests(sessionId).map((request) => [request.requestId, request.state])
+
+test('limits: a completion’s first turn is admitted under the session’s limits and passes its place on', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 1 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 1 })
+  const busy = await r.begin({ requestId: 'b-1', sessionId: 'B', kind: 'completion', modelId: 'm' })
+  const { completion, firstTurn } = await completionWithFirstTurn(r, 'A', 'm')
+  const turn = begun(firstTurn)
+  await settle()
+  t.is(turn.ctx, undefined, 'the first turn waits for the busy model')
+  t.alike(reportOf(r, 'A'), [['c', 'queued']], 'the completion is reported as queued')
+  t.is(r.__sessionPlacesSize(), 0, 'it holds no place while it waits')
+
+  await busy[Symbol.asyncDispose]()
+  await settle()
+  t.is(turn.ctx?.state, 'running')
+  t.alike(reportOf(r, 'A'), [['c', 'active']])
+
+  await turn.ctx?.[Symbol.asyncDispose]()
+  t.alike(
+    reportOf(r, 'A'),
+    [['c', 'active']],
+    'the completion keeps the place after its first turn'
+  )
+  const other = begun(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'embeddings' }))
+  await settle()
+  t.is(other.ctx, undefined, 'another request of the session waits for the completion’s place')
+
+  await completion[Symbol.asyncDispose]()
+  await settle()
+  t.is(other.ctx?.state, 'running', 'the place passes on when the completion ends')
+  await other.ctx?.[Symbol.asyncDispose]()
+  t.is(r.__sessionPlacesSize(), 0)
+  t.alike(reportOf(r, 'A'), [])
+})
+
+test('limits: a completion’s first turn on a busy model is refused when the session may not queue', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 2, maxQueuedRequests: 0 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 1 })
+  await using busy = await r.begin({
+    requestId: 'b-1',
+    sessionId: 'B',
+    kind: 'completion',
+    modelId: 'm'
+  })
+  const { completion, firstTurn } = await completionWithFirstTurn(r, 'A', 'm')
+  const refused = await refusal(firstTurn)
+  t.is(refused.limit, 'maxQueuedRequests')
+  t.alike(reportOf(r, 'A'), [], 'nothing of the completion is reported')
+  await completion[Symbol.asyncDispose]()
+  t.is(r.__sessionPlacesSize(), 0, 'no place is left behind')
+  t.is(busy.state, 'running')
+})
+
 test('limits: a request begun under an id bound to another request’s signal is its child', async (t) => {
   const r = registryWith({ A: { maxActiveRequests: 1, maxQueuedRequests: 0 } })
   await using parent = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'completion' })

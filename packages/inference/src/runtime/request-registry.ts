@@ -57,6 +57,14 @@ export interface BeginOpts {
    * open: the wait is the caller's time, not the model's.
    */
   waitsOnCaller?: boolean
+  /**
+   * The request is a completion with tools, which counts as one request of
+   * its session from its first turn to its end. It takes no place of its
+   * session when it begins: its first turn, bound with `bindFirstTurn`, is
+   * admitted under the session's limits like any request, and the place it
+   * took passes to this request when that turn ends.
+   */
+  placeFromFirstTurn?: boolean
 }
 
 export interface CancelByRequestId {
@@ -299,6 +307,20 @@ export interface RequestRegistry {
   ): () => void
 
   /**
+   * Make the request the caller is about to begin under `(sessionId,
+   * requestId)` the first turn of `completion`, a request begun with
+   * `placeFromFirstTurn`. The turn is cancelled with the completion, is
+   * admitted under its session's limits like a request of its own, and passes
+   * the place it took to the completion when it ends. Returns a function that
+   * removes the binding; call it once the turn has finished.
+   */
+  bindFirstTurn(
+    requestId: string,
+    sessionId: string | undefined,
+    completion: Pick<RequestContext, 'signal'>
+  ): () => void
+
+  /**
    * Put the request the caller is about to begin under `(sessionId,
    * requestId)` under `deadline`. Dispatch binds it before running the
    * handler. The registry starts and stops the clock's timers as the request
@@ -340,6 +362,15 @@ interface RegistryEntry {
   topLevel: boolean
   /** Holds one of its session's active places; released in `disposeEntry`. */
   holdsPlace: boolean
+  /**
+   * A `placeFromFirstTurn` request whose first turn has not yet passed it a
+   * place. The usage report leaves it out and shows that turn in its stead.
+   */
+  awaitingPlace: boolean
+  /** The `placeFromFirstTurn` request this first turn passes its place to. */
+  passesPlaceTo: RegistryEntry | undefined
+  /** The request id the usage report shows for this request. */
+  reportedId: string
   controller: AbortController
   scope: DisposableScope
   /**
@@ -457,6 +488,8 @@ interface SlotWaiter {
   arrival: number
   /** Started by a caller rather than by the engine inside another request. */
   topLevel: boolean
+  /** The request id the usage report shows for this waiter. */
+  reportedId: string
   /**
    * Takes one of its session's active places when granted, and is passed over
    * while the session has `maxActive` of them.
@@ -595,7 +628,10 @@ export function createRequestRegistry(options?: {
   // The signals of registered requests. A begin whose parent signal is one of
   // them is the engine's own work inside that request: it counts under the
   // request, so a session limit never makes it wait for its parent's place.
-  const entrySignals = new WeakSet<object>()
+  const entryBySignal = new WeakMap<object, RegistryEntry>()
+  // First turns bound with `bindFirstTurn`, by registry key, to the completion
+  // each passes its place to.
+  const firstTurns = new Map<string, RegistryEntry>()
   // Active places each limited session holds: requests admitted under its
   // limits whose teardown has not finished.
   const sessionPlaces = new Map<string, number>()
@@ -826,7 +862,8 @@ export function createRequestRegistry(options?: {
     registryKey: string,
     deadline: DeadlineClock | undefined,
     gate: SessionGate | undefined,
-    topLevel: boolean
+    topLevel: boolean,
+    reportedId: string
   ): Promise<{ slotKey: string | undefined; exclusive: boolean; place: boolean }> {
     // A parent (process-shutdown) signal that's already aborted: don't
     // queue behind live work that may never drain — let begin() proceed
@@ -936,6 +973,7 @@ export function createRequestRegistry(options?: {
           enqueuedAt: Date.now(),
           arrival: waiterArrivals++,
           topLevel,
+          reportedId,
           gate,
           resolve,
           reject,
@@ -1060,7 +1098,17 @@ export function createRequestRegistry(options?: {
       // guarantees the slot is freed even if a deferred cleanup throws,
       // otherwise a throwing teardown would strand the queue forever.
       if (entry.slotKey !== undefined) releaseSlot(entry.slotKey, entry.exclusive)
-      if (entry.holdsPlace) releasePlace(entry.ctx.sessionId)
+      if (entry.holdsPlace) {
+        // A completion's first turn hands its place to the completion, which
+        // keeps it to its end; the session's count does not change.
+        const completion = entry.passesPlaceTo
+        if (completion?.awaitingPlace && !completion.disposing) {
+          completion.awaitingPlace = false
+          completion.holdsPlace = true
+        } else {
+          releasePlace(entry.ctx.sessionId)
+        }
+      }
       disposingEntries.delete(entry)
       // The id is free for reuse only now that native teardown is complete.
       disposingIds.delete(entry.ctx.registryKey)
@@ -1090,6 +1138,22 @@ export function createRequestRegistry(options?: {
     transportSignals.set(registryKey, signal)
     return () => {
       if (transportSignals.get(registryKey) === signal) transportSignals.delete(registryKey)
+    }
+  }
+
+  function bindFirstTurn(
+    requestId: string,
+    sessionId: string | undefined,
+    completion: Pick<RequestContext, 'signal'>
+  ): () => void {
+    const registryKey = requestRegistryKey(sessionId ?? OWNER_SESSION_ID, requestId)
+    const target = entryBySignal.get(completion.signal)
+    const unbindSignal = bindTransportSignal(requestId, sessionId, completion.signal)
+    if (!target || firstTurns.has(registryKey) || idInUse(registryKey)) return unbindSignal
+    firstTurns.set(registryKey, target)
+    return () => {
+      unbindSignal()
+      if (firstTurns.get(registryKey) === target) firstTurns.delete(registryKey)
     }
   }
 
@@ -1173,8 +1237,17 @@ export function createRequestRegistry(options?: {
     // on overflow / queue-depth cap / timeout).
     // A parent bound to the id (see `bindTransportSignal`) counts like one
     // passed in: a request begun under another request's signal is its child.
-    const topLevel = !(opts.parentSignal !== undefined && entrySignals.has(opts.parentSignal))
-    const gate = sessionId !== OWNER_SESSION_ID && topLevel ? gateOf(sessionId) : undefined
+    // A completion's first turn (see `bindFirstTurn`) is the exception: it is
+    // admitted under its session's limits for the completion, which takes
+    // none of its own.
+    const firstTurnOf = firstTurns.get(registryKey)
+    const passesPlaceTo = firstTurnOf?.awaitingPlace ? firstTurnOf : undefined
+    const topLevel =
+      passesPlaceTo !== undefined ||
+      !(opts.parentSignal !== undefined && entryBySignal.has(opts.parentSignal))
+    const sessionGate = sessionId !== OWNER_SESSION_ID ? gateOf(sessionId) : undefined
+    const gate = topLevel && !opts.placeFromFirstTurn ? sessionGate : undefined
+    const reportedId = passesPlaceTo?.ctx.requestId ?? opts.requestId
     let slotKey: string | undefined
     let exclusive = false
     let holdsPlace = false
@@ -1183,7 +1256,15 @@ export function createRequestRegistry(options?: {
       // and observers still see the request registered on the same tick.
       let acquired: { slotKey: string | undefined; exclusive: boolean; place: boolean }
       try {
-        acquired = await acquireSlot(opts, sessionId, registryKey, deadline, gate, topLevel)
+        acquired = await acquireSlot(
+          opts,
+          sessionId,
+          registryKey,
+          deadline,
+          gate,
+          topLevel,
+          reportedId
+        )
       } catch (err) {
         settlePending()
         throw err
@@ -1261,6 +1342,11 @@ export function createRequestRegistry(options?: {
       ctx,
       topLevel,
       holdsPlace,
+      // Only a session with limits has a place to pass; elsewhere the
+      // completion is reported from its begin, like any request.
+      awaitingPlace: opts.placeFromFirstTurn === true && sessionGate !== undefined,
+      passesPlaceTo,
+      reportedId,
       controller,
       scope,
       detachParent,
@@ -1273,7 +1359,7 @@ export function createRequestRegistry(options?: {
       deadline
     }
     entries.set(registryKey, entry)
-    entrySignals.add(controller.signal)
+    entryBySignal.set(controller.signal, entry)
     settlePending()
     logLifecycle('begin', ctx)
     if (deadline) {
@@ -1339,7 +1425,7 @@ export function createRequestRegistry(options?: {
     for (const { waiter } of waitersById.values()) {
       if (waiter.sessionId !== sessionId || !waiter.topLevel) continue
       snapshots.push({
-        requestId: waiter.requestId,
+        requestId: waiter.reportedId,
         kind: waiter.kind,
         modelId: waiter.modelId,
         state: 'queued',
@@ -1348,8 +1434,12 @@ export function createRequestRegistry(options?: {
     }
     for (const entry of [...entries.values(), ...disposingEntries]) {
       if (entry.ctx.sessionId !== sessionId || !entry.topLevel) continue
+      // A completion shows as its first turn until that turn passes it its
+      // place, and as itself after; never both.
+      if (entry.awaitingPlace) continue
+      if (entry.passesPlaceTo && !entry.passesPlaceTo.awaitingPlace) continue
       snapshots.push({
-        requestId: entry.ctx.requestId,
+        requestId: entry.reportedId,
         kind: entry.ctx.kind,
         modelId: entry.ctx.modelId,
         state: 'active',
@@ -1554,6 +1644,7 @@ export function createRequestRegistry(options?: {
     end,
     policy,
     bindTransportSignal,
+    bindFirstTurn,
     bindDeadline,
     // Test-only: lets the registry race tests assert the bound
     // invariants on the internal "cancelled-before-begin" set without
