@@ -80,6 +80,8 @@ export {
   mintSessionToken,
   type SessionTokenOptions,
   type SessionAccess,
+  getSessionUsage,
+  type SessionUsageReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
