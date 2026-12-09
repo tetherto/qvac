@@ -1,10 +1,81 @@
-# Convert RTMDet-Ins-m to GGUF
+# RTMDet-M Instance Segmentation (COCO)
 
-The converter takes the 80-class COCO instance segmentation checkpoint from
-LibreYOLO. Its [model card](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/blob/db50eb6ea02341d0a3708ff3e71f93f59d07b83c/README.md)
-identifies the exact OpenMMLab source checkpoint, its SHA-256, and the Apache-2.0
-license. LibreYOLO retains the upstream EMA parameters and repackages the
-state dictionary. The converter verifies the input SHA-256 before deserialization.
+RTMDet-Ins-m is OpenMMLab's medium-size YOLO-style object detector with
+instance segmentation. Give it a photo of two people riding bicycles and it
+can identify each person and bicycle separately. It draws a rectangle around
+each object and returns a pixel mask that follows its outline. It fills the
+same role as a COCO-trained YOLO segmentation model such as YOLO26m-seg.
+[RTMDet paper](https://arxiv.org/abs/2212.07784) · [YOLO segmentation guide](https://docs.ultralytics.com/tasks/segment/)
+
+## What inference returns
+
+`infer()` returns the original image `width` and `height` and an `instances`
+array sorted from highest to lowest score. Every returned instance has all
+four fields.
+
+| Field | What it means |
+| --- | --- |
+| `classId` | A zero-based index into the 80 COCO class names. |
+| `score` | Confidence in the predicted class, from 0 to 1. |
+| `box` | A `Float32Array` with `[left, top, right, bottom]` in original image pixels. |
+| `mask` | A `Uint8Array` with one bit per original image pixel. A set bit marks a pixel predicted to belong to this object. |
+
+The mask covers the full image and is packed row by row. The first pixel
+uses the lowest bit of the first byte. Every returned object has a mask
+buffer, which can contain zero set bits. Images with no retained detections
+return an empty `instances` array.
+
+`classId` runs from 0 to 79. For example, 0 is `person`, 1 is `bicycle`, 2 is
+`car`, and 16 is `dog`. Use the position in the `classes` tuple as the class
+index when displaying labels. COCO's annotation files use a separate set of
+category IDs. [Complete class order used by the checkpoint](https://github.com/open-mmlab/mmdetection/blob/cfd5d3a985b0249de009b67d04f37263e11cdf3d/mmdet/datasets/coco.py#L18-L31)
+
+## Run instance segmentation
+
+The addon accepts JPEG, PNG, or packed RGB with
+`rawRgb: { width, height, channels: 3 }`. The image limit is 2,073,600 pixels
+and 4,096 pixels on either side. Use `scoreThreshold` to filter results
+(default 0.05) and `maxInstances` to cap the result count (default 100).
+
+```js
+const { RtmDetIns } = require('@qvac/classification-ggml')
+const model = new RtmDetIns({ modelPath: 'rtmdet-ins-m-coco-f16.gguf' })
+await model.load()
+try {
+  const { width, height, instances } = await model.infer(imageBytes)
+  const instance = instances[0]
+  if (instance) {
+    const x = Math.floor(width / 2)
+    const y = Math.floor(height / 2)
+    const pixel = y * width + x
+    const inside = (instance.mask[pixel >> 3] & (1 << (pixel & 7))) !== 0
+    console.log(instance.classId, instance.score, [...instance.box], inside)
+  }
+} finally {
+  await model.destroy()
+}
+```
+
+## Performance
+
+On a Windows laptop with an Intel Core Ultra 7 155H, the original checkpoint
+in PyTorch FP32 took 391–411 ms per image. QVAC's FP16 GGML port took
+988–991 ms on the same CPU and 77–79 ms on an RTX 4050 Laptop GPU with CUDA.
+These are warmed median times for two synthetic images, with eight CPU
+threads and up to three returned masks. The GPU measurements cover QVAC.
+
+Use an available GPU backend when latency matters. If CPU speed matters,
+profile convolution and mask generation separately. The results can guide
+whether to optimize the convolution path, reduce the number of decoded
+masks, or test weight-only INT8. Compare box and mask accuracy on COCO
+val2017 before choosing a lower-precision variant.
+
+## Convert the checkpoint to GGUF
+
+The converter takes the official COCO checkpoint repackaged by LibreYOLO.
+Its model card identifies the OpenMMLab source checkpoint, SHA-256, and
+Apache-2.0 license. The converter checks the input SHA-256 before loading it.
+[Checkpoint model card](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg)
 
 Download `LibreRTMDetm-seg.pt` from the
 [pinned release](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c).
@@ -12,7 +83,7 @@ Use Python 3.11 or newer with CPU PyTorch, NumPy, and `gguf` installed. Run the
 converter from `packages/classification-ggml`.
 
 ```sh
-python scripts/convert-rtmdet-ins.py LibreRTMDetm-seg.pt rtmdet-ins-m-f16.gguf
+python scripts/convert-rtmdet-ins.py LibreRTMDetm-seg.pt rtmdet-ins-m-coco-f16.gguf
 ```
 
 The converter folds batch normalization into convolution weights and biases.
@@ -23,31 +94,7 @@ revision, image size, class count, and tensor format version. Keep the
 [license and notices](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c)
 with any redistributed conversion.
 
-## Run instance segmentation
-
-```js
-const { RtmDetIns } = require('@qvac/classification-ggml')
-const model = new RtmDetIns({ modelPath: 'rtmdet-ins-m-f16.gguf' })
-await model.load()
-try {
-  const { width, instances } = await model.infer(jpegBytes)
-  if (instances.length > 0) {
-    const pixel = 10 * width + 10
-    const inside = (instances[0].mask[pixel >> 3] & (1 << (pixel & 7))) !== 0
-  }
-} finally {
-  await model.destroy()
-}
-```
-
-`infer()` accepts JPEG, PNG, or packed RGB with `rawRgb: { width, height, channels: 3 }`. Images
-may have up to 2,073,600 pixels and sides up to 4,096 pixels. The result
-contains the original dimensions and up to 100 instances, ordered by score.
-Each instance has a zero-based COCO class ID, a confidence score, a box in
-original image coordinates, and a row-major bit-packed mask. The lowest bit
-in each byte holds the first pixel. The addon loads the FP16 conversion.
-
 The desktop integration test zero-fills a GGUF prefix with synthetic
 weights and three test biases. Regenerate the prefix with
-`python test/fixtures/generate-rtmdet-ins-fixture.py rtmdet-ins-m-f16.gguf`.
+`python test/fixtures/generate-rtmdet-ins-fixture.py rtmdet-ins-m-coco-f16.gguf`.
 The generator takes tensor names and shapes from the conversion.
