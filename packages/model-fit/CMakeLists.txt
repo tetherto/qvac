@@ -42,6 +42,25 @@ qvac_addon_finalize(${model-fit})
 if(BUILD_TESTING)
   enable_testing()
 
+  # Exercise the public/native JS entry points in isolated Bare processes,
+  # with a library that records any load from the caller's directory.
+  add_library(model-fit-backend-marker SHARED test/fixtures/backend-load-marker.c)
+  set_target_properties(model-fit-backend-marker PROPERTIES
+    OUTPUT_NAME "qvac-ggml-cpu-backends-dir-test"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-fixtures"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-fixtures")
+  add_executable(model-fit-backend-control test/fixtures/backend-load-control.c)
+  target_link_libraries(model-fit-backend-control PRIVATE ${CMAKE_DL_LIBS})
+  find_program(MODEL_FIT_NODE_EXECUTABLE NAMES node REQUIRED)
+  add_test(NAME ModelFitBackendsDirIsolation
+    COMMAND "${MODEL_FIT_NODE_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/test/node/backends-dir-isolation.cjs"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "$<TARGET_FILE:${model-fit}_module>"
+      "$<TARGET_FILE:model-fit-backend-marker>"
+      "$<TARGET_FILE:model-fit-backend-control>")
+  set_tests_properties(ModelFitBackendsDirIsolation PROPERTIES TIMEOUT 660)
+
   add_executable(
     model-fit-context-test
     test/unit/FitResultContext.test.cpp

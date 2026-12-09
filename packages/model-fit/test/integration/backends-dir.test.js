@@ -7,6 +7,8 @@ const path = require('bare-path')
 const { fitParams, fitParamsAsync } = require('../..')
 const { paramsFit, paramsFitAsync } = require('../../binding')
 
+// ModelFitBackendsDirIsolation (CTest) checks actual library loads in fresh
+// processes; this shared desktop/mobile test also covers directory validation.
 test('legacy backend directories are ignored by public and native fit entry points', async (t) => {
   const directory = fs.mkdtempSync(
     path.join(global.testDir || process.cwd(), 'model-fit-backends-')
