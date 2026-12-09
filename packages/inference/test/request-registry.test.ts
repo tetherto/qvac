@@ -1826,3 +1826,21 @@ test('reserve: only the holder begins a reserved id; another request with it is 
   t.ok(owner.signal.aborted, 'the holder still gets the recorded cancel')
   await owner[Symbol.asyncDispose]()
 })
+
+test("reserve: another request's transport signal on a reserved id does not cancel it", async (t) => {
+  const r = createRequestRegistry()
+  const reservation = r.reserve({ requestId: 'held', modelId: 'm', kind: 'finetune' })
+  // The other request is still in flight when the reserved one begins.
+  const other = new AbortController()
+  const unbind = r.bindTransportSignal('held', undefined, other.signal)
+  const ctx = await r.begin({
+    requestId: 'held',
+    reservation: reservation.token,
+    modelId: 'm',
+    kind: 'finetune'
+  })
+  other.abort(new Error('the other connection ended'))
+  t.absent(ctx.signal.aborted, 'the reserved request still runs')
+  unbind()
+  await ctx[Symbol.asyncDispose]()
+})
