@@ -151,16 +151,16 @@ function withWebCrypto<T>(fn: () => T): T {
 }
 let getDirectoryCalls = 0
 let failNextGetDirectory = true
-;(globalThis as { navigator?: unknown }).navigator = {
-  storage: {
-    getDirectory: async () => {
-      getDirectoryCalls++
-      if (failNextGetDirectory) {
-        failNextGetDirectory = false
-        throw new Error('temporary OPFS initialization failure')
-      }
-      return root
+// Other browser suites in this process add to the same navigator.
+const testNavigator = ((globalThis as { navigator?: { storage?: unknown } }).navigator ??= {})
+testNavigator.storage = {
+  getDirectory: async () => {
+    getDirectoryCalls++
+    if (failNextGetDirectory) {
+      failNextGetDirectory = false
+      throw new Error('temporary OPFS initialization failure')
     }
+    return root
   }
 }
 
