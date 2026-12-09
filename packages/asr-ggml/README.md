@@ -217,6 +217,55 @@ npm test
 Building from source needs CMake, a C++20 compiler and vcpkg; see
 [Development](docs/development.md) for the prerequisites, tests and benchmarks.
 
+### Experimental speech conversation build
+
+Configure a separate `bare-make` build with `-D ASR_BUILD_CONVERSATION=ON` to
+include Fabric's speech-to-speech engine in the ASR prebuild. Use the
+`@qvac/fabric` headers and host prebuild from the same package release.
+
+Run `bare test/integration/conversation-binding.test.js` from this package with
+`QVAC_ASR_CONVERSATION_ADDON` set to the absolute path of the resulting
+`.bare` file. On Windows, set `QVAC_FABRIC_BACKENDS_DIR` to a directory
+containing only the Fabric CPU backend DLLs before starting Bare. The
+prototype rejects a loaded Vulkan device because the LLM can schedule
+Vulkan work even with zero GPU layers. For a CPU round trip, set the following
+variables to local files.
+
+| Variable | Input |
+| --- | --- |
+| `QVAC_ASR_CONVERSATION_ASR` | TranscribePsy EU GGUF |
+| `QVAC_ASR_CONVERSATION_LLM` | BotPsy 0.8B GGUF |
+| `QVAC_ASR_CONVERSATION_TTS` | Supertonic 3 GGUF |
+| `QVAC_ASR_CONVERSATION_PCM` | Raw mono 16 kHz float32 little-endian speech, up to 30 seconds |
+
+The experimental native verb `runConversationTurn()` accepts a recorded turn
+and returns its transcript, reply, and synthesized PCM. This build flag is
+off by default. Recorded requests accept an ordinary `Float32Array` and
+reject additional requests while one recorded turn is pending.
+
+Build with `-D ASR_CONVERSATION_TEST_HOOKS=ON` to run the simulated interruption
+and delayed-startup lifecycle tests. On Windows, set
+`QVAC_ASR_CONVERSATION_VULKAN_DLL` to the path of the Fabric Vulkan backend DLL
+to also verify that the CPU override wins when Vulkan is visible in the
+working directory.
+
+#### Talk through the JavaScript binding
+
+With the addon, model and backend variables from the setup above, run
+`bare examples/conversation-mic.js`. Wait for **Ready. Listening now.**, then
+speak and pause. The addon detects the end of your turn and plays the reply
+as it is synthesized. Start speaking during a reply to interrupt it.
+The models and conversation history stay loaded until you press Ctrl+C.
+
+The live session uses the default microphone and speakers. Set
+`QVAC_ASR_CONVERSATION_CAPTURE_DEVICE` and `QVAC_ASR_CONVERSATION_PLAYBACK_DEVICE`
+to select by numeric index. Set `QVAC_ASR_CONVERSATION_VAD` to a local Silero
+GGML model to improve speech detection in noisy environments.
+
+For a separate recorded-audio smoke test, run
+`bare examples/conversation-mic.js --file speech.wav` with `ffmpeg` and
+`ffplay` on PATH. The input must be a local file.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

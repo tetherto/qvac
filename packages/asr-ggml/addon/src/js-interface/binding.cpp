@@ -6,6 +6,10 @@
 #include "src/addon/AddonJs.hpp"
 #include "src/addon/StreamingSessionRegistry.hpp"
 
+#ifdef QVAC_ASR_CONVERSATION
+#include "ConversationBinding.hpp"
+#endif
+
 namespace {
 void atexitCleanup() {
   // Abortive teardown for every surviving streaming session (both engines):
@@ -53,6 +57,15 @@ auto qvac_asr_ggml_exports(js_env_t* env, js_value_t* exports)
   V("destroyInstance", qvac::asrggml::addon_js::destroyInstanceWithStreaming)
   V("setLogger", qvac_lib_inference_addon_cpp::JsInterface::setLogger)
   V("releaseLogger", qvac_lib_inference_addon_cpp::JsInterface::releaseLogger)
+#ifdef QVAC_ASR_CONVERSATION
+  V("runConversationTurn", qvac::asrggml::runConversationTurn)
+  V("openLiveConversation", qvac::asrggml::openLiveConversation)
+  V("pollLiveConversation", qvac::asrggml::pollLiveConversation)
+  V("stopLiveConversation", qvac::asrggml::stopLiveConversation)
+#ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+  V("testLiveConversationInterruption", qvac::asrggml::testLiveConversationInterruption)
+#endif
+#endif
 #undef V
 
   return exports;

@@ -1,0 +1,306 @@
+'use strict'
+
+const fs = require('bare-fs')
+const path = require('bare-path')
+const process = require('bare-process')
+const { spawn } = require('bare-subprocess')
+const test = require('brittle')
+
+const { env } = process
+const addonPath = env.QVAC_ASR_CONVERSATION_ADDON
+if (!addonPath) {
+  throw new Error('Set QVAC_ASR_CONVERSATION_ADDON to the conversation-enabled .bare file')
+}
+
+require('@qvac/fabric')
+const {
+  runConversationTurn,
+  openLiveConversation,
+  pollLiveConversation,
+  stopLiveConversation,
+  testLiveConversationInterruption
+} = require.addon(addonPath)
+
+const sampleRate = 16000
+const modelPaths = {
+  asrModelPath: env.QVAC_ASR_CONVERSATION_ASR,
+  llmModelPath: env.QVAC_ASR_CONVERSATION_LLM,
+  ttsModelPath: env.QVAC_ASR_CONVERSATION_TTS
+}
+const expectVulkan = env.QVAC_ASR_CONVERSATION_EXPECT_VULKAN === '1'
+
+test('conversation validates input before loading models', (t) => {
+  t.exception(() => runConversationTurn(), /conversation options/)
+  t.exception(() => runConversationTurn({ pcm: new Uint8Array(1) }), /float32array/)
+  t.exception(() => runConversationTurn({ pcm: new Float32Array(0) }), /utterance limit/)
+  t.exception(
+    () => runConversationTurn({ pcm: new Float32Array(sampleRate * 30 + 1) }),
+    /utterance limit/
+  )
+  t.exception(() => runConversationTurn({ pcm: Float32Array.of(NaN) }), /finite samples/)
+  t.exception(
+    () => runConversationTurn({ pcm: new Float32Array(new SharedArrayBuffer(4)) }),
+    /cannot use a SharedArrayBuffer/
+  )
+  t.exception(
+    () => runConversationTurn({ pcm: new Float32Array(1), asrModelPath: '' }),
+    /asrModelPath/
+  )
+})
+
+function requestWithMissingModels() {
+  const missingPath = `${addonPath}.missing.gguf`
+  return {
+    asrModelPath: missingPath,
+    llmModelPath: missingPath,
+    ttsModelPath: missingPath,
+    pcm: new Float32Array(1)
+  }
+}
+
+test(
+  'conversation reports model load failure asynchronously',
+  { skip: expectVulkan },
+  async (t) => {
+    await t.exception(runConversationTurn(requestWithMissingModels()), /failed to load GGUF/)
+  }
+)
+
+test(
+  'recorded conversation allows only one pending model load',
+  { skip: expectVulkan },
+  async (t) => {
+    const request = requestWithMissingModels()
+    const first = runConversationTurn(request)
+    t.exception(() => runConversationTurn(request), /already running/)
+    await t.exception(first, /failed to load GGUF/)
+    await t.exception(runConversationTurn(request), /failed to load GGUF/, 'releases the slot')
+  }
+)
+
+test('conversation rejects Windows Vulkan before inference', { skip: !expectVulkan }, async (t) => {
+  await t.exception(
+    runConversationTurn(requestWithMissingModels()),
+    /requires Fabric without Vulkan/
+  )
+})
+
+const inputPath = env.QVAC_ASR_CONVERSATION_PCM
+const fixtures = inputPath && Object.values(modelPaths).every(Boolean)
+const fixtureOptions = { skip: !fixtures || expectVulkan, timeout: 120_000 }
+
+async function collectLiveEvents(session, onEvent = () => {}, timeout = 10_000) {
+  const deadline = Date.now() + timeout
+  const collected = []
+  try {
+    while (Date.now() < deadline) {
+      const { events, done } = pollLiveConversation(session)
+      for (const line of events) {
+        const event = JSON.parse(line)
+        collected.push(event)
+        onEvent(event)
+      }
+      if (done) return collected
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    throw new Error('Live conversation did not finish in time')
+  } finally {
+    stopLiveConversation(session)
+  }
+}
+
+test('live conversation validates device indices and handles', (t) => {
+  t.exception(
+    () => openLiveConversation({ ...requestWithMissingModels(), captureDevice: 0.5 }),
+    /captureDevice must be a device index/
+  )
+  t.exception(() => pollLiveConversation({}), /live conversation handle/)
+  t.exception(() => stopLiveConversation({}), /live conversation handle/)
+})
+
+test('live conversation emits startup failure and closes', { skip: expectVulkan }, async (t) => {
+  const session = openLiveConversation(requestWithMissingModels())
+  const events = await collectLiveEvents(session)
+  t.alike(
+    events.map((event) => event.state),
+    ['loading', 'error', 'stopped']
+  )
+  t.ok(/failed to load GGUF/.test(events[1].message))
+  t.alike(pollLiveConversation(session), { events: [], done: true })
+})
+
+test(
+  'dropping a live session during model loading leaves JS timers responsive',
+  { skip: !testLiveConversationInterruption },
+  async (t) => {
+    const result = await runBare(
+      ['--expose-gc', path.join(__dirname, 'fixtures', 'conversation-finalizer-probe.js')],
+      { timeout: 10_000 }
+    )
+    t.is(result.status, 0, result.stderr || 'timer remained responsive after collection')
+  }
+)
+
+test(
+  'live conversation stops interrupted playback and answers the next utterance',
+  { skip: !testLiveConversationInterruption },
+  (t) => {
+    const events = testLiveConversationInterruption().trim().split('\n').map(JSON.parse)
+    const turns = events.filter((event) => event.type === 'turn_end')
+    t.alike(
+      turns.map((event) => event.interrupted),
+      [true, false]
+    )
+    t.alike(
+      turns.map((event) => event.history_messages),
+      [3, 5]
+    )
+    t.ok(
+      events.some(
+        (event) => event.type === 'assistant_text' && event.turn === 2 && /four/.test(event.text)
+      )
+    )
+  }
+)
+
+test(
+  'live conversation opens the microphone and stops on request',
+  { ...fixtureOptions, skip: fixtureOptions.skip || env.QVAC_ASR_CONVERSATION_TEST_MIC !== '1' },
+  async (t) => {
+    const session = openLiveConversation(modelPaths)
+    const events = await collectLiveEvents(
+      session,
+      (event) => {
+        if (event.state === 'listening') stopLiveConversation(session)
+      },
+      60_000
+    )
+    t.absent(events.find((event) => event.state === 'error'))
+    t.ok(events.find((event) => event.state === 'listening' && event.microphone_active))
+    t.is(events.at(-1).state, 'stopped')
+    t.is(events.at(-1).microphone_active, false)
+  }
+)
+
+test('conversation returns text and reply PCM for a recorded turn', fixtureOptions, async (t) => {
+  const bytes = fs.readFileSync(inputPath)
+  const pcm = new Float32Array(bytes.length / Float32Array.BYTES_PER_ELEMENT)
+  for (let i = 0; i < pcm.length; i++) {
+    pcm[i] = bytes.readFloatLE(i * Float32Array.BYTES_PER_ELEMENT)
+  }
+
+  const result = await runConversationTurn({ ...modelPaths, pcm })
+  t.ok(result.transcript.trim().length > 0, 'transcribed audio')
+  t.ok(result.reply.trim().length > 0, 'generated a response')
+  t.ok(result.sampleRate > 0, 'reported the reply sample rate')
+  t.ok(result.pcm instanceof Float32Array, 'returned float PCM')
+  t.ok(
+    result.pcm.some((sample) => Math.abs(sample) > 0),
+    'synthesized audible PCM'
+  )
+})
+
+test('conversation returns empty output for silence', fixtureOptions, async (t) => {
+  const result = await runConversationTurn({ ...modelPaths, pcm: new Float32Array(sampleRate) })
+  t.is(result.transcript, '')
+  t.is(result.reply, '')
+  t.is(result.sampleRate, 0)
+  t.alike(result.pcm, new Float32Array(0))
+})
+
+const demoInput = env.QVAC_ASR_CONVERSATION_DEMO_WAV
+const DEMO_TIMEOUT_MS = 90_000
+
+function runBare(args, { timeout = DEMO_TIMEOUT_MS, cwd, childEnv = env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, {
+      cwd,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, timeout)
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk
+    })
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk
+    })
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (status) => {
+      clearTimeout(timer)
+      if (timedOut) reject(new Error('Bare child timed out and was terminated'))
+      else resolve({ status, stdout, stderr })
+    })
+  })
+}
+
+test('JavaScript conversation demo rejects a remote input URL', async (t) => {
+  const result = await runBare([
+    'examples/conversation-mic.js',
+    '--file',
+    'https://example.invalid/speech.wav'
+  ])
+  t.is(result.status, 1)
+  t.ok(result.stderr.includes('--file requires a local audio file'))
+})
+
+test('conversation test child is terminated on timeout', async (t) => {
+  await t.exception(
+    runBare(['-e', 'setInterval(() => {}, 1000)'], { timeout: 250 }),
+    /timed out and was terminated/
+  )
+})
+
+const vulkanDll = env.QVAC_ASR_CONVERSATION_VULKAN_DLL
+test(
+  'Fabric CPU override beats Vulkan in the default search directory',
+  {
+    skip:
+      process.platform !== 'win32' ||
+      !vulkanDll ||
+      !modelPaths.asrModelPath ||
+      !env.QVAC_FABRIC_BACKENDS_DIR ||
+      expectVulkan
+  },
+  async (t) => {
+    const cwd = fs.mkdtempSync(path.join(process.cwd(), 'build', 'conversation-vulkan-'))
+    const visibleDll = path.join(cwd, path.basename(vulkanDll))
+    try {
+      fs.copyFileSync(vulkanDll, visibleDll)
+      for (const mode of ['recorded', 'live']) {
+        const result = await runBare(
+          [path.join(__dirname, 'fixtures', 'conversation-backend-probe.js'), mode],
+          { cwd, childEnv: { ...env, QVAC_ASR_CONVERSATION_ADDON: path.resolve(addonPath) } }
+        )
+        t.is(result.status, 0, result.status === 0 ? mode : result.stderr)
+      }
+    } finally {
+      if (fs.existsSync(visibleDll)) fs.unlinkSync(visibleDll)
+      fs.rmdirSync(cwd)
+    }
+  }
+)
+
+test(
+  'JavaScript conversation demo prints and plays a reply',
+  { ...fixtureOptions, skip: fixtureOptions.skip || !demoInput },
+  async (t) => {
+    const result = await runBare(['examples/conversation-mic.js', '--file', demoInput], {
+      childEnv: { ...env, SDL_AUDIODRIVER: 'dummy' }
+    })
+    t.is(result.status, 0)
+    t.ok(/^You: \S/m.test(result.stdout?.toString()), 'printed the transcript')
+    t.ok(/^Assistant: \S/m.test(result.stdout?.toString()), 'printed the reply')
+  }
+)

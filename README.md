@@ -318,6 +318,9 @@ We welcome contributions! Feel free to open a pull request, report bugs, or shar
 
 See [CONTRIBUTING](./CONTRIBUTING.md) for details.
 
+To talk to Fabric's speech-to-speech pipeline through JavaScript, see the
+[experimental ASR microphone demo](packages/asr-ggml/README.md#talk-through-the-javascript-binding).
+
 ## Banners and badges
 
 Built something with QVAC? Add a badge to your README to show it and help others discover QVAC:
