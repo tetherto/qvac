@@ -160,6 +160,7 @@ safeTest(
       })
       await response.await()
       t.ok(response.stats.generatedTokens > 0, 'immediate inference is admitted')
+      t.is(model._jobSinks.size, 0, 'completed jobs release their event routes')
     } finally {
       await model.unload().catch(() => {})
       cleanupCheckpoints(params.checkpointSaveDir)
