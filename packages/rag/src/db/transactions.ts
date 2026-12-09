@@ -23,6 +23,32 @@ export async function withTransaction<T>(
   })
 }
 
+// Clears every block the current tree no longer references. It holds the write
+// queue, so no commit lands while the blocks are being told apart.
+export async function clearUnlinked(db: HyperDBInstance): Promise<void> {
+  await exclusive(db, async () => {
+    const core = db.core
+    if (!core || core.closing || core.closed) {
+      throw new QvacErrorRAG({
+        code: ERR_CODES.DB_OPERATION_FAILED,
+        adds: 'the Corestore was closed before the RAG'
+      })
+    }
+    const bee = db.db
+    if (typeof bee?.clearUnlinked !== 'function') {
+      throw new QvacErrorRAG({
+        code: ERR_CODES.DB_OPERATION_FAILED,
+        adds: 'the installed hyperbee cannot clear unlinked blocks'
+      })
+    }
+    try {
+      await bee.clearUnlinked()
+    } catch (error) {
+      throw toRagError(error)
+    }
+  })
+}
+
 // hyperdb's exclusiveTransaction() keeps its write lock when the transaction
 // can't start, as on a core the host has closed, and every later write and
 // close() waits on it forever. Writes queue here first, so the lock is free

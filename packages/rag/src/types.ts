@@ -136,6 +136,12 @@ export interface SnapshotErrorEvent {
   error: unknown
 }
 
+export interface CompactParams {
+  // Also compacts the Corestore's storage once the last RAG on it closes, which
+  // is what returns the disk space. It covers every core in the Corestore.
+  storage?: boolean
+}
+
 export interface IndexStatusParams {
   namespace: string
 }
@@ -480,5 +486,8 @@ export interface Rag {
   listNamespaces(): Promise<NamespaceSummary[]>
   dropNamespace(params: DropNamespaceParams): Promise<DropNamespaceResult>
   indexStatus(params: IndexStatusParams): Promise<IndexStatus>
+  // Clears the blocks of replaced and deleted rows. Other writes wait for it.
+  // A store that has been compacted can no longer be replicated to a peer.
+  compact(params?: CompactParams): Promise<void>
   scoped(scope: SearchScope): ScopedRag
 }

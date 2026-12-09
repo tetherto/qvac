@@ -235,6 +235,22 @@ Returns one of:
 
 ---
 
+## `rag.compact([options])`
+
+Clear the storage that replaced and deleted documents left behind. The store is append-only, so it grows with every re-ingest and delete until this is called.
+
+Returns nothing. Reads and search return the same results before and after.
+
+| Option | Type | Description |
+|---|---|---|
+| `storage` | `boolean` | Optional. Also compact the Corestore's storage when the last RAG on the store closes. Default `false`. |
+
+- Clearing alone does not shrink the files on disk. With `storage: true` the space is returned when the last RAG on the store closes, while the Corestore is still open. That close compacts the whole Corestore, so it takes longer on a store that also holds other data.
+- Writes wait while it runs, and so does an `exportNamespace` that is starting; searches and reads do not. Its time grows with the number of writes the store has seen.
+- A compacted store can no longer be replicated to another peer. `exportNamespace` and `importNamespace` still work.
+
+---
+
 ## `rag.scoped(scope)`
 
 Create a scoped handle that restricts operations to a subset of documents.
