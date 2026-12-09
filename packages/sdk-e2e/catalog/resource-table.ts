@@ -75,28 +75,20 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { verbosity: 0, ctxSize: 2048 }
   },
 
-  // The causal decision model (openjev) the addon's own tests use. The registry
-  // has no causal decision model.
   decision: {
-    modelSrc:
-      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
-    type: 'llamacpp-decision'
-  },
-
-  'decision-laya': {
     constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision'
   },
 
   'decision-parity': {
-    modelSrc:
-      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision',
     // One slot runs a batch's states one after another, as separate calls do.
     config: { device: 'cpu', parallel: 1 }
   },
 
-  // openjev with the projector the addon's own image tests pin.
+  // The registry has no causal decision model that takes images, so these tests
+  // pin openjev and its projector, as the addon's own image tests do.
   'decision-image': {
     modelSrc:
       'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',

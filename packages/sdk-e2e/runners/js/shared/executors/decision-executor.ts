@@ -12,7 +12,6 @@ export class DecisionExecutor extends AbstractModelExecutor<typeof decisionTests
   pattern = /^decision-/
   protected handlers = {
     'decision-ticket': this.ticket.bind(this),
-    'decision-ticket-laya': this.ticketLaya.bind(this),
     'decision-concurrent-queued': this.concurrent.bind(this),
     'decision-structured-batch': this.batch.bind(this),
     'decision-structured-batch-parity': this.batchParity.bind(this),
@@ -22,16 +21,8 @@ export class DecisionExecutor extends AbstractModelExecutor<typeof decisionTests
     'decision-image-too-large': this.imageTooLarge.bind(this)
   }
 
-  async ticketLaya(params: DecisionSingleParams, expectation: Expectation): Promise<TestResult> {
-    return this.ticket(params, expectation, 'decision-laya')
-  }
-
-  async ticket(
-    params: DecisionSingleParams,
-    expectation: Expectation,
-    dependency = 'decision'
-  ): Promise<TestResult> {
-    const modelId = await this.resources.ensureLoaded(dependency)
+  async ticket(params: DecisionSingleParams, expectation: Expectation): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('decision')
     const reference = [await decide({ ...params, modelId })]
     const results = [await decide({ ...params, modelId })]
     return ValidationHelpers.validate({ results, reference }, expectation)

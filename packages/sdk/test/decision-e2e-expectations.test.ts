@@ -71,7 +71,7 @@ test('batch and concurrent tests reject swapped or missing results', () => {
 })
 
 test('recovery and repeat tests reject changed answers', () => {
-  for (const testId of ['decision-invalid-request', 'decision-ticket', 'decision-ticket-laya']) {
+  for (const testId of ['decision-invalid-request', 'decision-ticket']) {
     assert.equal(validate(testId, [result(0.8)], [result(0.2)]), false)
     assert.equal(validate(testId, [result(0.2, 0.9)], [result(0.2, 0.3)]), false)
   }
@@ -107,7 +107,7 @@ test('CPU parity uses the same inputs and model with one slot', () => {
   assert.deepEqual(parity.params, batch.params)
   assert.equal(batch.metadata.dependency, 'decision')
   assert.equal(parity.metadata.dependency, 'decision-parity')
-  assert.equal(RESOURCE_TABLE['decision-parity'].modelSrc, RESOURCE_TABLE.decision.modelSrc)
+  assert.deepEqual(RESOURCE_TABLE['decision-parity'].constant, RESOURCE_TABLE.decision.constant)
   assert.deepEqual(RESOURCE_TABLE['decision-parity'].config, { device: 'cpu', parallel: 1 })
   assert.equal(RESOURCE_TABLE.decision.config, undefined)
 })

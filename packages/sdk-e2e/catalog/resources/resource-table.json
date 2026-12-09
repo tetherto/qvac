@@ -111,17 +111,15 @@
     }
   },
   "decision": {
-    "modelSrc": "https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf",
-    "type": "llamacpp-decision"
-  },
-  "decision-laya": {
     "constant": {
       "$const": "LAYA_MULTILINGUAL_322M_Q8_0"
     },
     "type": "llamacpp-decision"
   },
   "decision-parity": {
-    "modelSrc": "https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf",
+    "constant": {
+      "$const": "LAYA_MULTILINGUAL_322M_Q8_0"
+    },
     "type": "llamacpp-decision",
     "config": {
       "device": "cpu",

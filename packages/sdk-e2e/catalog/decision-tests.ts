@@ -10,7 +10,7 @@ export type DecisionInvalidRequestParams = {
 
 type DecisionTestDefinition = Omit<TestDefinition, 'params'> &
   (
-    | { testId: 'decision-ticket' | 'decision-ticket-laya'; params: DecisionSingleParams }
+    | { testId: 'decision-ticket'; params: DecisionSingleParams }
     | {
         testId:
           | 'decision-concurrent-queued'
@@ -204,12 +204,6 @@ export const decisionTests = [
     suites: ['smoke'],
     expectation: decisionExpectation(1),
     metadata: { category: 'decision', dependency: 'decision', estimatedDurationMs: 60000 }
-  },
-  {
-    testId: 'decision-ticket-laya',
-    params: { state, questions },
-    expectation: decisionExpectation(1),
-    metadata: { category: 'decision', dependency: 'decision-laya', estimatedDurationMs: 60000 }
   },
   {
     testId: 'decision-structured-batch',
