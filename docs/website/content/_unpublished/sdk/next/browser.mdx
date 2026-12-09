@@ -48,8 +48,8 @@ Mount related files in one call so that they stay siblings, such as every shard 
 Every page of an origin shares one OPFS, so `appName` does not isolate apps in a browser: models, KV caches and partial downloads are shared by every app of the origin.
 
 - `cleanupStorage()` rejects with `CleanupStorageFailedError`, since there is no per-app storage to list or clean up.
-- `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in the same worker. A model loaded in another tab is not protected.
-- `unloadModel({ clearStorage: true })` removes the model's files unless another model in the same worker uses them. It leaves partial downloads.
+- `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in any tab or worker of the origin.
+- `unloadModel({ clearStorage: true })` removes the model's files unless a model loaded in any tab or worker of the origin uses them. It leaves partial downloads.
 - Saved KV caches (`kvCache`) persist across reloads. Snapshots kept with `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.
 
 ## Close
