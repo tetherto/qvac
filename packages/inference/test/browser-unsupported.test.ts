@@ -2,11 +2,13 @@ import test from 'brittle'
 import {
   HyperdriveDownloadFailedError,
   ModelLoadFailedError,
-  RpcServerOperationError
+  RpcServerOperationError,
+  TranslationFailedError
 } from '@/errors/index'
 import * as rpcServer from '@/browser/rpc-server'
 import * as hyperdrive from '@/browser/hyperdrive'
 import * as archive from '@/browser/archive'
+import { translate } from '@/browser/translate'
 import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
 
 // The browser build swaps the RPC server and Hyperdrive handlers for ones that
@@ -18,6 +20,7 @@ test('the browser build swaps in the RPC server and Hyperdrive handlers, with no
   t.is(pkg.browser['./dist/handlers/rpc-server.js'], './dist/browser/rpc-server.js')
   t.is(pkg.browser['./dist/handlers/load-model/hyperdrive.js'], './dist/browser/hyperdrive.js')
   t.is(pkg.browser['./dist/utils/archive.js'], './dist/browser/archive.js')
+  t.is(pkg.browser['./dist/plugins/ops/translate.js'], './dist/browser/translate.js')
   for (const name of [
     'bare-net',
     'bare-http1',
@@ -79,4 +82,15 @@ test('browser archive sources are refused with a typed error, and recognized as 
   t.absent(archive.isArchiveUrl('https://example.com/model.gguf'))
   t.is(await archive.isShardedExtractionComplete(), false)
   await t.exception(archive.extractAndValidateShardedArchive('model.tar'), /cannot extract/)
+})
+
+test('browser translate is refused with a typed error before any work', async (t) => {
+  const error = await translate()
+    .next()
+    .then(
+      () => null,
+      (caught: unknown) => caught
+    )
+  t.ok(error instanceof TranslationFailedError)
+  t.ok((error as Error).message.includes('not available in the browser'))
 })
