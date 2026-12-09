@@ -2,7 +2,7 @@
 name: qv-fabric-1-validate
 description: >-
   Phase 1 of a qvac-fabric rollout. Pins a vcpkg overlay port of qvac-fabric at an
-  untagged fabric ref on packages/fabric, opens a DO NOT MERGE validation PR, and runs
+  untagged fabric ref on every vcpkg roster manifest, opens a DO NOT MERGE validation PR, and runs
   desktop and mobile CI for every @qvac/fabric consumer on the fabric prebuild built
   from that ref, before the version is tagged or published. Use when validating a
   fabric release branch or fabric PR head against the monorepo consumers, or a
@@ -327,8 +327,9 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
   version). A `providers / reuse fabric <config>` job has no build line: follow it to the run it reused
   and check the line there;
 - each `cpp-tests / fabric <config>` log shows the boundary tests' own install,
-  `qvac-fabric[…]:boundary-x64-<os>@<VERSION> -- …/vcpkg-overlays/ports/qvac-fabric` (`@<VERSION>#<n>`
-  under `--registry-pr`). It builds from
+  `qvac-fabric[…]:boundary-x64-{linux,windows}@<VERSION> -- <path>` (`@<VERSION>#<n>` under
+  `--registry-pr`), where `<path>` ends in `vcpkg-overlays/ports/qvac-fabric` (Windows prints
+  `vcpkg-overlays/ports\qvac-fabric`). It builds from
   `packages/fabric/test/native`, not from the provider's prebuild;
 - each consumer's build log shows the same run's `prebuild-fabric-<config>` downloaded and linked. A
   `build / reuse <pkg> <config>` job instead downloads `prebuild-cache-<pkg>-<config>-<hash>` from another

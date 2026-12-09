@@ -31,7 +31,7 @@ Three version placeholders recur and are never interchangeable:
 
 | Phase | Skill | What it does |
 |---|---|---|
-| 1 | `/qv-fabric-1-validate <fabric-version> <fabric-ref>` | overlay port on `packages/fabric`, `DO NOT MERGE` validation PR, desktop and mobile CI for every consumer on the fabric prebuild built from that ref, and the chat-format check on every registry llm model hosted on Hugging Face |
+| 1 | `/qv-fabric-1-validate <fabric-version> <fabric-ref>` | overlay port on every vcpkg roster manifest, `DO NOT MERGE` validation PR, desktop and mobile CI for every consumer on the fabric prebuild built from that ref, and the chat-format check on every registry llm model hosted on Hugging Face |
 | 2 | `/qv-fabric-2-publish <fabric-version> [<fabric-commit>]` | **2a** tag + registry PR, **2b** `@qvac/fabric` bump PR, **2c** watch the `@qvac/fabric` npm release its merge starts, **2d** close the validation PR |
 | 3 | `/qv-fabric-3-release` | **3a** preconditions, **3b** one PR moving every consumer's `@qvac/fabric*` ranges, **3c** watch the consumer npm releases its merge starts |
 
@@ -120,8 +120,17 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
   headers. Bump the **patch** for a rebuild of the same `qvac-fabric` source (a registry port-version,
   or a CI toolchain fix), and for a new `qvac-fabric` version that changes none of the above (public
   headers changed in comments only, RPC protocol unchanged) — the existing caret picks it up and no
-  consumer needs a rebuild or Phase 3 (first done for 11739.5.0 → `@qvac/fabric` 0.31.2). Behaviour
+  consumer needs a rebuild or Phase 3 (first done for 11739.5.0 → `@qvac/fabric` 0.31.2), except for
+  the server-context rules below. Behaviour
   changes then reach consumers through the fabric changelog only, so it must list them.
+- **A port change makes it a minor while a package links server-context.** Such a package (find it with
+  `git -C <repo> grep -l qvac_addon_link_fabric_server_context origin/main -- ":(glob)packages/*/CMakeLists.txt"`)
+  checks at load that the runtime's `qvac-fabric` port, port-version included, equals the one it was
+  built with. A patch that changes the port (a new `<VERSION>` or a `#<n>`) would let every published
+  release of it resolve the new runtime on a fresh install and fail to load. Only a `--rebuild ci` patch
+  keeps the port.
+- **A patch releases each server-context package with it.** The 2b PR bumps its version too, so it is
+  rebuilt against the patched runtime (`/qv-fabric-2-publish` 2b).
 - **A consumer code change makes it a minor.** If Phase 1 needed any consumer fix to pass (Step 8), a
   patch would let existing carets pick up the new fabric without that fix, because a patch has no
   Phase 3 to carry it. Bump the minor instead, unless the fix has already merged and been released, and

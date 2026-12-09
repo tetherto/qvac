@@ -138,15 +138,20 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    - **Then review leftovers** with `git -C <wt> grep -n -F "<OLD_FLOOR>" -- packages ":(exclude)*CHANGELOG.md"`.
      Report each hit outside the files this step edits to the user and change none of them without asking. Under
      `--rebuild port-version`, a hit inside `<VERSION>#<n>` is the new floor, not a stale one.
-   - `packages/fabric/test/regression/README.md` names the version the manifests request, and its tag
-     and commit; update it too.
+   - `packages/fabric/test/regression/README.md` names the requested version (§ Shared-core packaging,
+     and "The current port uses registry" further down) and the commit the port pins; update both. Its
+     `v12032.5.0` is the shared core the port carries forward, and changes only if that does.
 
    `--rebuild ci` leaves the floors and records alone.
 2. **Version.** Read `packages/fabric/package.json` on `origin/main` and compare with npm `latest`. Bump
    the **minor** when the fabric changes a struct layout, an exported signature, the RPC protocol version
    or op/type numbering (the Phase 1 ⚠️ list), or when the validation branch carries consumer fixes
    (Phase 1 Step 8) that have not been released; bump the **patch** for a rebuild, or for a new fabric
-   version with none of those (see `/qv-fabric-rollout` § Versions). If the `origin/main`
+   version with none of those (see `/qv-fabric-rollout` § Versions). Bump the **minor** as well whenever
+   the port changes (a new `<VERSION>` or `#<n>`, so every mode but `--rebuild ci`) while
+   `git -C <repo> grep -l qvac_addon_link_fabric_server_context origin/main -- ":(glob)packages/*/CMakeLists.txt"`
+   finds a package: it checks the runtime's port exactly when it loads, so a patch would break every
+   published release of it on a fresh install. If the `origin/main`
    version is not in `npm view @qvac/fabric versions --json`, a bump is unreleased — ask before adding
    another.
 3. **Changelog.** In `packages/fabric/CHANGELOG.md`, a `## [<ver>] - <date>` heading at the top (bracketed,
@@ -159,6 +164,15 @@ Branch `chore/fabric-<ver>` from `origin/main`.
      are in this release. Read each PR, not just its title.
    - The first bullet names the dependency move: `` `qvac-fabric` dependency bumped `<SHIPPED>` -> `<VERSION>` ``.
    - A rebuild says what changed in the build and that the source is the same.
+
+   **On a patch, release each server-context package too** (the step 2 grep), in this PR:
+   - bump the patch of its own version;
+   - set its `@qvac/fabric` dependency to `^<ver>`. The auto-release then waits until `<ver>` is on npm
+     and starts its publish within the hour after, so its publish build installs the patched runtime.
+     Leave its `@qvac/fabric-<platform>` ranges: those packages reach npm only in 2c, and their caret
+     already admits `<ver>`;
+   - add a `## [<its ver>] - <date>` changelog entry naming the `@qvac/fabric` move, worded as Phase 3b's
+     first entry (`/qv-fabric-3-release` § Phase 3b).
 4. **Lockfile.** Regenerate with `pnpm install --lockfile-only`, as `CONTRIBUTING.md` describes, and
    commit it with the bump. Consumers still on the previous caret then resolve the previous
    `@qvac/fabric` from npm until Phase 3 moves them; that lockfile change is expected. Read the
@@ -167,9 +181,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
 5. **Assert**, before committing, that the staged bump (`git diff --cached --stat HEAD`) is
    `packages/fabric/{package.json,CHANGELOG.md}`, every vcpkg roster manifest, the `package.json` beside
    each roster manifest directly under `packages/<pkg>/`, `packages/fabric/test/regression/README.md` and
-   `pnpm-lock.yaml` (fewer for `--rebuild ci`), and
-   that no `vcpkg-configuration.json` changed. `HEAD` is the `origin/main` commit
-   the branch started from, or under `--on-top-of-pr` the overlay-removal commit; against `origin/main`
+   `pnpm-lock.yaml` (fewer for `--rebuild ci`; on a patch, also each server-context package's
+   `package.json` and `CHANGELOG.md` from step 3), and that no `vcpkg-configuration.json` changed.
+   `HEAD` is the `origin/main` commit the branch started from, or under `--on-top-of-pr` the overlay-removal commit; against `origin/main`
    a feature PR's own files would be counted too. Under `--on-top-of-pr` it may also hold, for each
    consumer whose `@qvac/fabric*` ranges
    [on-top-of-pr.md](../qv-fabric-1-validate/references/on-top-of-pr.md) step 4 moved, its
@@ -188,9 +202,16 @@ replaces `[notask]`; a rebuild names what was rebuilt instead). Body: one or two
 `pr-build-test.yml -f packages=fabric` dispatch on this branch. The Phase 1 run does not stand in for it:
 it resolved the overlay, so it never read the floors. Before citing the run, check that each
 `cpp-tests / fabric <config>` log installs
-`qvac-fabric[…]:boundary-x64-<os>@<VERSION>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<sha>`,
-with no `vcpkg-overlays` path. Do not add a consumer to that dispatch on a minor bump: its range excludes
-the new version, so it installs the previous `@qvac/fabric` from npm and tests nothing new.
+`qvac-fabric[…]:boundary-x64-{linux,windows}@<VERSION>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<git-tree>`,
+with no `vcpkg-overlays` path, and that `<git-tree>` is the registry's `git-tree` for that version and
+port-version (`<n>`, or `0` without one):
+
+```bash
+gh api repos/tetherto/qvac-registry-vcpkg/contents/versions/q-/qvac-fabric.json -H "Accept: application/vnd.github.raw" --jq '.versions[] | select(.version == "<VERSION>" and .["port-version"] == <n>) | .["git-tree"]'
+```
+
+Do not add a consumer to that dispatch on a minor bump: its range excludes the new version, so it
+installs the previous `@qvac/fabric` from npm and tests nothing new.
 
 **On a minor bump, a package that links server-context cannot build until Phase 3.**
 `qvac_addon_link_fabric_server_context` (`cmake/qvac-addon/qvac-addon.cmake`) stops at configure unless
@@ -199,7 +220,7 @@ this PR its floor is `<VERSION>`, but its old caret installs the previous `@qvac
 lockfile change in step 4). Find these packages with
 `git -C <repo> grep -l qvac_addon_link_fabric_server_context origin/main -- ":(glob)packages/*/CMakeLists.txt"`.
 Say so in the PR body: none of them can be built or released between this merge and Phase 3, which
-moves their ranges back onto the workspace fabric.
+moves their ranges back onto the workspace fabric. On a patch, step 3 releases them in this PR instead.
 
 Check the PR body as `/qv-fabric-rollout` § PR descriptions says (links, accuracy, concision), show the
 diff and texts, then ask **Proceed** · **Abort** before pushing and opening the PR. Recheck the
@@ -220,6 +241,12 @@ the merge commit as `github-actions[bot]` and dispatches `publish-npm.yml -f pac
 branches already cut and waiting for a dependency; it never finds a missed bump (that is the recovery
 below). **Never push `release-fabric-<ver>` or dispatch `publish-npm.yml` yourself**: a second publish
 run of the same commit is a duplicate, and the hourly scan skips a branch it did not cut.
+
+**On a patch, each server-context package 2b bumped releases right behind fabric.** Its row in the same
+auto-release run is `wait` (`needs @qvac/fabric@^<ver> on npm first`), and its branch is cut at the merge
+commit. The hourly scan starts its publish within the hour after `@qvac/fabric@<ver>` is on npm. Say at
+fabric's gate that it follows; then monitor its run to its own `npm` gate (`/qv-fabric-rollout` § CI
+runs), hand that gate off the same way, and verify it on npm after approval.
 
 1. **Find the auto-release `push` run** for the merge commit (the full 40-character sha) and read its
    row for `fabric@<ver>`:

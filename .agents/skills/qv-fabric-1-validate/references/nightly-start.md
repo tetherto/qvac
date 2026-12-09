@@ -9,7 +9,8 @@
 - deletes the branch when the run ends.
 
 That run has no mobile tests, chat-format check or size check. Its desktop and C++ results are the
-same jobs as Phase 1 Step 6, built from the same kind of overlay. Step 0 therefore checks the nightly
+same jobs as Phase 1 Step 6, built from the same kind of overlay, except the boundary tests (see
+"What starting from it changes"). Step 0 therefore checks the nightly
 first and asks whether to start from the commit it built instead of validating a different one.
 
 ## Find the newest nightly that built
@@ -162,9 +163,9 @@ gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> 
 
 **Step 9:**
 
-- **Provenance line:** desktop ran in the nightly's child run at fabric `<sha>`, plus the re-test run
-  if there was one.
-- **Desktop line:** links the nightly run, the child run, and any re-test run.
+- **Provenance line:** desktop ran in the nightly's child run at fabric `<sha>`, plus the re-test run,
+  which holds the boundary tests on the overlay.
+- **Desktop line:** links the nightly run, the child run, and the re-test run.
 - **Tested line:** the child run, `` [CI run](<url>) at `<child-head-sha9>` `` with the child run's URL. The run
   already exists, so Step 5's first body carries this line and the **Desktop** line.
 

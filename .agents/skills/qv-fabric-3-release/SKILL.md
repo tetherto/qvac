@@ -98,10 +98,13 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
    roster package, in any dependency section:
 
    ```bash
-   git -C <repo> grep -n -E "\"@qvac/(<roster names joined by |>)\":" origin/<base-branch> -- ":(glob)packages/*/package.json"
+   git -C <repo> grep -n -E "\"@qvac/(<roster names joined by |>)\":" origin/<base-branch> -- packages/<roster pkg>/package.json packages/<roster pkg>/package.json ...
    ```
 
-   3b moves each such range; 3c releases the dependent after its dependency. Per mode:
+   The pathspec lists only the roster's own `package.json` files: packages outside the roster (the SDK,
+   for one) name roster packages too, and Phase 3 does not move their ranges. A hit under
+   `peerDependenciesMeta` is a key with an object value, not a range. 3b moves each such range; 3c
+   releases the dependent after its dependency. Per mode:
    - `--changelog unreleased`: no version moves, so these ranges move in the later version-bump PR, with
      the same check.
    - `--release-only`: run it anyway. 3c needs the pairs to order the releases, and each range must
@@ -139,9 +142,11 @@ After a minor bump, a package that links server-context has not been able to bui
 each such package in the CI dispatch below even when it is not released.
 
 **Ranges between consumers.** Move each range 3a check 6 found to the dependency's new version
-(`^<ver>`), in the same PR. PR CI links the workspace package through pnpm, but the publish build runs a
-plain `npm install`: an old range there installs the dependency's previous release, which peers the
-previous `@qvac/fabric-*`, and fails with `ERESOLVE` (tts-ggml 0.18.0, fixed by
+(`^<ver>`), in the same PR. PR CI can pass with an old range: pnpm links the workspace package only
+when the range admits it (or an override in `pnpm-workspace.yaml` forces it, as
+`"@qvac/tts-ggml>@qvac/asr-ggml": "workspace:*"` did), and otherwise installs the previous release and
+only warns about its peers. The publish build's plain `npm install` installs the previous release, which
+peers the previous `@qvac/fabric-*`, and fails with `ERESOLVE` (tts-ggml 0.18.0, fixed by
 [#6115](https://github.com/tetherto/qvac/pull/6115) and a re-cut of its release branch; tts-ggml 0.19.0
 again). Under `--changelog unreleased` no version moves, so these ranges move in the later bump PR.
 
