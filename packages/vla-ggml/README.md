@@ -132,12 +132,15 @@ fixed by the checkpoint and checked before the native call:
 - `images`: exactly `hparams.numCameras` buffers, one per obs frame, camera-major
   in sorted camera-key order, oldest frame first. Each is `3 * 224 * 224` floats,
   CHW, RGB in `[0, 1]` with no mean/std normalisation. `preprocessImage` does not
-  fit this model, since it letterboxes and maps to `[-1, 1]`. UMI's encoder
-  also applies its training `RandomCrop` (ratio 0.95, then resize back to 224)
-  and `ColorJitter` at eval; this port feeds the full frame with neither.
-  Both are random, so UMI's view cannot be reproduced exactly; the closest
-  deterministic input is a center crop to 0.95 of the frame resized back to
-  224.
+  fit this model, since it letterboxes and maps to `[-1, 1]`. Pass the full
+  frame: UMI's encoder crops every frame with `RandomCrop` (ratio 0.95, then
+  resize back to 224) even at eval, and the port takes that crop from the
+  center so the result is deterministic (crop 212, offset 6, bilinear resize
+  back to 224 as torchvision `Resize(antialias=True)` does). UMI's
+  `ColorJitter` is random noise and is not applied. The ratio is UMI's 0.95
+  and is not read from the GGUF. To feed frames you have already cropped, load
+  with `config: { centerCrop: false }`. `centerCrop` is Diffusion Policy-only:
+  setting it on another architecture fails the load with `INVALID_CONFIG`.
 - `state`: exactly `hparams.maxStateDim` unnormalised floats, packed in sorted
   key order, each key `(horizon, dim)` row-major. These are not raw robot
   poses: they are the low-dim entries UMI's `get_real_umi_obs_dict`

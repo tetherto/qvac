@@ -111,10 +111,15 @@ diffusers 0.43.0, timm 1.0.31):
   encoder pretrained, U-Net and normalizer random.
 
 The converter does not read `obs_encoder.transforms`, and the dumps replace them with
-Identity. UMI still applies its `RandomCrop` (ratio 0.95, then resize back to 224) and
-`ColorJitter` at eval, while the port feeds the full frame. Both are random, so UMI's
-view cannot be reproduced exactly; the closest deterministic input is a center crop to
-0.95 of the frame resized back to 224.
+Identity, so the dumps feed the full frame to the ViT. UMI applies its `RandomCrop`
+(ratio 0.95, then `Resize(224, antialias=True)`) and `ColorJitter` at eval too. The
+port takes the crop from the center, with UMI's ratio 0.95 fixed in code
+(`DP_CROP_RATIO`), and skips `ColorJitter`, which is random noise. Users pass the full
+frame; the load option `centerCrop: false` turns the crop off. The parity tests load
+with the crop off to match the dumps; `DP_TEST_CENTER_CROP=1` turns it on for a dump
+taken with `CenterCrop` + `Resize` in place of Identity. The crop itself is checked
+against torchvision by `DiffusionPolicyCrop.*`, with reference values from
+`scripts/generate_dp_center_crop_reference.py`.
 
 The test `scripts/__tests__/test_convert_diffusion_policy.py` runs both conversions
 with `--verify --reference-dir` and skips when `DP_FIXTURE_DIR`, the fixtures or the
