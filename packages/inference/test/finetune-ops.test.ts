@@ -1219,6 +1219,54 @@ test('startFinetune: a cancel during the admitted re-validation stops before tra
   }
 })
 
+test('startFinetune: a broad cancel during the first checkpoint read stops before training, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-broad-cancel-prevalidation-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finetuneCalls = 0
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          finetuneCalls++
+          throw new Error('finetune reached')
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/broad-cancel-prevalidation-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      // The first read comes before the request begins in the registry.
+      if (reads === 1) {
+        getRequestRegistry().cancel({ modelId, kind: 'finetune', allSessions: true })
+      }
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const result = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.is(result.status, 'CANCELLED', `round ${round}: cancelled`)
+      t.is(finetuneCalls, 0, `round ${round}: training never started`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
 test('startFinetune: a pause during the admitted re-validation cancels before training, 20x', async (t) => {
   for (let round = 0; round < 20; round++) {
     clearRegistry()

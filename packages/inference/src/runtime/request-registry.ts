@@ -193,6 +193,19 @@ export interface RequestRegistry {
   begin(opts: BeginOpts): Promise<ManagedRequestContext>
 
   /**
+   * Announce a request that will `begin(...)` shortly but awaits other work
+   * first. A broad cancel that matches it meanwhile is recorded like a cancel
+   * by its id, so its `begin(...)` returns an aborted context. Returns the
+   * release; `begin(...)` releases it too.
+   */
+  reserve(opts: {
+    requestId: string
+    sessionId?: string | undefined
+    modelId?: string | undefined
+    kind: RequestKind
+  }): () => void
+
+  /**
    * Register or replace the concurrency policy for a `RequestKind`.
    * Subsequent `begin(...)` calls for that kind run the policy before
    * allocating a controller / scope. One policy per kind — calling
@@ -563,6 +576,27 @@ export function createRequestRegistry(options?: {
    */
   const cancelledBeforeBegin = new Map<string, CancelBeforeBeginEntry>()
 
+  // Requests announced before their begin(); see `reserve`.
+  const reservations = new Map<
+    string,
+    { sessionId: string; modelId: string | undefined; kind: RequestKind }
+  >()
+
+  function reserve(opts: {
+    requestId: string
+    sessionId?: string | undefined
+    modelId?: string | undefined
+    kind: RequestKind
+  }): () => void {
+    const sessionId = opts.sessionId ?? OWNER_SESSION_ID
+    const key = requestRegistryKey(sessionId, opts.requestId)
+    const reservation = { sessionId, modelId: opts.modelId, kind: opts.kind }
+    reservations.set(key, reservation)
+    return () => {
+      if (reservations.get(key) === reservation) reservations.delete(key)
+    }
+  }
+
   function pruneCancelBeforeBeginExpired(now: number = Date.now()): void {
     if (cancelledBeforeBegin.size === 0) return
     const cutoff = now - CANCEL_BEFORE_BEGIN_TTL_MS
@@ -920,6 +954,7 @@ export function createRequestRegistry(options?: {
     const sessionId = beginOpts.sessionId ?? OWNER_SESSION_ID
     if (sessionId !== OWNER_SESSION_ID) options?.assertSessionOpen?.(sessionId)
     const registryKey = requestRegistryKey(sessionId, beginOpts.requestId)
+    reservations.delete(registryKey)
     const transportSignal = transportSignals.get(registryKey)
     const opts =
       beginOpts.parentSignal || !transportSignal
@@ -1185,6 +1220,15 @@ export function createRequestRegistry(options?: {
       cancelQueuedWaiterGracefully(key, waiter, target.reason)
       cancelled++
     }
+    // Announced requests have not begun yet: record the cancel so their
+    // begin() aborts, as a cancel by id would.
+    for (const [key, reservation] of Array.from(reservations)) {
+      if (!matchesSession(reservation.sessionId)) continue
+      if (!matchesWork(reservation.modelId, reservation.kind)) continue
+      reservations.delete(key)
+      recordCancelBeforeBegin(key, target.reason)
+      cancelled++
+    }
     return cancelled
   }
 
@@ -1294,6 +1338,7 @@ export function createRequestRegistry(options?: {
 
   return {
     begin,
+    reserve,
     get,
     list,
     overdue,

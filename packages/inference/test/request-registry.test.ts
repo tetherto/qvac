@@ -1658,3 +1658,31 @@ test('withModelDraining: waits for a request whose disposal already started', as
   t.is(cleanupDone, true, 'gated cleanup finished')
   t.is(done, true, 'resolved only after the in-flight disposal completed')
 })
+
+test('reserve: a broad cancel before begin aborts the reserved request, and only while reserved', async (t) => {
+  const r = createRequestRegistry()
+  const release = r.reserve({ requestId: 'reserved', modelId: 'm', kind: 'finetune' })
+  t.is(r.cancel({ modelId: 'm', kind: 'finetune' }), 1, 'the reserved request counts as cancelled')
+  release()
+  const cancelled = await r.begin({ requestId: 'reserved', modelId: 'm', kind: 'finetune' })
+  t.ok(cancelled.signal.aborted, 'its begin returns an aborted context')
+  await cancelled[Symbol.asyncDispose]()
+
+  const releaseOther = r.reserve({ requestId: 'released', modelId: 'm', kind: 'finetune' })
+  releaseOther()
+  t.is(r.cancel({ modelId: 'm', kind: 'finetune' }), 0, 'a released reservation is not matched')
+  t.is(r.cancel({ modelId: 'other', kind: 'finetune' }), 0)
+  const running = await r.begin({ requestId: 'released', modelId: 'm', kind: 'finetune' })
+  t.absent(running.signal.aborted, 'a released reservation begins normally')
+  await running[Symbol.asyncDispose]()
+
+  r.reserve({ requestId: 'begun', modelId: 'm', kind: 'finetune' })
+  const begun = await r.begin({ requestId: 'begun', modelId: 'm', kind: 'finetune' })
+  t.is(
+    r.cancel({ modelId: 'm', kind: 'finetune' }),
+    1,
+    'after begin it is cancelled as a running request'
+  )
+  t.ok(begun.signal.aborted)
+  await begun[Symbol.asyncDispose]()
+})

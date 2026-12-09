@@ -247,7 +247,16 @@ export async function startFinetune(
   // the params.
   const tracked = { requestId, sessionId: context ? context.sessionId : request.sessionId }
   finetuneRequestIds.set(request.modelId, tracked)
+  // The checkpoint read below comes before begin(), so announce the request:
+  // a broad cancel({ modelId, kind: 'finetune' }) meanwhile then reaches it.
+  const unreserve = getRequestRegistry().reserve({
+    requestId,
+    sessionId: request.sessionId,
+    modelId: request.modelId,
+    kind: 'finetune'
+  })
   const release = () => {
+    unreserve()
     clearFinetuneRuntimeState(request.modelId)
     if (finetuneRequestIds.get(request.modelId) === tracked) {
       finetuneRequestIds.delete(request.modelId)
