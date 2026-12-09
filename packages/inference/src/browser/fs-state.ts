@@ -109,8 +109,14 @@ export async function opfsFile(path: string, create = false): Promise<FileHandle
 
 export async function opfsWrite(path: string, bytes: Uint8Array): Promise<void> {
   const writable = await (await opfsFile(path, true)).createWritable()
-  await writable.write(bytes)
-  await writable.close()
+  try {
+    await writable.write(bytes)
+    await writable.close()
+  } catch (error) {
+    // Release the file, or it stays locked against a later write or removal.
+    await writable.abort?.().catch(() => {})
+    throw error
+  }
 }
 
 export async function opfsRemove(path: string, recursive: boolean): Promise<void> {

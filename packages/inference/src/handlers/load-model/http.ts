@@ -263,6 +263,15 @@ export function transferEndedEarly(
   return response.status === 206 && totalBytes > 0 && downloadedBytes !== totalBytes
 }
 
+/** The start and total of a `bytes <start>-<end>/<total>` Content-Range. */
+export function parseContentRange(
+  header: string | string[] | number | undefined
+): { start: number; total: number } | null {
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(String(header ?? '').trim())
+  if (!match) return null
+  return { start: parseInt(match[1]!), total: parseInt(match[3]!) }
+}
+
 async function performHttpDownload(
   url: string,
   modelPath: string,
@@ -375,17 +384,28 @@ async function performHttpDownload(
       : String(response.headers['content-length'])
 
   if (response.status === 206) {
-    // For resumed downloads, parse Content-Range header
-    const contentRange =
-      response.headers['content-range'] === undefined
-        ? null
-        : String(response.headers['content-range'])
-    if (contentRange) {
-      const match = contentRange.match(/bytes \d+-\d+\/(\d+)/)
-      if (match && match[1]) {
-        totalBytes = parseInt(match[1])
+    // Appending is safe only when the range starts where the partial ends and
+    // names the file's size. A browser hides Content-Range across origins unless
+    // the server exposes it; without it, a short range could be published as
+    // the whole file. Start again from the first byte instead.
+    const range = parseContentRange(response.headers['content-range'])
+    if (!range || range.start !== startOffset) {
+      response.body.destroy()
+      if (startOffset === 0) {
+        throw new HTTPError(response.status, 'Partial response to a request for the whole file')
       }
+      logger.warn(`⚠️ Cannot verify the resumed range, starting fresh download`)
+      await fsPromises.unlink(modelPath)
+      return performHttpDownload(
+        url,
+        modelPath,
+        downloadKey,
+        requireSecureTransport,
+        progressCallback,
+        signal
+      )
     }
+    totalBytes = range.total
   } else {
     // For fresh downloads
     totalBytes = contentLength ? parseInt(contentLength) : 0
@@ -522,6 +542,8 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * reached after the caller's consumer-cancel gate, so a cancellation at this
  * point is our per-attempt abort (resume interrupt), which must be retried.
  */
+const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError', 'NoModificationAllowedError'])
+
 export function isResumableTransferError(error: unknown): boolean {
   if (
     error instanceof NoResponseBodyError ||
@@ -537,6 +559,9 @@ export function isResumableTransferError(error: unknown): boolean {
     return false
   }
   if (error instanceof HTTPError) return error.httpStatus === 0
+  // Storage that is full or cannot be written stays so; a retry would only
+  // download again. A browser reports these as DOMExceptions.
+  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
   return error instanceof Error
 }
 

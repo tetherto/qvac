@@ -9,6 +9,7 @@ import {
   downloadHttpFileToPath,
   downloadModelFromHttp,
   transferEndedEarly,
+  parseContentRange,
   isResumableTransferError
 } from '@/handlers/load-model/http'
 import { partialDownloadPath } from '@/handlers/load-model/download-lock'
@@ -98,6 +99,23 @@ async function startServer(): Promise<Server> {
         'content-length': String(end - start)
       })
       res.end(CONTENT.subarray(start, end))
+      return
+    }
+    if (url === '/capped-range' && range !== undefined) {
+      // A cross-origin browser sees no Content-Range, and this range stops short.
+      const start = parseInt(/bytes=(\d+)-/.exec(String(range))![1]!)
+      const end = start + (CONTENT.length - start) / 2
+      res.writeHead(206, { 'content-length': String(end - start) })
+      res.end(CONTENT.subarray(start, end))
+      return
+    }
+    if (url === '/wrong-start-range' && range !== undefined) {
+      // A range that starts at the beginning, not where the partial ends.
+      res.writeHead(206, {
+        'content-range': `bytes 0-${CONTENT.length - 1}/${CONTENT.length}`,
+        'content-length': String(CONTENT.length)
+      })
+      res.end(CONTENT)
       return
     }
     if (url === '/slow-cancel' && range === undefined) {
@@ -225,6 +243,38 @@ test('downloadModelFromHttp: resumes a range reply that ends short of its total 
 
   t.is(server.shortRangeRequests(), 2, 'the short reply was resumed with a second range request')
   t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the whole file was published')
+})
+
+for (const [route, what] of [
+  ['/capped-range', 'without a Content-Range'],
+  ['/wrong-start-range', 'starting elsewhere than the partial ends']
+] as const) {
+  test(`downloadModelFromHttp: a range reply ${what} restarts the download from the first byte`, async (t) => {
+    const cacheDir = useTestCacheDir()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+    const server = await startServer()
+    t.teardown(async () => {
+      await server.close()
+      fs.rmSync(cacheDir, { recursive: true, force: true })
+    })
+
+    const url = `${server.base}${route}`
+    const modelPath = await downloadModelFromHttp(url)
+    fs.rmSync(modelPath)
+    fs.writeFileSync(partialDownloadPath(modelPath), CONTENT.subarray(0, 50_000))
+    await downloadModelFromHttp(url)
+
+    t.ok(server.requestedRange(), 'the partial caused a Range request')
+    t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the whole file was published')
+    t.absent(fs.existsSync(partialDownloadPath(modelPath)))
+  })
+}
+
+test('parseContentRange: reads the start and total of a byte range only', (t) => {
+  t.alike(parseContentRange('bytes 100-199/200'), { start: 100, total: 200 })
+  t.is(parseContentRange(undefined), null)
+  t.is(parseContentRange('bytes */200'), null)
+  t.is(parseContentRange('bytes 100-199/*'), null, 'an unknown total cannot be checked')
 })
 
 test('downloadHttpFileToPath: resumes a range reply that ends short of its declared total', async (t) => {
@@ -584,6 +634,12 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   t.absent(isResumableTransferError(new HTTPError(404, 'Not Found')))
   t.ok(isResumableTransferError(new HTTPError(0, 'Connection failed')))
   t.ok(isResumableTransferError(new Error('socket hang up')))
+  // Full or read-only storage stays so; retrying only downloads again.
+  for (const name of ['QuotaExceededError', 'NoModificationAllowedError']) {
+    const storage = new Error('storage')
+    storage.name = name
+    t.absent(isResumableTransferError(storage), name)
+  }
 })
 
 test('transferEndedEarly: only a 206 is measured against its total', (t) => {

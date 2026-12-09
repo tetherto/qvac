@@ -351,6 +351,37 @@ test('write stream: a failed write is reported as a stream error', async (t) => 
   t.ok(/QuotaExceeded/.test(error.message))
 })
 
+test('a failed write releases its OPFS writable and keeps the original error', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (const kind of ['write', 'stream'] as const) {
+    const handle = await qvacDir.getFileHandle(`aborted-${kind}.bin`, { create: true })
+    let aborted = 0
+    handle.createWritable = async () => ({
+      write: async () => {
+        if (kind === 'write') throw new Error('QuotaExceededError')
+      },
+      seek: async () => {},
+      close: async () => {
+        throw new Error('QuotaExceededError')
+      },
+      abort: async () => {
+        aborted++
+      }
+    })
+    if (kind === 'write') {
+      await t.exception(fs.promises.writeFile('/.qvac/aborted-write.bin', 'data'), /QuotaExceeded/)
+    } else {
+      const error = await new Promise<Error>((resolve) => {
+        const stream = fs.createWriteStream('/.qvac/aborted-stream.bin')
+        stream.on('error', resolve)
+        stream.end(encode('data'))
+      })
+      t.ok(/QuotaExceeded/.test(error.message), 'the commit failure is reported')
+    }
+    t.is(aborted, 1, `${kind}: the writable was aborted`)
+  }
+})
+
 test('a failed synchronous persistence is reported by the next read of that path only, 20x', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
   await fs.promises.mkdir('/.qvac/persist-failures')
