@@ -354,7 +354,7 @@ export async function main() {
   try {
     for (const [name, entry] of Object.entries(manifest.models)) {
       if (args.only && args.only !== name) continue
-      if (entry.s3Path && !entry.urls) {
+      if (entry.s3Path && !(Array.isArray(entry.urls) && entry.urls.length > 0)) {
         console.log(`skip ${name} (s3Path entry; pins come from the model registry)`)
         continue
       }

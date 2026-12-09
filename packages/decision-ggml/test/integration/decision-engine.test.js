@@ -191,26 +191,44 @@ const TICKET_QUESTIONS = {
   },
   refund: { type: 'noul', instructions: 'The customer asks for a refund.' }
 }
+// Each ticket with the team it belongs to and whether it asks for a refund, so
+// a model that gives every ticket the same answer fails. urgency is asked but
+// not checked: the checkpoint rates all three alike.
 const TICKETS = [
-  STATE,
-  'The app crashes every time I open the settings page.',
-  'Can I get an invoice for last month?'
+  { state: STATE, department: 'billing', refund: true },
+  {
+    state: 'The app crashes every time I open the settings page.',
+    department: 'technical',
+    refund: false
+  },
+  { state: 'Can I get an invoice for last month?', department: 'billing', refund: false }
 ]
+const TICKET_STATES = TICKETS.map((ticket) => ticket.state)
 
 safeTest(
-  'laya-multilingual: a refund ticket goes to billing',
+  'laya-multilingual: each ticket goes to its team, and only the refund ticket asks for one',
   { skip: isMobile, timeout: 600_000 },
   async (t) => {
     await withEngine(t, LAYA_MULTILINGUAL, GPU, async (engine) => {
       t.is(engine.info().decision_type, 'laya')
-      const { result } = await decide(engine, { state: TICKETS[0], questions: TICKET_QUESTIONS })
-      const { department, refund } = result.answers
-      t.is(
-        department.choice,
-        'billing',
-        `a refund ticket goes to billing: ${JSON.stringify(department.probabilities)}`
-      )
-      t.ok(refund.noul > 0.5, `the ticket asks for a refund: ${refund.noul}`)
+      const { result: results } = await decide(engine, {
+        states: TICKET_STATES,
+        questions: TICKET_QUESTIONS
+      })
+      t.is(results.length, TICKETS.length, 'one result per ticket')
+      for (const [i, ticket] of TICKETS.entries()) {
+        const { department, refund } = results[i].answers
+        t.is(
+          department.choice,
+          ticket.department,
+          `states[${i}] goes to ${ticket.department}: ${JSON.stringify(department.probabilities)}`
+        )
+        t.is(
+          refund.noul > 0.5,
+          ticket.refund,
+          `states[${i}] ${ticket.refund ? 'asks' : 'does not ask'} for a refund: ${refund.noul}`
+        )
+      }
     })
   }
 )
@@ -220,7 +238,7 @@ safeTest(
   'laya-multilingual: the CPU and the GPU give the same answers',
   { skip: isMobile || GPU === CPU, timeout: 600_000 },
   async (t) => {
-    const request = { states: TICKETS, questions: TICKET_QUESTIONS }
+    const request = { states: TICKET_STATES, questions: TICKET_QUESTIONS }
     const answer = (config) =>
       withEngine(
         t,
