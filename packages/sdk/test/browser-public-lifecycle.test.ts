@@ -72,7 +72,7 @@ class FakeWorker extends EventTarget {
       files?: Array<{ path: string; file: File }>
     }
     if (control.type === 'qvac:mount-files' && control.files) {
-      if (this.mountFailure) {
+      if (this.mountFailure && control.files.some(({ file }) => file.name.startsWith('failed-'))) {
         this.mountFailure = false
         this.respond(control.id, 'mount failed')
         return

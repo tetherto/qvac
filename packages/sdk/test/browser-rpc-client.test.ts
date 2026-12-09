@@ -19,6 +19,8 @@ class FakeWorker extends EventTarget {
   static nextCloseFailures = 0
   // While set, the worker answers a mount only once this settles.
   static mountGate: Promise<void> | null = null
+  // While set, workers refuse 'later.gguf', which mounted before.
+  static refuseLater = false
 
   readonly mounted = new Map<string, File>()
   readonly server: RPC
@@ -72,7 +74,12 @@ class FakeWorker extends EventTarget {
       files?: Array<{ path: string; file: File }>
     }
     if (control.type === 'qvac:mount-files' && control.files) {
-      if (control.files.some(({ file }) => file.name === 'refused.gguf')) {
+      if (
+        control.files.some(
+          ({ file }) =>
+            file.name === 'refused.gguf' || (FakeWorker.refuseLater && file.name === 'later.gguf')
+        )
+      ) {
         // The worker's own preflight refuses it, as for a malformed group.
         queueMicrotask(() =>
           this.dispatchEvent(
@@ -148,13 +155,14 @@ class FakeWorker extends EventTarget {
     this.terminated = true
   }
 
-  crash(): void {
-    const event = new Event('error') as ErrorEvent
+  crash(): Event {
+    const event = new Event('error', { cancelable: true }) as ErrorEvent
     Object.defineProperties(event, {
       error: { value: new Error('worker crashed') },
       message: { value: 'worker crashed' }
     })
     this.dispatchEvent(event)
+    return event
   }
 }
 
@@ -370,12 +378,56 @@ test('browser RPC worker failure aborts callers and allows a fresh start', async
   }
 })
 
+test('browser RPC mounts files again, under the same paths, in a worker started after a crash or close', async (t) => {
+  const file = new File(['kept'], 'kept.gguf')
+  const [path] = await mountBrowserFiles([file])
+  for (const end of ['crash', 'close'] as const) {
+    const before = FakeWorker.instances.at(-1)!
+    if (end === 'crash') {
+      const event = before.crash()
+      t.ok(event.defaultPrevented, 'a handled crash does not also reach the page error handler')
+    } else {
+      await close()
+    }
+    await getRPC()
+    const after = FakeWorker.instances.at(-1)!
+    t.not(after, before)
+    t.is(after.mounted.get(path!), file, `after a ${end}, the path still names the file`)
+  }
+  await close()
+})
+
+test('browser RPC starts a worker when a file can no longer be mounted again, and drops it', async (t) => {
+  const later = new File(['later'], 'later.gguf')
+  const kept = new File(['kept'], 'stays.gguf')
+  const [laterPath] = await mountBrowserFiles([later])
+  const [keptPath] = await mountBrowserFiles([kept])
+  await close()
+  FakeWorker.refuseLater = true
+  try {
+    await getRPC()
+    const worker = FakeWorker.instances.at(-1)!
+    t.absent(worker.mounted.has(laterPath!), 'the file the worker refused is not mounted')
+    t.is(worker.mounted.get(keptPath!), kept, 'the others are')
+    await close()
+    FakeWorker.refuseLater = false
+    await getRPC()
+    t.absent(FakeWorker.instances.at(-1)!.mounted.has(laterPath!), 'and it is not tried again')
+  } finally {
+    FakeWorker.refuseLater = false
+  }
+  await close()
+})
+
 test('browser RPC reports a file-mount failure without poisoning the worker', async (t) => {
   await getRPC()
   const failedGroup = [new File(['good'], 'first.gguf'), new File(['bad'], 'fail.gguf')]
   await t.exception(mountBrowserFiles(failedGroup), /mount failed/)
   const worker = FakeWorker.instances.at(-1)!
-  t.is(worker.mounted.size, 0, 'a rejected group mounts no files')
+  t.absent(
+    [...worker.mounted.values()].some((file) => failedGroup.includes(file)),
+    'a rejected group mounts no files'
+  )
   const path = await mountBrowserFile(new File(['good'], 'good.gguf'))
   t.ok(worker.mounted.has(path))
   await close()
@@ -437,11 +489,15 @@ test('browser RPC refuses a mount that races a close, 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     await getRPC()
     const worker = FakeWorker.instances.at(-1)!
-    const mounting = mountBrowserFile(new File(['m'], 'race.gguf'))
+    const raced = new File(['m'], 'race.gguf')
+    const mounting = mountBrowserFile(raced)
     const closing = close()
     await t.exception(mounting, WorkerShutdownError, `iteration ${iteration}: refused`)
     await closing
-    t.is(worker.mounted.size, 0, 'nothing was mounted into the closing worker')
+    t.absent(
+      [...worker.mounted.values()].includes(raced),
+      'nothing was mounted into the closing worker'
+    )
     t.ok(worker.terminated)
   }
 })

@@ -38,6 +38,9 @@ let workerLifeController: AbortController | null = null
 let closePromise: Promise<void> | null = null
 let generation = 0
 let controlId = 0
+// Mounted files live in the worker; each new worker, after a crash or close(),
+// gets them again under the same paths.
+const mountedGroups: Array<Array<{ path: string; file: File }>> = []
 
 async function resolveConfig() {
   return undefined
@@ -116,6 +119,8 @@ async function ensureRPC(): Promise<RPC> {
 
     const fail = (event: ErrorEvent | MessageEvent) => {
       if (workerInstance !== worker) return
+      // Handled here, so the page's own error handler does not report it too.
+      event.preventDefault()
       const reason = workerFailure(event)
       logger.error('QVAC browser worker failed', { error: reason })
       dropWorker(reason)?.terminate()
@@ -127,7 +132,19 @@ async function ensureRPC(): Promise<RPC> {
     const deadline = startDeadline(DEFAULT_WORKER_START_TIMEOUT_MS)
     try {
       await Promise.race([
-        initializeConfig(rpc, resolveConfig, runtimeContext, '/'),
+        (async () => {
+          await initializeConfig(rpc, resolveConfig, runtimeContext, '/')
+          for (const files of [...mountedGroups]) {
+            try {
+              await sendControl(worker, controller.signal, { type: 'qvac:mount-files', files })
+            } catch (error) {
+              if (controller.signal.aborted) throw error
+              // A file that can no longer be read is dropped; the worker still starts.
+              logger.warn('QVAC browser files could not be mounted again', { error })
+              mountedGroups.splice(mountedGroups.indexOf(files), 1)
+            }
+          }
+        })(),
         rejectOnAbort(controller.signal),
         deadline.expired
       ])
@@ -310,10 +327,9 @@ export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> 
 
   const root = `/.qvac/mounted/${crypto.randomUUID()}`
   const paths = names.map((name) => `${root}/${name}`)
-  await sendControl(worker, controller.signal, {
-    type: 'qvac:mount-files',
-    files: selected.map((file, index) => ({ path: paths[index]!, file }))
-  })
+  const group = selected.map((file, index) => ({ path: paths[index]!, file }))
+  await sendControl(worker, controller.signal, { type: 'qvac:mount-files', files: group })
+  mountedGroups.push(group)
   return paths
 }
 
