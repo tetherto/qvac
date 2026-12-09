@@ -528,6 +528,47 @@ test('a later successful change of a path clears its failed background write', a
   t.ok((await fs.promises.stat('/.qvac/superseded/made')).isDirectory())
 })
 
+test('rename moves the file in OPFS without copying it, and replaces an existing target, 20x', async (t) => {
+  const createWritable = FakeFileHandle.prototype.createWritable
+  let writables = 0
+  FakeFileHandle.prototype.createWritable = function (this: FakeFileHandle, options) {
+    writables++
+    return createWritable.call(this, options)
+  }
+  t.teardown(() => {
+    FakeFileHandle.prototype.createWritable = createWritable
+  })
+  for (let round = 0; round < 20; round++) {
+    const dir = `/.qvac/move-${round}`
+    await fs.promises.mkdir(`${dir}/sub`, { recursive: true })
+    await fs.promises.writeFile(`${dir}/a.part`, 'model bytes')
+    await fs.promises.writeFile(`${dir}/sub/a.gguf`, 'old bytes')
+    writables = 0
+    await fs.promises.rename(`${dir}/a.part`, `${dir}/sub/a.gguf`)
+    t.is(writables, 0, `round ${round}: nothing is copied`)
+    t.is(
+      await opfsText('.qvac', `move-${round}`, 'sub', 'a.gguf'),
+      'model bytes',
+      `round ${round}: moved over the old file`
+    )
+    t.absent(fs.existsSync(`${dir}/a.part`), `round ${round}: the source is gone`)
+    t.is(fs.readFileSync(`${dir}/sub/a.gguf`, 'utf8'), 'model bytes')
+  }
+})
+
+test('rename copies the file where OPFS has no move()', async (t) => {
+  const move = FakeFileHandle.prototype.move
+  delete (FakeFileHandle.prototype as { move?: unknown }).move
+  t.teardown(() => {
+    FakeFileHandle.prototype.move = move
+  })
+  await fs.promises.mkdir('/.qvac/copy-rename', { recursive: true })
+  await fs.promises.writeFile('/.qvac/copy-rename/a.part', 'model bytes')
+  await fs.promises.rename('/.qvac/copy-rename/a.part', '/.qvac/copy-rename/a.gguf')
+  t.is(await opfsText('.qvac', 'copy-rename', 'a.gguf'), 'model bytes')
+  t.absent(fs.existsSync('/.qvac/copy-rename/a.part'))
+})
+
 test('renaming a file onto itself keeps it', async (t) => {
   await fs.promises.writeFile('/.qvac/self-rename', 'keep')
   await fs.promises.rename('/.qvac/self-rename', '/.qvac/self-rename')

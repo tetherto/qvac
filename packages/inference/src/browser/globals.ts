@@ -38,6 +38,8 @@ export interface FileHandle {
   readonly kind: 'file'
   getFile(): Promise<WebFile>
   createWritable(options?: { keepExistingData?: boolean }): Promise<WebWritableStream>
+  /** Moves the file in place, replacing a file already at the target; not in every browser. */
+  move?(directory: DirectoryHandle, name: string): Promise<void>
 }
 
 export interface DirectoryHandle extends AsyncIterable<[string, FileHandle | DirectoryHandle]> {

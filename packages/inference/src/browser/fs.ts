@@ -309,7 +309,14 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
   if (mountedFiles.has(source)) throw new Error('Renaming a mounted browser file is not supported')
   requireParentDirectory(target, 'rename')
   await persist(async () => {
-    const file = await (await opfsFile(source)).getFile()
+    const handle = await opfsFile(source)
+    if (handle.move) {
+      const name = segments(target).at(-1)!
+      await handle.move(await opfsDirectory(parentOf(target), false), name)
+      return
+    }
+    // Without move(), the file is copied, which needs its size again in storage.
+    const file = await handle.getFile()
     const writable = await (await opfsFile(target, true)).createWritable()
     await file.stream().pipeTo(writable)
     await opfsRemove(source, false)
