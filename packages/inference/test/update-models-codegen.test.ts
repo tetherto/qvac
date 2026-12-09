@@ -60,7 +60,7 @@ test('codegen emits registry strings as data', (t) => {
 test('codegen looks models up through a RegistryItem[] view of the catalog', (t) => {
   const output = generateModelsFileContent([model()])
 
-  t.ok(output.includes('const catalog: readonly RegistryItem[] = models;'))
+  t.ok(output.includes('export const catalog: readonly RegistryItem[] = models;'))
   t.absent(/\bmodels\.find\(/.test(output), 'no lookup searches the const tuple')
   t.is(output.match(/\bcatalog\.find\(/g)?.length, 3, 'name, path and src lookups')
 })

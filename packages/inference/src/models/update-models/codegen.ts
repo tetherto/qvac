@@ -336,10 +336,13 @@ ${exports}
 
 ${compatibilityAliases}
 
-// Lookups search a widened view of \`models\`. Past about 1000 entries, a
-// \`find\` over the const tuple makes TypeScript reduce one object type per
-// entry and fail with TS2590 ("union type that is too complex").
-const catalog: readonly RegistryItem[] = models;
+/**
+ * The built-in catalog as \`readonly RegistryItem[]\`. Search this instead of
+ * \`models\`: past about 1000 entries, a \`find\` over the const tuple makes
+ * TypeScript reduce one object type per entry and fail with TS2590 ("union
+ * type that is too complex").
+ */
+export const catalog: readonly RegistryItem[] = models;
 
 const modelNameCompatibilityAliases: Readonly<Record<string, RegistryItem>> = {
 ${compatibilityAliasLookupEntries}
