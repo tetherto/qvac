@@ -32,7 +32,7 @@ export default {
 A model source is one of:
 
 - An HTTPS URL. The file downloads into OPFS once and later loads reuse it.
-- A registry model served over HTTPS. Models served only through the peer-to-peer registry fail to load with an error that says so.
+- A registry model served from Hugging Face. Models served only through the peer-to-peer registry fail to load with an error that says so.
 - An absolute path in OPFS, such as a LoRA adapter that `finetune` saved.
 - Files the user picks, mounted in the worker with `mountBrowserFile` or `mountBrowserFiles`. Mounted files are read in place, never copied.
 
@@ -66,8 +66,8 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 
 ## Limitations
 
-- `assessModelFit` returns `unknown` for URL and file sources, with a `reason`: it sizes a model from its registry description, and WebGPU does not expose free GPU memory.
-- Finetuning runs the operations WebGPU lacks on the CPU, so it is slow.
+- `assessModelFit` returns `unknown`, with a `reason` that depends on the source and the device. Treat it as "can't say", not as "does not fit".
+- Finetuning is much slower in a browser than natively.
 - A download interrupted by closing the tab restarts from the beginning.
 - A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that answers with the whole compressed file, or a slice of it, fails the download.
 - Each load of a cached registry model checks the whole file's checksum again.
