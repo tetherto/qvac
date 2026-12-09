@@ -2,8 +2,8 @@ vcpkg_from_github(
   OUT_SOURCE_PATH SOURCE_PATH
   REPO tetherto/qvac-fabric-llm.cpp
   # Branch: poc/llama-server-service; pin its commit for reproducible validation.
-  REF 4dbc42a92c63070a769379787017437a2f9bc4ed
-  SHA512 7cd01ca2ba6496f353b0b9ce9d76da6ac817a7c8784e4f318ac347758f7b367af677a3fd0f26f1d873aa98a23c3e7dcd713bcd5693030d968703397da5da4638
+  REF bea7fbbeeb5a9bffdda6eda5a5bcb6882bb1143a
+  SHA512 7d42469e53003458b915a0a13fd6365df2a4c33ee4fd69e5c7cf78e2f1da5e1ce2b633a1e0c8e4564b56f83c3fd4dac86e732188fef22dfdab316eec7c37b926
 )
 
 # Upstream CMake options only — passed through to vcpkg_cmake_configure.
@@ -532,6 +532,9 @@ foreach(_qvac_bin_dir IN ITEMS "${CURRENT_PACKAGES_DIR}/bin" "${CURRENT_PACKAGES
 endforeach()
 
 set(QVAC_LICENSE_FILES "${SOURCE_PATH}/LICENSE")
+if("server-service" IN_LIST FEATURES)
+  list(APPEND QVAC_LICENSE_FILES "${SOURCE_PATH}/tools/server/qvac-compat/LICENSE")
+endif()
 if(QVAC_CUTLASS_SOURCE_PATH)
   list(APPEND QVAC_LICENSE_FILES "${QVAC_CUTLASS_SOURCE_PATH}/LICENSE.txt")
 endif()

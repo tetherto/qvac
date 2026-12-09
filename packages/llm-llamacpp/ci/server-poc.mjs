@@ -28,7 +28,8 @@ const env = {
   VCPKG_ROOT: process.env.VCPKG_ROOT || process.env.VCPKG_INSTALLATION_ROOT,
   CMAKE_BUILD_PARALLEL_LEVEL: '4',
   VCPKG_MAX_CONCURRENCY: '4',
-  VCPKG_DOWNLOADS: join(build, 'downloads')
+  VCPKG_DOWNLOADS: join(build, 'downloads'),
+  NO_GPU: 'true'
 }
 if (!env.VCPKG_ROOT) {
   throw new Error('The CI runner must provide VCPKG_ROOT or VCPKG_INSTALLATION_ROOT')
@@ -136,6 +137,20 @@ try {
     required('bare', ['test/poc/server.test.js', path], addon, join(results, `${model}.tap`))
     console.log(`PASS: server PoC JS conformance: ${model}`)
   }
+  const capabilitySuites = [
+    'grammar',
+    'calc-tokens',
+    'cache-state-machine',
+    'api-behavior',
+    'image-elephant',
+    'ordered-media-parts',
+    'fit',
+    'continuous-batching'
+  ]
+  for (const suite of capabilitySuites) {
+    required('bare', [`test/integration/${suite}.test.js`], addon, join(results, `${suite}.tap`))
+    console.log(`PASS: unchanged integration suite: ${suite}`)
+  }
   writeFileSync(
     join(results, 'result.json'),
     JSON.stringify(
@@ -146,6 +161,7 @@ try {
         fabric: JSON.parse(readFileSync(join(fabric, 'poc/validation.json'), 'utf8')).provenance
           .fabricCommit,
         models,
+        capabilitySuites,
         addonSources: commands.map(({ file }) => file.slice(root.length + 1))
       },
       null,
