@@ -67,7 +67,9 @@ import { loadModel, mountBrowserFiles } from '@qvac/sdk'
 
 const files = Array.from(document.querySelector('#model-files').files)
 const paths = await mountBrowserFiles(files)
-const modelId = await loadModel({ modelSrc: paths[0], modelType: 'llamacpp-completion' })
+// A split GGUF loads from its first shard.
+const modelSrc = paths.find((path) => /-0*1-of-\d+\.gguf$/.test(path)) ?? paths[0]
+const modelId = await loadModel({ modelSrc, modelType: 'llamacpp-completion' })
 ```
 
 The same paths work for `projectionModelSrc`, `draftModelSrc`, `lora`, media parts
@@ -82,8 +84,9 @@ KV caches and partial downloads are shared by every app of the origin.
   listing included, since there is no per-app storage to list or clean up.
 - `deleteCache({ modelSrc })` removes a registry model's files from OPFS, partial downloads
   included. It refuses a model loaded in any tab or worker of the origin.
-- `unloadModel({ clearStorage: true })` removes the model's files unless a model loaded in any
-  tab or worker of the origin uses them. It leaves partial downloads; for a registry model, `deleteCache` removes
-  them.
+- `unloadModel({ clearStorage: true })` removes a downloaded model's files unless a model loaded
+  in any tab or worker of the origin uses them. It leaves partial downloads; for a registry model,
+  `deleteCache` removes them. For a model loaded from an OPFS path the app passed, it removes that
+  file even when another tab has it loaded: only downloaded models are protected across tabs.
 - Saved KV caches (`kvCache`) persist in OPFS across reloads. Sequence snapshots kept with
   `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.

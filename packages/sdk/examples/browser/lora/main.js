@@ -88,6 +88,8 @@ const registryChoices = browserModels
 $('#model-url').value = MODEL_URL
 fillRegistryPicker(registryChoices, (choice) => {
   $('#model-url').value = choice.model
+  // A picked file wins over the URL, so clear it for the registry choice to load.
+  $('#model-files').value = ''
 })
 $('#adapter-path').value = ADAPTER_PATH
 

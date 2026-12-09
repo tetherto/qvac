@@ -108,6 +108,9 @@ $('#projection-url').value = PROJECTION_URL
 fillRegistryPicker(registryChoices, (choice) => {
   $('#model-url').value = choice.model
   $('#projection-url').value = choice.projection
+  // Picked files win over the URLs, so clear them for the registry choice to load.
+  $('#model-files').value = ''
+  $('#projection-files').value = ''
 })
 
 let modelId

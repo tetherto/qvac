@@ -107,6 +107,9 @@ $('#draft-url').value = DRAFT_URL
 fillRegistryPicker(registryChoices, (choice) => {
   $('#model-url').value = choice.model
   $('#draft-url').value = choice.draft
+  // Picked files win over the URLs, so clear them for the registry choice to load.
+  $('#model-files').value = ''
+  $('#draft-files').value = ''
 })
 
 let modelId
