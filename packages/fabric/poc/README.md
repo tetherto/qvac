@@ -11,7 +11,7 @@ QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
 
 Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
 based on the fork's master at `755a3e149`. The overlay pins commit
-`158ac0d43a89437da4bccbf21ab14593c097562d` and its archive SHA512. It does not
+`ebe571192c5ef14b754f1f74c89fa98b3390cb9d` and its archive SHA512. It does not
 follow a moving branch head or replace the registry's released port.
 
 ## Code boundary
@@ -90,7 +90,7 @@ training helpers live in Fabric. Server-context owns generation scheduling,
 sampling, multimodal execution and speculative decoding; these are not copied
 into the addon.
 
-C ABI v2 carries borrowed media descriptors and complete per-request counters.
+C ABI v2 carries borrowed media descriptors and per-request inference counters.
 Cache snapshots, file operations and rollback run on the context owner thread.
 An exclusive engine gate protects training's context reload. The existing public JS
 interface, types and event schema remain unchanged, including batch streaming by
@@ -132,10 +132,27 @@ latency, throughput and work counts. Its explicit comparison threshold is at
 most 10% more median wall and first-token time, and at least 90% of baseline
 generation and prefill TPS.
 
-An initial clean pinned-overlay build and loopback Verdaccio consumer passed
-CPU/CUDA/Vulkan inference and native-payload verification. It predates the
-latest timing/checkpoint fixes, so a fresh release validation and final
-baseline comparisons remain separate release gates. Current status and source
+The clean release simulation at QVAC `35a17cf4d` / native `ebe571192` builds
+the pinned overlay's CPU, Vulkan and CUDA backends, publishes four packages
+only to loopback Verdaccio, and installs them into a fresh consumer/cache.
+CPU/CUDA/Vulkan inference and all 23 installed native payload hashes pass.
+Both conformance fixtures pass, as do all 25 installed capability suites
+(241 tests / 1,167 assertions), six cache-file interchange directions,
+hybrid disk policy, and real CUDA training with saved-adapter reload.
+The registry is stopped after installation; no public packages were published.
+
+Five-pair installed cold-text comparisons pass on all three backends. Hybrid
+wall time, first-token time and generation speed pass, but CUDA prefill TPS
+is 88.6% of baseline, below the unchanged 90% gate; observed first-token time
+is 40 ms on both implementations. This remains an investigation, including
+the compute timing boundary around the context queue handoff. It is not a
+passing performance-parity result. CUDA named cached-text first-token time
+also misses the gate (9 vs 8 ms); the millisecond-resolution observation needs
+more precise measurement to locate the overhead. The failed gate is retained.
+CUDA cached-hybrid prefill TPS is 84.6% of baseline despite faster observed
+first-token time (16 vs 22 ms). Long-prefill CUDA passes. Every tested workload
+passes wall-time and generation-speed gates; the three failed CUDA checks
+keep overall performance parity open. Complete workload results and source
 provenance are recorded in [`validation.json`](validation.json). The opt-in
 extended KV suite still has the same three thinking-history exact-output
 failures as the published baseline; no test is weakened or skipped to hide
@@ -166,12 +183,19 @@ The opt-in migration is still under validation. A stricter installed training
 probe found completion reaching JS before the host released its job slot. The
 additive `finetune_ex` interface separates progress and terminal collection; the
 wrapper returns the terminal through the normal scheduler completion path. The
-regression test passes on published and fixed development packages. The wrapper
+regression test passes on published and clean installed candidate packages. The wrapper
 also supplies a zero-throughput scheduler trailer when a job has no inference
-statistics, so the existing JS event mapper retires its route. A fresh
-installed-release rerun is required for that fix. The clean installed release
-must repeat the development capability, cache-policy/interoperability and
-performance checks. Broader speculative/cancellation coverage remains required. Output buffering uses the existing
+statistics, so the existing JS event mapper retires its route. Real installed
+training completes with identical final statistics and progress-event counts
+on both implementations; the saved adapters reload in separate model instances.
+
+Statistics parity is incomplete: `toolDefinitionsDropped` is absent from the
+candidate result, and isolated keyless requests report retained slot tokens
+where the published implementation reports `CacheTokens: 0`. Named text
+follow-ups report 1,079 vs 1,080 cache tokens with equal measured work. These need
+matching Fabric semantics and an ABI-safe diagnostic mapping. Performance gates
+remain open until every workload
+passes. Broader speculative/cancellation coverage remains required. Output buffering uses the existing
 generic addon queue; bounded service backpressure remains a review item.
 
 The SDK's cache/session layer and CLI HTTP routes retain their existing public
