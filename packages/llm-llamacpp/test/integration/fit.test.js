@@ -219,9 +219,11 @@ test(
     })
 
     t.ok(isVerdict(mtp), 'a verdict')
+    // The head is the whole model with its MTP layers, so its weights are at
+    // least the target's; the draft context alone adds a few percent.
     t.ok(
-      totalUsed(mtp) > totalUsed(plain),
-      `the head is in the figures (${totalUsed(mtp)} > ${totalUsed(plain)})`
+      totalUsed(mtp) > 1.5 * totalUsed(plain),
+      `the head's weights are in the figures (${totalUsed(mtp)} > 1.5 × ${totalUsed(plain)})`
     )
   }
 )
@@ -350,8 +352,11 @@ test(
 // layers go.
 const MARGIN_CTX = { 'ctx-size': '4096' }
 
-// Every row but the trailing host row shares the host's memory.
-const sharesHost = (fit) => fit.devices.slice(0, -1).every((device) => device.unified)
+// Every row but the trailing host row shares the host's memory as the fitter
+// counts it. Android's OpenCL GPU reports as unified, but the fitter budgets
+// it as a device of its own.
+const sharesHost = (fit) =>
+  fit.devices.slice(0, -1).every((device) => device.unified && device.name !== 'GPUOpenCL')
 
 test('the stricter of the two margins binds', { timeout: 600_000 }, async (t) => {
   const file = await modelPath()
