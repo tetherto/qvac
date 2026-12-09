@@ -30,11 +30,11 @@ const questions = [
 ]
 const payload = { model: ' laya ', input: 'Ticket', questions }
 const body = decisionsBody.parse(payload)
-const base = { answerConfidence: 0.9, confidence: 0.6, action: { actProbability: 0.1 } }
+const base = { confidence: 0.6 }
 const result: DecisionResult = {
   model: 'checkpoint',
   answers: {
-    question_0: { ...base, type: 'noul', noul: 0.95 },
+    question_0: { type: 'noul', noul: 0.95 },
     question_1: {
       ...base,
       type: 'choice',
@@ -49,14 +49,7 @@ const result: DecisionResult = {
       probabilities: { '0': 0.2, '1': 0.8 }
     }
   },
-  usage: {
-    inputTokens: 42,
-    outputTokens: 3,
-    stateTokens: 12,
-    stateTokensDropped: 2,
-    truncated: true,
-    truncatedQuestions: ['question_2']
-  }
+  usage: { inputTokens: 42, outputTokens: 3 }
 }
 
 describe('OpenAI Decisions adapter', () => {
@@ -215,6 +208,15 @@ describe('OpenAI Decisions adapter', () => {
         input: [
           {
             role: 'user',
+            content: [{ type: 'input_image', image_url: 'https://example.com/a.png' }]
+          }
+        ]
+      },
+      { input: [{ role: 'user', content: [{ type: 'input_image', file_id: 'file-1' }] }] },
+      {
+        input: [
+          {
+            role: 'developer',
             content: [{ type: 'input_image', image_url: 'data:image/png;base64,AAAA' }]
           }
         ]

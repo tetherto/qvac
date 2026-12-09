@@ -8,6 +8,7 @@ const modelRegistryEntryAddonSchema = z.enum([
   'whisper',
   'bci',
   'embeddings',
+  'decision',
   'nmt',
   'vad',
   'tts',
