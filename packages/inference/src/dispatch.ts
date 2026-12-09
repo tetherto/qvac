@@ -33,7 +33,7 @@ import {
   isConfigSet,
   getConfig
 } from '@/runtime/state'
-import { initialize, close as closeEngine } from '@/runtime/lifecycle'
+import { initialize, close as closeEngine, type CloseOptions } from '@/runtime/lifecycle'
 import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
@@ -622,11 +622,11 @@ export async function duplex<T extends Request>(
   }
 }
 
-export async function close(): Promise<void> {
+export async function close(options?: CloseOptions): Promise<void> {
   // Bump the generation so an in-flight `performReady` does not mark readiness;
   // the next send re-initializes.
   generation++
   ready = false
   readyPromise = null
-  await closeEngine()
+  await closeEngine(options)
 }

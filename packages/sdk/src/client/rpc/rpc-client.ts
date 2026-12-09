@@ -32,9 +32,17 @@ import {
   close as closeRPC,
   createDuplexSession,
   getWorkerLifeSignal,
-  notifyChannelClosed
+  notifyChannelClosed,
+  mountBrowserFile as mountBrowserFileRPC,
+  mountBrowserFiles as mountBrowserFilesRPC,
+  releaseBrowserMounts,
+  isConnectionRetired
 } from '#rpc'
-import { WorkerCrashedError, RequestValidationFailedError } from '@/utils/errors-client'
+import {
+  WorkerCrashedError,
+  WorkerShutdownError,
+  RequestValidationFailedError
+} from '@/utils/errors-client'
 import {
   assertOwnerModelUsable,
   assertSessionUsable,
@@ -57,12 +65,21 @@ import {
   flushConnectionTime,
   resetConnectionTracking
 } from './profiling'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 const logger = getClientLogger()
 
 let rpcInstance: Promise<RPC> | null = null
+let closePromise: Promise<void> | null = null
 let commandCounter = 0
 let firstConnectionPending = true
+
+function openRequest(rpc: RPC) {
+  // The transport knows when a close retired the connection, even one this
+  // wrapper has not seen yet, such as a worker that became ready as close began.
+  if (isConnectionRetired(rpc)) throw new WorkerShutdownError()
+  return rpc.request(getNextCommandId())
+}
 
 function getNextCommandId() {
   commandCounter = (commandCounter + 1) % Number.MAX_SAFE_INTEGER
@@ -190,16 +207,20 @@ async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
   })
 }
 
-async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenerator<T> {
+async function* iterateWithLifeSignal<T>(
+  source: AsyncGenerator<T>,
   // Null on Bare-direct and before the worker starts.
-  const lifeSignal = getWorkerLifeSignal()
+  lifeSignal: AbortSignal | null = getWorkerLifeSignal()
+): AsyncGenerator<T> {
   if (!lifeSignal) {
     yield* source
     return
   }
-  if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
   try {
     while (true) {
+      // Checked on every pull: a close while the caller held a chunk has
+      // already fired the abort, and a terminated worker sends no end.
+      if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
       const nextP = source.next()
       const result = await new Promise<IteratorResult<T>>((resolve, reject) => {
         let settled = false
@@ -317,11 +338,12 @@ async function awaitTransport<T>(p: Promise<T>, options: RPCOptions | undefined)
 
 async function* iterateTransport<T>(
   source: AsyncGenerator<T>,
-  options: RPCOptions | undefined
+  options: RPCOptions | undefined,
+  lifeSignal: AbortSignal | null = getWorkerLifeSignal()
 ): AsyncGenerator<T> {
   const record = connectedSession(options)
   if (!record?.connection) {
-    yield* iterateWithLifeSignal(source)
+    yield* iterateWithLifeSignal(source, lifeSignal)
     return
   }
   yield* iterateConnection(source, record, record.connection)
@@ -546,7 +568,7 @@ async function sendBase<T extends Request>(
   signalDisable: boolean = false
 ): Promise<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = openRequest(rpc)
   logger.debug('RPC Client sending:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -580,7 +602,7 @@ async function sendProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = openRequest(rpc)
     logger.debug('RPC Client sending:', summarizeRequest(request))
 
     const profilingMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -660,7 +682,7 @@ async function* streamBase<T extends Request>(
   signalDisable: boolean = false
 ): AsyncGenerator<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = openRequest(rpc)
   logger.debug('RPC Client streaming:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -727,7 +749,7 @@ async function* streamProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = openRequest(rpc)
     logger.debug('RPC Client streaming:', summarizeRequest(request))
 
     const requestMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -834,8 +856,12 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
-function withTransportDuplex(raw: DuplexReadable, options: RPCOptions | undefined): DuplexReadable {
-  const generator = iterateTransport(toAsyncGenerator(raw), options)
+function withTransportDuplex(
+  raw: DuplexReadable,
+  options: RPCOptions | undefined,
+  lifeSignal: AbortSignal | null
+): DuplexReadable {
+  const generator = iterateTransport(toAsyncGenerator(raw), options, lifeSignal)
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
@@ -883,11 +909,18 @@ async function duplexBase<T extends Request>(
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
     : parsedRequest
   const payload = JSON.stringify(payloadObj)
+  // Taken before the session opens: a close or crash meanwhile ends it. With no
+  // worker then, the session's own worker is the one it answers to.
+  const lifeSignal = getWorkerLifeSignal()
   const sessionPromise = Promise.resolve(openDuplex(payload, getNextCommandId()))
   const session = await withTimeout(sessionPromise, options?.timeout)
   return {
     requestStream: session.requestStream,
-    responseStream: withTransportDuplex(session.responseStream as DuplexReadable, options)
+    responseStream: withTransportDuplex(
+      session.responseStream as DuplexReadable,
+      options,
+      lifeSignal ?? getWorkerLifeSignal()
+    )
   }
 }
 
@@ -903,6 +936,9 @@ async function duplexProfiled<T extends Request>(
   const timings = createClientStreamTimings(profileId, requestType)
 
   let session: Awaited<ReturnType<typeof createDuplexSession>>
+  // Taken before the session opens: a close or crash meanwhile ends it. With no
+  // worker then, the session's own worker is the one it answers to.
+  const lifeSignal = getWorkerLifeSignal()
 
   try {
     const zodStart = nowMs()
@@ -934,7 +970,11 @@ async function duplexProfiled<T extends Request>(
 
   let profilingMeta: ReturnType<typeof extractProfilingMeta> = undefined
 
-  const rawReadable = withTransportDuplex(session.responseStream as DuplexReadable, options)
+  const rawReadable = withTransportDuplex(
+    session.responseStream as DuplexReadable,
+    options,
+    lifeSignal ?? getWorkerLifeSignal()
+  )
 
   async function* profiledResponseStream(): AsyncGenerator<string> {
     let lineBuffer = ''
@@ -1024,7 +1064,40 @@ async function duplexProfiled<T extends Request>(
 /** Owner shutdown. Every session handle opened on this runtime ends with it. */
 export async function close() {
   endAllSessions('shutdown')
-  if (!rpcInstance) return
-  invalidateRPCInstance()
-  await closeRPC()
+  if (closePromise) return closePromise
+  if (!rpcInstance && !getWorkerLifeSignal()) {
+    releaseBrowserMounts()
+    return
+  }
+
+  const closingRPC = rpcInstance
+  if (closingRPC) invalidateRPCInstance()
+  const closing = (async () => {
+    try {
+      await closeRPC()
+    } catch (error) {
+      const lifeSignal = getWorkerLifeSignal()
+      if (closingRPC && !rpcInstance && lifeSignal && !lifeSignal.aborted) {
+        // The worker was kept with a new life signal; its loss must drop it too.
+        rpcInstance = closingRPC
+        lifeSignal.addEventListener('abort', onWorkerLost, { once: true })
+      }
+      throw error
+    }
+  })()
+  closePromise = closing
+
+  try {
+    await closing
+  } finally {
+    if (closePromise === closing) closePromise = null
+  }
+}
+
+export async function mountBrowserFile(file: File): Promise<string> {
+  return mountBrowserFileRPC(file)
+}
+
+export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> {
+  return mountBrowserFilesRPC(files)
 }
