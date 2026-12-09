@@ -24,7 +24,7 @@ tag exists, and what is validated is a registry PR's new recipe for it.
 
 | Who | How |
 |---|---|
-| the **vcpkg roster** (`packages/fabric` and its native boundary tests, `packages/fabric/test/native`, today) | `overlay-ports` in the `vcpkg-configuration.json` beside each manifest → its build compiles `qvac-fabric` from the overlay's pinned ref |
+| every manifest the **vcpkg roster** lists | `overlay-ports` in the `vcpkg-configuration.json` beside each manifest → its build compiles `qvac-fabric` from the overlay's pinned ref |
 | every **npm consumer** of `@qvac/fabric` | `pr-build-test.yml` builds `fabric` as a provider in the same run and links its prebuild into each consumer's build (`link:platform`); mobile installs the `prebuilds-fabric` bundle |
 
 Derive both rosters as `/qv-fabric-rollout` shows. Overlay only the vcpkg roster: an `overlay-ports` key in a
@@ -150,7 +150,7 @@ Phase 1 — confirm before proceeding:
   since v11739.3.0 10 merged fabric PRs: #429 #525 …   (unpublished tags in between: none)
   API/ABI          common_params_speculative_draft gains n_auto (#525); RPC protocol unchanged
   chat formats     new: none; changed: none
-  overlay on       packages/fabric   (derived: vcpkg roster)
+  overlay on       <each vcpkg roster manifest's directory>   (derived: vcpkg roster)
   CI consumers     <n>: <the npm roster minus excluded>
   excluded         model-fit (default)
   target           validation branch + DO NOT MERGE validation PR
@@ -213,9 +213,9 @@ file's directory:
 "overlay-ports": ["../../vcpkg-overlays/ports"]
 ```
 
-That is the path for `packages/fabric/vcpkg-configuration.json`. The native boundary tests'
-`packages/fabric/test/native/vcpkg-configuration.json` needs `"../../../../vcpkg-overlays/ports"`. Without
-it, fabric's `cpp:build` and `cpp:tests` test the registry's `qvac-fabric` instead of the overlay.
+That is the path from a config directly under `packages/<pkg>/`. Add one `../` per directory deeper: a
+config two levels further down (`packages/<pkg>/test/native/`) needs `"../../../../vcpkg-overlays/ports"`.
+A manifest without the key builds and tests the registry's `qvac-fabric` instead of the overlay.
 
 Change nothing else: no baseline, no `version>=`. The overlay bypasses version resolution, so only the
 overlay's own version matters. A wrong path errors nowhere — Step 6 checks that the overlay was used.
@@ -258,7 +258,7 @@ PR body, in this order:
      `latest`) ships qvac-fabric `<SHIPPED>` ([`v<SHIPPED>`](<url>)) ``, the pair checked in Step 0;
    - how many commits and fabric PRs the ref is past `v<SHIPPED>`, with every PR listed and linked;
    - any unpublished tag in between, named.
-3. `## 📝 How` — the overlay (copied from which registry port version, what differs), which config points
+3. `## 📝 How` — the overlay (copied from which registry port version, what differs), which configs point
    at it, the derived rosters, and that `version>=` and the baseline are untouched.
 4. `## 🧪 Tested` — one line: a `[CI run](<url>)` link and the commit it ran at, filled in as soon as
    Step 6's run starts.
@@ -305,7 +305,7 @@ runs in chat instead.
 
 **Started from the nightly** (Step 0): the nightly's `pr-build-test` run is this step's run. Prove
 provenance and check consumer drift as [references/nightly-start.md](references/nightly-start.md) says,
-and dispatch only the packages it lists for a re-test, if any.
+and dispatch only the packages it lists for a re-test.
 
 Otherwise dispatch one run on the validation branch:
 
@@ -327,7 +327,8 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
   version). A `providers / reuse fabric <config>` job has no build line: follow it to the run it reused
   and check the line there;
 - each `cpp-tests / fabric <config>` log shows the boundary tests' own install,
-  `qvac-fabric[…]:boundary-x64-<os>@<VERSION> -- …/vcpkg-overlays/ports/qvac-fabric`. It builds from
+  `qvac-fabric[…]:boundary-x64-<os>@<VERSION> -- …/vcpkg-overlays/ports/qvac-fabric` (`@<VERSION>#<n>`
+  under `--registry-pr`). It builds from
   `packages/fabric/test/native`, not from the provider's prebuild;
 - each consumer's build log shows the same run's `prebuild-fabric-<config>` downloaded and linked. A
   `build / reuse <pkg> <config>` job instead downloads `prebuild-cache-<pkg>-<config>-<hash>` from another

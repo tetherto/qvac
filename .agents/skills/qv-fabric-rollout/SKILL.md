@@ -83,10 +83,13 @@ git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.jso
 ```
 
 - The **vcpkg roster** (first command) lists manifests, not packages, and each one it returns gets the
-  Phase 1 overlay and the Phase 2b `version>=` floor. Today it returns `packages/fabric/vcpkg.json` and
-  `packages/fabric/test/native/vcpkg.json`, the manifest of fabric's native boundary tests that its
-  `cpp:build` and `cpp:tests` install (`packages/fabric/ci/boundary-regressions.mjs`). A manifest left on
-  the old floor makes its tests pass against the previous `qvac-fabric`.
+  Phase 1 overlay and the Phase 2b `version>=` floor. Git's `*` crosses `/`, so it also returns nested
+  manifests such as fabric's native boundary tests (`packages/fabric/ci/boundary-regressions.mjs`
+  installs from that directory). A manifest left on the old floor makes its tests pass against the
+  previous `qvac-fabric`. For each manifest directly under `packages/<pkg>/`, the
+  `qvac-fabric version lockstep` PR check (`.github/actions/verify-qvac-fabric-lockstep`) also requires
+  the same string in that package's `package.json` `qvac["qvac-fabric"]`; it never reads nested
+  manifests.
 - The **npm roster** (second command, minus `packages/fabric/test/...`) is every addon that loads the
   shared runtime. Phase 1 validates them against the fabric prebuild built in the same CI run; Phase 3
   moves their ranges and releases them.
@@ -96,8 +99,8 @@ git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.jso
 
 ## THE GOLDEN RULE — never touch the baseline
 
-A rollout bumps `version>=` in each vcpkg roster manifest (`packages/fabric/vcpkg.json` and
-`packages/fabric/test/native/vcpkg.json`) and package versions. It never bumps
+A rollout bumps `version>=` in each vcpkg roster manifest, the `qvac["qvac-fabric"]` records beside
+them, and package versions. It never bumps
 `default-registry.baseline` in any `vcpkg-configuration.json` — not even in a separate PR. vcpkg resolves
 `version>=` against the registry's published versions, not the baseline commit; the baseline only floors
 ports with no explicit constraint. The only edit to a `vcpkg-configuration.json` in a whole rollout is

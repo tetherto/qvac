@@ -98,12 +98,17 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
    roster package, in any dependency section:
 
    ```bash
-   git -C <repo> grep -n -E "\"@qvac/(<roster names joined by |>)\":" origin/<base-branch> -- "packages/*/package.json"
+   git -C <repo> grep -n -E "\"@qvac/(<roster names joined by |>)\":" origin/<base-branch> -- ":(glob)packages/*/package.json"
    ```
 
-   Keep only hits in a roster package's own `packages/<pkg>/package.json`. Today that is tts-ggml's
-   `devDependencies` `@qvac/asr-ggml` (its WER tests). 3b moves each such range; 3c releases the dependent
-   after its dependency.
+   3b moves each such range; 3c releases the dependent after its dependency. Per mode:
+   - `--changelog unreleased`: no version moves, so these ranges move in the later version-bump PR, with
+     the same check.
+   - `--release-only`: run it anyway. 3c needs the pairs to order the releases, and each range must
+     already name the dependency's new version on `origin/<base-branch>`.
+   - A dependency that is excluded, or gets no version bump, has no new release to move to. Its dependent
+     would install the dependency's current release, which peers the previous `@qvac/fabric-*`, and its
+     publish would fail with `ERESOLVE`. Stop and ask: release both, or exclude both.
 
 **Under `--release-only`** the bump has merged, so checks 2 and 3 invert: each package in the release
 set must have an unpublished version on `origin/<base-branch>` (not in
@@ -128,6 +133,10 @@ string values under `dependencies`, `devDependencies`, `peerDependencies` and `o
 entry on the old minor; mixed minors resolve two runtimes. Excluded packages move too, always:
 `workspace-ranges` in `pr-checks.yml` fails while any range excludes the workspace `@qvac/fabric`. The PR
 says why they are not released.
+
+After a minor bump, a package that links server-context has not been able to build since the 2b merge
+(`/qv-fabric-2-publish` 2b). This PR's range move is what fixes it, so open it soon after 2c, and keep
+each such package in the CI dispatch below even when it is not released.
 
 **Ranges between consumers.** Move each range 3a check 6 found to the dependency's new version
 (`^<ver>`), in the same PR. PR CI links the workspace package through pnpm, but the publish build runs a
@@ -212,9 +221,10 @@ moved, `llm-llamacpp` and `ggml-rpc-server` must both reach `latest`; until both
 `latest` pairs mismatched protocols. Say so at the gate.
 
 A dependent from 3a check 6 publishes only after its dependency is on npm. The auto-release waits on
-`dependencies`, `peerDependencies` and `optionalDependencies`, not `devDependencies`, so tts-ggml's publish
-starts beside asr-ggml's and its `npm install` fails with `ETARGET` (no `^<ver>` on npm yet). Expect it,
-and say so at the gate. Once the dependency is public and the dependent's run has completed, ask, then
+`dependencies`, `peerDependencies` and `optionalDependencies`, not `devDependencies`, so a dependent that
+names its dependency only in `devDependencies` starts its publish beside the dependency's, and its
+`npm install` fails with `ETARGET` (no `^<ver>` on npm yet). Expect it, and say so at the gate. Once the
+dependent's run has completed and `<ver>` is in `npm view @qvac/<dependency> versions --json`, ask, then
 `gh run rerun <id> --failed` it: the release branch already has the new range, so the rerun installs the
 published dependency and returns to the gate.
 
