@@ -148,9 +148,9 @@
       "status": "passed",
       "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
       "tests": 2,
-      "assertions": 4,
+      "assertions": 5,
       "comparison": "Published baseline and fixed development candidate pass pause/completion immediate-admission tests; both real CUDA training runs have 20 steps,24 progress events,identical final statistics and a 2309216-byte adapter that reloads and generates",
-      "note": "Additive finetune_ex separates progress from terminal collection; host returns the terminal through the scheduler after slot release. Public JS interface unchanged"
+      "note": "Additive finetune_ex separates progress from terminal collection; host returns the terminal through the scheduler after slot release. Public JS interface unchanged Empty scheduler trailers now include zero TPS so the unchanged JS mapper consumes them and retires tagged event routes; baseline and candidate both leave zero routes after follow-up inference."
     }
   ],
   "releaseValidation": {
@@ -230,7 +230,8 @@
       "url": "https://github.com/tetherto/qvac/actions/runs/48376339612",
       "qvacCommit": "c4d427091a368e3847c76360a718c50e4aa47b10",
       "poc": "Passed conformance and17 compatibility suites",
-      "production": "All platform builds passed; final integration jobs still running when checked"
+      "production": "All platform builds and test lanes passed; workflow successful",
+      "conclusion": "success"
     }
   },
   "cutoverGates": [

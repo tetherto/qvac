@@ -166,7 +166,9 @@ The opt-in migration is still under validation. A stricter installed training
 probe found completion reaching JS before the host released its job slot. The
 additive `finetune_ex` interface separates progress and terminal collection; the
 wrapper returns the terminal through the normal scheduler completion path. The
-regression test passes on published and fixed development packages. A fresh
+regression test passes on published and fixed development packages. The wrapper
+also supplies a zero-throughput scheduler trailer when a job has no inference
+statistics, so the existing JS event mapper retires its route. A fresh
 installed-release rerun is required for that fix. The clean installed release
 must repeat the development capability, cache-policy/interoperability and
 performance checks. Broader speculative/cancellation coverage remains required. Output buffering uses the existing

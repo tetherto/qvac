@@ -179,7 +179,9 @@ public:
   void cancelById(JobId id) const override {
     qvac_fabric_server_job_cancel(server_, id);
   }
-  RuntimeStats runtimeStats() const override { return {}; }
+  // The JS event mapper recognizes scheduler completion by the TPS field,
+  // including jobs such as training that have no inference timing snapshot.
+  RuntimeStats runtimeStats() const override { return {{"TPS", 0.0}}; }
   RuntimeStats consumeJobStats(JobId id) const override {
     std::lock_guard lock(statsMutex_);
     auto found = stats_.find(id);
