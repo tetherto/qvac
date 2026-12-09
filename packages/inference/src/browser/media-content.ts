@@ -15,20 +15,30 @@ async function readBytes(path: string): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer())
 }
 
-async function withBytes<T extends MediaCarrier>(item: T): Promise<T> {
-  if (item.type === 'media' && typeof item.content === 'string') {
-    return { ...item, content: await readBytes(item.content) }
-  }
-  return item
-}
-
+// Files are read one at a time, and each file once per request however often
+// it is referenced, so a request holds at most one read in flight.
 export async function resolveMediaContent<T>(prompt: T): Promise<T> {
-  const messages = prompt as MediaCarrier[]
-  return (await Promise.all(
-    messages.map(async (message) =>
-      Array.isArray(message.content)
-        ? { ...message, content: await Promise.all(message.content.map(withBytes)) }
-        : withBytes(message)
-    )
-  )) as T
+  const reads = new Map<string, Uint8Array>()
+  async function withBytes<M extends MediaCarrier>(item: M): Promise<M> {
+    if (item.type !== 'media' || typeof item.content !== 'string') return item
+    const path = normalize(item.content)
+    let bytes = reads.get(path)
+    if (!bytes) {
+      bytes = await readBytes(path)
+      reads.set(path, bytes)
+    }
+    return { ...item, content: bytes }
+  }
+
+  const resolved: MediaCarrier[] = []
+  for (const message of prompt as MediaCarrier[]) {
+    if (!Array.isArray(message.content)) {
+      resolved.push(await withBytes(message))
+      continue
+    }
+    const content: MediaCarrier[] = []
+    for (const part of message.content as MediaCarrier[]) content.push(await withBytes(part))
+    resolved.push({ ...message, content })
+  }
+  return resolved as T
 }

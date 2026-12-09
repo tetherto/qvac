@@ -762,6 +762,49 @@ test('media resolution keeps each prompt in order across 20 concurrent calls', a
   for (const path of paths) await fs.promises.unlink(path)
 })
 
+test('media resolution reads one file at a time, each once per request, 20x', async (t) => {
+  const reads = { total: 0, active: 0, peak: 0 }
+  class CountingFile extends FakeFile {
+    override async arrayBuffer(): Promise<ArrayBuffer> {
+      reads.total++
+      reads.peak = Math.max(reads.peak, ++reads.active)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      reads.active--
+      return super.arrayBuffer()
+    }
+  }
+  for (let run = 0; run < 20; run++) {
+    reads.total = 0
+    reads.peak = 0
+    const repeated = `/.qvac/mounted/fanout/${run}/same.jpg`
+    const others = [0, 1, 2].map((index) => `/.qvac/mounted/fanout/${run}/${index}.jpg`)
+    mountFile(repeated, new CountingFile('same.jpg', encode('same'), 1))
+    others.forEach((path, index) =>
+      mountFile(path, new CountingFile(`${index}.jpg`, encode(`other-${index}`), 1))
+    )
+    const prompt = [
+      {
+        role: 'user',
+        content: [
+          ...Array.from({ length: 32 }, () => ({ type: 'media', content: repeated })),
+          ...others.map((path) => ({ type: 'media', content: path }))
+        ]
+      }
+    ]
+    const [message] =
+      await resolveMediaContent<Array<{ content: Array<{ content: unknown }> }>>(prompt)
+    t.is(reads.total, 4, `run ${run}: each file is read once`)
+    t.is(reads.peak, 1, `run ${run}: one read at a time`)
+    t.is(
+      decode(message!.content[31]!.content as Uint8Array),
+      'same',
+      `run ${run}: every reference gets the bytes`
+    )
+    t.is(decode(message!.content[34]!.content as Uint8Array), 'other-2', `run ${run}: in order`)
+    for (const path of [repeated, ...others]) await fs.promises.unlink(path)
+  }
+})
+
 test('the browser build swaps in the media reader; native passes media paths as is', async (t) => {
   const { readFile } = await import('bare-fs/promises')
   const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
