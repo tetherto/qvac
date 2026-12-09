@@ -35,6 +35,7 @@ export const methodShapes = {
   finetune: 'reply',
   getLoadedModelInfo: 'reply',
   getModelInfo: 'reply',
+  getReadiness: 'reply',
   getRuntimeCapabilities: 'reply',
   getSystemResources: 'reply',
   heartbeat: 'reply',
@@ -59,6 +60,7 @@ export const methodShapes = {
   upscaleStream: 'stream',
   vectorIndex: 'reply',
   videoStream: 'stream',
+  watchReadiness: 'stream',
   worldSceneStream: 'stream',
   worldStepStream: 'stream'
 } as const
