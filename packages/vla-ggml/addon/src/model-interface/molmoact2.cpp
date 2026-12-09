@@ -37,7 +37,7 @@ namespace qvac_lib_infer_vla_ggml {
 
 namespace {
 
-// Prefix for GGUF load errors, so a missing key names the loader, as
+// Prefix for every load-time error, so a failed load names the loader, as
 // grootLoadModel: does.
 constexpr const char* LOAD_WHO = "molmoact2LoadModel";
 
@@ -683,8 +683,8 @@ void requireStrEquals(
   const std::string v = ggufRequireStr(g, key(suffix), LOAD_WHO);
   if (v != expected) {
     throw std::runtime_error(
-        "MolmoAct2: unsupported " + key(suffix) + "='" + v + "' (expected '" +
-        expected + "')");
+        std::string(LOAD_WHO) + ": unsupported " + key(suffix) + "='" + v +
+        "' (expected '" + expected + "')");
   }
 }
 
@@ -716,7 +716,7 @@ void requirePreprocessingIfPresent(gguf_context* g) {
     }
     if (!same) {
       throw std::runtime_error(
-          "MolmoAct2: unsupported " + key(suffix) +
+          std::string(LOAD_WHO) + ": unsupported " + key(suffix) +
           " (preprocessMolmoAct2Image uses 0.5 per RGB channel)");
     }
   }
@@ -734,7 +734,8 @@ void requireLayout(
   }
   if (!same) {
     throw std::runtime_error(
-        "MolmoAct2: unsupported " + key(suffix) + " chunk order");
+        std::string(LOAD_WHO) + ": unsupported " + key(suffix) +
+        " chunk order");
   }
 }
 
@@ -763,7 +764,8 @@ void readHparams(MolmoAct2ModelInternal& m) {
   const std::vector<int> pool = ggufRequireArray<int32_t>(
       g, key("connector.pool_size"), GGUF_TYPE_INT32, LOAD_WHO);
   if (pool.size() != 2) {
-    throw std::runtime_error("MolmoAct2: connector.pool_size must have 2 dims");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": connector.pool_size must have 2 dims");
   }
   h.pool_h = pool[0];
   h.pool_w = pool[1];
@@ -773,12 +775,14 @@ void readHparams(MolmoAct2ModelInternal& m) {
   h.pool_head_dim = requireInt(g, "connector.pool_head_dim");
   if (requireInt(g, "connector.pool_num_kv_heads") != h.pool_num_heads) {
     throw std::runtime_error(
-        "MolmoAct2: grouped attention pooling (pool_num_kv_heads != "
+        std::string(LOAD_WHO) +
+        ": grouped attention pooling (pool_num_kv_heads != "
         "pool_num_heads) is not supported");
   }
   if (!ggufRequireBool(g, key("connector.pool_attention_mask"), LOAD_WHO)) {
     throw std::runtime_error(
-        "MolmoAct2: connector.pool_attention_mask=false is not supported");
+        std::string(LOAD_WHO) +
+        ": connector.pool_attention_mask=false is not supported");
   }
   h.proj_ffn_length = requireInt(g, "connector.proj_ffn_length");
   requireStrEquals(g, "connector.proj_activation", "silu");
@@ -821,7 +825,8 @@ void readHparams(MolmoAct2ModelInternal& m) {
       g, key("expert.cross_mask_span"), GGUF_TYPE_INT32, LOAD_WHO);
   if (span.size() != 2) {
     throw std::runtime_error(
-        "MolmoAct2: expert.cross_mask_span must be [start, end]");
+        std::string(LOAD_WHO) +
+        ": expert.cross_mask_span must be [start, end]");
   }
   h.cross_mask_span_start = span[0];
   h.cross_mask_span_end = span[1];
@@ -844,8 +849,8 @@ void readHparams(MolmoAct2ModelInternal& m) {
   if (!ggufRequireBool(g, key("expert.context_norm"), LOAD_WHO) ||
       ggufRequireBool(g, key("expert.causal_attn"), LOAD_WHO)) {
     throw std::runtime_error(
-        "MolmoAct2: only expert.context_norm=true with "
-        "expert.causal_attn=false is supported");
+        std::string(LOAD_WHO) + ": only expert.context_norm=true with "
+                                "expert.causal_attn=false is supported");
   }
   requireLayout(g, "expert.modulation_layout", BLOCK_MOD_LAYOUT);
   requireLayout(g, "expert.final_modulation_layout", FINAL_MOD_LAYOUT);
@@ -859,7 +864,8 @@ void readHparams(MolmoAct2ModelInternal& m) {
   requireStrEquals(g, "flow.integrator", "euler");
   // The loop below starts from noise at t = 0 and integrates towards 1.
   if (ggufRequireF32(g, key("flow.noise_time"), LOAD_WHO) != 0.0f) {
-    throw std::runtime_error("MolmoAct2: flow.noise_time must be 0");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": flow.noise_time must be 0");
   }
   h.n_obs_steps = requireInt(g, "n_obs_steps");
 
@@ -883,7 +889,7 @@ void readNormTags(MolmoAct2ModelInternal& m) {
   const std::vector<std::string> tags =
       ggufRequireStrArray(g, key("norm.tags"), LOAD_WHO);
   if (tags.empty()) {
-    throw std::runtime_error("MolmoAct2: norm.tags is empty");
+    throw std::runtime_error(std::string(LOAD_WHO) + ": norm.tags is empty");
   }
   for (const std::string& name : tags) {
     const std::string p = "norm." + name + ".";
@@ -913,7 +919,8 @@ void readNormTags(MolmoAct2ModelInternal& m) {
         t.action_mask.size() == dim;
     if (!ok) {
       throw std::runtime_error(
-          "MolmoAct2: norm tag '" + name + "' is out of range or inconsistent");
+          std::string(LOAD_WHO) + ": norm tag '" + name +
+          "' is out of range or inconsistent");
     }
     if (name == DEFAULT_NORM_TAG) {
       m.active_tag = m.norm_tags.size();
@@ -1000,7 +1007,8 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
   }
   if (!ok) {
     throw std::runtime_error(
-        "MolmoAct2: GGUF hparams are out of range or inconsistent");
+        std::string(LOAD_WHO) +
+        ": GGUF hparams are out of range or inconsistent");
   }
 }
 
@@ -1012,7 +1020,8 @@ void molmoact2ValidateDepthTokens(const MolmoAct2Hparams& h) {
       int64_t{h.depth_code_token} + h.depth_num_tokens <= h.text_vocab_size;
   if (!ok) {
     throw std::runtime_error(
-        "MolmoAct2: depth marker or code token ids are outside the lm_head "
+        std::string(LOAD_WHO) +
+        ": depth marker or code token ids are outside the lm_head "
         "vocab of " +
         std::to_string(h.text_vocab_size));
   }
@@ -1025,11 +1034,12 @@ ggml_tensor* mustGet(
     int64_t ne1 = 1) {
   ggml_tensor* t = ggml_get_tensor(m.ctx_w, name.c_str());
   if (t == nullptr) {
-    throw std::runtime_error("MolmoAct2: tensor missing from GGUF: " + name);
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": tensor missing from GGUF: " + name);
   }
   if (t->ne[0] != ne0 || t->ne[1] != ne1 || t->ne[2] != 1 || t->ne[3] != 1) {
     throw std::runtime_error(
-        "MolmoAct2: tensor " + name + " has shape [" +
+        std::string(LOAD_WHO) + ": tensor " + name + " has shape [" +
         std::to_string(t->ne[0]) + ", " + std::to_string(t->ne[1]) +
         "], expected [" + std::to_string(ne0) + ", " + std::to_string(ne1) +
         "]");
@@ -1154,7 +1164,8 @@ void bindWeights(MolmoAct2ModelInternal& m) {
     if (head == nullptr || head->ne[0] != td || head->ne[1] <= 0 ||
         head->ne[1] > h.text_embd_rows) {
       throw std::runtime_error(
-          "MolmoAct2: depth reasoning needs output.weight [text_hidden, "
+          std::string(LOAD_WHO) +
+          ": depth reasoning needs output.weight [text_hidden, "
           "vocab] with vocab <= text.embd_rows");
     }
     m.lm_head = mustGet(m, "output.weight", td, head->ne[1]);
@@ -1183,7 +1194,7 @@ void readDepthGate(MolmoAct2ModelInternal& m) {
       ggml_fp16_to_fp32_row(tmp.data(), dst, n);
     } else {
       throw std::runtime_error(
-          std::string("MolmoAct2: depth gate tensor type ") +
+          std::string(std::string(LOAD_WHO) + ": depth gate tensor type ") +
           ggml_type_name(t->type) + " is not supported");
     }
   };
@@ -1417,11 +1428,13 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
   ggml_backend_dev_t cpuDev =
       ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
   if (cpuDev == nullptr) {
-    throw std::runtime_error("MolmoAct2: no CPU backend available");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": no CPU backend available");
   }
   m->backend_cpu = ggml_backend_dev_init(cpuDev, nullptr);
   if (m->backend_cpu == nullptr) {
-    throw std::runtime_error("MolmoAct2: failed to init CPU backend");
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": failed to init CPU backend");
   }
   m->backend = m->backend_cpu;
   m->backend_name = ggml_backend_name(m->backend_cpu);
@@ -1444,13 +1457,13 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
         m->vision_flash_attn = reg == "MTL";
       } else if (strictGpu) {
         throw std::runtime_error(
-            "MolmoAct2: " +
+            std::string(LOAD_WHO) + ": " +
             strictGpuRefusal(
                 StrictGpuFailure::DeviceInitFailed, backendOverride));
       }
     } else if (strictGpu) {
       throw std::runtime_error(
-          "MolmoAct2: " +
+          std::string(LOAD_WHO) + ": " +
           strictGpuRefusal(StrictGpuFailure::NoDevice, backendOverride));
     }
   }
@@ -1460,13 +1473,14 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
   gp.ctx = &m->ctx_w;
   m->gguf = gguf_init_from_file(path.c_str(), gp);
   if (m->gguf == nullptr) {
-    throw std::runtime_error("MolmoAct2: gguf_init_from_file failed: " + path);
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": gguf_init_from_file failed: " + path);
   }
   const std::string arch = ggufGetStrOr(m->gguf, "general.architecture", "");
   if (arch != ARCH) {
     throw std::runtime_error(
-        "MolmoAct2: expected general.architecture=molmoact2, got '" + arch +
-        "'");
+        std::string(LOAD_WHO) +
+        ": expected general.architecture=molmoact2, got '" + arch + "'");
   }
   readHparams(*m);
   molmoact2ValidateHparams(m->hp);
@@ -1484,11 +1498,12 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
   if (!loadWeights(*m, path)) {
     if (!m->has_gpu || strictGpu) {
       throw std::runtime_error(
-          "MolmoAct2: " + (m->has_gpu ? strictGpuRefusal(
-                                            StrictGpuFailure::WeightLoadFailed,
-                                            backendOverride,
-                                            m->backend_name)
-                                      : std::string("weight load failed")));
+          std::string(LOAD_WHO) + ": " +
+          (m->has_gpu ? strictGpuRefusal(
+                            StrictGpuFailure::WeightLoadFailed,
+                            backendOverride,
+                            m->backend_name)
+                      : std::string("weight load failed")));
     }
     QLOG_IF(
         Priority::WARNING,
@@ -1505,7 +1520,8 @@ std::unique_ptr<MolmoAct2ModelInternal> loadModel(
     m->text_prec_f32 = false;
     m->backend_name = ggml_backend_name(m->backend_cpu);
     if (!loadWeights(*m, path)) {
-      throw std::runtime_error("MolmoAct2: weight load failed on CPU");
+      throw std::runtime_error(
+          std::string(LOAD_WHO) + ": weight load failed on CPU");
     }
   }
   if (m->hp.depth_enabled) {
