@@ -1,6 +1,7 @@
 /* global document, navigator, window */
 
 import { close, completion, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
+import { closeWithPage } from '../shared/lifecycle.js'
 
 const REPO =
   'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0'
@@ -118,5 +119,5 @@ $('#run').addEventListener('click', () => void run())
 $('#unload').addEventListener('click', () =>
   unload().catch((error) => log(`✖ Unload failed: ${errorMessage(error)}`))
 )
-window.addEventListener('pagehide', () => void close())
+closeWithPage(close)
 void checkWebGpu()

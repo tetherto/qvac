@@ -9,6 +9,7 @@ import {
   mountBrowserFiles,
   unloadModel
 } from '@qvac/sdk'
+import { closeWithPage } from '../shared/lifecycle.js'
 
 const MODEL_URL =
   'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q8_0.gguf'
@@ -162,5 +163,5 @@ $('#finetune').addEventListener('click', () => void runFinetune())
 $('#cancel').addEventListener('click', () =>
   cancel({ modelId, kind: 'finetune' }).catch((error) => log(`✖ ${errorMessage(error)}`))
 )
-window.addEventListener('pagehide', () => void close())
+closeWithPage(close)
 void checkWebGpu()

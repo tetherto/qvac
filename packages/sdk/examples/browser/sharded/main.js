@@ -1,6 +1,7 @@
 /* global document, navigator, window */
 
 import { close, completion, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
+import { closeWithPage } from '../shared/lifecycle.js'
 
 // A three-shard GGUF. From the first shard's URL the SDK finds and downloads
 // the other shards.
@@ -106,5 +107,5 @@ $('#run').addEventListener('click', () => void run())
 $('#unload').addEventListener('click', () =>
   unload().catch((error) => log(`✖ Unload failed: ${errorMessage(error)}`))
 )
-window.addEventListener('pagehide', () => void close())
+closeWithPage(close)
 void checkWebGpu()
