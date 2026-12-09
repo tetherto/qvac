@@ -37,6 +37,7 @@ export const methodShapes = {
   getModelInfo: 'reply',
   getReadiness: 'reply',
   getRuntimeCapabilities: 'reply',
+  getSessionUsage: 'reply',
   getSystemResources: 'reply',
   heartbeat: 'reply',
   loadModel: 'reply',

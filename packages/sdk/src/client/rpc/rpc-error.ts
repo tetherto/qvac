@@ -25,7 +25,8 @@ import {
   SessionGrantInvalidError,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
-  SessionEndpointUnavailableError
+  SessionEndpointUnavailableError,
+  SessionLimitExceededError
 } from '@/utils/errors-server'
 
 export class RPCError extends Error {
@@ -301,6 +302,15 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
   SESSION_ENDPOINT_UNAVAILABLE: (response) =>
     new SessionEndpointUnavailableError(
       readStringField(response.typedFields, 'details', response.message),
+      response.cause
+    ),
+  SESSION_LIMIT_EXCEEDED: (response) =>
+    new SessionLimitExceededError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      readStringField(response.typedFields, 'limit', '') === 'maxActiveRequests'
+        ? 'maxActiveRequests'
+        : 'maxQueuedRequests',
+      readOptionalNumberField(response.typedFields, 'value') ?? 0,
       response.cause
     )
 }
