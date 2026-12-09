@@ -28,6 +28,7 @@ import {
   persist,
   persistInBackground,
   readableFile,
+  readEntry,
   removeTree,
   requireParentDirectory,
   segments,
@@ -166,12 +167,9 @@ async function refreshDirectory(path: string): Promise<void> {
     try {
       if (handle.kind === 'directory') {
         if (!keep(child)) entries.set(child, { kind: 'directory', mtimeMs: Date.now() })
-      } else {
-        const file = await handle.getFile()
-        const data = file.size <= INLINE_LIMIT ? new Uint8Array(await file.arrayBuffer()) : null
-        if (!keep(child)) {
-          entries.set(child, { kind: 'file', size: file.size, mtimeMs: file.lastModified, data })
-        }
+      } else if (!keep(child)) {
+        const entry = await readEntry(await handle.getFile(), entries.get(child))
+        if (!keep(child)) entries.set(child, entry)
       }
     } catch (error) {
       logger.warn(`Skipping unreadable OPFS entry ${child}: ${String(error)}`)

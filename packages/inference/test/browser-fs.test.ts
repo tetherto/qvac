@@ -64,7 +64,16 @@ function notFound(name: string): Error {
 
 class FakeFileHandle {
   readonly kind = 'file'
-  bytes: Uint8Array = new Uint8Array(0)
+  // Every write stamps the time, as OPFS does.
+  private content: Uint8Array = new Uint8Array(0)
+  lastModified = Date.now()
+  get bytes(): Uint8Array {
+    return this.content
+  }
+  set bytes(bytes: Uint8Array) {
+    this.content = bytes
+    this.lastModified = Date.now()
+  }
   name: string
   parent: FakeDirectory
   constructor(name: string, parent: FakeDirectory) {
@@ -72,7 +81,7 @@ class FakeFileHandle {
     this.parent = parent
   }
   async getFile(): Promise<FakeFile> {
-    return new FakeFile(this.name, this.bytes.slice(), 1)
+    return new FakeFile(this.name, this.bytes.slice(), this.lastModified)
   }
   async createWritable(options?: { keepExistingData?: boolean }) {
     let next: Uint8Array<ArrayBufferLike> = options?.keepExistingData
@@ -567,6 +576,66 @@ test('rename copies the file where OPFS has no move()', async (t) => {
   await fs.promises.rename('/.qvac/copy-rename/a.part', '/.qvac/copy-rename/a.gguf')
   t.is(await opfsText('.qvac', 'copy-rename', 'a.gguf'), 'model bytes')
   t.absent(fs.existsSync('/.qvac/copy-rename/a.part'))
+})
+
+function countReads(t: { teardown(fn: () => void): void }) {
+  const arrayBuffer = FakeBlob.prototype.arrayBuffer
+  const reads = { count: 0 }
+  FakeBlob.prototype.arrayBuffer = function (this: FakeBlob) {
+    reads.count++
+    return arrayBuffer.call(this)
+  }
+  t.teardown(() => {
+    FakeBlob.prototype.arrayBuffer = arrayBuffer
+  })
+  return reads
+}
+
+test('a refresh reads an unchanged file once, however many calls follow', async (t) => {
+  const reads = countReads(t)
+  const fitDir = await (
+    await root.getDirectoryHandle('.qvac')
+  ).getDirectoryHandle('many', {
+    create: true
+  })
+  const names = Array.from({ length: 20 }, (_, index) => `f${index}.json`)
+  for (const name of names) {
+    const handle = await fitDir.getFileHandle(name, { create: true })
+    handle.bytes = encode(`{"n":"${name}"}`)
+    handle.lastModified = Date.now() - 1000
+  }
+  await fs.promises.readdir('/.qvac/many')
+  for (const name of names) await fs.promises.stat(`/.qvac/many/${name}`)
+  t.is(reads.count, names.length, 'each file is read once')
+  t.is(fs.readFileSync('/.qvac/many/f7.json', 'utf8'), '{"n":"f7.json"}')
+})
+
+test('a refresh rereads a file rewritten with the same length, even at the same time, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (let round = 0; round < 20; round++) {
+    const dir = await qvacDir.getDirectoryHandle(`rewrite-${round}`, { create: true })
+    const handle = await dir.getFileHandle('state.json', { create: true })
+    const path = `/.qvac/rewrite-${round}/state.json`
+
+    // Two writes in one millisecond, read between them: the time is not past yet.
+    const sameTime = Date.now() + 60_000
+    handle.bytes = encode('aaaa')
+    handle.lastModified = sameTime
+    await fs.promises.stat(path)
+    t.is(fs.readFileSync(path, 'utf8'), 'aaaa', `round ${round}: first content`)
+    handle.bytes = encode('bbbb')
+    handle.lastModified = sameTime
+    await fs.promises.stat(path)
+    t.is(fs.readFileSync(path, 'utf8'), 'bbbb', `round ${round}: same length and time, new content`)
+
+    // A file last changed in the past, then rewritten by another worker.
+    handle.bytes = encode('cccc')
+    handle.lastModified = Date.now() - 1000
+    await fs.promises.stat(path)
+    handle.bytes = encode('dddd')
+    await fs.promises.stat(path)
+    t.is(fs.readFileSync(path, 'utf8'), 'dddd', `round ${round}: a later rewrite is read`)
+  }
 })
 
 test('renaming a file onto itself keeps it', async (t) => {

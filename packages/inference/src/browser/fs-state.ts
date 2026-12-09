@@ -3,7 +3,14 @@ import { getEngineLogger } from '@/logging/index'
 import { browser, type DirectoryHandle, type FileHandle, type WebFile } from './globals'
 
 export type Entry =
-  | { kind: 'file'; size: number; mtimeMs: number; data: Uint8Array | null }
+  | {
+      kind: 'file'
+      size: number
+      mtimeMs: number
+      data: Uint8Array | null
+      /** When the bytes were read from OPFS; set only for entries read there. */
+      readAt?: number
+    }
   | { kind: 'directory'; mtimeMs: number }
 
 export const INLINE_LIMIT = 1024 * 1024
@@ -107,14 +114,32 @@ async function walk(directory: DirectoryHandle, path: string): Promise<void> {
         entries.set(child, { kind: 'directory', mtimeMs: Date.now() })
         await walk(handle, child)
       } else {
-        const file = await handle.getFile()
-        const data = file.size <= INLINE_LIMIT ? new Uint8Array(await file.arrayBuffer()) : null
-        entries.set(child, { kind: 'file', size: file.size, mtimeMs: file.lastModified, data })
+        entries.set(child, await readEntry(await handle.getFile(), undefined))
       }
     } catch (error) {
       logger.warn(`Skipping unreadable OPFS entry ${child}: ${String(error)}`)
     }
   }
+}
+
+/**
+ * An index entry for an OPFS file, reusing `previous` when the file cannot
+ * have changed: bytes read in a later millisecond than the file's last change
+ * stay current while its time and size match, since a later write moves its time.
+ */
+export async function readEntry(file: WebFile, previous: Entry | undefined): Promise<Entry> {
+  if (
+    previous?.kind === 'file' &&
+    previous.readAt !== undefined &&
+    previous.readAt > file.lastModified &&
+    previous.mtimeMs === file.lastModified &&
+    previous.size === file.size
+  ) {
+    return previous
+  }
+  const readAt = Date.now()
+  const data = file.size <= INLINE_LIMIT ? new Uint8Array(await file.arrayBuffer()) : null
+  return { kind: 'file', size: file.size, mtimeMs: file.lastModified, data, readAt }
 }
 
 const MOUNTED_FILES_KEY = Symbol.for('qvac.browser.mountedFiles')
