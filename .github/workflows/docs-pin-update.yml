@@ -168,21 +168,13 @@ jobs:
         shell: bash
         env:
           BRANCH: ${{ steps.branch.outputs.name }}
-          # The commit whose push started the run; empty on a dispatch, which
-          # pins the branch head.
-          PUSHED: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          # The branch head, not the commit whose push started the run: a
+          # re-run of an older trigger then still pins the latest content, and
+          # never takes a line back to a commit a later correction replaced.
           git fetch --no-tags origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
-          sha=$(git rev-parse "refs/remotes/origin/${BRANCH}")
-          if [ -n "$PUSHED" ]; then
-            if ! git merge-base --is-ancestor "$PUSHED" "$sha"; then
-              echo "::error::$PUSHED is not on ${BRANCH}"
-              exit 1
-            fi
-            sha=$PUSHED
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse "refs/remotes/origin/${BRANCH}")" >> "$GITHUB_OUTPUT"
           echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: List the packages the branch releases

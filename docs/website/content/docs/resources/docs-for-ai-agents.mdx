@@ -9,7 +9,7 @@ schemaType: TechArticle
 QVAC docs offers AI agents the following:
 
 - `llms.txt` — an index of what is published and where to fetch it
-- `llms-full.txt` — the full text of the documentation in one fetch
+- `llms-full.txt` — the full text of one collection or one line in one fetch
 - Ask AI chat — an assistant that answers from these pages
 - Markdown negotiation — any page as plain Markdown
 - MCP server — these docs as a tool your editor can call
@@ -42,11 +42,11 @@ rather than reading.
 The full text of many pages in one fetch. Use it when you need broad context
 and do not yet know which page holds the answer. Use a single page when you do.
 
-The same three levels:
+There is no site-wide corpus: `/llms-full.txt` redirects to `/llms.txt`, which
+names each collection's corpus. Two levels:
 
 | Fetch | To get |
 | --- | --- |
-| `/llms-full.txt` | The unversioned collections, plus the current line of every versioned one |
 | `/{collection}/llms-full.txt` | The current line of that collection |
 | `/{collection}/v{major}.{minor}/llms-full.txt` | That line |
 
@@ -57,8 +57,8 @@ out you fetched the wrong scope.
 Release notes are withheld from every corpus. Fetch one as its own page, from
 that line's index.
 
-If you are answering about a specific release, fetch that line's corpus. The
-site corpus carries only current lines.
+If you are answering about a specific release, fetch that line's corpus. A
+collection's corpus carries only its current line.
 
 ## Ask AI chat
 
@@ -125,10 +125,12 @@ project in front of you.
 If you are a person rather than an agent, skip all three: use the version
 switcher at the top of the sidebar.
 
-### The current line carries no version in its URL
+### Every line carries its version in its URL
 
-The current line is served at `/sdk/…`; every older line carries its own
-segment, `/sdk/v0.24/…`. Cite the URL of the line you actually read.
+Every line, the current one included, is served under its own segment:
+`/sdk/v0.26/…`, `/sdk/v0.24/…`. The version-less `/sdk/…` and `/sdk/latest/…`
+redirect to the same page in the current line, so the line they reach changes
+with each release. Cite the versioned URL of the line you actually read.
 
 ### When no line matches
 
