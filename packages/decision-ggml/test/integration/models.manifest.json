@@ -35,8 +35,8 @@
     },
     "laya-multilingual-Q8_0.gguf": {
       "s3Path": "qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-Q8_0.gguf",
-      "sha256": "351733a5afa2f88513f7b2d265f29b8a163fe170bc855d3f50ff768741428ddd",
-      "bytes": 356865856,
+      "sha256": "1d17eb2ba580f06c00c5628861dc5a6907aed02af3b66438809bdea1c3f3596e",
+      "bytes": 356865920,
       "dest": "test/model/laya-multilingual-Q8_0.gguf",
       "targets": ["test:integration"]
     }
