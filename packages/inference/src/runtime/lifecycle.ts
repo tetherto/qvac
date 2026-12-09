@@ -3,7 +3,7 @@ import { initEnv, type EnvOptions } from '@/runtime/env'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
 import { closeSeedingHyperdrives } from '@/handlers/load-model/hyperdrive'
-import { getAllModelIds, unloadAllModels } from '@/runtime/model-registry'
+import { unloadAllModels } from '@/runtime/model-registry'
 import { closeRegistryClient, setRegistryShuttingDown } from '@/runtime/registry-client'
 import {
   clearAllLoggingStreams,
@@ -72,7 +72,7 @@ function clearRegistries(): void {
  * (each addon's `destroyInstance`), and close infra (swarm, downloads,
  * registry client). Idempotent. Does not release the cache lock.
  */
-async function runCleanup(): Promise<void> {
+async function runCleanup(keepFailedModels = false): Promise<void> {
   if (cleanupPromise) return cleanupPromise
   if (cleanupRan) return
   cleanupPromise = (async () => {
@@ -82,7 +82,7 @@ async function runCleanup(): Promise<void> {
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()
     clearRegistries()
-    const unloaded = unloadAllModels()
+    const unloaded = unloadAllModels({ keepFailed: keepFailedModels })
     await Promise.allSettled([
       disposeAllVectorIndexes(),
       cleanupDownloads(),
@@ -91,12 +91,16 @@ async function runCleanup(): Promise<void> {
     ])
     // After the downloads: one that finishes while they wind down may still start seeding.
     await closeSeedingHyperdrives()
-    // A model that failed to unload, such as one whose state was not saved,
-    // stays loaded for a retry, with the RPC servers its buffers may use.
-    await unloaded
+    const failure = await unloaded.then(
+      () => undefined,
+      (error: unknown) => ({ error })
+    )
+    // A model kept for a retry keeps the RPC servers its buffers may use.
+    if (failure && keepFailedModels) throw failure.error
     // Models may own buffers on our RPC servers. Release them before closing their sockets.
     await closeRpcResources()
     cleanupRan = true
+    if (failure) throw failure.error
   })()
   try {
     await cleanupPromise
@@ -120,11 +124,6 @@ export async function cleanupForTerminate(): Promise<void> {
     logger.info('✅ Pre-terminate cleanup completed')
   } catch (error) {
     logger.error('❌ Error during pre-terminate cleanup:', error)
-    // Unlike close(), nothing retries after a terminate: close the RPC servers a
-    // model that failed to unload kept open, before the isolate goes.
-    await closeRpcResources().catch((closeError: unknown) => {
-      logger.error('❌ Error closing RPC resources during pre-terminate cleanup:', closeError)
-    })
     throw error
   } finally {
     // The run folder's lock descriptors outlive the isolate; a next one in this
@@ -133,22 +132,33 @@ export async function cleanupForTerminate(): Promise<void> {
   }
 }
 
+export interface CloseOptions {
+  /**
+   * Keep a model that fails to unload, with the cache lock, the app's run folder
+   * and the RPC servers, so a later close retries it. For a host that can call
+   * close again, such as the browser worker; otherwise everything is released.
+   */
+  keepFailedModels?: boolean
+}
+
 /**
  * Tear the engine down: run cleanup and release the cache lock. Safe to call
- * more than once. A model that fails to unload stays loaded and the call
- * rejects with its error, keeping the cache lock and the app's run folder
- * until a later call unloads it. Does not exit the process — the host owns that.
+ * more than once. A model that fails to unload makes the call reject with its
+ * error; see `CloseOptions.keepFailedModels`. Does not exit the process — the
+ * host owns that.
  */
-export async function close(): Promise<void> {
+export async function close(options: CloseOptions = {}): Promise<void> {
+  let kept = false
   try {
-    await runCleanup()
+    await runCleanup(options.keepFailedModels)
   } catch (error) {
+    kept = options.keepFailedModels === true
     logger.error('❌ Error during cleanup:', error)
     throw error
   } finally {
-    // A model that failed to unload is still loaded, so its process keeps the
-    // cache and its app's storage until a later close unloads it.
-    if (getAllModelIds().length === 0) {
+    // A model kept after a failed unload keeps its process's cache and its
+    // app's storage until a later close unloads it.
+    if (!kept) {
       releaseCacheLock()
       releaseRunSlot()
     }

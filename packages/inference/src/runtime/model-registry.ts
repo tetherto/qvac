@@ -229,10 +229,11 @@ export function getRegistryStats(): {
 }
 
 /**
- * Unload every model. A model whose unload fails stays registered, so a later
- * call retries it, and the first failure is thrown once the others are done.
+ * Unload every model, throwing the first failure once the others are done. With
+ * `keepFailed`, a model whose unload fails stays registered so a later call
+ * retries it; otherwise it is dropped with its file holds.
  */
-export async function unloadAllModels(): Promise<void> {
+export async function unloadAllModels(options: { keepFailed?: boolean } = {}): Promise<void> {
   const modelIds = getAllModelIds()
   let failure: { error: unknown } | undefined
 
@@ -251,7 +252,7 @@ export async function unloadAllModels(): Promise<void> {
         error instanceof Error ? error.message : String(error)
       )
       failure ??= { error }
-      continue
+      if (options.keepFailed) continue
     }
     modelRegistry.delete(modelId)
     releaseModelFileHolds(modelId)

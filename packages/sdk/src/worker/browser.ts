@@ -42,7 +42,8 @@ port.addEventListener('message', (event) => {
       if (message.type === 'qvac:mount-files') {
         mountBrowserFileGroup(message.files, mountFile)
       } else {
-        await closeEngine()
+        // The page can call close() again, so a model whose state was not saved is kept for it.
+        await closeEngine({ keepFailedModels: true })
       }
       reply({ type: 'qvac:control-result', id })
     } catch (error) {
