@@ -258,7 +258,7 @@ TEST_F(LlamaLazyInitializeBackendTest, BackendsHandleEmptyDir) {
                                   "destroyed and refCount reaches zero";
 }
 
-TEST_F(LlamaLazyInitializeBackendTest, BackendDirectoryTracking) {
+TEST_F(LlamaLazyInitializeBackendTest, LegacyDirectoriesDoNotChangeInitialization) {
   std::string backendsDir = getTestBackendsDir();
   // Ensure clean state for this test
   ensureBackendFreed();
@@ -266,11 +266,9 @@ TEST_F(LlamaLazyInitializeBackendTest, BackendDirectoryTracking) {
   bool result1 = LlamaLazyInitializeBackend::initialize(backendsDir);
   EXPECT_TRUE(result1) << "First initialization should succeed";
 
-  // Attempting to initialize with a different path should fail
-  // (backend is already initialized with a different directory)
+  // Initialization stays idempotent regardless of the ignored legacy path.
   bool result2 = LlamaLazyInitializeBackend::initialize("/different/path");
-  EXPECT_FALSE(result2) << "Initialization with different path should fail "
-                           "when backend is already initialized";
+  EXPECT_FALSE(result2) << "A legacy directory must not reinitialize the backend";
 }
 
 TEST_F(LlamaLazyInitializeBackendTest, RefCountReachesZero) {

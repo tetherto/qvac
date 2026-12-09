@@ -12,10 +12,15 @@ const packageRoot = path.resolve(__dirname, '../..')
 const worker = path.join(packageRoot, 'test/fixtures/backends-dir-worker.js')
 const scratch = fs.mkdtempSync(path.join(buildDir, 'backends-dir-regression-'))
 
-function run(command, args, marker) {
+function run(command, args, marker, scanDirectory) {
+  const env = { ...process.env, QVAC_TEST_BACKEND_MARKER: marker }
+  // Normal cases exercise packaged discovery, irrespective of the caller's
+  // trusted process override. The scan control explicitly selects its fixture.
+  delete env.QVAC_FABRIC_BACKENDS_DIR
+  if (scanDirectory !== undefined) env.QVAC_FABRIC_BACKENDS_DIR = scanDirectory
   const result = spawnSync(command, args, {
     cwd: packageRoot,
-    env: { ...process.env, QVAC_TEST_BACKEND_MARKER: marker },
+    env,
     encoding: 'utf8',
     timeout: 120_000,
     maxBuffer: 8 * 1024 * 1024
@@ -33,7 +38,7 @@ try {
   const isolatedPackage = path.join(scratch, 'package')
   const prebuilds = path.join(isolatedPackage, 'prebuilds', `${process.platform}-${process.arch}`)
   fs.mkdirSync(prebuilds, { recursive: true })
-  for (const file of ['package.json', 'index.js', 'binding.js']) {
+  for (const file of ['package.json', 'index.js', 'binding.js', 'binding-internal.js']) {
     fs.copyFileSync(path.join(packageRoot, file), path.join(isolatedPackage, file))
   }
   fs.copyFileSync(addon, path.join(prebuilds, path.basename(addon).replace(/@\d+\.bare$/, '.bare')))
@@ -52,7 +57,31 @@ try {
   )
   console.log('PASS explicit-load control writes its marker')
 
-  for (const entryPoint of ['fitParams', 'fitParamsAsync', 'paramsFit', 'paramsFitAsync']) {
+  // Use the same ggml directory scan as the removed per-model path. An OS
+  // dlopen control alone cannot detect a candidate name/export/suffix drift.
+  const scanMarker = path.join(scratch, 'scan.marker')
+  const scanOutput = run(
+    bare,
+    [worker, isolatedPackage, 'paramsFit', backendsDir],
+    scanMarker,
+    backendsDir
+  )
+  const scanResult = JSON.parse(scanOutput.trim())
+  assert.equal(scanResult.entryPoint, 'paramsFit')
+  // Dynamic builds have no registered device with this marker-only directory;
+  // builds with a static CPU can reach the missing-model check instead.
+  assert.ok(['no-backend-device', 'model-unreadable'].includes(scanResult.reason))
+  assert.equal(fs.readFileSync(scanMarker, 'utf8'), 'loaded', 'ggml scans the marker candidate')
+  console.log('PASS ggml directory-scan control writes its marker')
+
+  for (const entryPoint of [
+    'fitParams',
+    'fitParamsAsync',
+    'paramsFit',
+    'paramsFitAsync',
+    'llamaConfigFit',
+    'llamaConfigFitAsync'
+  ]) {
     const marker = path.join(scratch, `${entryPoint}.marker`)
     const output = run(bare, [worker, isolatedPackage, entryPoint, backendsDir], marker)
     assert.deepEqual(JSON.parse(output.trim()), { entryPoint, reason: 'model-unreadable' })

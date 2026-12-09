@@ -101,7 +101,7 @@ key is documented inline there, and any key outside it throws
 | Diarization, offline and streaming | `diarizationThreshold`, `diarizationMinSegmentMs` (defaults: Sortformer 0.641 / 510 ms; Nemotron 3 0.5 / 200 ms) |
 | Speaker-attributed batch ASR | `speakerAttribution: { modelPath, mergeSameSpeaker?, minSegmentMs?, padSegmentMs? }`; see [text per speaker turn](parakeet.md#text-per-speaker-turn) for its native defaults |
 | Engine | `prewarm`, `prewarmAudioSeconds`, `longFormWindowFrames`, `longFormContextFrames` |
-| Backends | `backendsDir`, `openclCacheDir` |
+| Backends | `openclCacheDir`; `backendsDir` is deprecated and ignored |
 
 The `streamingSpkCache*` / `streamingFifoLen` /
 `streamingChunk{Left,Right}ContextMs` defaults follow the loaded model's

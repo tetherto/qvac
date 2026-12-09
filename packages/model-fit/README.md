@@ -111,7 +111,10 @@ machine. Registering is the caller's job, exactly as in upstream's
 
 This addon registers the backends Fabric discovers before every fit.
 Statically linked backends self-register. The legacy `backendsDir` option is
-deprecated and ignored.
+deprecated and ignored for backend selection. `fitParams` and
+`fitParamsAsync` still require a non-empty string when it is supplied. The
+raw-load process/native APIs additionally retain their 4096-byte limit.
+These legacy input checks never select a directory to load.
 
 Registration is never undone. `llama_backend_free()` is not the inverse of
 `llama_backend_init()` — it releases the process-global IQ dequantisation

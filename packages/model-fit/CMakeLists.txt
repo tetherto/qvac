@@ -49,6 +49,10 @@ if(BUILD_TESTING)
     OUTPUT_NAME "qvac-ggml-cpu-backends-dir-test"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-fixtures"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-fixtures")
+  # ggml scans .so candidates on every non-Windows host, including Apple.
+  if(NOT WIN32)
+    set_target_properties(model-fit-backend-marker PROPERTIES SUFFIX ".so")
+  endif()
   add_executable(model-fit-backend-control test/fixtures/backend-load-control.c)
   target_link_libraries(model-fit-backend-control PRIVATE ${CMAKE_DL_LIBS})
   find_program(MODEL_FIT_NODE_EXECUTABLE NAMES node REQUIRED)
@@ -59,7 +63,7 @@ if(BUILD_TESTING)
       "$<TARGET_FILE:${model-fit}_module>"
       "$<TARGET_FILE:model-fit-backend-marker>"
       "$<TARGET_FILE:model-fit-backend-control>")
-  set_tests_properties(ModelFitBackendsDirIsolation PROPERTIES TIMEOUT 660)
+  set_tests_properties(ModelFitBackendsDirIsolation PROPERTIES TIMEOUT 1020)
 
   add_executable(
     model-fit-context-test

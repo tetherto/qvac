@@ -240,8 +240,7 @@ GGML_DISABLE_CUDA=1 GGML_DISABLE_VULKAN=1 QVAC_EXPECT_BACKEND=CPU bare test/inte
 ```
 
 Set `SD_TEST_MODEL_PATH` to an existing SD2 Q8_0 GGUF to avoid downloading it.
-Set `QVAC_TEST_BACKENDS_DIR` to test modules from a separate build, including
-a directory containing only Vulkan or a CUDA module incompatible with the GPU.
+These checks use the backend modules packaged beside the loaded diffusion addon.
 
 ## Core ML sidecars on Apple
 

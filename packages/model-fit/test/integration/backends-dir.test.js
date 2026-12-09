@@ -18,7 +18,7 @@ test('legacy backend directories are ignored by public and native fit entry poin
     for (const backendsDir of ['relative/backends', path.join(directory, 'missing'), directory]) {
       for (const fit of [fitParams, fitParamsAsync, paramsFit, paramsFitAsync]) {
         const result = await fit({ modelPath, backendsDir })
-        t.is(result.reason, 'model-unreadable', 'model validation uses the discovered backends')
+        t.is(result.reason, 'model-unreadable', 'legacy backendsDir is accepted and ignored')
       }
     }
   } finally {

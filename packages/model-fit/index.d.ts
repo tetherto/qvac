@@ -7,7 +7,10 @@ export interface FitConfig {
      * different file — or no file — from one launch to the next.
      */
     modelPath: string;
-    /** @deprecated Ignored. Native backend discovery is automatic. */
+    /**
+     * @deprecated Ignored for backend selection; discovery is automatic.
+     * If supplied to the public fit API, must still be a non-empty string.
+     */
     backendsDir?: string;
     /**
      * Desired context size. 0 (default) lets the fitter choose down to nCtxMin;

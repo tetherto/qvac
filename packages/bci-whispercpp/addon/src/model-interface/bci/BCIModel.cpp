@@ -376,8 +376,8 @@ void logSilentCpuFallbackWarning() {
       qvac_lib_inference_addon_cpp::logger::Priority::WARNING,
       "BCI: use_gpu=true was requested but no GGML GPU/IGPU device is "
       "registered (silent CPU fallback). Likely causes: the GPU backend "
-      "library wasn't loaded (no backend module in the backendsDir or next "
-      "to the @qvac/fabric runtime), the device was rejected by the "
+      "library wasn't loaded from the packaged @qvac/fabric backends, "
+      "the device was rejected by the "
       "backend (Adreno pre-700 OpenCL policy, missing OpenCL ICD, Vulkan "
       "driver without storageBuffer16BitAccess, iOS/Android simulator "
       "without GPU support), or the @qvac/fabric runtime ships no GPU "
