@@ -195,6 +195,14 @@ test('registry-client is a hyperdb-v6 aligned devDependency', () => {
   assert.equal(sourcePackageJson.dependencies['@qvac/registry-client'], undefined)
 })
 
+test('standalone ASR installs omit the checkout decoder', () => {
+  const installedPackages = new Set([
+    ...declaredRuntimePackages(),
+    ...Object.keys(sourcePackageJson.devDependencies)
+  ])
+  assert.equal(installedPackages.has('@qvac/decoder-audio'), false)
+})
+
 test('packed tarball preserves the public package contract', () => {
   // Real path: module resolution reports real paths, and the temp directory
   // can sit behind a symlink (/var on macOS) or a short 8.3 name (Windows).

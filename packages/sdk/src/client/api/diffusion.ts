@@ -54,6 +54,19 @@ interface DiffusionResult {
  * // modelConfig: { prediction: "flux2_flow" } })`).
  * const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", initImage: initImage });
  *
+ * // FLUX.2 img2img as SDEdit: `initImageMode: "initial"` noises the image by
+ * // `strength` and denoises it. A FLUX.2 Core ML text-to-image denoiser
+ * // (`modelConfig.coremlDiffusionModelSrc`) edits this way, at its export size.
+ * const { outputs } = diffusion({
+ *   modelId,
+ *   prompt: "turn into watercolor",
+ *   initImage: initImage,
+ *   initImageMode: "initial",
+ *   strength: 0.6,
+ *   width: 512,
+ *   height: 512,
+ * });
+ *
  * // FLUX.2 multi-reference fusion
  * // IMPORTANT: requires the model loaded with `modelConfig: { prediction: "flux2_flow" }`
  * // and a Qwen3 text encoder via `llmModelSrc` (same loadModel requirements as the

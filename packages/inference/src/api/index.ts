@@ -21,6 +21,7 @@ export { getModelInfo } from '@/api/get-model-info'
 export { getLoadedModelInfo } from '@/api/get-loaded-model-info'
 export { getSystemResources } from '@/api/get-system-resources'
 export { getRuntimeCapabilities } from '@/api/get-runtime-capabilities'
+export { getReadiness, watchReadiness } from '@/api/readiness'
 export { assessModelFit } from '@/api/assess-model-fit'
 export { ocr } from '@/api/ocr'
 export { invokePlugin, invokePluginStream } from '@/api/invoke-plugin'
@@ -46,6 +47,11 @@ export {
 export { suspend } from '@/api/suspend'
 export { resume } from '@/api/resume'
 export { state } from '@/api/state'
+export {
+  mintSessionToken,
+  type SessionTokenOptions,
+  type SessionAccess
+} from '@/api/mint-session-token'
 export { vla, vlaHparams, vlaSetEmbodiment } from '@/api/vla'
 export { vlaPreprocessImage, vlaPadState, VLA_DEFAULT_IMAGE_SIZE } from '@/api/vla-helpers'
 export { startRpcServer, stopRpcServer, discoverRpcServers } from './rpc-server'
