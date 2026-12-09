@@ -116,13 +116,29 @@ function fillRegistryPicker(choices, onPick) {
   })
 }
 
-// finetune() trains only these quantizations and architectures (see the fine-tuning docs).
-// The registry names no architecture, so the families are matched by name: a model
-// of another name that would train is left out rather than one that cannot offered.
-const TRAINABLE_QUANTIZATIONS = new Set(['f32', 'f16', 'q4_0', 'q8_0', 'tq1_0', 'tq2_0'])
-const isTrainable = (model) =>
-  TRAINABLE_QUANTIZATIONS.has(model.quantization) &&
-  /^(QWEN3|GEMMA3|GEMMA4|BITNET)_/.test(model.name)
+// The registry models finetune() can train, as the fine-tuning docs list them: most
+// others have a quantization or architecture the trainer refuses.
+const TRAINABLE = new Set([
+  'QWEN3_600M_INST_Q4',
+  'QWEN3_1_7B_INST_Q4',
+  'QWEN3_1_7B_INST_Q4_SHARD',
+  'QWEN3_4B_INST_Q4_SHARD',
+  'QWEN3_5_0_8B_MULTIMODAL_Q8_0',
+  'QWEN3_5_2B_MULTIMODAL_Q8_0',
+  'GEMMA4_2B_MULTIMODAL_Q8_0',
+  'MEDGEMMA_4B_IT_Q8_0',
+  'MEDGEMMA_4B_IT_Q8_0_SHARD',
+  'HEALTHCARE_1_7B_MEDICAL_Q8_0',
+  'HEALTHCARE_4B_MEDICAL_Q8_0',
+  'MOE_35B_INST_Q8_0',
+  'TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0',
+  'TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0',
+  'TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0',
+  'BITNET_0_7B_BASE_TQ2_0',
+  'BITNET_1B_BASE_TQ2_0',
+  'BITNET_B1_58_3B_BASE_TQ2_0'
+])
+const isTrainable = (model) => TRAINABLE.has(model.name)
 
 const registryChoices = browserModels
   .filter((model) => !isProjector(model) && !isDraft(model) && isTrainable(model))

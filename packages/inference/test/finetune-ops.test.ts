@@ -11,12 +11,12 @@ import {
 } from '@/runtime/model-registry'
 import {
   cancelFinetune,
+  clearFinetuneRuntimeState,
   finetune as finetuneOp,
   getFinetuneState,
   getFinetuneStateFromCheckpoints,
   pauseFinetune,
-  startFinetune,
-  clearFinetuneRuntimeState
+  startFinetune
 } from '@/plugins/builtin/llamacpp-completion/ops/finetune'
 import { getRequestRegistry } from '@/runtime/index'
 import { ModelType } from '@/schemas'

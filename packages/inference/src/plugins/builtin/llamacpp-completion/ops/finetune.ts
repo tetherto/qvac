@@ -99,32 +99,28 @@ interface FinetuneCapableModel extends AnyModel {
   cancel(): Promise<void>
 }
 
-// One token per call, not a model-wide count: with an exclusive writer a second
-// finetune queues behind the first, and both register before admission, so each
-// call removes only its own token. An unload clears the model's tokens without
-// waiting for a call still reading its first checkpoint; that call's later
-// cleanup then removes nothing, rather than a run started on the reloaded model.
-const finetuneRuntimeState = new Map<string, Set<object>>()
+// The model's one running finetune (a second start is refused while it runs),
+// by a token of its own call. An unload forgets it without waiting for a call
+// still reading its first checkpoint; that call's cleanup then finds another
+// token or none, and cannot clear a run started on the reloaded model.
+const finetuneRuntimeState = new Map<string, object>()
 
 function getRunningFinetuneState(modelId: string) {
-  return (finetuneRuntimeState.get(modelId)?.size ?? 0) > 0
+  return finetuneRuntimeState.has(modelId)
 }
 
 function registerRunningFinetune(modelId: string): () => void {
   const run = {}
-  const runs = finetuneRuntimeState.get(modelId) ?? new Set<object>()
-  runs.add(run)
-  finetuneRuntimeState.set(modelId, runs)
+  finetuneRuntimeState.set(modelId, run)
   return () => {
-    const current = finetuneRuntimeState.get(modelId)
-    if (!current?.delete(run)) return
-    if (current.size === 0) finetuneRuntimeState.delete(modelId)
+    if (finetuneRuntimeState.get(modelId) === run) finetuneRuntimeState.delete(modelId)
   }
 }
 
-/** Forget every finetune of `modelId`, as its unload does. */
+/** Forget the model's finetune, as its unload does. */
 export function clearFinetuneRuntimeState(modelId: string) {
   finetuneRuntimeState.delete(modelId)
+  finetuneRequestIds.delete(modelId)
 }
 
 // modelIds whose single in-flight finetune currently HOLDS the exclusive lane
