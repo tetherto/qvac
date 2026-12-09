@@ -99,25 +99,32 @@ interface FinetuneCapableModel extends AnyModel {
   cancel(): Promise<void>
 }
 
-// Ref-count, not a Set: with an exclusive writer a second finetune queues behind
-// the first, and both register before admission. A Set let the first's cleanup
-// clear the key while the second was still training, so getFinetuneState()
-// reported IDLE mid-run. Each call owns one ref and releases exactly one.
-const finetuneRuntimeState = new Map<string, number>()
+// One token per call, not a model-wide count: with an exclusive writer a second
+// finetune queues behind the first, and both register before admission, so each
+// call removes only its own token. An unload clears the model's tokens without
+// waiting for a call still reading its first checkpoint; that call's later
+// cleanup then removes nothing, rather than a run started on the reloaded model.
+const finetuneRuntimeState = new Map<string, Set<object>>()
 
 function getRunningFinetuneState(modelId: string) {
-  return (finetuneRuntimeState.get(modelId) ?? 0) > 0
+  return (finetuneRuntimeState.get(modelId)?.size ?? 0) > 0
 }
 
-function registerRunningFinetune(modelId: string) {
-  finetuneRuntimeState.set(modelId, (finetuneRuntimeState.get(modelId) ?? 0) + 1)
+function registerRunningFinetune(modelId: string): () => void {
+  const run = {}
+  const runs = finetuneRuntimeState.get(modelId) ?? new Set<object>()
+  runs.add(run)
+  finetuneRuntimeState.set(modelId, runs)
+  return () => {
+    const current = finetuneRuntimeState.get(modelId)
+    if (!current?.delete(run)) return
+    if (current.size === 0) finetuneRuntimeState.delete(modelId)
+  }
 }
 
+/** Forget every finetune of `modelId`, as its unload does. */
 export function clearFinetuneRuntimeState(modelId: string) {
-  const count = finetuneRuntimeState.get(modelId)
-  if (count === undefined) return
-  if (count <= 1) finetuneRuntimeState.delete(modelId)
-  else finetuneRuntimeState.set(modelId, count - 1)
+  finetuneRuntimeState.delete(modelId)
 }
 
 // modelIds whose single in-flight finetune currently HOLDS the exclusive lane
@@ -255,11 +262,11 @@ export async function startFinetune(
     modelId: request.modelId,
     kind: 'finetune'
   })
-  registerRunningFinetune(request.modelId)
+  const releaseRun = registerRunningFinetune(request.modelId)
   finetuneRequestIds.set(request.modelId, tracked)
   const release = () => {
     reservation.release()
-    clearFinetuneRuntimeState(request.modelId)
+    releaseRun()
     if (finetuneRequestIds.get(request.modelId) === tracked) {
       finetuneRequestIds.delete(request.modelId)
     }
