@@ -41,6 +41,7 @@ export const methodShapes = {
   heartbeat: 'reply',
   loadModel: 'reply',
   loggingStream: 'stream',
+  mintSessionToken: 'reply',
   modelRegistryGetModel: 'reply',
   modelRegistryList: 'reply',
   modelRegistrySearch: 'reply',

@@ -255,6 +255,11 @@ export {
   OwnerOnlyError,
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  EndpointConnectionLostError,
+  EndpointConnectFailedError,
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
@@ -268,7 +273,27 @@ export {
   PluginAlreadyRegisteredError,
   PluginLoggingInvalidError
 } from '@/errors/index'
-export type { InferenceCancelledPartial } from '@/errors/index'
+export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+
+// The caller's side of the runtime endpoint, for hosts that open the socket
+// themselves.
+export {
+  ENDPOINT_PROTOCOL,
+  ENDPOINT_PROTOCOL_VERSION,
+  ENDPOINT_CONNECT_TIMEOUT_MS,
+  ENDPOINT_CLOSE_TIMEOUT_MS,
+  MAX_ENDPOINT_CONNECTIONS,
+  parseSessionDescriptor,
+  type SessionDescriptor,
+  type EndpointCrypto
+} from '@/endpoint/protocol'
+export {
+  handshakeAsCaller,
+  openCallerConnection,
+  type CallerConnection,
+  type ConnectedSession,
+  type OpenCallerConnectionOptions
+} from '@/endpoint/handshake'
 
 // Logging
 export { getLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
