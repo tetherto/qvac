@@ -11,7 +11,9 @@ mock.module('#rpc', {
     getWorkerLifeSignal: () => null,
     notifyChannelClosed: mock.fn(),
     mountBrowserFile: mock.fn(),
-    mountBrowserFiles: mock.fn()
+    mountBrowserFiles: mock.fn(),
+    releaseBrowserMounts: mock.fn(),
+    isConnectionRetired: () => false
   }
 })
 
