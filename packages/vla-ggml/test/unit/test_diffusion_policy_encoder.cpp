@@ -123,9 +123,11 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
 
 // centerCrop on must equal centerCrop off fed the frames dpCenterCropResize
 // gives, so encodeObs crops every frame once and before the normalizer. One
-// CPU case is enough: the crop runs on the host before any backend.
+// CPU case is enough: the crop runs on the host before any backend. f16
+// because CI stages only the f16 GGUFs; both runs use the same weights, so the
+// comparison stays exact.
 TEST(DiffusionPolicyEncoderCrop, CropOnEqualsPrecroppedFramesWithCropOff) {
-  const Case tc{"vitb", "f32", false};
+  const Case tc{"vitb", "f16", false};
   dp_test::Paths paths;
   const std::string skip = dp_test::resolve(tc, paths);
   if (!skip.empty()) {
