@@ -7,7 +7,6 @@ const proc = require('bare-process')
 const test = require('brittle')
 
 const { assessFit } = require('../../index.js')
-const { toFilePaths } = require('../../file-paths.js')
 const { ensureModelPath, safeTest } = require('./utils')
 
 const MODEL_NAME = 'stable-diffusion-v2-1-Q8_0.gguf'
@@ -84,11 +83,26 @@ test('standalone ESRGAN projects a CPU load from headers without weights', async
 test('native fit accepts a file map without the new Core ML paths', async (t) => {
   const binding = require('../../binding.js')
   const esrgan = esrganHeader(t)
-  const paths = toFilePaths({ model: esrgan, esrgan })
-  delete paths.coremlDiffusionPath
-  delete paths.coremlTextEncoderPath
+  // Keep the legacy caller's file map independent of the current SDK mapper.
   const fit = await binding.assessFit({
-    ...paths,
+    path: esrgan,
+    diffusionModelPath: '',
+    highNoiseDiffusionModelPath: '',
+    uncondDiffusionModelPath: '',
+    clipLPath: '',
+    clipGPath: '',
+    t5XxlPath: '',
+    llmPath: '',
+    llmVisionPath: '',
+    tokenizerPath: '',
+    vaePath: '',
+    taesdPath: '',
+    coremlUnetPath: '',
+    coremlTaeDecoderPath: '',
+    clipVisionPath: '',
+    esrganPath: esrgan,
+    audioVaePath: '',
+    embeddingsConnectorsPath: '',
     mode: 'upscale',
     config: { device: 'cpu', upscaler_tile_size: '16' },
     request: { width: 128, height: 96 }
