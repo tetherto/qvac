@@ -39,7 +39,7 @@ import { ensureAddonLoggerReady, getPlugin } from '@/plugins/index'
 import { runLoadFitCheck } from '@/model-fit/load-check'
 import { refusesLoad, resolveModelFitPolicy, runsProbe } from '@/schemas/model-fit-policy'
 import { getConfig } from '@/runtime/state'
-import { resolveToolDialect } from '@/utils/tools/dialect'
+import { resolveToolDialectMatch } from '@/utils/tools/dialect'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import { getEngineLogger, unregisterAddonLogger } from '@/logging/index'
@@ -191,10 +191,11 @@ async function loadModelLocked(
 
     logger.info(`${modelType} model ${modelId} loaded`)
 
-    const toolDialect =
+    const dialectMatch =
       'completionStream' in plugin.handlers
-        ? await resolveToolDialect(modelName, modelPath)
+        ? await resolveToolDialectMatch(modelName, modelPath)
         : undefined
+    const toolDialect = dialectMatch?.dialect
 
     // The native load takes no abort signal, so a cancel or a deadline that
     // landed during it is honored here. The caller receives no model id, so a
@@ -209,6 +210,18 @@ async function loadModelLocked(
         unregisterAllLoggingStreams(modelId)
       }
       throw new InferenceCancelledError(request.requestId)
+    }
+
+    if (
+      dialectMatch?.source === 'unknown' &&
+      (modelConfig as { tools?: unknown } | undefined)?.tools === true
+    ) {
+      // Otherwise a family whose calls hermes cannot read fails silently.
+      logger.warn(
+        `${modelType}: model ${modelId} is of an unknown tool-call format (architecture ` +
+          `${dialectMatch.architecture ?? 'unreadable'}); tool calls are parsed as "hermes". ` +
+          'Pass `toolDialect` to completion() if calls come back as text.'
+      )
     }
 
     registerModel(

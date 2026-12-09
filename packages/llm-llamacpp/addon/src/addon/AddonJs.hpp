@@ -48,6 +48,7 @@
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/SpeculativeRuntime.hpp"
 #include "utils/AppMemoryBudget.hpp"
+#include "utils/FitRowUsage.hpp"
 #include "utils/ParallelLimits.hpp"
 #include "utils/ParseUnsigned.hpp"
 
@@ -792,9 +793,8 @@ inline FitResult runFit(FitRequest request) {
 
   // The probe returns one row per device the model was assigned to, then a
   // trailing host row: the CPU device is counted among the devices but its
-  // demand lands on the host. Weights mapped from the file under
-  // LLAMA_LOAD_MODE_MMAP are page cache the OS can evict, so the host row
-  // leaves them out, as fabric's own verdict does. A verdict always carries the
+  // demand lands on the host. The host row charges the host weights fabric's
+  // fit counts as resident (fitRowUsedBytes). A verdict always carries the
   // host row, so a probe without one, or a registry without a CPU device to
   // name it by, leaves the load unsized.
   ggml_backend_dev_t host =
@@ -802,21 +802,18 @@ inline FitResult runFit(FitRequest request) {
   if (host == nullptr || breakdown.size() <= devices.size()) {
     return unknownResult("host-device-unavailable");
   }
-  const bool hostModelEvictable = mparams.load_mode == LLAMA_LOAD_MODE_MMAP;
   FitResult result;
   result.status = statusName;
   for (size_t i = 0; i < breakdown.size(); ++i) {
     const auto& row = breakdown[i];
     const bool hostRow = i >= devices.size();
     ggml_backend_dev_t device = hostRow ? host : devices[i];
-    const double model =
-        hostRow && hostModelEvictable ? 0 : static_cast<double>(row.model);
     // Device handles are borrowed from the backend, so only owned values leave
     // this worker for the result.
     result.devices.push_back(fitDevice(
         device,
-        model + static_cast<double>(row.context) +
-            static_cast<double>(row.compute),
+        qvac_lib_inference_addon_llama::fitRowUsedBytes(
+            row, hostRow, mparams, devices),
         static_cast<double>(row.free),
         static_cast<double>(row.total)));
   }

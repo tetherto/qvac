@@ -37,7 +37,7 @@ the per-package flow in `docs/gitflow.md`.
 - Open both PRs with `qv-sdk-pr-create`: one release PR, one backmerge, for the
   whole train.
 - Invoke `qv-docs-cutoff` right after cutting the train branch, passing the new
-  version of each documented collection's package (`@qvac/sdk`, `@qvac/cli`),
+  version of each documented collection's package (`@qvac/sdk`, `@qvac/sdk-tools`),
   not the train's anchor version, plus the train branch itself. The branch is
   what gives it the release base, since the cutoff publishes the tree the train
   was cut from rather than `main`'s tip. A train that moves neither collection

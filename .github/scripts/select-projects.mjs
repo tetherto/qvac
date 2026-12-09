@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { CPP_TEST_KEYS, PREBUILD_KEYS } from './prebuild-status/lib.mjs'
+import { PACKAGE_NAME } from './workspace-install.mjs'
 
 export const TAG = 'ci:addons'
 // Every group of packages on the contract: ci:addons runs in the shared groups, ci:sdk (the SDK pod) in sdk-checks.yml and
@@ -58,6 +59,7 @@ const SETUP = ['cuda', 'cuda-jetson', 'rocm', 'python', 'java', 'android', 'node
 const METADATA = {
   timeoutMinutes: null,
   toolchain: ['build'],
+  workspaceInstall: ['build'],
   mobile: ['test:mobile'],
   publish: ['publish'],
   // Prebuild directories besides the platform ones that the meta package ships, such as fabric's include and share.
@@ -182,6 +184,11 @@ export function checkMetadata(project, target) {
         `${project.name} ${target}: metadata.${key} is not part of the package standard`
       )
   }
+  if (meta.workspaceInstall && Object.entries(meta.workspaceInstall).some(([platform, names]) =>
+    !CONFIG_NAME.test(`${platform}-x64`) ||
+    !Array.isArray(names) ||
+    names.some((name) => typeof name !== 'string' || !PACKAGE_NAME.test(name))
+  )) throw new Error(`${project.name} ${target}: metadata.workspaceInstall maps platforms to package names`)
   if (meta.mobile) {
     const extra = Object.keys(meta.mobile).filter((k) => !MOBILE_KEYS.includes(k))
     if (extra.length)
@@ -269,7 +276,8 @@ export function rows(project, target, labels) {
       throw new Error(
         `${project.name} ${target} configuration ${cfg.config}: unknown runner key ${cfg.runnerKey}`
       )
-    return { ...base, ...cfg, runner }
+    const workspaceInstall = project.targets.build?.metadata?.workspaceInstall?.[cfg.platform] ?? []
+    return { ...base, ...cfg, runner, workspaceInstall }
   })
 }
 

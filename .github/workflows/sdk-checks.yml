@@ -299,10 +299,21 @@ jobs:
           TARGETS: ${{ matrix.project.jsBuild && 'build,' || '' }}lint,typecheck,test:unit,verify:generated,verify:deps
         run: node scripts/ci/checks-source.mjs check "$SOURCE" "$DIR" "$PROJECT" "$TARGETS" "$RUNNER_TEMP/train-tarballs"
       # A package whose test:unit names the published source also checks against npm on its release branch and a dispatch.
+      # The version match keeps release-sdk-tools-* from counting as an sdk release branch.
+      - name: release branch
+        id: release
+        if: contains(matrix.project.sources, 'published') && needs.train.outputs.source == ''
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          SLUG: ${{ matrix.project.slug }}
+        run: |
+          if [[ "$BASE_REF" =~ ^release-${SLUG}-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "own=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: checks (published)
         if: >-
           contains(matrix.project.sources, 'published') && needs.train.outputs.source == '' &&
-          (github.event_name == 'workflow_dispatch' || startsWith(github.base_ref, format('release-{0}-', matrix.project.slug)))
+          (github.event_name == 'workflow_dispatch' || steps.release.outputs.own == 'true')
         working-directory: src
         env:
           DIR: ${{ matrix.project.dir }}

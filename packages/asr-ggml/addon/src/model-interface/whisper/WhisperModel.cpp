@@ -531,7 +531,8 @@ static void onNewSegment(
             std::to_string(transcript.start) + "s - " +
             std::to_string(transcript.end) + "s] " + transcript.text);
 
-    if (whisper->isCaptionModeEnabled()) {
+    if (whisper->isCaptionModeEnabled() &&
+        !whisper->isCaptionFormattingDeferred()) {
       WhisperModel::formatCaptionOutput(transcript);
     }
 

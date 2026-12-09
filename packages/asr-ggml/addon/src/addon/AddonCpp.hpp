@@ -92,13 +92,14 @@ struct ParakeetAddonInstance {
       errorOutput;
 };
 
+// Wraps an already-constructed model, so tests can prepare it (load it,
+// install test hooks) before the scheduler owns it.
 inline ParakeetAddonInstance
-createParakeetInstance(parakeet::ParakeetConfig&& config) {
+createParakeetInstance(std::unique_ptr<parakeet::ParakeetModel> parakeetModel) {
   using namespace qvac_lib_inference_addon_cpp;
   using namespace std;
 
-  unique_ptr<model::IModel> model =
-      make_unique<parakeet::ParakeetModel>(std::move(config));
+  unique_ptr<model::IModel> model = std::move(parakeetModel);
 
   auto transcriptOutput = make_shared<
       out_handl::CppQueuedOutputHandler<vector<parakeet::Transcript>>>();
@@ -122,6 +123,12 @@ createParakeetInstance(parakeet::ParakeetConfig&& config) {
       std::move(transcriptOutput),
       std::move(statsOutput),
       std::move(errorOutput)};
+}
+
+inline ParakeetAddonInstance
+createParakeetInstance(parakeet::ParakeetConfig&& config) {
+  return createParakeetInstance(
+      std::make_unique<parakeet::ParakeetModel>(std::move(config)));
 }
 
 } // namespace qvac::asrggml::addon_cpp

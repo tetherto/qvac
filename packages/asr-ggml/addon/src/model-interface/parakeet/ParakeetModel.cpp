@@ -19,6 +19,7 @@
 #include <parakeet/parakeet.h>
 
 #include "AttributedTranscription.hpp"
+#include "addon/AsrErrors.hpp"
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "inference-addon-cpp/Errors.hpp"
@@ -781,25 +782,29 @@ void ParakeetModel::cancel() const {
         attribution_engine_->cancel();
     }
   }
-  // cancel() may race with the open/close/unload lifecycle, so snapshot the
-  // session pointers under session_mutex_ and invoke the engine's own
-  // (thread-safe) cancel() outside the lock.
-  pkt::StreamSession* asr = nullptr;
-  pkt::SortformerStreamSession* diar = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(session_mutex_);
-    asr = asr_session_.get();
-    diar = diar_session_.get();
-  }
-  if (asr) {
+  // cancel() runs on the caller's thread while the processing thread may be
+  // closing and reopening the session between runs
+  // (reopenStreamingSession) or unloading. Cancel under session_mutex_:
+  // closeStreamingSession() takes the session out under the same mutex
+  // before destroying it, so a session can never be destroyed while
+  // cancel() is still calling into it. A snapshot of the raw pointers taken
+  // under the lock and used after releasing it would not hold the session
+  // alive. The sessions' own cancel() only sets a flag, is safe from any
+  // thread and does not block, so the lock is held briefly.
+  std::lock_guard<std::mutex> lk(session_mutex_);
+#ifdef QVAC_ASR_GGML_TESTING
+  if ((asr_session_ || diar_session_) && sessionCancelHookForTesting_)
+    sessionCancelHookForTesting_();
+#endif
+  if (asr_session_) {
     try {
-      asr->cancel();
+      asr_session_->cancel();
     } catch (...) {
     }
   }
-  if (diar) {
+  if (diar_session_) {
     try {
-      diar->cancel();
+      diar_session_->cancel();
     } catch (...) {
     }
   }
@@ -1234,15 +1239,16 @@ void ParakeetModel::closeStreamingSession() {
 int64_t ParakeetModel::feedStreamingChunk(const Input& input) {
   // Feed the batch then finalize so flush_remainder() drains the trailing
   // right_lookahead window (otherwise the terminal <EOU> never surfaces).
+  // A finalize() failure is a failed decode of the final window: it
+  // propagates so process() fails the run instead of completing it with
+  // partial output.
   return measureMs([&] {
     if (isDiarization()) {
       if (diar_session_) {
         diar_session_->feed_pcm_f32(
             input.data(), static_cast<int>(input.size()));
-        try {
-          diar_session_->finalize();
-        } catch (...) {
-        }
+        runStreamingFinalizeHookForTesting();
+        diar_session_->finalize();
         aoscActive_ = diar_session_->aosc_active() ? 1 : 0;
       }
     } else {
@@ -1255,13 +1261,18 @@ int64_t ParakeetModel::feedStreamingChunk(const Input& input) {
                 cfg_.streamingEnergyVad,
                 cfg_.streamingEnergyVadWindowMs,
                 sample_rate_));
-        try {
-          asr_session_->finalize();
-        } catch (...) {
-        }
+        runStreamingFinalizeHookForTesting();
+        asr_session_->finalize();
       }
     }
   });
+}
+
+void ParakeetModel::runStreamingFinalizeHookForTesting() {
+#ifdef QVAC_ASR_GGML_TESTING
+  if (streamingFinalizeHookForTesting_)
+    streamingFinalizeHookForTesting_();
+#endif
 }
 
 void ParakeetModel::reopenStreamingSession() {
@@ -1290,6 +1301,21 @@ std::string ParakeetModel::runStreamingProcess(const Input& input) {
     return std::string();
   }
 
+  // Each framework-path run() is one utterance on a session it finalizes.
+  // Whatever way the run leaves (a transcript, no speech, or a failed
+  // decode), the next run needs a fresh session: a finalized or failed one
+  // cannot take more audio.
+  struct ReopenOnExit {
+    ParakeetModel& model;
+    ~ReopenOnExit() {
+      try {
+        model.reopenStreamingSession();
+      } catch (...) {
+        // Never throw from unwinding; the next run reports a missing session.
+      }
+    }
+  } reopenOnExit{*this};
+
   encoderMs_ += feedStreamingChunk(input);
   streaming_audio_seconds_ +=
       static_cast<double>(input.size()) / static_cast<double>(sample_rate_);
@@ -1303,10 +1329,7 @@ std::string ParakeetModel::runStreamingProcess(const Input& input) {
   // Diarization segments are pre-formatted ("Speaker N: ..."); join with
   // newlines so the JS parser keeps working. ASR joins with spaces.
   const char* separator = isDiarization() ? "\n" : " ";
-  std::string joined = joinTranscriptText(output_, separator);
-
-  reopenStreamingSession();
-  return joined;
+  return joinTranscriptText(output_, separator);
 }
 
 void ParakeetModel::process(const Input& input) { processInput(input, false); }
@@ -1345,6 +1368,10 @@ void ParakeetModel::processInput(
     }
     try {
       throwIfCancelled();
+#ifdef QVAC_ASR_GGML_TESTING
+      if (inferenceHookForTesting_)
+        inferenceHookForTesting_();
+#endif
       const bool hasSession =
           (isDiarization() ? diar_session_ != nullptr
                            : asr_session_ != nullptr);
@@ -1367,11 +1394,16 @@ void ParakeetModel::processInput(
       }
       throwIfCancelled();
     } catch (const std::exception& e) {
-      if (isCancellationError(e) || cfg_.speakerAttribution)
+      // Cancellation and engine failures both leave through the scheduler,
+      // which reports them on the job's error channel. A failed decode must
+      // fail the request: reported as a transcript, it would complete it
+      // with a placeholder as if the audio had been transcribed.
+      if (isCancellationError(e) || cfg_.speakerAttribution ||
+          dynamic_cast<const qvac_errors::StatusError*>(&e) != nullptr)
         throw;
-      QLOG(
-          logger::Priority::ERROR, std::string("Inference error: ") + e.what());
-      text = ERR_INFERENCE;
+      throw errors::parakeet::makeStatus(
+          errors::parakeet::Code::InferenceFailed,
+          std::string("Inference error: ") + e.what());
     }
   });
   totalWallMs_ += wall;

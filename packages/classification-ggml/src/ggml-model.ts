@@ -8,6 +8,7 @@ import {
   mapAddonEvent,
   type ClassificationBinding,
   type ImageEmbeddingJob,
+  type PoseJob,
   type StereoDepthJob,
 } from "./addon";
 import type { ImageClassifierLogger } from "./index";
@@ -36,9 +37,10 @@ export interface GgmlRuntimeStats {
   backend_id?: number;
   cpu_fallback_nodes?: number;
   weight_bytes?: number;
+  compute_bytes?: number;
 }
 
-const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes"] as const;
+const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes"] as const;
 /** Upper bound for the `threads` option. */
 const MAX_THREADS = 1024;
 
@@ -59,7 +61,7 @@ export abstract class GgmlModel {
   /** `name` starts every error message; `modelType` selects the native model. */
   protected constructor(
     private readonly name: string,
-    private readonly modelType: "megaloc" | "bridgedepth",
+    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose",
     options: GgmlModelOptions,
   ) {
     if (!options || typeof options.modelPath !== "string" || !options.modelPath) {
@@ -118,7 +120,7 @@ export abstract class GgmlModel {
    * for an output of the wrong shape, which rejects with `invalidMessage`.
    */
   protected runJob<T>(
-    input: ImageEmbeddingJob | StereoDepthJob,
+    input: ImageEmbeddingJob | StereoDepthJob | PoseJob,
     jobName: string,
     extract: (collected: unknown) => T | null,
     invalidMessage: string,

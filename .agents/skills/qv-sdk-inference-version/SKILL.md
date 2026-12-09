@@ -39,7 +39,7 @@ writes the range. Step 3 (`packages/sdk-kotlin`) still applies.
 
 ## When to use this skill
 
-**Applies to the SDK pod** (not the agent-stack cascade: cli / ai-sdk-provider /
+**Applies to the SDK pod** (not the agent-stack cascade: sdk-tools / ai-sdk-provider /
 plugins).
 
 **Use when:**

@@ -32,18 +32,18 @@ Manual/custom-provider integrations skip the OpenCode plugin:
 ```text
 OpenCode / Cline / Aider / Continue / Roo / Open WebUI
   -> custom OpenAI-compatible provider config
-    -> qvac serve --openai
+    -> qvac-sdk serve --openai
       -> @qvac/sdk
 ```
 
-The design rule is: keep general OpenAI-compatible behavior in `@qvac/cli`, generic AI SDK behavior in `@qvac/ai-sdk-provider`, and tool-specific convenience in `plugins/opencode`.
+The design rule is: keep general OpenAI-compatible behavior in `@qvac/sdk-tools`, generic AI SDK behavior in `@qvac/ai-sdk-provider`, and tool-specific convenience in `plugins/opencode`.
 
 ## Package map
 
 | Package / area | Path | Public package | Primary role |
 | --- | --- | --- | --- |
 | SDK | `packages/sdk` | `@qvac/sdk` | Canonical QVAC API: model loading, completion, tool-call parsing, registry integration, cancellation primitives, native addon RPC. |
-| CLI OpenAI server | `packages/cli/src/serve` | `@qvac/cli` | Runs `qvac serve --openai`. `serve/core` owns model alias routing, auth/CORS, cancellation, queueing, lifecycle for loaded models, completion draining, and the in-memory file, vector-store, and job stores; `serve/extensions/openai` owns the OpenAI-compatible routes and request/response translation. |
+| SDK tools OpenAI server | `packages/sdk-tools/src/serve` | `@qvac/sdk-tools` | Runs `qvac-sdk serve --openai`. `serve/core` owns model alias routing, auth/CORS, cancellation, queueing, lifecycle for loaded models, completion draining, and the in-memory file, vector-store, and job stores; `serve/extensions/openai` owns the OpenAI-compatible routes and request/response translation. |
 | AI SDK provider | `packages/ai-sdk-provider` | `@qvac/ai-sdk-provider` | Vercel AI SDK provider wrapper. Owns `createQvac`, external/managed modes, typed model metadata exports, friendly catalog ids, and managed serve reuse/lifecycle. |
 | OpenCode plugin | `plugins/opencode` | `@qvac/opencode-plugin` | OpenCode-specific turnkey setup. Starts a host process, registers a `qvac` provider through the OpenCode 2.x plugin API, selects the project default model, applies temporary OpenAI-compat shims, and tears down on exit. |
 | OpenClaw plugin | `plugins/openclaw` | `@qvac/openclaw-plugin` | OpenClaw provider plugin: plugin-owned local `qvac serve` started from `prepareRuntimeAuth` on a port it reports, static catalog from `@qvac/ai-sdk-provider/models`. |
@@ -67,7 +67,9 @@ The design rule is: keep general OpenAI-compatible behavior in `@qvac/cli`, gene
 - `@qvac/cli` as the optional managed-mode dependency.
 - Generated model metadata from the QVAC SDK/registry.
 
-`@qvac/cli` depends on:
+The provider and plugins still resolve the server from `@qvac/cli`, whose deprecated `qvac` command forwards to `@qvac/sdk-tools`.
+
+`@qvac/sdk-tools` depends on:
 
 - `@qvac/sdk` for inference, model loading, cancellation, and registry metadata.
 - Native addon packages transitively through SDK/runtime configuration.
@@ -89,7 +91,7 @@ Implement here when the change is about QVAC's core inference semantics:
 - model loading/unloading,
 - registry-backed model sources and cache paths,
 - completion event shapes,
-- tool-call parsing and dialect detection (`hermes`, `pythonic`, `json`, `harmony`, `qwen35`, `gemma4`),
+- tool-call parsing and dialect detection (`hermes`, `pythonic`, `json`, `harmony`, `qwen35`, `gemma4`, `dsml`, `inkling`, `glm`),
 - cancellation primitives and request lifecycle invariants,
 - structured error types/codes,
 - RPC client/server contracts,
@@ -97,7 +99,7 @@ Implement here when the change is about QVAC's core inference semantics:
 
 Do not implement OpenCode-specific request-shape hacks here unless the behavior is actually required by the OpenAI-compatible API generally. The SDK should not know about OpenCode, Cline, Aider, or any other agent.
 
-### `@qvac/cli` / `qvac serve --openai`
+### `@qvac/sdk-tools` / `qvac-sdk serve --openai`
 
 Implement here when the behavior belongs to the OpenAI-compatible HTTP API:
 
@@ -138,7 +140,7 @@ Implement here only for OpenCode-specific behavior:
 - Proxy/shim behavior that only exists because OpenCode or `@ai-sdk/openai-compatible` currently disagrees with QVAC serve.
 - Plugin option parsing from defaults, project `qvac.json`, plugin entry options, and `QVAC_*` env vars.
 
-Plugin code should stay small. If a feature is useful outside OpenCode, move it down to `@qvac/ai-sdk-provider` or `@qvac/cli`.
+Plugin code should stay small. If a feature is useful outside OpenCode, move it down to `@qvac/ai-sdk-provider` or `@qvac/sdk-tools`.
 
 ### `models.dev`
 
@@ -153,7 +155,7 @@ Do not encode QVAC runtime behavior in models.dev. It is discovery metadata, not
 
 ### Public docs
 
-For OpenCode docs, lead with `@qvac/opencode-plugin`. Manual `qvac serve --openai` and custom provider JSON are advanced paths.
+For OpenCode docs, lead with `@qvac/opencode-plugin`. Manual `qvac-sdk serve --openai` and custom provider JSON are advanced paths.
 
 Docs should answer:
 
@@ -161,7 +163,7 @@ Docs should answer:
 - which model to choose,
 - what hardware/performance trade-off to expect,
 - what the plugin manages,
-- when manual `qvac serve --openai` is needed,
+- when manual `qvac-sdk serve --openai` is needed,
 - which features are temporary shims or known limitations.
 
 Avoid framing docs around internal state users should not need to think about, such as "no provider block", "no second terminal", or "no `QVAC_MODEL` prefix". State the positive behavior instead: the plugin starts managed QVAC serve, registers `qvac`, and selects a project model.
@@ -199,7 +201,7 @@ Known limitation: the host proxy is a raw `node:http` forwarder, so a failed ups
 
 Current plugin shims:
 
-- **Array `content` flattening**: `@ai-sdk/openai-compatible` sends OpenAI array-of-parts message content. QVAC serve currently accepts text content, so the plugin proxy flattens text parts and drops non-text parts. Move this down when serve supports the needed shape directly.
+- **Array `content` flattening**: `@ai-sdk/openai-compatible` sends OpenAI array-of-parts message content. QVAC serve reads text and image parts only, so the plugin proxy flattens text-only content to a string, keeps the text and readable image parts of a user message when the model reads images, replaces an image serve cannot read with a text note, and drops every other part type. Move this down when serve supports the needed shape directly.
 - **Reasoning stream transform**: reasoning models may emit `<think>...</think>` inside content. The proxy transforms this to `reasoning_content` so OpenCode renders a collapsed thought block instead of raw tags. Move this down when serve emits a first-class reasoning channel for OpenAI-compatible streaming.
 
 These shims are stopgaps. Track them as debt; do not duplicate them in other plugins unless the same client mismatch exists.
@@ -245,7 +247,7 @@ When adding a new friendly id:
 Use this decision tree before coding:
 
 1. Is it a core model/inference behavior? Put it in `@qvac/sdk`.
-2. Is it an OpenAI HTTP request/response compatibility behavior? Put it in `@qvac/cli` serve.
+2. Is it an OpenAI HTTP request/response compatibility behavior? Put it in `@qvac/sdk-tools` serve.
 3. Is it AI SDK provider lifecycle, managed mode, model metadata, or generic AI SDK ergonomics? Put it in `@qvac/ai-sdk-provider`.
 4. Is it OpenCode config injection, plugin option parsing, startup/TUI behavior, or OpenCode-only workaround? Put it in `@qvac/opencode-plugin`.
 5. Is it catalog metadata for discovery? Put it in models.dev.
@@ -274,7 +276,7 @@ Common examples:
 ### CLI serve
 
 - Route/unit tests for validation, translation, error envelopes, streaming, cancellation, and model routing.
-- Node-based e2e tests for `qvac serve --openai` when changing public HTTP behavior.
+- Node-based e2e tests for `qvac-sdk serve --openai` when changing public HTTP behavior.
 - Update OpenAPI/docs if route behavior changes.
 
 ### AI SDK provider
@@ -300,10 +302,11 @@ Release lower layers before upper layers when a feature spans packages:
 
 1. `@qvac/inference` — engine changes, released first on the major.minor `@qvac/sdk` will adopt.
 2. `@qvac/sdk` — model constants, inference semantics, parser fixes (its `@qvac/inference` range + `tetherto-qvac-sdk` via `qv-sdk-inference-version`).
-3. `@qvac/cli` — server routes or serve behavior that depends on SDK changes.
-4. `@qvac/ai-sdk-provider` — managed mode/provider changes that depend on CLI behavior.
-5. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on provider/CLI.
-6. Docs/models.dev can land alongside the package that makes the behavior real, but avoid documenting unreleased package behavior as current.
+3. `@qvac/sdk-tools` — server routes or serve behavior that depends on SDK changes.
+4. `@qvac/cli` — the deprecated `qvac` forwarder, released after the `@qvac/sdk-tools` version it forwards to.
+5. `@qvac/ai-sdk-provider` — managed mode/provider changes. It runs the server through `@qvac/cli`.
+6. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on the provider.
+7. Docs/models.dev can land alongside the package that makes the behavior real, but avoid documenting unreleased package behavior as current.
 
 If upper packages use caret ranges that already resolve to a lower-layer patch fix, a new upper release may not be needed. Verify with a fresh install, not just lockfile assumptions.
 
@@ -356,7 +359,7 @@ Before opening or updating PRs for this stack:
 
 ## Related references
 
-- `packages/cli/docs/serve/` — `qvac serve` reference: shared config in `README.md`, per-extension routes in `default.md` and `openai.md`.
+- `packages/sdk-tools/docs/serve/` — `qvac-sdk serve` reference: shared config in `README.md`, per-extension routes in `default.md` and `openai.md`.
 - `docs/architecture/ARCHITECTURE.md` — SDK architecture.
 - `.cursor/rules/agent-integrations.mdc` — Cursor-local quick reference for this stack.
 - `.cursor/rules/sdk/main.mdc` — SDK coding conventions.

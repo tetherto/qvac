@@ -122,6 +122,13 @@ The CLI configuration picker includes both engines. Their conversation and
 sound-effect request controls are library-only because the OpenAI speech
 endpoint cannot represent those requests.
 
+## Tool calling
+
+`completion` parses tool calls in the format of the model's family, detected
+from its name and GGUF architecture. Pass `toolDialect` to override detection.
+How detection works, the CI check on new registry models, and the checklist for
+adding a model family: [docs/tool-dialects.md](docs/tool-dialects.md).
+
 ## Configuration
 
 The engine resolves a `qvac.config.js` or `qvac.config.json` from the current working directory, or from the path in `QVAC_CONFIG_PATH`. The resolved config applies on the first API call.
