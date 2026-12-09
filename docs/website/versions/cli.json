@@ -20,13 +20,15 @@
       "version": "v0.22",
       "ref": "docs/sdk-tools-v0.22-2f514f101b4a",
       "sha": "2f514f101b4a9ca32505e70b8d9f3c326320d93c",
-      "root": "docs/website/content/docs/cli/(v0.22)"
+      "root": "docs/website/content/docs/cli/(v0.22)",
+      "object": "5e6d8605c8e36a53"
     },
     {
       "version": "v0.21",
       "ref": "docs/sdk-tools-v0.21-2f514f101b4a",
       "sha": "2f514f101b4a9ca32505e70b8d9f3c326320d93c",
-      "root": "docs/website/content/docs/cli/v0.21"
+      "root": "docs/website/content/docs/cli/v0.21",
+      "object": "792adadd9ce678b7"
     },
     {
       "version": "v0.20",
