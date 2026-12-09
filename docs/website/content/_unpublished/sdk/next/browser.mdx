@@ -9,7 +9,7 @@ schemaType: TechArticle
 
 In a browser, `@qvac/sdk` runs its worker as a Dedicated Worker and the LLM engine as WebAssembly, on WebGPU when the browser exposes a compatible adapter and on the CPU otherwise. You call the same API as on other platforms: `loadModel`, `completion`, `cancel`, `batchCompletion`, `assessModelFit`, `finetune` and `close`.
 
-The browser runtime supports the `llamacpp-completion` model type; other model types are not available in a browser yet. `translate()`, model archives (`.tar`, `.tar.gz`, `.tgz`), the peer-to-peer registry, delegated inference and `qvac.config` files are not available in a browser either: `translate()` rejects with `TranslationFailedError`, and an archive source fails to load before anything downloads.
+The browser runtime supports the `llamacpp-completion` model type so far. Other model types, `translate()`, model archives (`.tar`, `.tar.gz`, `.tgz`), the peer-to-peer registry, delegated inference and `qvac.config` files are not available in a browser yet. Until then, `translate()` rejects with `TranslationFailedError`, and an archive source fails to load before anything downloads.
 
 ## Requirements
 

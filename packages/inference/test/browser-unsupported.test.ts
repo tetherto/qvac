@@ -81,7 +81,7 @@ test('browser archive sources are refused with a typed error, and recognized as 
   }
   t.absent(archive.isArchiveUrl('https://example.com/model.gguf'))
   t.is(await archive.isShardedExtractionComplete(), false)
-  await t.exception(archive.extractAndValidateShardedArchive('model.tar'), /cannot extract/)
+  await t.exception(archive.extractAndValidateShardedArchive('model.tar'), /cannot extract yet/)
 })
 
 test('browser translate is refused with a typed error before any work', async (t) => {
@@ -92,5 +92,5 @@ test('browser translate is refused with a typed error before any work', async (t
       (caught: unknown) => caught
     )
   t.ok(error instanceof TranslationFailedError)
-  t.ok((error as Error).message.includes('not available in the browser'))
+  t.ok((error as Error).message.includes('not available in the browser yet'))
 })

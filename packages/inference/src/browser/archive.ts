@@ -1,11 +1,11 @@
-// Browser replacement for utils/archive.ts. A browser cannot extract model
-// archives, so an archive source is refused before anything is downloaded.
+// Browser replacement for utils/archive.ts. The browser build does not extract
+// model archives yet, so an archive source is refused before anything downloads.
 import { ModelLoadFailedError } from '@/errors/index'
 import { SUPPORTED_ARCHIVE_EXTENSIONS } from '@/schemas/model-file'
 
 function archiveRefused(source: string) {
   return new ModelLoadFailedError(
-    `${source} is a model archive, which a browser cannot extract. Load the GGUF files it contains instead.`
+    `${source} is a model archive, which the browser runtime cannot extract yet. Load the GGUF files it contains instead.`
   )
 }
 
