@@ -345,7 +345,7 @@ the package.
 Run the unit tests with `swift test` from `packages/sdk-swift`.
 
 The smoke app in `Smoke/` starts a real worker on macOS with the default home
-directory, makes request-reply calls, a two-way stream, a call with a deadline
+directory, makes request-reply calls, two-way streams, a call with a deadline
 and calls through a caller session, and shuts the worker down. It needs
 `packages/sdk` built. From `packages/sdk-swift`:
 
