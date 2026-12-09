@@ -232,6 +232,22 @@ test('runFit: an aborted caller never reaches the fitter', async (t) => {
   t.is(result.reason, 'cancelled')
 })
 
+test('runFit: a cancel while the markers are read never reaches the fitter, 20x', async (t) => {
+  for (let run = 0; run < 20; run++) {
+    const stateDir = tempDir()
+    const controller = new AbortController()
+    const { state, callFit } = countingFit()
+
+    const pending = runFit(PROBE, { stateDir, signal: controller.signal, callFit })
+    controller.abort(undefined)
+    const result = await pending
+
+    t.is(state.calls, 0, `run ${run}: the fitter did not start`)
+    t.is(result.status === 'unknown' && result.reason, 'cancelled', `run ${run}: cancelled`)
+    t.absent(exists(runningMarkerPath(stateDir, PROBE)), `run ${run}: no running marker is left`)
+  }
+})
+
 test('runFit: a cancel during the fit answers at once and the fitter keeps its marker', async (t) => {
   const stateDir = tempDir()
   const controller = new AbortController()

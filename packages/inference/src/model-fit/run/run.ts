@@ -196,7 +196,9 @@ export async function runFit(
   probe: FitProbeRequest,
   options: RunFitOptions = {}
 ): Promise<FitRunResult> {
-  if (options.signal?.aborted === true) {
+  // Read afresh each time: the signal can abort across the awaits below.
+  const cancelled = () => options.signal?.aborted === true
+  if (cancelled()) {
     return unknown('cancelled', 'Fit was cancelled')
   }
 
@@ -207,6 +209,10 @@ export async function runFit(
 
   const stateDir = await resolveStateDir(options.stateDir)
   const isAlive = await processLiveness(stateDir)
+  // A cancel that lands while the markers are read must not start the fitter.
+  if (cancelled()) {
+    return unknown('cancelled', 'Fit was cancelled')
+  }
   const crashed = crashedMarkerPath(stateDir, probe)
   const suspect = suspectMarkerPath(stateDir, probe)
   const held = inFlight.get(key) ?? 0
