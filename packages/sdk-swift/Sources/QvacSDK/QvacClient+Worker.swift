@@ -20,6 +20,33 @@ extension QvacClient {
         #endif
     }
 
+    /// The name this app's storage goes under when the config sets none:
+    /// `QVAC_APP_NAME`, the bundle identifier, or the process name.
+    public static var defaultAppName: String {
+        appName(
+            environment: ProcessInfo.processInfo.environment,
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            processName: ProcessInfo.processInfo.processName)
+    }
+
+    static func appName(environment: [String: String], bundleIdentifier: String?, processName: String) -> String {
+        if let fromEnvironment = environment["QVAC_APP_NAME"]?.trimmingCharacters(in: .whitespaces),
+            !fromEnvironment.isEmpty
+        {
+            return fromEnvironment
+        }
+        if let bundleIdentifier, !bundleIdentifier.isEmpty { return bundleIdentifier }
+        return processName
+    }
+
+    /// `config` with `appName` set to `appName` when it sets none.
+    static func withAppName(_ config: [String: JSONValue], _ appName: String) -> [String: JSONValue] {
+        if config["appName"] != nil { return config }
+        var named = config
+        named["appName"] = .string(appName)
+        return named
+    }
+
     /// Connects to a worker started by `start()` of a `bundleSdk` bundle
     /// (target `bare-kit`, language `swift`) and sends it its configuration.
     ///
@@ -29,7 +56,8 @@ extension QvacClient {
     ///     alive, as releasing it terminates the worker.
     ///   - homeDirectory: Where the worker keeps models and caches. It is
     ///     created when missing.
-    ///   - config: The QVAC configuration, as in `qvac.config.json`.
+    ///   - config: The QVAC configuration, as in `qvac.config.json`. Its
+    ///     `appName` defaults to `defaultAppName`.
     ///   - maxFrameBytes: The longest reply frame and JSON line accepted from
     ///     the worker, within `frameBytesRange`. A longer one fails only the
     ///     call it belongs to.
@@ -43,12 +71,12 @@ extension QvacClient {
         try checkFrameBytes(maxFrameBytes)
         try FileManager.default.createDirectory(at: homeDirectory, withIntermediateDirectories: true)
         let connection = WorkerConnection(ipc, maxFrameBytes: maxFrameBytes, keepAlive: worklet)
-        var message: [String: JSONValue] = [
+        let message: [String: JSONValue] = [
             "type": .string("__init_config"),
             "homeDir": .string(homeDirectory.path),
             "runtimeContext": .object(DeviceContext.current),
+            "config": .object(withAppName(config, defaultAppName)),
         ]
-        if !config.isEmpty { message["config"] = .object(config) }
         do {
             let reply = try JSONDecoder().decode(
                 JSONValue.self, from: try await connection.call(try encodeForWorker(message)))

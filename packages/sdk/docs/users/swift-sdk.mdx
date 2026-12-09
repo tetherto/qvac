@@ -98,7 +98,10 @@ conversation.
 `with(profile:)` and `start(profile:)` throw `QvacWorkerError` with code
 `WORKER_PROFILE_MISSING` when the app does not link that profile. The worker keeps models and caches in
 `Application Support/qvac` on iOS, and on macOS in `QVAC_HOME_DIR` when set,
-else the user's home directory; pass `homeDirectory:` to choose another.
+else the user's home directory; pass `homeDirectory:` to choose another. Each
+app keeps its links to models and its caches under its `appName`, which
+defaults to `QVAC_APP_NAME` when set, else the bundle identifier, else the
+process name.
 
 The [iOS example app](https://github.com/tetherto/qvac/tree/main/packages/sdk-swift/ios-example)
 is a SwiftUI app that does the same.

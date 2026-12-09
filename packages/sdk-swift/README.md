@@ -53,7 +53,9 @@ worker bundle by its URL.
 The worker keeps models and caches in its home directory. By default that is
 `Application Support/qvac` on iOS, and on macOS `QVAC_HOME_DIR` when set, else
 the user's home directory. Pass `homeDirectory:` to `with`, `start` or `connect`
-to choose another.
+to choose another. Each app keeps its links to models and its caches under its
+`appName`, which defaults to `QVAC_APP_NAME` when set, else the bundle
+identifier, else the process name.
 
 ## Add the worker to an app
 
