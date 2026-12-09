@@ -8,8 +8,6 @@ import {
 } from '@/browser/download-lock'
 import { acquireCacheLock, releaseCacheLock } from '@/browser/cache-lock'
 import { DownloadCancelledError } from '@/errors/index'
-import { pid, processLockName } from '@/browser/os'
-import { processLiveness } from '@/browser/liveness'
 
 type Callback = (lock: { name: string } | null) => Promise<void> | undefined
 type Signal = InstanceType<typeof AbortController>['signal']
@@ -22,15 +20,8 @@ type Pending = {
 }
 
 class FakeLockManager {
-  readonly held = new Set<string>()
+  private readonly held = new Set<string>()
   private readonly pending: Pending[] = []
-
-  async query() {
-    return {
-      held: [...this.held].map((name) => ({ name })),
-      pending: this.pending.map(({ name }) => ({ name }))
-    }
-  }
 
   request(
     name: string,
@@ -86,19 +77,6 @@ const locks = new FakeLockManager()
 const testGlobal = globalThis as { navigator?: { locks?: object; storage?: object } }
 const testNavigator = (testGlobal.navigator ??= {})
 testNavigator.locks = locks
-// Bare has no Web Crypto, which the browser pid is drawn from. Lend it only for
-// the call, so other suites in this process keep their own request ids.
-function withWebCrypto<T>(fn: () => T): T {
-  const scope = globalThis as { crypto?: unknown }
-  const saved = scope.crypto
-  scope.crypto = { randomUUID: () => '00000001-0000-4000-8000-000000000000' }
-  try {
-    return fn()
-  } finally {
-    if (saved === undefined) delete scope.crypto
-    else scope.crypto = saved
-  }
-}
 
 test('browser download locks serialize, cancel, and release in one process', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
@@ -177,34 +155,4 @@ test('a rejected cache-lock request returns to idle and can be retried', async (
   await Promise.resolve()
   t.is(calls, 2, 'a failed request does not leave the cache lock stuck as requested')
   releaseCacheLock()
-})
-
-test('browser liveness: a worker is alive while it holds its pid lock, 20x', async (t) => {
-  const own = withWebCrypto(pid)
-  t.is(pid(), own, 'the pid stays the same for the worker')
-  t.ok(Number.isSafeInteger(own) && own > 0, 'the pid is a positive integer')
-  t.ok(locks.held.has(processLockName(own)), 'the worker holds its pid lock')
-
-  for (let run = 0; run < 20; run++) {
-    const others = [own + 1 + run * 2, own + 2 + run * 2]
-    const releases: (() => void)[] = []
-    for (const other of others) {
-      void locks.request(
-        processLockName(other),
-        {},
-        () => new Promise<void>((resolve) => releases.push(resolve))
-      )
-    }
-    const whileRunning = await withWebCrypto(() => processLiveness('/model-fit'))
-    t.ok(others.every(whileRunning), `run ${run}: other running workers are alive`)
-    t.absent(whileRunning(own), `run ${run}: this worker's own marker is not a running fit`)
-    t.absent(whileRunning(own + 1000), `run ${run}: a worker without a lock is gone`)
-
-    releases[0]!()
-    await new Promise<void>((resolve) => setImmediate(resolve))
-    const afterExit = await withWebCrypto(() => processLiveness('/model-fit'))
-    t.absent(afterExit(others[0]!), `run ${run}: a worker that ended is gone`)
-    t.ok(afterExit(others[1]!), `run ${run}: the other worker is still alive`)
-    releases[1]!()
-  }
 })

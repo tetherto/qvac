@@ -1,8 +1,9 @@
 import test from 'brittle'
 import Buffer from 'bare-buffer'
 import fs, { hydrate, mountFile } from '@/browser/fs'
-import { resolveMediaContent } from '@/browser/media-content'
+import { resolveBatchMediaContent, resolveMediaContent } from '@/browser/media-content'
 import { processLiveness } from '@/browser/liveness'
+import { pid, processLockName } from '@/browser/os'
 
 class FakeBlob {
   protected readonly bytes: Uint8Array
@@ -180,6 +181,60 @@ test('hydrate: retries after failure and shares one concurrent initialization', 
   t.ok(fs.statSync('/.qvac').isDirectory())
   t.is(fs.readFileSync('/.qvac/config.json', 'utf8'), '{"cached":true}')
   t.alike(fs.readdirSync('/.qvac'), ['config.json'])
+})
+
+// Web Locks shared by every worker of the origin, installed for one test: each
+// lock is held until its callback's promise settles.
+function useQueryLocks(t: { teardown(fn: () => void): void }) {
+  const held = new Set<string>()
+  const locks = {
+    request(name: string, _options: object, callback: () => Promise<void> | undefined) {
+      held.add(name)
+      return Promise.resolve(callback()).finally(() => held.delete(name))
+    },
+    async query() {
+      return { held: [...held].map((name) => ({ name })), pending: [] }
+    }
+  }
+  const scope = testNavigator as { locks?: unknown }
+  const saved = scope.locks
+  scope.locks = locks
+  t.teardown(() => {
+    scope.locks = saved
+  })
+  return { held, locks }
+}
+
+test('browser liveness: a worker is alive while it holds its pid lock, 20x', async (t) => {
+  const { held, locks } = useQueryLocks(t)
+
+  const own = withWebCrypto(pid)
+  t.is(pid(), own, 'the pid stays the same for the worker')
+  t.ok(Number.isSafeInteger(own) && own > 0, 'the pid is a positive integer')
+  t.ok(held.has(processLockName(own)), 'the worker holds its pid lock')
+
+  for (let run = 0; run < 20; run++) {
+    const others = [own + 1 + run * 2, own + 2 + run * 2]
+    const releases: (() => void)[] = []
+    for (const other of others) {
+      void locks.request(
+        processLockName(other),
+        {},
+        () => new Promise<void>((resolve) => releases.push(resolve))
+      )
+    }
+    const whileRunning = await processLiveness('/.qvac/model-fit')
+    t.ok(others.every(whileRunning), `run ${run}: other running workers are alive`)
+    t.absent(whileRunning(own), `run ${run}: this worker's own marker is not a running fit`)
+    t.absent(whileRunning(own + 1000), `run ${run}: a worker without a lock is gone`)
+
+    releases[0]!()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const afterExit = await processLiveness('/.qvac/model-fit')
+    t.absent(afterExit(others[0]!), `run ${run}: a worker that ended is gone`)
+    t.ok(afterExit(others[1]!), `run ${run}: the other worker is still alive`)
+    releases[1]!()
+  }
 })
 
 test('missing paths fail with ENOENT', async (t) => {
@@ -392,6 +447,29 @@ test('a refresh of a directory removed meanwhile leaves no orphan entries, 20x',
   }
 })
 
+test('a refresh whose directory is removed after its handle was found leaves no entries, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (let round = 0; round < 20; round++) {
+    const dir = `/.qvac/handle-removed-${round}`
+    await fs.promises.mkdir(`${dir}/d`, { recursive: true })
+    await fs.promises.writeFile(`${dir}/d/f`, 'f')
+    const parent = await qvacDir.getDirectoryHandle(`handle-removed-${round}`)
+    const getDirectoryHandle = parent.getDirectoryHandle.bind(parent)
+    let removing = false
+    parent.getDirectoryHandle = async (name, options) => {
+      const handle = await getDirectoryHandle(name, options)
+      if (name === 'd' && !removing) {
+        removing = true
+        await fs.promises.rm(`${dir}/d`, { recursive: true })
+      }
+      return handle
+    }
+    await fs.promises.readdir(`${dir}/d`).catch(() => {})
+    t.absent(fs.existsSync(`${dir}/d`), `round ${round}: the directory is gone`)
+    t.absent(fs.existsSync(`${dir}/d/f`), `round ${round}: and so is its file`)
+  }
+})
+
 test('a later successful change of a path clears its failed background write', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
   await fs.promises.mkdir('/.qvac/superseded')
@@ -465,6 +543,7 @@ test('promise calls see files added to OPFS after the index was loaded', async (
 })
 
 test('fit liveness lists fit markers other workers added or removed after hydration, 20x', async (t) => {
+  useQueryLocks(t)
   const qvacDir = await root.getDirectoryHandle('.qvac')
   const fitDir = await qvacDir.getDirectoryHandle('model-fit', { create: true })
   for (let run = 0; run < 20; run++) {
@@ -802,6 +881,40 @@ test('media resolution reads one file at a time, each once per request, 20x', as
     )
     t.is(decode(message!.content[34]!.content as Uint8Array), 'other-2', `run ${run}: in order`)
     for (const path of [repeated, ...others]) await fs.promises.unlink(path)
+  }
+})
+
+test('batch media resolution reads each file once for the whole batch, one at a time, 20x', async (t) => {
+  const reads = { total: 0, active: 0, peak: 0 }
+  class CountingFile extends FakeFile {
+    override async arrayBuffer(): Promise<ArrayBuffer> {
+      reads.total++
+      reads.peak = Math.max(reads.peak, ++reads.active)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      reads.active--
+      return super.arrayBuffer()
+    }
+  }
+  for (let run = 0; run < 20; run++) {
+    reads.total = 0
+    reads.peak = 0
+    const shared = `/.qvac/mounted/batch/${run}/same.jpg`
+    mountFile(shared, new CountingFile('same.jpg', encode('same'), 1))
+    const prompts = Array.from({ length: 32 }, (_, index) => ({
+      id: String(index),
+      prompt: [{ role: 'user', content: [{ type: 'media', content: shared }] }]
+    }))
+    const resolved = await resolveBatchMediaContent(prompts)
+    t.is(reads.total, 1, `run ${run}: the file is read once for the batch`)
+    t.is(reads.peak, 1, `run ${run}: one read at a time`)
+    t.alike(
+      resolved.map((prompt) => prompt.id),
+      prompts.map((prompt) => prompt.id),
+      `run ${run}: prompts keep their order`
+    )
+    const last = resolved[31]!.prompt[0]!.content[0]!.content as unknown as Uint8Array
+    t.is(decode(last), 'same', `run ${run}: every prompt gets the bytes`)
+    await fs.promises.unlink(shared)
   }
 })
 
