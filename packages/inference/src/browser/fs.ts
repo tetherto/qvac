@@ -146,6 +146,8 @@ async function refreshDirectory(path: string): Promise<void> {
     }
     return
   }
+  // Removed while its handle was being found: what the handle lists is gone.
+  if (changedSince(path, mark) && !entries.has(path)) return
   let ancestor = ''
   for (const part of segments(path)) {
     ancestor += `/${part}`
