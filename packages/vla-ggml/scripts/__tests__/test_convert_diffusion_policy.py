@@ -81,6 +81,18 @@ from gguf import GGUFReader
 f = GGUFReader(sys.argv[1]).fields["diffusion_policy.action.rotation_rep"]
 print(bytes(f.parts[f.data[0]]).decode())
 """
+READ_CROP_RATIO = """
+import sys
+from gguf import GGUFReader
+print(repr(GGUFReader(sys.argv[1]).fields["diffusion_policy.vit.crop_ratio"].contents()))
+"""
+# obs_encoder.transforms[0].ratio in the vitb cfg, every UMI workspace's value.
+UMI_CROP_RATIO = 0.95
+# What the converter writes when obs_encoder.transforms is null.
+NO_CROP_RATIO = 0.0
+# A first transform TimmObsEncoder would apply but the runtime does not.
+RESIZE_TRANSFORM = {"_target_": "torchvision.transforms.Resize", "size": 224}
+OUT_OF_RANGE_CROP_RATIO = 1.5
 
 VARIANTS = {
     "vitl": {
@@ -180,23 +192,47 @@ class ConvertDiffusionPolicyTests(unittest.TestCase):
             self.assertEqual(read.stdout.strip(), ROTATION_REP_DEFAULT)
 
 
-    def convert_vitb_with_edits(self, edits, extra_args=()):
+    def convert_vitb_with_edits(self, edits, extra_args=(), read_crop_ratio=False):
         reason = skip_reason("vitb")
         if reason:
             self.skipTest(reason)
         vitb = Path(FIXTURE_DIR) / "vitb"
         with tempfile.TemporaryDirectory(prefix="dp-convert-") as out_dir:
             config = Path(out_dir) / "config.yaml"
+            out = Path(out_dir) / "vitb-f32.gguf"
             edit = subprocess.run(
                 [PYTHON, "-c", EDIT_POLICY_CFG, str(vitb / "config.yaml"), str(config),
                  json.dumps(edits)],
                 capture_output=True, text=True)
             self.assertEqual(edit.returncode, 0, edit.stderr)
-            return subprocess.run(
+            res = subprocess.run(
                 [PYTHON, str(CONVERTER), "--state-dict", str(vitb / "policy_state_dict.safetensors"),
-                 "--config", str(config), "--outtype", "f32",
-                 "--out", str(Path(out_dir) / "vitb-f32.gguf"), *extra_args],
+                 "--config", str(config), "--outtype", "f32", "--out", str(out), *extra_args],
                 capture_output=True, text=True)
+            if not read_crop_ratio:
+                return res
+            self.assertEqual(res.returncode, 0, "converter failed:\n" + res.stdout + "\n" + res.stderr)
+            read = subprocess.run([PYTHON, "-c", READ_CROP_RATIO, str(out)],
+                                  capture_output=True, text=True)
+            self.assertEqual(read.returncode, 0, read.stderr)
+            return float(read.stdout.strip())
+
+    def test_crop_ratio_comes_from_obs_encoder_transforms(self):
+        self.assertEqual(self.convert_vitb_with_edits([], read_crop_ratio=True), UMI_CROP_RATIO)
+
+    def test_null_transforms_write_no_crop(self):
+        ratio = self.convert_vitb_with_edits([["obs_encoder.transforms", None]],
+                                             read_crop_ratio=True)
+        self.assertEqual(ratio, NO_CROP_RATIO)
+
+    def test_unsupported_transforms_abort_naming_the_key(self):
+        for name, transforms in [
+                ("first not RandomCrop", [RESIZE_TRANSFORM]),
+                ("ratio out of range", [{"type": "RandomCrop", "ratio": OUT_OF_RANGE_CROP_RATIO}])]:
+            with self.subTest(name):
+                res = self.convert_vitb_with_edits([["obs_encoder.transforms", transforms]])
+                self.assertEqual(res.returncode, CONVERTER_REFUSAL, res.stdout + "\n" + res.stderr)
+                self.assertIn("obs_encoder.transforms", res.stderr)
 
     def test_missing_unet_keys_take_umi_defaults(self):
         res = self.convert_vitb_with_edits([[k, None] for k in UMI_DEFAULTED_KEYS],

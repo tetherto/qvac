@@ -20,6 +20,7 @@
 
 namespace {
 
+using qvac_lib_infer_vla_ggml::DP_CROP_RATIO;
 using qvac_lib_infer_vla_ggml::dpCenterCropResize;
 using qvac_lib_infer_vla_ggml::dpCropOffset;
 using qvac_lib_infer_vla_ggml::dpCropSide;
@@ -52,20 +53,24 @@ std::vector<float> syntheticImage(int side) {
 }
 
 TEST(DiffusionPolicyCrop, UmiFrameGeometry) {
-  EXPECT_EQ(dpCropSide(UMI_SIDE), UMI_CROP);
+  EXPECT_EQ(dpCropSide(UMI_SIDE, DP_CROP_RATIO), UMI_CROP);
   EXPECT_EQ(dpCropOffset(UMI_SIDE, UMI_CROP), UMI_OFFSET);
 }
 
 TEST(DiffusionPolicyCrop, MatchesTorchvision) {
   for (const auto& tc : dp_crop_reference::CASES) {
     SCOPED_TRACE("side " + std::to_string(tc.side));
-    EXPECT_EQ(dpCropSide(tc.side), tc.cropSide);
+    EXPECT_EQ(dpCropSide(tc.side, DP_CROP_RATIO), tc.cropSide);
     EXPECT_EQ(dpCropOffset(tc.side, tc.cropSide), tc.offset);
 
     const std::vector<float> img = syntheticImage(tc.side);
     std::vector<float> out(img.size());
     dpCenterCropResize(
-        img.data(), dp_crop_reference::CHANNELS, tc.side, out.data());
+        img.data(),
+        dp_crop_reference::CHANNELS,
+        tc.side,
+        DP_CROP_RATIO,
+        out.data());
 
     ASSERT_EQ(
         tc.values.size(),

@@ -137,8 +137,9 @@ fixed by the checkpoint and checked before the native call:
   resize back to 224) even at eval, and the port takes that crop from the
   center so the result is deterministic (crop 212, offset 6, bilinear resize
   back to 224 as torchvision `Resize(antialias=True)` does). UMI's
-  `ColorJitter` is random noise and is not applied. The ratio is UMI's 0.95
-  and is not read from the GGUF. To feed frames you have already cropped, load
+  `ColorJitter` is random noise and is not applied. The ratio comes from the
+  checkpoint's `obs_encoder.transforms`, stored in the GGUF; a checkpoint
+  without a crop is fed the frame as is. To feed frames you have already cropped, load
   with `config: { centerCrop: false }`. `centerCrop` is Diffusion Policy-only:
   setting it on another architecture fails the load with `INVALID_CONFIG`.
 - `state`: exactly `hparams.maxStateDim` unnormalised floats, packed in sorted

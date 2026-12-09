@@ -518,6 +518,12 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
   v.num_blocks = u32("vit.num_blocks");
   v.mlp_dim = u32("vit.mlp_dim");
   v.layer_norm_eps = f32("vit.layer_norm_eps");
+  v.crop_ratio = DP_CROP_RATIO;
+  if (gguf_find_key(g, key("vit.crop_ratio").c_str()) >= 0) {
+    v.crop_ratio = gguf_get_val_f64(
+        g,
+        ggufRequireKey(g, key("vit.crop_ratio"), GGUF_TYPE_FLOAT64, LOAD_WHO));
+  }
   if (v.image_size <= 0 || v.image_size > MAX_IMAGE_SIZE || v.patch_size <= 0 ||
       v.image_size % v.patch_size != 0 || v.num_blocks <= 0 ||
       v.num_blocks > MAX_VIT_BLOCKS || v.embed_dim <= 0 ||
@@ -527,6 +533,11 @@ DiffusionPolicyHparams readHparams(gguf_context* g) {
       int64_t{v.num_heads} * v.head_dim != v.embed_dim || v.mlp_dim <= 0 ||
       v.mlp_dim > MAX_MLP_DIM || !(v.layer_norm_eps > 0.0f)) {
     fail("vit hparams out of range");
+  }
+  // 0 is no crop; otherwise the crop must keep at least one pixel.
+  if (v.crop_ratio != 0.0 && !(v.crop_ratio > 0.0 && v.crop_ratio <= 1.0 &&
+                               dpCropSide(v.image_size, v.crop_ratio) >= 1)) {
+    fail("vit.crop_ratio must be 0 or in (0, 1] with a crop of >= 1 pixel");
   }
   v.grid = v.image_size / v.patch_size;
   if (v.num_patches != v.grid * v.grid || v.num_tokens != v.num_patches + 1) {
@@ -1555,8 +1566,8 @@ std::vector<DpLerpTap> dpLerpTaps(int inSide, int outSide, int offset) {
 
 } // namespace
 
-int dpCropSide(int side) {
-  return static_cast<int>(static_cast<double>(side) * DP_CROP_RATIO);
+int dpCropSide(int side, double ratio) {
+  return static_cast<int>(static_cast<double>(side) * ratio);
 }
 
 int dpCropOffset(int side, int crop) {
@@ -1569,8 +1580,9 @@ int dpCropOffset(int side, int crop) {
   return offset;
 }
 
-void dpCenterCropResize(const float* chw, int channels, int side, float* out) {
-  const int crop = dpCropSide(side);
+void dpCenterCropResize(
+    const float* chw, int channels, int side, double ratio, float* out) {
+  const int crop = dpCropSide(side, ratio);
   const std::vector<DpLerpTap> taps =
       dpLerpTaps(crop, side, dpCropOffset(side, crop));
   const size_t plane = static_cast<size_t>(side) * side;
@@ -1716,7 +1728,8 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
 
   std::vector<float> patches;
   std::vector<float> cropped;
-  if (m.centerCrop) {
+  const bool crop = m.centerCrop && v.crop_ratio > 0.0;
+  if (crop) {
     cropped.resize(
         static_cast<size_t>(o.image_channels) * v.image_size * v.image_size);
   }
@@ -1726,9 +1739,13 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
     patches.assign(perFrame * o.rgb_horizons[c], 0.0f);
     for (int t = 0; t < o.rgb_horizons[c]; ++t, ++frame) {
       const float* pixels = frames[frame];
-      if (m.centerCrop) {
+      if (crop) {
         dpCenterCropResize(
-            pixels, o.image_channels, v.image_size, cropped.data());
+            pixels,
+            o.image_channels,
+            v.image_size,
+            v.crop_ratio,
+            cropped.data());
         pixels = cropped.data();
       }
       patchifyFrame(

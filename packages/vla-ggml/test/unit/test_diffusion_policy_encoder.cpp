@@ -154,6 +154,7 @@ TEST(DiffusionPolicyEncoderCrop, CropOnEqualsPrecroppedFramesWithCropOff) {
         obs.frames[t],
         hp.obs.image_channels,
         hp.vit.image_size,
+        hp.vit.crop_ratio,
         precropped.rgb.data() + frameElems * t);
   }
 

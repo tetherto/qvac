@@ -29,6 +29,9 @@ struct DpVitHparams {
   int num_blocks = 0;
   int mlp_dim = 0;
   float layer_norm_eps = 0.0f;
+  // obs_encoder.transforms RandomCrop ratio; 0 means the checkpoint has no
+  // crop. Set from vit.crop_ratio, DP_CROP_RATIO when the GGUF predates it.
+  double crop_ratio = 0.0;
 };
 
 struct DpObsHparams {
@@ -114,36 +117,38 @@ void dpCheckNormalizerSize(
 // RandomCrop(int(side * ratio)) then Resize(side, antialias=True), then
 // ColorJitter (timm_obs_encoder.py). The port takes the same crop from the
 // center so the result is deterministic, and skips ColorJitter, which is only
-// noise. Callers pass the full frame.
-// Ratio of obs_encoder.transforms RandomCrop in every UMI workspace yaml. The
-// converter does not store it, so a checkpoint trained with another ratio
-// needs the crop turned off and its own preprocessing.
+// noise. Callers pass the full frame. The converter stores the ratio as
+// vit.crop_ratio, 0 for a checkpoint whose obs_encoder.transforms is null.
+// Ratio of obs_encoder.transforms RandomCrop in every UMI workspace yaml, used
+// for GGUFs converted before vit.crop_ratio existed.
 constexpr double DP_CROP_RATIO = 0.95;
 constexpr bool DP_CENTER_CROP_DEFAULT = true;
 
 // Side of the crop taken from a side x side frame: int(side * ratio), the
 // truncation timm_obs_encoder.py applies.
-int dpCropSide(int side);
+int dpCropSide(int side, double ratio);
 
 // Top and left offset of a `crop` square centered in a `side` square, as
 // torchvision CenterCrop computes it: round((side - crop) / 2) with Python's
 // round half to even.
 int dpCropOffset(int side, int crop);
 
-// Center-crops `chw` (channels planes of side x side) to dpCropSide(side) and
-// resizes it back to side x side into `out` (same layout, must not alias
-// `chw`). Bilinear with half-pixel centers and edge clamp, which is what
+// Center-crops `chw` (channels planes of side x side) to dpCropSide(side,
+// ratio) and resizes it back to side x side into `out` (same layout, must not
+// alias `chw`). Bilinear with half-pixel centers and edge clamp, which is what
 // torchvision Resize(antialias=True) computes for an upscale: the antialias
 // filter only widens when downscaling.
-void dpCenterCropResize(const float* chw, int channels, int side, float* out);
+void dpCenterCropResize(
+    const float* chw, int channels, int side, double ratio, float* out);
 
 struct DiffusionPolicyInternal;
 
 class DiffusionPolicyModel final : public IVlaModel {
 public:
   // Throws std::runtime_error on a missing KV or tensor, or a config the
-  // graph does not implement. `centerCrop` applies dpCenterCropResize to every
-  // frame in encodeObs; turn it off to feed frames that are already cropped.
+  // graph does not implement. `centerCrop` applies dpCenterCropResize at
+  // vit.crop_ratio to every frame in encodeObs, a no-op for a checkpoint
+  // without a crop; turn it off to feed frames that are already cropped.
   DiffusionPolicyModel(
       const std::string& ggufPath, bool forceCpu,
       const std::string& backendsDir,

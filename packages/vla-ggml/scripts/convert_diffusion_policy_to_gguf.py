@@ -92,6 +92,8 @@ UMI_DEFAULT_DOWN_DIMS = (256, 512, 1024)
 UMI_DEFAULT_KERNEL_SIZE = 5
 UMI_DEFAULT_N_GROUPS = 8
 UMI_DEFAULT_COND_PREDICT_SCALE = True
+# vit.crop_ratio for a checkpoint whose obs_encoder.transforms is null.
+NO_CROP_RATIO = 0.0
 # UMI final_conv builds its Conv1dBlock without n_groups, keeping this default.
 FINAL_CONV_GROUPS = 8
 # What the runtime's ddimStep implements; the loader rejects anything else.
@@ -328,6 +330,27 @@ def check_runtime_support(down_dims: list[int], step_dim: int, kernel_size: int,
                          f"[1, noise_scheduler.num_train_timesteps]")
 
 
+def crop_ratio(enc: dict[str, Any]) -> float:
+    """vit.crop_ratio from obs_encoder.transforms, as TimmObsEncoder reads it.
+
+    TimmObsEncoder turns a leading {type: RandomCrop, ratio} entry into
+    RandomCrop(int(side * ratio)) + Resize(side) and applies it at eval too. A null
+    list means no crop (0). Any other first entry is a transform the runtime does not
+    apply, so the conversion stops instead of writing a model that sees other frames.
+    """
+    transforms = enc.get("transforms")
+    if not transforms:
+        return NO_CROP_RATIO
+    first = transforms[0]
+    if not isinstance(first, dict) or first.get("type") != "RandomCrop":
+        raise SystemExit(f"obs_encoder.transforms[0] must be {{type: RandomCrop, ratio}} or "
+                         f"transforms null; got {first!r}")
+    ratio = float(first["ratio"])
+    if not 0.0 < ratio <= 1.0:
+        raise SystemExit(f"obs_encoder.transforms[0].ratio={ratio} must be in (0, 1]")
+    return ratio
+
+
 def collect_hparams(src: Source) -> dict[str, Any]:
     """Every KV the C++ graph reads, as (key -> python value)."""
     p = src.policy_cfg
@@ -417,6 +440,7 @@ def collect_hparams(src: Source) -> dict[str, Any]:
         "vit.num_blocks": vit["num_blocks"],
         "vit.mlp_dim": vit["mlp_dim"],
         "vit.layer_norm_eps": vit["ln_eps"],
+        "vit.crop_ratio": crop_ratio(enc),
         "vit.activation": vit["act"],
         "vit.norm_pre": True,
         "vit.feature": "cls_after_final_norm",
@@ -465,6 +489,9 @@ FLOAT_KEYS = {"vit.layer_norm_eps", "unet.group_norm_eps", "unet.sinusoidal_max_
               "scheduler.eta", "scheduler.final_alpha_cumprod"}
 STRING_ARRAY_KEYS = {"obs.rgb_keys", "obs.low_dim_keys"}
 INT_ARRAY_KEYS = {"scheduler.timesteps"}  # int32: steps_offset could in principle shift them
+# float64 so the runtime's int(side * ratio) matches Python's; a float32 0.95 truncates
+# one pixel lower whenever side * 0.95 is a whole number.
+DOUBLE_KEYS = {"vit.crop_ratio"}
 
 
 def write_kv(w: GGUFWriter, key: str, val: Any) -> None:
@@ -486,6 +513,8 @@ def write_kv(w: GGUFWriter, key: str, val: Any) -> None:
             w.add_key_value(full, [int(x) for x in val], GGUFValueType.ARRAY, GGUFValueType.UINT32)
     elif key in FLOAT_KEYS:
         w.add_float32(full, float(val))
+    elif key in DOUBLE_KEYS:
+        w.add_float64(full, float(val))
     elif isinstance(val, int):
         w.add_uint32(full, val)
     else:

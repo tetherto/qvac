@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -238,6 +239,46 @@ constexpr uint32_t SMALL_STEP_EMBED_DIM = 2;
 TEST(DiffusionPolicyHparams, BaselinePassesHparamsAndStopsAtTensors) {
   const std::string what = loadError([](gguf_context*) {});
   EXPECT_NE(what.find("tensor missing from GGUF"), std::string::npos) << what;
+}
+
+// vit.crop_ratio: 0 is no crop, 1 keeps the whole frame; both are valid.
+TEST(DiffusionPolicyHparams, AcceptsCropRatioZeroAndOne) {
+  for (const double ratio : {0.0, 1.0}) {
+    SCOPED_TRACE(ratio);
+    const std::string what = loadError([&](gguf_context* g) {
+      gguf_set_val_f64(g, key("vit.crop_ratio").c_str(), ratio);
+    });
+    EXPECT_NE(what.find("tensor missing from GGUF"), std::string::npos) << what;
+  }
+}
+
+TEST(DiffusionPolicyHparams, RejectsCropRatioOutOfRange) {
+  // Half a pixel of the side truncates to a 0-pixel crop.
+  const double zeroPixelCrop = 0.5 / IMAGE_SIZE;
+  constexpr double overOne = 1.5;
+  constexpr double negativeRatio = -0.5;
+  for (const double ratio :
+       {overOne,
+        negativeRatio,
+        zeroPixelCrop,
+        std::numeric_limits<double>::quiet_NaN()}) {
+    SCOPED_TRACE(ratio);
+    expectRejected(
+        [&](gguf_context* g) {
+          gguf_set_val_f64(g, key("vit.crop_ratio").c_str(), ratio);
+        },
+        "vit.crop_ratio");
+  }
+}
+
+// The converter writes float64 so int(side * ratio) matches Python's.
+TEST(DiffusionPolicyHparams, RejectsFloat32CropRatio) {
+  constexpr float umiRatio = 0.95f;
+  expectRejected(
+      [](gguf_context* g) {
+        gguf_set_val_f32(g, key("vit.crop_ratio").c_str(), umiRatio);
+      },
+      "vit.crop_ratio has type");
 }
 
 TEST(DiffusionPolicyHparams, RejectsHeadsTimesHeadDimNotEmbedDim) {

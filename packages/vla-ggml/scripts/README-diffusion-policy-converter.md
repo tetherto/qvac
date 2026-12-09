@@ -110,11 +110,13 @@ diffusers 0.43.0, timm 1.0.31):
 * ViT-B/16: policy built from `train_diffusion_unet_timm_umi_workspace.yaml`, CLIP
   encoder pretrained, U-Net and normalizer random.
 
-The converter does not read `obs_encoder.transforms`, and the dumps replace them with
-Identity, so the dumps feed the full frame to the ViT. UMI applies its `RandomCrop`
-(ratio 0.95, then `Resize(224, antialias=True)`) and `ColorJitter` at eval too. The
-port takes the crop from the center, with UMI's ratio 0.95 fixed in code
-(`DP_CROP_RATIO`), and skips `ColorJitter`, which is random noise. Users pass the full
+The converter writes the `RandomCrop` ratio of `obs_encoder.transforms` as
+`vit.crop_ratio`, `0` when `transforms` is null (no crop), and refuses any other first
+transform. The dumps replace the transforms with Identity, so they feed the full frame
+to the ViT. UMI applies its `RandomCrop` (ratio 0.95, then `Resize(224,
+antialias=True)`) and `ColorJitter` at eval too. The port takes the crop from the
+center at `vit.crop_ratio`, `DP_CROP_RATIO` (0.95) for a GGUF converted before that key
+existed, and skips `ColorJitter`, which is random noise. Users pass the full
 frame; the load option `centerCrop: false` turns the crop off. The parity tests load
 with the crop off to match the dumps; `DP_TEST_CENTER_CROP=1` turns it on for a dump
 taken with `CenterCrop` + `Resize` in place of Identity. The crop itself is checked

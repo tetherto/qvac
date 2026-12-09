@@ -6,8 +6,9 @@ interface VlaConfig {
     backendsDir?: string;
     embodiment?: VlaModel.VlaEmbodimentSelector;
     /**
-     * Diffusion Policy only: center-crop every frame to 0.95 of its side and
-     * resize it back, the deterministic form of the crop UMI's encoder applies.
+     * Diffusion Policy only: center-crop every frame to the checkpoint's crop
+     * ratio (UMI's 0.95) and resize it back, the deterministic form of the crop
+     * UMI's encoder applies; a no-op for a checkpoint without a crop.
      * Defaults to true, so pass full frames. Set false to feed frames that are
      * already cropped. Setting it on any other architecture fails the load with
      * INVALID_CONFIG.
