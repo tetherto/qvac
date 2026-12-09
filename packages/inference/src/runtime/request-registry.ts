@@ -860,7 +860,9 @@ export function createRequestRegistry(options?: {
       )
     }
 
-    if (!laneHasRoom && st.waiters.length >= lane.maxQueueDepth) {
+    // Past this point the request is queued, also when the lane has room and
+    // only its session's limit holds it back, so the model's queue bound applies.
+    if (st.waiters.length >= lane.maxQueueDepth) {
       throw new RequestRejectedByPolicyError(
         opts.requestId,
         opts.kind,

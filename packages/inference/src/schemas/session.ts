@@ -16,7 +16,7 @@ export const sessionLimitsSchema = z
       .positive()
       .optional()
       .describe(
-        'Most requests of the session that may be active at once. An active request is running or waiting for a model that other requests are using.'
+        'Most requests of the session that may be active at once. A request is active from the moment a model admits it until its native work has stopped; a request waiting for a model is queued.'
       ),
     maxQueuedRequests: z
       .number()

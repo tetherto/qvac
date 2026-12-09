@@ -52,7 +52,7 @@ const session = openSession({
 })
 ```
 
-- `maxActiveRequests` — how many of the session's requests may be active at once. A request is active from the moment it is admitted until its native work has stopped, including time spent waiting for a model that other sessions' requests are using.
+- `maxActiveRequests` — how many of the session's requests may be active at once. A request is active from the moment a model admits it until its native work has stopped. A request waiting for a model that other requests are using is queued, not active.
 - `maxQueuedRequests` — how many of the session's requests may wait at once, either for one of its active places or for a model slot.
 - Without `limits`, or without one of the two fields, that count is unlimited. The owner's own requests are never limited.
 

@@ -117,6 +117,34 @@ test('limits: a session waiting on its own limit does not hold up other sessions
   t.is(r.__sessionPlacesSize(), 0)
 })
 
+test('limits: requests waiting on their session’s limit count against the model’s queue depth', async (t) => {
+  const r = registryWith({ A: { maxActiveRequests: 1 } })
+  r.policy({ kind: 'completion', maxConcurrentPerModel: 2, maxQueueDepthPerModel: 2 })
+  const a1 = await r.begin({ requestId: 'a-1', sessionId: 'A', kind: 'completion', modelId: 'm' })
+  const waiting = [
+    begun(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'completion', modelId: 'm' })),
+    begun(r.begin({ requestId: 'a-3', sessionId: 'A', kind: 'completion', modelId: 'm' }))
+  ]
+  await settle()
+  t.ok(
+    waiting.every((state) => state.ctx === undefined && state.error === undefined),
+    'two requests of A wait for its active place although the model has a free slot'
+  )
+
+  await t.exception(
+    r.begin({ requestId: 'a-4', sessionId: 'A', kind: 'completion', modelId: 'm' }),
+    /request queue for this model is full/,
+    'a third waiting request is refused by the model’s queue depth'
+  )
+
+  for (const id of ['a-2', 'a-3']) r.cancel({ requestId: id, sessionId: 'A' })
+  await settle()
+  await a1[Symbol.asyncDispose]()
+  for (const state of waiting) await state.ctx?.[Symbol.asyncDispose]()
+  t.is(r.__keyStateSize(), 0)
+  t.is(r.__sessionPlacesSize(), 0)
+})
+
 test('limits: a model full of other sessions’ work counts against maxQueuedRequests', async (t) => {
   const r = registryWith({ A: { maxQueuedRequests: 1 } })
   r.policy({ kind: 'completion', maxConcurrentPerModel: 1 })
