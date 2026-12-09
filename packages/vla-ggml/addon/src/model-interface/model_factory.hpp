@@ -10,6 +10,7 @@
 // from scratch so no state is shared.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,9 +35,13 @@ std::string sniffGgufArchitecture(const std::string& ggufPath);
 // default); ignored by the other architectures.
 // `backendOverride` lists GPU backend families in priority order, e.g.
 // {"cuda", "vulkan"}; empty means the default order. QVAC-23763.
+// `centerCrop` switches Diffusion Policy's center crop (dpCenterCropResize);
+// unset keeps DP_CENTER_CROP_DEFAULT. Set on any other architecture, it
+// throws like `embodiment` does.
 std::unique_ptr<IVlaModel> createVlaModelFromGguf(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
     const VlaEmbodimentRequest& embodiment = {},
-    const std::vector<std::string>& backendOverride = {});
+    const std::vector<std::string>& backendOverride = {},
+    std::optional<bool> centerCrop = std::nullopt);
 
 } // namespace qvac_lib_infer_vla_ggml

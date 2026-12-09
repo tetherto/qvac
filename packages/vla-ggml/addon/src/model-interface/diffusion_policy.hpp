@@ -110,16 +110,45 @@ void dpCheckNormalizerSize(
     const std::string& base, size_t scaleElems, size_t offsetElems,
     int64_t wantElems);
 
+// UMI's obs encoder crops every frame before the ViT, at eval too:
+// RandomCrop(int(side * ratio)) then Resize(side, antialias=True), then
+// ColorJitter (timm_obs_encoder.py). The port takes the same crop from the
+// center so the result is deterministic, and skips ColorJitter, which is only
+// noise. Callers pass the full frame.
+// Ratio of obs_encoder.transforms RandomCrop in every UMI workspace yaml. The
+// converter does not store it, so a checkpoint trained with another ratio
+// needs the crop turned off and its own preprocessing.
+constexpr double DP_CROP_RATIO = 0.95;
+constexpr bool DP_CENTER_CROP_DEFAULT = true;
+
+// Side of the crop taken from a side x side frame: int(side * ratio), the
+// truncation timm_obs_encoder.py applies.
+int dpCropSide(int side);
+
+// Top and left offset of a `crop` square centered in a `side` square, as
+// torchvision CenterCrop computes it: round((side - crop) / 2) with Python's
+// round half to even.
+int dpCropOffset(int side, int crop);
+
+// Center-crops `chw` (channels planes of side x side) to dpCropSide(side) and
+// resizes it back to side x side into `out` (same layout, must not alias
+// `chw`). Bilinear with half-pixel centers and edge clamp, which is what
+// torchvision Resize(antialias=True) computes for an upscale: the antialias
+// filter only widens when downscaling.
+void dpCenterCropResize(const float* chw, int channels, int side, float* out);
+
 struct DiffusionPolicyInternal;
 
 class DiffusionPolicyModel final : public IVlaModel {
 public:
   // Throws std::runtime_error on a missing KV or tensor, or a config the
-  // graph does not implement.
+  // graph does not implement. `centerCrop` applies dpCenterCropResize to every
+  // frame in encodeObs; turn it off to feed frames that are already cropped.
   DiffusionPolicyModel(
       const std::string& ggufPath, bool forceCpu,
       const std::string& backendsDir,
-      const std::vector<std::string>& backendOverride = {});
+      const std::vector<std::string>& backendOverride = {},
+      bool centerCrop = DP_CENTER_CROP_DEFAULT);
   ~DiffusionPolicyModel() override;
 
   DiffusionPolicyModel(const DiffusionPolicyModel&) = delete;
@@ -130,9 +159,12 @@ public:
   std::string backendName() const override;
   bool hasGpu() const override;
 
+  bool centerCrop() const;
+
   // Runs the obs encoder and returns the global cond (obs.global_cond_dim
   // floats). `frames` holds obs.total_frames CHW planes of raw [0, 1] pixels,
-  // camera-major in obs.rgb_keys order, oldest frame first. `lowDim` holds
+  // camera-major in obs.rgb_keys order, oldest frame first, center-cropped
+  // first when centerCrop() is on. `lowDim` holds
   // obs.low_dim_total unnormalised floats in obs.low_dim_keys order, each key
   // (horizon, dim) row-major. Throws std::invalid_argument on a shape
   // mismatch. `trace`, when given, receives every stage output.

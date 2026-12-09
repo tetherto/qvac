@@ -171,7 +171,8 @@ TEST_P(DiffusionPolicyDenoiseParity, TeacherForcedStepsMatchPytorch) {
       paths.gguf.string(),
       /*forceCpu=*/!tc.gpu,
       "",
-      dp_test::backendOverride());
+      dp_test::backendOverride(),
+      dp_test::centerCrop());
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
   qvac_vla_safetensors_lite::Reader act;
@@ -230,7 +231,8 @@ TEST_P(DiffusionPolicyDenoiseParity, FreeRunningChainMatchesPytorch) {
       paths.gguf.string(),
       /*forceCpu=*/!tc.gpu,
       "",
-      dp_test::backendOverride());
+      dp_test::backendOverride(),
+      dp_test::centerCrop());
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
   qvac_vla_safetensors_lite::Reader fixture;
@@ -310,7 +312,8 @@ TEST_P(DiffusionPolicyDenoiseParity, RepeatedInferMatchesFreshModel) {
       paths.gguf.string(),
       /*forceCpu=*/!tc.gpu,
       "",
-      dp_test::backendOverride());
+      dp_test::backendOverride(),
+      dp_test::centerCrop());
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
   qvac_vla_safetensors_lite::Reader fixture;
@@ -342,7 +345,8 @@ TEST_P(DiffusionPolicyDenoiseParity, RepeatedInferMatchesFreshModel) {
       paths.gguf.string(),
       /*forceCpu=*/!tc.gpu,
       "",
-      dp_test::backendOverride());
+      dp_test::backendOverride(),
+      dp_test::centerCrop());
   const std::vector<float> freshB = runInfer(fresh, obsB, noiseB);
   EXPECT_EQ(cachedB, freshB) << "max abs diff " << maxAbsDiff(cachedB, freshB);
 }
@@ -362,7 +366,8 @@ TEST_P(DiffusionPolicyDenoiseParity, InferLatency) {
       paths.gguf.string(),
       /*forceCpu=*/!tc.gpu,
       "",
-      dp_test::backendOverride());
+      dp_test::backendOverride(),
+      dp_test::centerCrop());
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
   qvac_vla_safetensors_lite::Reader fixture;

@@ -13,6 +13,10 @@
 // CI stages them under model/vla/diffusion-policy/ like every other model
 // and only the oracle dumps under test/dp-oracle/.
 //
+// DP_TEST_CENTER_CROP=1 loads the model with its center crop on. The CI dumps
+// feed full frames to the ViT, so the default here is off; a dump taken with
+// UMI's crop as CenterCrop + Resize needs it on.
+//
 // DP_TEST_BACKEND optionally names the GPU family for the GPU cases, in the
 // `backend` config syntax ("vulkan" forces Vulkan on an NVIDIA host, where the
 // default order picks CUDA). Unset keeps the default order.
@@ -99,6 +103,11 @@ inline std::vector<std::string> backendOverride() {
     return {};
   }
   return vla_backend_selection::parseBackendRequest(env);
+}
+
+inline bool centerCrop() {
+  const char* env = std::getenv("DP_TEST_CENTER_CROP");
+  return env != nullptr && std::string(env) == "1";
 }
 
 struct Paths {

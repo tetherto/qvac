@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -90,12 +91,15 @@ public:
   // `backendsDir`: absolute path to the prebuilds folder; forwarded to the
   // backend implementation so ggml backends are loaded from an absolute
   // path rather than relative to process CWD (required on mobile).
+  // `centerCrop`: Diffusion Policy's center crop, see createVlaModelFromGguf.
   explicit VlaModel(
       const std::string& ggufPath, bool forceCpu = false,
       std::string backendsDir = {}, const VlaEmbodimentRequest& embodiment = {},
-      const std::vector<std::string>& backendOverride = {})
+      const std::vector<std::string>& backendOverride = {},
+      std::optional<bool> centerCrop = std::nullopt)
       : VlaModel(createVlaModelFromGguf(
-            ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {}
+            ggufPath, forceCpu, backendsDir, embodiment, backendOverride,
+            centerCrop)) {}
 
   // Wraps an already-built model. The GGUF constructor delegates here, and
   // unit tests use it to drive process() with a fake IVlaModel.

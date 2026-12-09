@@ -24,6 +24,14 @@ interface VlaConfig {
   verbosity?: number;
   backendsDir?: string;
   embodiment?: VlaModel.VlaEmbodimentSelector;
+  /**
+   * Diffusion Policy only: center-crop every frame to 0.95 of its side and
+   * resize it back, the deterministic form of the crop UMI's encoder applies.
+   * Defaults to true, so pass full frames. Set false to feed frames that are
+   * already cropped. Setting it on any other architecture fails the load with
+   * INVALID_CONFIG.
+   */
+  centerCrop?: boolean;
   [key: string]: unknown;
 }
 
@@ -37,6 +45,8 @@ interface VlaInstanceConfig {
   embodiment: string;
   embodimentCatId: string;
   embodimentNumCameras: string;
+  // "" = unset (the model default), else "true" or "false".
+  centerCrop: string;
 }
 
 // Normalized form of an embodiment selection: exactly one of `tag` / `catId`
@@ -139,6 +149,8 @@ const NATIVE_ERR_MARKERS = Object.freeze({
   // An embodiment named on an architecture that has none — also a request
   // error, but raised by the factory before any model exists to resolve on.
   archMismatch: "config.embodiment is GR00T-only",
+  // config.centerCrop set on an architecture other than Diffusion Policy.
+  centerCropArch: "config.centerCrop is Diffusion Policy-only",
   // setEmbodiment refused because an inference job is dispatched but unawaited.
   inFlight: "an inference job is in flight",
   // parseBackendRequest rejected a `backend` family name. Raised by
@@ -160,6 +172,7 @@ function classifyNativeLoadError(err: Error) {
   if (
     message.includes(NATIVE_ERR_MARKERS.resolve) ||
     message.includes(NATIVE_ERR_MARKERS.archMismatch) ||
+    message.includes(NATIVE_ERR_MARKERS.centerCropArch) ||
     message.includes(NATIVE_ERR_MARKERS.badBackend)
   ) {
     return ERR_CODES.INVALID_CONFIG;
@@ -700,6 +713,14 @@ class VlaModel {
     // error rather than a native throw. Nothing named = the GGUF's own default
     // embodiment, which is also a no-op on single-embodiment / non-GR00T GGUFs.
     const embodimentSel = normalizeEmbodiment(this._config.embodiment, false);
+    const centerCrop = this._config.centerCrop;
+    if (centerCrop !== undefined && typeof centerCrop !== "boolean") {
+      this._releaseNativeLogger();
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_CONFIG,
+        adds: `centerCrop must be a boolean (got: ${String(centerCrop)})`,
+      });
+    }
     try {
       // Canonical instance lifecycle (mirrors LLM/embed/NMT):
       // createInstance(jsHandle, params, outputCb) — the framework's
@@ -718,6 +739,7 @@ class VlaModel {
             embodimentSel.numCameras > 0
               ? String(embodimentSel.numCameras)
               : "",
+          centerCrop: centerCrop === undefined ? "" : String(centerCrop),
         },
         (jsHandle, eventTypeName, outputData, errorData) => {
           this._onAddonEvent(jsHandle, eventTypeName, outputData, errorData);

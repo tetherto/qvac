@@ -5,6 +5,14 @@ interface VlaConfig {
     verbosity?: number;
     backendsDir?: string;
     embodiment?: VlaModel.VlaEmbodimentSelector;
+    /**
+     * Diffusion Policy only: center-crop every frame to 0.95 of its side and
+     * resize it back, the deterministic form of the crop UMI's encoder applies.
+     * Defaults to true, so pass full frames. Set false to feed frames that are
+     * already cropped. Setting it on any other architecture fails the load with
+     * INVALID_CONFIG.
+     */
+    centerCrop?: boolean;
     [key: string]: unknown;
 }
 interface VlaModelState {

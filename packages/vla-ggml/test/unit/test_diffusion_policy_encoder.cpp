@@ -67,7 +67,8 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
       paths.gguf.string(),
       /*forceCpu=*/!tc.gpu,
       "",
-      dp_test::backendOverride());
+      dp_test::backendOverride(),
+      dp_test::centerCrop());
   ASSERT_EQ(model.hasGpu(), tc.gpu) << model.backendName();
   const auto& hp = model.dpHparams();
 
@@ -118,6 +119,54 @@ TEST_P(DiffusionPolicyEncoderParity, StagesMatchPytorch) {
     }
   }
   EXPECT_EQ(trace.at(FINAL_STAGE), cond);
+}
+
+// centerCrop on must equal centerCrop off fed the frames dpCenterCropResize
+// gives, so encodeObs crops every frame once and before the normalizer. One
+// CPU case is enough: the crop runs on the host before any backend.
+TEST(DiffusionPolicyEncoderCrop, CropOnEqualsPrecroppedFramesWithCropOff) {
+  const Case tc{"vitb", "f32", false};
+  dp_test::Paths paths;
+  const std::string skip = dp_test::resolve(tc, paths);
+  if (!skip.empty()) {
+    GTEST_SKIP() << skip;
+  }
+  DiffusionPolicyModel cropOn(
+      paths.gguf.string(), /*forceCpu=*/true, "", {}, /*centerCrop=*/true);
+  DiffusionPolicyModel cropOff(
+      paths.gguf.string(), /*forceCpu=*/true, "", {}, /*centerCrop=*/false);
+  EXPECT_TRUE(cropOn.centerCrop());
+  EXPECT_FALSE(cropOff.centerCrop());
+  const auto& hp = cropOn.dpHparams();
+
+  qvac_vla_safetensors_lite::Reader fixture;
+  ASSERT_NO_THROW(fixture.open(paths.fixture.string()));
+  dp_test::Obs obs;
+  ASSERT_NO_FATAL_FAILURE(dp_test::loadObs(fixture, hp, obs));
+  dp_test::Obs precropped;
+  ASSERT_NO_FATAL_FAILURE(dp_test::loadObs(fixture, hp, precropped));
+  const size_t frameElems = static_cast<size_t>(hp.obs.image_channels) *
+                            hp.vit.image_size * hp.vit.image_size;
+  for (size_t t = 0; t < obs.frames.size(); ++t) {
+    qvac_lib_infer_vla_ggml::dpCenterCropResize(
+        obs.frames[t],
+        hp.obs.image_channels,
+        hp.vit.image_size,
+        precropped.rgb.data() + frameElems * t);
+  }
+
+  auto encode = [&](DiffusionPolicyModel& model, dp_test::Obs& o) {
+    return model.encodeObs(
+        o.frames.data(),
+        static_cast<int>(o.frames.size()),
+        hp.vit.image_size,
+        hp.vit.image_size,
+        o.lowDim.data(),
+        static_cast<int>(o.lowDim.size()));
+  };
+  const std::vector<float> on = encode(cropOn, obs);
+  EXPECT_EQ(on, encode(cropOff, precropped));
+  EXPECT_NE(on, encode(cropOff, obs)) << "the crop did not change the cond";
 }
 
 INSTANTIATE_TEST_SUITE_P(

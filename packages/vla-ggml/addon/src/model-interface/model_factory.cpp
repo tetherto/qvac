@@ -76,7 +76,8 @@ std::string sniffGgufArchitecture(const std::string& ggufPath) {
 std::unique_ptr<IVlaModel> createVlaModelFromGguf(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
     const VlaEmbodimentRequest& embodiment,
-    const std::vector<std::string>& backendOverride) {
+    const std::vector<std::string>& backendOverride,
+    std::optional<bool> centerCrop) {
   const std::string arch = sniffGgufArchitecture(ggufPath);
 
   // Fail closed on an explicit selector the architecture cannot honour. Only
@@ -92,6 +93,15 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
         "createVlaModelFromGguf: config.embodiment is GR00T-only, but this "
         "GGUF is '" +
         arch + "' — check the model file");
+  }
+
+  // Same contract as above: the JS wrapper matches "config.centerCrop is
+  // Diffusion Policy-only" to report INVALID_CONFIG (NATIVE_ERR_MARKERS).
+  if (arch != "diffusion_policy" && centerCrop.has_value()) {
+    throw std::runtime_error(
+        "createVlaModelFromGguf: config.centerCrop is Diffusion Policy-only, "
+        "but this GGUF is '" +
+        arch + "', check the model file");
   }
 
   if (arch == "smolvla") {
@@ -110,7 +120,11 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
 
   if (arch == "diffusion_policy") {
     return std::make_unique<DiffusionPolicyModel>(
-        ggufPath, forceCpu, backendsDir, backendOverride);
+        ggufPath,
+        forceCpu,
+        backendsDir,
+        backendOverride,
+        centerCrop.value_or(DP_CENTER_CROP_DEFAULT));
   }
 
   throw std::runtime_error(

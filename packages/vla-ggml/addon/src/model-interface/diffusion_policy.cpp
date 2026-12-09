@@ -402,6 +402,7 @@ struct DiffusionPolicyInternal {
   std::vector<DpNormalizer> lowDimNorm;
   DpNormalizer actionNorm;
   DpUnetWeights unet;
+  bool centerCrop = DP_CENTER_CROP_DEFAULT;
 
   gguf_context* gguf = nullptr;
   ggml_context* ctxW = nullptr;
@@ -1526,14 +1527,74 @@ DpUnetGraph& cachedUnetGraph(DiffusionPolicyInternal& m) {
   return *m.unetGraph;
 }
 
+// Pixel centers sit at index + 0.5 (align_corners=False).
+constexpr double HALF_PIXEL = 0.5;
+
+// One output column's (or row's) two source taps and the weight of `hi`.
+struct DpLerpTap {
+  int lo;
+  int hi;
+  double w;
+};
+
+// PyTorch's upsample_bilinear2d source index with align_corners=False:
+// src = (dst + 0.5) * in / out - 0.5, clamped at 0, `hi` clamped at the edge.
+std::vector<DpLerpTap> dpLerpTaps(int inSide, int outSide, int offset) {
+  const double scale = static_cast<double>(inSide) / outSide;
+  std::vector<DpLerpTap> taps(static_cast<size_t>(outSide));
+  for (int i = 0; i < outSide; ++i) {
+    const double src = std::max(0.0, (i + HALF_PIXEL) * scale - HALF_PIXEL);
+    const int lo = std::min(static_cast<int>(src), inSide - 1);
+    const int hi = std::min(lo + 1, inSide - 1);
+    taps[static_cast<size_t>(i)] = {lo + offset, hi + offset, src - lo};
+  }
+  return taps;
+}
+
 } // namespace
+
+int dpCropSide(int side) {
+  return static_cast<int>(static_cast<double>(side) * DP_CROP_RATIO);
+}
+
+int dpCropOffset(int side, int crop) {
+  const int diff = side - crop;
+  int offset = diff / 2;
+  // An odd diff is an exact .5, which Python's round sends to the even side.
+  if (diff % 2 != 0 && offset % 2 != 0) {
+    ++offset;
+  }
+  return offset;
+}
+
+void dpCenterCropResize(const float* chw, int channels, int side, float* out) {
+  const int crop = dpCropSide(side);
+  const std::vector<DpLerpTap> taps =
+      dpLerpTaps(crop, side, dpCropOffset(side, crop));
+  const size_t plane = static_cast<size_t>(side) * side;
+  for (int c = 0; c < channels; ++c) {
+    const float* src = chw + plane * c;
+    float* dst = out + plane * c;
+    for (const DpLerpTap& ty : taps) {
+      const float* rowLo = src + static_cast<size_t>(ty.lo) * side;
+      const float* rowHi = src + static_cast<size_t>(ty.hi) * side;
+      for (const DpLerpTap& tx : taps) {
+        const double top = rowLo[tx.lo] + (rowLo[tx.hi] - rowLo[tx.lo]) * tx.w;
+        const double bottom =
+            rowHi[tx.lo] + (rowHi[tx.hi] - rowHi[tx.lo]) * tx.w;
+        *dst++ = static_cast<float>(top + (bottom - top) * ty.w);
+      }
+    }
+  }
+}
 
 DiffusionPolicyModel::DiffusionPolicyModel(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
-    const std::vector<std::string>& backendOverride)
+    const std::vector<std::string>& backendOverride, bool centerCrop)
     : impl_(std::make_unique<DiffusionPolicyInternal>()) {
   vla_backend_selection::loadBackendsOnce(backendsDir);
   DiffusionPolicyInternal& m = *impl_;
+  m.centerCrop = centerCrop;
   selectBackend(m, forceCpu, backendOverride);
   openGguf(m, ggufPath);
 
@@ -1608,6 +1669,8 @@ std::string DiffusionPolicyModel::backendName() const {
 
 bool DiffusionPolicyModel::hasGpu() const { return impl_->hasGpu; }
 
+bool DiffusionPolicyModel::centerCrop() const { return impl_->centerCrop; }
+
 const std::vector<std::string>& DiffusionPolicyModel::lastFallbackOps() const {
   return impl_->lastFallbackOps;
 }
@@ -1648,13 +1711,24 @@ std::vector<float> DiffusionPolicyModel::encodeObs(
   std::vector<DpCameraGraph>& cams = g.cams;
 
   std::vector<float> patches;
+  std::vector<float> cropped;
+  if (m.centerCrop) {
+    cropped.resize(
+        static_cast<size_t>(o.image_channels) * v.image_size * v.image_size);
+  }
   int frame = 0;
   for (size_t c = 0; c < cams.size(); ++c) {
     const size_t perFrame = static_cast<size_t>(kPatch) * v.num_patches;
     patches.assign(perFrame * o.rgb_horizons[c], 0.0f);
     for (int t = 0; t < o.rgb_horizons[c]; ++t, ++frame) {
+      const float* pixels = frames[frame];
+      if (m.centerCrop) {
+        dpCenterCropResize(
+            pixels, o.image_channels, v.image_size, cropped.data());
+        pixels = cropped.data();
+      }
       patchifyFrame(
-          frames[frame],
+          pixels,
           v,
           o.image_channels,
           m.rgbNorm[c],

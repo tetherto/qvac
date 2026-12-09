@@ -203,11 +203,15 @@ function baseInput(inputs) {
   }
 }
 
+// The fixture frames go to the ViT as they are in the PyTorch dump, so the
+// parity runs load with the center crop off.
+const PARITY_CONFIG = { verbosity: 1, centerCrop: false }
+
 async function runParity(t, inputs, backend) {
   const tag = `diffusion-policy/${backend}`
   const model = new VlaModel({
     files: { model: [process.env.DP_TEST_GGUF] },
-    config: { verbosity: 1 }
+    config: PARITY_CONFIG
   })
   try {
     await model.load({ backend })
@@ -310,7 +314,7 @@ test(
     const inputs = loadInputs()
     const model = new VlaModel({
       files: { model: [process.env.DP_TEST_GGUF] },
-      config: { verbosity: 1 }
+      config: PARITY_CONFIG
     })
     try {
       await model.load({ backend: 'cpu' })
@@ -347,6 +351,87 @@ test(
       )
     } finally {
       await model.unload().catch(() => {})
+    }
+  }
+)
+
+async function runOnce(inputs, config) {
+  const model = new VlaModel({
+    files: { model: [process.env.DP_TEST_GGUF] },
+    config: { verbosity: 1, ...config }
+  })
+  try {
+    await model.load({ backend: 'cpu' })
+    const response = await model.run(baseInput(inputs))
+    const { actions } = await response.await()
+    return actions
+  } finally {
+    await model.unload().catch(() => {})
+  }
+}
+
+// The center crop is on by default and `centerCrop: false` turns it off. Its
+// values are checked against torchvision by the C++ crop tests; this checks the
+// switch reaches the model through the JS config.
+test(
+  'diffusion-policy integration: centerCrop defaults on and false turns it off',
+  { timeout: 600000, skip: _isMobile },
+  async (t) => {
+    if (_assetsState.state === 'SKIP') {
+      t.comment('skipping: ' + SKIP_REASON)
+      return
+    }
+    if (_assetsState.state === 'FAIL') {
+      t.fail(_assetsState.reason)
+      return
+    }
+    const inputs = loadInputs()
+    const byDefault = await runOnce(inputs, {})
+    const cropOn = await runOnce(inputs, { centerCrop: true })
+    const cropOff = await runOnce(inputs, { centerCrop: false })
+    t.alike(byDefault, cropOn, 'default equals centerCrop: true')
+    t.unlike(cropOn, cropOff, 'centerCrop: false changes the action')
+    t.ok(
+      maxAbsDiff(cropOff, inputs.expected) < ACTION_MAX_ABS_BAR,
+      'centerCrop: false matches the full-frame reference'
+    )
+  }
+)
+
+test(
+  'diffusion-policy integration: a non-boolean centerCrop rejects with INVALID_CONFIG',
+  { timeout: 600000, skip: _isMobile },
+  async (t) => {
+    if (_assetsState.state === 'SKIP') {
+      t.comment('skipping: ' + SKIP_REASON)
+      return
+    }
+    if (_assetsState.state === 'FAIL') {
+      t.fail(_assetsState.reason)
+      return
+    }
+    for (const centerCrop of ['false', 0, null]) {
+      const model = new VlaModel({
+        files: { model: [process.env.DP_TEST_GGUF] },
+        config: { centerCrop }
+      })
+      let err = null
+      try {
+        await model.load({ backend: 'cpu' })
+      } catch (e) {
+        err = e
+      } finally {
+        await model.unload().catch(() => {})
+      }
+      t.is(
+        err && err.code,
+        ERR_CODES.INVALID_CONFIG,
+        `${JSON.stringify(centerCrop)}: INVALID_CONFIG`
+      )
+      t.ok(
+        err && /centerCrop must be a boolean/.test(err.message || ''),
+        `${JSON.stringify(centerCrop)}: rejected by the JS check (${err && err.message})`
+      )
     }
   }
 )
