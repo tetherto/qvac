@@ -19,6 +19,15 @@ The browser runtime supports the `llamacpp-completion` model type only. Other mo
 
 No cross-origin isolation headers are needed.
 
+With Vite, build the worker as an ES module and leave the LLM engine out of dependency pre-bundling, so that it finds its WebAssembly files:
+
+```js title="vite.config.js"
+export default {
+  optimizeDeps: { exclude: ['@qvac/llm-llamacpp'] },
+  worker: { format: 'es' }
+}
+```
+
 ## Load a model
 
 A model source is one of:
