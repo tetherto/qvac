@@ -2,7 +2,6 @@ import test from 'brittle'
 import RPC from 'bare-rpc'
 import { decodeUtf8 } from '@/utils/encoding'
 import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
-import { createWorkerRpc } from '@/server/rpc/rpc-utils'
 
 function portPair(): [WorkerPort, WorkerPort, () => void] {
   const { port1, port2 } = new MessageChannel()
@@ -76,7 +75,7 @@ test('worker transport forwards response-stream cancellation', async (t) => {
     const cancelled = new Promise<void>((resolve) => {
       cancelledResolve = resolve
     })
-    const server = createWorkerRpc(createWorkerPortStream(workerPort), (req) => {
+    const server = new RPC(createWorkerPortStream(workerPort), (req) => {
       const output = req.createResponseStream()
       req.signal?.addEventListener('abort', () => cancelledResolve?.(), { once: true })
       output.on('error', () => {})

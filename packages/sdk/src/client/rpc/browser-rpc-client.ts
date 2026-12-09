@@ -404,7 +404,7 @@ export function isConnectionRetired(rpc: RPC): boolean {
 
 // A page cannot open the sockets another process's runtime listens on.
 function connectUnavailable(): never {
-  throw new SessionConnectUnavailableError('browser')
+  throw new SessionConnectUnavailableError('a browser')
 }
 
 export const endpointCrypto = {
@@ -413,5 +413,5 @@ export const endpointCrypto = {
 }
 
 export function openEndpointSocket(): Promise<never> {
-  return Promise.reject(new SessionConnectUnavailableError('browser'))
+  return Promise.reject(new SessionConnectUnavailableError('a browser'))
 }
