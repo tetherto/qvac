@@ -212,9 +212,11 @@ async function* iterateWithLifeSignal<T>(
     yield* source
     return
   }
-  if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
   try {
     while (true) {
+      // Checked on every pull: a close while the caller held a chunk has
+      // already fired the abort, and a terminated worker sends no end.
+      if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
       const nextP = source.next()
       const result = await new Promise<IteratorResult<T>>((resolve, reject) => {
         let settled = false

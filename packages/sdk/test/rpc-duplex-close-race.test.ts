@@ -51,3 +51,29 @@ test('a duplex session that opens as close begins ends with the close instead of
     assert.equal(outcome, 'refused', `iteration ${iteration}`)
   }
 })
+
+test('a response stream pulled again after a close between chunks ends with the close, 20x', async () => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    life = new AbortController()
+    const opening = duplex({ type: 'heartbeat' } as never)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const responseStream = new Readable()
+    responseStream.push('first')
+    openSession({ requestStream: new Readable(), responseStream })
+    const session = await opening
+    const chunks = session.responseStream[Symbol.asyncIterator]()
+    await chunks.next()
+    // The caller holds the first chunk while close runs; no end frame follows.
+    const closing = life
+    life = null
+    closing.abort(new WorkerShutdownError())
+    const outcome = await Promise.race([
+      chunks.next().then(
+        () => 'yielded',
+        (error: unknown) => (error instanceof WorkerShutdownError ? 'refused' : String(error))
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 500))
+    ])
+    assert.equal(outcome, 'refused', `iteration ${iteration}`)
+  }
+})
