@@ -4,6 +4,8 @@
 // `#rpc` under the `bare` condition to a target free of `node:` builtins.
 // TODO: revisit for a cleaner way to keep the client transport out of the worker bundle.
 
+import type { BrowserFiles } from '@/client/rpc/browser-files'
+
 function notAvailable() {
   throw new Error('@qvac/sdk RPC client is not available on Bare; use @qvac/inference directly.')
 }
@@ -30,6 +32,6 @@ export function mountBrowserFile(_file: File) {
   return notAvailable()
 }
 
-export function mountBrowserFiles(_files: readonly File[]) {
+export function mountBrowserFiles(_files: BrowserFiles) {
   return notAvailable()
 }

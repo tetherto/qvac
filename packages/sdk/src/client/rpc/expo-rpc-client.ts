@@ -20,6 +20,7 @@ import { getClientLogger } from '@/logging'
 import { getDeviceInfo } from '@/client/rpc/expo-device-info'
 import { getHomeDir } from '@/client/rpc/expo-home-dir'
 import type { QvacConfig, RuntimeContext } from '@qvac/inference/surface'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 /** The bare-stow harness the Expo plugin copies into the SDK during prebuild. */
 interface MobileHarness {
@@ -291,6 +292,6 @@ export function mountBrowserFile(_file: File): never {
   throw new Error('mountBrowserFile is only available in a browser.')
 }
 
-export function mountBrowserFiles(_files: readonly File[]): never {
+export function mountBrowserFiles(_files: BrowserFiles): never {
   throw new Error('mountBrowserFiles is only available in a browser.')
 }

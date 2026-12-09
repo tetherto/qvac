@@ -55,6 +55,7 @@ import {
   flushConnectionTime,
   resetConnectionTracking
 } from './profiling'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 const logger = getClientLogger()
 
@@ -930,6 +931,6 @@ export async function mountBrowserFile(file: File): Promise<string> {
   return mountBrowserFileRPC(file)
 }
 
-export async function mountBrowserFiles(files: readonly File[]): Promise<string[]> {
+export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> {
   return mountBrowserFilesRPC(files)
 }

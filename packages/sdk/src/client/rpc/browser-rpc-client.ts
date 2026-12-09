@@ -21,6 +21,7 @@ import {
 } from '@/utils/errors-client'
 import { createWorkerPortStream } from '@/utils/worker-port-stream'
 import { sanitizePathComponent } from '@/utils/path-sanitize'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 const logger = getClientLogger()
 const runtimeContext: RuntimeContext = { runtime: 'browser' }
@@ -269,7 +270,7 @@ export async function createDuplexSession(payload: string, commandId: number) {
 }
 
 /** Makes user-selected browser files available together to model-loading requests. */
-export async function mountBrowserFiles(files: readonly File[]): Promise<string[]> {
+export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> {
   const selected = Array.from(files)
   if (selected.length === 0) {
     throw new RequestValidationFailedError('At least one browser file is required.')

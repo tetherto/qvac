@@ -180,6 +180,21 @@ test('browser RPC serializes initialization, mounts files, and restarts cleanly'
   }
 })
 
+test('browser RPC mounts the FileList a file input gives, as well as an array', async (t) => {
+  const files = [
+    new File(['first'], 'a-00001-of-00002.gguf'),
+    new File(['second'], 'a-00002-of-00002.gguf')
+  ]
+  // A FileList is array-like and iterable, not an array.
+  const fileList: ArrayLike<File> = { length: 2, 0: files[0]!, 1: files[1]! }
+  const paths = await mountBrowserFiles(fileList)
+  const worker = FakeWorker.instances.at(-1)!
+  t.is(paths.length, 2)
+  t.is(worker.mounted.get(paths[0]!), files[0])
+  t.is(worker.mounted.get(paths[1]!), files[1])
+  await close()
+})
+
 test('browser RPC close during initialization cannot resurrect a worker', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     FakeWorker.nextInitDelayMs = 25
