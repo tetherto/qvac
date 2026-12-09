@@ -520,3 +520,168 @@ test(
     }
   }
 )
+
+// ── MolmoAct2-Think: the adaptive depth cache through the public API ────────
+//
+// The C++ suites drive the depth request natively; this checks the JS half
+// end to end: run() hands depthImage and depthCache to native under the keys
+// AddonJs.hpp reads, and lastDepthBins() / lastDepthCache() return what native
+// decoded. Gated on its own env vars, the same three-state way as above:
+//   MOLMOACT2_THINK_TEST_GGUF        - molmoact2-think-libero-f16.gguf
+//   MOLMOACT2_THINK_TEST_FIXTURE     - think dump/fixture.safetensors
+//   MOLMOACT2_THINK_TEST_ACTIVATIONS - think dump/activations.safetensors
+
+const THINK_ENV_KEYS = [
+  'MOLMOACT2_THINK_TEST_GGUF',
+  'MOLMOACT2_THINK_TEST_FIXTURE',
+  'MOLMOACT2_THINK_TEST_ACTIVATIONS'
+]
+
+const _thinkAssetsState = (() => {
+  const values = THINK_ENV_KEYS.map((k) => process.env[k])
+  if (values.every((v) => !v)) return { state: 'SKIP' }
+  const missing = THINK_ENV_KEYS.filter((k, i) => !values[i] || !fs.existsSync(values[i]))
+  if (missing.length > 0) {
+    return {
+      state: 'FAIL',
+      reason:
+        'Some MOLMOACT2_THINK_TEST_* env vars point at missing files: ' +
+        missing.map((k) => `${k}=${process.env[k] || '<unset>'}`).join(', ')
+    }
+  }
+  return { state: 'HAVE_DESKTOP' }
+})()
+
+const THINK_SKIP_REASON =
+  'set MOLMOACT2_THINK_TEST_GGUF / MOLMOACT2_THINK_TEST_FIXTURE / MOLMOACT2_THINK_TEST_ACTIVATIONS'
+
+// Printed per backend after the first run; the tag follows the base suite's.
+const THINK_QUALITY_PREFIX = '[VLA QUALITY molmoact2-think/'
+
+// The depth image is camera 0 of the fixture's RGB frames, as the reference
+// compares the first image of the prompt.
+const DEPTH_CAMERA = 0
+const RGB_CHANNELS = 3
+
+function loadThinkInputs() {
+  const fixture = process.env.MOLMOACT2_THINK_TEST_FIXTURE
+  const activations = process.env.MOLMOACT2_THINK_TEST_ACTIVATIONS
+  const pixels = readTensor(activations, 'proc.pixel_values')
+  const [numImages, patches, patchElems] = pixels.shape
+  const flat = asF32(pixels)
+  const patchImages = []
+  for (let c = 0; c < numImages; c++) {
+    patchImages.push(flat.subarray(c * patches * patchElems, (c + 1) * patches * patchElems))
+  }
+  const frames = readTensor(fixture, 'fixture.images_u8')
+  const [, height, width, channels] = frames.shape
+  if (channels !== RGB_CHANNELS) throw new Error(`fixture.images_u8 has ${channels} channels`)
+  const frameBytes = height * width * channels
+  const depthImage = {
+    pixels: new Uint8Array(frames.data.buffer, DEPTH_CAMERA * frameBytes, frameBytes).slice(),
+    width,
+    height
+  }
+  const tokens = i64ToI32(readTensor(activations, 'tokens.input_ids'))
+  const bins = readTensor(activations, 'depth.bins')
+  const refBins = Int32Array.from(new BigInt64Array(bins.data.buffer), (v) => Number(v))
+  return {
+    patchImages,
+    depthImage,
+    tokens,
+    mask: new Uint8Array(tokens.length).fill(1),
+    noise: asF32(readTensor(fixture, 'fixture.noise_raw')),
+    expected: asF32(readTensor(activations, 'out.actions_unnormalised')),
+    refBins
+  }
+}
+
+function thinkInput(inputs, extra) {
+  return {
+    images: inputs.patchImages,
+    imgWidth: IMAGE_SIZE,
+    imgHeight: IMAGE_SIZE,
+    state: new Float32Array(0),
+    tokens: inputs.tokens,
+    mask: inputs.mask,
+    noise: inputs.noise,
+    depthImage: inputs.depthImage,
+    ...extra
+  }
+}
+
+test(
+  'molmoact2-think integration: the depth cache round-trips through run() and lastDepthCache()',
+  { timeout: 1800000, skip: _isMobile },
+  async (t) => {
+    if (_thinkAssetsState.state === 'SKIP') {
+      t.comment('skipping: ' + THINK_SKIP_REASON)
+      return
+    }
+    if (_thinkAssetsState.state === 'FAIL') {
+      t.fail(_thinkAssetsState.reason)
+      return
+    }
+    const inputs = loadThinkInputs()
+    for (const backend of ['auto', ...PARITY_EXTRA_BACKENDS]) {
+      const model = new VlaModel({
+        files: { model: [process.env.MOLMOACT2_THINK_TEST_GGUF] },
+        config: { verbosity: 1 }
+      })
+      try {
+        await model.load({ backend })
+        const backendName = (model.backendName || '').toLowerCase()
+        const isCpu = backendName === 'cpu'
+        const tag = `molmoact2-think/${isCpu ? 'cpu' : backend === 'auto' ? 'gpu' : backend}`
+        const expected = backend === 'auto' ? PARITY_AUTO_BACKEND : backend
+        if (expected) {
+          t.ok(
+            backendName.includes(expected),
+            `[${tag}] backend ${model.backendName} is ${expected}`
+          )
+        }
+        const hp = model.hparams
+        t.is(hp.depthReasoning, true, `[${tag}] depthReasoning`)
+        t.is(hp.depthCodes, inputs.refBins.length, `[${tag}] depthCodes matches the reference grid`)
+
+        // First run: no cache, so every cell is decoded.
+        const first = await model.run(thinkInput(inputs))
+        const { actions, stats } = await first.await()
+        t.ok(stats.depth_ms > 0, `[${tag}] stats.depth_ms ${stats.depth_ms} > 0`)
+        const bins = model.lastDepthBins()
+        t.is(bins && bins.length, hp.depthCodes, `[${tag}] lastDepthBins() has depthCodes bins`)
+        t.alike(Array.from(bins), Array.from(inputs.refBins), `[${tag}] bins match the reference`)
+        const cos = cosineSim(actions, inputs.expected)
+        console.log(
+          `${THINK_QUALITY_PREFIX}${tag.split('/')[1]}] backend=${model.backendName} ` +
+            `cos=${cos.toFixed(6)} depth=${stats.depth_ms.toFixed(0)}ms total=${stats.total_ms.toFixed(0)}ms`
+        )
+        t.ok(cos > ACTION_COS_BAR, `[${tag}] action cos ${cos} > ${ACTION_COS_BAR}`)
+        const cache = model.lastDepthCache()
+        t.ok(cache, `[${tag}] lastDepthCache() after a run with a depthImage`)
+        t.alike(
+          Array.from(cache.image.pixels),
+          Array.from(inputs.depthImage.pixels),
+          `[${tag}] the cache holds the run's depthImage`
+        )
+
+        // Second run on the same frame: no cell changes, so native replays the
+        // cached map. One bin edited proves the cache reached native: a fresh
+        // decode of that cell would give the reference value back.
+        const edited = Int32Array.from(cache.depthBins)
+        edited[0] = edited[0] === 0 ? 1 : 0
+        const second = await model.run(
+          thinkInput(inputs, { depthCache: { image: cache.image, depthBins: edited } })
+        )
+        await second.await()
+        t.alike(
+          Array.from(model.lastDepthBins()),
+          Array.from(edited),
+          `[${tag}] an unchanged frame replays the cached bins`
+        )
+      } finally {
+        await model.unload().catch(() => {})
+      }
+    }
+  }
+)
