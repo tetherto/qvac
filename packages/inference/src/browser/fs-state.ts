@@ -265,11 +265,11 @@ export function throwFailedPersist(path: string): void {
   throw error
 }
 
-/** Record a change of `path`; it supersedes a failed background write there or below. */
 // Synchronous changes go to OPFS through the background queue, after any
 // promise operation already persisting the path, so they override its result.
 const lastSyncChange = new Map<string, number>()
 
+/** Record a change of `path`; it supersedes a failed background write there or below. */
 export function markChanged(path: string, sync = false): void {
   for (const key of [...failedPersists.keys()]) {
     if (key === path || key.startsWith(`${path}/`)) failedPersists.delete(key)
