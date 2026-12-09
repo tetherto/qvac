@@ -309,16 +309,24 @@ test('limits: a completion’s first turn is admitted under the session’s limi
   t.alike(reportOf(r, 'A'), [['c', 'queued']], 'the completion is reported as queued')
   t.is(r.__sessionPlacesSize(), 0, 'it holds no place while it waits')
 
+  // Long enough that queued time would show in the active time.
+  await new Promise<void>((resolve) => setTimeout(resolve, 20))
   await busy[Symbol.asyncDispose]()
   await settle()
   t.is(turn.ctx?.state, 'running')
   t.alike(reportOf(r, 'A'), [['c', 'active']])
+  const activeSince = r.sessionRequests('A')[0]?.since
 
   await turn.ctx?.[Symbol.asyncDispose]()
   t.alike(
     reportOf(r, 'A'),
     [['c', 'active']],
     'the completion keeps the place after its first turn'
+  )
+  t.is(
+    r.sessionRequests('A')[0]?.since,
+    activeSince,
+    'the completion is active since its first turn was admitted, not since it queued'
   )
   const other = begun(r.begin({ requestId: 'a-2', sessionId: 'A', kind: 'embeddings' }))
   await settle()

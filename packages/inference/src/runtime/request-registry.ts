@@ -371,6 +371,8 @@ interface RegistryEntry {
   passesPlaceTo: RegistryEntry | undefined
   /** The request id the usage report shows for this request. */
   reportedId: string
+  /** When the usage report says the request became active. */
+  activeSince: number
   controller: AbortController
   scope: DisposableScope
   /**
@@ -1105,6 +1107,8 @@ export function createRequestRegistry(options?: {
         if (completion?.awaitingPlace && !completion.disposing) {
           completion.awaitingPlace = false
           completion.holdsPlace = true
+          // The completion became active when its first turn was admitted.
+          completion.activeSince = entry.activeSince
         } else {
           releasePlace(entry.ctx.sessionId)
         }
@@ -1347,6 +1351,7 @@ export function createRequestRegistry(options?: {
       awaitingPlace: opts.placeFromFirstTurn === true && sessionGate !== undefined,
       passesPlaceTo,
       reportedId,
+      activeSince: Date.now(),
       controller,
       scope,
       detachParent,
@@ -1443,7 +1448,7 @@ export function createRequestRegistry(options?: {
         kind: entry.ctx.kind,
         modelId: entry.ctx.modelId,
         state: 'active',
-        since: entry.startedAt
+        since: entry.activeSince
       })
     }
     return snapshots
