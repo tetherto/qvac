@@ -30,6 +30,8 @@ import {
 
 const logger = getClientLogger()
 const runtimeContext: RuntimeContext = { runtime: 'browser' }
+/** How long a closing worker gets to save its state and unload before it is terminated. */
+export const BROWSER_CLOSE_GRACE_MS = 60_000
 
 let rpcInstance: RPC | null = null
 let rpcPromise: Promise<RPC> | null = null
@@ -38,8 +40,8 @@ let workerLifeController: AbortController | null = null
 let closePromise: Promise<void> | null = null
 let generation = 0
 let controlId = 0
-// Mounted files live in the worker; each new worker, after a crash or close(),
-// gets them again under the same paths.
+// Mounted files live in the worker; a worker started after a crash gets them
+// again under the same paths. close() releases them.
 const mountedGroups: Array<Array<{ path: string; file: File }>> = []
 
 async function resolveConfig() {
@@ -139,9 +141,10 @@ async function ensureRPC(): Promise<RPC> {
               await sendControl(worker, controller.signal, { type: 'qvac:mount-files', files })
             } catch (error) {
               if (controller.signal.aborted) throw error
-              // A file that can no longer be read is dropped; the worker still starts.
+              // A group the new worker refuses is dropped; the worker still starts.
               logger.warn('QVAC browser files could not be mounted again', { error })
-              mountedGroups.splice(mountedGroups.indexOf(files), 1)
+              const index = mountedGroups.indexOf(files)
+              if (index !== -1) mountedGroups.splice(index, 1)
             }
           }
         })(),
@@ -251,6 +254,7 @@ export async function close(): Promise<void> {
       rpcInstance = null
     }
     controller?.abort(new WorkerShutdownError())
+    mountedGroups.length = 0
 
     closePromise = (async () => {
       worker?.terminate()
@@ -259,15 +263,42 @@ export async function close(): Promise<void> {
   } else if (!worker || !controller) {
     return
   } else {
+    // As natively, calls in flight fail now and later ones wait for a new worker.
+    const rpc = rpcInstance
+    generation++
+    workerInstance = null
+    workerLifeController = null
+    rpcInstance = null
+    controller.abort(new WorkerShutdownError())
+
     closePromise = (async () => {
-      await sendControl(worker, controller.signal, { type: 'qvac:close' })
-      if (workerInstance === worker) {
-        generation++
-        workerInstance = null
-        workerLifeController = null
-        rpcInstance = null
-        controller.abort(new WorkerShutdownError())
+      const deadline = new AbortController()
+      const timer = setTimeout(() => {
+        deadline.abort(
+          new WorkerShutdownError(
+            new Error(
+              `The QVAC browser worker did not close within ${BROWSER_CLOSE_GRACE_MS} ms, so its state may not be saved`
+            )
+          )
+        )
+      }, BROWSER_CLOSE_GRACE_MS)
+      try {
+        await sendControl(worker, deadline.signal, { type: 'qvac:close' })
+      } catch (error) {
+        if (!deadline.signal.aborted && !(error instanceof WorkerCrashedError)) {
+          // The worker could not save a model's state and kept it: close() can retry.
+          workerInstance = worker
+          workerLifeController = new AbortController()
+          rpcInstance = rpc
+          throw error
+        }
+        mountedGroups.length = 0
+        worker.terminate()
+        throw error
+      } finally {
+        clearTimeout(timer)
       }
+      mountedGroups.length = 0
       worker.terminate()
     })()
   }

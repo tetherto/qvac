@@ -14,7 +14,8 @@ import {
 
 class FakeWorker extends EventTarget {
   static instances: FakeWorker[] = []
-  static nextInitDelayMs = 0
+  // While set for the next worker, its configuration is answered only once this settles.
+  static nextInitGate: Promise<void> | null = null
   static nextCloseDelayMs = 0
   static nextCloseFailures = 0
   // While set, the worker answers a mount only once this settles.
@@ -25,16 +26,17 @@ class FakeWorker extends EventTarget {
   readonly mounted = new Map<string, File>()
   readonly server: RPC
   terminated = false
+  // Whether this worker was sent a mount.
+  remountSeen = false
   closed = false
   private workerMessageListener: ((event: MessageEvent) => void) | undefined
-  private readonly initDelayMs: number
   private readonly closeDelayMs: number
   private closeFailures: number
 
   constructor() {
     super()
-    this.initDelayMs = FakeWorker.nextInitDelayMs
-    FakeWorker.nextInitDelayMs = 0
+    const initGate = FakeWorker.nextInitGate
+    FakeWorker.nextInitGate = null
     this.closeDelayMs = FakeWorker.nextCloseDelayMs
     FakeWorker.nextCloseDelayMs = 0
     this.closeFailures = FakeWorker.nextCloseFailures
@@ -52,8 +54,8 @@ class FakeWorker extends EventTarget {
     this.server = new RPC(createWorkerPortStream(workerPort), (req: RPC.IncomingRequest) => {
       const message = JSON.parse(decodeUtf8(req.data!)) as { type?: string }
       const reply = () => req.reply(JSON.stringify({ success: true }), 'utf8')
-      if (message.type === '__init_config' && this.initDelayMs > 0) {
-        setTimeout(reply, this.initDelayMs)
+      if (message.type === '__init_config' && initGate) {
+        void initGate.then(reply)
       } else {
         reply()
       }
@@ -113,6 +115,7 @@ class FakeWorker extends EventTarget {
       for (const { path, file } of control.files) this.mounted.set(path, file)
     }
     if (control.type === 'qvac:mount-files') {
+      this.remountSeen = true
       const answer = () =>
         this.dispatchEvent(
           new MessageEvent('message', {
@@ -172,8 +175,14 @@ Object.defineProperty(globalThis, 'Worker', {
   writable: true
 })
 
-const { close, getRPC, getWorkerLifeSignal, mountBrowserFile, mountBrowserFiles } =
-  await import('@/client/rpc/browser-rpc-client')
+const {
+  BROWSER_CLOSE_GRACE_MS,
+  close,
+  getRPC,
+  getWorkerLifeSignal,
+  mountBrowserFile,
+  mountBrowserFiles
+} = await import('@/client/rpc/browser-rpc-client')
 
 test('browser RPC serializes initialization, mounts files, and restarts cleanly', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
@@ -299,7 +308,7 @@ test('browser RPC mounts a File from another realm, such as an iframe', async (t
 
 test('browser RPC close during initialization cannot resurrect a worker', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
-    FakeWorker.nextInitDelayMs = 25
+    FakeWorker.nextInitGate = new Promise<void>(() => {})
     const starting = getRPC()
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
     const worker = FakeWorker.instances.at(-1)!
@@ -310,52 +319,82 @@ test('browser RPC close during initialization cannot resurrect a worker', async 
   }
 })
 
-test('browser RPC waits for persistence beyond the former shutdown grace period', async (t) => {
+// Fires the close grace timer at once and leaves other timers alone.
+async function withGraceExpiring<T>(run: () => Promise<T>): Promise<T> {
   const realSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+    if (timeout === BROWSER_CLOSE_GRACE_MS) {
+      queueMicrotask(() => {
+        if (typeof handler === 'function') handler(...args)
+      })
+      return 1
+    }
+    return realSetTimeout(handler, timeout, ...args)
+  }) as typeof setTimeout
+  try {
+    return await run()
+  } finally {
+    globalThis.setTimeout = realSetTimeout
+  }
+}
 
+test('browser RPC close stops calls in flight and holds new ones for a new worker, 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
-    FakeWorker.nextCloseDelayMs = 10_001
+    FakeWorker.nextCloseDelayMs = 5
     await getRPC()
     const worker = FakeWorker.instances.at(-1)!
-    const scheduled: number[] = []
-    globalThis.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
-      scheduled.push(timeout ?? 0)
-      if ((timeout ?? 0) >= 10_000) {
-        queueMicrotask(() => {
-          if (typeof handler === 'function') handler(...args)
-        })
-        return 1
-      }
-      return realSetTimeout(handler, timeout, ...args)
-    }) as typeof setTimeout
-
-    try {
-      await close()
-    } finally {
-      globalThis.setTimeout = realSetTimeout
-    }
-
-    t.alike(scheduled, [10_001], 'close adds no competing persistence timeout')
-    t.ok(worker.closed)
+    const life = getWorkerLifeSignal()!
+    const closing = close()
+    t.ok(life.aborted, 'calls in flight fail as soon as close starts')
+    t.ok(life.reason instanceof WorkerShutdownError)
+    t.is(getWorkerLifeSignal(), null, 'no call reaches the closing worker')
+    const next = getRPC()
+    await closing
+    t.ok(worker.closed, 'the worker saved its state')
     t.ok(worker.terminated)
+    await next
+    t.not(FakeWorker.instances.at(-1), worker, 'a later call starts a new worker')
+    await close()
   }
 })
 
-test('browser RPC preserves a worker after persistence failure so close can retry', async (t) => {
+test('browser RPC terminates a worker that does not close within the grace period and rejects, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    FakeWorker.nextCloseDelayMs = 2 * BROWSER_CLOSE_GRACE_MS
+    await getRPC()
+    const worker = FakeWorker.instances.at(-1)!
+    let error: unknown = null
+    await withGraceExpiring(() =>
+      close().catch((caught: unknown) => {
+        error = caught
+      })
+    )
+    t.ok(error instanceof WorkerShutdownError, 'close reports that saving may be incomplete')
+    t.ok(String((error as Error).cause).includes('may not be saved'))
+    t.ok(worker.terminated)
+    t.absent(worker.closed)
+    t.is(getWorkerLifeSignal(), null)
+  }
+})
+
+test('browser RPC keeps a worker that reports a failed save so close can retry, 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     FakeWorker.nextCloseFailures = 1
-    await getRPC()
+    const rpc = await getRPC()
     const worker = FakeWorker.instances.at(-1)!
     const life = getWorkerLifeSignal()!
 
     await t.exception(close(), /persistence failed/)
-    t.is(getWorkerLifeSignal(), life)
-    t.absent(life.aborted)
+    t.ok(life.aborted, 'calls in flight when close started were stopped')
+    const kept = getWorkerLifeSignal()!
+    t.ok(kept, 'the worker is current again')
+    t.absent(kept.aborted)
+    t.is(await getRPC(), rpc, 'later calls use the kept worker')
     t.absent(worker.terminated)
     t.absent(worker.closed)
 
     await close()
-    t.ok(life.aborted)
+    t.ok(kept.aborted)
     t.ok(worker.closed)
     t.ok(worker.terminated)
     t.is(getWorkerLifeSignal(), null)
@@ -378,23 +417,46 @@ test('browser RPC worker failure aborts callers and allows a fresh start', async
   }
 })
 
-test('browser RPC mounts files again, under the same paths, in a worker started after a crash or close', async (t) => {
+test('browser RPC mounts files again in a worker started after a crash, and close releases them', async (t) => {
   const file = new File(['kept'], 'kept.gguf')
   const [path] = await mountBrowserFiles([file])
-  for (const end of ['crash', 'close'] as const) {
-    const before = FakeWorker.instances.at(-1)!
-    if (end === 'crash') {
-      const event = before.crash()
-      t.ok(event.defaultPrevented, 'a handled crash does not also reach the page error handler')
-    } else {
-      await close()
-    }
-    await getRPC()
-    const after = FakeWorker.instances.at(-1)!
-    t.not(after, before)
-    t.is(after.mounted.get(path!), file, `after a ${end}, the path still names the file`)
-  }
+  const crashed = FakeWorker.instances.at(-1)!
+  const event = crashed.crash()
+  t.ok(event.defaultPrevented, 'a handled crash does not also reach the page error handler')
+  await getRPC()
+  const replacement = FakeWorker.instances.at(-1)!
+  t.not(replacement, crashed)
+  t.is(replacement.mounted.get(path!), file, 'after a crash, the path still names the file')
   await close()
+  await getRPC()
+  t.absent(FakeWorker.instances.at(-1)!.mounted.has(path!), 'close released the file')
+  await close()
+})
+
+test('browser RPC keeps files whose remount a crash interrupted, and mounts them in the next worker, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const file = new File(['kept'], `interrupted-${iteration}.gguf`)
+    const [path] = await mountBrowserFiles([file])
+    FakeWorker.instances.at(-1)!.crash()
+    let open!: () => void
+    FakeWorker.mountGate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const starting = getRPC().then(
+      () => null,
+      (error: unknown) => error
+    )
+    while (!FakeWorker.instances.at(-1)!.remountSeen) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    }
+    FakeWorker.instances.at(-1)!.crash()
+    t.ok((await starting) instanceof WorkerStartupError, `iteration ${iteration}: the start failed`)
+    FakeWorker.mountGate = null
+    open()
+    await getRPC()
+    t.is(FakeWorker.instances.at(-1)!.mounted.get(path!), file, 'the next worker has the file')
+    await close()
+  }
 })
 
 test('browser RPC starts a worker when a file can no longer be mounted again, and drops it', async (t) => {
@@ -402,14 +464,14 @@ test('browser RPC starts a worker when a file can no longer be mounted again, an
   const kept = new File(['kept'], 'stays.gguf')
   const [laterPath] = await mountBrowserFiles([later])
   const [keptPath] = await mountBrowserFiles([kept])
-  await close()
+  FakeWorker.instances.at(-1)!.crash()
   FakeWorker.refuseLater = true
   try {
     await getRPC()
     const worker = FakeWorker.instances.at(-1)!
     t.absent(worker.mounted.has(laterPath!), 'the file the worker refused is not mounted')
     t.is(worker.mounted.get(keptPath!), kept, 'the others are')
-    await close()
+    worker.crash()
     FakeWorker.refuseLater = false
     await getRPC()
     t.absent(FakeWorker.instances.at(-1)!.mounted.has(laterPath!), 'and it is not tried again')
@@ -469,7 +531,7 @@ test('browser RPC keeps mounted file names inside their generated directory', as
 
 test('browser RPC reports a worker that fails before it is ready as a startup failure, 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
-    FakeWorker.nextInitDelayMs = 25
+    FakeWorker.nextInitGate = new Promise<void>(() => {})
     const starting = getRPC()
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
     const worker = FakeWorker.instances.at(-1)!
@@ -512,7 +574,7 @@ test('browser RPC rejects invalid mounts with a validation error', async (t) => 
 
 test('browser RPC gives every caller sharing a failed start the same startup error, 20x', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
-    FakeWorker.nextInitDelayMs = 25
+    FakeWorker.nextInitGate = new Promise<void>(() => {})
     const callers = [
       getRPC(),
       getRPC(),
@@ -534,7 +596,7 @@ test('browser RPC gives every caller sharing a failed start the same startup err
 })
 
 test('browser RPC names a worker script that failed to load', async (t) => {
-  FakeWorker.nextInitDelayMs = 25
+  FakeWorker.nextInitGate = new Promise<void>(() => {})
   const starting = getRPC()
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   FakeWorker.instances.at(-1)!.dispatchEvent(new Event('error'))
