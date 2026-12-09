@@ -120,11 +120,22 @@ describe('pinning a release', () => {
   })
 
   it('declares the line of a main bumped before the cut', () => {
+    // release-sdk-0.25.0 names 0.25.0, so a main that already held it counts.
     const { move } = planPin(
       declaration([{ version: 'v0.24', ref: 'release-sdk-0.24.0', sha: SHA_A }]),
-      request({ ref: 'release-sdk-0.25.0', packageVersion: '0.25.0', releasesVersion: false }),
+      request({ ref: 'release-sdk-0.25.0', packageVersion: '0.25.0', releasesVersion: true }),
     )
     expect(move).toEqual({ kind: 'declare', version: 'v0.25' })
+  })
+
+  it('declares no line from a branch whose bump has not merged yet', () => {
+    // release-sdk-0.26.0 cut from a main at 0.25.x, with v0.25 never declared.
+    const { move, next } = planPin(
+      declaration([{ version: 'v0.24', ref: 'release-sdk-0.24.0', sha: SHA_A }]),
+      request({ ref: 'release-sdk-0.26.0', packageVersion: '0.25.0', releasesVersion: false }),
+    )
+    expect(move).toEqual({ kind: 'unchanged', version: 'v0.25', reason: 'not the version this branch releases yet' })
+    expect(next.lines).toEqual([{ version: 'v0.24', ref: 'release-sdk-0.24.0', sha: SHA_A }])
   })
 
   it('still moves the pin to a documentation fix on a branch whose version was never bumped from main', () => {

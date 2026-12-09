@@ -2,6 +2,7 @@ import RPC from 'bare-rpc'
 import type { IPC as WorkerIPC } from 'bare-stow-host'
 import {
   RPCConnectionFailedError,
+  SessionConnectUnavailableError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError
@@ -285,4 +286,19 @@ export async function createDuplexSession(payload: string, commandId: number) {
   // Pre-encode payload — RN/Hermes lacks a global `Buffer`, so `write(string, "utf-8")` would throw.
   requestStream.write(new TextEncoder().encode(payload))
   return { requestStream, responseStream }
+}
+
+// React Native JavaScript has no Unix domain sockets, and a runtime on iOS or
+// Android accepts no session connections: the app uses `openSession()`.
+function connectUnavailable(): never {
+  throw new SessionConnectUnavailableError('React Native')
+}
+
+export const endpointCrypto = {
+  hmac: connectUnavailable,
+  randomBytes: connectUnavailable
+}
+
+export function openEndpointSocket(): Promise<never> {
+  return Promise.reject(new SessionConnectUnavailableError('React Native'))
 }

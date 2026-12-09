@@ -113,6 +113,26 @@ async def test_diffusion_sends_init_image_bytes_as_bare_base64(
     assert transport.sent[0]["initImages"] == [b64(b"\x89PNG"), b64(b"\xff\xd8")]
 
 
+@pytest.mark.parametrize("mode_key", ["init_image_mode", "initImageMode"])
+async def test_diffusion_sends_init_image_mode_under_its_wire_name(mode_key: str):
+    transport = FakeTransport(
+        frames(
+            schemas.DiffusionStreamResponse,
+            {"type": "diffusionStream", "done": True},
+        )
+    )
+    run = streams.diffusion(
+        transport,
+        model_id="m",
+        prompt="p",
+        init_image=b"\x89PNG",
+        **{mode_key: "initial"},
+    )
+    await run.result
+    assert transport.sent[0]["initImageMode"] == "initial"
+    assert transport.sent[0]["initImage"] == b64(b"\x89PNG")
+
+
 async def test_ocr_flattens_the_block_batches():
     block = {"text": "hi", "bbox": [0, 0, 1, 1], "confidence": 1}
     transport = FakeTransport(
