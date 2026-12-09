@@ -145,7 +145,16 @@ try {
     'image-elephant',
     'ordered-media-parts',
     'fit',
-    'continuous-batching'
+    'continuous-batching',
+    'tool-calling',
+    'reasoning',
+    'config-parameters',
+    'speculative-decoding',
+    'generation-params',
+    'kv-cache-type-defaults',
+    'prime-system-tools',
+    'multi-instance',
+    'utf8-output'
   ]
   for (const suite of capabilitySuites) {
     required('bare', [`test/integration/${suite}.test.js`], addon, join(results, `${suite}.tap`))
