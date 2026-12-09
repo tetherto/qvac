@@ -190,7 +190,8 @@
     "./dist/runtime/app-storage.js": "./dist/browser/app-storage.js",
     "./dist/utils/cache/model-links.js": "./dist/browser/model-links.js",
     "./dist/utils/cache/storage-cleanup.js": "./dist/browser/storage-cleanup.js",
-    "./dist/plugins/builtin/llamacpp-completion/ops/media-content.js": "./dist/browser/media-content.js"
+    "./dist/plugins/builtin/llamacpp-completion/ops/media-content.js": "./dist/browser/media-content.js",
+    "./dist/endpoint/listener.js": "./dist/browser/listener.js"
   },
   "files": [
     "dist/**/*",
@@ -234,6 +235,8 @@
     "bare-net": "^2.3.2",
     "bare-os": "^3.9.3",
     "bare-path": "^3.1.1",
+    "bare-pipe": "^4.4.0",
+    "bare-rpc": "^2.1.0",
     "bare-stream": "^2.13.3",
     "bare-url": "^2.4.5",
     "bare-zlib": "^1.4.0",
@@ -257,7 +260,7 @@
     "@qvac/bci-whispercpp": "^0.20.0",
     "@qvac/classification-ggml": "^0.46.0",
     "@qvac/decoder-audio": "^0.9.0",
-    "@qvac/diffusion-cpp": "^0.38.0",
+    "@qvac/diffusion-cpp": "^0.38.3",
     "@qvac/embed-llamacpp": "^0.63.0",
     "@qvac/langdetect-text": "^0.1.2",
     "@qvac/llm-llamacpp": "0.79.0",
@@ -321,7 +324,7 @@
     "@qvac/bci-whispercpp": "^0.20.0",
     "@qvac/classification-ggml": "^0.46.0",
     "@qvac/decoder-audio": "^0.9.0",
-    "@qvac/diffusion-cpp": "^0.38.0",
+    "@qvac/diffusion-cpp": "^0.38.3",
     "@qvac/embed-llamacpp": "^0.63.0",
     "@qvac/langdetect-text": "^0.1.2",
     "@qvac/llm-llamacpp": "0.79.0",

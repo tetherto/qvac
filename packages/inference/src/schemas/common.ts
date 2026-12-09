@@ -16,11 +16,21 @@ import {
   getRuntimeCapabilitiesResponseSchema
 } from '@/schemas/capabilities'
 import {
+  getReadinessRequestSchema,
+  getReadinessResponseSchema,
+  watchReadinessRequestSchema,
+  watchReadinessResponseSchema
+} from '@/schemas/readiness'
+import {
   openSessionRequestSchema,
   openSessionResponseSchema,
   closeSessionRequestSchema,
   closeSessionResponseSchema
 } from '@/schemas/session'
+import {
+  mintSessionTokenRequestSchema,
+  mintSessionTokenResponseSchema
+} from '@/schemas/session-endpoint'
 import {
   completionOrchestrateRequestSchema,
   completionOrchestrateResponseSchema,
@@ -156,6 +166,7 @@ export const requestSchema = z.union([
   calcTokensRequestSchema,
   openSessionRequestSchema,
   closeSessionRequestSchema,
+  mintSessionTokenRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -180,6 +191,8 @@ export const requestSchema = z.union([
   getLoadedModelInfoRequestSchema,
   getSystemResourcesRequestSchema,
   getRuntimeCapabilitiesRequestSchema,
+  getReadinessRequestSchema,
+  watchReadinessRequestSchema,
   assessModelFitRequestSchema,
   ocrStreamRequestSchema,
   diffusionStreamRequestSchema,
@@ -213,6 +226,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   calcTokensResponseSchema,
   openSessionResponseSchema,
   closeSessionResponseSchema,
+  mintSessionTokenResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,
@@ -239,6 +253,8 @@ export const responseSchema = z.discriminatedUnion('type', [
   getLoadedModelInfoResponseSchema,
   getSystemResourcesResponseSchema,
   getRuntimeCapabilitiesResponseSchema,
+  getReadinessResponseSchema,
+  watchReadinessResponseSchema,
   assessModelFitResponseSchema,
   ocrStreamResponseSchema,
   diffusionStreamResponseSchema,

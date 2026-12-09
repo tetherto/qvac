@@ -3,12 +3,14 @@ import {
   HyperdriveDownloadFailedError,
   ModelLoadFailedError,
   RpcServerOperationError,
+  SessionEndpointUnavailableError,
   TranslationFailedError
 } from '@/errors/index'
 import * as rpcServer from '@/browser/rpc-server'
 import * as hyperdrive from '@/browser/hyperdrive'
 import * as archive from '@/browser/archive'
 import { translate } from '@/browser/translate'
+import { socketSessionEndpoint } from '@/browser/listener'
 import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
 
 // The browser build swaps the RPC server and Hyperdrive handlers for ones that
@@ -21,8 +23,10 @@ test('the browser build swaps in the RPC server and Hyperdrive handlers, with no
   t.is(pkg.browser['./dist/handlers/load-model/hyperdrive.js'], './dist/browser/hyperdrive.js')
   t.is(pkg.browser['./dist/utils/archive.js'], './dist/browser/archive.js')
   t.is(pkg.browser['./dist/plugins/ops/translate.js'], './dist/browser/translate.js')
+  t.is(pkg.browser['./dist/endpoint/listener.js'], './dist/browser/listener.js')
   for (const name of [
     'bare-net',
+    'bare-pipe',
     'bare-http1',
     'corestore',
     'hyperdrive',
@@ -93,4 +97,13 @@ test('browser translate is refused with a typed error before any work', async (t
     )
   t.ok(error instanceof TranslationFailedError)
   t.ok((error as Error).message.includes('not available in the browser yet'))
+})
+
+test('a runtime in a browser accepts no callers from another process', async (t) => {
+  const error = await socketSessionEndpoint.listen().then(
+    () => null,
+    (caught: unknown) => caught
+  )
+  t.ok(error instanceof SessionEndpointUnavailableError)
+  await socketSessionEndpoint.close()
 })

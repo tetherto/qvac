@@ -2,6 +2,7 @@ import RPC from 'bare-rpc'
 import type { IPC as WorkerIPC } from 'bare-stow-host'
 import {
   RPCConnectionFailedError,
+  SessionConnectUnavailableError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError
@@ -305,4 +306,19 @@ export function releaseBrowserMounts(): void {}
 /** Whether a close retired this connection: a call holding it must not send on it. */
 export function isConnectionRetired(rpc: RPC): boolean {
   return retiredConnections.has(rpc)
+}
+
+// React Native JavaScript has no Unix domain sockets, and a runtime on iOS or
+// Android accepts no session connections: the app uses `openSession()`.
+function connectUnavailable(): never {
+  throw new SessionConnectUnavailableError('React Native')
+}
+
+export const endpointCrypto = {
+  hmac: connectUnavailable,
+  randomBytes: connectUnavailable
+}
+
+export function openEndpointSocket(): Promise<never> {
+  return Promise.reject(new SessionConnectUnavailableError('React Native'))
 }

@@ -3,6 +3,7 @@
 // worker bundle never invokes it. This exists only so bare-pack can resolve
 // `#rpc` under the `bare` condition to a target free of `node:` builtins.
 // TODO: revisit for a cleaner way to keep the client transport out of the worker bundle.
+import { SessionConnectUnavailableError } from '@/utils/errors-client'
 
 import type { BrowserFiles } from '@/client/rpc/browser-files'
 
@@ -42,4 +43,17 @@ export function releaseBrowserMounts(): void {}
 /** Bare runs the engine in process: no connection is ever retired. */
 export function isConnectionRetired(_rpc: unknown): boolean {
   return false
+}
+
+function connectUnavailable(): never {
+  throw new SessionConnectUnavailableError('Bare')
+}
+
+export const endpointCrypto = {
+  hmac: connectUnavailable,
+  randomBytes: connectUnavailable
+}
+
+export function openEndpointSocket(): Promise<never> {
+  return Promise.reject(new SessionConnectUnavailableError('Bare'))
 }

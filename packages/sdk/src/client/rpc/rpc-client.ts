@@ -17,6 +17,7 @@ import {
   recordFailure,
   renameLegacyRequestKeys,
   untilAborted,
+  EndpointConnectionLostError,
   type AbortSignalLike,
   type AbortableRPCOptions,
   type Request,
@@ -47,7 +48,10 @@ import {
   assertSessionUsable,
   awaitSessionUsable,
   endAllSessions,
-  sessionOf
+  isSessionEnded,
+  sessionOf,
+  type SessionConnection,
+  type SessionRecord
 } from '@/client/session-registry'
 import { formatZodError } from '@/utils/zod-error'
 import { warnLegacyKey } from '@/utils/legacy-keys'
@@ -255,6 +259,108 @@ async function* iterateWithLifeSignal<T>(
   }
 }
 
+// A session from `connectSession()` talks to a runtime that another process
+// owns. Its connection, not this process's worker, decides whether a failed
+// transport is final. The session ends only when its socket errors or closes:
+// bare-rpc fails the requests in flight from the socket's `error` or `close`
+// listener, the session's own listener for the same event ends the record,
+// and both run before any rejection reaches this code. A rejection on a
+// session that has not ended is local to its request, such as a response
+// stream the caller destroyed.
+
+function connectedSession(options: RPCOptions | undefined): SessionRecord | undefined {
+  const record = sessionOf(options)
+  return record?.connection ? record : undefined
+}
+
+function connectionLost(record: SessionRecord, cause: unknown): unknown {
+  if (cause instanceof OperationTimeoutError || cause instanceof EndpointConnectionLostError) {
+    return cause
+  }
+  if (!isSessionEnded(record)) return cause
+  return new EndpointConnectionLostError(record.sessionId, cause)
+}
+
+// bare-rpc destroys an open response stream when the socket closes, but on a
+// Node socket the destroy waits for a write that never completes, so a read
+// pending on the stream would never settle. Each read is raced against the
+// loss of the connection instead. The loss listener of a read is removed when
+// the read settles, so a long stream holds one at a time.
+function readOrLoss<T>(
+  source: AsyncGenerator<T>,
+  record: SessionRecord,
+  connection: SessionConnection
+): Promise<IteratorResult<T>> {
+  let removeListener = () => {}
+  return new Promise<IteratorResult<T>>((resolve, reject) => {
+    removeListener = connection.onLost(() =>
+      reject(new EndpointConnectionLostError(record.sessionId))
+    )
+    source.next().then(resolve, reject)
+  }).finally(() => removeListener())
+}
+
+async function* iterateConnection<T>(
+  source: AsyncGenerator<T>,
+  record: SessionRecord,
+  connection: SessionConnection
+): AsyncGenerator<T> {
+  let reading = false
+  try {
+    while (true) {
+      reading = true
+      let result: IteratorResult<T>
+      try {
+        result = await readOrLoss(source, record, connection)
+      } catch (error) {
+        throw connectionLost(record, error)
+      }
+      reading = false
+      if (result.done) return
+      yield result.value
+    }
+  } finally {
+    // A `return()` queues behind a read that never settles.
+    if (reading) void source.return(undefined).catch(() => {})
+    else await source.return(undefined)
+  }
+}
+
+async function awaitTransport<T>(p: Promise<T>, options: RPCOptions | undefined): Promise<T> {
+  const record = connectedSession(options)
+  if (!record) return awaitWithLifeSignal(p)
+  try {
+    return await p
+  } catch (error) {
+    throw connectionLost(record, error)
+  }
+}
+
+async function* iterateTransport<T>(
+  source: AsyncGenerator<T>,
+  options: RPCOptions | undefined,
+  lifeSignal: AbortSignal | null = getWorkerLifeSignal()
+): AsyncGenerator<T> {
+  const record = connectedSession(options)
+  if (!record?.connection) {
+    yield* iterateWithLifeSignal(source, lifeSignal)
+    return
+  }
+  yield* iterateConnection(source, record, record.connection)
+}
+
+/** The two streams of a duplex request over a connection to another process's runtime. */
+function connectionDuplex(rpc: RPC, payload: string, commandId: number) {
+  const req = rpc.request(commandId)
+  const requestStream = req.createRequestStream()
+  const responseStream = req.createResponseStream({ encoding: 'utf-8' })
+  // As the worker hosts do: an error of the request stream reaches the consumer
+  // through the response stream instead of being thrown uncaught.
+  requestStream.on('error', (error: unknown) => responseStream.destroy(error as Error))
+  requestStream.write(payload, 'utf-8')
+  return { requestStream, responseStream }
+}
+
 /** A reply that times out cancels the request, so the worker stops its work too. */
 async function replyWithin(
   req: RPC.OutgoingRequest,
@@ -443,7 +549,11 @@ export async function send<T extends Request>(
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
-  const ctx = await prepareRPCContext(request.type, options?.profiling, rpc)
+  const ctx = await prepareRPCContext(
+    request.type,
+    options?.profiling,
+    rpc ?? connectedSession(options)?.connection?.rpc
+  )
 
   if (!ctx.profilingEnabled) {
     return sendBase(request, ctx.rpc, options, ctx.signalDisable)
@@ -466,7 +576,7 @@ async function sendBase<T extends Request>(
   const payload = JSON.stringify(payloadObj)
   req.send(payload, 'utf-8')
 
-  const response = await awaitWithLifeSignal(replyWithin(req, options?.timeout))
+  const response = await awaitTransport(replyWithin(req, options?.timeout), options)
 
   const resPayload = responseSchema.parse(JSON.parse(response?.toString() || '{}'))
   logger.debug('ResPayload', { type: resPayload.type })
@@ -505,7 +615,7 @@ async function sendProfiled<T extends Request>(
     timings.sendStart = nowMs()
     req.send(payload, 'utf-8')
 
-    const response = await awaitWithLifeSignal(replyWithin(req, options?.timeout))
+    const response = await awaitTransport(replyWithin(req, options?.timeout), options)
     timings.firstResponseAt = nowMs()
 
     const parseStart = nowMs()
@@ -551,7 +661,11 @@ export async function* stream<T extends Request>(
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
-  const ctx = await prepareRPCContext(request.type, options?.profiling, rpc)
+  const ctx = await prepareRPCContext(
+    request.type,
+    options?.profiling,
+    rpc ?? connectedSession(options)?.connection?.rpc
+  )
   if (options.signal?.aborted) return
 
   if (!ctx.profilingEnabled) {
@@ -588,8 +702,9 @@ async function* streamBase<T extends Request>(
   const streamWithTimeout = withTimeoutStream(processStream(), options?.timeout)
 
   try {
-    for await (const chunk of iterateWithLifeSignal(
-      untilAborted(streamWithTimeout, options.signal)
+    for await (const chunk of iterateTransport(
+      untilAborted(streamWithTimeout, options.signal),
+      options
     )) {
       buffer += chunk.toString()
 
@@ -659,8 +774,9 @@ async function* streamProfiled<T extends Request>(
 
     const streamWithTimeout = withTimeoutStream(processStream(), options?.timeout)
 
-    for await (const chunk of iterateWithLifeSignal(
-      untilAborted(streamWithTimeout, options.signal)
+    for await (const chunk of iterateTransport(
+      untilAborted(streamWithTimeout, options.signal),
+      options
     )) {
       const chunkTime = nowMs()
       if (timings.firstChunkAt === undefined) {
@@ -740,8 +856,12 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
-function withLifeSignalDuplex(raw: DuplexReadable, lifeSignal: AbortSignal | null): DuplexReadable {
-  const generator = iterateWithLifeSignal(toAsyncGenerator(raw), lifeSignal)
+function withTransportDuplex(
+  raw: DuplexReadable,
+  options: RPCOptions | undefined,
+  lifeSignal: AbortSignal | null
+): DuplexReadable {
+  const generator = iterateTransport(toAsyncGenerator(raw), options, lifeSignal)
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
@@ -752,6 +872,11 @@ function withLifeSignalDuplex(raw: DuplexReadable, lifeSignal: AbortSignal | nul
   }
 }
 
+type OpenDuplex = (
+  payload: string,
+  commandId: number
+) => ReturnType<typeof createDuplexSession> | ReturnType<typeof connectionDuplex>
+
 export async function duplex<T extends Request>(
   input: T,
   options?: RPCOptions
@@ -759,18 +884,23 @@ export async function duplex<T extends Request>(
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
-  const ctx = await prepareRPCContext(request.type, options?.profiling)
+  const connection = connectedSession(options)?.connection
+  const ctx = await prepareRPCContext(request.type, options?.profiling, connection?.rpc)
+  const openDuplex: OpenDuplex = connection
+    ? (payload, commandId) => connectionDuplex(connection.rpc, payload, commandId)
+    : createDuplexSession
 
   if (!ctx.profilingEnabled) {
-    return duplexBase(request, ctx.signalDisable, options?.timeout)
+    return duplexBase(request, ctx.signalDisable, openDuplex, options)
   }
-  return duplexProfiled(request, options)
+  return duplexProfiled(request, openDuplex, options)
 }
 
 async function duplexBase<T extends Request>(
   request: T,
   signalDisable: boolean,
-  timeout?: number
+  openDuplex: OpenDuplex,
+  options?: RPCOptions
 ): Promise<DuplexSession> {
   const parsedRequest = parseRequest(request)
   logger.debug('RPC Client duplex:', summarizeRequest(request))
@@ -782,12 +912,13 @@ async function duplexBase<T extends Request>(
   // Taken before the session opens: a close or crash meanwhile ends it. With no
   // worker then, the session's own worker is the one it answers to.
   const lifeSignal = getWorkerLifeSignal()
-  const sessionPromise = createDuplexSession(payload, getNextCommandId())
-  const session = await withTimeout(sessionPromise, timeout)
+  const sessionPromise = Promise.resolve(openDuplex(payload, getNextCommandId()))
+  const session = await withTimeout(sessionPromise, options?.timeout)
   return {
     requestStream: session.requestStream,
-    responseStream: withLifeSignalDuplex(
+    responseStream: withTransportDuplex(
       session.responseStream as DuplexReadable,
+      options,
       lifeSignal ?? getWorkerLifeSignal()
     )
   }
@@ -795,6 +926,7 @@ async function duplexBase<T extends Request>(
 
 async function duplexProfiled<T extends Request>(
   request: T,
+  openDuplex: OpenDuplex,
   options: RPCOptions = {}
 ): Promise<DuplexSession> {
   const requestType = request.type
@@ -823,7 +955,7 @@ async function duplexProfiled<T extends Request>(
     timings.requestStringifyMs = nowMs() - stringifyStart
 
     timings.sendStart = nowMs()
-    const sessionPromise = createDuplexSession(payload, getNextCommandId())
+    const sessionPromise = Promise.resolve(openDuplex(payload, getNextCommandId()))
     session = await withTimeout(sessionPromise, options?.timeout)
   } catch (error) {
     const base = {
@@ -838,8 +970,9 @@ async function duplexProfiled<T extends Request>(
 
   let profilingMeta: ReturnType<typeof extractProfilingMeta> = undefined
 
-  const rawReadable = withLifeSignalDuplex(
+  const rawReadable = withTransportDuplex(
     session.responseStream as DuplexReadable,
+    options,
     lifeSignal ?? getWorkerLifeSignal()
   )
 

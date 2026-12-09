@@ -14,6 +14,7 @@ import { reconstructError } from '@/client/rpc/rpc-error'
 import {
   RequestValidationFailedError,
   RPCConnectionFailedError,
+  SessionConnectUnavailableError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError
@@ -399,4 +400,18 @@ export async function mountBrowserFile(file: File): Promise<string> {
 /** Whether a close retired this connection: a call holding it must not send on it. */
 export function isConnectionRetired(rpc: RPC): boolean {
   return retiredConnections.has(rpc)
+}
+
+// A page cannot open the sockets another process's runtime listens on.
+function connectUnavailable(): never {
+  throw new SessionConnectUnavailableError('browser')
+}
+
+export const endpointCrypto = {
+  hmac: connectUnavailable,
+  randomBytes: connectUnavailable
+}
+
+export function openEndpointSocket(): Promise<never> {
+  return Promise.reject(new SessionConnectUnavailableError('browser'))
 }
