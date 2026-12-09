@@ -17,7 +17,7 @@ interface TtsFitCommon {
 }
 /**
  * The Core ML settings of the load a fit describes, as `createInstance` takes
- * them. Pocket takes none. `coreml.memoryBudgetBytes` asks the engine to drop
+ * them. Pocket takes none. `coremlMemoryBudgetBytes` asks the engine to drop
  * Core ML when only the ggml projection fits that budget, as the load would.
  */
 type TtsFitCoremlFields = CoremlFields;
@@ -38,8 +38,7 @@ export interface ParlerFitRequest extends TtsFitCommon, TtsFitCoremlFields {
     parlerModelPath: string;
     /** Match the Parler decoder-sidecar load policy. */
     coremlDecoder?: boolean;
-    /** Aliases of `coreml.computeUnits` and `coreml.use: 'require'`, as on a load. */
-    coremlComputeUnits?: string;
+    /** Alias of `coremlUse: 'require'`, as on a load. */
     coremlStrict?: boolean;
     descriptionTokens?: number;
     promptTokens?: number;
@@ -163,7 +162,7 @@ export interface TtsFitCoreml {
     /** The ggml-only verdict, i.e. `status === 'fits'` without Core ML. */
     ggmlOnlyFits: boolean;
     /**
-     * `memory`: `coreml.memoryBudgetBytes` fits only the ggml projection, so
+     * `memory`: `coremlMemoryBudgetBytes` fits only the ggml projection, so
      * the load would turn Core ML off.
      */
     disabledReason?: string;
@@ -182,8 +181,8 @@ export interface TtsFitResult {
     coreml?: TtsFitCoreml;
 }
 /**
- * The request the native fitter reads: `useCoreML`, `coremlCacheDir` and the
- * `coreml` options (plus Parler's aliases) resolved into one `coreml` object,
+ * The request the native fitter reads: the `coreml` switch and the `coreml*`
+ * keys (plus Parler's `coremlStrict`) resolved into the keys a load passes,
  * the same mapping a load applies.
  */
 export declare function nativeFitRequest(request: TtsFitRequest): Record<string, unknown>;

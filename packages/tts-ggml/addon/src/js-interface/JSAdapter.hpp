@@ -80,7 +80,8 @@ public:
   moss::MossSpeechCall readMossSpeechCall(
       qvac_lib_inference_addon_cpp::js::Object job, js_env_t* env);
 
-  // Core ML options (Parler's coreml* keys and `coreml`) are per instance.
+  // Core ML options (the coreml* keys and Parler's coremlDecoder /
+  // coremlStrict) are per instance.
   void assertNoPerCallCoreml(
       qvac_lib_inference_addon_cpp::js::Object obj, js_env_t* env);
 

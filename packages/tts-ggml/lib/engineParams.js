@@ -19,7 +19,7 @@ function buildNativeParams(setup) {
         parameters.backend = setup.config.backend;
     const coreml = (0, coreml_1.resolveNativeCoreml)(setup.engineType, setup.settings, "configuration");
     if (coreml)
-        parameters.coreml = { ...coreml };
+        Object.assign(parameters, coreml);
     if (setup.engineType === engineIds_1.ENGINE_MOSS && setup.settings.nCtx !== undefined) {
         parameters.nCtx = setup.settings.nCtx;
     }

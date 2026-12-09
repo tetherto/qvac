@@ -13,7 +13,7 @@ import type {
   SynthesisSettings,
   TTSGgmlRuntimeConfig,
 } from "./engineSetup";
-import { COREML_KEYS, pickCoremlFields } from "./coreml";
+import { COREML_KEYS, pickCoremlFields, rejectUnknownCoremlKeys } from "./coreml";
 import { applyAudio8Reload } from "./engines/audio8";
 import { applyMossReload, assertMossReloadKeepsVoice, assertMossDurationTokens } from "./engines/moss";
 import { resolveFabricOptions, validateBackendOption } from "./fabricOptions";
@@ -90,12 +90,13 @@ function applyReloadableRuntimeConfig(
   }
 }
 
-// Each Core ML key given replaces the instance's value (`coreml` as a whole);
-// buildNativeParams validates the result, so a rejected one rolls back.
+// Each Core ML key given replaces the instance's value; buildNativeParams
+// validates the result, so a rejected one rolls back.
 function applyCoremlReload(
   setup: EngineSetup,
   newConfig: Record<string, unknown>,
 ): void {
+  rejectUnknownCoremlKeys(newConfig, "reload");
   const fields = pickCoremlFields(newConfig);
   for (const key of COREML_KEYS) {
     if (newConfig[key] !== undefined) {

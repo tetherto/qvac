@@ -1,8 +1,8 @@
 /**
  * Apple Core ML options shared by every engine except Pocket: validation, the
- * mapping of `useCoreML` / `coremlCacheDir` / `coreml` (plus Parler's legacy
- * keys) onto the one `coreml` object the native addon reads, and the status
- * and prewarm payloads.
+ * mapping of the `coreml` switch and the flat `coreml*` keys (plus Parler's
+ * `coremlStrict` alias) onto the resolved keys the native addon reads, and the
+ * status and prewarm payloads.
  */
 import { type EngineType } from "./engineIds";
 export declare const COREML_USE: readonly ["auto", "off", "require"];
@@ -16,8 +16,8 @@ export type CoremlWait = (typeof COREML_WAIT)[number];
 export type CoremlPrewarmScope = (typeof COREML_PREWARM)[number];
 export type CoremlComputeUnits = (typeof COREML_COMPUTE_UNITS)[number];
 /**
- * Advanced per-instance Core ML options. Every field is optional; an unset
- * field takes the engine's environment variable, then its default.
+ * Advanced per-instance Core ML options. Every key is optional; an unset key
+ * takes the engine's environment variable, then its default.
  */
 export interface CoremlRuntimeOptions {
     /**
@@ -25,72 +25,77 @@ export interface CoremlRuntimeOptions {
      * loaded, on ggml until then. `off`: ggml only. `require`: a stage whose
      * sidecar cannot serve a call fails the call instead of falling back.
      */
-    use?: CoremlUse;
+    coremlUse?: CoremlUse;
     /**
      * `background`: with a cache directory and no prebuilt sidecar next to the
      * GGUF, build the sidecar from the GGUF in the background (macOS 15+) and
      * run the stage on ggml until it is ready. `never`: no generation; prebuilt
-     * sidecars still load. Defaults from `useCoreML`.
+     * sidecars still load. Defaults from `coreml`.
      */
-    generate?: CoremlGenerate;
+    coremlGenerate?: CoremlGenerate;
     /**
      * `none` (macOS default): never block, apart from a short bounded wait for
      * a load this host finished quickly before. `construct`: `load()` waits
      * until the sidecars requested at construction are ready or failed. `call`
      * (iOS default): each synthesis waits for the sidecars it needs.
      */
-    wait?: CoremlWait;
-    /** Compute units for the Core ML stages; unset keeps each stage's own. */
-    computeUnits?: CoremlComputeUnits;
+    coremlWait?: CoremlWait;
+    /**
+     * Compute units for the Core ML stages; unset keeps each stage's own.
+     * Parler's decoder sidecar reads it too.
+     */
+    coremlComputeUnits?: CoremlComputeUnits;
     /**
      * Sidecars requested at construction: `none`, `minimal` (the engine's
      * minimal set), `predicted` (default: minimal, then each call requests what
      * it needs) or `all`.
      */
-    prewarm?: CoremlPrewarmScope;
-    /** Longest wait of a `use: 'require'` acquisition, in ms; unset waits without limit. */
-    strictWaitMs?: number;
+    coremlPrewarm?: CoremlPrewarmScope;
+    /** Longest wait of a `coremlUse: 'require'` acquisition, in ms; unset waits without limit. */
+    coremlStrictWaitMs?: number;
     /**
      * The budget `assessFit` was given, in bytes. With it the engine drops
      * Core ML for this instance when only the ggml projection fits the budget.
      */
-    memoryBudgetBytes?: number;
+    coremlMemoryBudgetBytes?: number;
 }
 /** The per-instance Core ML surface of `TTSGgmlOptions` and fit requests. */
-export interface CoremlFields {
+export interface CoremlFields extends CoremlRuntimeOptions {
     /**
-     * `true` turns on-device sidecar generation on: requires `coremlCacheDir`
-     * and defaults `coreml.generate` to `background`. Unset or `false`
-     * defaults `coreml.generate` to `never`. Either way a prebuilt sidecar next
-     * to the GGUF is still used.
+     * `true`: use Core ML. A prebuilt sidecar next to the GGUF is used, and a
+     * missing one is generated in the background into `coremlCache` (defaults
+     * `coremlGenerate` to `background`). `false`: ggml only (`coremlUse:
+     * 'off'`); prebuilt sidecars are ignored and nothing is generated or
+     * written to the cache. Unset: a prebuilt or already cached sidecar is
+     * used and nothing is generated.
      */
-    useCoreML?: boolean;
+    coreml?: boolean;
     /**
      * Where generated sidecars and warm-load hints are kept. Unset falls back
-     * to the `QVAC_COREML_CACHE_DIR` environment variable inside the engine.
+     * to the `QVAC_COREML_CACHE_DIR` environment variable inside the engine;
+     * with neither, nothing is generated.
      */
-    coremlCacheDir?: string;
-    coreml?: CoremlRuntimeOptions;
+    coremlCache?: string;
 }
-/** Parler's older keys, folded into the `coreml` object they alias. */
+/** Parler's older keys that stay beside the shared ones. */
 interface ParlerCoremlAliases {
-    coremlComputeUnits?: string;
+    coremlDecoder?: boolean;
     coremlStrict?: boolean;
 }
-/** What the native addon reads: the runtime options plus the cache directory. */
-export interface NativeCoremlOptions extends CoremlRuntimeOptions {
-    cacheDir?: string;
-}
-export declare const COREML_KEYS: readonly ["useCoreML", "coremlCacheDir", "coreml"];
+/** What the native addon reads: the resolved runtime options plus the cache directory. */
+export type NativeCoremlOptions = Omit<CoremlFields, "coreml">;
+export declare const COREML_KEYS: readonly ["coreml", "coremlCache", "coremlUse", "coremlGenerate", "coremlWait", "coremlComputeUnits", "coremlPrewarm", "coremlStrictWaitMs", "coremlMemoryBudgetBytes"];
+/** Rejects a misspelled flat `coreml*` key, which would otherwise be ignored silently. */
+export declare function rejectUnknownCoremlKeys(source: object, where: string): void;
 /**
- * The native `coreml` object for `engine`, or undefined for Pocket. Throws
- * on an invalid value, on a combination that contradicts itself, and on any
- * of these keys for Pocket.
+ * The resolved native Core ML keys for `engine`, or undefined for Pocket.
+ * Throws on an invalid value, on a combination that contradicts itself, and
+ * on any of these keys for Pocket.
  */
 export declare function resolveNativeCoreml(engine: EngineType, source: CoremlFields & ParlerCoremlAliases, where: string): NativeCoremlOptions | undefined;
 /** The Core ML options are per instance: set them in the constructor or reload(). */
 export declare function assertNoPerCallCoreml(source: object | null | undefined, where: string): void;
-/** Copies a settings object's Core ML fields, so later edits to the caller's object do not leak in. */
+/** Copies a settings object's Core ML fields, so they live apart from the caller's object. */
 export declare function pickCoremlFields(source: CoremlFields): CoremlFields;
 /** One Core ML stage function as `getCoremlStatus()` reports it (tts-cpp's JSON, unchanged). */
 export interface CoremlStageStatus {

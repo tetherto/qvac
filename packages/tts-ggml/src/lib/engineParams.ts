@@ -25,7 +25,7 @@ export function buildNativeParams(setup: EngineSetup): TTSConfigurationParams {
   assignFabricOptions(setup.settings, parameters);
   if (setup.config.backend !== undefined) parameters.backend = setup.config.backend;
   const coreml = resolveNativeCoreml(setup.engineType, setup.settings, "configuration");
-  if (coreml) parameters.coreml = { ...coreml };
+  if (coreml) Object.assign(parameters, coreml);
   if (setup.engineType === ENGINE_MOSS && setup.settings.nCtx !== undefined) {
     parameters.nCtx = setup.settings.nCtx;
   }

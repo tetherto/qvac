@@ -1,7 +1,9 @@
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -80,27 +82,27 @@ TEST(CoremlOptionsParse, EnumSpellingsMatchTheJsVocabulary) {
 TEST(CoremlOptionsParse, InvalidValuesRejectWithTheKeyInTheMessage) {
   CoremlOptionFields use;
   use.use = "automatic";
-  EXPECT_NE(errorOf(use).find("coreml.use"), std::string::npos);
+  EXPECT_NE(errorOf(use).find("coremlUse"), std::string::npos);
 
   CoremlOptionFields generate;
   generate.generate = "always";
-  EXPECT_NE(errorOf(generate).find("coreml.generate"), std::string::npos);
+  EXPECT_NE(errorOf(generate).find("coremlGenerate"), std::string::npos);
 
   CoremlOptionFields wait;
   wait.wait = "forever";
-  EXPECT_NE(errorOf(wait).find("coreml.wait"), std::string::npos);
+  EXPECT_NE(errorOf(wait).find("coremlWait"), std::string::npos);
 
   CoremlOptionFields prewarm;
   prewarm.prewarm = "some";
-  EXPECT_NE(errorOf(prewarm).find("coreml.prewarm"), std::string::npos);
+  EXPECT_NE(errorOf(prewarm).find("coremlPrewarm"), std::string::npos);
 
   CoremlOptionFields units;
   units.computeUnits = "ane";
-  EXPECT_NE(errorOf(units).find("coreml.computeUnits"), std::string::npos);
+  EXPECT_NE(errorOf(units).find("coremlComputeUnits"), std::string::npos);
 
   CoremlOptionFields emptyDir;
   emptyDir.cacheDir = "";
-  EXPECT_NE(errorOf(emptyDir).find("coreml.cacheDir"), std::string::npos);
+  EXPECT_NE(errorOf(emptyDir).find("coremlCache"), std::string::npos);
 
   EXPECT_THROW(parseCoremlPrewarm("all ", "scope"), StatusError);
 }
@@ -109,14 +111,14 @@ TEST(CoremlOptionsParse, CountsMustBeExactIntegersInRange) {
   for (const double bad : {-1.0, 0.5, 9007199254740992.0}) {
     CoremlOptionFields fields;
     fields.strictWaitMs = bad;
-    EXPECT_NE(errorOf(fields).find("coreml.strictWaitMs"), std::string::npos)
+    EXPECT_NE(errorOf(fields).find("coremlStrictWaitMs"), std::string::npos)
         << bad;
   }
   for (const double bad : {0.0, 1.5, -4.0}) {
     CoremlOptionFields fields;
     fields.memoryBudgetBytes = bad;
     EXPECT_NE(
-        errorOf(fields).find("coreml.memoryBudgetBytes"), std::string::npos)
+        errorOf(fields).find("coremlMemoryBudgetBytes"), std::string::npos)
         << bad;
   }
   CoremlOptionFields notFinite;
@@ -125,6 +127,23 @@ TEST(CoremlOptionsParse, CountsMustBeExactIntegersInRange) {
   CoremlOptionFields nan;
   nan.memoryBudgetBytes = std::numeric_limits<double>::quiet_NaN();
   EXPECT_THROW(toCoremlOptions(nan), StatusError);
+}
+
+TEST(CoremlOptionsParse, PerCallKeysCoverTheSwitchAndEveryResolvedKey) {
+  const std::set<std::string> keys(
+      std::begin(COREML_OPTION_KEYS), std::end(COREML_OPTION_KEYS));
+  EXPECT_EQ(
+      keys,
+      (std::set<std::string>{
+          "coreml",
+          "coremlCache",
+          "coremlUse",
+          "coremlGenerate",
+          "coremlWait",
+          "coremlComputeUnits",
+          "coremlPrewarm",
+          "coremlStrictWaitMs",
+          "coremlMemoryBudgetBytes"}));
 }
 
 struct OptionsWithCoreml {

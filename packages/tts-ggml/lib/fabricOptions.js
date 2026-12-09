@@ -8,7 +8,7 @@ const ENGINE_OPTION_KEYS = {
         "maxNewTokens", "textTemperature", "textTopP", "textTopK",
         "audioTemperature", "audioTopP", "audioTopK", "audioRepetitionPenalty",
     ],
-    parler: ["coremlDecoder", "coremlComputeUnits", "coremlStrict"],
+    parler: ["coremlDecoder", "coremlStrict"],
     supertonic: [
         "precision", "f16Attn", "f16Weights", "f16WeightsDenyList", "kvAttnType",
         "vulkanEnvOverrides", "voiceStyleTtl", "voiceStyleDp",
@@ -27,12 +27,6 @@ function validateOptionValue(key, value) {
     if (BOOLEAN_KEYS.has(key)) {
         if (typeof value !== "boolean")
             throw new Error(`${key} must be a boolean`);
-        return;
-    }
-    if (key === "coremlComputeUnits") {
-        if (!["all", "cpu_and_ane", "cpu_and_gpu", "cpu_only"].includes(value)) {
-            throw new Error("coremlComputeUnits must be all, cpu_and_ane, cpu_and_gpu or cpu_only");
-        }
         return;
     }
     if (key === "precision") {

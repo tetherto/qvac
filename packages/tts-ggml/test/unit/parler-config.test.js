@@ -151,7 +151,7 @@ test('parler Core ML: invalid values reject at construction and reload rolls bac
   t.alike(buildParlerParams(setup), before, 'later validation also rolls back Core ML changes')
 })
 
-test('parler Core ML: other engines reject constructor and reload options including false', (t) => {
+test('parler Core ML: other engines reject the Parler-only options including false', (t) => {
   for (const engine of [
     'chatterbox',
     'supertonic',
@@ -162,11 +162,8 @@ test('parler Core ML: other engines reject constructor and reload options includ
     'moss-speech',
     'pocket'
   ]) {
-    for (const fields of [
-      { coremlDecoder: false },
-      { coremlStrict: false },
-      { coremlComputeUnits: 'cpu_only' }
-    ]) {
+    // coremlComputeUnits is shared by every engine but Pocket (coreml-options.test.js).
+    for (const fields of [{ coremlDecoder: false }, { coremlStrict: false }]) {
       t.exception(() => resolveEngineSetup({ engine, ...fields }), /parler-only|does not support/)
       const setup = resolveEngineSetup({
         engine,

@@ -549,7 +549,7 @@ class TTSGgml {
      * engine's minimal set; `all`: every function; `none`: nothing) and, with
      * `wait`, resolves once every one of them is ready or failed. Null for
      * Pocket and for an engine whose pinned tts-cpp version has no prewarm
-     * entry point; its `coreml.prewarm` / `coreml.wait` construction options
+     * entry point; its `coremlPrewarm` / `coremlWait` construction options
      * still apply. Rejects while no model is loaded or a synthesis is running.
      */
     async coremlPrewarm(scope = "minimal", wait = false) {

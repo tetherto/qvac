@@ -1,8 +1,8 @@
 /**
  * Apple Core ML options shared by every engine except Pocket: validation, the
- * mapping of `useCoreML` / `coremlCacheDir` / `coreml` (plus Parler's legacy
- * keys) onto the one `coreml` object the native addon reads, and the status
- * and prewarm payloads.
+ * mapping of the `coreml` switch and the flat `coreml*` keys (plus Parler's
+ * `coremlStrict` alias) onto the resolved keys the native addon reads, and the
+ * status and prewarm payloads.
  */
 import { ENGINE_PARLER, ENGINE_POCKET, type EngineType } from "./engineIds";
 
@@ -24,8 +24,8 @@ export type CoremlPrewarmScope = (typeof COREML_PREWARM)[number];
 export type CoremlComputeUnits = (typeof COREML_COMPUTE_UNITS)[number];
 
 /**
- * Advanced per-instance Core ML options. Every field is optional; an unset
- * field takes the engine's environment variable, then its default.
+ * Advanced per-instance Core ML options. Every key is optional; an unset key
+ * takes the engine's environment variable, then its default.
  */
 export interface CoremlRuntimeOptions {
   /**
@@ -33,112 +33,143 @@ export interface CoremlRuntimeOptions {
    * loaded, on ggml until then. `off`: ggml only. `require`: a stage whose
    * sidecar cannot serve a call fails the call instead of falling back.
    */
-  use?: CoremlUse;
+  coremlUse?: CoremlUse;
   /**
    * `background`: with a cache directory and no prebuilt sidecar next to the
    * GGUF, build the sidecar from the GGUF in the background (macOS 15+) and
    * run the stage on ggml until it is ready. `never`: no generation; prebuilt
-   * sidecars still load. Defaults from `useCoreML`.
+   * sidecars still load. Defaults from `coreml`.
    */
-  generate?: CoremlGenerate;
+  coremlGenerate?: CoremlGenerate;
   /**
    * `none` (macOS default): never block, apart from a short bounded wait for
    * a load this host finished quickly before. `construct`: `load()` waits
    * until the sidecars requested at construction are ready or failed. `call`
    * (iOS default): each synthesis waits for the sidecars it needs.
    */
-  wait?: CoremlWait;
-  /** Compute units for the Core ML stages; unset keeps each stage's own. */
-  computeUnits?: CoremlComputeUnits;
+  coremlWait?: CoremlWait;
+  /**
+   * Compute units for the Core ML stages; unset keeps each stage's own.
+   * Parler's decoder sidecar reads it too.
+   */
+  coremlComputeUnits?: CoremlComputeUnits;
   /**
    * Sidecars requested at construction: `none`, `minimal` (the engine's
    * minimal set), `predicted` (default: minimal, then each call requests what
    * it needs) or `all`.
    */
-  prewarm?: CoremlPrewarmScope;
-  /** Longest wait of a `use: 'require'` acquisition, in ms; unset waits without limit. */
-  strictWaitMs?: number;
+  coremlPrewarm?: CoremlPrewarmScope;
+  /** Longest wait of a `coremlUse: 'require'` acquisition, in ms; unset waits without limit. */
+  coremlStrictWaitMs?: number;
   /**
    * The budget `assessFit` was given, in bytes. With it the engine drops
    * Core ML for this instance when only the ggml projection fits the budget.
    */
-  memoryBudgetBytes?: number;
+  coremlMemoryBudgetBytes?: number;
 }
 
 /** The per-instance Core ML surface of `TTSGgmlOptions` and fit requests. */
-export interface CoremlFields {
+export interface CoremlFields extends CoremlRuntimeOptions {
   /**
-   * `true` turns on-device sidecar generation on: requires `coremlCacheDir`
-   * and defaults `coreml.generate` to `background`. Unset or `false`
-   * defaults `coreml.generate` to `never`. Either way a prebuilt sidecar next
-   * to the GGUF is still used.
+   * `true`: use Core ML. A prebuilt sidecar next to the GGUF is used, and a
+   * missing one is generated in the background into `coremlCache` (defaults
+   * `coremlGenerate` to `background`). `false`: ggml only (`coremlUse:
+   * 'off'`); prebuilt sidecars are ignored and nothing is generated or
+   * written to the cache. Unset: a prebuilt or already cached sidecar is
+   * used and nothing is generated.
    */
-  useCoreML?: boolean;
+  coreml?: boolean;
   /**
    * Where generated sidecars and warm-load hints are kept. Unset falls back
-   * to the `QVAC_COREML_CACHE_DIR` environment variable inside the engine.
+   * to the `QVAC_COREML_CACHE_DIR` environment variable inside the engine;
+   * with neither, nothing is generated.
    */
-  coremlCacheDir?: string;
-  coreml?: CoremlRuntimeOptions;
+  coremlCache?: string;
 }
 
-/** Parler's older keys, folded into the `coreml` object they alias. */
+/** Parler's older keys that stay beside the shared ones. */
 interface ParlerCoremlAliases {
-  coremlComputeUnits?: string;
+  coremlDecoder?: boolean;
   coremlStrict?: boolean;
 }
 
-/** What the native addon reads: the runtime options plus the cache directory. */
-export interface NativeCoremlOptions extends CoremlRuntimeOptions {
-  cacheDir?: string;
-}
+/** What the native addon reads: the resolved runtime options plus the cache directory. */
+export type NativeCoremlOptions = Omit<CoremlFields, "coreml">;
 
-export const COREML_KEYS = ["useCoreML", "coremlCacheDir", "coreml"] as const;
+export const COREML_KEYS = [
+  "coreml",
+  "coremlCache",
+  "coremlUse",
+  "coremlGenerate",
+  "coremlWait",
+  "coremlComputeUnits",
+  "coremlPrewarm",
+  "coremlStrictWaitMs",
+  "coremlMemoryBudgetBytes",
+] as const;
 
 const RUNTIME_ENUMS: Record<string, readonly string[]> = {
-  use: COREML_USE,
-  generate: COREML_GENERATE,
-  wait: COREML_WAIT,
-  prewarm: COREML_PREWARM,
-  computeUnits: COREML_COMPUTE_UNITS,
+  coremlUse: COREML_USE,
+  coremlGenerate: COREML_GENERATE,
+  coremlWait: COREML_WAIT,
+  coremlComputeUnits: COREML_COMPUTE_UNITS,
+  coremlPrewarm: COREML_PREWARM,
 };
 const RUNTIME_COUNTS: Record<string, number> = {
-  strictWaitMs: 0,
-  memoryBudgetBytes: 1,
+  coremlStrictWaitMs: 0,
+  coremlMemoryBudgetBytes: 1,
 };
 
 function setKeys(source: Record<string, unknown>): string[] {
   return COREML_KEYS.filter((key) => source[key] !== undefined);
 }
 
-function validateRuntimeOptions(value: unknown, where: string): CoremlRuntimeOptions {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`tts-ggml: ${where}: coreml must be an object`);
+// Parler's own Core ML keys, validated with the Parler options.
+const PARLER_ONLY_KEYS: readonly string[] = ["coremlDecoder", "coremlStrict"];
+
+/** Rejects a misspelled flat `coreml*` key, which would otherwise be ignored silently. */
+export function rejectUnknownCoremlKeys(source: object, where: string): void {
+  const values = source as Record<string, unknown>;
+  for (const key of Object.keys(values)) {
+    if (
+      key.startsWith("coreml") &&
+      values[key] !== undefined &&
+      !(COREML_KEYS as readonly string[]).includes(key) &&
+      !PARLER_ONLY_KEYS.includes(key)
+    ) {
+      throw new Error(
+        `tts-ggml: ${where}: ${key} is not a Core ML option (${COREML_KEYS.join(", ")})`,
+      );
+    }
   }
+}
+
+function validateRuntimeOptions(
+  source: Record<string, unknown>,
+  where: string,
+): NativeCoremlOptions {
   const options: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, values] of Object.entries(RUNTIME_ENUMS)) {
+    const entry = source[key];
     if (entry === undefined) continue;
-    if (key in RUNTIME_ENUMS) {
-      if (!RUNTIME_ENUMS[key].includes(entry as string)) {
-        throw new Error(
-          `tts-ggml: ${where}: coreml.${key} must be one of ` +
-            RUNTIME_ENUMS[key].join(", "),
-        );
-      }
-    } else if (key in RUNTIME_COUNTS) {
-      if (
-        typeof entry !== "number" ||
-        !Number.isSafeInteger(entry) ||
-        entry < RUNTIME_COUNTS[key]
-      ) {
-        throw new Error(
-          `tts-ggml: ${where}: coreml.${key} must be an integer of at ` +
-            `least ${RUNTIME_COUNTS[key]}`,
-        );
-      }
-    } else {
-      const hint = key === "cacheDir" ? "; use coremlCacheDir" : "";
-      throw new Error(`tts-ggml: ${where}: coreml.${key} is not an option${hint}`);
+    if (!values.includes(entry as string)) {
+      throw new Error(
+        `tts-ggml: ${where}: ${key} must be one of ${values.join(", ")}`,
+      );
+    }
+    options[key] = entry;
+  }
+  for (const [key, minimum] of Object.entries(RUNTIME_COUNTS)) {
+    const entry = source[key];
+    if (entry === undefined) continue;
+    if (
+      typeof entry !== "number" ||
+      !Number.isSafeInteger(entry) ||
+      entry < minimum
+    ) {
+      throw new Error(
+        `tts-ggml: ${where}: ${key} must be an integer of at least ${minimum}`,
+      );
     }
     options[key] = entry;
   }
@@ -149,57 +180,70 @@ function conflict(where: string, left: string, right: string): Error {
   return new Error(`tts-ggml: ${where}: ${left} conflicts with ${right}`);
 }
 
-/** Parler's coremlComputeUnits / coremlStrict fill the fields they alias. */
-function foldParlerAliases(
+/**
+ * `coreml` (true / false / unset) onto `coremlUse` / `coremlGenerate`. An
+ * explicit key that contradicts the switch is an error.
+ */
+function applyCoremlSwitch(
+  options: NativeCoremlOptions,
+  fields: CoremlFields & ParlerCoremlAliases,
+  where: string,
+): void {
+  if (fields.coreml === true) {
+    if (options.coremlGenerate === "never") {
+      throw conflict(where, "coreml: true", "coremlGenerate 'never'");
+    }
+    if (options.coremlUse === "off") {
+      throw conflict(where, "coreml: true", "coremlUse 'off'");
+    }
+    options.coremlGenerate = "background";
+    return;
+  }
+  if (fields.coreml === false) {
+    if (options.coremlUse !== undefined && options.coremlUse !== "off") {
+      throw conflict(where, "coreml: false", `coremlUse '${options.coremlUse}'`);
+    }
+    if (options.coremlGenerate === "background") {
+      throw conflict(where, "coreml: false", "coremlGenerate 'background'");
+    }
+    // Parler's decoder sidecar does not follow coremlUse, so its switches
+    // must agree with ggml-only too.
+    for (const key of ["coremlStrict", "coremlDecoder"] as const) {
+      if (fields[key] === true) throw conflict(where, "coreml: false", `${key}: true`);
+    }
+    options.coremlUse = "off";
+    options.coremlGenerate = "never";
+    return;
+  }
+  // Unset: an explicit coremlGenerate still wins.
+  options.coremlGenerate ??= "never";
+}
+
+/** Parler's coremlStrict is an alias of coremlUse: 'require'. */
+function foldParlerStrict(
   options: NativeCoremlOptions,
   aliases: ParlerCoremlAliases,
   where: string,
 ): void {
-  const units = aliases.coremlComputeUnits;
-  if (units !== undefined) {
-    if (options.computeUnits !== undefined && options.computeUnits !== units) {
-      throw conflict(where, "coremlComputeUnits", "coreml.computeUnits");
+  const strict = aliases.coremlStrict;
+  if (strict === true) {
+    if (options.coremlUse !== undefined && options.coremlUse !== "require") {
+      throw conflict(where, "coremlStrict: true", `coremlUse '${options.coremlUse}'`);
     }
-    options.computeUnits = units as CoremlComputeUnits;
+    options.coremlUse = "require";
+  } else if (strict === false) {
+    if (options.coremlUse === "require") {
+      throw conflict(where, "coremlStrict: false", "coremlUse 'require'");
+    }
+    // false explicitly permits fallback; `off` (or coreml: false) keeps ggml.
+    options.coremlUse ??= "auto";
   }
-  if (aliases.coremlStrict !== undefined) {
-    const use: CoremlUse = aliases.coremlStrict ? "require" : "auto";
-    if (options.use !== undefined && options.use !== use) {
-      throw conflict(where, "coremlStrict", "coreml.use");
-    }
-    options.use = use;
-  }
-}
-
-function applyUseCoreML(
-  options: NativeCoremlOptions,
-  fields: CoremlFields,
-  where: string,
-): void {
-  if (fields.useCoreML === true) {
-    if (fields.coremlCacheDir === undefined) {
-      throw new Error(`tts-ggml: ${where}: useCoreML requires coremlCacheDir`);
-    }
-    if (options.generate === "never") {
-      throw conflict(where, "useCoreML: true", "coreml.generate 'never'");
-    }
-    if (options.use === "off") {
-      throw conflict(where, "useCoreML: true", "coreml.use 'off'");
-    }
-    options.generate = "background";
-    return;
-  }
-  if (fields.useCoreML === false && options.generate === "background") {
-    throw conflict(where, "useCoreML: false", "coreml.generate 'background'");
-  }
-  // Unset: an explicit coreml.generate still wins.
-  options.generate ??= "never";
 }
 
 /**
- * The native `coreml` object for `engine`, or undefined for Pocket. Throws
- * on an invalid value, on a combination that contradicts itself, and on any
- * of these keys for Pocket.
+ * The resolved native Core ML keys for `engine`, or undefined for Pocket.
+ * Throws on an invalid value, on a combination that contradicts itself, and
+ * on any of these keys for Pocket.
  */
 export function resolveNativeCoreml(
   engine: EngineType,
@@ -216,20 +260,29 @@ export function resolveNativeCoreml(
     }
     return undefined;
   }
-  if (source.useCoreML !== undefined && typeof source.useCoreML !== "boolean") {
-    throw new Error(`tts-ggml: ${where}: useCoreML must be a boolean`);
+  rejectUnknownCoremlKeys(values, where);
+  if (source.coreml !== undefined && typeof source.coreml !== "boolean") {
+    const hint =
+      source.coreml !== null && typeof source.coreml === "object"
+        ? "; the advanced options are flat keys (coremlUse, coremlWait, ...)"
+        : "";
+    throw new Error(`tts-ggml: ${where}: coreml must be a boolean${hint}`);
   }
   if (
-    source.coremlCacheDir !== undefined &&
-    (typeof source.coremlCacheDir !== "string" || source.coremlCacheDir.length === 0)
+    source.coremlCache !== undefined &&
+    (typeof source.coremlCache !== "string" || source.coremlCache.length === 0)
   ) {
-    throw new Error(`tts-ggml: ${where}: coremlCacheDir must be a non-empty string`);
+    throw new Error(`tts-ggml: ${where}: coremlCache must be a non-empty string`);
   }
-  const options: NativeCoremlOptions =
-    source.coreml === undefined ? {} : { ...validateRuntimeOptions(source.coreml, where) };
-  if (engine === ENGINE_PARLER) foldParlerAliases(options, source, where);
-  applyUseCoreML(options, source, where);
-  if (source.coremlCacheDir !== undefined) options.cacheDir = source.coremlCacheDir;
+  const options = validateRuntimeOptions(values, where);
+  applyCoremlSwitch(options, source, where);
+  if (engine === ENGINE_PARLER) foldParlerStrict(options, source, where);
+  // ggml only: the other keys are validated but not sent. Nothing is written
+  // to the cache, and a memory budget would still make an engine run a fit.
+  if (source.coreml === false) {
+    return { coremlUse: "off", coremlGenerate: "never" };
+  }
+  if (source.coremlCache !== undefined) options.coremlCache = source.coremlCache;
   return options;
 }
 
@@ -248,20 +301,11 @@ export function assertNoPerCallCoreml(
   }
 }
 
-/** Copies a settings object's Core ML fields, so later edits to the caller's object do not leak in. */
+/** Copies a settings object's Core ML fields, so they live apart from the caller's object. */
 export function pickCoremlFields(source: CoremlFields): CoremlFields {
-  return {
-    useCoreML: source.useCoreML,
-    coremlCacheDir: source.coremlCacheDir,
-    // Only a plain object is copied; anything else stays as given, so
-    // validation still sees (and rejects) it.
-    coreml:
-      source.coreml !== null &&
-      typeof source.coreml === "object" &&
-      !Array.isArray(source.coreml)
-        ? { ...source.coreml }
-        : source.coreml,
-  };
+  const fields: Record<string, unknown> = {};
+  for (const key of COREML_KEYS) fields[key] = source[key];
+  return fields;
 }
 
 /** One Core ML stage function as `getCoremlStatus()` reports it (tts-cpp's JSON, unchanged). */

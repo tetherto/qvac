@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -11,10 +12,23 @@
 
 namespace qvac::ttsggml {
 
-// The `coreml` object of a createInstance, reload or assessFit configuration,
-// as JSAdapter reads it: each field is unset when its key is absent. The JS
-// wrapper builds this object from `useCoreML`, `coremlCacheDir` and the
-// user's `coreml` options, so the names are the native ones.
+// The Core ML keys of a createInstance, reload or assessFit configuration.
+// The JS wrapper resolves the `coreml` switch into coremlUse / coremlGenerate
+// and passes the other keys as given; none of them is accepted per call.
+inline constexpr std::array<const char*, 9> COREML_OPTION_KEYS = {
+    "coreml",
+    "coremlCache",
+    "coremlUse",
+    "coremlGenerate",
+    "coremlWait",
+    "coremlComputeUnits",
+    "coremlPrewarm",
+    "coremlStrictWaitMs",
+    "coremlMemoryBudgetBytes",
+};
+
+// The resolved coreml* keys as JSAdapter reads them: each field is unset when
+// its key is absent.
 struct CoremlOptionFields {
   std::optional<std::string> use;
   std::optional<std::string> generate;
@@ -40,7 +54,7 @@ inline int64_t wholeNumber(double value, const char* key, double minimum) {
   if (!std::isfinite(value) || std::trunc(value) != value || value < minimum ||
       value > MAX_EXACT_INTEGER) {
     invalid(
-        std::string("coreml.") + key + " must be an integer from " +
+        std::string(key) + " must be an integer from " +
         std::to_string(static_cast<int64_t>(minimum)) +
         " to Number.MAX_SAFE_INTEGER");
   }
@@ -57,7 +71,7 @@ inline tts_cpp::CoremlOptions::Use parseCoremlUse(const std::string& value) {
     return Use::off;
   if (value == "require")
     return Use::require;
-  coreml_parse::invalid("coreml.use must be auto, off or require");
+  coreml_parse::invalid("coremlUse must be auto, off or require");
 }
 
 inline tts_cpp::CoremlOptions::Generate
@@ -67,7 +81,7 @@ parseCoremlGenerate(const std::string& value) {
     return Generate::never;
   if (value == "background")
     return Generate::background;
-  coreml_parse::invalid("coreml.generate must be never or background");
+  coreml_parse::invalid("coremlGenerate must be never or background");
 }
 
 inline tts_cpp::CoremlOptions::Wait parseCoremlWait(const std::string& value) {
@@ -78,7 +92,7 @@ inline tts_cpp::CoremlOptions::Wait parseCoremlWait(const std::string& value) {
     return Wait::construct;
   if (value == "call")
     return Wait::call;
-  coreml_parse::invalid("coreml.wait must be none, construct or call");
+  coreml_parse::invalid("coremlWait must be none, construct or call");
 }
 
 // Also the scope of coremlPrewarm(), hence the key is a parameter.
@@ -103,7 +117,7 @@ inline std::string parseCoremlComputeUnits(const std::string& value) {
     return value;
   }
   coreml_parse::invalid(
-      "coreml.computeUnits must be all, cpu_and_ane, cpu_and_gpu or cpu_only");
+      "coremlComputeUnits must be all, cpu_and_ane, cpu_and_gpu or cpu_only");
 }
 
 // Validates every field and converts it to tts-cpp's CoremlOptions. An absent
@@ -118,22 +132,22 @@ toCoremlOptions(const CoremlOptionFields& fields) {
   if (fields.wait)
     options.wait = parseCoremlWait(*fields.wait);
   if (fields.prewarm)
-    options.prewarm = parseCoremlPrewarm(*fields.prewarm, "coreml.prewarm");
+    options.prewarm = parseCoremlPrewarm(*fields.prewarm, "coremlPrewarm");
   if (fields.cacheDir) {
     // An explicit empty directory would also hide QVAC_COREML_CACHE_DIR.
     if (fields.cacheDir->empty())
-      coreml_parse::invalid("coreml.cacheDir must not be empty");
+      coreml_parse::invalid("coremlCache must not be empty");
     options.cache_dir = *fields.cacheDir;
   }
   if (fields.computeUnits)
     options.compute_units = parseCoremlComputeUnits(*fields.computeUnits);
   if (fields.strictWaitMs) {
-    options.strict_wait_ms =
-        coreml_parse::wholeNumber(*fields.strictWaitMs, "strictWaitMs", 0);
+    options.strict_wait_ms = coreml_parse::wholeNumber(
+        *fields.strictWaitMs, "coremlStrictWaitMs", 0);
   }
   if (fields.memoryBudgetBytes) {
     options.memory_budget_bytes = coreml_parse::wholeNumber(
-        *fields.memoryBudgetBytes, "memoryBudgetBytes", 1);
+        *fields.memoryBudgetBytes, "coremlMemoryBudgetBytes", 1);
   }
   return options;
 }

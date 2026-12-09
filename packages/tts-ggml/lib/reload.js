@@ -62,9 +62,10 @@ function applyReloadableRuntimeConfig(setup, newConfig) {
         (0, moss_1.assertMossDurationTokens)(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
     }
 }
-// Each Core ML key given replaces the instance's value (`coreml` as a whole);
-// buildNativeParams validates the result, so a rejected one rolls back.
+// Each Core ML key given replaces the instance's value; buildNativeParams
+// validates the result, so a rejected one rolls back.
 function applyCoremlReload(setup, newConfig) {
+    (0, coreml_1.rejectUnknownCoremlKeys)(newConfig, "reload");
     const fields = (0, coreml_1.pickCoremlFields)(newConfig);
     for (const key of coreml_1.COREML_KEYS) {
         if (newConfig[key] !== undefined) {

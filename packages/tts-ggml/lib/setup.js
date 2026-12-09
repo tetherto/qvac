@@ -171,6 +171,7 @@ function resolvePocketSetup(files, options, config) {
 }
 /** Resolve and validate everything the constructor derives from `options`. */
 function resolveEngineSetup(options) {
+    (0, coreml_1.rejectUnknownCoremlKeys)(options, "constructor");
     const files = (0, modelFiles_1.normalizeGgmlFiles)(options.files || {});
     const config = { ...(options.config || {}) };
     const outputSampleRate = validateOutputSampleRate(config.outputSampleRate);

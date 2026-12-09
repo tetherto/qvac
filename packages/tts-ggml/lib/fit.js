@@ -6,8 +6,8 @@ const coreml_1 = require("./coreml");
 const engineIds_1 = require("./engineIds");
 const fabricOptions_1 = require("./fabricOptions");
 /**
- * The request the native fitter reads: `useCoreML`, `coremlCacheDir` and the
- * `coreml` options (plus Parler's aliases) resolved into one `coreml` object,
+ * The request the native fitter reads: the `coreml` switch and the `coreml*`
+ * keys (plus Parler's `coremlStrict`) resolved into the keys a load passes,
  * the same mapping a load applies.
  */
 function nativeFitRequest(request) {
@@ -21,7 +21,7 @@ function nativeFitRequest(request) {
     for (const key of coreml_1.COREML_KEYS)
         delete native[key];
     if (coreml !== undefined)
-        native.coreml = coreml;
+        Object.assign(native, coreml);
     return native;
 }
 /**

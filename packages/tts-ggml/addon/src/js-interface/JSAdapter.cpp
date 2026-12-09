@@ -147,8 +147,7 @@ readCoremlString(js::Object obj, js_env_t* env, const char* key) {
     return std::nullopt;
   if (!js::is<js::String>(env, raw)) {
     throw qvac_errors::StatusError(
-        general_error::InvalidArgument,
-        std::string("coreml.") + key + " must be a string");
+        general_error::InvalidArgument, std::string(key) + " must be a string");
   }
   return js::String::fromValue(raw).as<std::string>(env);
 }
@@ -160,46 +159,38 @@ readCoremlNumber(js::Object obj, js_env_t* env, const char* key) {
     return std::nullopt;
   if (!js::is<js::Number>(env, raw)) {
     throw qvac_errors::StatusError(
-        general_error::InvalidArgument,
-        std::string("coreml.") + key + " must be a number");
+        general_error::InvalidArgument, std::string(key) + " must be a number");
   }
   return js::Number::fromValue(raw).as<double>(env);
 }
 
-// The `coreml` object the JS wrapper resolves from useCoreML, coremlCacheDir
-// and the user's coreml options; absent leaves every field unset.
+// The coreml* keys the JS wrapper resolves from the `coreml` switch and the
+// caller's coreml* options; an absent key leaves its field unset.
 tts_cpp::CoremlOptions readCoremlOptions(js::Object params, js_env_t* env) {
-  js_value_t* raw = params.getProperty(env, "coreml");
-  if (js::is<js::Undefined>(env, raw))
-    return {};
-  if (js::is<js::Null>(env, raw) || !js::is<js::Object>(env, raw) ||
-      js::is<js::Array>(env, raw)) {
-    throw qvac_errors::StatusError(
-        general_error::InvalidArgument, "coreml must be an object");
-  }
-  const auto obj = js::Object::fromValue(raw);
   CoremlOptionFields fields;
-  fields.use = readCoremlString(obj, env, "use");
-  fields.generate = readCoremlString(obj, env, "generate");
-  fields.wait = readCoremlString(obj, env, "wait");
-  fields.prewarm = readCoremlString(obj, env, "prewarm");
-  fields.cacheDir = readCoremlString(obj, env, "cacheDir");
-  fields.computeUnits = readCoremlString(obj, env, "computeUnits");
-  fields.strictWaitMs = readCoremlNumber(obj, env, "strictWaitMs");
-  fields.memoryBudgetBytes = readCoremlNumber(obj, env, "memoryBudgetBytes");
+  fields.use = readCoremlString(params, env, "coremlUse");
+  fields.generate = readCoremlString(params, env, "coremlGenerate");
+  fields.wait = readCoremlString(params, env, "coremlWait");
+  fields.prewarm = readCoremlString(params, env, "coremlPrewarm");
+  fields.cacheDir = readCoremlString(params, env, "coremlCache");
+  fields.computeUnits = readCoremlString(params, env, "coremlComputeUnits");
+  fields.strictWaitMs = readCoremlNumber(params, env, "coremlStrictWaitMs");
+  fields.memoryBudgetBytes =
+      readCoremlNumber(params, env, "coremlMemoryBudgetBytes");
   return toCoremlOptions(fields);
 }
 
 void assertNoCoreml(js::Object obj, js_env_t* env, const char* message) {
-  if (!js::is<js::Undefined>(env, obj.getProperty(env, "coreml"))) {
-    throw qvac_errors::StatusError(
-        general_error::InvalidArgument, std::string("coreml") + message);
+  for (const char* key : COREML_OPTION_KEYS) {
+    if (!js::is<js::Undefined>(env, obj.getProperty(env, key))) {
+      throw qvac_errors::StatusError(
+          general_error::InvalidArgument, std::string(key) + message);
+    }
   }
 }
 
 void assertNoParlerCoreml(js::Object obj, js_env_t* env, const char* message) {
-  for (const char* key :
-       {"coremlDecoder", "coremlComputeUnits", "coremlStrict"}) {
+  for (const char* key : {"coremlDecoder", "coremlStrict"}) {
     if (!js::is<js::Undefined>(env, obj.getProperty(env, key))) {
       throw qvac_errors::StatusError(
           general_error::InvalidArgument, std::string(key) + message);

@@ -762,7 +762,7 @@ std::optional<std::string> ParlerModel::coremlStatusJson() const {
 }
 
 // The pinned Parler engine has no coreml_prewarm(); its construction group
-// (coreml.prewarm / coreml.wait) is the only way to request the DAC early.
+// (coremlPrewarm / coremlWait) is the only way to request the DAC early.
 std::optional<std::string> ParlerModel::coremlPrewarmJson(
     tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
   return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
