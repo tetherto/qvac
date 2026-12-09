@@ -434,10 +434,11 @@ None of these jobs is a required check.
 `packages/*/package.json` (the merge of the release PR, which bumps the
 versions), `packages/*/docs/users/**` or `packages/*/examples/**` (the paths
 versions files declare); or manual dispatch from `main` with the branch name.
-The push runs `docs-release-pushed.yml`, which holds those filters and no
-permission, and the pin workflow runs on its completion (`workflow_run`). A
-push runs the copy of a workflow that the pushed branch carries, while a
-`workflow_run` always runs `main`'s copy, as `main`. The `docs-objects`
+The push runs `docs-release-pushed.yml`, which holds those filters and
+dispatches the pin workflow on `main` (`gh workflow run --ref main`), the way
+`pr-build-test.yml` starts Merge Guard. A push runs the copy of a workflow that
+the pushed branch carries, while a dispatch on `main` runs `main`'s copy, as
+`main`. The `docs-objects`
 environment, which holds the bucket keys, deploys only to `main`, so no
 workflow a branch can edit ever receives them. A dispatch from any other ref
 fails at once.

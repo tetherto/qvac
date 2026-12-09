@@ -4,13 +4,14 @@ name: Docs Release Pushed
 # reaches a release branch: the release PR (a version bump), a documentation
 # fix, or a change to an example a line's pages import.
 #
-# It does nothing else, and holds no permission and no secret. A push runs the
-# copy of a workflow that the pushed branch carries, and anyone with write
-# access can create a `release-*` branch, so the pin workflow does not run on
-# the push itself: it runs on this workflow's completion (`workflow_run`),
-# which always runs main's copy, as main. The `docs-objects` environment
-# deploys only to main, so the bucket keys never reach a workflow that a
-# branch can edit.
+# It does nothing else, and holds no secret. A push runs the copy of a workflow
+# that the pushed branch carries, and anyone with write access can create a
+# `release-*` branch, so the pin workflow does not run on the push itself: this
+# workflow dispatches it on main, the way pr-build-test.yml starts Merge Guard.
+# A dispatch on main runs main's copy, as main, and the `docs-objects`
+# environment deploys only to main, so the bucket keys never reach a workflow
+# that a branch can edit. An edited copy of this file can only start main's pin
+# workflow, which anyone with write access can already do by hand.
 
 on:
   push:
@@ -31,9 +32,13 @@ jobs:
   pushed:
     name: Release branch pushed
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
     steps:
-      - name: Hand the push to the pin workflow
+      - name: Start the pin workflow on main
         env:
+          GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-        run: echo "docs-pin-update.yml pins ${BRANCH} at ${SHA} once this run completes."
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run docs-pin-update.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f branch="$BRANCH"

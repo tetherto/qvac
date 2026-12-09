@@ -897,10 +897,6 @@ const FORK_CI_EXEMPT = new Map([
     ".github/workflows/pr-gate-merge.yml",
     "Checks out only the default branch's rules and evaluator; reads job results and posts a status via the API only.",
   ],
-  [
-    ".github/workflows/docs-pin-update.yml",
-    "Started only by docs-release-pushed.yml, a push to a release-* branch of this repository (head repository checked), never by a pull request. Unlike the entries above it builds the release branch's content, in a job with no secret, a read-only token and no cache; the jobs holding the bucket keys and a write token run only the default branch's scripts.",
-  ],
 ]);
 
 function forkCiTargets() {
@@ -1882,7 +1878,6 @@ const ADVISORY_WORKFLOWS = new Map([
   ["bare-majors.yml", "Reports bare majors behind latest; advisory by design."],
   ["bare-toolchain.yml", "Exercises a bare toolchain lock bump on every OS."],
   ["check-approvals.yml", "Posts Check Approvals, which the ruleset requires on its own."],
-  ["docs-pin-update.yml", "Pins documentation lines from a release-branch push (workflow_run of docs-release-pushed.yml); not a PR check."],
   ["docs-website-health-check.yml", "Probes the published docs site."],
   ["docs-website-pr-checks.yml", "Builds the docs website."],
   ["gate-selftest.yml", "Self-tests the prebuild symbol gate."],
