@@ -2,6 +2,7 @@ import test from 'brittle'
 import Buffer from 'bare-buffer'
 import fs, { hydrate, mountFile } from '@/browser/fs'
 import { resolveMediaContent } from '@/browser/media-content'
+import { processLiveness } from '@/browser/liveness'
 
 class FakeBlob {
   protected readonly bytes: Uint8Array
@@ -135,6 +136,19 @@ const root = new FakeDirectory()
 const qvac = await root.getDirectoryHandle('.qvac', { create: true })
 const existing = await qvac.getFileHandle('config.json', { create: true })
 existing.bytes = encode('{"cached":true}')
+// Bare has no Web Crypto, which the browser pid is drawn from. Lend it only for
+// the call, so other suites in this process keep their own request ids.
+function withWebCrypto<T>(fn: () => T): T {
+  const scope = globalThis as { crypto?: unknown }
+  const saved = scope.crypto
+  scope.crypto = { randomUUID: () => '00000001-0000-4000-8000-000000000000' }
+  try {
+    return fn()
+  } finally {
+    if (saved === undefined) delete scope.crypto
+    else scope.crypto = saved
+  }
+}
 let getDirectoryCalls = 0
 let failNextGetDirectory = true
 ;(globalThis as { navigator?: unknown }).navigator = {
@@ -448,6 +462,29 @@ test('promise calls see files added to OPFS after the index was loaded', async (
   t.is((await fs.promises.stat('/.qvac/local/picked.gguf')).size, 12)
   local.children.delete('picked.gguf')
   await t.exception(fs.promises.stat('/.qvac/local/picked.gguf'), /ENOENT/)
+})
+
+test('fit liveness lists fit markers other workers added or removed after hydration, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  const fitDir = await qvacDir.getDirectoryHandle('model-fit', { create: true })
+  for (let run = 0; run < 20; run++) {
+    const name = `key.${1000 + run}.running`
+    const marker = await fitDir.getFileHandle(name, { create: true })
+    marker.bytes = encode('')
+    t.absent(fs.existsSync(`/.qvac/model-fit/${name}`), `run ${run}: not in the index yet`)
+    await withWebCrypto(() => processLiveness('/.qvac/model-fit'))
+    t.ok(
+      fs.existsSync(`/.qvac/model-fit/${name}`),
+      `run ${run}: a marker added elsewhere is listed`
+    )
+
+    fitDir.children.delete(name)
+    await withWebCrypto(() => processLiveness('/.qvac/model-fit'))
+    t.absent(
+      fs.existsSync(`/.qvac/model-fit/${name}`),
+      `run ${run}: a marker removed elsewhere is gone`
+    )
+  }
 })
 
 test('force-rm deletes cache directories created by another worker after hydration', async (t) => {

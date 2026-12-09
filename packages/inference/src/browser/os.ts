@@ -24,8 +24,23 @@ export function tmpdir(): string {
   return '/tmp'
 }
 
+let current: number | undefined
+
+export function processLockName(id: number): string {
+  return `qvac-process-${id}`
+}
+
+// A worker has no process id, so each one picks its own and holds a Web Lock
+// named after it until it ends, which tells other workers it is alive.
 export function pid(): number {
-  return 1
+  if (current === undefined) {
+    const id = Number.parseInt(browser.crypto.randomUUID().replace(/-/g, '').slice(0, 12), 16)
+    current = id
+    void browser.navigator.locks
+      ?.request(processLockName(id), {}, () => new Promise<void>(() => {}))
+      .catch(() => {})
+  }
+  return current
 }
 
 export function kill(): never {

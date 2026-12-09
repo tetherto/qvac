@@ -193,6 +193,7 @@
     "./dist/handlers/load-model/safe-fetch.js": "./dist/browser/safe-fetch.js",
     "./dist/handlers/load-model/download-lock.js": "./dist/browser/download-lock.js",
     "./dist/runtime/cache-lock.js": "./dist/browser/cache-lock.js",
+    "./dist/model-fit/run/liveness.js": "./dist/browser/liveness.js",
     "./dist/runtime/registry-client.js": "./dist/browser/registry-client.js",
     "./dist/resources/native.js": "./dist/browser/resources.js",
     "./dist/handlers/load-model/registry.js": "./dist/browser/registry.js",

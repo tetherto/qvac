@@ -90,6 +90,7 @@ export interface BrowserGlobals {
         options: LockOptions,
         callback: (lock: Lock | null) => Promise<void> | undefined
       ): Promise<void>
+      query(): Promise<{ held?: Lock[]; pending?: Lock[] }>
     }
     /** Approximate device memory in GiB; Chromium only, capped at 8. */
     deviceMemory?: number
