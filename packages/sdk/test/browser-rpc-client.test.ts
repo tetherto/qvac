@@ -32,6 +32,7 @@ class FakeWorker extends EventTarget {
   private workerMessageListener: ((event: MessageEvent) => void) | undefined
   private readonly closeDelayMs: number
   private closeFailures: number
+  private closeTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor() {
     super()
@@ -149,13 +150,15 @@ class FakeWorker extends EventTarget {
           })
         )
       }
-      if (this.closeDelayMs > 0) setTimeout(acknowledge, this.closeDelayMs)
+      if (this.closeDelayMs > 0) this.closeTimer = setTimeout(acknowledge, this.closeDelayMs)
       else queueMicrotask(acknowledge)
     }
   }
 
   terminate(): void {
     this.terminated = true
+    // A terminated worker never answers; its pending reply must not keep the test alive.
+    clearTimeout(this.closeTimer)
   }
 
   crash(): Event {

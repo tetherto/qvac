@@ -203,9 +203,11 @@ async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
   })
 }
 
-async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenerator<T> {
+async function* iterateWithLifeSignal<T>(
+  source: AsyncGenerator<T>,
   // Null on Bare-direct and before the worker starts.
-  const lifeSignal = getWorkerLifeSignal()
+  lifeSignal: AbortSignal | null = getWorkerLifeSignal()
+): AsyncGenerator<T> {
   if (!lifeSignal) {
     yield* source
     return
@@ -736,8 +738,8 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
-function withLifeSignalDuplex(raw: DuplexReadable): DuplexReadable {
-  const generator = iterateWithLifeSignal(toAsyncGenerator(raw))
+function withLifeSignalDuplex(raw: DuplexReadable, lifeSignal: AbortSignal | null): DuplexReadable {
+  const generator = iterateWithLifeSignal(toAsyncGenerator(raw), lifeSignal)
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
@@ -775,11 +777,17 @@ async function duplexBase<T extends Request>(
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
     : parsedRequest
   const payload = JSON.stringify(payloadObj)
+  // Taken before the session opens: a close or crash meanwhile ends it. With no
+  // worker then, the session's own worker is the one it answers to.
+  const lifeSignal = getWorkerLifeSignal()
   const sessionPromise = createDuplexSession(payload, getNextCommandId())
   const session = await withTimeout(sessionPromise, timeout)
   return {
     requestStream: session.requestStream,
-    responseStream: withLifeSignalDuplex(session.responseStream as DuplexReadable)
+    responseStream: withLifeSignalDuplex(
+      session.responseStream as DuplexReadable,
+      lifeSignal ?? getWorkerLifeSignal()
+    )
   }
 }
 
@@ -794,6 +802,9 @@ async function duplexProfiled<T extends Request>(
   const timings = createClientStreamTimings(profileId, requestType)
 
   let session: Awaited<ReturnType<typeof createDuplexSession>>
+  // Taken before the session opens: a close or crash meanwhile ends it. With no
+  // worker then, the session's own worker is the one it answers to.
+  const lifeSignal = getWorkerLifeSignal()
 
   try {
     const zodStart = nowMs()
@@ -825,7 +836,10 @@ async function duplexProfiled<T extends Request>(
 
   let profilingMeta: ReturnType<typeof extractProfilingMeta> = undefined
 
-  const rawReadable = withLifeSignalDuplex(session.responseStream as DuplexReadable)
+  const rawReadable = withLifeSignalDuplex(
+    session.responseStream as DuplexReadable,
+    lifeSignal ?? getWorkerLifeSignal()
+  )
 
   async function* profiledResponseStream(): AsyncGenerator<string> {
     let lineBuffer = ''
