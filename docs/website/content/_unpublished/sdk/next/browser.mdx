@@ -63,3 +63,4 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 - A download interrupted by closing the tab restarts from the beginning.
 - A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that answers with the whole compressed file, or a slice of it, fails the download.
 - Each load of a cached registry model checks the whole file's checksum again.
+- `deleteCache` checks a model's files one group at a time. If a group it shares with a model loaded in another tab, such as a projection file, is refused, the groups checked before it are already removed.
