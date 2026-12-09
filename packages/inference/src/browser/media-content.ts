@@ -15,10 +15,12 @@ async function readBytes(path: string): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer())
 }
 
-// Files are read one at a time, and each file once per request however often
-// it is referenced, so a request holds at most one read in flight.
-export async function resolveMediaContent<T>(prompt: T): Promise<T> {
-  const reads = new Map<string, Uint8Array>()
+// Files are read one at a time, and each file once however often it is
+// referenced in the prompts that share `reads`, such as one batch.
+export async function resolveMediaContent<T>(
+  prompt: T,
+  reads = new Map<string, Uint8Array>()
+): Promise<T> {
   async function withBytes<M extends MediaCarrier>(item: M): Promise<M> {
     if (item.type !== 'media' || typeof item.content !== 'string') return item
     const path = normalize(item.content)
@@ -41,4 +43,16 @@ export async function resolveMediaContent<T>(prompt: T): Promise<T> {
     resolved.push({ ...message, content })
   }
   return resolved as T
+}
+
+/** A batch's prompts, one after another, reading each file once for the whole batch. */
+export async function resolveBatchMediaContent<T extends { prompt: unknown }>(
+  prompts: T[]
+): Promise<T[]> {
+  const reads = new Map<string, Uint8Array>()
+  const resolved: T[] = []
+  for (const prompt of prompts) {
+    resolved.push({ ...prompt, prompt: await resolveMediaContent(prompt.prompt, reads) })
+  }
+  return resolved
 }

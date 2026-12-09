@@ -3,3 +3,9 @@
 export async function resolveMediaContent<T>(prompt: T): Promise<T> {
   return prompt
 }
+
+export async function resolveBatchMediaContent<T extends { prompt: unknown }>(
+  prompts: T[]
+): Promise<T[]> {
+  return prompts
+}

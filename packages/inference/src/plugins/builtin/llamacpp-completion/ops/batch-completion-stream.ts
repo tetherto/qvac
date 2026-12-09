@@ -23,7 +23,7 @@ import {
 import { normalizeCompletionStats } from '@/plugins/builtin/llamacpp-completion/ops/completion-stats'
 import { prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool, type DeferredResolution } from '@/utils/tools/defer'
-import { resolveMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
+import { resolveBatchMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 
 const logger = getEngineLogger()
 
@@ -85,12 +85,7 @@ async function runBatchModel(
     prompts: AddonBatchPrompt[]
   ) => Promise<AddonBatchResponse>
 
-  const resolved = await Promise.all(
-    prompts.map(async (prompt) => ({
-      ...prompt,
-      prompt: await resolveMediaContent(prompt.prompt)
-    }))
-  )
+  const resolved = await resolveBatchMediaContent(prompts)
   // A cancel that lands while the browser reads media files must stop here.
   if (signal.aborted) throw new Error('The request was cancelled before the model ran')
   return run(resolved)
