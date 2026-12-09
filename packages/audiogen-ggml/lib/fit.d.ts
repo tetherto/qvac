@@ -1,13 +1,14 @@
-import type { AudiogenCoremlConfig } from './coreml'
+import type { AudiogenCoremlComputeUnits, AudiogenCoremlConfig } from './coreml'
 
 export type AudiogenFitEngine = 'acestep' | 'minimax'
 
 /**
- * `useCoreML`, `coremlCacheDir` and `coreml` (ACE-Step only) resolve as the
- * load's config does, so the projection charges the VAE decoder's Core ML
- * route the load would take. MiniMax rejects them.
+ * The `coreml*` keys of `AudiogenCoremlConfig` resolve as the load's config
+ * does, so the projection charges the VAE decoder's Core ML route the load
+ * would take. They are ACE-Step only: MiniMax rejects them, except
+ * `coremlComputeUnits`, which it reads with its own values.
  */
-export interface AudiogenFitRequest extends AudiogenCoremlConfig {
+export interface AudiogenFitRequest extends Omit<AudiogenCoremlConfig, 'coremlComputeUnits'> {
   /**
    * Engine that would run the load. Defaults to `acestep`. `minimax` is
    * projected on desktop builds; on Android and iOS it rejects.
@@ -41,7 +42,12 @@ export interface AudiogenFitRequest extends AudiogenCoremlConfig {
   coremlConditionerPath?: string
   /** MiniMax full Core ML profile. Projection returns status unknown with no device rows. */
   coremlProfileDir?: string
-  coremlComputeUnits?: 'CPU_ONLY' | 'CPU_AND_GPU' | 'CPU_AND_NE' | 'ALL'
+  /**
+   * ACE-Step: the VAE decoder's compute units (`all`, `cpu_and_ane`,
+   * `cpu_and_gpu`, `cpu_only`). MiniMax: the profile's (`CPU_ONLY`,
+   * `CPU_AND_GPU`, `CPU_AND_NE`, `ALL`).
+   */
+  coremlComputeUnits?: AudiogenCoremlComputeUnits | 'CPU_ONLY' | 'CPU_AND_GPU' | 'CPU_AND_NE' | 'ALL'
   threads?: number
   backendsDir?: string
 
@@ -110,9 +116,9 @@ export interface AudiogenFitCoreml {
   /** The envelope was measured for the resolved compute units. */
   validated: boolean
   /**
-   * `memory` when `coreml.memoryBudgetBytes` fits only the ggml projection,
-   * so the load resolves `use: 'off'` (memory-degrade). Pass it back as
-   * `coreml.memoryDegrade: true` to apply this fit's decision as is.
+   * `memory` when `coremlMemoryBudgetBytes` fits only the ggml projection,
+   * so the load resolves `coremlUse: 'off'` (memory-degrade). Pass it back
+   * as `coremlMemoryDegrade: true` to apply this fit's decision as is.
    */
   disabledReason?: 'memory'
   /** The ggml-only verdict. */

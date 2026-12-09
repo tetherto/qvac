@@ -1,5 +1,9 @@
 import type { NativeCoremlOptions } from './lib/coreml';
-export interface AudioGenConfigurationParams {
+/**
+ * ACE-Step adds the VAE decoder's resolved Core ML keys (see lib/coreml.js);
+ * `coremlComputeUnits` is either engine's.
+ */
+export interface AudioGenConfigurationParams extends Partial<Omit<NativeCoremlOptions, 'coremlComputeUnits'>> {
     engineType?: string;
     modelDir?: string;
     textEncModelPath?: string;
@@ -18,8 +22,6 @@ export interface AudioGenConfigurationParams {
     coremlConditionerPath?: string;
     coremlProfileDir?: string;
     coremlComputeUnits?: string;
-    /** ACE-Step: the VAE decoder's resolved Core ML options (see lib/coreml.js). */
-    coreml?: NativeCoremlOptions;
     nGpuLayers?: number;
     threads?: number;
     /**

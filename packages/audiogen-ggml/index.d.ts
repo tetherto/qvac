@@ -3,7 +3,7 @@ import QvacLogger = require('@qvac/logging');
 import { AudioEditOperationType, AudioGenInterface, RepaintMode } from './audiogen';
 import { type DitVariant } from './models';
 import { type EncodeOptions, type EncodedAudio, type OutputFormat } from './lib/audio-format';
-import { type AudiogenCoremlConfig, type AudiogenCoremlGroupResult, type AudiogenCoremlStatus, type AudiogenVaeBackend } from './lib/coreml';
+import { type AudiogenCoremlComputeUnits, type AudiogenCoremlConfig, type AudiogenCoremlGroupResult, type AudiogenCoremlStatus, type AudiogenVaeBackend } from './lib/coreml';
 export declare const ENGINE_ACESTEP = "acestep";
 export declare const ENGINE_MINIMAX = "minimax";
 export declare const MINIMAX_FRAMES_PER_SECOND = 25;
@@ -31,11 +31,11 @@ export interface AudioGenFiles {
     vaeModel?: string;
 }
 /**
- * Runtime knobs handed to the native engine. `useCoreML`, `coremlCacheDir`
- * and `coreml` (from `AudiogenCoremlConfig`) are ACE-Step only: the VAE
- * decoder's Core ML sidecar.
+ * Runtime knobs handed to the native engine. The `coreml*` keys of
+ * `AudiogenCoremlConfig` are the ACE-Step VAE decoder's Core ML sidecar;
+ * MiniMax rejects them, except `coremlComputeUnits`.
  */
-export interface AudioGenRuntimeConfig extends AudiogenCoremlConfig {
+export interface AudioGenRuntimeConfig extends Omit<AudiogenCoremlConfig, 'coremlComputeUnits'> {
     /** 0 = engine auto-picks per DiT architecture (turbo 8 / sft 50). */
     inferenceSteps?: number;
     /** MiniMax flow classifier-free guidance scale; 0 uses the model default. */
@@ -56,8 +56,13 @@ export interface AudioGenRuntimeConfig extends AudiogenCoremlConfig {
     device?: AudiogenMinimaxDevice;
     /** MiniMax only: compiled full Core ML profile directory on the inference host (macOS 15+). */
     coremlProfileDir?: string;
-    /** MiniMax only: explicit Core ML device policy; requires coremlProfileDir. */
-    coremlComputeUnits?: AudiogenMinimaxCoreMLComputeUnits;
+    /**
+     * ACE-Step: the VAE decoder's compute units (`all`, `cpu_and_ane`,
+     * `cpu_and_gpu`, `cpu_only`; default the template's `all`). MiniMax: the
+     * explicit Core ML device policy (`CPU_ONLY`, `CPU_AND_GPU`, `CPU_AND_NE`,
+     * `ALL`); requires coremlProfileDir.
+     */
+    coremlComputeUnits?: AudiogenCoremlComputeUnits | AudiogenMinimaxCoreMLComputeUnits;
     /** MiniMax only: compiled conditioner .mlmodelc; the remaining stages use device/useGPU. */
     coremlConditionerPath?: string;
     /** ACE-Step primary backend name or device name; empty/auto preserves native selection. */
@@ -581,7 +586,7 @@ export declare class AudioGen {
     getCoremlStatus(): Promise<AudiogenCoremlStatus | null>;
     /**
      * The result of the Core ML group `load()` issued: with
-     * `coreml: { prewarm: 'all', wait: 'construct' }`, `success` means the VAE
+     * `coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the VAE
      * decoder was generated (when needed), loaded and warmed before `load()`
      * returned. `null` for MiniMax. Throws when nothing is loaded.
      */

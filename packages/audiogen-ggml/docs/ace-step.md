@@ -340,37 +340,42 @@ On Apple builds (see [Core ML on Apple](gpu-and-backends.md#core-ml-on-apple)),
 the VAE decode can run on a Core ML sidecar of the decoder. The sidecar is
 either prebuilt next to the VAE GGUF (`vae-BF16.gguf` uses
 `vae-decoder.mlmodelc`; the native resolver removes the quantization suffix) or,
-with `useCoreML`, generated from the VAE GGUF on the device.
+with `coreml: true`, generated from the VAE GGUF on the device.
 
 ```js
 const gen = new AudioGen({
   files: { modelDir: '/path/to/acestep/models' },
   config: {
     useGPU: true,
-    useCoreML: true, // generate the VAE decoder's sidecar (macOS 15+)
-    coremlCacheDir: '/path/to/app/cache/coreml' // keep it out of Library/Caches
+    coreml: true, // generate the VAE decoder's sidecar (macOS 15+)
+    coremlCache: '/path/to/app/cache/coreml' // keep it out of Library/Caches
   }
 })
 ```
 
-- **`useCoreML: true`** builds the sidecar from the VAE GGUF into
-  `coremlCacheDir` in the background (macOS 15 or later; no generation on iOS)
-  and decodes on ggml until it is ready, so `load()` and the first `run()` do
-  not wait for it. `coremlCacheDir` is required; a later process reuses the
-  generated sidecar and its warm-load hint from it. Once the sidecar exists, a
-  decode waits for its warm reload only when the reload would finish before
-  the clip's ggml decode, so a short clip can stay on ggml. Set
-  `coreml: { wait: 'call' }` to have every decode wait for the sidecar.
-- **Without `useCoreML`** nothing is generated. A prebuilt sidecar next to the
-  VAE GGUF is still used: each decode waits for it to load (`coreml.wait`
-  defaults to `call`), as before. A `coremlCacheDir` alone keeps that
-  sidecar's warm-load hint.
-- **`coreml`** holds the advanced options (`use`, `generate`, `wait`,
-  `prewarm`, `computeUnits`, `strictWaitMs`, `memoryBudgetBytes`,
-  `memoryDegrade`); see [Configuration](configuration.md#ace-step-core-ml-options).
-  `{ prewarm: 'all', wait: 'construct' }` makes `load()` generate, load and warm
-  the decoder before it returns (install-time preparation); in the default
-  low-memory mode the decoder is released again and the warm hint kept.
+- **`coreml: true`** uses a prebuilt sidecar, or builds one from the VAE GGUF
+  into `coremlCache` in the background (macOS 15 or later; no generation on
+  iOS) and decodes on ggml until it is ready, so `load()` and the first
+  `run()` do not wait for it. Without `coremlCache` the engine uses
+  `QVAC_COREML_CACHE_DIR`, and with neither it generates nothing. A later
+  process reuses the generated sidecar and its warm-load hint from the cache.
+  Once the sidecar exists, a decode waits for its warm reload only when the
+  reload would finish before the clip's ggml decode, so a short clip can stay
+  on ggml. Set `coremlWait: 'call'` to have every decode wait for the sidecar.
+- **`coreml` unset** generates nothing. A prebuilt sidecar next to the VAE GGUF
+  is still used: each decode waits for it to load (`coremlWait` defaults to
+  `call`), as before. A `coremlCache` alone keeps that sidecar's warm-load
+  hint.
+- **`coreml: false`** is ggml only: a prebuilt sidecar is ignored, and nothing
+  is generated or written to the cache.
+- The advanced options are flat keys (`coremlUse`, `coremlGenerate`,
+  `coremlWait`, `coremlPrewarm`, `coremlComputeUnits`, `coremlStrictWaitMs`,
+  `coremlMemoryBudgetBytes`, `coremlMemoryDegrade`); see
+  [Configuration](configuration.md#ace-step-core-ml-options).
+  `coremlPrewarm: 'all'` with `coremlWait: 'construct'` makes `load()`
+  generate, load and warm the decoder before it returns (install-time
+  preparation); in the default low-memory mode the decoder is released again
+  and the warm hint kept.
 
 What a run decoded on is in its stats: `vaeBackend` is `ggml`, a Core ML label
 (`coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`) or `mixed` (the
@@ -383,10 +388,10 @@ hint, timings and error, and `getCoremlConstruction()` the result of what
 A prebuilt sidecar's memory has no estimate: the native fitter reports
 `coreml-memory-estimate-unavailable` and `assessFit()` returns
 `status: 'unknown'` with no rows. A generated one is priced: `assessFit()` takes
-the same `useCoreML`, `coremlCacheDir` and `coreml` keys and adds the decoder's
+the same `coreml*` keys and adds the decoder's
 envelope. See [Assessing fit](assessing-fit.md#ace-step-core-ml).
 
 `ACESTEP_COREML_DISABLE` turns Core ML off for the process,
 `ACESTEP_COREML_STRICT` makes a decode the sidecar cannot serve an error, and
-`ACESTEP_COREML_COMPUTE_UNITS` sets the compute units; options set in `coreml`
-win over the last two.
+`ACESTEP_COREML_COMPUTE_UNITS` sets the compute units; `coremlUse` and
+`coremlComputeUnits` win over the last two.

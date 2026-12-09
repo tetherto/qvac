@@ -12,6 +12,15 @@ namespace {
 
 using Options = tts_cpp::acestep::CoremlOptions;
 
+std::string errorOf(const CoremlFields& fields) {
+  try {
+    toCoremlOptions(fields);
+  } catch (const qvac_errors::StatusError& error) {
+    return error.what();
+  }
+  return {};
+}
+
 TEST(CoremlOptions, AbsentFieldsStayUnsetForTheEngineToResolve) {
   const Options options = toCoremlOptions(CoremlFields{});
   EXPECT_EQ(options.use, Options::Use::unset);
@@ -93,6 +102,36 @@ TEST(CoremlOptions, InvalidValuesThrowInvalidArgument) {
   CoremlFields degradeWithoutBudget;
   degradeWithoutBudget.memoryDegrade = false;
   EXPECT_THROW(toCoremlOptions(degradeWithoutBudget), qvac_errors::StatusError);
+}
+
+TEST(CoremlOptions, ErrorsNameTheFlatJsKeys) {
+  CoremlFields use;
+  use.use = "automatic";
+  EXPECT_NE(errorOf(use).find("coremlUse"), std::string::npos);
+  CoremlFields generate;
+  generate.generate = "always";
+  EXPECT_NE(errorOf(generate).find("coremlGenerate"), std::string::npos);
+  CoremlFields wait;
+  wait.wait = "forever";
+  EXPECT_NE(errorOf(wait).find("coremlWait"), std::string::npos);
+  CoremlFields prewarm;
+  prewarm.prewarm = "some";
+  EXPECT_NE(errorOf(prewarm).find("coremlPrewarm"), std::string::npos);
+  CoremlFields units;
+  units.computeUnits = "CPU_AND_NE";
+  EXPECT_NE(errorOf(units).find("coremlComputeUnits"), std::string::npos);
+  CoremlFields cache;
+  cache.cacheDir = "";
+  EXPECT_NE(errorOf(cache).find("coremlCache"), std::string::npos);
+  CoremlFields strictWait;
+  strictWait.strictWaitMs = -1;
+  EXPECT_NE(errorOf(strictWait).find("coremlStrictWaitMs"), std::string::npos);
+  CoremlFields budget;
+  budget.memoryBudgetBytes = 0;
+  EXPECT_NE(errorOf(budget).find("coremlMemoryBudgetBytes"), std::string::npos);
+  CoremlFields degrade;
+  degrade.memoryDegrade = true;
+  EXPECT_NE(errorOf(degrade).find("coremlMemoryDegrade"), std::string::npos);
 }
 
 TEST(CoremlOptions, AcestepEngineOptionsCarryTheConfiguredCoreml) {

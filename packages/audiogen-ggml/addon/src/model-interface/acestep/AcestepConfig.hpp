@@ -36,8 +36,8 @@ struct AcestepConfig {
   std::string lmBackend;
   std::string dumpStagesDir;
 
-  // The VAE decoder's Core ML options, as JS resolved them from useCoreML,
-  // coremlCacheDir and coreml{}. Unset fields keep the engine's resolution.
+  // The VAE decoder's Core ML options, as JS resolved them from the coreml*
+  // keys. Unset fields keep the engine's resolution.
   tts_cpp::acestep::CoremlOptions coreml;
 };
 

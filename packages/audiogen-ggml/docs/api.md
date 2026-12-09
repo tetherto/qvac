@@ -72,7 +72,7 @@ engine's own keys (schema 1): `cache_dir`, `generation` (`supported`, and the
 `compute_units`, `label`, warm `hint`, `timings_ms`, `bytes_on_disk` and
 `error`. `getCoremlConstruction()` resolves with the result of the group
 `load()` issued: `success`, `nothing_to_prepare` and the slots. With
-`coreml: { prewarm: 'all', wait: 'construct' }`, `success` means the decoder was
+`coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the decoder was
 generated (when needed), loaded and warmed before `load()` returned; a host
 with no Core ML route reports an empty, successful group
 (`nothing_to_prepare: true`).

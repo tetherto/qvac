@@ -368,10 +368,8 @@ function validateAcestepOptions(files, config) {
         throw invalidInput('ACE-Step does not accept device (use useGPU and nGpuLayers)');
     }
     validateRuntimeStrings(config);
-    if (config.coremlConditionerPath !== undefined ||
-        config.coremlProfileDir !== undefined ||
-        config.coremlComputeUnits !== undefined) {
-        throw invalidInput('coremlConditionerPath, coremlProfileDir and coremlComputeUnits are MiniMax-only options');
+    if (config.coremlConditionerPath !== undefined || config.coremlProfileDir !== undefined) {
+        throw invalidInput('coremlConditionerPath and coremlProfileDir are MiniMax-only options');
     }
 }
 /** The VAE decoder's native Core ML options; see `resolveCoremlOptions`. */
@@ -407,8 +405,9 @@ function validateMinimaxCoreMLConfig(config) {
 }
 function validateMinimaxConfig(config) {
     validateRuntimeStrings(config);
-    if ((0, coreml_1.hasCoremlConfig)(config)) {
-        throw invalidInput(`${coreml_1.COREML_CONFIG_KEYS.join(', ')} are ACE-Step options (MiniMax takes coremlProfileDir, coremlComputeUnits and coremlConditionerPath)`);
+    const acestepKey = (0, coreml_1.firstAcestepOnlyCoremlKey)(config);
+    if (acestepKey !== undefined) {
+        throw invalidInput(`${acestepKey} is an ACE-Step option (MiniMax takes coremlProfileDir, coremlComputeUnits and coremlConditionerPath)`);
     }
     if (config.backend !== undefined ||
         config.lmBackend !== undefined ||
@@ -674,7 +673,7 @@ class AudioGen {
                 nGpuLayers: requireFiniteNumber(config.nGpuLayers ?? 99, 'nGpuLayers', true),
                 threads,
                 backendsDir,
-                coreml: resolveAcestepCoreml(config)
+                ...resolveAcestepCoreml(config)
             };
         }
         this.addon = null;
@@ -1052,7 +1051,7 @@ class AudioGen {
     }
     /**
      * The result of the Core ML group `load()` issued: with
-     * `coreml: { prewarm: 'all', wait: 'construct' }`, `success` means the VAE
+     * `coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the VAE
      * decoder was generated (when needed), loaded and warmed before `load()`
      * returned. `null` for MiniMax. Throws when nothing is loaded.
      */

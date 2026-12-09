@@ -1,6 +1,10 @@
 'use strict'
 
-const { COREML_CONFIG_KEYS, hasCoremlConfig, resolveCoremlOptions } = require('./coreml.js')
+const {
+  COREML_CONFIG_KEYS,
+  firstAcestepOnlyCoremlKey,
+  resolveCoremlOptions
+} = require('./coreml.js')
 const { ERR_CODES, QvacErrorAudioGen } = require('../error.js')
 
 /**
@@ -25,14 +29,16 @@ async function assessFit(request) {
 
 // The ACE-Step VAE decoder's Core ML keys resolve as a load resolves them
 // (lib/coreml.js), so the projection charges the route the load would take; a
-// request without them projects `generate: 'never'`, as such a load runs.
-// MiniMax keeps its own Core ML keys and rejects these.
+// request without them projects `coremlGenerate: 'never'`, as such a load
+// runs. MiniMax keeps its own Core ML keys (`coremlComputeUnits` among them)
+// and rejects the rest.
 function nativeRequest(request) {
   if (typeof request !== 'object' || request === null) return request
   const engine = request.engine === undefined ? 'acestep' : request.engine
   if (engine !== 'acestep') {
-    if (hasCoremlConfig(request)) {
-      throw invalidInput(`${COREML_CONFIG_KEYS.join(', ')} are ACE-Step options`)
+    const key = firstAcestepOnlyCoremlKey(request)
+    if (key !== undefined) {
+      throw invalidInput(`${key} is an ACE-Step option`)
     }
     return request
   }
@@ -42,10 +48,9 @@ function nativeRequest(request) {
   } catch (error) {
     throw invalidInput(error.message)
   }
-  const native = { ...request, coreml }
-  delete native.useCoreML
-  delete native.coremlCacheDir
-  return native
+  const native = { ...request }
+  for (const key of COREML_CONFIG_KEYS) delete native[key]
+  return Object.assign(native, coreml)
 }
 
 function invalidInput(message) {

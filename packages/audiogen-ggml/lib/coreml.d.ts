@@ -14,79 +14,80 @@ export type AudiogenCoremlPrewarm = 'none' | 'minimal' | 'predicted' | 'all'
 export type AudiogenCoremlComputeUnits = 'all' | 'cpu_and_ane' | 'cpu_and_gpu' | 'cpu_only'
 
 /**
- * Advanced Core ML options of the ACE-Step VAE decoder. Every field is
- * optional; an unset one keeps the engine's default (or its `ACESTEP_COREML_*`
- * environment override).
+ * Advanced Core ML options of the ACE-Step VAE decoder, as flat `coreml*`
+ * keys. Every key is optional; an unset one keeps the engine's default (or
+ * its `ACESTEP_COREML_*` environment override).
  */
 export interface AudiogenCoremlOptions {
-  /** Default `auto`. */
-  use?: AudiogenCoremlUse
+  /** Default `auto`. With `coreml: false` only `off` is accepted. */
+  coremlUse?: AudiogenCoremlUse
   /**
-   * Defaults to `background` with `useCoreML: true` and to `never` otherwise;
-   * `background` requires `useCoreML: true`.
+   * Defaults to `background` with `coreml: true` and to `never` otherwise;
+   * `background` requires `coreml: true`.
    */
-  generate?: AudiogenCoremlGenerate
+  coremlGenerate?: AudiogenCoremlGenerate
   /**
    * `none` never blocks, apart from a short wait bounded by the ggml decode a
    * warm sidecar replaces. `construct` makes `load()` wait for the
-   * preparation `prewarm: 'all'` requests. `call` makes each decode wait for
-   * the sidecar. Defaults to `call` without `useCoreML: true`, so a prebuilt
-   * sidecar next to the VAE GGUF is used as before; otherwise to the engine's
-   * default (`none` on macOS, `call` on iOS).
+   * preparation `coremlPrewarm: 'all'` requests. `call` makes each decode
+   * wait for the sidecar. Defaults to `call` when `coreml` is unset, so a
+   * prebuilt sidecar next to the VAE GGUF is used as before; with
+   * `coreml: true` to the engine's default (`none` on macOS, `call` on iOS).
    */
-  wait?: AudiogenCoremlWait
+  coremlWait?: AudiogenCoremlWait
   /**
    * `all` generates (when needed), loads and warms the decoder during
    * `load()`; the other scopes request nothing until the first decode.
    */
-  prewarm?: AudiogenCoremlPrewarm
-  /** Defaults to the template's units (`all`). */
-  computeUnits?: AudiogenCoremlComputeUnits
-  /** Longest wait of a `use: 'require'` decode, in milliseconds; unset waits without limit. */
-  strictWaitMs?: number
+  coremlPrewarm?: AudiogenCoremlPrewarm
+  /**
+   * Defaults to the template's units (`all`). MiniMax takes this key too,
+   * with its own values (`AudiogenMinimaxCoreMLComputeUnits`).
+   */
+  coremlComputeUnits?: AudiogenCoremlComputeUnits
+  /** Longest wait of a `coremlUse: 'require'` decode, in milliseconds; unset waits without limit. */
+  coremlStrictWaitMs?: number
   /**
    * The memory budget, in bytes, that `assessFit` was given. With it, a budget
-   * only the ggml projection fits resolves `use: 'off'` (memory-degrade).
+   * only the ggml projection fits resolves `coremlUse: 'off'`
+   * (memory-degrade).
    */
-  memoryBudgetBytes?: number
+  coremlMemoryBudgetBytes?: number
   /**
    * The memory-degrade decision of that fit (`coreml.disabledReason ===
    * 'memory'`), applied as is. Unset with a budget, the engine assesses fit
-   * itself with a default workload. Requires `memoryBudgetBytes`.
+   * itself with a default workload. Requires `coremlMemoryBudgetBytes`.
    */
-  memoryDegrade?: boolean
+  coremlMemoryDegrade?: boolean
 }
 
 /** The Core ML keys of an ACE-Step `config` or `assessFit` request. */
-export interface AudiogenCoremlConfig {
+export interface AudiogenCoremlConfig extends AudiogenCoremlOptions {
   /**
-   * `true` generates the VAE decoder's Core ML sidecar from the VAE GGUF into
-   * `coremlCacheDir` (macOS 15 or later) and decodes on it once it is ready,
-   * on ggml until then. Unset or `false` generates nothing; a prebuilt
-   * `vae-decoder.mlmodelc` next to the VAE GGUF is still used.
+   * Switches the VAE decoder's Core ML sidecar.
+   *
+   * - `true`: decode on the sidecar once it is ready, on ggml until then. A
+   *   prebuilt `vae-decoder.mlmodelc` next to the VAE GGUF is used; otherwise
+   *   the sidecar is generated from the VAE GGUF into `coremlCache` (macOS 15
+   *   or later) in the background.
+   * - unset: nothing is generated; a prebuilt or already cached sidecar is
+   *   still used.
+   * - `false`: ggml only. A prebuilt sidecar is ignored, and nothing is
+   *   generated or written to the cache.
    */
-  useCoreML?: boolean
+  coreml?: boolean
   /**
-   * Where generated sidecars and warm-load hints are kept. Required with
-   * `useCoreML: true`. Without `useCoreML` it only keeps the hints of a
-   * prebuilt sidecar.
+   * Where generated sidecars and warm-load hints are kept. Unset, the engine
+   * reads `QVAC_COREML_CACHE_DIR`; with neither, nothing is generated and no
+   * hints are kept. Ignored with `coreml: false`.
    */
-  coremlCacheDir?: string
-  /** Advanced options; see `AudiogenCoremlOptions`. */
-  coreml?: AudiogenCoremlOptions
+  coremlCache?: string
 }
 
-/** The resolved object the native side reads. */
-export interface NativeCoremlOptions {
-  use?: AudiogenCoremlUse
-  generate: AudiogenCoremlGenerate
-  wait?: AudiogenCoremlWait
-  prewarm?: AudiogenCoremlPrewarm
-  cacheDir?: string
-  computeUnits?: AudiogenCoremlComputeUnits
-  strictWaitMs?: number
-  memoryBudgetBytes?: number
-  memoryDegrade?: boolean
+/** The resolved keys the native side reads. */
+export interface NativeCoremlOptions extends Omit<AudiogenCoremlOptions, 'coremlGenerate'> {
+  coremlGenerate: AudiogenCoremlGenerate
+  coremlCache?: string
 }
 
 /** What a decode ran on: `ggml`, a Core ML label, or `mixed` across an edit plan's decodes. */
@@ -101,20 +102,37 @@ export type AudiogenVaeBackend =
 /** The keys of `AudiogenCoremlConfig`. */
 export declare const COREML_CONFIG_KEYS: readonly (keyof AudiogenCoremlConfig)[]
 
-/** True when any key of `AudiogenCoremlConfig` is set. */
-export declare function hasCoremlConfig(config: AudiogenCoremlConfig): boolean
+/**
+ * The keys of `AudiogenCoremlConfig` MiniMax rejects: all but
+ * `coremlComputeUnits`, which MiniMax takes with its own values.
+ */
+export declare const ACESTEP_ONLY_COREML_KEYS: readonly (keyof AudiogenCoremlConfig)[]
+
+/** The first ACE-Step-only Core ML key set in `config`, if any. */
+export declare function firstAcestepOnlyCoremlKey(
+  config: Partial<Record<keyof AudiogenCoremlConfig, unknown>>
+): keyof AudiogenCoremlConfig | undefined
 
 /**
  * Resolves the Core ML keys of an ACE-Step `config` (or `assessFit` request)
- * into the native options. Throws a `TypeError` naming the first invalid key.
+ * into the native options. Throws a `TypeError` naming the first invalid key,
+ * including an unknown `coreml*` key.
  *
- * - `useCoreML: true` requires `coremlCacheDir` and defaults `generate` to
- *   `background`; `coreml.use: 'off'` contradicts it.
- * - Unset or `false` resolves `generate: 'never'` and defaults `wait` to
+ * - `coreml: true` defaults `coremlGenerate` to `background`;
+ *   `coremlUse: 'off'` contradicts it.
+ * - Unset resolves `coremlGenerate: 'never'` and defaults `coremlWait` to
  *   `call`, so a prebuilt sidecar next to the VAE GGUF is still used.
- * - `coremlCacheDir` is passed through either way.
+ *   `coremlGenerate: 'background'` requires `coreml: true`.
+ * - `false` resolves `coremlUse: 'off'` and `coremlGenerate: 'never'` only;
+ *   `coremlUse` other than `off` and `coremlGenerate: 'background'`
+ *   contradict it.
+ *
+ * `coremlComputeUnits` is typed as a string because a config may carry
+ * MiniMax's values; anything but the ACE-Step values throws.
  */
-export declare function resolveCoremlOptions(config: AudiogenCoremlConfig): NativeCoremlOptions
+export declare function resolveCoremlOptions(
+  config: Omit<AudiogenCoremlConfig, 'coremlComputeUnits'> & { coremlComputeUnits?: string }
+): NativeCoremlOptions
 
 /**
  * One Core ML stage in a status or group result. Keys are the engine's own

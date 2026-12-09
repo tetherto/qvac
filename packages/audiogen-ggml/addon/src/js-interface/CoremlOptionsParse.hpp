@@ -11,10 +11,11 @@
 
 namespace qvac::audiogenggml {
 
-// The ACE-Step `coreml` object of the JS configuration, as plain values. JS
-// (coreml.js) resolves it from useCoreML, coremlCacheDir and coreml{}, and
-// decides every default; an absent field stays unset, so the engine resolves
-// it (ACESTEP_COREML_* environment, then its own default).
+// The ACE-Step VAE decoder's resolved Core ML keys of the JS configuration
+// (or assessFit request), as plain values. JS (lib/coreml.js) resolves them
+// from the flat coreml* keys and decides every default; an absent key stays
+// unset, so the engine resolves it (ACESTEP_COREML_* environment, then its
+// own default).
 struct CoremlFields {
   std::optional<std::string> use;
   std::optional<std::string> generate;
@@ -31,7 +32,7 @@ struct CoremlFields {
 throwInvalidCoreml(const char* key, const std::string& expected) {
   throw qvac_errors::StatusError(
       qvac_errors::general_error::InvalidArgument,
-      std::string("coreml.") + key + " must be " + expected);
+      std::string(key) + " must be " + expected);
 }
 
 inline tts_cpp::acestep::CoremlOptions::Use
@@ -43,7 +44,7 @@ parseCoremlUse(const std::string& value) {
     return Use::off;
   if (value == "require")
     return Use::require;
-  throwInvalidCoreml("use", "auto, off or require");
+  throwInvalidCoreml("coremlUse", "auto, off or require");
 }
 
 inline tts_cpp::acestep::CoremlOptions::Generate
@@ -53,7 +54,7 @@ parseCoremlGenerate(const std::string& value) {
     return Generate::never;
   if (value == "background")
     return Generate::background;
-  throwInvalidCoreml("generate", "never or background");
+  throwInvalidCoreml("coremlGenerate", "never or background");
 }
 
 inline tts_cpp::acestep::CoremlOptions::Wait
@@ -65,7 +66,7 @@ parseCoremlWait(const std::string& value) {
     return Wait::construct;
   if (value == "call")
     return Wait::call;
-  throwInvalidCoreml("wait", "none, construct or call");
+  throwInvalidCoreml("coremlWait", "none, construct or call");
 }
 
 inline tts_cpp::acestep::CoremlOptions::Prewarm
@@ -79,7 +80,7 @@ parseCoremlPrewarm(const std::string& value) {
     return Prewarm::predicted;
   if (value == "all")
     return Prewarm::all;
-  throwInvalidCoreml("prewarm", "none, minimal, predicted or all");
+  throwInvalidCoreml("coremlPrewarm", "none, minimal, predicted or all");
 }
 
 inline std::string parseCoremlComputeUnits(const std::string& value) {
@@ -88,12 +89,13 @@ inline std::string parseCoremlComputeUnits(const std::string& value) {
     return value;
   }
   throwInvalidCoreml(
-      "computeUnits", "all, cpu_and_ane, cpu_and_gpu or cpu_only");
+      "coremlComputeUnits", "all, cpu_and_ane, cpu_and_gpu or cpu_only");
 }
 
 inline std::string parseCoremlCacheDir(const std::string& value) {
   if (value.empty() || value.find('\0') != std::string::npos) {
-    throwInvalidCoreml("cacheDir", "a non-empty string without NUL characters");
+    throwInvalidCoreml(
+        "coremlCache", "a non-empty string without NUL characters");
   }
   return value;
 }
@@ -129,16 +131,16 @@ toCoremlOptions(const CoremlFields& fields) {
     options.compute_units = parseCoremlComputeUnits(*fields.computeUnits);
   if (fields.strictWaitMs) {
     options.strict_wait_ms =
-        parseCoremlInteger(*fields.strictWaitMs, "strictWaitMs", 0);
+        parseCoremlInteger(*fields.strictWaitMs, "coremlStrictWaitMs", 0);
   }
   if (fields.memoryBudgetBytes) {
-    options.memory_budget_bytes =
-        parseCoremlInteger(*fields.memoryBudgetBytes, "memoryBudgetBytes", 1);
+    options.memory_budget_bytes = parseCoremlInteger(
+        *fields.memoryBudgetBytes, "coremlMemoryBudgetBytes", 1);
   }
   if (fields.memoryDegrade) {
     if (!options.memory_budget_bytes) {
       throwInvalidCoreml(
-          "memoryDegrade", "used together with coreml.memoryBudgetBytes");
+          "coremlMemoryDegrade", "used together with coremlMemoryBudgetBytes");
     }
     options.memory_degrade = *fields.memoryDegrade;
   }

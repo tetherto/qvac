@@ -2,28 +2,34 @@
 
 // Core ML options of the ACE-Step VAE decoder.
 //
-// `useCoreML`, `coremlCacheDir` and `coreml` resolve here into the one object
-// the native side reads (`configuration.coreml`, and the `coreml` field of an
-// `assessFit` request), so a load and its fit resolve the same route. The
-// native side maps that object 1:1 onto `tts_cpp::acestep::CoremlOptions`.
-
-const COREML_CONFIG_KEYS = ['useCoreML', 'coremlCacheDir', 'coreml']
+// The flat `coreml*` keys of a config (or of an `assessFit` request) resolve
+// here into the keys the native side reads, so a load and its fit resolve the
+// same route. The native side maps them 1:1 onto
+// `tts_cpp::acestep::CoremlOptions`.
 
 const USE_VALUES = ['auto', 'off', 'require']
 const GENERATE_VALUES = ['never', 'background']
 const WAIT_VALUES = ['none', 'construct', 'call']
 const PREWARM_VALUES = ['none', 'minimal', 'predicted', 'all']
 const COMPUTE_UNIT_VALUES = ['all', 'cpu_and_ane', 'cpu_and_gpu', 'cpu_only']
-const OPTION_KEYS = [
-  'use',
-  'generate',
-  'wait',
-  'prewarm',
-  'computeUnits',
-  'strictWaitMs',
-  'memoryBudgetBytes',
-  'memoryDegrade'
+
+const COREML_CONFIG_KEYS = [
+  'coreml',
+  'coremlCache',
+  'coremlUse',
+  'coremlGenerate',
+  'coremlWait',
+  'coremlComputeUnits',
+  'coremlPrewarm',
+  'coremlStrictWaitMs',
+  'coremlMemoryBudgetBytes',
+  'coremlMemoryDegrade'
 ]
+
+// MiniMax takes its own `coremlComputeUnits` (and `coremlProfileDir`,
+// `coremlConditionerPath`); every other key above is ACE-Step only.
+const ACESTEP_ONLY_COREML_KEYS = COREML_CONFIG_KEYS.filter((key) => key !== 'coremlComputeUnits')
+const MINIMAX_COREML_KEYS = ['coremlProfileDir', 'coremlConditionerPath']
 
 function optionalEnum(value, name, values) {
   if (value === undefined) return undefined
@@ -49,73 +55,118 @@ function optionalPath(value, name) {
   return value
 }
 
-function readOptions(value) {
-  if (value === undefined) return {}
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError('coreml must be an object')
-  }
-  for (const key of Object.keys(value)) {
-    if (!OPTION_KEYS.includes(key)) {
-      throw new TypeError(`coreml.${key} is not a Core ML option (${OPTION_KEYS.join(', ')})`)
+// A misspelled flat key would otherwise be ignored silently.
+function rejectUnknownKeys(config) {
+  for (const key of Object.keys(config)) {
+    if (
+      key.startsWith('coreml') &&
+      config[key] !== undefined &&
+      !COREML_CONFIG_KEYS.includes(key) &&
+      !MINIMAX_COREML_KEYS.includes(key)
+    ) {
+      throw new TypeError(`${key} is not a Core ML option (${COREML_CONFIG_KEYS.join(', ')})`)
     }
   }
-  if (value.memoryDegrade !== undefined && typeof value.memoryDegrade !== 'boolean') {
-    throw new TypeError('coreml.memoryDegrade must be a boolean')
+}
+
+function readSwitch(value) {
+  if (value === undefined || typeof value === 'boolean') return value
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    throw new TypeError(
+      'coreml must be a boolean; the advanced options are flat keys (coremlUse, coremlWait, ...)'
+    )
+  }
+  throw new TypeError('coreml must be a boolean')
+}
+
+function readOptions(config) {
+  if (config.coremlMemoryDegrade !== undefined && typeof config.coremlMemoryDegrade !== 'boolean') {
+    throw new TypeError('coremlMemoryDegrade must be a boolean')
   }
   const options = {
-    use: optionalEnum(value.use, 'coreml.use', USE_VALUES),
-    generate: optionalEnum(value.generate, 'coreml.generate', GENERATE_VALUES),
-    wait: optionalEnum(value.wait, 'coreml.wait', WAIT_VALUES),
-    prewarm: optionalEnum(value.prewarm, 'coreml.prewarm', PREWARM_VALUES),
-    computeUnits: optionalEnum(value.computeUnits, 'coreml.computeUnits', COMPUTE_UNIT_VALUES),
-    strictWaitMs: optionalSafeInteger(value.strictWaitMs, 'coreml.strictWaitMs', 0),
-    memoryBudgetBytes: optionalSafeInteger(value.memoryBudgetBytes, 'coreml.memoryBudgetBytes', 1),
-    memoryDegrade: value.memoryDegrade
+    coremlUse: optionalEnum(config.coremlUse, 'coremlUse', USE_VALUES),
+    coremlGenerate: optionalEnum(config.coremlGenerate, 'coremlGenerate', GENERATE_VALUES),
+    coremlWait: optionalEnum(config.coremlWait, 'coremlWait', WAIT_VALUES),
+    coremlPrewarm: optionalEnum(config.coremlPrewarm, 'coremlPrewarm', PREWARM_VALUES),
+    coremlComputeUnits: optionalEnum(
+      config.coremlComputeUnits,
+      'coremlComputeUnits',
+      COMPUTE_UNIT_VALUES
+    ),
+    coremlStrictWaitMs: optionalSafeInteger(config.coremlStrictWaitMs, 'coremlStrictWaitMs', 0),
+    coremlMemoryBudgetBytes: optionalSafeInteger(
+      config.coremlMemoryBudgetBytes,
+      'coremlMemoryBudgetBytes',
+      1
+    ),
+    coremlMemoryDegrade: config.coremlMemoryDegrade
   }
-  if (options.memoryDegrade !== undefined && options.memoryBudgetBytes === undefined) {
-    throw new TypeError('coreml.memoryDegrade requires coreml.memoryBudgetBytes')
+  if (options.coremlMemoryDegrade !== undefined && options.coremlMemoryBudgetBytes === undefined) {
+    throw new TypeError('coremlMemoryDegrade requires coremlMemoryBudgetBytes')
   }
   return options
 }
 
-function hasCoremlConfig(config) {
-  return COREML_CONFIG_KEYS.some((key) => config[key] !== undefined)
+function firstAcestepOnlyCoremlKey(config) {
+  return ACESTEP_ONLY_COREML_KEYS.find((key) => config[key] !== undefined)
 }
 
 function resolveCoremlOptions(config) {
-  const useCoreML = config.useCoreML
-  if (useCoreML !== undefined && typeof useCoreML !== 'boolean') {
-    throw new TypeError('useCoreML must be a boolean')
-  }
-  const cacheDir = optionalPath(config.coremlCacheDir, 'coremlCacheDir')
-  const options = readOptions(config.coreml)
-  if (useCoreML === true) {
-    if (cacheDir === undefined) {
-      throw new TypeError('useCoreML requires coremlCacheDir')
+  rejectUnknownKeys(config)
+  const coreml = readSwitch(config.coreml)
+  const cache = optionalPath(config.coremlCache, 'coremlCache')
+  const options = readOptions(config)
+
+  if (coreml === false) {
+    if (options.coremlUse !== undefined && options.coremlUse !== 'off') {
+      throw new TypeError(`coreml: false conflicts with coremlUse '${options.coremlUse}'`)
     }
-    if (options.use === 'off') {
-      throw new TypeError("coreml.use 'off' contradicts useCoreML: true")
+    if (options.coremlGenerate === 'background') {
+      throw new TypeError("coreml: false conflicts with coremlGenerate 'background'")
     }
-  } else if (options.generate === 'background') {
-    throw new TypeError("coreml.generate 'background' requires useCoreML: true")
+    // ggml only: a prebuilt sidecar is ignored, and nothing is generated or
+    // written to the cache. The other keys have nothing to act on (a memory
+    // budget would still make the engine run a fit), so none is sent.
+    return { coremlUse: 'off', coremlGenerate: 'never' }
   }
-  // Without useCoreML a decode waits for the sidecar (`call`): the engine
-  // loads even a prebuilt one in the background and, in low-memory mode,
-  // releases it after each decode, so with `none` and no warm hint a prebuilt
-  // sidecar would never be used.
-  const resolved = { generate: options.generate ?? (useCoreML === true ? 'background' : 'never') }
-  const wait = options.wait ?? (useCoreML === true ? undefined : 'call')
-  if (options.use !== undefined) resolved.use = options.use
-  if (wait !== undefined) resolved.wait = wait
-  if (options.prewarm !== undefined) resolved.prewarm = options.prewarm
-  if (cacheDir !== undefined) resolved.cacheDir = cacheDir
-  if (options.computeUnits !== undefined) resolved.computeUnits = options.computeUnits
-  if (options.strictWaitMs !== undefined) resolved.strictWaitMs = options.strictWaitMs
-  if (options.memoryBudgetBytes !== undefined) {
-    resolved.memoryBudgetBytes = options.memoryBudgetBytes
+  if (coreml === true) {
+    if (options.coremlUse === 'off') {
+      throw new TypeError("coremlUse 'off' contradicts coreml: true")
+    }
+  } else if (options.coremlGenerate === 'background') {
+    throw new TypeError("coremlGenerate 'background' requires coreml: true")
   }
-  if (options.memoryDegrade !== undefined) resolved.memoryDegrade = options.memoryDegrade
+
+  // Unset, a decode waits for the sidecar (`call`): the engine loads even a
+  // prebuilt one in the background and, in low-memory mode, releases it after
+  // each decode, so with `none` and no warm hint a prebuilt sidecar would
+  // never be used.
+  const resolved = {
+    coremlGenerate: options.coremlGenerate ?? (coreml === true ? 'background' : 'never')
+  }
+  const wait = options.coremlWait ?? (coreml === true ? undefined : 'call')
+  if (options.coremlUse !== undefined) resolved.coremlUse = options.coremlUse
+  if (wait !== undefined) resolved.coremlWait = wait
+  if (options.coremlPrewarm !== undefined) resolved.coremlPrewarm = options.coremlPrewarm
+  if (cache !== undefined) resolved.coremlCache = cache
+  if (options.coremlComputeUnits !== undefined) {
+    resolved.coremlComputeUnits = options.coremlComputeUnits
+  }
+  if (options.coremlStrictWaitMs !== undefined) {
+    resolved.coremlStrictWaitMs = options.coremlStrictWaitMs
+  }
+  if (options.coremlMemoryBudgetBytes !== undefined) {
+    resolved.coremlMemoryBudgetBytes = options.coremlMemoryBudgetBytes
+  }
+  if (options.coremlMemoryDegrade !== undefined) {
+    resolved.coremlMemoryDegrade = options.coremlMemoryDegrade
+  }
   return resolved
 }
 
-module.exports = { COREML_CONFIG_KEYS, hasCoremlConfig, resolveCoremlOptions }
+module.exports = {
+  COREML_CONFIG_KEYS,
+  ACESTEP_ONLY_COREML_KEYS,
+  firstAcestepOnlyCoremlKey,
+  resolveCoremlOptions
+}

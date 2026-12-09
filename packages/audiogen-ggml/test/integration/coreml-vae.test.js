@@ -1,11 +1,11 @@
 'use strict'
 
 // ACE-Step VAE decoder Core ML generation on darwin-arm64 (macOS 15 or later):
-// a cold `useCoreML` load decodes on ggml while the sidecar is generated, a
+// a cold `coreml: true` load decodes on ggml while the sidecar is generated, a
 // waited install-time preparation then reports success, and a fresh instance
 // that waits for the cached sidecar decodes on Core ML. Each run uses a fresh
 // cache directory, so the first decode is always cold. The clip is short, so
-// without `wait: 'call'` the engine would not wait for the warm reload (it
+// without `coremlWait: 'call'` the engine would not wait for the warm reload (it
 // only waits when the reload beats the ggml decode). Needs the four GGUFs and
 // no prebuilt `vae-decoder.mlmodelc` next to the VAE; AUDIOGEN_TEST_DIT_VARIANT
 // picks the DiT (default turbo-q4).
@@ -70,24 +70,24 @@ test(
   async (t) => {
     const modelDir = await provision(t)
     if (modelDir === null) return
-    const coremlCacheDir = freshCacheDir()
-    t.teardown(() => fs.rmSync(coremlCacheDir, { recursive: true, force: true }))
+    const coremlCache = freshCacheDir()
+    t.teardown(() => fs.rmSync(coremlCache, { recursive: true, force: true }))
 
     const fit = await assessFit({
       modelsDir: modelDir,
       ditPath: path.join(modelDir, modelFilenames(VARIANT).dit),
       gpuLayers: 99,
       durationSeconds: 4,
-      useCoreML: true,
-      coremlCacheDir
+      coreml: true,
+      coremlCache
     })
     t.is(fit.coreml && fit.coreml.route, 'generate', 'fit charges the generated decoder')
     t.ok(fit.coreml && fit.coreml.bytes > 0, `envelope ${fit.coreml && fit.coreml.bytes} bytes`)
 
-    const cold = await loaded(modelDir, { useCoreML: true, coremlCacheDir })
+    const cold = await loaded(modelDir, { coreml: true, coremlCache })
     const status = await cold.getCoremlStatus()
     t.is(status.schema, 1)
-    t.is(status.cache_dir, coremlCacheDir)
+    t.is(status.cache_dir, coremlCache)
     t.is(status.generation.supported, true, `generation supported (${status.generation.reason})`)
     const coldRun = await runAudioGen(cold, { caption: CAPTION, opts: RUN_OPTS })
     t.ok(coldRun.data.sampleCount > 0, 'the cold run produced audio')
@@ -96,9 +96,10 @@ test(
     await cold.destroy()
 
     const prepared = await loaded(modelDir, {
-      useCoreML: true,
-      coremlCacheDir,
-      coreml: { prewarm: 'all', wait: 'construct' }
+      coreml: true,
+      coremlCache,
+      coremlPrewarm: 'all',
+      coremlWait: 'construct'
     })
     const construction = await prepared.getCoremlConstruction()
     t.is(construction.success, true, 'the waited preparation succeeded')
@@ -109,9 +110,9 @@ test(
     await prepared.destroy()
 
     const warm = await loaded(modelDir, {
-      useCoreML: true,
-      coremlCacheDir,
-      coreml: { wait: 'call' }
+      coreml: true,
+      coremlCache,
+      coremlWait: 'call'
     })
     const warmRun = await runAudioGen(warm, { caption: CAPTION, opts: RUN_OPTS })
     t.ok(
@@ -124,15 +125,15 @@ test(
 )
 
 test(
-  'Core ML VAE: without useCoreML nothing is generated and the decode stays on ggml',
+  'Core ML VAE: unset coreml generates nothing; coreml false is ggml only and leaves the cache empty',
   { timeout: INTEGRATION_TIMEOUT_MS, skip: !supported },
   async (t) => {
     const modelDir = await provision(t)
     if (modelDir === null) return
-    const coremlCacheDir = freshCacheDir()
-    t.teardown(() => fs.rmSync(coremlCacheDir, { recursive: true, force: true }))
+    const coremlCache = freshCacheDir()
+    t.teardown(() => fs.rmSync(coremlCache, { recursive: true, force: true }))
 
-    const gen = await loaded(modelDir, { coremlCacheDir })
+    const gen = await loaded(modelDir, { coremlCache })
     const run = await runAudioGen(gen, { caption: CAPTION, opts: RUN_OPTS })
     t.is(run.data.stats.vaeBackend, 'ggml')
     t.is(run.data.stats.coremlPending, false, 'no sidecar was pending')
@@ -142,5 +143,14 @@ test(
     t.is(construction.success, true)
     t.is(construction.nothing_to_prepare, true)
     await gen.destroy()
+
+    const offCache = freshCacheDir()
+    t.teardown(() => fs.rmSync(offCache, { recursive: true, force: true }))
+    const off = await loaded(modelDir, { coreml: false, coremlCache: offCache })
+    const offRun = await runAudioGen(off, { caption: CAPTION, opts: RUN_OPTS })
+    t.is(offRun.data.stats.vaeBackend, 'ggml', 'coreml false decodes on ggml')
+    t.is(offRun.data.stats.coremlPending, false)
+    await off.destroy()
+    t.alike(fs.readdirSync(offCache), [], 'nothing was written to the cache')
   }
 )

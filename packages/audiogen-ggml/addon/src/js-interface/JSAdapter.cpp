@@ -134,24 +134,17 @@ readCoremlBoolean(js::Object obj, js_env_t* env, const char* key) {
 
 tts_cpp::acestep::CoremlOptions
 JSAdapter::readAcestepCoreml(js::Object parent, js_env_t* env) {
-  js_value_t* raw = parent.getProperty(env, "coreml");
-  if (isAbsent(env, raw))
-    return {};
-  if (!js::is<js::Object>(env, raw)) {
-    throw qvac_errors::StatusError(
-        general_error::InvalidArgument, "coreml must be an object");
-  }
-  js::Object object{env, raw};
   CoremlFields fields;
-  fields.use = readCoremlString(object, env, "use");
-  fields.generate = readCoremlString(object, env, "generate");
-  fields.wait = readCoremlString(object, env, "wait");
-  fields.prewarm = readCoremlString(object, env, "prewarm");
-  fields.cacheDir = readCoremlString(object, env, "cacheDir");
-  fields.computeUnits = readCoremlString(object, env, "computeUnits");
-  fields.strictWaitMs = readCoremlNumber(object, env, "strictWaitMs");
-  fields.memoryBudgetBytes = readCoremlNumber(object, env, "memoryBudgetBytes");
-  fields.memoryDegrade = readCoremlBoolean(object, env, "memoryDegrade");
+  fields.use = readCoremlString(parent, env, "coremlUse");
+  fields.generate = readCoremlString(parent, env, "coremlGenerate");
+  fields.wait = readCoremlString(parent, env, "coremlWait");
+  fields.prewarm = readCoremlString(parent, env, "coremlPrewarm");
+  fields.cacheDir = readCoremlString(parent, env, "coremlCache");
+  fields.computeUnits = readCoremlString(parent, env, "coremlComputeUnits");
+  fields.strictWaitMs = readCoremlNumber(parent, env, "coremlStrictWaitMs");
+  fields.memoryBudgetBytes =
+      readCoremlNumber(parent, env, "coremlMemoryBudgetBytes");
+  fields.memoryDegrade = readCoremlBoolean(parent, env, "coremlMemoryDegrade");
   return toCoremlOptions(fields);
 }
 

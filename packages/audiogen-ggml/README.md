@@ -49,9 +49,9 @@ Use this package directly when you build against the addon-level Bare API.
   [Turning PCM into a file](docs/api.md#turning-pcm-into-a-file).
 - **GPU and Core ML:** run on Metal, CUDA, Vulkan or OpenCL through the shared
   `@qvac/fabric` runtime, with a CPU fallback, and use Core ML on Apple. See
-  [GPU and backends](docs/gpu-and-backends.md). With `useCoreML`, ACE-Step
+  [GPU and backends](docs/gpu-and-backends.md). With `coreml: true`, ACE-Step
   generates its VAE decoder's Core ML sidecar on the device (macOS 15+) and
-  decodes on it once ready. See
+  decodes on it once ready; `coreml: false` keeps it on ggml. See
   [Core ML VAE sidecar](docs/ace-step.md#core-ml-vae-sidecar).
 - **Memory preflight:** `assessFit()` projects whether a load fits before you
   download or load anything. See [Assessing fit](docs/assessing-fit.md).

@@ -10,17 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - ACE-Step generates its VAE decoder's Core ML sidecar on the device. With
-  `config.useCoreML: true` and `config.coremlCacheDir`, the decoder is built
-  from the VAE GGUF into that directory in the background (macOS 15 or later)
-  and the VAE decode runs on Core ML once it is ready, on ggml until then.
-  `config.coreml` takes the advanced options: `use`, `generate`, `wait`,
-  `prewarm`, `computeUnits`, `strictWaitMs`, `memoryBudgetBytes` and
-  `memoryDegrade`. MiniMax rejects these keys and keeps its own.
+  `config.coreml: true`, the decoder is built from the VAE GGUF into
+  `config.coremlCache` (or `QVAC_COREML_CACHE_DIR`) in the background (macOS
+  15 or later) and the VAE decode runs on Core ML once it is ready, on ggml
+  until then. `config.coreml: false` keeps the decode on ggml and ignores a
+  prebuilt sidecar. The advanced options are flat keys: `coremlUse`,
+  `coremlGenerate`, `coremlWait`, `coremlPrewarm`, `coremlComputeUnits`,
+  `coremlStrictWaitMs`, `coremlMemoryBudgetBytes` and `coremlMemoryDegrade`.
+  MiniMax rejects these keys, except its own `coremlComputeUnits`.
 - Run stats carry `vaeBackend` (`ggml`, `coreml-all`, `coreml-ane`,
   `coreml-gpu`, `coreml-cpu` or `mixed`) and `coremlPending`.
 - `getCoremlStatus()` and `getCoremlConstruction()` report the VAE decoder's
   Core ML status and what `load()` prepared.
-- `assessFit()` takes `useCoreML`, `coremlCacheDir` and `coreml` for ACE-Step,
+- `assessFit()` takes the same `coreml*` keys for ACE-Step,
   charges a generated decoder's Core ML envelope, and returns its verdict in
   `coreml` (`route`, `fits`, `bytes`, `validated`, `disabledReason`,
   `ggmlOnlyFits`).
@@ -29,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The speech engines build from `tetherto/qvac-fabric-llm.cpp` at the ACE-Step
   Core ML commit, so the VAE decoder now loads its sidecar through the shared
-  Core ML runtime, in the background. Without `useCoreML` nothing is
+  Core ML runtime, in the background. With `coreml` unset nothing is
   generated, and a prebuilt `vae-decoder.mlmodelc` next to the VAE GGUF is
-  still used: each decode waits for it (`coreml.wait: 'call'`), as before.
+  still used: each decode waits for it (`coremlWait: 'call'`), as before.
 
 ## [0.15.0] - 2026-12-08
 

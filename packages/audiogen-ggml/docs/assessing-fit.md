@@ -51,18 +51,18 @@ have no memory estimate, or a load whose memory the engine fails to measure.
 
 ### ACE-Step Core ML
 
-An ACE-Step request takes the load's `useCoreML`, `coremlCacheDir` and
-`coreml` keys, resolved as the load resolves them, so the projection charges the
-VAE decoder route the load would take; a request without them projects a load
-that generates nothing. The result then carries `coreml`:
+An ACE-Step request takes the load's `coreml*` keys, resolved as the load
+resolves them, so the projection charges the VAE decoder route the load would
+take; a request without them projects a load that generates nothing. The result
+then carries `coreml`:
 
 ```js
 const fit = await assessFit({
   modelsDir: '/models/ace-step',
   durationSeconds: 30,
-  useCoreML: true,
-  coremlCacheDir: '/path/to/app/cache/coreml',
-  coreml: { memoryBudgetBytes: 6 * 1024 ** 3 }
+  coreml: true,
+  coremlCache: '/path/to/app/cache/coreml',
+  coremlMemoryBudgetBytes: 6 * 1024 ** 3
 })
 
 fit.coreml // { route, fits, bytes, validated, disabledReason?, ggmlOnlyFits }
@@ -73,9 +73,9 @@ fit.coreml // { route, fits, bytes, validated, disabledReason?, ggmlOnlyFits }
 - `bytes` is the decoder's Core ML envelope (resident plus one transient, with
   its margin); `validated` says it was measured for the resolved compute units.
 - `fits` is the Core ML-inclusive verdict and `ggmlOnlyFits` the ggml-only one.
-- `disabledReason: 'memory'` means `coreml.memoryBudgetBytes` fits only the
+- `disabledReason: 'memory'` means `coremlMemoryBudgetBytes` fits only the
   ggml projection, so the load runs without Core ML (memory-degrade). Pass
-  `coreml.memoryDegrade: true` with the same budget to the load to apply this
+  `coremlMemoryDegrade: true` with the same budget to the load to apply this
   decision as is.
 
 `status` and `devices` already follow the route the load takes: they include

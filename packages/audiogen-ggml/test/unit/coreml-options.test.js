@@ -14,129 +14,190 @@ function minimax(config = {}) {
   return new AudioGen({ engine: 'minimax', files: { modelDir: '/models/minimax' }, config })
 }
 
-function coremlOf(config) {
-  return acestep(config)._configuration.coreml
+// The resolved keys the native configuration carries.
+const NATIVE_KEYS = [
+  'coremlUse',
+  'coremlGenerate',
+  'coremlWait',
+  'coremlPrewarm',
+  'coremlCache',
+  'coremlComputeUnits',
+  'coremlStrictWaitMs',
+  'coremlMemoryBudgetBytes',
+  'coremlMemoryDegrade'
+]
+
+function pickNative(configuration) {
+  const picked = {}
+  for (const key of NATIVE_KEYS) {
+    if (configuration[key] !== undefined) picked[key] = configuration[key]
+  }
+  return picked
 }
 
-function invalidInput(t, fn, pattern) {
+function coremlOf(config) {
+  return pickNative(acestep(config)._configuration)
+}
+
+function invalidInput(t, fn, pattern, label = `matches ${pattern}`) {
   try {
     fn()
-    t.fail('expected an invalid-input error')
+    t.fail(`expected an invalid-input error: ${label}`)
   } catch (error) {
     t.ok(error instanceof QvacErrorAudioGen, 'a QvacErrorAudioGen')
     t.is(error.code, ERR_CODES.INVALID_INPUT)
-    t.ok(pattern.test(error.message), `${error.message} matches ${pattern}`)
+    t.ok(pattern.test(error.message), `${label}: ${error.message}`)
   }
 }
 
-test('without useCoreML the decoder generates nothing and a prebuilt sidecar is waited for', (t) => {
-  t.alike(coremlOf({}), { generate: 'never', wait: 'call' })
-  t.alike(coremlOf({ useCoreML: false }), { generate: 'never', wait: 'call' })
+test('unset coreml generates nothing and a prebuilt sidecar is waited for', (t) => {
+  t.alike(coremlOf({}), { coremlGenerate: 'never', coremlWait: 'call' })
   t.alike(
-    coremlOf({ coremlCacheDir: CACHE_DIR }),
-    { generate: 'never', wait: 'call', cacheDir: CACHE_DIR },
+    coremlOf({ coremlCache: CACHE_DIR }),
+    { coremlGenerate: 'never', coremlWait: 'call', coremlCache: CACHE_DIR },
     'a cache directory alone keeps the warm hints of a prebuilt sidecar'
   )
   t.alike(
-    coremlOf({ coreml: { wait: 'none', use: 'require' } }),
-    { generate: 'never', wait: 'none', use: 'require' },
-    'explicit coreml fields win'
+    coremlOf({ coremlWait: 'none', coremlUse: 'require' }),
+    { coremlGenerate: 'never', coremlWait: 'none', coremlUse: 'require' },
+    'explicit keys win'
   )
 })
 
-test('useCoreML generates into coremlCacheDir in the background', (t) => {
-  t.alike(coremlOf({ useCoreML: true, coremlCacheDir: CACHE_DIR }), {
-    generate: 'background',
-    cacheDir: CACHE_DIR
+test('coreml: true generates into coremlCache in the background', (t) => {
+  t.alike(coremlOf({ coreml: true, coremlCache: CACHE_DIR }), {
+    coremlGenerate: 'background',
+    coremlCache: CACHE_DIR
   })
   t.alike(
-    coremlOf({ useCoreML: true, coremlCacheDir: CACHE_DIR, coreml: { generate: 'never' } }),
-    { generate: 'never', cacheDir: CACHE_DIR },
-    'coreml.generate never keeps prebuilt sidecars only'
+    coremlOf({ coreml: true }),
+    { coremlGenerate: 'background' },
+    'without coremlCache the engine falls back to QVAC_COREML_CACHE_DIR'
+  )
+  t.alike(
+    coremlOf({ coreml: true, coremlCache: CACHE_DIR, coremlGenerate: 'never' }),
+    { coremlGenerate: 'never', coremlCache: CACHE_DIR },
+    'coremlGenerate never keeps prebuilt sidecars only'
   )
 })
 
-test('every advanced coreml field reaches the native configuration', (t) => {
-  const coreml = {
-    use: 'require',
-    generate: 'background',
-    wait: 'construct',
-    prewarm: 'all',
-    computeUnits: 'cpu_and_ane',
-    strictWaitMs: 0,
-    memoryBudgetBytes: 8 * 1024 * 1024 * 1024,
-    memoryDegrade: true
+test('coreml: false is ggml only and sends nothing else', (t) => {
+  const offOnly = { coremlUse: 'off', coremlGenerate: 'never' }
+  t.alike(coremlOf({ coreml: false }), offOnly)
+  t.alike(
+    coremlOf({ coreml: false, coremlCache: CACHE_DIR }),
+    offOnly,
+    'the cache directory is not sent, so nothing is written there'
+  )
+  t.alike(
+    coremlOf({
+      coreml: false,
+      coremlUse: 'off',
+      coremlGenerate: 'never',
+      coremlWait: 'call',
+      coremlPrewarm: 'all',
+      coremlComputeUnits: 'cpu_only',
+      coremlStrictWaitMs: 5,
+      coremlMemoryBudgetBytes: 1024,
+      coremlMemoryDegrade: false
+    }),
+    offOnly,
+    'agreeing keys are accepted and dropped'
+  )
+  invalidInput(
+    t,
+    () => acestep({ coreml: false, coremlComputeUnits: 'CPU_AND_NE' }),
+    /coremlComputeUnits must be one of/,
+    'the dropped keys are still validated'
+  )
+})
+
+test('every advanced key reaches the native configuration', (t) => {
+  const advanced = {
+    coremlUse: 'require',
+    coremlGenerate: 'background',
+    coremlWait: 'construct',
+    coremlPrewarm: 'all',
+    coremlComputeUnits: 'cpu_and_ane',
+    coremlStrictWaitMs: 0,
+    coremlMemoryBudgetBytes: 8 * 1024 * 1024 * 1024,
+    coremlMemoryDegrade: true
   }
-  t.alike(coremlOf({ useCoreML: true, coremlCacheDir: CACHE_DIR, coreml }), {
-    ...coreml,
-    cacheDir: CACHE_DIR
+  t.alike(coremlOf({ coreml: true, coremlCache: CACHE_DIR, ...advanced }), {
+    ...advanced,
+    coremlCache: CACHE_DIR
   })
-  for (const use of ['auto', 'off', 'require']) {
-    t.is(coremlOf({ coreml: { use } }).use, use)
+  for (const coremlUse of ['auto', 'off', 'require']) {
+    t.is(coremlOf({ coremlUse }).coremlUse, coremlUse)
   }
-  for (const wait of ['none', 'construct', 'call']) {
-    t.is(coremlOf({ coreml: { wait } }).wait, wait)
+  for (const coremlWait of ['none', 'construct', 'call']) {
+    t.is(coremlOf({ coremlWait }).coremlWait, coremlWait)
   }
-  for (const prewarm of ['none', 'minimal', 'predicted', 'all']) {
-    t.is(coremlOf({ coreml: { prewarm } }).prewarm, prewarm)
+  for (const coremlPrewarm of ['none', 'minimal', 'predicted', 'all']) {
+    t.is(coremlOf({ coremlPrewarm }).coremlPrewarm, coremlPrewarm)
   }
-  for (const computeUnits of ['all', 'cpu_and_ane', 'cpu_and_gpu', 'cpu_only']) {
-    t.is(coremlOf({ coreml: { computeUnits } }).computeUnits, computeUnits)
+  for (const coremlComputeUnits of ['all', 'cpu_and_ane', 'cpu_and_gpu', 'cpu_only']) {
+    t.is(coremlOf({ coremlComputeUnits }).coremlComputeUnits, coremlComputeUnits)
   }
+  t.is(acestep({ coreml: true })._configuration.coreml, undefined, 'the switch is resolved in JS')
 })
 
 test('contradictory or incomplete Core ML options are rejected before loading', (t) => {
-  invalidInput(t, () => acestep({ useCoreML: true }), /useCoreML requires coremlCacheDir/)
+  invalidInput(t, () => acestep({ coreml: true, coremlUse: 'off' }), /contradicts coreml: true/)
   invalidInput(
     t,
-    () => acestep({ useCoreML: true, coremlCacheDir: CACHE_DIR, coreml: { use: 'off' } }),
-    /contradicts useCoreML/
+    () => acestep({ coremlGenerate: 'background' }),
+    /'background' requires coreml: true/
   )
   invalidInput(
     t,
-    () => acestep({ coreml: { generate: 'background' } }),
-    /'background' requires useCoreML: true/
+    () => acestep({ coreml: false, coremlUse: 'require' }),
+    /coreml: false conflicts with coremlUse 'require'/
   )
   invalidInput(
     t,
-    () =>
-      acestep({ useCoreML: false, coremlCacheDir: CACHE_DIR, coreml: { generate: 'background' } }),
-    /'background' requires useCoreML: true/
+    () => acestep({ coreml: false, coremlUse: 'auto' }),
+    /coreml: false conflicts with coremlUse 'auto'/
   )
   invalidInput(
     t,
-    () => acestep({ coreml: { memoryDegrade: true } }),
-    /memoryDegrade requires coreml.memoryBudgetBytes/
+    () => acestep({ coreml: false, coremlGenerate: 'background' }),
+    /coreml: false conflicts with coremlGenerate 'background'/
+  )
+  invalidInput(
+    t,
+    () => acestep({ coremlMemoryDegrade: true }),
+    /coremlMemoryDegrade requires coremlMemoryBudgetBytes/
   )
 })
 
 test('Core ML option types and ranges are validated', (t) => {
   const cases = [
-    [{ useCoreML: 'yes' }, /useCoreML must be a boolean/],
-    [{ useCoreML: 1 }, /useCoreML must be a boolean/],
-    [{ coremlCacheDir: '' }, /coremlCacheDir must be a non-empty string/],
-    [{ coremlCacheDir: '/cache/\0coreml' }, /coremlCacheDir must be a non-empty string/],
-    [{ coremlCacheDir: 7 }, /coremlCacheDir must be a non-empty string/],
-    [{ coreml: null }, /coreml must be an object/],
-    [{ coreml: 'all' }, /coreml must be an object/],
-    [{ coreml: [] }, /coreml must be an object/],
-    [{ coreml: { units: 'all' } }, /coreml.units is not a Core ML option/],
-    [{ coreml: { use: 'automatic' } }, /coreml.use must be one of auto, off, require/],
-    [{ coreml: { generate: 'always' } }, /coreml.generate must be one of never, background/],
-    [{ coreml: { wait: 'forever' } }, /coreml.wait must be one of none, construct, call/],
-    [{ coreml: { prewarm: 'some' } }, /coreml.prewarm must be one of/],
-    [{ coreml: { computeUnits: 'CPU_AND_NE' } }, /coreml.computeUnits must be one of/],
-    [{ coreml: { strictWaitMs: -1 } }, /coreml.strictWaitMs must be a safe integer of at least 0/],
-    [{ coreml: { strictWaitMs: 1.5 } }, /coreml.strictWaitMs must be a safe integer/],
-    [{ coreml: { strictWaitMs: '10' } }, /coreml.strictWaitMs must be a safe integer/],
+    [{ coreml: 'yes' }, /coreml must be a boolean/],
+    [{ coreml: 1 }, /coreml must be a boolean/],
+    [{ coreml: null }, /coreml must be a boolean/],
+    [{ coreml: { coremlWait: 'call' } }, /coreml must be a boolean; the advanced options are flat/],
+    [{ coremlCache: '' }, /coremlCache must be a non-empty string/],
+    [{ coremlCache: '/cache/\0coreml' }, /coremlCache must be a non-empty string/],
+    [{ coremlCache: 7 }, /coremlCache must be a non-empty string/],
+    [{ coremlCacheDir: CACHE_DIR }, /coremlCacheDir is not a Core ML option/],
+    [{ coremlUnits: 'all' }, /coremlUnits is not a Core ML option/],
+    [{ coremlUse: 'automatic' }, /coremlUse must be one of auto, off, require/],
+    [{ coremlGenerate: 'always' }, /coremlGenerate must be one of never, background/],
+    [{ coremlWait: 'forever' }, /coremlWait must be one of none, construct, call/],
+    [{ coremlPrewarm: 'some' }, /coremlPrewarm must be one of/],
+    [{ coremlComputeUnits: 'CPU_AND_NE' }, /coremlComputeUnits must be one of all, cpu_and_ane/],
+    [{ coremlStrictWaitMs: -1 }, /coremlStrictWaitMs must be a safe integer of at least 0/],
+    [{ coremlStrictWaitMs: 1.5 }, /coremlStrictWaitMs must be a safe integer/],
+    [{ coremlStrictWaitMs: '10' }, /coremlStrictWaitMs must be a safe integer/],
     [
-      { coreml: { memoryBudgetBytes: 0 } },
-      /coreml.memoryBudgetBytes must be a safe integer of at least 1/
+      { coremlMemoryBudgetBytes: 0 },
+      /coremlMemoryBudgetBytes must be a safe integer of at least 1/
     ],
-    [{ coreml: { memoryBudgetBytes: 2 ** 53 } }, /coreml.memoryBudgetBytes must be a safe integer/],
+    [{ coremlMemoryBudgetBytes: 2 ** 53 }, /coremlMemoryBudgetBytes must be a safe integer/],
     [
-      { coreml: { memoryBudgetBytes: 1, memoryDegrade: 'yes' } },
-      /coreml.memoryDegrade must be a boolean/
+      { coremlMemoryBudgetBytes: 1, coremlMemoryDegrade: 'yes' },
+      /coremlMemoryDegrade must be a boolean/
     ]
   ]
   for (const [config, pattern] of cases) {
@@ -144,24 +205,40 @@ test('Core ML option types and ranges are validated', (t) => {
   }
 })
 
-test('MiniMax keeps its own Core ML keys and rejects the ACE-Step ones', (t) => {
+test('ACE-Step rejects the MiniMax-only Core ML keys', (t) => {
   for (const config of [
-    { useCoreML: true, coremlCacheDir: CACHE_DIR },
-    { useCoreML: false },
-    { coremlCacheDir: CACHE_DIR },
-    { coreml: {} }
+    { coremlProfileDir: '/models/coreml' },
+    { coremlConditionerPath: '/models/conditioner.mlmodelc' }
   ]) {
-    invalidInput(t, () => minimax(config), /are ACE-Step options/)
+    invalidInput(t, () => acestep(config), /are MiniMax-only options/)
+  }
+})
+
+test('MiniMax keeps its own Core ML keys and rejects the ACE-Step ones', (t) => {
+  for (const [config, key] of [
+    [{ coreml: true, coremlCache: CACHE_DIR }, 'coreml'],
+    [{ coreml: false }, 'coreml'],
+    [{ coremlCache: CACHE_DIR }, 'coremlCache'],
+    [{ coremlWait: 'call' }, 'coremlWait'],
+    [{ coremlMemoryBudgetBytes: 1024 }, 'coremlMemoryBudgetBytes']
+  ]) {
+    invalidInput(t, () => minimax(config), new RegExp(`${key} is an ACE-Step option`))
   }
   const configuration = minimax({
     coremlConditionerPath: '/models/conditioner.mlmodelc'
   })._configuration
-  t.is(configuration.coreml, undefined, 'MiniMax sends no ACE-Step Core ML object')
+  t.alike(pickNative(configuration), {}, 'MiniMax sends no ACE-Step Core ML keys')
   t.is(configuration.coremlConditionerPath, '/models/conditioner.mlmodelc')
+  invalidInput(
+    t,
+    () => minimax({ coremlProfileDir: '/models/coreml', coremlComputeUnits: 'cpu_only' }),
+    /CPU_ONLY, CPU_AND_GPU, CPU_AND_NE or ALL/,
+    'MiniMax keeps its own coremlComputeUnits values'
+  )
 })
 
 test('the load forwards the resolved options to the native configuration', async (t) => {
-  const gen = acestep({ useCoreML: true, coremlCacheDir: CACHE_DIR, coreml: { wait: 'none' } })
+  const gen = acestep({ coreml: true, coremlCache: CACHE_DIR, coremlWait: 'none' })
   let received
   gen._createAddon = (configuration) => {
     received = configuration
@@ -169,7 +246,12 @@ test('the load forwards the resolved options to the native configuration', async
   }
   t.teardown(() => gen.destroy())
   await gen.load()
-  t.alike(received.coreml, { generate: 'background', wait: 'none', cacheDir: CACHE_DIR })
+  t.alike(pickNative(received), {
+    coremlGenerate: 'background',
+    coremlWait: 'none',
+    coremlCache: CACHE_DIR
+  })
+  t.is(received.coreml, undefined)
 })
 
 test('run stats carry the VAE backend and the pending flag of that run', async (t) => {
@@ -243,28 +325,32 @@ test('getCoremlStatus and getCoremlConstruction parse the native JSON', async (t
 })
 
 test('assessFit rejects invalid or misplaced Core ML keys before projecting', async (t) => {
-  const error = await assessFit({ modelsDir: '/models/acestep', useCoreML: true }).catch((e) => e)
+  const error = await assessFit({ modelsDir: '/models/acestep', coreml: 'yes' }).catch((e) => e)
   t.ok(error instanceof QvacErrorAudioGen, 'a QvacErrorAudioGen')
   t.is(error.code, ERR_CODES.INVALID_INPUT)
   await t.exception(
-    () => assessFit({ modelsDir: '/models/acestep', useCoreML: true }),
-    /assessFit: useCoreML requires coremlCacheDir/
+    () => assessFit({ modelsDir: '/models/acestep', coreml: false, coremlUse: 'require' }),
+    /assessFit: coreml: false conflicts with coremlUse 'require'/
   )
   await t.exception(
-    () => assessFit({ modelsDir: '/models/acestep', coreml: { wait: 'never' } }),
-    /assessFit: coreml.wait must be one of/
+    () => assessFit({ modelsDir: '/models/acestep', coremlWait: 'never' }),
+    /assessFit: coremlWait must be one of/
   )
   await t.exception(
-    () => assessFit({ engine: 'minimax', modelsDir: '/models/minimax', useCoreML: false }),
-    /assessFit: useCoreML, coremlCacheDir, coreml are ACE-Step options/
+    () => assessFit({ engine: 'minimax', modelsDir: '/models/minimax', coreml: false }),
+    /assessFit: coreml is an ACE-Step option/
   )
 })
 
 test('resolveCoremlOptions is the one resolution a load and its fit share', (t) => {
-  t.alike(resolveCoremlOptions({}), { generate: 'never', wait: 'call' })
-  t.alike(resolveCoremlOptions({ useCoreML: true, coremlCacheDir: CACHE_DIR }), {
-    generate: 'background',
-    cacheDir: CACHE_DIR
+  t.alike(resolveCoremlOptions({}), { coremlGenerate: 'never', coremlWait: 'call' })
+  t.alike(resolveCoremlOptions({ coreml: true, coremlCache: CACHE_DIR }), {
+    coremlGenerate: 'background',
+    coremlCache: CACHE_DIR
   })
-  t.exception.all(() => resolveCoremlOptions({ useCoreML: true }), TypeError)
+  t.alike(resolveCoremlOptions({ coreml: false, coremlCache: CACHE_DIR }), {
+    coremlUse: 'off',
+    coremlGenerate: 'never'
+  })
+  t.exception.all(() => resolveCoremlOptions({ coreml: true, coremlUse: 'off' }), TypeError)
 })

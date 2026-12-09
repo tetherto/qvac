@@ -18,6 +18,7 @@ import {
   type AudiogenMinimaxCoreMLComputeUnits,
   type AudiogenOutputChunk,
   type AudiogenStats,
+  type AudiogenCoremlConfig,
   type AudiogenCoremlGroupResult,
   type AudiogenCoremlOptions,
   type AudiogenCoremlStatus,
@@ -163,21 +164,27 @@ void conditionerMinimax
 void conditionerFit
 
 const coremlOptions: AudiogenCoremlOptions = {
-  use: 'require',
-  generate: 'background',
-  wait: 'construct',
-  prewarm: 'all',
-  computeUnits: 'cpu_and_ane',
-  strictWaitMs: 0,
-  memoryBudgetBytes: 1024,
-  memoryDegrade: false
+  coremlUse: 'require',
+  coremlGenerate: 'background',
+  coremlWait: 'construct',
+  coremlPrewarm: 'all',
+  coremlComputeUnits: 'cpu_and_ane',
+  coremlStrictWaitMs: 0,
+  coremlMemoryBudgetBytes: 1024,
+  coremlMemoryDegrade: false
 }
 const generatedAcestep = new AudioGen({
   files: { modelDir: '/models/acestep' },
-  config: { useCoreML: true, coremlCacheDir: '/cache/coreml', coreml: coremlOptions }
+  config: { coreml: true, coremlCache: '/cache/coreml', ...coremlOptions }
+})
+const ggmlOnlyAcestep = new AudioGen({
+  files: { modelDir: '/models/acestep' },
+  config: { coreml: false }
 })
 // @ts-expect-error compute units use the engine's lower-case vocabulary
-const invalidAcestepUnits: AudiogenCoremlOptions = { computeUnits: 'CPU_AND_NE' }
+const invalidAcestepUnits: AudiogenCoremlOptions = { coremlComputeUnits: 'CPU_AND_NE' }
+// @ts-expect-error the advanced options are flat keys, not a coreml object
+const nestedCoreml: AudiogenCoremlConfig = { coreml: { coremlWait: 'call' } }
 async function coremlReport(): Promise<[AudiogenCoremlStatus | null, AudiogenCoremlGroupResult | null]> {
   return [await generatedAcestep.getCoremlStatus(), await generatedAcestep.getCoremlConstruction()]
 }
@@ -187,14 +194,16 @@ function vaeOf(stats: AudiogenStats): [AudiogenVaeBackend | undefined, boolean |
 async function coremlFit(): Promise<AudiogenFitCoreml | undefined> {
   const fit = await assessFit({
     modelsDir: '/models/acestep',
-    useCoreML: true,
-    coremlCacheDir: '/cache/coreml',
-    coreml: { memoryBudgetBytes: 1024 }
+    coreml: true,
+    coremlCache: '/cache/coreml',
+    coremlMemoryBudgetBytes: 1024
   })
   return fit.coreml
 }
 void generatedAcestep
+void ggmlOnlyAcestep
 void invalidAcestepUnits
+void nestedCoreml
 void coremlReport
 void vaeOf
 void coremlFit
