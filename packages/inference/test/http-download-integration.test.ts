@@ -109,6 +109,23 @@ async function startServer(): Promise<Server> {
       res.end(CONTENT.subarray(start, end))
       return
     }
+    if (url === '/unknown-total-range' && range !== undefined) {
+      // The start matches, but `*` does not say where the file ends, and this range stops short.
+      const start = parseInt(/bytes=(\d+)-/.exec(String(range))![1]!)
+      const end = start + (CONTENT.length - start) / 2
+      res.writeHead(206, {
+        'content-range': `bytes ${start}-${end - 1}/*`,
+        'content-length': String(end - start)
+      })
+      res.end(CONTENT.subarray(start, end))
+      return
+    }
+    if (url === '/always-partial.gguf') {
+      // A 206 even to a request for the whole file.
+      res.writeHead(206, { 'content-length': String(CONTENT.length) })
+      res.end(CONTENT)
+      return
+    }
     if (url === '/wrong-start-range' && range !== undefined) {
       // A range that starts at the beginning, not where the partial ends.
       res.writeHead(206, {
@@ -247,7 +264,8 @@ test('downloadModelFromHttp: resumes a range reply that ends short of its total 
 
 for (const [route, what] of [
   ['/capped-range', 'without a Content-Range'],
-  ['/wrong-start-range', 'starting elsewhere than the partial ends']
+  ['/wrong-start-range', 'starting elsewhere than the partial ends'],
+  ['/unknown-total-range', 'with an unknown total']
 ] as const) {
   test(`downloadModelFromHttp: a range reply ${what} restarts the download from the first byte`, async (t) => {
     const cacheDir = useTestCacheDir()
@@ -269,6 +287,17 @@ for (const [route, what] of [
     t.absent(fs.existsSync(partialDownloadPath(modelPath)))
   })
 }
+
+test('downloadModelFromHttp: a 206 to a request for the whole file fails instead of looping', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+  await t.exception(downloadModelFromHttp(`${server.base}/always-partial.gguf`), /206|Partial/)
+})
 
 test('parseContentRange: reads the start and total of a byte range only', (t) => {
   t.alike(parseContentRange('bytes 100-199/200'), { start: 100, total: 200 })
@@ -635,11 +664,13 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   t.ok(isResumableTransferError(new HTTPError(0, 'Connection failed')))
   t.ok(isResumableTransferError(new Error('socket hang up')))
   // Full or read-only storage stays so; retrying only downloads again.
-  for (const name of ['QuotaExceededError', 'NoModificationAllowedError']) {
-    const storage = new Error('storage')
-    storage.name = name
-    t.absent(isResumableTransferError(storage), name)
-  }
+  const quota = new Error('storage')
+  quota.name = 'QuotaExceededError'
+  t.absent(isResumableTransferError(quota), 'a full quota')
+  // OPFS reports a file another writer holds this way; that holder lets go.
+  const locked = new Error('locked')
+  locked.name = 'NoModificationAllowedError'
+  t.ok(isResumableTransferError(locked), 'a file locked by another writer')
 })
 
 test('transferEndedEarly: only a 206 is measured against its total', (t) => {

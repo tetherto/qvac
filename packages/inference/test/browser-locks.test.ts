@@ -156,3 +156,19 @@ test('a rejected cache-lock request returns to idle and can be retried', async (
   t.is(calls, 2, 'a failed request does not leave the cache lock stuck as requested')
   releaseCacheLock()
 })
+
+test('trying several download locks takes none when a later one is busy, 20x', async (t) => {
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const keys = [`first-${iteration}`, `second-${iteration}`, `third-${iteration}`]
+    const busy = await acquireDownloadLock(keys[1]!, new AbortController().signal)
+    t.is(await tryAcquireDownloadLocks(keys), null, `iteration ${iteration}: refused`)
+    t.absent(holdsDownloadLockHere([keys[0]!]), 'the lock taken before the busy one is released')
+    const first = await tryAcquireDownloadLocks([keys[0]!])
+    t.ok(first, 'and another caller can take it')
+    await first![Symbol.asyncDispose]()
+    await busy[Symbol.asyncDispose]()
+    const all = await tryAcquireDownloadLocks(keys)
+    t.ok(all, 'once free, all are taken together')
+    await all![Symbol.asyncDispose]()
+  }
+})

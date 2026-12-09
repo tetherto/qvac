@@ -11,6 +11,7 @@ test('browser worker validates a complete file group before mounting 20x', (t) =
   const invalidGroups: BrowserFileMount[][] = [
     [],
     [entry('relative/model.gguf')],
+    [entry('/.qvac/models/cached/model.gguf')],
     [entry('/.qvac/mounted/group/../model.gguf')],
     [entry('/.qvac/mounted/group/bad\0.gguf')],
     [entry('/.qvac/mounted/group\\model.gguf')],

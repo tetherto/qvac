@@ -3,7 +3,11 @@
 // media path, a mounted file or a file the SDK wrote under /.qvac, is read
 // here. Completion checks that the path exists first, and in the browser that
 // check sees only those files.
+import { RequestValidationFailedError } from '@/errors/index'
 import { normalize, readableFile } from './fs-state'
+
+/** The largest media file read into the worker's memory: a bigger one is a wrong pick. */
+export const MAX_MEDIA_BYTES = 512 * 1024 * 1024
 
 interface MediaCarrier {
   type?: unknown
@@ -12,6 +16,11 @@ interface MediaCarrier {
 
 async function readBytes(path: string): Promise<Uint8Array> {
   const file = await readableFile(normalize(path))
+  if (file.size > MAX_MEDIA_BYTES) {
+    throw new RequestValidationFailedError(
+      `Media file ${path} is ${file.size} bytes; the browser reads media up to ${MAX_MEDIA_BYTES} bytes`
+    )
+  }
   return new Uint8Array(await file.arrayBuffer())
 }
 

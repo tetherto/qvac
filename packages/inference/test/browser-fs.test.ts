@@ -1,7 +1,11 @@
 import test from 'brittle'
 import Buffer from 'bare-buffer'
 import fs, { hydrate, mountFile } from '@/browser/fs'
-import { resolveBatchMediaContent, resolveMediaContent } from '@/browser/media-content'
+import {
+  MAX_MEDIA_BYTES,
+  resolveBatchMediaContent,
+  resolveMediaContent
+} from '@/browser/media-content'
 import { processLiveness } from '@/browser/liveness'
 import { pid, processLockName } from '@/browser/os'
 
@@ -749,6 +753,11 @@ test('rename copies the file where OPFS has no move()', async (t) => {
   await fs.promises.rename('/.qvac/copy-rename/a.part', '/.qvac/copy-rename/a.gguf')
   t.is(await opfsText('.qvac', 'copy-rename', 'a.gguf'), 'model bytes')
   t.absent(fs.existsSync('/.qvac/copy-rename/a.part'))
+  await t.exception(
+    opfsText('.qvac', 'copy-rename', 'a.part'),
+    /not found/,
+    'the source left OPFS too'
+  )
 })
 
 function countReads(t: { teardown(fn: () => void): void }) {
@@ -1142,6 +1151,22 @@ test('media paths reach the engine as bytes, from a mounted file or from OPFS', 
   )
   await fs.promises.unlink(mounted)
   await fs.promises.unlink('/.qvac/stored.png')
+})
+
+test('media resolution refuses a file above the media limit without reading it', async (t) => {
+  const huge = new FakeFile('huge.wav', encode('x'), 1)
+  let read = false
+  Object.defineProperty(huge, 'size', { value: MAX_MEDIA_BYTES + 1 })
+  huge.arrayBuffer = async () => {
+    read = true
+    return new ArrayBuffer(0)
+  }
+  mountFile('/.qvac/mounted/huge/huge.wav', huge)
+  await t.exception(
+    resolveMediaContent([{ role: 'user', type: 'media', content: '/.qvac/mounted/huge/huge.wav' }]),
+    /REQUEST_VALIDATION_FAILED|up to/
+  )
+  t.absent(read, 'the file was not read into memory')
 })
 
 test('media resolution keeps each prompt in order across 20 concurrent calls', async (t) => {

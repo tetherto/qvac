@@ -1,8 +1,11 @@
 import { RequestValidationFailedError } from '@qvac/inference/surface'
 import type { BrowserFileMount } from '@/schemas/browser-control'
 
+// The client mounts under this folder only, so a mount cannot hide a cached model.
+const MOUNT_ROOT = '/.qvac/mounted/'
+
 function validatePath(path: string): { parent: string; name: string } {
-  if (!path.startsWith('/') || path.includes('\0') || path.includes('\\')) {
+  if (!path.startsWith(MOUNT_ROOT) || path.includes('\0') || path.includes('\\')) {
     throw new RequestValidationFailedError('Invalid browser file mount path')
   }
   const parts = path.slice(1).split('/')

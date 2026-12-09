@@ -113,7 +113,7 @@ export async function opfsWrite(path: string, bytes: Uint8Array): Promise<void> 
     await writable.write(bytes)
     await writable.close()
   } catch (error) {
-    // Release the file, or it stays locked against a later write or removal.
+    // Release the file if the browser still holds it for this writable.
     await writable.abort?.().catch(() => {})
     throw error
   }

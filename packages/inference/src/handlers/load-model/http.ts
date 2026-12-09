@@ -533,6 +533,9 @@ const LIFECYCLE_WAIT_MAX_MS = 5 * 60_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+// A browser reports full storage as a QuotaExceededError DOMException.
+const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError'])
+
 /**
  * A mid-stream socket/body error, a connection failure (HTTP status 0, no
  * response), or our own resume-triggered abort is recoverable by resuming from
@@ -542,8 +545,6 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * reached after the caller's consumer-cancel gate, so a cancellation at this
  * point is our per-attempt abort (resume interrupt), which must be retried.
  */
-const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError', 'NoModificationAllowedError'])
-
 export function isResumableTransferError(error: unknown): boolean {
   if (
     error instanceof NoResponseBodyError ||
@@ -559,8 +560,7 @@ export function isResumableTransferError(error: unknown): boolean {
     return false
   }
   if (error instanceof HTTPError) return error.httpStatus === 0
-  // Storage that is full or cannot be written stays so; a retry would only
-  // download again. A browser reports these as DOMExceptions.
+  // Full storage stays full; a retry would only download again.
   if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
   return error instanceof Error
 }

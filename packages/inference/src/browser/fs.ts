@@ -463,7 +463,7 @@ export function createWriteStream(path: string | URL, options?: { flags?: string
       try {
         if (writer) await writer.close()
       } catch (error) {
-        // A commit that fails, a full quota for instance, still has to release the file.
+        // A commit that fails, a full quota for instance, releases the file if still held.
         await writer?.abort?.().catch(() => {})
         throw error
       } finally {
