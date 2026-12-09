@@ -33,6 +33,8 @@ struct SegmentationOutput {
 };
 
 ImageGeometry inputGeometry(uint32_t width, uint32_t height);
+size_t packedMaskBytes(const ImageGeometry& image);
+size_t maskWorkspaceBytes(const ImageGeometry& image);
 SegmentationOutput decode(
     const GraphOutput& graph, const ImageGeometry& image, float scoreThreshold,
     uint32_t maxInstances);

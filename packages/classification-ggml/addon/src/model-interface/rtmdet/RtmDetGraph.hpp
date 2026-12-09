@@ -9,6 +9,8 @@
 
 #include <ggml-backend.h>
 
+#include "model-interface/ModelFootprint.hpp"
+
 namespace classification_ggml::rtmdet {
 
 inline constexpr int IMAGE_SIZE = 640;
@@ -38,7 +40,11 @@ public:
   RtmDetGraph& operator=(const RtmDetGraph&) = delete;
 
   GraphOutput infer(std::span<const float> planar);
-  [[nodiscard]] size_t weightBytes() const;
+  [[nodiscard]] BufferFootprint
+  allocatedBuffers(ggml_backend_t device, ggml_backend_t cpu) const;
+  static MeasuredBuffers measure(
+      const std::string& path, ggml_backend_t device, ggml_backend_t cpu,
+      uint64_t inferenceBytes);
 
 private:
   struct Impl;

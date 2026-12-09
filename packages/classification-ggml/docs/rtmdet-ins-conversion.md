@@ -70,6 +70,29 @@ whether to optimize the convolution path, reduce the number of decoded
 masks, or test weight-only INT8. Compare box and mask accuracy on COCO
 val2017 before choosing a lower-precision variant.
 
+## Check memory before loading
+
+Call `assessFit()` with the absolute GGUF path, the backend you plan to use,
+and the input image size and mask limit. It sizes the model from GGUF
+metadata and returns a verdict using the memory currently available.
+
+```js
+const { assessFit } = require('@qvac/classification-ggml')
+const fit = await assessFit({
+  modelPath: '/abs/path/rtmdet-ins-m-coco-f16.gguf',
+  backend: 'CPU',
+  workload: { width: 1920, height: 1080, maxInstances: 20 }
+})
+console.log(fit.status, fit.devices)
+```
+
+Default workload is 1280×720 with up to 100 masks. The 640×640 compute
+graph stays fixed, and the host estimate grows with the image and mask
+count. It includes preprocessing, graph outputs, mask construction, and
+copying results to JavaScript. The copied input is sized as packed RGB.
+Use additional margin for unusually large encoded images or for results
+your app keeps across calls. The default margin is 256 MiB.
+
 ## Convert the checkpoint to GGUF
 
 The converter takes the official COCO checkpoint repackaged by LibreYOLO.

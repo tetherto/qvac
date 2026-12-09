@@ -5,7 +5,7 @@ const env = require('bare-env')
 const fs = require('bare-fs')
 const os = require('bare-os')
 const path = require('bare-path')
-const { RtmDetIns } = require('../../index')
+const { assessFit, RtmDetIns } = require('../../index')
 const { TEST_TIMEOUT } = require('./utils')
 
 test('RTMDet runs the segmentation graph and returns masks through Bare', async function (t) {
@@ -17,6 +17,10 @@ test('RTMDet runs the segmentation graph and returns masks through Bare', async 
     const prefix = fs.readFileSync(path.join(__dirname, '../fixtures/rtmdet-ins-prefix.bin'))
     fs.writeFileSync(modelPath, prefix)
     await t.exception(model.load(), /GGUF tensor exceeds file bounds|could not read GGUF metadata/)
+    await t.exception(
+      assessFit({ modelPath, backend: 'CPU' }),
+      /GGUF tensor exceeds file bounds|could not read GGUF metadata/
+    )
     const fd = fs.openSync(modelPath, 'r+')
     try {
       fs.ftruncateSync(fd, 57830976)
@@ -123,8 +127,52 @@ for (const backend of backends) {
   test(`RTMDet COCO checkpoint on ${backend} matches PyTorch`, async function (t) {
     t.timeout(TEST_TIMEOUT)
     const modelPath = path.join(__dirname, '../fixtures/rtmdet-ins-m-coco-f16.gguf')
-    const model = new RtmDetIns({ modelPath, backend, threads: 4 })
+    const options = { modelPath, backend, threads: 4 }
+    const model = new RtmDetIns(options)
     try {
+      const workload = { width: side, height: side, maxInstances: reference.length }
+      const fit = await assessFit({ ...options, workload, marginBytes: 0 })
+      t.is(fit.status, 'fits', 'the model fits before loading')
+      t.is(fit.devices.length, backend === 'CPU' ? 1 : 2, 'expected memory pools')
+      const host = fit.devices.at(-1)
+      t.is(host?.name, 'CPU', 'host is last')
+      const largerImage = await assessFit({
+        ...options,
+        workload: { ...workload, width: 1920, height: 1080 },
+        marginBytes: 0
+      })
+      t.ok(
+        largerImage.devices.at(-1).usedBytes > host.usedBytes,
+        'larger images need more host memory'
+      )
+      if (backend !== 'CPU')
+        t.is(
+          largerImage.devices[0].usedBytes,
+          fit.devices[0].usedBytes,
+          'the GPU graph stays fixed'
+        )
+      if (backend === 'CPU') {
+        const moreMasks = await assessFit({
+          ...options,
+          workload: { ...workload, maxInstances: 100 },
+          marginBytes: 0
+        })
+        t.ok(moreMasks.devices[0].usedBytes > host.usedBytes, 'more masks need more host memory')
+        const reserved = await assessFit({
+          ...options,
+          workload,
+          marginBytes: Number.MAX_SAFE_INTEGER
+        })
+        t.is(reserved.status, 'does-not-fit', 'respects the free memory margin')
+        await t.exception(
+          assessFit({ ...options, workload: { ...workload, width: 4097 } }),
+          /RTMDet image dimensions/
+        )
+        await t.exception(
+          assessFit({ ...options, workload: { ...workload, maxInstances: 101 } }),
+          /workload.maxInstances/
+        )
+      }
       await model.load()
       const result = await model.infer(referenceImage(), {
         rawRgb: { width: side, height: side, channels: 3 },
@@ -148,7 +196,14 @@ for (const backend of backends) {
         const overlap = maskIoU(instance.mask, expected.ranges)
         t.ok(overlap >= 0.95, `instance ${i} mask IoU ${overlap.toFixed(5)}`)
       }
-      t.is(model.getRuntimeStats().backend_id, backendIds[backend], 'requested backend ran')
+      const stats = model.getRuntimeStats()
+      t.is(stats.backend_id, backendIds[backend], 'requested backend ran')
+      t.ok(stats.weight_bytes > 0 && stats.compute_bytes > 0, 'model buffers were allocated')
+      t.ok(
+        fit.devices.reduce((total, row) => total + row.usedBytes, 0) >
+          stats.weight_bytes + stats.compute_bytes,
+        'the fit includes host staging'
+      )
     } finally {
       await model.destroy()
     }

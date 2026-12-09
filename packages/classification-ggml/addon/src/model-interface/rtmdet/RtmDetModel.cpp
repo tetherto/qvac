@@ -25,6 +25,36 @@ struct PreparedInput {
   std::vector<float> planar;
 };
 
+uint64_t
+inferenceStagingBytes(const ImageGeometry& image, uint32_t maxInstances) {
+  constexpr uint64_t RGB_CHANNELS = 3;
+  constexpr uint64_t DECODE_PEAK_BYTES_PER_PIXEL = 16;
+  constexpr uint64_t INPUT_BYTES =
+      IMAGE_SIZE * IMAGE_SIZE * RGB_CHANNELS * sizeof(float);
+  const uint64_t pixels = static_cast<uint64_t>(image.width) * image.height;
+  const uint64_t rgbBytes = RGB_CHANNELS * pixels;
+  const uint64_t resizedBytes =
+      image.resizedWidth * image.resizedHeight * RGB_CHANNELS * sizeof(float);
+  const uint64_t resizeTaps = (image.resizedWidth + image.resizedHeight) *
+                              (2 * sizeof(uint32_t) + sizeof(float));
+  const uint64_t prepareBytes = std::max(
+      pixels * DECODE_PEAK_BYTES_PER_PIXEL,
+      rgbBytes + resizedBytes + std::max(resizeTaps, INPUT_BYTES));
+
+  uint64_t outputValues = MASK_CHANNELS * MASK_SIDE * MASK_SIDE;
+  for (const int stride : STRIDES) {
+    const int side = IMAGE_SIZE / stride;
+    outputValues += side * side * (CLASS_COUNT + 4 + KERNEL_PARAMS);
+  }
+  const uint64_t maskBytes = packedMaskBytes(image);
+  const uint64_t resultsBytes = maxInstances * (sizeof(Instance) + maskBytes);
+  const uint64_t inferBytes = INPUT_BYTES + outputValues * sizeof(float) +
+                              maskWorkspaceBytes(image) + resultsBytes;
+  const uint64_t copyBytes =
+      resultsBytes + maxInstances * (maskBytes + sizeof(Instance::box));
+  return rgbBytes + std::max({prepareBytes, inferBytes, copyBytes});
+}
+
 PreparedInput prepare(const ImageInput& input) {
   std::span<const uint8_t> rgb(input.data);
   if (rgb.empty() || rgb.size() > 16 * MAX_PIXELS)
@@ -100,6 +130,29 @@ struct RtmDetModel::Impl {
 RtmDetModel::RtmDetModel(Config config) : config_(std::move(config)) {}
 RtmDetModel::~RtmDetModel() = default;
 
+MeasuredBuffers RtmDetModel::measure(
+    const Config& config, uint32_t width, uint32_t height,
+    uint32_t maxInstances) {
+  const auto image = inputGeometry(width, height);
+  if (!maxInstances || maxInstances > MAX_INSTANCES)
+    throw StatusError(InvalidArgument, "Invalid RTMDet inference options");
+  GgmlBackends backends(
+      config.backend, config.backendsDir, config.threads, "RTMDet-Ins-m");
+  return RtmDetGraph::measure(
+      config.modelPath,
+      backends.device(),
+      backends.cpu(),
+      inferenceStagingBytes(image, maxInstances));
+}
+
+BufferFootprint RtmDetModel::allocatedBuffers() const {
+  std::scoped_lock lock(mutex_);
+  if (!impl_)
+    throw StatusError(InternalError, "RTMDet-Ins-m is not loaded");
+  return impl_->graph.allocatedBuffers(
+      impl_->backends.device(), impl_->backends.cpu());
+}
+
 void RtmDetModel::load() {
   std::scoped_lock lock(mutex_);
   if (!impl_)
@@ -133,12 +186,18 @@ qvac_lib_inference_addon_cpp::RuntimeStats RtmDetModel::runtimeStats() const {
   qvac_lib_inference_addon_cpp::RuntimeStats stats{
       {"total_time_ms", lastInferenceMs_}};
   if (impl_) {
+    const auto buffers = impl_->graph.allocatedBuffers(
+        impl_->backends.device(), impl_->backends.cpu());
     stats.emplace_back(
         "backend_id",
         static_cast<int64_t>(
             backendId(ggml_backend_name(impl_->backends.device()))));
     stats.emplace_back(
-        "weight_bytes", static_cast<int64_t>(impl_->graph.weightBytes()));
+        "weight_bytes", static_cast<int64_t>(buffers.weightBytes));
+    stats.emplace_back(
+        "compute_bytes",
+        static_cast<int64_t>(
+            buffers.deviceComputeBytes + buffers.cpuComputeBytes));
   }
   return stats;
 }

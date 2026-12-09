@@ -5,8 +5,8 @@
 //
 // Models: MobileNet from weights/ or QVAC_CLASSIFICATION_MODEL_PATH, MegaLoc
 // from QVAC_MEGALOC_F16_MODEL_PATH and QVAC_MEGALOC_MIXED_MODEL_PATH,
-// BridgeDepth from QVAC_BRIDGEDEPTH_MODEL_PATH; a test without its model is
-// skipped. QVAC_FOOTPRINT_BACKEND picks the device (default CPU).
+// BridgeDepth from QVAC_BRIDGEDEPTH_MODEL_PATH, and RTMDet from test/fixtures/.
+// QVAC_FOOTPRINT_BACKEND picks the device (default CPU).
 
 #include <algorithm>
 #include <any>
@@ -38,11 +38,13 @@
 #include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
+#include "model-interface/rtmdet/RtmDetModel.hpp"
 
 namespace qcc = classification_ggml;
 namespace bd = classification_ggml::bridgedepth;
 namespace cp = classification_ggml::cleanpose;
 namespace mega = classification_ggml::megaloc;
+namespace rtm = classification_ggml::rtmdet;
 
 namespace {
 
@@ -145,6 +147,24 @@ void expectEqual(
   }
   EXPECT_EQ(measured.hostWorkBytes, real.cpuWorkBytes) << label;
   EXPECT_GT(measured.hostStagingBytes, 0U) << label;
+}
+
+TEST(ModelFootprint, RtmDetEqualsLoadedBuffers) {
+  const auto path = (std::filesystem::path(QVAC_TEST_FIXTURES_DIR) /
+                     "rtmdet-ins-m-coco-f16.gguf")
+                        .string();
+  constexpr auto side = rtm::IMAGE_SIZE;
+  constexpr uint32_t maxInstances = 3;
+  const std::string backend = backendName();
+  const auto measured = qcc::measureFootprint(
+      path, backend, "", side, side, TEST_THREADS, maxInstances);
+  EXPECT_EQ(measured.kind, qcc::ModelKind::RtmDetIns);
+  rtm::RtmDetModel model({path, "", backend, TEST_THREADS});
+  model.load();
+  model.process(
+      rtm::SegmentationInput{
+          syntheticRgb(side, side, LEFT_VIEW_SHIFT), 0.05F, maxInstances});
+  expectEqual("RTMDet", measured, model.allocatedBuffers());
 }
 
 void checkMegaLoc(const char* env) {

@@ -550,7 +550,7 @@ JSCATCH
 
 namespace fit_binding {
 
-// measureFootprint takes the BridgeDepth input sides as int; it rejects sizes
+// measureFootprint takes the input sides as int; it rejects sizes
 // inference would not run.
 constexpr double MIN_SIDE = 1;
 constexpr auto MAX_SIDE = static_cast<double>(std::numeric_limits<int>::max());
@@ -563,6 +563,7 @@ struct FitRequest {
   int width = fit::DEFAULT_FIT_WIDTH;
   int height = fit::DEFAULT_FIT_HEIGHT;
   uint64_t marginBytes = fit::DEFAULT_MARGIN_BYTES;
+  std::optional<uint32_t> maxInstances;
 };
 
 // A whole number in [min, max]; the JS layer validates first, this guards
@@ -614,6 +615,14 @@ inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
           MIN_SIDE,
           MAX_SIDE,
           "workload.height must be a positive integer"));
+    if (auto maxInstances =
+            workload->getOptionalProperty<jsu::Number>(env, "maxInstances"))
+      parsed.maxInstances = static_cast<uint32_t>(wholeNumber(
+          env,
+          *maxInstances,
+          1,
+          rtmdet::MAX_INSTANCES,
+          "workload.maxInstances must be an integer from 1 to 100"));
   }
   return parsed;
 }
@@ -631,7 +640,8 @@ inline fit::FitResult runFit(const FitRequest& request) {
       request.width,
       request.height,
       request.threads,
-      request.marginBytes);
+      request.marginBytes,
+      request.maxInstances);
 }
 
 inline js_value_t*

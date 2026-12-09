@@ -31,7 +31,7 @@ function checkPositiveInteger(value, name) {
  * Each call initializes the selected backend, so it costs about what a
  * backend init costs. Concurrent calls run one at a time. A request that fails the checks here
  * rejects with a `TypeError` or `RangeError`. A model that cannot be read, an
- * unsupported GGUF, an unavailable backend, a BridgeDepth size inference would
+ * unsupported GGUF, an unavailable backend, an input size inference would
  * reject or an otherwise invalid request rejects with an `InvalidArgument`
  * error; a backend that fails to initialize or a graph that cannot be sized
  * rejects with an `InternalError`.
@@ -56,6 +56,7 @@ async function assessFit(request) {
     }
     checkPositiveInteger(request.workload?.width, "workload.width");
     checkPositiveInteger(request.workload?.height, "workload.height");
+    checkPositiveInteger(request.workload?.maxInstances, "workload.maxInstances");
     // Resolve lazily so importing this package never loads the native binding.
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- native prebuild is resolved lazily.
     const binding = require("./binding");

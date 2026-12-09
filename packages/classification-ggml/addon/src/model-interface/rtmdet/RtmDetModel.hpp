@@ -32,6 +32,10 @@ public:
   ~RtmDetModel() override;
 
   void load();
+  static MeasuredBuffers measure(
+      const Config& config, uint32_t width, uint32_t height,
+      uint32_t maxInstances);
+  [[nodiscard]] BufferFootprint allocatedBuffers() const;
   [[nodiscard]] std::string getName() const override;
   std::any process(const std::any& input) override;
   [[nodiscard]] qvac_lib_inference_addon_cpp::RuntimeStats

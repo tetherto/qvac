@@ -132,6 +132,17 @@ ImageGeometry inputGeometry(uint32_t width, uint32_t height) {
   return {width, height, scale(width), scale(height)};
 }
 
+size_t packedMaskBytes(const ImageGeometry& image) {
+  const auto pixels = static_cast<size_t>(image.width) * image.height;
+  return (pixels + 7) / 8;
+}
+
+size_t maskWorkspaceBytes(const ImageGeometry& image) {
+  return (STRIDES.size() + 1) * MAX_CANDIDATES * sizeof(Candidate) +
+         (IMAGE_SIZE + image.width + image.height) * sizeof(Tap) +
+         (MASK_AREA + IMAGE_SIZE * IMAGE_SIZE) * sizeof(float);
+}
+
 SegmentationOutput decode(
     const GraphOutput& graph, const ImageGeometry& image, float scoreThreshold,
     uint32_t maxInstances) {
@@ -238,8 +249,7 @@ SegmentationOutput decode(
         enlarged[row * IMAGE_SIZE + col] =
             sample(logits, MASK_SIDE, maskTaps[col], maskTaps[row]);
     }
-    const auto pixels = static_cast<size_t>(image.width) * image.height;
-    std::vector<uint8_t> mask((pixels + 7) / 8);
+    std::vector<uint8_t> mask(packedMaskBytes(image));
     for (size_t row = 0; row < image.height; ++row) {
       for (size_t col = 0; col < image.width; ++col) {
         const auto pixel = row * image.width + col;

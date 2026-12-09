@@ -9,6 +9,8 @@
 #include <gguf.h>
 #include <inference-addon-cpp/Errors.hpp>
 
+#include "model-interface/GgmlBackend.hpp"
+
 namespace classification_ggml::rtmdet {
 namespace {
 
@@ -17,6 +19,7 @@ using qvac_errors::general_error::InternalError;
 using qvac_errors::general_error::InvalidArgument;
 using Tensor = ggml_tensor*;
 using Features = std::array<Tensor, 3>;
+using GgufMetadata = std::unique_ptr<gguf_context, decltype(&gguf_free)>;
 constexpr size_t GRAPH_CAPACITY = 4096;
 constexpr int64_t TENSOR_COUNT = 262;
 
@@ -210,8 +213,11 @@ struct RtmDetGraph::Impl {
   Tensor input = nullptr;
   std::array<Features, 3> heads{};
   Tensor masks = nullptr;
+  size_t maxTensorBytes = 0;
 
+  GgufMetadata declareWeights(const std::string& path, std::ifstream& stream);
   void build();
+  void makeScheduler(ggml_backend_t device, ggml_backend_t cpu);
   void load(const std::string& path, ggml_backend_t device, ggml_backend_t cpu);
 };
 
@@ -257,14 +263,13 @@ void RtmDetGraph::Impl::build() {
   masks = keep(builder.maskFeatures(features));
 }
 
-void RtmDetGraph::Impl::load(
-    const std::string& path, ggml_backend_t device, ggml_backend_t cpu) {
-  std::ifstream stream(path, std::ios::binary | std::ios::ate);
+GgufMetadata RtmDetGraph::Impl::declareWeights(
+    const std::string& path, std::ifstream& stream) {
   check(stream.good(), "could not open GGUF");
   const auto end = stream.tellg();
   check(end > 0 && end <= 72 * 1024 * 1024, "unsupported GGUF file size");
   ggml_context* tensors = nullptr;
-  const std::unique_ptr<gguf_context, decltype(&gguf_free)> metadata{
+  GgufMetadata metadata{
       gguf_init_from_file(path.c_str(), {true, &tensors}), gguf_free};
   weights.reset(tensors);
   check(metadata && weights, "could not read GGUF metadata");
@@ -298,32 +303,16 @@ void RtmDetGraph::Impl::load(
     auto* tensor =
         ggml_get_tensor(weights.get(), gguf_get_tensor_name(metadata.get(), i));
     const auto offset = gguf_get_tensor_offset(metadata.get(), i);
-    check(
-        tensor && offset <= dataSize &&
-            ggml_nbytes(tensor) <= dataSize - offset,
-        "GGUF tensor exceeds file bounds");
+    check(tensor && offset <= dataSize, "GGUF tensor exceeds file bounds");
+    const size_t bytes = ggml_nbytes(tensor);
+    check(bytes <= dataSize - offset, "GGUF tensor exceeds file bounds");
+    maxTensorBytes = std::max(maxTensorBytes, bytes);
   }
-  build();
-  weightBuffer.reset(ggml_backend_alloc_ctx_tensors(weights.get(), device));
-  if (!weightBuffer)
-    throw StatusError(InternalError, "Could not allocate RTMDet weights");
-  ggml_backend_buffer_set_usage(
-      weightBuffer.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-  std::vector<uint8_t> bytes;
-  for (int64_t i = 0; i < TENSOR_COUNT; ++i) {
-    auto* tensor =
-        ggml_get_tensor(weights.get(), gguf_get_tensor_name(metadata.get(), i));
-    bytes.resize(ggml_nbytes(tensor));
-    stream.seekg(
-        static_cast<std::streamoff>(
-            dataOffset + gguf_get_tensor_offset(metadata.get(), i)));
-    check(
-        static_cast<bool>(stream.read(
-            reinterpret_cast<char*>(bytes.data()),
-            static_cast<std::streamsize>(bytes.size()))),
-        "could not read GGUF tensor data");
-    ggml_backend_tensor_set(tensor, bytes.data(), 0, bytes.size());
-  }
+  return metadata;
+}
+
+void RtmDetGraph::Impl::makeScheduler(
+    ggml_backend_t device, ggml_backend_t cpu) {
   std::array<ggml_backend_t, 2> backends{device, cpu};
   scheduler.reset(ggml_backend_sched_new(
       backends.data(),
@@ -332,7 +321,38 @@ void RtmDetGraph::Impl::load(
       GRAPH_CAPACITY,
       false,
       true));
-  if (!scheduler || !ggml_backend_sched_alloc_graph(scheduler.get(), graph))
+  if (!scheduler)
+    throw StatusError(InternalError, "Could not create RTMDet scheduler");
+}
+
+void RtmDetGraph::Impl::load(
+    const std::string& path, ggml_backend_t device, ggml_backend_t cpu) {
+  std::ifstream stream(path, std::ios::binary | std::ios::ate);
+  const auto metadata = declareWeights(path, stream);
+  const auto dataOffset = gguf_get_data_offset(metadata.get());
+  build();
+  weightBuffer.reset(ggml_backend_alloc_ctx_tensors(weights.get(), device));
+  if (!weightBuffer)
+    throw StatusError(InternalError, "Could not allocate RTMDet weights");
+  ggml_backend_buffer_set_usage(
+      weightBuffer.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+  std::vector<uint8_t> bytes(maxTensorBytes);
+  for (int64_t i = 0; i < TENSOR_COUNT; ++i) {
+    auto* tensor =
+        ggml_get_tensor(weights.get(), gguf_get_tensor_name(metadata.get(), i));
+    const size_t size = ggml_nbytes(tensor);
+    stream.seekg(
+        static_cast<std::streamoff>(
+            dataOffset + gguf_get_tensor_offset(metadata.get(), i)));
+    check(
+        static_cast<bool>(stream.read(
+            reinterpret_cast<char*>(bytes.data()),
+            static_cast<std::streamsize>(size))),
+        "could not read GGUF tensor data");
+    ggml_backend_tensor_set(tensor, bytes.data(), 0, size);
+  }
+  makeScheduler(device, cpu);
+  if (!ggml_backend_sched_alloc_graph(scheduler.get(), graph))
     throw StatusError(InternalError, "Could not allocate RTMDet compute graph");
 }
 
@@ -362,8 +382,37 @@ GraphOutput RtmDetGraph::infer(std::span<const float> planar) {
   return out;
 }
 
-size_t RtmDetGraph::weightBytes() const {
-  return ggml_backend_buffer_get_size(impl_->weightBuffer.get());
+BufferFootprint
+RtmDetGraph::allocatedBuffers(ggml_backend_t device, ggml_backend_t cpu) const {
+  auto buffers = schedulerBuffers(impl_->scheduler.get(), device, cpu);
+  buffers.weightBytes = allocatedCtxBytes(impl_->weights.get());
+  return buffers;
+}
+
+MeasuredBuffers RtmDetGraph::measure(
+    const std::string& path, ggml_backend_t device, ggml_backend_t cpu,
+    uint64_t inferenceBytes) {
+  EmptyWeightBuffers emptyWeights;
+  Impl state;
+  {
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    state.declareWeights(path, stream);
+  }
+  MeasuredBuffers result;
+  result.deviceName = deviceName(device);
+  result.deviceIsCpu = device == cpu;
+  result.buffers.weightBytes = ctxBufferBytes(state.weights.get(), device);
+  state.build();
+  emptyWeights = placeOnEmptyWeightBuffers(state.weights.get(), device);
+  state.makeScheduler(device, cpu);
+  if (!measureSchedulerBuffers(
+          state.scheduler.get(), state.graph, device, cpu, result.buffers))
+    throw StatusError(InternalError, "RTMDet graph measurement failed");
+  result.hostStagingBytes =
+      ggml_get_mem_size(state.weights.get()) +
+      ggml_get_mem_size(state.graphContext.get()) +
+      std::max<uint64_t>(state.maxTensorBytes, inferenceBytes);
+  return result;
 }
 
 } // namespace classification_ggml::rtmdet
