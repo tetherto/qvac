@@ -19,7 +19,7 @@ defaults are intentionally not duplicated here.
 
 The diffusion addon selects the performance profile. See the
 [diffusion config schema](../src/schemas/sdcpp-config.ts) for defaults and
-overrides and the [video generation guide](../../../docs/website/content/_unpublished/sdk/next/ai-capabilities/video-generation.mdx#performance-profiles)
+overrides and the [video generation guide](../../sdk/docs/users/ai-capabilities/video-generation.mdx#performance-profiles)
 for supported hardware and LTX output limits.
 
 Load-time fit checks and `assessModelFit` size bounded video at its declared

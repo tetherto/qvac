@@ -37,4 +37,4 @@ The browser build swaps native modules for the ones in `src/browser/`, as the
   with its typed error, before any download or work. Do not add a stand-in for a
   native module that fails only when called.
 - Cover browser behavior in `test/browser-*.test.ts`, and update the SDK's
-  browser page under `docs/website/content/_unpublished/sdk/next/` in place.
+  browser page, `packages/sdk/docs/users/browser.mdx`, in place.
