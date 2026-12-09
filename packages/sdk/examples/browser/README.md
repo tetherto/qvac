@@ -2,8 +2,10 @@
 
 A multi-page app that runs `@qvac/sdk` in the browser: the public SDK API, a Dedicated Worker, the
 inference engine, the browser build of `@qvac/llm-llamacpp` and WebGPU. Each page shows one
-feature and is complete on its own: its `index.html` and `main.js` hold every SDK call and helper.
-`shared/style.css` holds only the styles.
+feature: its `index.html` and `main.js` hold every SDK call and helper it uses, apart from two
+shared modules. `shared/lifecycle.js` closes the worker when the page goes away, and
+`shared/registry-models.js` lists the registry models a page can pick. `shared/style.css` holds the
+styles.
 
 ## Run it
 
@@ -25,7 +27,8 @@ index page explains how to enable Vulkan; without WebGPU the engine runs on the 
 
 Models download once into the browser's private storage (OPFS) and every page reuses them. Most
 pages default to Qwen3.5 0.8B Q8_0 (about 0.8 GB). Every page except `sharded/` also lists the
-QVAC registry models a browser can load, the ones served from Hugging Face up to 4 GB, smallest first; the
+QVAC registry models served from Hugging Face, smallest first, up to 4 GB each; whether one fits a
+device depends on its storage, memory and load settings. The
 multimodal page pairs each with its projector and the speculative page with its MTP draft head.
 Picking one fills the source fields with its `registry://` source. Every page except `kv-cache/`
 and `fit-finetune/` also takes local files: picked files are mounted in the worker with
@@ -47,12 +50,12 @@ and `fit-finetune/` also takes local files: picked files are mounted in the work
 | `fit-finetune/` | `assessModelFit`, then `finetune` saving a LoRA adapter to OPFS                            | Qwen3.5 0.8B Q8_0                        |
 
 Run `fit-finetune/` before `lora/`: it saves `/qvac-examples/finetune/trained-lora-adapter.gguf`,
-which the LoRA page loads by default. Any adapter trained for the loaded model works there too.
+which the LoRA page loads by default. Any adapter trained for the loaded model works there too; the
+registry picker there chooses only the base model, so pick the one the adapter was trained for.
 
-`assessModelFit` returns `unknown` in the browser, with a `reason`: it sizes a model from its
-registry description, which a URL source does not have, and WebGPU does not expose free GPU memory.
-Show `unknown` as "can't say", never as "no". Finetuning may use the CPU for operations the
-WebGPU backend lacks, so it is slow.
+`assessModelFit` returns `unknown` in the browser, with a `reason` that depends on the source and
+the device. Show `unknown` as "can't say", never as "no". Finetuning is much slower
+in a browser than natively.
 
 ## Files the engine reads
 

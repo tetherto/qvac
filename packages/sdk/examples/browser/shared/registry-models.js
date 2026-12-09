@@ -18,7 +18,7 @@ const loadable = models
   .sort((a, b) => a.expectedSize - b.expectedSize)
 
 const isProjector = (model) => model.name.startsWith('MMPROJ_')
-const isDraft = (model) => /_(MTP|DFLASH\d*)_/.test(model.name)
+const isDraft = (model) => /_(MTP|DFLASH\d*|DSPARK)_/.test(model.name)
 
 // The name without its quantization, such as QWEN3_5_0_8B_MULTIMODAL.
 function stem(model) {

@@ -144,7 +144,8 @@ async function run() {
   } catch (error) {
     log(`✖ ${errorMessage(error)}`)
   } finally {
-    $('#run').disabled = false
+    // Unload may have run meanwhile.
+    $('#run').disabled = !modelId
   }
 }
 

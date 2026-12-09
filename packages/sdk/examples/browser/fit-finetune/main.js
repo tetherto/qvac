@@ -80,6 +80,7 @@ registryPicker($('#model-registry'), chatModels(), (choice) => {
 })
 
 let modelId
+let finetuneRequestId
 
 async function assessFit() {
   $('#fit').disabled = true
@@ -128,12 +129,16 @@ async function runFinetune() {
         trainDatasetDir: trainPath,
         validation: { type: 'dataset', path: evalPath },
         outputParametersDir: OUTPUT_DIR,
+        // Every page of the origin shares one OPFS, so this run keeps its own
+        // checkpoints instead of the shared default.
+        checkpointSaveDir: `${OUTPUT_DIR}/checkpoints`,
         numberOfEpochs: 3,
         learningRate: 1e-3,
         contextLength: 128,
         assistantLossOnly: true
       }
     })
+    finetuneRequestId = handle.requestId
     $('#cancel').disabled = false
 
     for await (const tick of handle.progressStream) {
@@ -151,6 +156,7 @@ async function runFinetune() {
   } catch (error) {
     log(`✖ Finetune failed: ${errorMessage(error)}`)
   } finally {
+    finetuneRequestId = undefined
     $('#cancel').disabled = true
     if (modelId) {
       await unloadModel({ modelId, clearStorage: false }).catch((error) =>
@@ -164,8 +170,9 @@ async function runFinetune() {
 
 $('#fit').addEventListener('click', () => void assessFit())
 $('#finetune').addEventListener('click', () => void runFinetune())
-$('#cancel').addEventListener('click', () =>
-  cancel({ modelId, kind: 'finetune' }).catch((error) => log(`✖ ${errorMessage(error)}`))
-)
+$('#cancel').addEventListener('click', () => {
+  if (!finetuneRequestId) return
+  cancel({ requestId: finetuneRequestId }).catch((error) => log(`✖ ${errorMessage(error)}`))
+})
 closeWithPage(close)
 void checkWebGpu()
