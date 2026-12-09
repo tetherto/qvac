@@ -1,0 +1,125 @@
+name: QVAC-29104 model generation
+on:
+  push:
+    branches: [test/QVAC-29104-model-smoke]
+    paths: ['.github/workflows/qvac-29104-model-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  generate:
+    name: Generate with ${{ matrix.model }}
+    runs-on: qvac-ubuntu2404-x64-gpu
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [qwen-image-2.1, minimax-h3]
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059
+        with:
+          ref: 997f12486941f9ff0b237790374f8e72bf27af55
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059
+        with:
+          node-version: 'lts/*'
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059
+        with:
+          package-json-file: package.json
+      - name: Install SDK dependencies
+        env:
+          NPM: '@qvac/diffusion-cpp'
+        run: node .github/scripts/workspace-install.mjs
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059
+        with:
+          run-id: '48313894533'
+          artifact-ids: '16291329275'
+          github-token: ${{ github.token }}
+          merge-multiple: true
+      - name: Link the PR's prebuilt addon
+        working-directory: packages/diffusion-cpp
+        run: |
+          sha256sum prebuilds/linux-x64/*.bare
+          npm run link:platform
+          pnpm exec bare --version
+          nvidia-smi --query-gpu=name,memory.total --format=csv
+          df -h "$RUNNER_TEMP"
+      - name: Generate Qwen-Image 2.1 PNG
+        if: matrix.model == 'qwen-image-2.1'
+        working-directory: packages/diffusion-cpp
+        env:
+          QWEN_WIDTH: '384'
+          QWEN_HEIGHT: '384'
+          QWEN_STEPS: '8'
+          QWEN_SEED: '42'
+          QWEN_BACKEND: cuda0
+          QWEN_PROMPT: A red ceramic teapot on a wooden table in natural window light
+        run: |
+          export QWEN_MODELS_DIR="$(mktemp -d "$RUNNER_TEMP/qvac-qwen.XXXXXX")"
+          trap 'rm -rf -- "$QWEN_MODELS_DIR"' EXIT
+          mkdir -p output
+          export QWEN_OUTPUT="$PWD/output/qwen.png"
+          bash scripts/download-model-qwen-image-21.sh
+          pnpm exec bare examples/generate-image-qwen-21.js --mode text-to-image
+      - name: Generate MiniMax-H3 AVI
+        if: matrix.model == 'minimax-h3'
+        working-directory: packages/diffusion-cpp
+        env:
+          H3_REV: babc040eff0084465460ead58fdb8ec44296f8dd
+          H3_MODEL: minimax_h3_fl2va_pruned-Q2_K.gguf
+          H3_LLM: qwen3vl_32b_minimax_h3-Q2_K_M.gguf
+          H3_BACKEND: cuda0
+          H3_PARAMS_BACKEND: diffusion=disk,te=disk,vae=disk
+          WIDTH: '256'
+          HEIGHT: '160'
+          FRAMES: '22'
+          STEPS: '4'
+          SEED: '11'
+          OUTPUT: minimax.avi
+        run: |
+          export MODELS_DIR="$(mktemp -d "$RUNNER_TEMP/qvac-h3.XXXXXX")"
+          export H3_MODELS_DIR="$MODELS_DIR"
+          trap 'rm -rf -- "$MODELS_DIR"' EXIT
+          bash scripts/download-model-minimax-h3-unsloth.sh --q2
+          pnpm exec bare examples/generate-video-minimax-h3.js
+      - name: Decode and verify the generated media
+        working-directory: packages/diffusion-cpp/output
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            python3 -m pip install --target "$RUNNER_TEMP/media-tools" --only-binary=:all: imageio-ffmpeg==0.6.0
+            export FFMPEG=$(PYTHONPATH="$RUNNER_TEMP/media-tools" python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+          fi
+          python3 - <<'PY'
+          import os, subprocess, struct
+          from pathlib import Path
+          video = os.environ['MODEL'] == 'minimax-h3'
+          path = Path('minimax.avi' if video else 'qwen.png')
+          media = path.read_bytes()
+          if video:
+              assert media[:4] == b'RIFF' and media[8:12] == b'AVI '
+              offset = media.index(b'avih') + 8
+              assert struct.unpack_from('<II', media, offset + 32) == (256, 160)
+          else:
+              assert media[:8] == b'\x89PNG\r\n\x1a\n'
+              assert struct.unpack_from('>II', media, 16) == (384, 384)
+          command = [os.getenv('FFMPEG', 'ffmpeg'), '-v', 'error', '-xerror', '-i', str(path)]
+          rgb = subprocess.check_output(command + ['-map','0:v:0','-pix_fmt','rgb24','-f','rawvideo','-'])
+          width, height, count = (256,160,22) if video else (384,384,1)
+          assert len(rgb) == width * height * 3 * count and len(set(rgb)) > 1
+          if video:
+              pcm = subprocess.check_output(command + ['-map','0:a:0','-f','s16le','-'])
+              assert len(pcm) > 0
+              print(f'Decoded {len(pcm)} bytes of audio')
+          print(f'Decoded {count} frame(s) at {width}x{height} from {path} ({len(media)} bytes)')
+          PY
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059
+        with:
+          name: generated-${{ matrix.model }}
+          path: |
+            packages/diffusion-cpp/output/qwen.png
+            packages/diffusion-cpp/output/minimax.avi
+          if-no-files-found: error
+          retention-days: 7
