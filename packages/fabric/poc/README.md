@@ -4,11 +4,14 @@ This opt-in path replaces the native `llm-llamacpp` engine with a thin wrapper
 over a Fabric-owned llama-server service. The normal builds keep their existing
 implementation on all targets.
 
+See [image and speech feasibility](modalities-feasibility.md) for the source-level
+assessment and proposed validation sequence for extending this boundary.
+
 QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
 
 Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
 based on the fork's master at `755a3e149`. The overlay pins commit
-`4dbc42a92c63070a769379787017437a2f9bc4ed` and its archive SHA512. It does not
+`bea7fbbeeb5a9bffdda6eda5a5bcb6882bb1143a` and its archive SHA512. It does not
 follow a moving branch head or replace the registry's released port.
 
 ## Code boundary
@@ -78,30 +81,44 @@ other development dependencies use the normal package manifest. Reconfigure
 without the PoC flags and restore normal dependency links to return to the
 production implementation. Keep separate build directories for the two modes.
 
-## Implemented and validated surfaces
+## Compatibility implementation and validation
 
-- Existing `load`, `run`, streamed `QvacResponse`, token counting, cancellation
-  and `unload` calls, including reload and single-slot `RUN_BUSY` behavior.
-- Concurrent top-level requests on one server context, with per-job cancellation
-  that leaves the other request running.
-- Basic sampling overrides and request stats from server events/timings.
-- Native C ABI conformance on a tiny FP32 model and real Qwen3 Q4 and sharded
-  IQ1 models using the generic CPU backend.
-- Wrapper compilation and linking against the vcpkg-built shared Fabric carrier,
-  shared-core C++ runtime ownership checks and the existing Fabric packaging
-  test suite. The addon imports the service symbols and has no decode/sampling
-  symbol dependency.
+The opt-in wrapper now marshals images (bytes, paths and ordered parts), tools,
+grammars and JSON schemas, batch groups, prefill, named cache save/discard,
+fit preflight and exclusive LoRA training. The native compatibility policy and
+training helpers live in Fabric. Server-context owns generation scheduling,
+sampling, multimodal execution and speculative decoding; these are not copied
+into the addon.
 
-The model-backed JS suite additionally checks history-plus-text token counting,
-deterministic repetition, recovery after an unsupported request, and explicit
-cache rejection. Final run results and exact build provenance belong in
-[`validation.json`](validation.json).
+C ABI v2 carries borrowed media descriptors and complete per-request counters.
+Cache snapshots, file operations and rollback run on the context owner thread.
+An exclusive engine gate protects training's context reload. The existing JS
+sources, types and event schema remain unchanged, including batch streaming by
+sequence ID, the empty terminal chunk, prefill statistics and context-overflow
+reporting.
+
+Local development checks pass for the native C conformance test, the thin
+wrapper test (4 tests / 21 assertions), API behavior (17 / 84), cache state
+machine (26 / 114), fit preflight (28 / 82 on a CPU-only fixture) and the image
+elephant suite (4 / 16). CUDA training, progress, adapter saving, reload and
+subsequent inference pass on both the development consumer and the exact
+published same-version packages. Development builds reuse an SDK; they do not
+stand in for a clean overlay build or a registry installation.
+
+The clean pinned-overlay build, expanded CI lane, Verdaccio consumer and
+repeated CPU/CUDA/Vulkan baseline comparisons are separate release gates.
+Current status and source provenance are recorded in
+[`validation.json`](validation.json). Do not infer feature or performance parity
+from a small conformance pass.
 
 ## CI
 
 The LLM package's `test:backend:linux-x64-serverpoc` configuration builds the
 opt-in Fabric overlay and addon, then runs the JS conformance suite on the tiny
-FP32 and Qwen3 Q4 fixtures from the package model manifest. It runs in the
+FP32 and Qwen3 Q4 fixtures from the package model manifest. It also runs the
+unchanged grammar, token-counting, cache, API behavior, image, ordered-media,
+fit and continuous-batching integration suites against the PoC implementation.
+Those suites use their existing pinned-model staging/download helpers. It runs in the
 existing `pr-build-test.yml` desktop stage, on a branch dispatch or the
 `run-desktop-addon-tests` PR label. It also checks that the addon compiles only
 the wrapper. Logs and a result record are uploaded with the desktop results.
@@ -114,22 +131,20 @@ parity. The known IQ1 failure remains outside the two passing CI fixtures.
 
 ## Limits before a production cutover
 
-This is an execution-boundary PoC, not the complete compatibility migration.
-Batch groups, named/persistent caches, prefill, media, tools, structured output,
-fit preflight and fine-tuning currently fail explicitly. Complete stop reasons,
-weighted concurrency, speculative/vision statistics and native logging
-integration remain to be mapped. Output buffering uses the existing generic
-addon queue; bounded service backpressure is still required.
+The opt-in migration is still under validation. Cache-file interoperability,
+extended checkpoint and RAM policies, full speculative/cancellation coverage,
+and comparable performance remain required. Output buffering uses the existing
+generic addon queue; bounded service backpressure remains a review item.
 
-The SDK's cache/session layer and CLI HTTP routes remain unchanged. Their usual
-cache-enabled LLM calls need the missing cache/fit capabilities before they can
-use this opt-in implementation. HTTP/SDK cutover has not been validated here;
-the production path stays available with the flags off.
+The SDK's cache/session layer and CLI HTTP routes retain their existing public
+interfaces. HTTP and SDK cutover need their own validation against this service.
+There is no HTTP listener attached to the shared context yet.
 
-GPU inference, macOS, Windows, Android, iOS and the cooperative Wasm driver have
-not yet been validated. The source uses the existing cross-platform context
-library, but that is not evidence of platform parity. Do not remove the old
-engine until those paths and the full JS contract pass.
+The production implementation remains the default on every platform. The PoC
+needs desktop and mobile build/runtime coverage and a cooperative Wasm driver
+before a production cutover. Reusing cross-platform source and preserving the
+existing backend policy are not evidence that every target passes. Keep the
+legacy path until capability, package, platform and performance gates pass.
 
 An additional quantization-specific issue was observed: the sharded Qwen3
 IQ1_S fixture produces different warm-repeat output with the auto-selected

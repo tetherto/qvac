@@ -19,16 +19,6 @@ if(BUILD_FUZZING AND NOT BUILD_TESTING)
   return()
 endif()
 
-# Required to call llama.cpp's `json_schema_to_grammar()` for per-request
-# JSON-Schema → GBNF conversion. The function lives in libcommon inside the
-# shared runtime but takes a `nlohmann::ordered_json`, so we need the full
-# nlohmann headers, not just the forward decl shipped with
-# `llama/common/json-schema-to-grammar.h`.
-find_package(nlohmann_json CONFIG REQUIRED)
-# Lock-free MPMC queue (moodycamel) backing the ContinuousBatchScheduler
-# request intake: `processBatch` callers enqueue, the worker dequeues.
-find_package(unofficial-concurrentqueue CONFIG REQUIRED)
-
 # llama / ggml / mtmd / libcommon runtime is the shared @qvac/fabric prebuild
 # (dynamically linked, loaded once per process); sets qvac_fabric_target.
 qvac_addon_use_fabric()
@@ -43,11 +33,23 @@ if(QVAC_LLM_SERVER_POC)
   add_bare_module(inference-addon-llama EXPORTS)
   target_sources(${inference-addon-llama} PRIVATE addon/src/js-interface/server-binding.cpp)
   target_include_directories(${inference-addon-llama} PRIVATE
-    "${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}" "${QVAC_SERVER_INCLUDE_DIR}")
+    "${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}" "${QVAC_SERVER_INCLUDE_DIR}"
+    "${PROJECT_SOURCE_DIR}/addon/src")
   qvac_addon_link_fabric(${inference-addon-llama} ${qvac_fabric_target})
   qvac_addon_finalize(${inference-addon-llama})
   return()
 endif()
+
+# Required to call llama.cpp's `json_schema_to_grammar()` for per-request
+# JSON-Schema → GBNF conversion. The function lives in libcommon inside the
+# shared runtime but takes a `nlohmann::ordered_json`, so we need the full
+# nlohmann headers, not just the forward decl shipped with
+# `llama/common/json-schema-to-grammar.h`.
+find_package(nlohmann_json CONFIG REQUIRED)
+# Lock-free MPMC queue (moodycamel) backing the ContinuousBatchScheduler
+# request intake: `processBatch` callers enqueue, the worker dequeues.
+find_package(unofficial-concurrentqueue CONFIG REQUIRED)
+
 
 if(NOT BUILD_FUZZING)
 add_bare_module(inference-addon-llama EXPORTS)
