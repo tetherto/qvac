@@ -3,6 +3,7 @@
 // worker bundle never invokes it. This exists only so bare-pack can resolve
 // `#rpc` under the `bare` condition to a target free of `node:` builtins.
 // TODO: revisit for a cleaner way to keep the client transport out of the worker bundle.
+import { SessionConnectUnavailableError } from '@/utils/errors-client'
 
 function notAvailable() {
   throw new Error('@qvac/sdk RPC client is not available on Bare; use @qvac/inference directly.')
@@ -25,3 +26,16 @@ export function getWorkerLifeSignal() {
 }
 
 export function notifyChannelClosed() {}
+
+function connectUnavailable(): never {
+  throw new SessionConnectUnavailableError('Bare')
+}
+
+export const endpointCrypto = {
+  hmac: connectUnavailable,
+  randomBytes: connectUnavailable
+}
+
+export function openEndpointSocket(): Promise<never> {
+  return Promise.reject(new SessionConnectUnavailableError('Bare'))
+}

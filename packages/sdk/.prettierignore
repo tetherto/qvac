@@ -7,3 +7,6 @@ SECURITY.md
 ci/validator.cjs
 ci/e2e-inference.mjs
 ci/e2e-test-suite.mjs
+
+# User documentation: MDX for the docs site, checked by docs/website
+docs/users/

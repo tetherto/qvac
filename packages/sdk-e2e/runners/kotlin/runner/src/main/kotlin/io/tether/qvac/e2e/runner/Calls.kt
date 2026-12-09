@@ -1,6 +1,7 @@
 package io.tether.qvac.e2e.runner
 
 import io.tether.qvac.sdk.QvacException
+import io.tether.qvac.sdk.generated.SDK_LOG_ID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -911,9 +912,4 @@ class Calls(
         "transcribeStreamDrain" to ::transcribeStreamDrain,
         "invokePluginStream" to ::pluginStream,
     )
-
-    private companion object {
-        /** The SDK server's own log stream, as the JS client names it. */
-        const val SDK_LOG_ID = "__engine__"
-    }
 }

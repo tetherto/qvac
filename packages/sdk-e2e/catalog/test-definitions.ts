@@ -53,6 +53,7 @@ import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
+import { sharedRuntimeTests } from './shared-runtime-tests.js'
 import { vlaTests } from './vla-tests.js'
 import { pluginTests } from './plugin-tests.js'
 import { qvacRagTests } from './qvac-rag-tests.js'
@@ -701,6 +702,9 @@ const catalog: TestDefinition[] = [
 
   // Caller sessions: scoped cancel, model leases, owner-only shutdown
   ...sessionTests,
+
+  // One runtime used by other processes through session tokens
+  ...sharedRuntimeTests,
 
   // VLA (SmolVLA + π₀.₅) — the π₀.₅ GGUF is too large for the Device Farm
   // infra, so the catalog keeps it off mobile; see catalog/platform-skips.ts.

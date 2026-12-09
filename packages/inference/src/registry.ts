@@ -32,6 +32,7 @@ import { handleSuspend } from '@/handlers/suspend'
 import { handleResume } from '@/handlers/resume'
 import { handleState } from '@/handlers/state'
 import { handleOpenSession, handleCloseSession } from '@/handlers/session'
+import { handleMintSessionToken } from '@/handlers/session-token'
 import type {
   HandlerEntry,
   ReplyHandler,
@@ -71,6 +72,7 @@ export const registry: Record<string, HandlerEntry> = {
   },
   openSession: { type: 'reply', handler: handleOpenSession },
   closeSession: { type: 'reply', handler: handleCloseSession },
+  mintSessionToken: { type: 'reply', handler: handleMintSessionToken },
   unloadModel: {
     type: 'reply',
     handler: handleUnloadModel

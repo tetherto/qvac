@@ -1,3 +1,6 @@
 # Large fixed prompt bodies and local sweep outputs
 benchmarks/**/prompts.json
 benchmarks/**/results
+
+# User documentation: MDX for the docs site, checked by docs/website
+docs/users/
