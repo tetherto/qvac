@@ -38,3 +38,8 @@ export function mountBrowserFiles(_files: BrowserFiles) {
 
 /** Browser only: forget mounted files when close() finds no worker running. */
 export function releaseBrowserMounts(): void {}
+
+/** Bare runs the engine in process: no connection is ever retired. */
+export function isConnectionRetired(_rpc: unknown): boolean {
+  return false
+}

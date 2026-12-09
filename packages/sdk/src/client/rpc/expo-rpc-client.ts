@@ -30,6 +30,8 @@ interface MobileHarness {
 const logger = getClientLogger()
 
 let rpcInstance: RPC | null = null
+// Connections a close retired, so a call that took one before cannot send on it.
+const retiredConnections = new WeakSet<RPC>()
 let rpcPromise: Promise<RPC> | null = null
 let workerIpc: WorkerIPC | null = null
 let workerLifeController: AbortController | null = null
@@ -251,6 +253,7 @@ export async function close(): Promise<void> {
   if (closePromise) return closePromise
 
   generation++
+  if (rpcInstance) retiredConnections.add(rpcInstance)
   closePromise = (async () => {
     const pending = rpcPromise
     rpcPromise = null
@@ -298,3 +301,8 @@ export function mountBrowserFiles(_files: BrowserFiles): never {
 
 /** Browser only: forget mounted files when close() finds no worker running. */
 export function releaseBrowserMounts(): void {}
+
+/** Whether a close retired this connection: a call holding it must not send on it. */
+export function isConnectionRetired(rpc: RPC): boolean {
+  return retiredConnections.has(rpc)
+}

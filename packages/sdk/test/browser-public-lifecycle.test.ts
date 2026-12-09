@@ -348,3 +348,33 @@ test('public calls reach a worker kept after a failed close, even when a call wa
     await close()
   }
 })
+
+test('public close as a cold worker becomes ready never lets the first call send to it, every microtask gap', async () => {
+  for (let gap = 0; gap <= 40; gap++) {
+    const before = FakeWorker.instances.length
+    const call = heartbeat().then(
+      () => 'answered',
+      (error: unknown) =>
+        /WORKER_SHUTDOWN|WorkerShutdown/.test(String(error)) ? 'refused' : String(error)
+    )
+    for (let turn = 0; turn < gap; turn++) await Promise.resolve()
+    const closing = close().catch(() => {})
+    const outcome = await Promise.race([
+      call,
+      new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 1000))
+    ])
+    await closing
+    assert.match(outcome, /^(answered|refused)$/, `gap ${gap}: the first call settles`)
+    const worker = FakeWorker.instances[before]
+    if (worker) {
+      const closeAt = worker.received.indexOf('close')
+      if (closeAt !== -1) {
+        assert.equal(
+          worker.received.slice(closeAt).includes('rpc'),
+          false,
+          `gap ${gap}: nothing was sent after close`
+        )
+      }
+    }
+  }
+})

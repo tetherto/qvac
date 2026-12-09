@@ -52,6 +52,8 @@ const STOWED_HARNESS = 'index.js'
 const STOWED_BUNDLE = 'index.bundle'
 
 let rpcInstance: RPC | null = null
+// Connections a close retired, so a call that took one before cannot send on it.
+const retiredConnections = new WeakSet<RPC>()
 let rpcPromise: Promise<RPC> | null = null
 let worker: WorkerIPC | null = null
 let closePromise: Promise<void> | null = null
@@ -494,6 +496,7 @@ export async function close() {
   }
 
   generation++
+  if (rpcInstance) retiredConnections.add(rpcInstance)
   closePromise = (async () => {
     const closing = worker
     if (!closing) {
@@ -523,3 +526,8 @@ export async function close() {
 
 /** Browser only: forget mounted files when close() finds no worker running. */
 export function releaseBrowserMounts(): void {}
+
+/** Whether a close retired this connection: a call holding it must not send on it. */
+export function isConnectionRetired(rpc: RPC): boolean {
+  return retiredConnections.has(rpc)
+}

@@ -34,7 +34,8 @@ import {
   notifyChannelClosed,
   mountBrowserFile as mountBrowserFileRPC,
   mountBrowserFiles as mountBrowserFilesRPC,
-  releaseBrowserMounts
+  releaseBrowserMounts,
+  isConnectionRetired
 } from '#rpc'
 import {
   WorkerCrashedError,
@@ -65,18 +66,16 @@ import type { BrowserFiles } from '@/client/rpc/browser-files'
 const logger = getClientLogger()
 
 let rpcInstance: Promise<RPC> | null = null
-// The connection `rpcInstance` resolved to, and those a close retired: a call
-// that took one before the close began must not reach its worker after it.
-let currentRPC: RPC | null = null
-const retiredRPCs = new WeakSet<RPC>()
-
-function openRequest(rpc: RPC) {
-  if (retiredRPCs.has(rpc)) throw new WorkerShutdownError()
-  return rpc.request(getNextCommandId())
-}
 let closePromise: Promise<void> | null = null
 let commandCounter = 0
 let firstConnectionPending = true
+
+function openRequest(rpc: RPC) {
+  // The transport knows when a close retired the connection, even one this
+  // wrapper has not seen yet, such as a worker that became ready as close began.
+  if (isConnectionRetired(rpc)) throw new WorkerShutdownError()
+  return rpc.request(getNextCommandId())
+}
 
 function getNextCommandId() {
   commandCounter = (commandCounter + 1) % Number.MAX_SAFE_INTEGER
@@ -374,10 +373,7 @@ function assertStampedSessionUsable(request: Request, options: RPCOptions | unde
 }
 
 async function getRPCInstance(): Promise<RPCResult> {
-  if (rpcInstance) {
-    const rpc = await rpcInstance
-    return { rpc }
-  }
+  if (rpcInstance) return { rpc: await rpcInstance }
 
   const connectionStart = firstConnectionPending ? nowMs() : null
   const connecting = getRPC()
@@ -385,12 +381,6 @@ async function getRPCInstance(): Promise<RPCResult> {
   let rpc: RPC
   try {
     rpc = await connecting
-    if (rpcInstance === connecting) {
-      // The transport hands back only a live connection, such as a worker kept
-      // after a failed close.
-      currentRPC = rpc
-      retiredRPCs.delete(rpc)
-    }
   } catch (error) {
     // A failed start is not cached, so the next call starts a new worker.
     if (rpcInstance === connecting) rpcInstance = null
@@ -932,8 +922,6 @@ export async function close() {
   }
 
   const closingRPC = rpcInstance
-  const retired = currentRPC
-  if (retired) retiredRPCs.add(retired)
   if (closingRPC) invalidateRPCInstance()
   const closing = (async () => {
     try {
@@ -943,7 +931,6 @@ export async function close() {
       if (closingRPC && !rpcInstance && lifeSignal && !lifeSignal.aborted) {
         // The worker was kept with a new life signal; its loss must drop it too.
         rpcInstance = closingRPC
-        if (retired) retiredRPCs.delete(retired)
         lifeSignal.addEventListener('abort', onWorkerLost, { once: true })
       }
       throw error

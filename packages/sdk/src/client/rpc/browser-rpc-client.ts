@@ -18,7 +18,7 @@ import {
   WorkerShutdownError,
   WorkerStartupError
 } from '@/utils/errors-client'
-import { createWorkerPortStream } from '@/utils/worker-port-stream'
+import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
 import { sanitizePathComponent } from '@/utils/path-sanitize'
 import type { BrowserFiles } from '@/client/rpc/browser-files'
 import {
@@ -34,6 +34,23 @@ const runtimeContext: RuntimeContext = { runtime: 'browser' }
 export const BROWSER_CLOSE_GRACE_MS = 60_000
 
 let rpcInstance: RPC | null = null
+// Connections a close retired, so a call that took one before cannot send on it.
+const retiredConnections = new WeakSet<RPC>()
+// Workers a close has begun on. A request written before the close can still
+// reach the port after it, since the stream writes on a later tick, so the
+// port drops it: its caller already failed with the close.
+const closingWorkers = new WeakSet<Worker>()
+
+function portUntilClose(worker: Worker): WorkerPort {
+  return {
+    postMessage(message, transfer) {
+      if (!closingWorkers.has(worker)) worker.postMessage(message, transfer)
+    },
+    addEventListener(type, listener) {
+      worker.addEventListener(type, listener)
+    }
+  }
+}
 let rpcPromise: Promise<RPC> | null = null
 let workerInstance: Worker | null = null
 let workerLifeController: AbortController | null = null
@@ -130,7 +147,7 @@ async function ensureRPC(): Promise<RPC> {
     worker.addEventListener('error', fail)
     worker.addEventListener('messageerror', fail)
 
-    const rpc = new RPC(createWorkerPortStream(worker), () => {})
+    const rpc = new RPC(createWorkerPortStream(portUntilClose(worker)), () => {})
     const deadline = startDeadline(DEFAULT_WORKER_START_TIMEOUT_MS)
     try {
       await Promise.race([
@@ -253,6 +270,9 @@ export async function close(): Promise<void> {
   const controller = workerLifeController
 
   if (pending) {
+    // A start that finished but has not handed its connection over yet retires it too.
+    if (rpcInstance) retiredConnections.add(rpcInstance)
+    if (worker) closingWorkers.add(worker)
     generation++
     rpcPromise = null
     if (workerInstance === worker) {
@@ -273,6 +293,8 @@ export async function close(): Promise<void> {
   } else {
     // As natively, calls in flight fail now and later ones wait for a new worker.
     const rpc = rpcInstance
+    if (rpc) retiredConnections.add(rpc)
+    closingWorkers.add(worker)
     generation++
     workerInstance = null
     workerLifeController = null
@@ -298,6 +320,8 @@ export async function close(): Promise<void> {
           workerInstance = worker
           workerLifeController = new AbortController()
           rpcInstance = rpc
+          if (rpc) retiredConnections.delete(rpc)
+          closingWorkers.delete(worker)
           throw error
         }
         mountedGroups.length = 0
@@ -379,4 +403,9 @@ export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> 
 /** Makes one user-selected browser file available to model-loading requests. */
 export async function mountBrowserFile(file: File): Promise<string> {
   return (await mountBrowserFiles([file]))[0]!
+}
+
+/** Whether a close retired this connection: a call holding it must not send on it. */
+export function isConnectionRetired(rpc: RPC): boolean {
+  return retiredConnections.has(rpc)
 }
