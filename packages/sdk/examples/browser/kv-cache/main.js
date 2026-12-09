@@ -115,8 +115,13 @@ let loadedSource
 // Turn 2 needs turn 1's answer in its history; keep it across the reload, with
 // the source that answered, since another model's answer would not match its cache.
 function turn2History() {
-  const saved = JSON.parse(localStorage.getItem('qvac-kv-cache-turn-1') ?? 'null')
-  if (saved?.source !== loadedSource) throw new Error('Run turn 1 first')
+  let saved = null
+  try {
+    saved = JSON.parse(localStorage.getItem('qvac-kv-cache-turn-1') ?? 'null')
+  } catch {
+    // An answer saved by an earlier version of this page, without its source.
+  }
+  if (!saved || saved.source !== loadedSource) throw new Error('Run turn 1 first')
   const answer = saved.answer
   return [
     ...TURN_1,
@@ -183,13 +188,14 @@ async function load() {
 }
 
 async function turn1() {
+  const source = loadedSource
   const final = await turn('Turn 1, kvCache: true', TURN_1, true)
   // cacheableAssistantContent is the answer as the cache holds it.
   if (!final) return
   localStorage.setItem(
     'qvac-kv-cache-turn-1',
     JSON.stringify({
-      source: loadedSource,
+      source,
       answer: final.cacheableAssistantContent ?? final.contentText
     })
   )

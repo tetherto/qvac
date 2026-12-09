@@ -269,7 +269,7 @@ test('browser RPC reports a mount the worker refuses as a validation error', asy
     error = caught
   }
   t.ok(error instanceof RequestValidationFailedError, "the SDK's validation error")
-  t.ok(String((error as Error).message).includes('Invalid browser file mount request'))
+  t.is((error as Error).message, 'Invalid request:\nInvalid browser file mount request')
   await close()
 })
 
