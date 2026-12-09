@@ -19,11 +19,10 @@ The browser runtime supports the `llamacpp-completion` model type only. Other mo
 
 No cross-origin isolation headers are needed.
 
-With Vite, build the worker as an ES module and leave the LLM engine out of dependency pre-bundling, so that it finds its WebAssembly files:
+The SDK's worker splits into several files, so a Vite build has to output workers as ES modules:
 
 ```js title="vite.config.js"
 export default {
-  optimizeDeps: { exclude: ['@qvac/llm-llamacpp'] },
   worker: { format: 'es' }
 }
 ```
@@ -72,4 +71,5 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 - A download interrupted by closing the tab restarts from the beginning.
 - A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that answers with the whole compressed file, or a slice of it, fails the download.
 - Each load of a cached registry model checks the whole file's checksum again.
+- Vite's development server cannot run the SDK installed from npm: its dependency pre-bundling moves the SDK away from its worker file. Run a production build (`vite build`, then `vite preview`) instead.
 - `deleteCache` checks a model's files one group at a time. If a group it shares with a model loaded in another tab, such as a projection file, is refused, the groups checked before it are already removed.
