@@ -79,6 +79,30 @@
       "sha256": "1ea09e9ff46766b1429a328a4f0dcfff68d24b92c0746840577f7c9a7210d79d",
       "targets": ["test:integration", "cpp:tests"],
       "skip": ["darwin-x64"]
+    },
+    "molmoact2-think-f16.gguf": {
+      "s3Path": "qvac_models_compiled/vla/molmoact2-think-libero/2026-12-04/molmoact2-think-libero-f16.gguf",
+      "dest": "model/vla/molmoact2/molmoact2-think-libero-f16.gguf",
+      "bytes": 11283849920,
+      "sha256": "832945c0f9ef88500c43dd55fc1e0ba1c770ac14f96a436d2f01a81edbd9c754",
+      "targets": ["cpp:tests"],
+      "skip": ["darwin-x64", "darwin-arm64"]
+    },
+    "molmoact2-think-fixture.safetensors": {
+      "s3Path": "qvac_models_compiled/vla/molmoact2-think-libero/2026-12-04/fixture.safetensors",
+      "dest": "test/molmoact2-think-oracle/fixture.safetensors",
+      "bytes": 394943,
+      "sha256": "0ec94fe36dafdfb33d39f5aa7f45a3ad0f6f694d77f903806d69b3cb625e382d",
+      "targets": ["cpp:tests"],
+      "skip": ["darwin-x64", "darwin-arm64"]
+    },
+    "molmoact2-think-activations.safetensors": {
+      "s3Path": "qvac_models_compiled/vla/molmoact2-think-libero/2026-12-04/activations.safetensors",
+      "dest": "test/molmoact2-think-oracle/activations.safetensors",
+      "bytes": 279079626,
+      "sha256": "01ac17ab2b059abb8ca722aeba121db04bf01e2a6e3f1de9e11729134a657a54",
+      "targets": ["cpp:tests"],
+      "skip": ["darwin-x64", "darwin-arm64"]
     }
   }
 }

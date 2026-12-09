@@ -50,11 +50,17 @@ export const STAGED_SUITES = [
     missing: 'the MolmoAct2 end-to-end parity case did not pass'
   },
   {
-    // No Think checkpoint is in the manifest yet, so this only guards a host that sets the env itself.
+    // Not staged on macOS runners (disk), so the guard is off there; Metal is checked by hand.
     name: 'MolmoAct2-Think',
-    models: {},
+    models: {
+      MOLMOACT2_THINK_TEST_GGUF: 'molmoact2-think-f16.gguf',
+      MOLMOACT2_THINK_TEST_FIXTURE: 'molmoact2-think-fixture.safetensors',
+      MOLMOACT2_THINK_TEST_ACTIVATIONS: 'molmoact2-think-activations.safetensors'
+    },
     stagedBy: 'MOLMOACT2_THINK_TEST_GGUF',
-    skipped: /^\[ {2}SKIPPED \] MolmoAct2ThinkParity\.(?!\w*Timing\b)/
+    skipped: /^\[ {2}SKIPPED \] MolmoAct2ThinkParity\.(?!\w*Timing\b)/,
+    required: /^\[ {7}OK \] MolmoAct2ThinkParity\.EndToEndInferMatchesReference\b/,
+    missing: 'the MolmoAct2-Think end-to-end parity case did not pass'
   }
 ]
 
