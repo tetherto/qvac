@@ -1,7 +1,6 @@
-/* global document, navigator */
+/* global document, navigator, window */
 
 import { close, completion, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
-import { closeWithPage } from '../shared/lifecycle.js'
 
 // A three-shard GGUF. From the first shard's URL the SDK finds and downloads
 // the other shards.
@@ -108,5 +107,11 @@ $('#run').addEventListener('click', () => void run())
 $('#unload').addEventListener('click', () =>
   unload().catch((error) => log(`✖ Unload failed: ${errorMessage(error)}`))
 )
-closeWithPage(close)
+// Ends the worker, and with it the engine, when the page goes away. A page the
+// browser kept for Back navigation comes back without its worker, so it reloads
+// instead of showing a model that is no longer loaded.
+window.addEventListener('pagehide', () => void close().catch(() => {}))
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) window.location.reload()
+})
 void checkWebGpu()

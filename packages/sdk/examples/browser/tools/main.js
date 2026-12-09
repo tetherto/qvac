@@ -1,9 +1,7 @@
-/* global document, navigator */
+/* global document, navigator, window */
 
-import { close, completion, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
+import { close, completion, loadModel, models, mountBrowserFiles, unloadModel } from '@qvac/sdk'
 import { z } from 'zod'
-import { closeWithPage } from '../shared/lifecycle.js'
-import { chatModels, registryPicker } from '../shared/registry-models.js'
 
 const MODEL_URL =
   'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q8_0.gguf'
@@ -60,8 +58,58 @@ async function checkWebGpu() {
   log(ready ? '▸ WebGPU with shader-f16 is available' : '✖ No WebGPU with shader-f16: CPU only')
 }
 
+// QVAC registry models a browser can load: unsharded LLMs served from Hugging
+// Face, smallest first, up to 4 GB a choice. Whether one fits a device depends
+// on its storage, memory and load settings.
+const MAX_REGISTRY_BYTES = 4e9
+
+function registrySource(model) {
+  return `registry://${model.registrySource}/${model.registryPath}`
+}
+
+function sizeLabel(bytes) {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${(bytes / 1e6).toFixed(0)} MB`
+}
+
+const browserModels = models
+  .filter(
+    (model) =>
+      model.addon === 'llm' &&
+      model.registrySource === 'hf' &&
+      !model.shardMetadata &&
+      model.expectedSize <= MAX_REGISTRY_BYTES
+  )
+  .sort((a, b) => a.expectedSize - b.expectedSize)
+const isProjector = (model) => model.name.startsWith('MMPROJ_')
+const isDraft = (model) => /_(MTP|DFLASH\d*|DSPARK)_/.test(model.name)
+
+// Picking a choice puts its sources in the source fields; the default stays until then.
+function fillRegistryPicker(choices, onPick) {
+  const select = $('#model-registry')
+  const none = document.createElement('option')
+  none.value = ''
+  none.textContent = `Choose one of ${choices.length} registry models up to 4 GB`
+  select.append(none)
+  for (const [index, choice] of choices.entries()) {
+    const option = document.createElement('option')
+    option.value = String(index)
+    option.textContent = choice.label
+    select.append(option)
+  }
+  select.addEventListener('change', () => {
+    if (select.value !== '') onPick(choices[Number(select.value)])
+  })
+}
+
+const registryChoices = browserModels
+  .filter((model) => !isProjector(model) && !isDraft(model))
+  .map((model) => ({
+    label: `${model.name} · ${sizeLabel(model.expectedSize)}`,
+    model: registrySource(model)
+  }))
+
 $('#model-url').value = MODEL_URL
-registryPicker($('#model-registry'), chatModels(), (choice) => {
+fillRegistryPicker(registryChoices, (choice) => {
   $('#model-url').value = choice.model
 })
 
@@ -163,5 +211,11 @@ $('#run').addEventListener('click', () => void run())
 $('#unload').addEventListener('click', () =>
   unload().catch((error) => log(`✖ Unload failed: ${errorMessage(error)}`))
 )
-closeWithPage(close)
+// Ends the worker, and with it the engine, when the page goes away. A page the
+// browser kept for Back navigation comes back without its worker, so it reloads
+// instead of showing a model that is no longer loaded.
+window.addEventListener('pagehide', () => void close().catch(() => {}))
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) window.location.reload()
+})
 void checkWebGpu()

@@ -2,10 +2,8 @@
 
 A multi-page app that runs `@qvac/sdk` in the browser: the public SDK API, a Dedicated Worker, the
 inference engine, the browser build of `@qvac/llm-llamacpp` and WebGPU. Each page shows one
-feature: its `index.html` and `main.js` hold every SDK call and helper it uses, apart from two
-shared modules. `shared/lifecycle.js` closes the worker when the page goes away, and
-`shared/registry-models.js` lists the registry models a page can pick. `shared/style.css` holds the
-styles.
+feature and is complete on its own: its `index.html` and `main.js` hold every SDK call and helper it
+uses, so a page can be copied by itself. `shared/style.css` holds only the styles.
 
 ## Run it
 
