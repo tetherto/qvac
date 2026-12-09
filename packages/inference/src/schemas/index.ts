@@ -21,6 +21,7 @@ export {
 } from '@/schemas/tools'
 export * from '@/schemas/heartbeat'
 export * from '@/schemas/capabilities'
+export * from '@/schemas/readiness'
 export * from '@/schemas/session-grants'
 export * from '@/schemas/model-ops'
 export * from '@/schemas/download-asset'
