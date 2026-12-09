@@ -117,18 +117,22 @@ export async function cleanupForTerminate(): Promise<void> {
   logger.info('🧹 Pre-terminate cleanup starting...')
   try {
     await runCleanup()
-    // The run folder's lock descriptors outlive the isolate; a next one in this process needs them free.
-    releaseRunSlot()
     logger.info('✅ Pre-terminate cleanup completed')
   } catch (error) {
     logger.error('❌ Error during pre-terminate cleanup:', error)
     throw error
+  } finally {
+    // The run folder's lock descriptors outlive the isolate; a next one in this
+    // process needs them free, even when a model failed to unload.
+    releaseRunSlot()
   }
 }
 
 /**
  * Tear the engine down: run cleanup and release the cache lock. Safe to call
- * more than once. Does not exit the process — the host owns that.
+ * more than once. A model that fails to unload stays loaded and the call
+ * rejects with its error, keeping the cache lock and the app's run folder
+ * until a later call unloads it. Does not exit the process — the host owns that.
  */
 export async function close(): Promise<void> {
   try {

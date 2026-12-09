@@ -2,7 +2,7 @@ import test from 'brittle'
 import env from 'bare-env'
 import os from 'bare-os'
 import path from 'bare-path'
-import { close, initialize } from '@/runtime/lifecycle'
+import { cleanupForTerminate, close, initialize } from '@/runtime/lifecycle'
 import { claimAppForRemoval, getAppDir, getRunDir } from '@/runtime/app-storage'
 import { isModelLoaded, registerModel, unregisterModel } from '@/runtime/model-registry'
 import { ModelType } from '@/schemas'
@@ -57,6 +57,41 @@ test('close: a model that fails to unload stays loaded, and a later close retrie
           unregisterModel(modelId)
         } catch {}
       }
+      // Leaves the engine closed for later suites in this process, whatever failed above.
+      await close().catch(() => {})
+    }
+  }
+})
+
+test('cleanupForTerminate: a failed unload still frees the run folder for the next isolate, 20x', async (t) => {
+  for (let run = 0; run < 20; run++) {
+    initialize()
+    const failing = `terminate-failing-${run}`
+    registerModel(failing, {
+      model: {
+        async unload() {
+          throw new Error('state not saved')
+        }
+      } as never,
+      path: '/tmp/failing.gguf',
+      config: {} as never,
+      modelType: ModelType.llamacppCompletion
+    } as never)
+    getRunDir()
+    try {
+      await t.exception(
+        cleanupForTerminate(),
+        /state not saved/,
+        `run ${run}: the failure is reported`
+      )
+      const claim = claimAppForRemoval(getAppDir())
+      t.ok(claim, `run ${run}: the run folder is free`)
+      claim?.()
+    } finally {
+      try {
+        unregisterModel(failing)
+      } catch {}
+      await close().catch(() => {})
     }
   }
 })
