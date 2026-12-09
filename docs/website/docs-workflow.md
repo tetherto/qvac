@@ -427,12 +427,20 @@ None of these jobs is a required check.
 
 ### 2. Docs Pin Update
 
-**File:** `.github/workflows/docs-pin-update.yml`
+**File:** `.github/workflows/docs-pin-update.yml`, started by
+`.github/workflows/docs-release-pushed.yml`
 
 **Triggers:** a push to a `release-*` branch that changes
 `packages/*/package.json` (the merge of the release PR, which bumps the
 versions), `packages/*/docs/users/**` or `packages/*/examples/**` (the paths
-versions files declare); or manual dispatch with the branch name.
+versions files declare); or manual dispatch from `main` with the branch name.
+The push runs `docs-release-pushed.yml`, which holds those filters and no
+permission, and the pin workflow runs on its completion (`workflow_run`). A
+push runs the copy of a workflow that the pushed branch carries, while a
+`workflow_run` always runs `main`'s copy, as `main`. The `docs-objects`
+environment, which holds the bucket keys, deploys only to `main`, so no
+workflow a branch can edit ever receives them. A dispatch from any other ref
+fails at once.
 
 **What it does:** runs `scripts/update-pins.ts` from `main` against the
 branch head, for the packages the branch releases — its name's package, or

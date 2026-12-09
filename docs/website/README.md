@@ -149,8 +149,8 @@ The SDK and the CLI keep their documentation in their packages:
 `main` is the line being written; `npm run dev` previews it at
 `/<collection>/preview/`. No line is cut and no folder is copied.
 
-A release publishes its line by pinning it: `docs-pin-update.yml` runs when
-the release PR merges, builds the line's object (and, for a new minor, rebuilds
+A release publishes its line by pinning it: `docs-pin-update.yml` runs, from
+`main`, when the release PR merges, builds the line's object (and, for a new minor, rebuilds
 the line it pushes down from current), uploads both buckets, and opens a pull
 request on `main` that gains the line, first, with the release branch as
 `ref`, the release commit as `sha` and the object's id. A patch release moves

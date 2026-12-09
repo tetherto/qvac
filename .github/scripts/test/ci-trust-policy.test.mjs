@@ -897,6 +897,10 @@ const FORK_CI_EXEMPT = new Map([
     ".github/workflows/pr-gate-merge.yml",
     "Checks out only the default branch's rules and evaluator; reads job results and posts a status via the API only.",
   ],
+  [
+    ".github/workflows/docs-pin-update.yml",
+    "Started only by docs-release-pushed.yml, a push to a release-* branch of this repository (head repository checked), never by a pull request. Unlike the entries above it builds the release branch's content, in a job with no secret, a read-only token and no cache; the jobs holding the bucket keys and a write token run only the default branch's scripts.",
+  ],
 ]);
 
 function forkCiTargets() {

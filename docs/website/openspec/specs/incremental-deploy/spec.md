@@ -130,7 +130,7 @@ A line SHALL be published by the documentation pin workflow. The workflow runs w
 - each line the branch moves;
 - for a new line, the displaced line, so it stops stating that it is the latest.
 
-It MUST upload those objects to both stores and open one pull request to `main` that changes only versions files. The job that builds from the release branch's content MUST hold no write credential. The object store keys MUST be held only by a job that runs no code from the release branch and that writes only keys under the objects the pin names.
+It MUST upload those objects to both stores and open one pull request to `main` that changes only versions files. The job that builds from the release branch's content MUST hold no write credential. The object store keys MUST be held only by a job that runs no code from the release branch and that writes only keys under the objects the pin names. The workflow that holds them MUST run only as `main`, from `main`'s copy of its file: a push to a release branch starts it without running a copy the branch carries.
 
 #### Scenario: A new minor publishes two objects
 
@@ -161,6 +161,11 @@ It MUST upload those objects to both stores and open one pull request to `main` 
 
 - **WHEN** the workflow builds a line from its release branch
 - **THEN** the job doing so holds no token that writes the repository or a store
+
+#### Scenario: An edited workflow on a release branch never receives the store keys
+
+- **WHEN** someone with write access pushes a `release-*` branch that carries an edited copy of the pin workflow
+- **THEN** the run that follows uses `main`'s copy, and no job running the branch's copy is granted the environment that holds the store keys
 
 ### Requirement: Version-less and `latest` paths are generated aliases of the latest line
 
