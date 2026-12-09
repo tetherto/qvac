@@ -602,7 +602,7 @@ test('a refresh reads an unchanged file once, however many calls follow', async 
   for (const name of names) {
     const handle = await fitDir.getFileHandle(name, { create: true })
     handle.bytes = encode(`{"n":"${name}"}`)
-    handle.lastModified = Date.now() - 1000
+    handle.lastModified = Date.now() - 10_000
   }
   await fs.promises.readdir('/.qvac/many')
   for (const name of names) await fs.promises.stat(`/.qvac/many/${name}`)
@@ -630,11 +630,25 @@ test('a refresh rereads a file rewritten with the same length, even at the same 
 
     // A file last changed in the past, then rewritten by another worker.
     handle.bytes = encode('cccc')
-    handle.lastModified = Date.now() - 1000
+    handle.lastModified = Date.now() - 10_000
     await fs.promises.stat(path)
     handle.bytes = encode('dddd')
     await fs.promises.stat(path)
     t.is(fs.readFileSync(path, 'utf8'), 'dddd', `round ${round}: a later rewrite is read`)
+
+    // A coarse file clock: a rewrite after the read keeps the earlier time.
+    const coarse = Date.now() - 500
+    handle.bytes = encode('eeee')
+    handle.lastModified = coarse
+    await fs.promises.stat(path)
+    handle.bytes = encode('ffff')
+    handle.lastModified = coarse
+    await fs.promises.stat(path)
+    t.is(
+      fs.readFileSync(path, 'utf8'),
+      'ffff',
+      `round ${round}: a rewrite in the same clock tick is read`
+    )
   }
 })
 

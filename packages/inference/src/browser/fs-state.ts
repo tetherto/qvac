@@ -122,16 +122,20 @@ async function walk(directory: DirectoryHandle, path: string): Promise<void> {
   }
 }
 
+// File times come from the file system's clock, which can be coarse: writes
+// within one tick, or within a second or two on some file systems, share a time.
+const MTIME_GRANULARITY_MS = 2000
+
 /**
  * An index entry for an OPFS file, reusing `previous` when the file cannot
- * have changed: bytes read in a later millisecond than the file's last change
- * stay current while its time and size match, since a later write moves its time.
+ * have changed: bytes read well after the file's last change stay current while
+ * its time and size match, since a later write moves its time.
  */
 export async function readEntry(file: WebFile, previous: Entry | undefined): Promise<Entry> {
   if (
     previous?.kind === 'file' &&
     previous.readAt !== undefined &&
-    previous.readAt > file.lastModified &&
+    previous.readAt > file.lastModified + MTIME_GRANULARITY_MS &&
     previous.mtimeMs === file.lastModified &&
     previous.size === file.size
   ) {
