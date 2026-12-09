@@ -3,10 +3,17 @@ import fs from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import Pipe from 'bare-pipe'
+import RPC from 'bare-rpc'
 import { connectSession, LOG_ID, type EndpointSession } from '@/index'
 import { bareEndpointCrypto } from '@/endpoint/bare-crypto'
 import { serveCallerConnection } from '@/endpoint/caller-connection'
-import { ENDPOINT_CLOSE_TIMEOUT_MS, encodeSessionDescriptor } from '@/endpoint/protocol'
+import {
+  ENDPOINT_CLOSE_TIMEOUT_MS,
+  ENDPOINT_HELLO,
+  ENDPOINT_PROTOCOL,
+  encodeSessionDescriptor
+} from '@/endpoint/protocol'
+import { ERROR_CODES } from '@/schemas/errors'
 import { handleCloseSession } from '@/handlers/session'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import {
@@ -28,6 +35,7 @@ import { makeEndpointPlugin } from './fixtures/endpoint-plugin'
 // listener does, and callers that connect to it with the Bare client.
 
 interface Runtime {
+  address: string
   /** Connections the runtime still counts, as the listener's slots. */
   open(): number
   connect(grant?: string[]): Promise<EndpointSession>
@@ -67,6 +75,7 @@ async function startRuntime(
     clearPlugins()
   })
   return {
+    address,
     open: () => open,
     async connect(grant = []) {
       const { token } = issueSessionToken({ grant })
@@ -180,6 +189,26 @@ test('a caller connection ending mid-request leaves the other connections workin
   )
   t.is(runtime.open(), 1, 'the other connection keeps its slot')
   t.absent(otherEnded, 'the stream of the other connection keeps running')
+})
+
+test('a hello of this version with missing fields is refused with the protocol error', async (t) => {
+  const runtime = await startRuntime(t)
+  const pipe = Pipe.createConnection(runtime.address)
+  t.teardown(() => pipe.destroy())
+  const rpc = new RPC(pipe, () => {})
+  const req = rpc.request(0)
+  req.send(
+    JSON.stringify({ type: ENDPOINT_HELLO, protocol: ENDPOINT_PROTOCOL, version: 1 }),
+    'utf-8'
+  )
+  const reply = JSON.parse(String(await req.reply('utf-8'))) as {
+    type?: string
+    code?: number
+    typedFields?: { offered?: string }
+  }
+  t.is(reply.type, 'error')
+  t.is(reply.code, ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE)
+  t.is(reply.typedFields?.offered, 'unreadable')
 })
 
 test('close() closes the socket itself when the runtime never ends its side', async (t) => {

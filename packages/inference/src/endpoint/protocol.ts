@@ -146,13 +146,34 @@ function utf8(text: string): Uint8Array {
   return Uint8Array.from(bytes)
 }
 
-function fromUtf8(bytes: Uint8Array): string {
+/** The bytes of a UTF-8 sequence that starts with `first`, or 0 when no sequence starts with it. */
+function sequenceLength(first: number): number {
+  if (first < 0x80) return 1
+  // 0x80 to 0xc1 continue a sequence or start an overlong form of a one-byte character.
+  if (first < 0xc2) return 0
+  if (first < 0xe0) return 2
+  if (first < 0xf0) return 3
+  // 0xf5 and above would start a character past U+10FFFF.
+  if (first < 0xf5) return 4
+  return 0
+}
+
+/** Returns undefined for bytes that are not well-formed UTF-8. */
+function fromUtf8(bytes: Uint8Array): string | undefined {
   let text = ''
   for (let index = 0; index < bytes.length;) {
     const first = bytes[index]!
-    const length = first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4
+    const length = sequenceLength(first)
+    if (length === 0 || index + length > bytes.length) return undefined
     let point = length === 1 ? first : first & (0xff >> (length + 1))
-    for (let next = 1; next < length; next++) point = (point << 6) | (bytes[index + next]! & 0x3f)
+    for (let next = 1; next < length; next++) {
+      const byte = bytes[index + next]!
+      if ((byte & 0xc0) !== 0x80) return undefined
+      point = (point << 6) | (byte & 0x3f)
+    }
+    const shortest = length === 3 ? 0x800 : length === 4 ? 0x10000 : 0
+    const surrogate = point >= 0xd800 && point <= 0xdfff
+    if (point < shortest || point > 0x10ffff || surrogate) return undefined
     text += String.fromCodePoint(point)
     index += length
   }
@@ -246,23 +267,25 @@ export function encodeSessionDescriptor(descriptor: SessionDescriptor): string {
  *   holds a token, so it is never copied into the error.
  */
 export function parseSessionDescriptor(text: string): SessionDescriptor {
-  const trimmed = text.trim()
+  const trimmed = typeof text === 'string' ? text.trim() : ''
   const colon = trimmed.indexOf(':')
   if (!trimmed.startsWith(DESCRIPTOR_PREFIX) || colon === -1) {
     throw new EndpointProtocolIncompatibleError('unknown', ENDPOINT_PROTOCOL_VERSIONS)
   }
   const version = trimmed.slice(DESCRIPTOR_PREFIX.length, colon)
-  if (!ENDPOINT_PROTOCOL_VERSIONS.includes(Number(version))) {
-    // Only a short number is reported. Malformed text can hold token bytes
-    // where the version belongs.
+  // Only a short number is reported. Malformed text can hold token bytes
+  // where the version belongs.
+  const shortVersion = /^\d{1,4}$/.test(version)
+  if (!shortVersion || !ENDPOINT_PROTOCOL_VERSIONS.includes(Number(version))) {
     throw new EndpointProtocolIncompatibleError(
-      /^\d{1,4}$/.test(version) ? version : 'unknown',
+      shortVersion ? version : 'unknown',
       ENDPOINT_PROTOCOL_VERSIONS
     )
   }
   // No cause is kept: a JSON parse error quotes the text, which holds the token.
   const body = fromHex(trimmed.slice(colon + 1))
-  const parsed = body ? safeJson(fromUtf8(body)) : undefined
+  const json = body ? fromUtf8(body) : undefined
+  const parsed = json === undefined ? undefined : safeJson(json)
   const result = descriptorSchema.safeParse(parsed)
   if (!result.success) {
     throw new EndpointProtocolIncompatibleError('unreadable', ENDPOINT_PROTOCOL_VERSIONS)

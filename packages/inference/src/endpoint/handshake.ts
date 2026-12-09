@@ -1,4 +1,5 @@
 import RPC from 'bare-rpc'
+import type { z } from 'zod'
 import {
   EndpointConnectFailedError,
   EndpointProtocolIncompatibleError,
@@ -61,7 +62,16 @@ function handshakeError(response: ErrorResponse): Error {
   })
 }
 
-async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknown> {
+// The process at the address is not checked yet, so its answer may be anything.
+function unreadableAnswer(): EndpointProtocolIncompatibleError {
+  return new EndpointProtocolIncompatibleError('unreadable', ENDPOINT_PROTOCOL_VERSIONS)
+}
+
+async function call<T>(
+  rpc: RPC,
+  body: HelloRequest | ProveRequest,
+  schema: z.ZodType<T>
+): Promise<T> {
   let reply: unknown
   try {
     const req = rpc.request(0)
@@ -74,9 +84,17 @@ async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknow
       cause
     )
   }
-  const data = JSON.parse(String(reply)) as { type?: unknown }
-  if (data.type === 'error') throw handshakeError(data as ErrorResponse)
-  return data
+  let data: unknown
+  try {
+    data = JSON.parse(String(reply))
+  } catch {
+    throw unreadableAnswer()
+  }
+  if (typeof data !== 'object' || data === null) throw unreadableAnswer()
+  if ((data as { type?: unknown }).type === 'error') throw handshakeError(data as ErrorResponse)
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) throw unreadableAnswer()
+  return parsed.data
 }
 
 /**
@@ -88,7 +106,8 @@ async function call(rpc: RPC, body: HelloRequest | ProveRequest): Promise<unknow
  * @throws {SessionTokenRejectedError} When the token is unknown, expired or
  *   already used.
  * @throws {EndpointProtocolIncompatibleError} When the runtime does not speak
- *   this protocol version.
+ *   this protocol version, or answers with a message this side cannot read
+ *   (`offered` is `unreadable`).
  * @throws {EndpointConnectFailedError} With reason `wrong-runtime` when the
  *   runtime's proof does not match the token, `capacity` when the runtime
  *   holds its maximum number of connections, `unreachable` when the
@@ -102,15 +121,17 @@ export async function handshakeAsCaller(
 ): Promise<ConnectedSession> {
   const { tokenId, key } = deriveTokenKeys(fromHex(descriptor.token)!, crypto.hmac)
   const callerNonce = toHex(crypto.randomBytes(NONCE_BYTES))
-  const hello = helloResponseSchema.parse(
-    await call(rpc, {
+  const hello = await call(
+    rpc,
+    {
       type: ENDPOINT_HELLO,
       protocol: ENDPOINT_PROTOCOL,
       version: ENDPOINT_PROTOCOL_VERSION,
       ...(client && { client }),
       tokenId: toHex(tokenId),
       nonce: callerNonce
-    })
+    },
+    helloResponseSchema
   )
   const runtimeProof = computeProof(
     crypto.hmac,
@@ -134,7 +155,7 @@ export async function handshakeAsCaller(
     callerNonce,
     hello.nonce
   )
-  const prove = proveResponseSchema.parse(await call(rpc, { type: ENDPOINT_PROVE, proof }))
+  const prove = await call(rpc, { type: ENDPOINT_PROVE, proof }, proveResponseSchema)
   return { sessionId: prove.sessionId, grant: prove.grant, runtimeId: hello.runtimeId }
 }
 

@@ -41,18 +41,40 @@ test('a descriptor encodes to the fixed text and back', function (t) {
   t.alike(parseSessionDescriptor(DESCRIPTOR), descriptor)
 })
 
+test('an address with two-, three- and four-byte characters survives the descriptor', function (t) {
+  const descriptor = { address: '/tmp/é€😀/rt', token: toHex(TOKEN), runtimeId: 'r' }
+  t.alike(parseSessionDescriptor(encodeSessionDescriptor(descriptor)), descriptor)
+})
+
 test('a descriptor of another version or with a broken body is refused without quoting it', function (t) {
   const secret = toHex(TOKEN)
+  const body = DESCRIPTOR.slice(DESCRIPTOR.indexOf(':') + 1)
+  const utf8Hex = (text: string) => toHex(Uint8Array.from(text, (c) => c.charCodeAt(0)))
   for (const text of [
     DESCRIPTOR.replace('qvac-session-1:', 'qvac-session-2:'),
+    `qvac-session-+1:${body}`,
+    `qvac-session-1.0:${body}`,
     `qvac-session-1:${secret}`,
-    'not a descriptor'
+    'not a descriptor',
+    // Bytes that are not UTF-8: a lead byte that starts no character, one
+    // that would decode past U+10FFFF, a cut-off sequence, an encoded
+    // surrogate and an overlong form.
+    'qvac-session-1:ffffffff',
+    'qvac-session-1:f4908080',
+    `qvac-session-1:${utf8Hex('{"address":"')}e282`,
+    'qvac-session-1:eda080',
+    'qvac-session-1:c0af',
+    undefined as unknown as string
   ]) {
     try {
       parseSessionDescriptor(text)
-      t.fail(`parsed ${text.slice(0, 20)}`)
+      t.fail(`parsed ${String(text).slice(0, 20)}`)
     } catch (error) {
-      t.ok(error instanceof EndpointProtocolIncompatibleError)
+      t.ok(error instanceof EndpointProtocolIncompatibleError, String(text).slice(0, 24))
+      t.ok(
+        ['unknown', 'unreadable', '2'].includes(String((error as { offered?: unknown }).offered)),
+        'offered names no part of the text but the version'
+      )
       t.absent(String((error as Error).message).includes(secret), 'the token is not in the message')
     }
   }

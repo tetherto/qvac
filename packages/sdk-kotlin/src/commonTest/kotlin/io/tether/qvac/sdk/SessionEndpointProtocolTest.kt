@@ -59,6 +59,8 @@ class SessionEndpointProtocolTest {
             "not-a-descriptor:$body" to "unknown",
             "qvac-session-2:$body" to "2",
             "qvac-session-$tokenHex:$body" to "unknown",
+            "qvac-session-+1:$body" to "unknown",
+            "qvac-session-1:ffffffff" to "unreadable",
             "qvac-session-1:${body.dropLast(1)}" to "unreadable",
             "qvac-session-1:${body.uppercase()}" to "unreadable",
             "qvac-session-1:${toHex("""{"address":"/x","token":"00","runtimeId":"r"}""".encodeToByteArray())}" to "unreadable",

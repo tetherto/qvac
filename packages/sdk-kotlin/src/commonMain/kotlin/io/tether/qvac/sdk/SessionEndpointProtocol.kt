@@ -149,7 +149,7 @@ internal fun parseSessionDescriptor(text: String): SessionDescriptor {
     val colon = trimmed.indexOf(':')
     if (!trimmed.startsWith(DESCRIPTOR_PREFIX) || colon == -1) throw protocolIncompatible("unknown")
     val version = trimmed.substring(DESCRIPTOR_PREFIX.length, colon)
-    if (version.toIntOrNull() != ENDPOINT_PROTOCOL_VERSION) {
+    if (!SHORT_VERSION.matches(version) || version.toInt() != ENDPOINT_PROTOCOL_VERSION) {
         // Only a short number is reported: malformed text can hold token bytes
         // where the version belongs.
         throw protocolIncompatible(if (SHORT_VERSION.matches(version)) version else "unknown")

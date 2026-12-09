@@ -103,7 +103,11 @@ export function serveCallerConnection(
     try {
       if (phase.name === 'hello') {
         assertCompatibleHello(data)
-        const hello = helloRequestSchema.parse(data)
+        const parsed = helloRequestSchema.safeParse(data)
+        if (!parsed.success) {
+          throw new EndpointProtocolIncompatibleError('unreadable', ENDPOINT_PROTOCOL_VERSIONS)
+        }
+        const hello = parsed.data
         const key = proofKeyOfSessionToken(hello.tokenId)
         const runtimeNonce = toHex(options.crypto.randomBytes(NONCE_BYTES))
         const proof = computeProof(
