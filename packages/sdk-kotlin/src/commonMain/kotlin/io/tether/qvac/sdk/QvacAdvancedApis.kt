@@ -1,5 +1,6 @@
 package io.tether.qvac.sdk
 
+import io.tether.qvac.sdk.generated.SDK_ALL_LOG_ID
 import io.tether.qvac.sdk.generated.schema.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -8,7 +9,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** Cold log stream: collection opens it; cancellation unsubscribes at the RPC layer. */
-fun QvacCaller.serverLogs(id: String = "__all__"): Flow<LoggingStreamResponse> =
+fun QvacCaller.serverLogs(id: String = SDK_ALL_LOG_ID): Flow<LoggingStreamResponse> =
     loggingStream(LoggingStreamRequest(id = id))
 
 /** The caller owns the subscription lifetime and handles failures through its scope. */

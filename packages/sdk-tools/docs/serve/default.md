@@ -99,8 +99,8 @@ slots share the alias's `ctxSize`.
 
 Each prompt takes these `/v1/chat/completions` fields: `messages` (required), `tools`,
 `tool_choice`, `parallel_tool_calls`, `response_format`, `temperature`, `top_p`, `seed`,
-`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens` and
-`reasoning_budget`. It may also carry an `id`, unique within the batch. Tools with
+`frequency_penalty`, `presence_penalty`, `max_tokens` / `max_completion_tokens`,
+`reasoning_budget` and `reasoning_effort`. It may also carry an `id`, unique within the batch. Tools with
 `defer_loading` are not supported.
 
 `results` comes back in prompt order. Each entry has its `id` (the one given, or one the server
@@ -143,26 +143,27 @@ curl -sS http://localhost:11435/qvac/v1/chat/batch \
 
 ### Errors
 
-| HTTP | `error.code`                 | When                                                |
-| ---- | ---------------------------- | --------------------------------------------------- |
-| 400  | `invalid_json`               | Body is not valid JSON                              |
-| 400  | `missing_model`              | `model` is missing                                  |
-| 400  | `invalid_prompts`            | `prompts` is missing, empty or carries a bad prompt |
-| 400  | `too_many_prompts`           | `prompts` carries more than 64 entries              |
-| 400  | `duplicate_prompt_id`        | Two prompts share an `id`                           |
-| 400  | `invalid_request`            | The body carries an unknown top-level field         |
-| 400  | `batch_not_enabled`          | The alias's `config.parallel` is below 2            |
-| 400  | `deferred_tools_unsupported` | A prompt's tool sets `defer_loading`                |
-| 400  | `tools_not_enabled`          | A prompt has `tools` and the alias lacks `tools`    |
-| 400  | `invalid_response_format`    | Bad `response_format`, or one combined with `tools` |
-| 400  | `invalid_tool_choice`        | `tool_choice` names no declared tool                |
-| 400  | `unsupported_image_content`  | An image is not a PNG or JPEG data URL              |
-| 400  | `invalid_model_type`         | Alias is not a `chat` model                         |
-| 400  | `context_length_exceeded`    | The batch does not fit the context window           |
-| 404  | `model_not_found`            | Unknown alias                                       |
-| 429  | `request_rejected_by_policy` | The model is busy and its policy rejects queueing   |
-| 502  | `inference_failed`           | Inference failed                                    |
-| 503  | `model_not_loaded`           | Model not loaded and lazy loading is disabled       |
+| HTTP | `error.code`                 | When                                                        |
+| ---- | ---------------------------- | ----------------------------------------------------------- |
+| 400  | `invalid_json`               | Body is not valid JSON                                      |
+| 400  | `missing_model`              | `model` is missing                                          |
+| 400  | `invalid_prompts`            | `prompts` is missing, empty or carries a bad prompt         |
+| 400  | `too_many_prompts`           | `prompts` carries more than 64 entries                      |
+| 400  | `duplicate_prompt_id`        | Two prompts share an `id`                                   |
+| 400  | `invalid_request`            | The body carries an unknown top-level field                 |
+| 400  | `batch_not_enabled`          | The alias's `config.parallel` is below 2                    |
+| 400  | `deferred_tools_unsupported` | A prompt's tool sets `defer_loading`                        |
+| 400  | `tools_not_enabled`          | A prompt has `tools` and the alias lacks `tools`            |
+| 400  | `invalid_response_format`    | Bad `response_format`, or one combined with `tools`         |
+| 400  | `invalid_tool_choice`        | `tool_choice` names no declared tool                        |
+| 400  | `invalid_reasoning_effort`   | A prompt's `reasoning_effort` can't be applied to the model |
+| 400  | `unsupported_image_content`  | An image is not a PNG or JPEG data URL                      |
+| 400  | `invalid_model_type`         | Alias is not a `chat` model                                 |
+| 400  | `context_length_exceeded`    | The batch does not fit the context window                   |
+| 404  | `model_not_found`            | Unknown alias                                               |
+| 429  | `request_rejected_by_policy` | The model is busy and its policy rejects queueing           |
+| 502  | `inference_failed`           | Inference failed                                            |
+| 503  | `model_not_loaded`           | Model not loaded and lazy loading is disabled               |
 
 ### Configuring a batch model
 

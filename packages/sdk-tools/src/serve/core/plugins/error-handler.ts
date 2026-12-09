@@ -157,6 +157,15 @@ const plugin: FastifyPluginAsync<ErrorHandlerOptions> = async (app, opts) => {
   })
 }
 
+// Reasoning effort errors from the SDK have no error code, so these prefixes
+// identify them. Messages with this prefix tell the client what to fix and
+// pass through unchanged.
+const REASONING_EFFORT_REJECTED = 'generationParams.reasoning_effort'
+// Messages with this prefix carry raw template output, so the client gets a
+// short generic message instead.
+const REASONING_EFFORT_RENDER_FAILED =
+  'the chat template could not render the request with reasoning_effort:'
+
 // SDK errors a client can act on, rather than a server fault.
 export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
   if (err instanceof ContextOverflowError) {
@@ -167,6 +176,18 @@ export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
     )
   }
   if (isLifecycleBlockedError(err)) return runtimeSuspendedError()
+  if (err instanceof Error && err.name === 'RPCError') {
+    if (err.message.startsWith(REASONING_EFFORT_REJECTED)) {
+      return new HttpError(400, 'invalid_reasoning_effort', err.message)
+    }
+    if (err.message.startsWith(REASONING_EFFORT_RENDER_FAILED)) {
+      return new HttpError(
+        400,
+        'invalid_reasoning_effort',
+        'The model template could not apply the requested reasoning_effort.'
+      )
+    }
+  }
   return undefined
 }
 

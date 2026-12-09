@@ -7,7 +7,7 @@ on:
   push:
     # release-sdk-tools-* branches release @qvac/sdk-tools, not the SDK.
     branches: [release-sdk-*, '!release-sdk-tools-*']
-    paths: ["packages/sdk/**", "packages/sdk-python/**"]
+    paths: ["packages/sdk/**", "packages/sdk-python/**", "!packages/*/docs/users/**"]
   workflow_dispatch:
     inputs:
       publish_pypi_only:

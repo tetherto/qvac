@@ -34,6 +34,8 @@ export {
   discoverRpcServers,
   getSystemResources,
   getRuntimeCapabilities,
+  getReadiness,
+  watchReadiness,
   assessModelFit,
   loggingStream,
   subscribeServerLogs,
@@ -63,6 +65,11 @@ export {
   suspend,
   resume,
   state,
+  mintSessionToken,
+  type SessionTokenOptions,
+  type SessionAccess,
+  getSessionUsage,
+  type SessionUsageReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
@@ -76,6 +83,7 @@ export {
 } from './client/api'
 export { close } from './client'
 export { openSession, type QvacSession, type OpenSessionOptions } from './client/session'
+export { connectSession, type ConnectSessionOptions } from './client/connect-session'
 export { plugins } from './client/plugins-factory'
 export {
   type LifecycleState,
@@ -229,10 +237,20 @@ export {
   type CapabilityContract,
   type CapabilityDeclaration,
   type RuntimeCapability,
+  type Readiness,
+  type ReadinessReason,
+  type RuntimeReadiness,
+  type RuntimeState,
+  type CapabilityReadiness,
+  type ModelReadiness,
   capabilityPermissions,
   RUNTIME_PERMISSION_OPERATIONS,
   type RuntimePermissionOperation,
   type SessionGrant,
+  type SessionLimits,
+  type SessionUsage,
+  type SessionRequestUsage,
+  type SessionModelUsage,
   type AssessModelFitInput,
   type TranscriptionFitWorkload,
   type TtsFitWorkload,
@@ -436,7 +454,14 @@ export {
   ModelReconfiguredError,
   OwnerOnlyError,
   CapabilityNotGrantedError,
-  SessionGrantInvalidError
+  SessionGrantInvalidError,
+  SessionLimitExceededError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  EndpointConnectionLostError,
+  EndpointConnectFailedError,
+  type EndpointConnectFailure
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the
@@ -461,7 +486,8 @@ export {
   StreamEndedError,
   TextToSpeechStreamFailedError,
   SessionInvalidatedError,
-  ModelHandleInvalidatedError
+  ModelHandleInvalidatedError,
+  SessionConnectUnavailableError
 } from './utils/errors-client'
 
 // Logging exports
