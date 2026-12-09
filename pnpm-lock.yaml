@@ -2230,6 +2230,9 @@ importers:
       corestore:
         specifier: ^7.4.5
         version: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
+      events:
+        specifier: ^3.3.0
+        version: 3.3.0
       expo-build-properties:
         specifier: '>=58.0.0'
         version: 58.0.12(expo@58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3))
@@ -2315,9 +2318,6 @@ importers:
       esbuild:
         specifier: ^0.27.0
         version: 0.27.7
-      events:
-        specifier: ^3.3.0
-        version: 3.3.0
       expo:
         specifier: ^58.0.23
         version: 58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3)
