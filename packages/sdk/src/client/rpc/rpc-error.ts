@@ -28,6 +28,7 @@ import {
   SessionEndpointUnavailableError,
   SessionLimitExceededError
 } from '@/utils/errors-server'
+import { RequestValidationFailedError } from '@/utils/errors-client'
 
 export class RPCError extends Error {
   public readonly timestamp?: string
@@ -281,6 +282,12 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readStringField(response.typedFields, 'operation', ''),
       readStringField(response.typedFields, 'sessionId', ''),
       readOptionalStringField(response.typedFields, 'required') ?? null,
+      response.cause
+    ),
+  // The engine's message carries the SDK's own prefix, so it is not repeated.
+  REQUEST_VALIDATION_FAILED: (response) =>
+    new RequestValidationFailedError(
+      response.message.replace(/^Invalid request:\n/, ''),
       response.cause
     ),
   SESSION_GRANT_INVALID: (response) =>

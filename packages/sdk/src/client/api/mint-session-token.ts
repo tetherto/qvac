@@ -44,7 +44,8 @@ export interface SessionAccess {
  * @throws {SessionGrantInvalidError} When the grant names a permission the
  *   worker does not have.
  * @throws {SessionEndpointUnavailableError} On iOS and Android, where only
- *   the owner app can reach the runtime, or when the worker cannot listen.
+ *   the owner app can reach the runtime, in a browser, which cannot listen on a
+ *   socket, or when the worker cannot listen.
  *
  * @example
  * ```typescript

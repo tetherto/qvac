@@ -528,9 +528,9 @@ export function createWorldSession(args: WorldSessionArgs): WorldSession {
           // In a `finally` because this is the ONLY chance to remove the pack. A
           // rejecting native unload used to skip both removals, and nothing ever
           // comes back: `unload-model.ts` unregisters the entry before calling
-          // this, and `unloadAllModels` swallows the error and drops the entry
-          // too. With per-session names and no GC by design, that orphan is
-          // never adopted and never swept — so repeated load/unload cycles would
+          // this, and a retried `unloadAllModels` finds the files already gone.
+          // With per-session names and no GC by design, that orphan is never
+          // adopted and never swept — so repeated load/unload cycles would
           // accumulate ~10 MB each, unbounded.
           activated = false
           await removeIfPresent(files.scene)

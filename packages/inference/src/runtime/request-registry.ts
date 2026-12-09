@@ -21,9 +21,19 @@ import type { DeadlineExceededError } from '@/errors/index'
  */
 export type RequestOutcome = 'completed' | 'failed' | 'cancelled'
 
+/** A request announced before its `begin(...)`; see `RequestRegistry.reserve`. */
+export interface RequestReservation {
+  /** Pass as `BeginOpts.reservation`: only its holder may begin the reserved id. */
+  readonly token: object
+  /** Drop the reservation, and a cancel it holds. */
+  release(): void
+}
+
 export interface BeginOpts {
   /** Stable identity. Caller-provided so a `cancel` can target it by id. */
   requestId: string
+  /** The token of this request's reservation, when it reserved its id first. */
+  reservation?: object | undefined
   /**
    * Caller session the request belongs to. The registry keys every request by
    * `(sessionId, requestId)`, so a cancel from another session never finds it.
@@ -204,6 +214,21 @@ export interface RequestRegistry {
    *    while it waited for a slot (see `bindDeadline`).
    */
   begin(opts: BeginOpts): Promise<ManagedRequestContext>
+
+  /**
+   * Announce a request that will `begin(...)` shortly but awaits other work
+   * first. A broad cancel that matches it meanwhile is recorded like a cancel
+   * by its id, so its `begin(...)` returns an aborted context; so is a drain of
+   * its model. A `begin(...)` given the reservation's token takes it over; any
+   * other `begin(...)` of the id is refused as a conflict. Throws
+   * `RequestIdConflictError` when the id is reserved or in use.
+   */
+  reserve(opts: {
+    requestId: string
+    sessionId?: string | undefined
+    modelId?: string | undefined
+    kind: RequestKind
+  }): RequestReservation
 
   /**
    * Register or replace the concurrency policy for a `RequestKind`.
@@ -680,6 +705,55 @@ export function createRequestRegistry(options?: {
    *     phantom pre-cancel.
    */
   const cancelledBeforeBegin = new Map<string, CancelBeforeBeginEntry>()
+
+  // Requests announced before their begin(); see `reserve`. A cancel that
+  // matches one is kept on it, not in the shared cancel-before-begin markers,
+  // so it lasts exactly as long as the reservation.
+  interface Reservation {
+    token: object
+    sessionId: string
+    modelId: string | undefined
+    kind: RequestKind
+    cancelled?: CancelBeforeBeginEntry
+  }
+  const reservations = new Map<string, Reservation>()
+
+  function cancelReservations(
+    matches: (reservation: Reservation) => boolean,
+    reason: string | undefined
+  ): number {
+    let cancelled = 0
+    for (const [key, reservation] of reservations) {
+      // A request already under this id is cancelled as itself.
+      if (reservation.cancelled || idInUse(key) || !matches(reservation)) continue
+      reservation.cancelled = reason !== undefined ? { at: Date.now(), reason } : { at: Date.now() }
+      cancelled++
+    }
+    return cancelled
+  }
+
+  function reserve(opts: {
+    requestId: string
+    sessionId?: string | undefined
+    modelId?: string | undefined
+    kind: RequestKind
+  }): RequestReservation {
+    const sessionId = opts.sessionId ?? OWNER_SESSION_ID
+    const key = requestRegistryKey(sessionId, opts.requestId)
+    if (reservations.has(key) || idInUse(key)) throw new RequestIdConflictError(opts.requestId)
+    const token = {}
+    const reservation: Reservation = { token, sessionId, modelId: opts.modelId, kind: opts.kind }
+    // A deadline that already passed has told the caller the request stopped.
+    const expired = deadlines.get(key)?.error
+    if (expired) reservation.cancelled = { at: Date.now(), reason: `deadline:${expired.boundary}` }
+    reservations.set(key, reservation)
+    return {
+      token,
+      release() {
+        if (reservations.get(key) === reservation) reservations.delete(key)
+      }
+    }
+  }
 
   function pruneCancelBeforeBeginExpired(now: number = Date.now()): void {
     if (cancelledBeforeBegin.size === 0) return
@@ -1167,7 +1241,11 @@ export function createRequestRegistry(options?: {
     deadline: DeadlineClock
   ): () => void {
     const registryKey = requestRegistryKey(sessionId ?? OWNER_SESSION_ID, requestId)
-    if (deadlines.has(registryKey) || idInUse(registryKey)) return () => {}
+    // A request binds its deadline before its handler reserves the id, so a
+    // reserved id belongs to another request, whose expiry must not cancel it.
+    if (deadlines.has(registryKey) || idInUse(registryKey) || reservations.has(registryKey)) {
+      return () => {}
+    }
     deadlines.set(registryKey, deadline)
     const stopListening = deadline.onExpire((error) => abortOverdue(deadline, error))
     return () => {
@@ -1180,6 +1258,15 @@ export function createRequestRegistry(options?: {
   // slot is released by `disposeEntry` once native teardown has finished, so
   // the next request never starts on a native context that is still running.
   function abortOverdue(deadline: DeadlineClock, error: DeadlineExceededError): void {
+    // A request announced but not begun has no entry yet. Its caller is told it
+    // stopped and dispatch unbinds the deadline, so the cancel goes on the
+    // reservation, where its begin() finds it.
+    for (const [key, bound] of deadlines) {
+      const reservation = bound === deadline ? reservations.get(key) : undefined
+      if (reservation && !reservation.cancelled) {
+        reservation.cancelled = { at: Date.now(), reason: `deadline:${error.boundary}` }
+      }
+    }
     for (const entry of entries.values()) {
       if (entry.deadline !== deadline) continue
       entry.ctx.overdue = true
@@ -1199,6 +1286,15 @@ export function createRequestRegistry(options?: {
     const sessionId = beginOpts.sessionId ?? OWNER_SESSION_ID
     if (sessionId !== OWNER_SESSION_ID) options?.assertSessionOpen?.(sessionId)
     const registryKey = requestRegistryKey(sessionId, beginOpts.requestId)
+    // A reserved id belongs to its holder; another request with it is refused,
+    // and cannot take over the reservation or a cancel recorded on it.
+    const reserved = reservations.get(registryKey)
+    if (reserved) {
+      if (reserved.token !== beginOpts.reservation) {
+        throw new RequestIdConflictError(beginOpts.requestId)
+      }
+      reservations.delete(registryKey)
+    }
     const transportSignal = transportSignals.get(registryKey)
     const opts =
       beginOpts.parentSignal || !transportSignal
@@ -1233,7 +1329,8 @@ export function createRequestRegistry(options?: {
     // A request cancelled BEFORE begin must not queue for a slot on a saturated
     // lane: consume its marker first and skip admission, so it resolves at once
     // into an aborted context holding no slot instead of waiting for the holder.
-    let preCancel = consumeCancelBeforeBegin(registryKey)
+    const marker = consumeCancelBeforeBegin(registryKey)
+    let preCancel = reserved?.cancelled ?? marker
 
     // Admission control runs before allocation so a rejected begin leaves no
     // controller / scope behind. This may await: a gated `(kind, modelId)` at
@@ -1492,6 +1589,17 @@ export function createRequestRegistry(options?: {
         cancelQueuedWaiterGracefully(queued.key, queued.waiter, target.reason)
         return cancelled + 1
       }
+      // Announced but not begun: its begin() starts aborted, and the cancel ends
+      // with the reservation.
+      const reserved = reservations.get(registryKey)
+      if (reserved) {
+        if (reserved.cancelled) return cancelled
+        reserved.cancelled =
+          target.reason !== undefined
+            ? { at: Date.now(), reason: target.reason }
+            : { at: Date.now() }
+        return cancelled + 1
+      }
       // Mid-disposal: the request already reached a terminal outcome and is
       // releasing its native context. There is nothing to cancel, and a
       // cancel-before-begin marker would wrongly abort a later begin that
@@ -1529,6 +1637,12 @@ export function createRequestRegistry(options?: {
       cancelQueuedWaiterGracefully(key, waiter, target.reason)
       cancelled++
     }
+    // Announced requests have not begun yet: their begin() starts aborted.
+    cancelled += cancelReservations(
+      (reservation) =>
+        matchesSession(reservation.sessionId) && matchesWork(reservation.modelId, reservation.kind),
+      target.reason
+    )
     return cancelled
   }
 
@@ -1584,6 +1698,8 @@ export function createRequestRegistry(options?: {
       for (const { key, waiter } of Array.from(waitersById.values())) {
         if (waiter.modelId === modelId) cancelQueuedWaiterGracefully(key, waiter, 'modelUnload')
       }
+      // Announced requests begin after the drain, so mark them now.
+      cancelReservations((reservation) => reservation.modelId === modelId, 'modelUnload')
       await Promise.all(draining)
       await teardown()
     } finally {
@@ -1598,7 +1714,7 @@ export function createRequestRegistry(options?: {
   // a model release after this goes through `withModelDraining`, which waits
   // for those too.
   async function drainSession(sessionId: string, reason: string): Promise<number> {
-    let cancelled = 0
+    let cancelled = cancelReservations((reservation) => reservation.sessionId === sessionId, reason)
     const landing: Array<Promise<void>> = []
     for (const [key, pending] of pendingBegins) {
       if (pending.sessionId !== sessionId) continue
@@ -1638,6 +1754,7 @@ export function createRequestRegistry(options?: {
 
   return {
     begin,
+    reserve,
     get,
     list,
     sessionRequests,
