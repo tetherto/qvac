@@ -38,7 +38,6 @@ namespace {
 
 constexpr int N_ACT = 40;
 constexpr int ACT_DIM = 132;
-constexpr int S_TOK = 280;
 constexpr int DIM = 1536;
 constexpr int CROSS_DIM = 2048;
 constexpr int N_HEADS = 32;
@@ -170,6 +169,13 @@ TEST(GrootM4_4, EulerLoopMatchesPytorch) {
       act.readF32("dit_model_input.call0.kwargs.image_mask");
   const std::vector<float> bbMask =
       act.readF32("dit_model_input.call0.kwargs.backbone_attention_mask");
+  // The VL token count is per-embodiment (LIBERO 148, DROID 280), so take it
+  // from the oracle. A hardcoded 280 against the LIBERO fixture read past the
+  // end of both masks, which crashed intermittently on Windows.
+  const int sTok = static_cast<int>(bbMask.size());
+  ASSERT_GT(sTok, 0);
+  ASSERT_EQ(imageMask.size(), bbMask.size());
+  ASSERT_EQ(vlV.size(), static_cast<size_t>(CROSS_DIM) * sTok);
 
   // Mutable action buffer, initialised to the sampled noise (x_t entering
   // step 0). The oracle recorded it as action_encoder_input.call0.args.0.
@@ -199,9 +205,9 @@ TEST(GrootM4_4, EulerLoopMatchesPytorch) {
     std::memcpy(
         stateFeat->data, stateFeatV.data(), stateFeatV.size() * sizeof(float));
 
-    // vl_embeds [2048,280]
+    // vl_embeds [2048, sTok]
     struct ggml_tensor* vl =
-        ggml_new_tensor_2d(c, GGML_TYPE_F32, CROSS_DIM, S_TOK);
+        ggml_new_tensor_2d(c, GGML_TYPE_F32, CROSS_DIM, sTok);
     std::memcpy(vl->data, vlV.data(), vlV.size() * sizeof(float));
 
     // temb from the oracle (isolates the loop from the timestep encoder).
@@ -223,17 +229,17 @@ TEST(GrootM4_4, EulerLoopMatchesPytorch) {
     // Additive key masks [S, N+1].
     const int tTok = N_ACT + 1;
     struct ggml_tensor* imMask =
-        ggml_new_tensor_2d(c, GGML_TYPE_F32, S_TOK, tTok);
+        ggml_new_tensor_2d(c, GGML_TYPE_F32, sTok, tTok);
     struct ggml_tensor* txMask =
-        ggml_new_tensor_2d(c, GGML_TYPE_F32, S_TOK, tTok);
+        ggml_new_tensor_2d(c, GGML_TYPE_F32, sTok, tTok);
     auto* imp = static_cast<float*>(imMask->data);
     auto* txp = static_cast<float*>(txMask->data);
     for (int q = 0; q < tTok; ++q) {
-      for (int s = 0; s < S_TOK; ++s) {
+      for (int s = 0; s < sTok; ++s) {
         const bool valid = bbMask[s] > 0.5f;
         const bool isImg = imageMask[s] > 0.5f;
-        imp[q * S_TOK + s] = (valid && isImg) ? 0.0f : -INFINITY;
-        txp[q * S_TOK + s] = (valid && !isImg) ? 0.0f : -INFINITY;
+        imp[q * sTok + s] = (valid && isImg) ? 0.0f : -INFINITY;
+        txp[q * sTok + s] = (valid && !isImg) ? 0.0f : -INFINITY;
       }
     }
 
