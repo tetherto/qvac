@@ -112,8 +112,9 @@ diffusers 0.43.0, timm 1.0.31):
 
 The converter does not read `obs_encoder.transforms`, and the dumps replace them with
 Identity. UMI still applies its `RandomCrop` (ratio 0.95, then resize back to 224) and
-`ColorJitter` at eval, while the port feeds the full frame, so callers who want UMI's
-exact view crop the frame first.
+`ColorJitter` at eval, while the port feeds the full frame. Both are random, so UMI's
+view cannot be reproduced exactly; the closest deterministic input is a center crop to
+0.95 of the frame resized back to 224.
 
 The test `scripts/__tests__/test_convert_diffusion_policy.py` runs both conversions
 with `--verify --reference-dir` and skips when `DP_FIXTURE_DIR`, the fixtures or the

@@ -134,8 +134,10 @@ fixed by the checkpoint and checked before the native call:
   CHW, RGB in `[0, 1]` with no mean/std normalisation. `preprocessImage` does not
   fit this model, since it letterboxes and maps to `[-1, 1]`. UMI's encoder
   also applies its training `RandomCrop` (ratio 0.95, then resize back to 224)
-  and `ColorJitter` at eval; this port feeds the full frame with neither, so
-  callers who want UMI's exact view crop the frame first.
+  and `ColorJitter` at eval; this port feeds the full frame with neither.
+  Both are random, so UMI's view cannot be reproduced exactly; the closest
+  deterministic input is a center crop to 0.95 of the frame resized back to
+  224.
 - `state`: exactly `hparams.maxStateDim` unnormalised floats, packed in sorted
   key order, each key `(horizon, dim)` row-major. These are not raw robot
   poses: they are the low-dim entries UMI's `get_real_umi_obs_dict`
