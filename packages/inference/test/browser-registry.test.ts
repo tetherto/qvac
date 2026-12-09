@@ -1,7 +1,5 @@
 import test from 'brittle'
 import fs from 'bare-fs'
-import os from 'bare-os'
-import path from 'bare-path'
 import AbortController from 'bare-abort-controller'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
