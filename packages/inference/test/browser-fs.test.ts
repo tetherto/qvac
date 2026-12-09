@@ -503,6 +503,81 @@ test('a refresh whose parent folder is removed after its handle was found leaves
   }
 })
 
+test('a refresh whose folder above is removed while it reads leaves no entries, 20x', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  for (let round = 0; round < 20; round++) {
+    const top = `/.qvac/ancestor-${round}`
+    await fs.promises.mkdir(`${top}/d`, { recursive: true })
+    await fs.promises.writeFile(`${top}/d/f`, 'f')
+    const handle = await (
+      await (await qvacDir.getDirectoryHandle(`ancestor-${round}`)).getDirectoryHandle('d')
+    ).getFileHandle('f')
+    const getFile = handle.getFile.bind(handle)
+    handle.getFile = async () => {
+      const file = await getFile()
+      await fs.promises.rm(top, { recursive: true })
+      return file
+    }
+    handle.lastModified = Date.now() + 60_000
+    await fs.promises.stat(`${top}/d/f`).catch(() => {})
+    t.absent(fs.existsSync(`${top}/d`), `round ${round}: the folder is gone`)
+    t.absent(fs.existsSync(`${top}/d/f`), `round ${round}: and so is its file`)
+  }
+})
+
+test('a synchronous write made while a promise write or unlink persists wins, 20x', async (t) => {
+  const createWritable = FakeFileHandle.prototype.createWritable
+  const removeEntry = FakeDirectory.prototype.removeEntry
+  t.teardown(() => {
+    FakeFileHandle.prototype.createWritable = createWritable
+    FakeDirectory.prototype.removeEntry = removeEntry
+  })
+  await fs.promises.mkdir('/.qvac/race', { recursive: true })
+  for (let round = 0; round < 20; round++) {
+    const written = `/.qvac/race/w-${round}`
+    let fired = false
+    FakeFileHandle.prototype.createWritable = function (this: FakeFileHandle, options) {
+      if (!fired && this.name === `w-${round}`) {
+        fired = true
+        fs.writeFileSync(written, 'sync')
+      }
+      return createWritable.call(this, options)
+    }
+    await fs.promises.writeFile(written, 'promise')
+    t.is(
+      fs.readFileSync(written, 'utf8'),
+      'sync',
+      `round ${round}: the later sync write is indexed`
+    )
+    t.is(await fs.promises.readFile(written, 'utf8'), 'sync', `round ${round}: and stored`)
+    FakeFileHandle.prototype.createWritable = createWritable
+
+    const removed = `/.qvac/race/u-${round}`
+    await fs.promises.writeFile(removed, 'old')
+    let unlinkFired = false
+    FakeDirectory.prototype.removeEntry = async function (this: FakeDirectory, name: string) {
+      if (!unlinkFired && name === `u-${round}`) {
+        unlinkFired = true
+        fs.writeFileSync(removed, 'new')
+      }
+      return removeEntry.call(this, name)
+    }
+    await fs.promises.unlink(removed)
+    t.ok(fs.existsSync(removed), `round ${round}: the later sync write survives the unlink`)
+    t.is(await fs.promises.readFile(removed, 'utf8'), 'new')
+    FakeDirectory.prototype.removeEntry = removeEntry
+  }
+})
+
+test('a background write does not bring back a folder another tab removed', async (t) => {
+  const qvacDir = await root.getDirectoryHandle('.qvac')
+  await fs.promises.mkdir('/.qvac/gone-elsewhere', { recursive: true })
+  qvacDir.children.delete('gone-elsewhere')
+  fs.writeFileSync('/.qvac/gone-elsewhere/file', 'late')
+  await fs.promises.readdir('/.qvac').catch(() => {})
+  t.absent(qvacDir.children.has('gone-elsewhere'), 'the folder stays removed in OPFS')
+})
+
 test('a later successful change of a path clears its failed background write', async (t) => {
   const qvacDir = await root.getDirectoryHandle('.qvac')
   await fs.promises.mkdir('/.qvac/superseded')

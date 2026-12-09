@@ -90,8 +90,20 @@ export async function opfsDirectory(path: string, create: boolean): Promise<Dire
   return directory
 }
 
+/** Whether `path` is a mounted file or a folder holding one. */
+export function hasMountedFile(path: string): boolean {
+  for (const mounted of mountedFiles.keys()) {
+    if (mounted === path || mounted.startsWith(`${path}/`)) return true
+  }
+  return false
+}
+
+// Creates the file, and its folders only when they hold mounted files: those
+// exist in this worker alone. Any other missing folder fails, as natively,
+// rather than bringing back one another tab removed.
 export async function opfsFile(path: string, create = false): Promise<FileHandle> {
-  const directory = await opfsDirectory(parentOf(path), create)
+  const parent = parentOf(path)
+  const directory = await opfsDirectory(parent, create && hasMountedFile(parent))
   return directory.getFileHandle(nameOf(path), { create })
 }
 

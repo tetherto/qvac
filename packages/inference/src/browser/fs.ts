@@ -7,6 +7,7 @@ import {
   FsError,
   Stats,
   changeMark,
+  hasMountedFile,
   changedSince,
   children,
   concatBytes,
@@ -54,13 +55,6 @@ function getStreamReader(stream: unknown): WebStreamReader {
     throw new TypeError('Mounted browser files must provide a readable stream')
   }
   return (stream.getReader as () => WebStreamReader)()
-}
-
-function hasMountedFile(path: string): boolean {
-  for (const mounted of mountedFiles.keys()) {
-    if (mounted === path || mounted.startsWith(`${path}/`)) return true
-  }
-  return false
 }
 
 export function existsSync(path: string | URL): boolean {
@@ -126,12 +120,18 @@ export function unlinkSync(path: string | URL): void {
 async function refreshDirectory(path: string): Promise<void> {
   const mark = changeMark()
   await settlePersistence()
-  // A directory removed meanwhile keeps none of what the refresh read in it.
+  // The directory and each folder above it.
+  const lineage: string[] = []
+  let ancestor = ''
+  for (const part of segments(path)) {
+    ancestor += `/${part}`
+    lineage.push(ancestor)
+  }
+  // The directory, or a folder above it, removed meanwhile: what the refresh
+  // read in it is gone.
+  const removed = () => lineage.some((dir) => changedSince(dir, mark) && !entries.has(dir))
   const keep = (child: string) =>
-    hasMountedFile(child) ||
-    hasOpenWrite(child) ||
-    changedSince(child, mark) ||
-    (changedSince(path, mark) && !entries.has(path))
+    hasMountedFile(child) || hasOpenWrite(child) || changedSince(child, mark) || removed()
   let directory
   try {
     directory = await opfsDirectory(path, false)
@@ -147,15 +147,7 @@ async function refreshDirectory(path: string): Promise<void> {
     }
     return
   }
-  // The directory, or a folder above it, removed while its handle was being
-  // found: what the handle lists is gone.
-  const lineage: string[] = []
-  let ancestor = ''
-  for (const part of segments(path)) {
-    ancestor += `/${part}`
-    lineage.push(ancestor)
-  }
-  if (lineage.some((dir) => changedSince(dir, mark) && !entries.has(dir))) return
+  if (removed()) return
   for (const dir of lineage) {
     if (!entries.has(dir)) entries.set(dir, { kind: 'directory', mtimeMs: Date.now() })
   }
@@ -234,7 +226,10 @@ async function writeFile(path: string | URL, data: unknown, options?: unknown): 
   await settleOpenWrites(target)
   await refreshDirectory(parentOf(target))
   requireParentDirectory(target, 'open')
+  const mark = changeMark()
   await persist(() => opfsWrite(target, bytes.slice()))
+  // A synchronous change made meanwhile reaches OPFS after this write, so it wins.
+  if (changedSince(target, mark)) return
   mountedFiles.delete(target)
   setFile(target, bytes)
   markChanged(target)
@@ -246,7 +241,10 @@ async function unlink(path: string | URL): Promise<void> {
   await refreshDirectory(parentOf(target))
   const entry = lookup(target, 'unlink')
   if (entry.kind === 'directory') throw new FsError('EISDIR', 'unlink', target)
+  const mark = changeMark()
   if (!mountedFiles.has(target)) await persist(() => opfsRemove(target, false))
+  // A synchronous change made meanwhile reaches OPFS after this removal, so it wins.
+  if (changedSince(target, mark)) return
   entries.delete(target)
   markChanged(target)
   mountedFiles.delete(target)
@@ -306,6 +304,7 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
   if (entry.kind !== 'file') throw new Error('Renaming directories is not supported in the browser')
   if (mountedFiles.has(source)) throw new Error('Renaming a mounted browser file is not supported')
   requireParentDirectory(target, 'rename')
+  const renameMark = changeMark()
   await persist(async () => {
     const handle = await opfsFile(source)
     if (handle.move) {
@@ -319,9 +318,12 @@ async function rename(from: string | URL, to: string | URL): Promise<void> {
     await file.stream().pipeTo(writable)
     await opfsRemove(source, false)
   })
-  entries.delete(source)
-  mountedFiles.delete(target)
-  entries.set(target, { ...entry, mtimeMs: Date.now() })
+  // A synchronous change of either path made meanwhile reaches OPFS after the move.
+  if (!changedSince(source, renameMark)) entries.delete(source)
+  if (!changedSince(target, renameMark)) {
+    mountedFiles.delete(target)
+    entries.set(target, { ...entry, mtimeMs: Date.now() })
+  }
   markChanged(source)
   markChanged(target)
 }
@@ -335,6 +337,8 @@ async function copyFile(from: string | URL, to: string | URL): Promise<void> {
   const entry = lookup(source, 'copyfile')
   if (entry.kind !== 'file') throw new FsError('EISDIR', 'copyfile', source)
   requireParentDirectory(target, 'copyfile')
+  // A synchronous change of the target made meanwhile reaches OPFS after the copy.
+  const copyMark = changeMark()
   await persist(async () => {
     const writable = await (await opfsFile(target, true)).createWritable()
     const mounted = mountedFiles.get(source)
@@ -352,6 +356,7 @@ async function copyFile(from: string | URL, to: string | URL): Promise<void> {
       throw error
     }
   })
+  if (changedSince(target, copyMark)) return
   mountedFiles.delete(target)
   entries.set(target, { ...entry, mtimeMs: Date.now() })
   markChanged(target)
