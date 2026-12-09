@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,3 +31,12 @@ await build({
   plugins: [externalizeEngines],
   logLevel: 'warning'
 })
+
+// A native addon fails as soon as the worker loads it in a browser, so a module
+// that needs one must have a browser replacement in @qvac/inference's map.
+const bundle = readFileSync(join(root, 'dist/worker.browser.mjs'), 'utf8')
+if (bundle.includes('require.addon(')) {
+  throw new Error(
+    'The browser worker bundle loads a native addon; map its module to a browser replacement'
+  )
+}
