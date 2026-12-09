@@ -27,7 +27,7 @@ On macOS and iOS, FLUX.2 [klein] 4B and SD 1.x, 2.x and SDXL models, SDXS includ
 - `coremlDiffusionModelSrc`: the denoiser, which is the FLUX.2 transformer or the SD UNet. The GGUF still supplies the model's metadata, text encoder and VAE, and its own denoiser weights are not loaded. `coremlUnetModelSrc` is an alias; pass only one of the two.
 - `coremlTextEncoderModelSrc`: FLUX.2's Qwen3 text encoder. It needs `llmModelSrc`, whose GGUF then only tokenizes the prompt.
 - `coremlTaeDecoderModelSrc`: the tiny-autoencoder decoder. It needs a tiny autoencoder: SDXS has one built in; other models need `taesdModelSrc`.
-- `taesdModelSrc`: tiny-autoencoder weights (`taesd.safetensors`, TAESDXL for SDXL, or [TAEF2](https://huggingface.co/madebyollin/taef2) `taef2.safetensors` for FLUX.2). They replace the full VAE for every decode. This one is not Core ML and works on every platform.
+- `taesdModelSrc`: tiny-autoencoder weights (`taesd.safetensors`, TAESDXL for SDXL, or [TAEF2](https://huggingface.co/madebyollin/taef2) `taef2.safetensors` for FLUX.2). They replace the full VAE for every encode and decode, so the model's own VAE and `vaeModelSrc` go unused, except that FLUX.2 still encodes reference images with `vaeModelSrc`. This one is not Core ML and works on every platform.
 
 A sidecar source is the path of a local directory or the `registry://` address of one. The SDK downloads every file of a registry bundle or chunk folder, verifies it and keeps the directory layout. HTTP and `pear://` sources are refused because they fetch a single file. QVAC provides no model constants for the sidecars yet. The registry publishes FLUX.2 [klein] 4B sidecars under `registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/`:
 
