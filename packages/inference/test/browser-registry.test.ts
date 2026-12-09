@@ -19,7 +19,7 @@ import {
 } from '@/handlers/load-model/download-manager'
 import { acquireDownloadLock, partialDownloadPath } from '@/handlers/load-model/download-lock'
 import { DownloadCancelledError } from '@/errors/index'
-import { setConfig } from '@/runtime/state'
+import { useTempHome } from './fixtures/app-home'
 import { generateShortHash, getShardPath } from '@/utils/index'
 
 test('huggingFaceUrl: a blob path becomes a resolve download URL', (t) => {
@@ -55,7 +55,7 @@ test('findModelShards: catalog metadata supplies the complete declared group', a
 })
 
 test('downloadModelFromRegistry: cancelling with clearCache removes only partial downloads', async (t) => {
-  setConfig({ cacheDirectory: fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-browser-cancel-')) })
+  useTempHome(t)
   const directory = 'qvac-test/browser-cancel/resolve/0000000000000000000000000000000000000000/'
   const contents = ['first shard', 'second shard', 'third shard'].map((text) => Buffer.from(text))
   const filenames = [1, 2, 3].map((index) => `model-0000${index}-of-00003.gguf`)
