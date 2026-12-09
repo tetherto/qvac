@@ -123,7 +123,8 @@ function connectPipe(address: string): Promise<Pipe> {
  * programs; an SDK app uses `connectSession` of `@qvac/sdk`.
  *
  * @throws {EndpointProtocolIncompatibleError} When the descriptor or the
- *   runtime uses a protocol version this package does not speak.
+ *   runtime uses a protocol version this package does not speak, or either
+ *   cannot be read (`offered` is `unreadable`).
  * @throws {SessionTokenRejectedError} When the token is unknown, expired or
  *   already used.
  * @throws {EndpointConnectFailedError} When nothing listens at the address,

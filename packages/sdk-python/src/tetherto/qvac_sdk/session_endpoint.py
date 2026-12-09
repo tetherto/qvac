@@ -133,12 +133,23 @@ async def _handshake_call(rpc: bare_rpc.RPC, body: dict[str, Any]) -> dict[str, 
             "the runtime closed the connection during the handshake",
             cause=err,
         ) from err
-    reply = json.loads(data.decode("utf-8"))
-    if isinstance(reply, dict) and reply.get("type") == "error":
+    # The process at the address is not checked yet, so its reply may be anything.
+    reply = _read_reply(data)
+    if reply is not None and reply.get("type") == "error":
         raise reconstruct_error(reply)
-    if not isinstance(reply, dict) or reply.get("type") != body["type"]:
-        raise InvalidResponseError(str(body["type"]))
+    if reply is None or reply.get("type") != body["type"]:
+        raise EndpointProtocolIncompatibleError(
+            "unreadable", [ENDPOINT_PROTOCOL_VERSION]
+        )
     return reply
+
+
+def _read_reply(data: bytes) -> dict[str, Any] | None:
+    try:
+        reply = json.loads(data.decode("utf-8"))
+    except ValueError:
+        return None
+    return reply if isinstance(reply, dict) else None
 
 
 @dataclass(frozen=True)
@@ -176,9 +187,14 @@ async def handshake_as_caller(
         key, "caller", descriptor.address, caller_nonce, runtime_nonce
     )
     prove = await _handshake_call(rpc, {"type": "__endpointProve", "proof": proof})
+    session_id, grant = prove.get("sessionId"), prove.get("grant", [])
+    if not isinstance(session_id, str) or not isinstance(grant, list):
+        raise EndpointProtocolIncompatibleError(
+            "unreadable", [ENDPOINT_PROTOCOL_VERSION]
+        )
     return ConnectedSession(
-        str(prove["sessionId"]),
-        tuple(str(p) for p in prove.get("grant", [])),
+        session_id,
+        tuple(str(p) for p in grant),
         str(hello.get("runtimeId", "")),
     )
 
@@ -365,7 +381,8 @@ async def connect_session(
     later calls raise `SessionInvalidatedError` (reason "disconnected").
 
     Raises `EndpointProtocolIncompatibleError` when the descriptor or the
-    runtime uses a protocol version this SDK does not speak,
+    runtime uses a protocol version this SDK does not speak, or the process at
+    the address answers with a message this SDK cannot read ("unreadable"),
     `SessionTokenRejectedError` when the token is unknown, expired or already
     used, and `EndpointConnectFailedError` when nothing listens at the address
     ("unreachable"), the handshake takes longer than `timeout` seconds

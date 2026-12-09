@@ -5,7 +5,12 @@ import { ENDPOINT_CLOSE_TIMEOUT_MS } from '@qvac/inference/surface'
 import { connectionSessionRecord } from '@/client/connect-session'
 import { duplex, stream } from '@/client/rpc/rpc-client'
 import { createSessionHandle } from '@/client/session'
-import { bindSession, resetSessionRegistry, type SessionRecord } from '@/client/session-registry'
+import {
+  bindSession,
+  createSessionRecord,
+  resetSessionRegistry,
+  type SessionRecord
+} from '@/client/session-registry'
 import { SessionInvalidatedError } from '@/utils/errors-client'
 import { EndpointConnectionLostError } from '@/utils/errors-server'
 
@@ -32,12 +37,26 @@ function onRequest(req: RPC.IncomingRequest): void {
     input.on('data', (chunk: Buffer) => output.write(chunk))
     return
   }
-  const request = JSON.parse(req.data.toString()) as { type: string }
+  const request = JSON.parse(req.data.toString()) as { type: string; id?: string }
   if (request.type === 'heartbeat') {
     req.reply(JSON.stringify({ type: 'heartbeat', number: 1 }), 'utf-8')
+  } else if (request.type === 'loggingStream' && request.id === 'burst') {
+    void writeBurst(req.createResponseStream())
   } else if (request.type === 'loggingStream') {
     req.createResponseStream().on('error', () => {})
   }
+}
+
+const BURST_LINES = 20
+
+// Writes each line in its own turn of the event loop, so the caller reads them one at a time.
+async function writeBurst(output: ReturnType<RPC.IncomingRequest['createResponseStream']>) {
+  output.on('error', () => {})
+  for (let line = 0; line < BURST_LINES; line++) {
+    output.write(JSON.stringify({ type: 'heartbeat', number: line }) + '\n')
+    await new Promise<void>((resolve) => setTimeout(resolve, 1))
+  }
+  output.end()
 }
 
 async function startListener(t: { teardown(fn: () => unknown): void }, allowHalfOpen = false) {
@@ -158,6 +177,39 @@ test('destroying or aborting one stream leaves the session and its connection wo
 
   await within(session.close(), 2000, 'close() after a destroyed stream')
   t.ok(listener.served[0]!.destroyed, 'close() ends the connection')
+})
+
+test('a stream holds one connection-loss listener at a time and none once it ends', async function (t) {
+  const listener = await startListener(t)
+  const { record } = await connect(listener)
+  const connection = record.connection!
+  let active = 0
+  let most = 0
+  let added = 0
+  const counted = createSessionRecord(record.sessionId, Promise.resolve(), {
+    rpc: connection.rpc,
+    end: () => connection.end(),
+    onLost(onLoss) {
+      added++
+      active++
+      most = Math.max(most, active)
+      const remove = connection.onLost(onLoss)
+      return () => {
+        active--
+        remove()
+      }
+    }
+  })
+
+  let lines = 0
+  for await (const _ of stream({ type: 'loggingStream', id: 'burst' }, asSession(counted))) {
+    void _
+    lines++
+  }
+  t.is(lines, BURST_LINES, 'every line arrives')
+  t.ok(added > 1, 'the stream was read more than once')
+  t.is(most, 1, 'at most one listener at a time')
+  t.is(active, 0, 'no listener is left once the stream ends')
 })
 
 test('requests in flight when the connection drops fail with EndpointConnectionLostError', async function (t) {

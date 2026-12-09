@@ -32,8 +32,12 @@ export interface SessionConnection {
    * closes.
    */
   end(): Promise<void>
-  /** Resolves once the connection has errored or closed; the session has ended by then. */
-  readonly lost: Promise<void>
+  /**
+   * Calls `listener` once the connection has errored or closed, when the
+   * session has ended; at once when it already has. Returns the function that
+   * removes the listener.
+   */
+  onLost(listener: () => void): () => void
 }
 
 export interface SessionRecord {

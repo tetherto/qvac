@@ -93,6 +93,29 @@ def test_text_that_is_not_a_descriptor_is_refused_without_echoing_it(
     assert info.value.__context__ is None
 
 
+class _Answering:
+    """A connection whose other end answers every request with `reply`."""
+
+    def __init__(self, reply: bytes) -> None:
+        self.reply = reply
+
+    async def request(self, command: int, data: bytes) -> bytes:
+        return self.reply
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [b"not json", b"\xff\xfe", b"null", b"[]", b'"text"', b'{"type":"other"}'],
+)
+async def test_an_unreadable_handshake_reply_fails_with_the_protocol_error(
+    reply: bytes,
+):
+    descriptor = ep.parse_session_descriptor(DESCRIPTOR)
+    with pytest.raises(EndpointProtocolIncompatibleError) as info:
+        await ep.handshake_as_caller(_Answering(reply), descriptor, None)  # type: ignore[arg-type]
+    assert info.value.offered == "unreadable"
+
+
 @pytest.fixture
 def socket_path() -> Iterator[str]:
     # pytest's tmp_path is longer than the 104 bytes macOS gives a socket path.

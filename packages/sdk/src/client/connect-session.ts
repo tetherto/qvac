@@ -34,7 +34,8 @@ export interface ConnectSessionOptions {
  * @throws {SessionTokenRejectedError} When the token is unknown, expired or
  *   already used.
  * @throws {EndpointProtocolIncompatibleError} When the descriptor or the
- *   runtime uses a protocol version this SDK does not speak.
+ *   runtime uses a protocol version this SDK does not speak, or either cannot
+ *   be read (`offered` is `unreadable`).
  * @throws {EndpointConnectFailedError} When nothing listens at the address,
  *   the handshake takes longer than `timeoutMs`, the runtime already holds its
  *   maximum number of caller connections (reason `capacity`, recoverable), or
@@ -90,10 +91,8 @@ export function connectionSessionRecord(
   const closed = new Promise<void>((resolve) => {
     markClosed = resolve
   })
-  let markLost = () => {}
-  const lost = new Promise<void>((resolve) => {
-    markLost = resolve
-  })
+  const lostListeners = new Set<() => void>()
+  let lost = false
   const record = createSessionRecord(sessionId, Promise.resolve(), {
     rpc,
     end: async () => {
@@ -109,13 +108,25 @@ export function connectionSessionRecord(
       await Promise.race([closed, limit])
       clearTimeout(timer)
     },
-    lost
+    onLost(listener) {
+      if (lost) {
+        listener()
+        return () => {}
+      }
+      lostListeners.add(listener)
+      return () => {
+        lostListeners.delete(listener)
+      }
+    }
   })
   // An errored socket closes next, but the requests in flight fail on the
   // error already, so the session ends there.
   const onLost = () => {
     endSession(record, 'disconnected')
-    markLost()
+    if (lost) return
+    lost = true
+    for (const listener of lostListeners) listener()
+    lostListeners.clear()
   }
   socket.on('error', onLost)
   socket.once('close', () => {

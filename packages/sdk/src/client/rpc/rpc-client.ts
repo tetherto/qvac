@@ -263,23 +263,34 @@ function connectionLost(record: SessionRecord, cause: unknown): unknown {
 // bare-rpc destroys an open response stream when the socket closes, but on a
 // Node socket the destroy waits for a write that never completes, so a read
 // pending on the stream would never settle. Each read is raced against the
-// loss of the connection instead.
+// loss of the connection instead. The loss listener of a read is removed when
+// the read settles, so a long stream holds one at a time.
+function readOrLoss<T>(
+  source: AsyncGenerator<T>,
+  record: SessionRecord,
+  connection: SessionConnection
+): Promise<IteratorResult<T>> {
+  let removeListener = () => {}
+  return new Promise<IteratorResult<T>>((resolve, reject) => {
+    removeListener = connection.onLost(() =>
+      reject(new EndpointConnectionLostError(record.sessionId))
+    )
+    source.next().then(resolve, reject)
+  }).finally(() => removeListener())
+}
+
 async function* iterateConnection<T>(
   source: AsyncGenerator<T>,
   record: SessionRecord,
   connection: SessionConnection
 ): AsyncGenerator<T> {
-  const lost = connection.lost.then(() => {
-    throw new EndpointConnectionLostError(record.sessionId)
-  })
-  lost.catch(() => {})
   let reading = false
   try {
     while (true) {
       reading = true
       let result: IteratorResult<T>
       try {
-        result = await Promise.race([source.next(), lost])
+        result = await readOrLoss(source, record, connection)
       } catch (error) {
         throw connectionLost(record, error)
       }
