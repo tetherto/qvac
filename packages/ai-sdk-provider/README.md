@@ -303,17 +303,17 @@ Coding agents routinely fire concurrent requests — typically a main chat compl
 }
 ```
 
-Then point your harness at the alias. For OpenCode, `model` and `small_model` can use the same local model:
+Then point your harness at the alias. For OpenCode 2.x, the session model and the `title` agent can use the same local model:
 
 ```json
 // opencode.json
 {
   "model": "qvac/qwen3-8b-chat",
-  "small_model": "qvac/qwen3-8b-chat"
+  "agents": { "title": { "model": "qvac/qwen3-8b-chat" } }
 }
 ```
 
-You can still configure a separate, lighter `small_model` if you want title, summary, and compaction calls to avoid waiting behind the main chat decode, but it is no longer required for correctness.
+You can still give the `title` agent a separate, lighter model if you want title calls to avoid waiting behind the main chat decode, but it is no longer required for correctness.
 
 **Managed-mode equivalent.** Instead of hand-authoring `qvac.config.json` and running `qvac serve` yourself, let [managed mode](#per-model-configuration) synthesize the same agent-friendly config and spawn the serve on a free port. Point OpenCode at the resolved `baseURL`:
 
@@ -329,8 +329,8 @@ await using qvac = await createQvac({
   models: [{ name: 'QWEN3_8B_INST_Q4_K_M', config: { ctxSize: 32768, reasoningBudget: 0 } }]
 })
 // Write opencode.json against the managed serve once:
-//   provider.qvac.options.baseURL = qvac.baseURL  (e.g. http://127.0.0.1:5xxxx/v1)
-//   model = small_model = "qvac/QWEN3_8B_INST_Q4_K_M"
+//   providers.qvac.settings.baseURL = qvac.baseURL  (e.g. http://127.0.0.1:5xxxx/v1)
+//   model = agents.title.model = "qvac/QWEN3_8B_INST_Q4_K_M"
 
 // Run OpenCode as a child; this process stays alive (= a live consumer) until it exits.
 const agent = spawn('opencode', { stdio: 'inherit' })
