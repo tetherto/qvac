@@ -415,6 +415,14 @@ workflow will once the pin moves. A line `main` does not pin yet is reported
 and not previewed. The Vitest suite runs after the build, then the TSDoc completeness
 audit, in warning mode, once the SDK's dependencies install.
 
+**Current lines.** A pull request into `main` that changes the site's code
+(anything under `docs/website/` but `content/`, `versions/`, `openspec/` and
+its top-level Markdown) also builds each collection's current line from its
+pin, one job per line, without uploading it. The pin workflow builds published
+lines with `main`'s site code, and on a new minor rebuilds the line pushed down
+from current, so a change that line's content cannot render fails on the pull
+request that makes it instead of on the next pin run.
+
 None of these jobs is a required check.
 
 ### 2. Docs Pin Update
