@@ -39,6 +39,7 @@ add_executable(
   test_diffusion_policy_denoise.cpp
   test_diffusion_policy_hparams.cpp
   test_diffusion_policy_crop.cpp
+  test_diffusion_policy_two_camera.cpp
   backend_env.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla_adapter.cpp
