@@ -112,4 +112,13 @@ describe('the upload of an object', () => {
     expect(() => uploadPlan({ ...manifest, path: '/sdk/../x' })).toThrow(/names no line object/)
     expect(() => uploadPlan({ ...manifest, version: 'v0.24/..' })).toThrow(/names no line object/)
   })
+
+  it('accepts a platform package, whose path has several segments', () => {
+    const plan = uploadPlan({
+      ...manifest,
+      path: '/ecosystem/packages/llm',
+      files: ['ecosystem/packages/llm/v0.24/index.html'],
+    })
+    expect(plan[0].key).toBe('ecosystem/packages/llm/v0.24/0123456789abcdef/ecosystem/packages/llm/v0.24/index.html')
+  })
 })

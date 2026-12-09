@@ -123,7 +123,8 @@ export function cacheControlOf(relativePath: string): string {
 }
 
 const OBJECT_ID = /^[0-9a-f]{16}$/;
-const SOFTWARE_PATH = /^\/[a-z0-9-]+$/;
+// A collection (`/sdk`) or a platform package (`/ecosystem/packages/<name>`).
+const SOFTWARE_PATH = /^(\/[a-z0-9-]+)+$/;
 const LINE_VERSION = /^v\d+\.\d+$/;
 
 /** Every write an object needs, in order, with the completion marker last. */

@@ -12,7 +12,8 @@
  *
  * With `DOCS_OBJECTS_ORIGIN` set — the object store this site proxies to —
  * every line with an object id is proxied to it. Without it, lines are served
- * from files in this build.
+ * from files in this build, which only a preview build (`--preview`) may do:
+ * a deployed shell holds no line, so it fails.
  */
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
@@ -26,6 +27,13 @@ const source = await fs.readFile(OUT_REDIRECTS, 'utf-8').catch(() => {
   process.exit(1)
 })
 const origin = process.env.DOCS_OBJECTS_ORIGIN?.trim() || undefined
+// A deployed shell holds no published line, so without the store every line
+// rule would point at a file this build lacks. Only a preview build, which
+// nobody deploys, may go without it.
+if (!origin && process.env.DOCS_INCLUDE_PREVIEW !== 'true') {
+  console.error('DOCS_OBJECTS_ORIGIN is not set: a deployed shell proxies its published lines to the object store')
+  process.exit(1)
+}
 if (origin && !/^https:\/\/[^/]+/.test(origin)) {
   console.error(`DOCS_OBJECTS_ORIGIN must be an https URL, got '${origin}'`)
   process.exit(1)
