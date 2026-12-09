@@ -191,6 +191,28 @@ test('withExpoBareKit: refuses an expo-bare-kit older than 0.4.1', (t) => {
   )
 })
 
+test('withExpoBareKit: refuses a bare-stow older than 0.4.2 under expo-bare-kit', (t) => {
+  const project = createSplitAddonProject(path.join('node_modules', '@qvac', 'sdk'))
+  t.teardown(project.cleanup)
+  const expoBareKitDir = useExpoBareKit(project.projectRoot, '0.4.1')
+  const ownBareStow = path.join(expoBareKitDir, 'node_modules', 'bare-stow')
+  fs.rmSync(ownBareStow)
+  fs.mkdirSync(ownBareStow)
+  fs.writeFileSync(
+    path.join(ownBareStow, 'package.json'),
+    JSON.stringify({ name: 'bare-stow', version: '0.4.1' })
+  )
+
+  t.exception(
+    () =>
+      withExpoBareKit(appConfig(project.projectRoot), {
+        projectRoot: project.projectRoot,
+        expoBareKitDir
+      }),
+    /bare-stow 0\.4\.1.*0\.4\.2 or later/
+  )
+})
+
 for (const order of ['app first', 'SDK first'] as const) {
   test(
     `withExpoBareKit: writes the worker entry before expo-bare-kit links it (${order})`,

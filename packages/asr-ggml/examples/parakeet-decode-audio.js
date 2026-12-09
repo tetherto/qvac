@@ -4,22 +4,20 @@
  * Decode + transcribe example.
  *
  * Same flag surface as `examples/transcribe.js`, but pipes the input
- * audio through `@qvac/decoder-audio` (FFmpeg) first so any
+ * audio through the checkout's decoder (FFmpeg) first so any
  * container / codec FFmpeg supports (mp3, m4a, ogg, flac, mp4, ...)
  * works -- not just 16 kHz mono `.wav` / raw s16le PCM. Drives
  * inference through the public `ASRGgml` class.
  *
  * Usage:
- *   bare examples/decode-audio.js --model <gguf> --audio <file>
+ *   npm run example:parakeet:decode-audio -- --model <gguf> --audio <file>
  */
 
 /* global Bare */
 const fs = require('bare-fs')
 const path = require('bare-path')
 const process = require('bare-process')
-const { FFmpegDecoder } = require('@qvac/decoder-audio')
-const ASRGgml = require('../index.js')
-const addonLogging = require('../addonLogging.js')
+const { FFmpegDecoder } = require('../../decoder-audio/index.js')
 const { setupLogger, validatePaths, printResults } = require('./parakeet-utils.js')
 
 const SAMPLE_RATE = 16000
@@ -52,27 +50,18 @@ async function decodeToFloat32(audioPath) {
     const chunks = []
     let totalSamples = 0
     const audioStream = fs.createReadStream(audioPath)
-    const response = await decoder.run(audioStream)
+    const response = decoder.run(audioStream, { retainOutput: false })
 
-    response.on('output', (data) => {
-      const view = new DataView(
-        data.outputArray.buffer,
-        data.outputArray.byteOffset,
-        data.outputArray.byteLength
-      )
-      const n = Math.floor(data.outputArray.byteLength / 2)
+    for await (const { outputArray } of response.iterate()) {
+      const view = new DataView(outputArray.buffer, outputArray.byteOffset, outputArray.byteLength)
+      const n = Math.floor(outputArray.byteLength / 2)
       const f32 = new Float32Array(n)
       for (let i = 0; i < n; i++) {
         f32[i] = view.getInt16(i * 2, true) / 32768
       }
       chunks.push(f32)
       totalSamples += n
-    })
-
-    await new Promise((resolve, reject) => {
-      response.on('end', resolve)
-      response.on('error', reject)
-    })
+    }
 
     const merged = new Float32Array(totalSamples)
     let offset = 0
@@ -86,30 +75,7 @@ async function decodeToFloat32(audioPath) {
   }
 }
 
-async function main() {
-  const args = parseArgs()
-  if (!args.model || !args.audio) {
-    console.error('Usage: bare examples/decode-audio.js --model <gguf> --audio <file>')
-    process.exit(1)
-  }
-
-  setupLogger(addonLogging)
-  const modelPath = path.resolve(args.model)
-  const audioPath = path.resolve(args.audio)
-  if (!validatePaths({ model: modelPath, audio: audioPath })) {
-    addonLogging.releaseLogger()
-    process.exit(1)
-  }
-
-  console.log(`Model: ${modelPath}`)
-  console.log(`Audio: ${audioPath}`)
-
-  const model = new ASRGgml({
-    engine: 'parakeet',
-    files: { model: modelPath }
-  })
-  await model.load()
-
+async function transcribeAudio(model, audioPath) {
   const audioData = await decodeToFloat32(audioPath)
   console.log(`Audio: ${(audioData.length / SAMPLE_RATE).toFixed(2)}s (decoded)\n`)
 
@@ -123,14 +89,49 @@ async function main() {
       }
     })
     .await()
-
-  printResults(segments)
-  await model.unload()
-  addonLogging.releaseLogger()
+  return segments
 }
 
-main().catch((err) => {
-  console.error('Error:', err)
-  addonLogging.releaseLogger()
-  process.exit(1)
-})
+async function main() {
+  const args = parseArgs()
+  if (!args.model || !args.audio) {
+    console.error('Usage: npm run example:parakeet:decode-audio -- --model <gguf> --audio <file>')
+    process.exit(1)
+  }
+
+  const modelPath = path.resolve(args.model)
+  const audioPath = path.resolve(args.audio)
+  if (!validatePaths({ model: modelPath, audio: audioPath })) {
+    process.exit(1)
+  }
+
+  console.log(`Model: ${modelPath}`)
+  console.log(`Audio: ${audioPath}`)
+
+  const ASRGgml = require('../index.js')
+  const addonLogging = require('../addonLogging.js')
+  setupLogger(addonLogging)
+  try {
+    const model = new ASRGgml({
+      engine: 'parakeet',
+      files: { model: modelPath }
+    })
+    await model.load()
+    try {
+      printResults(await transcribeAudio(model, audioPath))
+    } finally {
+      await model.unload()
+    }
+  } finally {
+    addonLogging.releaseLogger()
+  }
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('Error:', err)
+    process.exit(1)
+  })
+}
+
+module.exports = { transcribeAudio }

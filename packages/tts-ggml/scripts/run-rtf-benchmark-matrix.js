@@ -90,6 +90,20 @@ function normalizeBoolean (value) {
   return value === true || value === 'true' || value === '1'
 }
 
+const QUALITY_ENV = 'QVAC_TTS_GGML_BENCHMARK_QUALITY'
+
+function qualitySetting (entry, env) {
+  if (entry.quality === undefined) return env[QUALITY_ENV]
+  return normalizeBoolean(entry.quality) ? 'true' : 'false'
+}
+
+function needsQualityEvaluation (matrix, env) {
+  return matrix.some((entry) => {
+    const value = qualitySetting(entry, env)
+    return !value || /^(1|true|yes)$/i.test(value)
+  })
+}
+
 // Distinct tokens (`lavasr` for the enhancer, `denoise` for the denoiser) keep
 // the two LavaSR axes unambiguous in default labels; they mirror enhancerTag /
 // denoiserTag in test/utils/downloadModel.js (kept local because that module is
@@ -153,9 +167,8 @@ function buildEnv (entry, index) {
   if (entry.rtfUpperBound !== undefined) {
     env.QVAC_TTS_GGML_BENCHMARK_RTF_UPPER_BOUND = String(entry.rtfUpperBound)
   }
-  if (entry.quality !== undefined) {
-    env.QVAC_TTS_GGML_BENCHMARK_QUALITY = normalizeBoolean(entry.quality) ? 'true' : 'false'
-  }
+  const quality = qualitySetting(entry, env)
+  if (quality !== undefined) env[QUALITY_ENV] = quality
   if (entry.whisperModel !== undefined) {
     env.QVAC_TTS_GGML_BENCHMARK_WHISPER_MODEL = String(entry.whisperModel)
   }
@@ -280,5 +293,6 @@ module.exports = {
   parseMatrixConfig,
   normalizeBoolean,
   buildLabel,
-  buildEnv
+  buildEnv,
+  needsQualityEvaluation
 }
