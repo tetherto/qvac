@@ -1,4 +1,4 @@
-/* global File, document, navigator, window */
+/* global File, document, navigator */
 
 import {
   assessModelFit,

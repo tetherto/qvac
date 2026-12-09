@@ -1,4 +1,4 @@
-/* global document, navigator, window */
+/* global document, navigator */
 
 import { batchCompletion, close, loadModel, mountBrowserFiles, unloadModel } from '@qvac/sdk'
 import { closeWithPage } from '../shared/lifecycle.js'
