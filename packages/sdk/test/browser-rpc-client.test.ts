@@ -228,6 +228,19 @@ test('browser RPC waits for a busy worker to answer a mount, however long it tak
   await close()
 })
 
+test('browser RPC refuses an object that is not a File before the worker sees it', async (t) => {
+  const before = FakeWorker.instances.length
+  const named = { name: 'model.gguf', size: 1 } as unknown as File
+  let error: unknown = null
+  try {
+    await mountBrowserFiles([named])
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof RequestValidationFailedError, 'a validation error on the page')
+  t.is(FakeWorker.instances.length, before, 'no worker was started for it')
+})
+
 test('browser RPC close during initialization cannot resurrect a worker', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     FakeWorker.nextInitDelayMs = 25

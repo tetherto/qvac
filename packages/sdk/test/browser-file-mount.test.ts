@@ -1,5 +1,7 @@
 import test from 'brittle'
-import { mountBrowserFileGroup, type BrowserFileMount } from '@/worker/browser-file-mount'
+import { mountBrowserFileGroup } from '@/worker/browser-file-mount'
+import type { BrowserFileMount } from '@/schemas/browser-control'
+import { RequestValidationFailedError } from '@qvac/inference/surface'
 
 function entry(path: string, name = 'model.gguf'): BrowserFileMount {
   return { path, file: new File(['model'], name) }
@@ -19,10 +21,14 @@ test('browser worker validates a complete file group before mounting 20x', (t) =
   for (let iteration = 0; iteration < 20; iteration++) {
     for (const group of invalidGroups) {
       const mounted: string[] = []
-      t.exception(
-        () => mountBrowserFileGroup(group, (path) => mounted.push(path)),
-        /Invalid browser file mount|one directory and unique names/
-      )
+      let error: unknown = null
+      try {
+        mountBrowserFileGroup(group, (path) => mounted.push(path))
+      } catch (caught) {
+        error = caught
+      }
+      t.ok(error instanceof RequestValidationFailedError, 'a structured validation error')
+      t.ok(/Invalid browser file mount|one directory and unique names/.test(String(error)))
       t.is(mounted.length, 0, `iteration ${iteration + 1}: invalid group mounted nothing`)
     }
   }

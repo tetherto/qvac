@@ -1,7 +1,7 @@
 /* global Worker */
 
 import RPC from 'bare-rpc'
-import type { ErrorResponse, RuntimeContext } from '@qvac/inference/surface'
+import type { RuntimeContext } from '@qvac/inference/surface'
 import { initializeConfig } from '@/client/init-hooks'
 import { getClientLogger } from '@/logging'
 import {
@@ -21,6 +21,12 @@ import {
 import { createWorkerPortStream } from '@/utils/worker-port-stream'
 import { sanitizePathComponent } from '@/utils/path-sanitize'
 import type { BrowserFiles } from '@/client/rpc/browser-files'
+import {
+  browserControlResultSchema,
+  browserFileMountSchema,
+  type BrowserControlMessage,
+  type BrowserControlRequest
+} from '@/schemas/browser-control'
 
 const logger = getClientLogger()
 const runtimeContext: RuntimeContext = { runtime: 'browser' }
@@ -152,19 +158,13 @@ export async function getRPC() {
   return ensureRPC()
 }
 
-interface ControlResponse {
-  type: 'qvac:control-result'
-  id: number
-  error?: ErrorResponse
-}
-
 // Control requests wait for the worker's answer, which it always sends; a
 // worker that crashes or is closed rejects them through `signal`. A busy worker,
 // such as one loading a large model on the CPU, may take a while to answer.
 async function sendControl(
   worker: Worker,
   signal: AbortSignal,
-  message: Record<string, unknown>
+  message: BrowserControlRequest
 ): Promise<void> {
   const id = ++controlId
 
@@ -178,10 +178,10 @@ async function sendControl(
       reject(workerFailure(event))
     }
     const onMessage = (event: MessageEvent) => {
-      const response = event.data as Partial<ControlResponse> | null
-      if (response?.type !== 'qvac:control-result' || response.id !== id) return
+      const parsed = browserControlResultSchema.safeParse(event.data)
+      if (!parsed.success || parsed.data.id !== id) return
       cleanup()
-      if (response.error) reject(reconstructError(response.error))
+      if (parsed.data.error) reject(reconstructError(parsed.data.error))
       else resolve()
     }
     const cleanup = () => {
@@ -200,7 +200,8 @@ async function sendControl(
     }
     signal.addEventListener('abort', onAbort, { once: true })
     try {
-      worker.postMessage({ ...message, id })
+      const numbered: BrowserControlMessage = { ...message, id }
+      worker.postMessage(numbered)
     } catch (error) {
       cleanup()
       reject(error)
@@ -268,6 +269,9 @@ export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> 
   if (selected.length === 0) {
     throw new RequestValidationFailedError('At least one browser file is required.')
   }
+  if (!selected.every((file) => browserFileMountSchema.shape.file.safeParse(file).success)) {
+    throw new RequestValidationFailedError('Only browser File objects can be mounted.')
+  }
   const names = selected.map((file) => {
     let sanitized: string
     try {
@@ -299,7 +303,7 @@ export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> 
   const paths = names.map((name) => `${root}/${name}`)
   await sendControl(worker, controller.signal, {
     type: 'qvac:mount-files',
-    files: selected.map((file, index) => ({ path: paths[index], file }))
+    files: selected.map((file, index) => ({ path: paths[index]!, file }))
   })
   return paths
 }
