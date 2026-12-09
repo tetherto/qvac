@@ -812,6 +812,33 @@ TEST_F(MolmoAct2ThinkAdaptive, FullyChangedFrameEqualsNoCache) {
   EXPECT_EQ(cached.trajectory, fresh.trajectory);
 }
 
+// One unchanged cell between decoded ones takes the single-token replay
+// branch. Replaying the code call 1 decoded for that cell, on call 1's frame,
+// feeds the same token at the same row that decoding it does, so the run must
+// equal call 1 exactly. Checks the replay without a second reference run.
+TEST_F(MolmoAct2ThinkAdaptive, OneReplayedCellEqualsDecodingIt) {
+  const AdaptiveRun& first = adaptiveCall1();
+  const auto& h = suite().model->molmoHparams();
+  const int nCodes = h.depth_num_codes;
+  std::vector<uint8_t> mask(static_cast<size_t>(nCodes), 1);
+  // A middle cell, so decoded cells sit on both sides of the replay.
+  const auto mid = static_cast<size_t>(nCodes / 2);
+  mask[mid] = 0;
+  const AdaptiveRun r = runAdaptive(suite().pixels, mask, first.pre.depth_bins);
+  EXPECT_EQ(r.pre.depth_tokens, first.pre.depth_tokens);
+  EXPECT_EQ(r.pre.depth_bins, first.pre.depth_bins);
+  EXPECT_EQ(r.trajectory, first.trajectory);
+
+  // A different cached code shows up as is: the cell was replayed, not
+  // decoded again.
+  std::vector<int32_t> other = first.pre.depth_bins;
+  other[mid] = (other[mid] + 1) % h.depth_num_tokens;
+  const AdaptiveRun swapped = runAdaptive(suite().pixels, mask, other);
+  EXPECT_EQ(swapped.pre.depth_bins[mid], other[mid]);
+  // depth_tokens starts with <depth_start>, then one token per cell.
+  EXPECT_EQ(swapped.pre.depth_tokens[mid + 1], h.depth_code_token + other[mid]);
+}
+
 // The same second call through infer(), the path the addon takes: the mask
 // comes from the request's frames.
 TEST_F(MolmoAct2ThinkAdaptive, InferUsesTheDepthRequest) {
@@ -826,9 +853,24 @@ TEST_F(MolmoAct2ThinkAdaptive, InferUsesTheDepthRequest) {
   EXPECT_EQ(suite().model->lastDepthBins(), f.ref["call2"]["depthBins"].ints());
   checkActions("infer call 2", actions, f.ref["call2"]["actions"].floats());
 
+  // A bad cache is refused before the prefill, and a refused run leaves no
+  // map behind.
+  const std::vector<int32_t> goodBins = req.cache_bins;
   req.cache_bins.pop_back();
   EXPECT_THROW(
       runInfer(actions, timing, req, &f.pixels2), std::invalid_argument);
+  EXPECT_TRUE(suite().model->lastDepthBins().empty());
+
+  // One past each end of the code range [0, depth_num_tokens).
+  const int numTokens = suite().model->molmoHparams().depth_num_tokens;
+  for (const int32_t bad : {-1, numTokens}) {
+    req.cache_bins = goodBins;
+    req.cache_bins.back() = bad;
+    EXPECT_THROW(
+        runInfer(actions, timing, req, &f.pixels2), std::invalid_argument)
+        << "bin " << bad;
+    EXPECT_TRUE(suite().model->lastDepthBins().empty()) << "bin " << bad;
+  }
 }
 
 TEST_F(MolmoAct2ThinkAdaptive, InferTiming) {

@@ -116,6 +116,8 @@ struct MolmoAct2Hparams {
   int depth_code_token = 0; // id of depth code 0
   int depth_num_tokens = 0; // code ids [depth_code_token, + depth_num_tokens)
   int depth_num_codes = 0;  // cells of the depth grid, one code each
+  // _max_depth_decode_steps(): the full mode's cap. The K/V budget also
+  // covers the adaptive mode, see depthDecodeBudget.
   int depth_max_decode_steps = 0;
   // Context positions holding one of these ids get the depth gate.
   std::vector<int> depth_gate_token_ids;

@@ -2067,10 +2067,49 @@ std::vector<float> runVision(
 
 // ── K/V store ───────────────────────────────────────────────────────────────
 
+// _generate_depth_prefix with adaptive depth on: at most this many greedy
+// steps after the depth codes to reach <depth_end>, or the action horizon
+// when that is longer.
+constexpr int DEPTH_END_MIN_STEPS = 8;
+
+// The adaptive branch forces this one <depth_start> before the codes.
+constexpr int DEPTH_START_TOKENS = 1;
+
+// Tokens the depth decode may write past the prompt. The full mode stops at
+// depth_max_decode_steps (_max_depth_decode_steps); the adaptive one writes
+// <depth_start>, one token per cell and up to max(DEPTH_END_MIN_STEPS,
+// max_action_horizon) more, which can be longer when the horizon is short.
+// Both fit the reference's static cache, which holds the prompt plus
+// _max_depth_decode_steps() + max(8, horizon) + 16 * horizon rows.
+int depthDecodeBudget(const MolmoAct2Hparams& h) {
+  const int adaptive = DEPTH_START_TOKENS + h.depth_num_codes +
+                       std::max(DEPTH_END_MIN_STEPS, h.max_action_horizon);
+  return std::max(h.depth_max_decode_steps, adaptive);
+}
+
 // Rows a store holds past the prompt: the decode budget with depth
 // reasoning, none without.
 int kvStoreSpare(const MolmoAct2Hparams& h) {
-  return h.depth_enabled ? h.depth_max_decode_steps : 0;
+  return h.depth_enabled ? depthDecodeBudget(h) : 0;
+}
+
+// The cached codes an adaptive run replays: one per cell, each a code id.
+// Checked before any compute so a bad cache costs nothing.
+void requirePreviousDepthBins(
+    const MolmoAct2Hparams& h, const std::vector<int32_t>& bins,
+    const std::string& who) {
+  if (bins.size() != static_cast<size_t>(h.depth_num_codes)) {
+    throw std::invalid_argument(
+        who + ": the depth cache holds " + std::to_string(bins.size()) +
+        " depth codes, the model decodes " + std::to_string(h.depth_num_codes));
+  }
+  for (int32_t b : bins) {
+    if (b < 0 || b >= h.depth_num_tokens) {
+      throw std::invalid_argument(
+          who + ": a previous depth bin is outside [0, " +
+          std::to_string(h.depth_num_tokens) + ")");
+    }
+  }
 }
 
 // Keeps a store whose capacity is within [minCapacity, maxCapacity], and
@@ -2367,11 +2406,6 @@ int32_t runText(
 
 // ── Phase 2b: depth reasoning decode ────────────────────────────────────────
 
-// _generate_depth_prefix with adaptive depth on: at most this many greedy
-// steps after the depth codes to reach <depth_end>, or the action horizon
-// when that is longer.
-constexpr int DEPTH_END_MIN_STEPS = 8;
-
 // A text-model step over `n` new tokens against the K/V store, which the
 // prefill left holding the prompt rows. The attention spans the whole store
 // and the mask hides the rows not written yet and, inside the step, the later
@@ -2594,7 +2628,8 @@ void runDepthDecode(
   const MolmoAct2Hparams& h = m.hp;
   const int s = in.n_tokens;
   const int cap = m.kv_store.capacity;
-  if (cap < s + h.depth_max_decode_steps) {
+  const int budget = depthDecodeBudget(h);
+  if (cap < s + budget) {
     throw std::runtime_error(
         "MolmoAct2: K/V store too small for the depth decode");
   }
@@ -2609,10 +2644,10 @@ void runDepthDecode(
   // after the index of the token they predict.
   auto consume = [&](DecodeGraph& d, PhaseSched& sched, const int32_t* tokens) {
     const int row = s + static_cast<int>(out.depth_tokens.size());
-    if (row + d.n > s + h.depth_max_decode_steps) {
+    if (row + d.n > s + budget) {
       throw std::runtime_error(
           "MolmoAct2: depth decode ran past its budget of " +
-          std::to_string(h.depth_max_decode_steps) + " tokens");
+          std::to_string(budget) + " tokens");
     }
     runDecodeGraph(m, sched, d, tokens, row);
     out.depth_tokens.insert(out.depth_tokens.end(), tokens, tokens + d.n);
@@ -2648,23 +2683,9 @@ void runDepthDecode(
         std::to_string(h.depth_max_decode_steps) + " steps");
   }
 
+  // prefill() checked the mask and the previous bins before any compute.
   const int nCodes = h.depth_num_codes;
   const std::vector<uint8_t>& update = in.depth_update_mask;
-  if (!update.empty() &&
-      (update.size() != static_cast<size_t>(nCodes) ||
-       in.depth_previous_bins.size() != static_cast<size_t>(nCodes))) {
-    throw std::invalid_argument(
-        "MolmoAct2::prefill: the depth update mask and the previous bins "
-        "need one entry per depth cell (" +
-        std::to_string(nCodes) + ")");
-  }
-  for (int32_t b : in.depth_previous_bins) {
-    if (b < 0 || b >= h.depth_num_tokens) {
-      throw std::invalid_argument(
-          "MolmoAct2::prefill: a previous depth bin is outside [0, " +
-          std::to_string(h.depth_num_tokens) + ")");
-    }
-  }
   int32_t cur = h.depth_start_token;
   consume(step, m.sched_decode, &cur);
   out.depth_bins.assign(nCodes, 0);
@@ -3316,6 +3337,19 @@ MolmoAct2Model::prefill(const MolmoAct2PrefillInput& input) {
         std::to_string(input.n_cameras) + " cameras");
   }
 
+  if (h.depth_enabled && input.adaptive_depth &&
+      !input.depth_update_mask.empty()) {
+    if (input.depth_update_mask.size() !=
+        static_cast<size_t>(h.depth_num_codes)) {
+      throw std::invalid_argument(
+          "MolmoAct2::prefill: the depth update mask needs one entry per "
+          "depth cell (" +
+          std::to_string(h.depth_num_codes) + ")");
+    }
+    requirePreviousDepthBins(
+        h, input.depth_previous_bins, "MolmoAct2::prefill");
+  }
+
   const int capacity = input.n_tokens + kvStoreSpare(h);
   if (capacity > impl_->max_position_embeddings) {
     throw std::invalid_argument(
@@ -3542,14 +3576,7 @@ bool MolmoAct2Model::infer(
         !depth.cache_frame.empty()) {
       requireRgbFrame(depth.frame, "the depth frame");
       requireRgbFrame(depth.cache_frame, "the depth cache frame");
-      if (depth.cache_bins.size() != static_cast<size_t>(h.depth_num_codes)) {
-        throw std::invalid_argument(
-            "MolmoAct2::infer: the depth cache holds " +
-            std::to_string(depth.cache_bins.size()) +
-            " depth codes, the model "
-            "decodes " +
-            std::to_string(h.depth_num_codes));
-      }
+      requirePreviousDepthBins(h, depth.cache_bins, "MolmoAct2::infer");
       pin.depth_update_mask = molmoact2DepthUpdateMask(
           depth.frame.pixels.data(),
           depth.frame.width,
