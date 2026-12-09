@@ -625,6 +625,9 @@ export function createRequestRegistry(options?: {
     if (reservations.has(key) || idInUse(key)) throw new RequestIdConflictError(opts.requestId)
     const token = {}
     const reservation: Reservation = { token, sessionId, modelId: opts.modelId, kind: opts.kind }
+    // A deadline that already passed has told the caller the request stopped.
+    const expired = deadlines.get(key)?.error
+    if (expired) reservation.cancelled = { at: Date.now(), reason: `deadline:${expired.boundary}` }
     reservations.set(key, reservation)
     return {
       token,
@@ -959,7 +962,11 @@ export function createRequestRegistry(options?: {
     deadline: DeadlineClock
   ): () => void {
     const registryKey = requestRegistryKey(sessionId ?? OWNER_SESSION_ID, requestId)
-    if (deadlines.has(registryKey) || idInUse(registryKey)) return () => {}
+    // A request binds its deadline before its handler reserves the id, so a
+    // reserved id belongs to another request, whose expiry must not cancel it.
+    if (deadlines.has(registryKey) || idInUse(registryKey) || reservations.has(registryKey)) {
+      return () => {}
+    }
     deadlines.set(registryKey, deadline)
     const stopListening = deadline.onExpire((error) => abortOverdue(deadline, error))
     return () => {
@@ -972,6 +979,15 @@ export function createRequestRegistry(options?: {
   // slot is released by `disposeEntry` once native teardown has finished, so
   // the next request never starts on a native context that is still running.
   function abortOverdue(deadline: DeadlineClock, error: DeadlineExceededError): void {
+    // A request announced but not begun has no entry yet. Its caller is told it
+    // stopped and dispatch unbinds the deadline, so the cancel goes on the
+    // reservation, where its begin() finds it.
+    for (const [key, bound] of deadlines) {
+      const reservation = bound === deadline ? reservations.get(key) : undefined
+      if (reservation && !reservation.cancelled) {
+        reservation.cancelled = { at: Date.now(), reason: `deadline:${error.boundary}` }
+      }
+    }
     for (const entry of entries.values()) {
       if (entry.deadline !== deadline) continue
       entry.ctx.overdue = true
