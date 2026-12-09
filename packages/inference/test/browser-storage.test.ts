@@ -24,13 +24,13 @@ function unique(name: string): string {
   return `${Date.now()}-${counter++}-${name}`
 }
 
-test('the browser build swaps in the storage modules and stubs the native lock addon', async (t) => {
+test('the browser build swaps in the storage modules without the native lock addon', async (t) => {
   const { readFile } = await import('bare-fs/promises')
   const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
   t.is(pkg.browser['./dist/runtime/app-storage.js'], './dist/browser/app-storage.js')
   t.is(pkg.browser['./dist/utils/cache/model-links.js'], './dist/browser/model-links.js')
   t.is(pkg.browser['./dist/utils/cache/storage-cleanup.js'], './dist/browser/storage-cleanup.js')
-  t.is(pkg.browser['fs-native-extensions'], './dist/browser/unsupported/fs-native-extensions.js')
+  t.absent(pkg.browser['fs-native-extensions'])
 })
 
 test('browser app storage keeps the KV cache where the browser build kept it', (t) => {
