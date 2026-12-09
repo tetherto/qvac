@@ -186,6 +186,14 @@ const RULES: Rule[] = [
     skip: { reason: 'Tools test disabled on mobile', platforms: ['mobile'] }
   },
   {
+    match: /^shared-runtime-/,
+    skip: {
+      reason:
+        'A runtime on iOS or Android refuses session tokens: only the app that owns it can reach it',
+      platforms: ['mobile', 'kotlin-android']
+    }
+  },
+  {
     match: /^(diffusion-|session-diffusion-|addon-logging-diffusion$)/,
     skip: {
       reason: 'Diffusion cold-load is too heavy for Device Farm devices (OOM, 3+GB)',
