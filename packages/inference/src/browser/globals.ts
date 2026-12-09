@@ -77,6 +77,7 @@ interface Lock {
 }
 
 interface LockOptions {
+  mode?: 'exclusive' | 'shared'
   ifAvailable?: boolean
   signal?: AbortSignal
 }

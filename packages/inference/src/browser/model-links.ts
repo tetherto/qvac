@@ -1,12 +1,16 @@
 // Browser replacement for utils/cache/model-links.ts. OPFS has no hard links
 // and the origin's apps share one storage namespace, so a model loads from its
-// resolved path. A loaded model holds its units in this worker, which keeps
-// deleteCache from removing them; deleteCache and unloadModel({ clearStorage })
-// remove the files themselves. Taking a hold and removing a unit run one at a
-// time, so a removal never deletes files a load has just held, and a load
-// finds files removed before its hold gone and resolves them again.
+// resolved path. A loaded model holds its units, which keeps deleteCache from
+// removing them; deleteCache and unloadModel({ clearStorage }) remove the files
+// themselves. Every worker of the origin shares the files, so a hold is also a
+// shared Web Lock per unit, and a removal runs under that unit's exclusive lock,
+// taken only if no worker holds it. Taking a hold and removing a unit therefore
+// run one at a time across workers: a removal never deletes files a load has
+// just held, and a load finds files removed before its hold gone and resolves
+// them again.
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
+import { browser } from './globals'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { detectShardedModel, generateShardFilenames } from '@/utils/shard-utils'
 import {
@@ -35,7 +39,13 @@ export {
 const PARTIAL_SUFFIX = '.part'
 const COMPLETE_SUFFIX = '.complete'
 
-const held = new Map<string, number>()
+const UNIT_LOCK_PREFIX = 'qvac-model-unit:'
+
+type UnitHold = { count: number; release: () => void; released: Promise<void> }
+
+const held = new Map<string, UnitHold>()
+// Units whose shared lock this worker is still giving back.
+const releasing = new Map<string, Promise<void>>()
 let queue: Promise<unknown> = Promise.resolve()
 
 function exclusive<T>(work: () => T | Promise<T>): Promise<T> {
@@ -44,8 +54,38 @@ function exclusive<T>(work: () => T | Promise<T>): Promise<T> {
   return run
 }
 
-function holdUnits(units: string[]): ModelFilesHold {
-  for (const unit of units) held.set(unit, (held.get(unit) ?? 0) + 1)
+/** Hold the unit's shared lock until `release`; resolves once it is granted. */
+async function lockUnit(unit: string): Promise<Omit<UnitHold, 'count'>> {
+  const locks = browser.navigator?.locks
+  if (!locks) return { release: () => {}, released: Promise.resolve() }
+  let release = () => {}
+  const holding = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let granted = () => {}
+  const grant = new Promise<void>((resolve) => {
+    granted = resolve
+  })
+  const released = locks
+    .request(UNIT_LOCK_PREFIX + unit, { mode: 'shared' }, () => {
+      granted()
+      return holding
+    })
+    // Without the lock the hold still protects the unit in this worker.
+    .catch(() => granted())
+  await grant
+  return { release, released }
+}
+
+async function holdUnits(units: string[]): Promise<ModelFilesHold> {
+  for (const unit of units) {
+    const current = held.get(unit)
+    if (current) {
+      current.count++
+      continue
+    }
+    held.set(unit, { count: 1, ...(await lockUnit(unit)) })
+  }
   let released = false
   return {
     units,
@@ -53,12 +93,33 @@ function holdUnits(units: string[]): ModelFilesHold {
       if (released) return
       released = true
       for (const unit of units) {
-        const count = (held.get(unit) ?? 1) - 1
-        if (count > 0) held.set(unit, count)
-        else held.delete(unit)
+        const current = held.get(unit)
+        if (!current) continue
+        if (--current.count > 0) continue
+        held.delete(unit)
+        current.release()
+        const done = current.released.then(() => {
+          if (releasing.get(unit) === done) releasing.delete(unit)
+        })
+        releasing.set(unit, done)
       }
     }
   }
+}
+
+/** Run `work` under the unit's exclusive lock, or answer 'in-use' when a worker holds it. */
+async function withUnitFree(
+  unit: string,
+  work: () => Promise<RemoveUnitResult>
+): Promise<RemoveUnitResult> {
+  await releasing.get(unit)
+  const locks = browser.navigator?.locks
+  if (!locks) return work()
+  let result: RemoveUnitResult = 'in-use'
+  await locks.request(UNIT_LOCK_PREFIX + unit, { ifAvailable: true }, async (lock) => {
+    if (lock) result = await work()
+  })
+  return result
 }
 
 export async function linkModelPath(
@@ -67,7 +128,7 @@ export async function linkModelPath(
 ): Promise<LinkedModel> {
   const modelsDir = getConfiguredCacheDir()
   if (managedRelPath(sharedPath, modelsDir) === null) {
-    return { path: sharedPath, hold: holdUnits([]) }
+    return { path: sharedPath, hold: await holdUnits([]) }
   }
   const units = [
     ...new Set(
@@ -115,7 +176,7 @@ export function claimModelsForCleanup(): () => void {
   return () => {}
 }
 
-/** Whether a model loaded in this worker holds the unit. */
+/** Whether a model loaded in this worker holds the unit. Removal also checks the other workers. */
 export function isUnitInUse(unit: string): boolean {
   return held.has(unit)
 }
@@ -125,7 +186,7 @@ export function sharedPathForLink(): null {
   return null
 }
 
-/** Remove a unit's files unless a model loaded in this worker holds it. */
+/** Remove a unit's files unless a model loaded in any worker of the origin holds it. */
 export async function removeUnitForApp(
   unit: string,
   options: RemoveUnitOptions = {}
@@ -133,9 +194,11 @@ export async function removeUnitForApp(
   return exclusive(async () => {
     if (isUnitInUse(unit)) return 'in-use'
     if (options.linkOnly === true) return 'kept'
-    const target = fromUnit(options.modelsDir ?? getConfiguredCacheDir(), unit)
-    const remaining = await removeFiles(target, options.removePartials === true)
-    return remaining ? 'kept' : 'removed'
+    return withUnitFree(unit, async () => {
+      const target = fromUnit(options.modelsDir ?? getConfiguredCacheDir(), unit)
+      const remaining = await removeFiles(target, options.removePartials === true)
+      return remaining ? 'kept' : 'removed'
+    })
   })
 }
 

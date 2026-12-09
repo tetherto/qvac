@@ -231,3 +231,120 @@ test('browser load: a shard outside its stated count is still checked itself', a
   await t.exception(links.linkModelPath(stray), /was removed before it could be linked/)
   t.absent(links.isUnitInUse(folder), 'and holds nothing')
 })
+
+// Web Locks as every worker of an origin shares them: shared locks coexist,
+// an exclusive one excludes all, and `ifAvailable` answers null at once.
+class ModeLockManager {
+  private readonly held = new Map<string, { mode: string; count: number }>()
+  private readonly waiting: Array<() => boolean> = []
+
+  request(
+    name: string,
+    options: { mode?: string; ifAvailable?: boolean },
+    callback: (lock: { name: string } | null) => Promise<void> | undefined
+  ): Promise<void> {
+    const mode = options.mode ?? 'exclusive'
+    const free = () => {
+      const current = this.held.get(name)
+      return !current || (mode === 'shared' && current.mode === 'shared')
+    }
+    const run = () => {
+      const current = this.held.get(name)
+      this.held.set(name, { mode, count: (current?.count ?? 0) + 1 })
+      return Promise.resolve(callback({ name })).finally(() => {
+        const after = this.held.get(name)!
+        if (--after.count === 0) this.held.delete(name)
+        for (let index = 0; index < this.waiting.length;) {
+          if (this.waiting[index]!()) this.waiting.splice(index, 1)
+          else index++
+        }
+      })
+    }
+    if (free()) return run()
+    if (options.ifAvailable) return Promise.resolve(callback(null)).then(() => {})
+    return new Promise<void>((resolve, reject) => {
+      this.waiting.push(() => {
+        if (!free()) return false
+        run().then(resolve, reject)
+        return true
+      })
+    })
+  }
+}
+
+function useModeLocks(t: { teardown(fn: () => void): void }) {
+  const scope = globalThis as { navigator?: { locks?: unknown } }
+  const navigator = (scope.navigator ??= {})
+  const saved = navigator.locks
+  const locks = new ModeLockManager()
+  navigator.locks = locks
+  t.teardown(() => {
+    navigator.locks = saved
+  })
+  return locks
+}
+
+// Another worker of the origin, holding a unit the way a load there does.
+function holdElsewhere(locks: ModeLockManager, unit: string, mode: 'shared' | 'exclusive') {
+  let release = () => {}
+  let granted = () => {}
+  const grant = new Promise<void>((resolve) => {
+    granted = resolve
+  })
+  const done = locks.request(`qvac-model-unit:${unit}`, { mode }, () => {
+    granted()
+    return new Promise<void>((resolve) => {
+      release = resolve
+    })
+  })
+  return { granted: grant, release: () => release(), done }
+}
+
+test('browser removal: a model another worker holds is kept, then removed once released, 20x', async (t) => {
+  useTempHome(t)
+  const locks = useModeLocks(t)
+  for (let round = 0; round < 20; round++) {
+    const shared = file(unique('single.gguf'))
+    const unit = links.sharedRelPath(shared)!
+    const other = holdElsewhere(locks, unit, 'shared')
+    await other.granted
+
+    t.is(
+      await links.removeUnitForApp(unit),
+      'in-use',
+      `round ${round}: the other worker's model stays`
+    )
+    t.ok(fs.existsSync(shared), `round ${round}: its file is still there`)
+
+    const here = await links.linkModelPath(shared)
+    t.ok(links.isUnitInUse(unit), `round ${round}: both workers may hold it at once`)
+    here.hold.release()
+
+    other.release()
+    await other.done
+    t.is(await links.removeUnitForApp(unit), 'removed', `round ${round}: removed once released`)
+    t.absent(fs.existsSync(shared))
+  }
+})
+
+test('browser load: a load waits for a removal running in another worker, then finds the files gone, 20x', async (t) => {
+  useTempHome(t)
+  const locks = useModeLocks(t)
+  for (let round = 0; round < 20; round++) {
+    const shared = file(unique('single.gguf'))
+    const unit = links.sharedRelPath(shared)!
+    const removal = holdElsewhere(locks, unit, 'exclusive')
+    await removal.granted
+
+    const load = links.linkModelPath(shared).then(
+      (linked) => linked,
+      (error: unknown) => error
+    )
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    fs.unlinkSync(shared)
+    removal.release()
+
+    t.ok((await load) instanceof links.SharedFileGoneError, `round ${round}: the load is told`)
+    t.absent(links.isUnitInUse(unit), `round ${round}: and holds nothing`)
+  }
+})
