@@ -7,9 +7,9 @@
     "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
     "fabricBranch": "poc/llama-server-service",
     "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
-    "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+    "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
     "fabricPortVersion": "12429.1.0",
-    "fabricArchiveSha512": "40057b3bc806e857329b2957a5625a31d202af2237210a3a559583e0b37927140909daac8b48102724505cc87fd3a2d5eb78a1cb1f86f9f2f255a03fa9d63cff"
+    "fabricArchiveSha512": "ff9a914afd4605c16c81eb7692e5d5119d674065e1912dd65145c07e66f3cd14601bce6c4523e4465ae82d80612c26ce4ccff54d54c45253b8b646fd4029ee6f"
   },
   "baseline": {
     "llm": "0.77.0",
@@ -142,10 +142,19 @@
         "continuous-batching": "19/19, 249/249",
         "ordered-media-parts": "1/1, 17/17"
       }
+    },
+    {
+      "name": "Training completion releases host job before JS await resolves",
+      "status": "passed",
+      "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "tests": 2,
+      "assertions": 4,
+      "comparison": "Published baseline and fixed development candidate pass pause/completion immediate-admission tests; both real CUDA training runs have 20 steps,24 progress events,identical final statistics and a 2309216-byte adapter that reloads and generates",
+      "note": "Additive finetune_ex separates progress from terminal collection; host returns the terminal through the scheduler after slot release. Public JS interface unchanged"
     }
   ],
   "releaseValidation": {
-    "status": "pending",
+    "status": "pending-current-pin",
     "requirements": [
       "Build the pinned overlay without private SDK archive replacement",
       "Publish candidate packages only to loopback Verdaccio",
@@ -164,7 +173,37 @@
         "Additional multi-image, image-tile and mmproj placement suites"
       ],
       "note": "This iteration predates the latest timing/checkpoint fixes; a fresh release validation is required for the current pin"
-    }
+    },
+    "iterations": [
+      {
+        "status": "passed",
+        "fabricCommit": "158ac0d43a89437da4bccbf21ab14593c097562d",
+        "qvacCommit": "034b554a20bd00d83c62ec1e87bb1bcc3834193b",
+        "checks": [
+          "Actual pinned-overlay CPU/Vulkan/CUDA build",
+          "Four packages through loopback Verdaccio into a fresh consumer/cache",
+          "CPU/CUDA/Vulkan end-to-end inference",
+          "23 installed native payload hashes",
+          "Additional multi-image, image-tile and mmproj placement suites"
+        ],
+        "note": "This iteration predates the latest timing/checkpoint fixes; a fresh release validation is required for the current pin"
+      },
+      {
+        "status": "failed",
+        "qvacCommit": "c4d427091a368e3847c76360a718c50e4aa47b10",
+        "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+        "passed": [
+          "54-minute actual CPU/Vulkan/CUDA overlay build",
+          "Fresh Verdaccio four-package install and matching non-PoC runtime dependency versions",
+          "CPU/CUDA/Vulkan inference and23 native payload hashes",
+          "Conformance4tests/22assertions on each fixture",
+          "25 installed suites:240tests/1163assertions",
+          "Six cache interchange directions and hybrid disk policy"
+        ],
+        "failure": "Immediate inference after completed finetune returned RUN_BUSY on candidate; same probe passed baseline",
+        "fix": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d"
+      }
+    ]
   },
   "ci": {
     "status": "pending",
@@ -188,10 +227,10 @@
       "utf8-output"
     ],
     "previousRun": {
-      "url": "https://github.com/tetherto/qvac/actions/runs/48355348317",
-      "qvacCommit": "fa95b46b94e2ecf3d0f8224f7add9f36e25ea8bc",
-      "production": "All build/test lanes passed",
-      "poc": "Failed reasoning Vulkan-pin assertion on CPU-only lane; test now selects and verifies the requested CPU backend locally"
+      "url": "https://github.com/tetherto/qvac/actions/runs/48376339612",
+      "qvacCommit": "c4d427091a368e3847c76360a718c50e4aa47b10",
+      "poc": "Passed conformance and17 compatibility suites",
+      "production": "All platform builds passed; final integration jobs still running when checked"
     }
   },
   "cutoverGates": [
