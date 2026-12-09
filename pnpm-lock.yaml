@@ -1316,7 +1316,7 @@ importers:
         specifier: ^0.9.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
-        specifier: ^0.38.0
+        specifier: ^0.38.3
         version: link:../diffusion-cpp
       '@qvac/embed-llamacpp':
         specifier: ^0.63.0
@@ -2126,7 +2126,7 @@ importers:
         specifier: ^0.9.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
-        specifier: ^0.38.0
+        specifier: ^0.38.3
         version: link:../diffusion-cpp
       '@qvac/embed-llamacpp':
         specifier: ^0.63.0
