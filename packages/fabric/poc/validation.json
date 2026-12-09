@@ -7,9 +7,9 @@
     "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
     "fabricBranch": "poc/llama-server-service",
     "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
-    "fabricCommit": "158ac0d43a89437da4bccbf21ab14593c097562d",
+    "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
     "fabricPortVersion": "12429.1.0",
-    "fabricArchiveSha512": "006d70f881fdee24886f567c22fc5f11bf2b5fd3e387daebc3d711f74c6096772f1b14d458639bca6cf5670dc34f86aa4f0240395a8e7a5867ae1e359b2e34a7"
+    "fabricArchiveSha512": "40057b3bc806e857329b2957a5625a31d202af2237210a3a559583e0b37927140909daac8b48102724505cc87fd3a2d5eb78a1cb1f86f9f2f255a03fa9d63cff"
   },
   "baseline": {
     "llm": "0.77.0",
@@ -105,6 +105,43 @@
         "Vulkan (AMD integrated GPU)"
       ],
       "note": "Development measurements only. Final release comparison requires five pairs and runtime device/offload evidence."
+    },
+    {
+      "name": "Prefill timing and checkpoint performance regression",
+      "status": "passed",
+      "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+      "backend": "CUDA",
+      "pairs": 5,
+      "workloads": {
+        "textPromptTokens": 805,
+        "hybridPromptTokens": 805,
+        "longPromptTokens": 6181
+      },
+      "gates": "Equal work; median wall/first-token <=110%, generation/prefill TPS >=90% of exact published baseline",
+      "note": "No history checkpoints for isolated keyless requests; one-checkpoint policy skips redundant user-start snapshots; async decode timing waits for synchronization"
+    },
+    {
+      "name": "CPU-aware reasoning test configuration",
+      "status": "passed",
+      "packages": [
+        "published baseline",
+        "development candidate"
+      ],
+      "tests": 4,
+      "assertions": 25,
+      "note": "NO_GPU selects CPU and asserts backendDevice=cpu; GPU runs retain Vulkan pin assertion"
+    },
+    {
+      "name": "Affected cache, speculative, prefill, batching and ordered-media suites",
+      "status": "passed",
+      "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+      "suites": {
+        "cache-state-machine": "26/26, 114/114",
+        "speculative-decoding": "56/56, 48/48",
+        "prime-system-tools": "11/11, 82/82",
+        "continuous-batching": "19/19, 249/249",
+        "ordered-media-parts": "1/1, 17/17"
+      }
     }
   ],
   "releaseValidation": {
@@ -114,7 +151,20 @@
       "Publish candidate packages only to loopback Verdaccio",
       "Install a clean Bare consumer and verify installed binary digests",
       "Run unchanged integration suites and repeated same-version CPU/CUDA/Vulkan comparisons"
-    ]
+    ],
+    "previousIteration": {
+      "status": "passed",
+      "fabricCommit": "158ac0d43a89437da4bccbf21ab14593c097562d",
+      "qvacCommit": "034b554a20bd00d83c62ec1e87bb1bcc3834193b",
+      "checks": [
+        "Actual pinned-overlay CPU/Vulkan/CUDA build",
+        "Four packages through loopback Verdaccio into a fresh consumer/cache",
+        "CPU/CUDA/Vulkan end-to-end inference",
+        "23 installed native payload hashes",
+        "Additional multi-image, image-tile and mmproj placement suites"
+      ],
+      "note": "This iteration predates the latest timing/checkpoint fixes; a fresh release validation is required for the current pin"
+    }
   },
   "ci": {
     "status": "pending",
@@ -136,7 +186,13 @@
       "prime-system-tools",
       "multi-instance",
       "utf8-output"
-    ]
+    ],
+    "previousRun": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/48355348317",
+      "qvacCommit": "fa95b46b94e2ecf3d0f8224f7add9f36e25ea8bc",
+      "production": "All build/test lanes passed",
+      "poc": "Failed reasoning Vulkan-pin assertion on CPU-only lane; test now selects and verifies the requested CPU backend locally"
+    }
   },
   "cutoverGates": [
     "No remaining capability-test regressions",

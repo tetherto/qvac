@@ -1,6 +1,10 @@
 'use strict'
 
 const fs = require('bare-fs')
+const path = require('bare-path')
+const { setLogger, releaseLogger } = require(
+  path.join(path.dirname(Bare.argv[2]), 'addonLogging.js')
+)
 const Llm = require(Bare.argv[2])
 const backend = Bare.argv[4]
 const config = {
@@ -58,6 +62,7 @@ async function request() {
   return { output, chunks, wallMs, firstTokenMs, stats }
 }
 async function main() {
+  setLogger((_priority, message) => console.log(message))
   await model.load()
   try {
     await request() // Warm kernels and allocations; cross-request KV reuse is disabled.
@@ -68,6 +73,7 @@ async function main() {
     )
   } finally {
     await model.unload()
+    releaseLogger()
   }
 }
 main().catch((error) => {

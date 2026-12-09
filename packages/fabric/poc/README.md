@@ -129,9 +129,12 @@ node ci/server-poc-parity.mjs /absolute/baseline/index.js \
 Run this from `packages/llm-llamacpp`, with the normal CUDA/Vulkan runtime
 libraries available. The report includes medians, wall-time MAD, first-token
 latency, throughput and work counts. Its explicit comparison threshold is at
-most 10% more median wall time and at least 90% of baseline generation TPS.
+most 10% more median wall and first-token time, and at least 90% of baseline
+generation and prefill TPS.
 
-The clean pinned-overlay build, expanded CI lane, Verdaccio consumer and final
+An initial clean pinned-overlay build and loopback Verdaccio consumer passed
+CPU/CUDA/Vulkan inference and native-payload verification. It predates the
+latest timing/checkpoint fixes, so a fresh release validation and final
 baseline comparisons remain separate release gates. Current status and source
 provenance are recorded in [`validation.json`](validation.json). The opt-in
 extended KV suite still has the same three thinking-history exact-output
