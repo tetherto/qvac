@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from tetherto.qvac_sdk import (
+    SDK_LOG_ID,
     BciTranscribeRequest,
     CalcTokensRequest,
     DownloadAssetRequest,
@@ -199,13 +200,7 @@ def _logging_state(stream_id: str) -> dict[str, Any]:
 
 async def _logging_stream_open(transport: Any, params: dict[str, Any]) -> Any:
     global _LOGGING_STREAM_SEQ
-    if not params.get("id"):
-        raise StepError(
-            "SDK-server log entries come from the client capturing the worker's stderr, "
-            "which this client does not do",
-            incomplete=True,
-        )
-    target_id = params["id"]
+    target_id = params.get("id") or SDK_LOG_ID
     _LOGGING_STREAM_SEQ += 1
     stream_id = f"logs-{_LOGGING_STREAM_SEQ}"
     state: dict[str, Any] = {"collected": [], "cutoffMs": 0, "done": False}
