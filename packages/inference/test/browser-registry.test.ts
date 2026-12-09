@@ -16,7 +16,7 @@ import {
   createRegistryDownloadKey
 } from '@/handlers/load-model/download-manager'
 import { acquireDownloadLock, partialDownloadPath } from '@/handlers/load-model/download-lock'
-import { DownloadCancelledError } from '@/errors/index'
+import { DownloadCancelledError, ModelLoadFailedError } from '@/errors/index'
 import { useTempHome } from './fixtures/app-home'
 import { generateShortHash, getShardPath } from '@/utils/index'
 
@@ -100,4 +100,19 @@ test('downloadModelFromRegistry: cancelling with clearCache removes only partial
     t.ok(fs.existsSync(paths[0]!) && fs.existsSync(paths[1]!), `run ${run}: completed shards kept`)
     t.absent(fs.existsSync(partialDownloadPath(paths[2]!)), `run ${run}: partial download removed`)
   }
+})
+
+test('downloadModelFromRegistry: an uncatalogued sharded path is refused before any download', async (t) => {
+  useTempHome(t)
+  const registryPath =
+    'qvac-test/uncatalogued/resolve/0000000000000000000000000000000000000000/m-00001-of-00003.gguf'
+  t.alike(await findModelShards(registryPath), [], 'no shards are listed for deleteCache')
+  let error: unknown = null
+  try {
+    await downloadModelFromRegistry(registryPath, 'hf')
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof ModelLoadFailedError)
+  t.ok((error as Error).message.includes('outside the registry catalog'))
 })

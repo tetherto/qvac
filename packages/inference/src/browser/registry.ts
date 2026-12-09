@@ -54,12 +54,10 @@ export async function findModelShards(
   if (!shardInfo.isSharded) {
     throw new RegistryDownloadFailedError(`Not a sharded model path: ${registryPath}`)
   }
+  // A browser finds shards only in the catalog; it keeps no registry blobs to
+  // list for one outside it.
   const metadata = getModelByPath(registryPath)
-  if (!metadata?.shardMetadata?.length) {
-    throw new RegistryDownloadFailedError(
-      `Browser shard discovery requires catalog metadata for ${registryPath}`
-    )
-  }
+  if (!metadata?.shardMetadata?.length) return []
   const directory = registryPath.slice(0, registryPath.lastIndexOf('/') + 1)
   return metadata.shardMetadata.map((shard) => ({
     path: directory + shard.filename,
@@ -298,6 +296,14 @@ export async function downloadModelFromRegistry(
   explicitMetadata?: ExplicitRegistryMetadata
 ): Promise<string> {
   const metadata = getModelByPath(registryPath)
+  if (
+    detectShardedModel(registryPath.split('/').pop() || '').isSharded &&
+    !metadata?.shardMetadata?.length
+  ) {
+    throw new ModelLoadFailedError(
+      `${registryPath} is a sharded model outside the registry catalog, whose shards a browser cannot find. Load its shards as files or from their URLs instead.`
+    )
+  }
   const downloadKey = createRegistryDownloadKey(registrySource, registryPath)
   hooks?.onDownloadKey?.(downloadKey)
 
