@@ -23,7 +23,14 @@ namespace app = conversation::app;
 
 constexpr size_t MAX_PENDING_EVENTS = 256;
 constexpr auto SESSION_BUSY = "A live conversation is already open";
-std::mutex g_liveDeviceMutex;
+std::atomic_flag g_liveSessionActive;
+
+void signalStop(
+    conversation::Cancellation& session, std::atomic<bool>& stopped) noexcept {
+  session.cancel();
+  stopped.store(true);
+  stopped.notify_all();
+}
 
 class EventBuffer : public std::stringbuf {
 public:
@@ -50,8 +57,7 @@ protected:
       events_.clear();
       events_.emplace_back(
           R"({"type":"state","state":"error","message":"The live conversation event queue overflowed."})");
-      session_.cancel();
-      stopped_.store(true);
+      signalStop(session_, stopped_);
       return 0;
     }
     events_.push_back(std::move(line));
@@ -130,13 +136,23 @@ void runMicrophone(
 void runConversation(
     const LiveConversationOptions& options, app::EventWriter& events,
     conversation::Cancellation& session, const std::atomic<bool>& stopped) {
-  std::unique_lock devices(g_liveDeviceMutex, std::try_to_lock);
-  if (!devices)
-    throw std::runtime_error(SESSION_BUSY);
   if (session.cancelled())
     return;
   events.state("loading", "Loading conversation models...");
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+  if (options.waitForStop || options.overflowEvents) {
+    events.state("listening");
+    if (options.overflowEvents) {
+      for (size_t index = 0; index <= MAX_PENDING_EVENTS; ++index) {
+        events.notice("Overflow fixture event");
+      }
+    }
+    stopped.wait(false);
+    if (!session.cancelled()) {
+      throw std::logic_error("The worker stopped without cancellation");
+    }
+    return;
+  }
   if (options.delayModelLoad) {
     constexpr auto modelLoadDelay = std::chrono::seconds(2);
     std::this_thread::sleep_for(modelLoadDelay);
@@ -171,15 +187,31 @@ void runConversation(
 
 class LiveConversation::Impl {
 public:
+  Impl() {
+    if (g_liveSessionActive.test_and_set()) {
+      throw std::runtime_error(SESSION_BUSY);
+    }
+  }
+  ~Impl() { releaseAdmission(); }
+
   auto poll() -> LiveConversationUpdate {
     const bool done = done_.load();
     return {buffer_.poll(), done};
   }
 
-  void stop() noexcept {
-    session_.cancel();
-    stopped_.store(true);
+  void stop() noexcept { signalStop(session_, stopped_); }
+
+  void releaseAdmission() noexcept {
+    if (ownsAdmission_.exchange(false)) {
+      g_liveSessionActive.clear();
+    }
   }
+
+#ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+  auto finished() const noexcept -> bool {
+    return done_.load() && stopped_.load() && session_.cancelled();
+  }
+#endif
 
   void run(const LiveConversationOptions& options) {
     std::ostream sink(&buffer_);
@@ -192,6 +224,7 @@ public:
     }
     events.set_microphone_active(false);
     events.state("stopped");
+    releaseAdmission();
     done_.store(true);
   }
 
@@ -199,6 +232,7 @@ private:
   conversation::Cancellation session_;
   std::atomic<bool> stopped_{false};
   std::atomic<bool> done_{false};
+  std::atomic<bool> ownsAdmission_{true};
   EventBuffer buffer_{stopped_, session_};
 };
 
@@ -214,5 +248,11 @@ auto LiveConversation::poll() -> LiveConversationUpdate {
   return impl_->poll();
 }
 void LiveConversation::stop() noexcept { impl_->stop(); }
+void LiveConversation::abandonStartup() noexcept { impl_->releaseAdmission(); }
+#ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+auto LiveConversation::finishedForTest() const noexcept -> bool {
+  return impl_->finished();
+}
+#endif
 
 } // namespace qvac::asrggml

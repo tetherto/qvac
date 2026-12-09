@@ -22,6 +22,8 @@ struct LiveConversationOptions {
   int playbackDevice = -1;
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   bool delayModelLoad = false;
+  bool waitForStop = false;
+  bool overflowEvents = false;
 #endif
 };
 
@@ -40,6 +42,10 @@ public:
   auto work(LiveConversationOptions options) -> std::function<void()>;
   auto poll() -> LiveConversationUpdate;
   void stop() noexcept;
+  void abandonStartup() noexcept;
+#ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+  auto finishedForTest() const noexcept -> bool;
+#endif
 
 private:
   class Impl;

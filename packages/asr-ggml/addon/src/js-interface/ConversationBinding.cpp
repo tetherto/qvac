@@ -49,6 +49,31 @@ public:
   auto operator=(const RecordedTurnSlot&) -> RecordedTurnSlot& = delete;
 };
 
+class LiveConversationHandle {
+public:
+  explicit LiveConversationHandle(js_env_t* env) : env_(env) {
+    JS(js_add_teardown_callback(env_, onEnvTeardown, this));
+  }
+
+  ~LiveConversationHandle() {
+    session.stop();
+    if (hookRegistered_)
+      js_remove_teardown_callback(env_, onEnvTeardown, this);
+  }
+
+  LiveConversation session;
+
+private:
+  static void onEnvTeardown(void* data) {
+    auto& handle = *static_cast<LiveConversationHandle*>(data);
+    handle.hookRegistered_ = false;
+    handle.session.stop();
+  }
+
+  js_env_t* env_;
+  bool hookRegistered_ = true;
+};
+
 [[noreturn]] void invalidTurnRequest(const std::string& message) {
   throw qvac_errors::StatusError(
       qvac_errors::general_error::InvalidArgument, message.c_str());
@@ -131,7 +156,7 @@ auto unwrapLiveConversation(js_env_t* env, js_callback_info_t* info)
     invalidTurnRequest("Expected a live conversation handle");
   void* native = nullptr;
   JS(js_unwrap(env, value, &native));
-  return *static_cast<LiveConversation*>(native);
+  return static_cast<LiveConversationHandle*>(native)->session;
 }
 
 auto appendAudio(
@@ -268,24 +293,34 @@ auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
       options
           .getOptionalPropertyAs<js::Boolean, bool>(env, "testDelayModelLoad")
           .value_or(false);
+  config.waitForStop =
+      options.getOptionalPropertyAs<js::Boolean, bool>(env, "testWaitForStop")
+          .value_or(false);
+  config.overflowEvents =
+      options
+          .getOptionalPropertyAs<js::Boolean, bool>(env, "testOverflowEvents")
+          .value_or(false);
 #endif
   const auto handle = js::Object::create(env);
   JS(js_add_type_tag(env, handle, &LIVE_CONVERSATION_TAG));
-  auto session = std::make_unique<LiveConversation>();
-  auto work = session->work(std::move(config));
+  auto session = std::make_unique<LiveConversationHandle>(env);
+  auto work = session->session.work(std::move(config));
   JS(js_wrap(
       env,
       handle,
       session.get(),
       [](js_env_t*, void* data, void*) {
-        delete static_cast<LiveConversation*>(data);
+        delete static_cast<LiveConversationHandle*>(data);
       },
       nullptr,
       nullptr));
-  session.release();
-  // The worker owns the state while the JS handle may be collected. The task's
-  // completion also keeps Bare's environment alive while native code executes.
-  js::JsAsyncTask::run(env, std::move(work));
+  auto* wrapped = session.release();
+  try {
+    js::JsAsyncTask::run(env, std::move(work));
+  } catch (...) {
+    wrapped->session.abandonStartup();
+    throw;
+  }
   return handle;
 }
 JSCATCH
@@ -312,5 +347,14 @@ auto stopLiveConversation(js_env_t* env, js_callback_info_t* info)
   return undefined;
 }
 JSCATCH
+
+#ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+auto testLiveConversationFinished(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t* try {
+  return js::Boolean::create(
+      env, unwrapLiveConversation(env, info).finishedForTest());
+}
+JSCATCH
+#endif
 
 } // namespace qvac::asrggml

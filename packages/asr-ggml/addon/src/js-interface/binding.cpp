@@ -63,7 +63,9 @@ auto qvac_asr_ggml_exports(js_env_t* env, js_value_t* exports)
   V("pollLiveConversation", qvac::asrggml::pollLiveConversation)
   V("stopLiveConversation", qvac::asrggml::stopLiveConversation)
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
-  V("testLiveConversationInterruption", qvac::asrggml::testLiveConversationInterruption)
+  V("testLiveConversationInterruption",
+    qvac::asrggml::testLiveConversationInterruption)
+  V("testLiveConversationFinished", qvac::asrggml::testLiveConversationFinished)
 #endif
 #endif
 #undef V

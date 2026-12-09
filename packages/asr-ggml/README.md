@@ -223,7 +223,7 @@ Configure a separate `bare-make` build with `-D ASR_BUILD_CONVERSATION=ON` to
 include Fabric's speech-to-speech engine in the ASR prebuild. Use the
 `@qvac/fabric` headers and host prebuild from the same package release.
 
-Run `bare test/integration/conversation-binding.test.js` from this package with
+Run `npm run test:integration:conversation` from this package with
 `QVAC_ASR_CONVERSATION_ADDON` set to the absolute path of the resulting
 `.bare` file. On Windows, set `QVAC_FABRIC_BACKENDS_DIR` to a directory
 containing only the Fabric CPU backend DLLs before starting Bare. The

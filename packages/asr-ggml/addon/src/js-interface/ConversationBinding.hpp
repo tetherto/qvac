@@ -15,6 +15,8 @@ auto stopLiveConversation(js_env_t* env, js_callback_info_t* info)
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
 auto testLiveConversationInterruption(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
+auto testLiveConversationFinished(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t*;
 #endif
 
 } // namespace qvac::asrggml

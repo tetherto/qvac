@@ -100,16 +100,15 @@ async function playReply({ pcm, sampleRate }) {
   )
 }
 
-async function talk(binding, options, path) {
-  const pcm = await readAudio(['-protocol_whitelist', 'file', '-i', path], MAX_RECORD_SECONDS)
+async function talk(binding, options, pcm) {
   console.log('Thinking...')
   const result = await binding.runConversationTurn({ ...options, pcm })
   if (!result.transcript) {
     console.log('No speech recognized.')
     return
   }
-  console.log(`You: ${result.transcript}`)
-  console.log(`Assistant: ${result.reply}`)
+  console.log(`You: ${terminalText(result.transcript)}`)
+  console.log(`Assistant: ${terminalText(result.reply)}`)
   if (result.pcm.length) await playReply(result)
 }
 
@@ -202,7 +201,8 @@ async function main() {
   if (args.length === 2 && args[0] === '--file') {
     const file = localAudioFile(args[1])
     const { binding, options } = loadConversation()
-    await talk(binding, options, file)
+    const pcm = await readAudio(['-protocol_whitelist', 'file', '-i', file], MAX_RECORD_SECONDS)
+    await talk(binding, options, pcm)
   } else if (args.length === 0) {
     const { binding, options } = loadConversation()
     await runLive(binding, options)
@@ -211,7 +211,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message)
+function reportError(error) {
+  console.error(terminalText(error.message))
   process.exitCode = 1
-})
+}
+
+module.exports = { talk, reportError }
+
+if (require.main === module) main().catch(reportError)

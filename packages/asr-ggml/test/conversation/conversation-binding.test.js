@@ -18,7 +18,8 @@ const {
   openLiveConversation,
   pollLiveConversation,
   stopLiveConversation,
-  testLiveConversationInterruption
+  testLiveConversationInterruption,
+  testLiveConversationFinished
 } = require.addon(addonPath)
 
 const sampleRate = 16000
@@ -128,6 +129,71 @@ test('live conversation emits startup failure and closes', { skip: expectVulkan 
   t.ok(/failed to load GGUF/.test(events[1].message))
   t.alike(pollLiveConversation(session), { events: [], done: true })
 })
+
+test(
+  'live conversation rejects a concurrent open until native cleanup completes',
+  { skip: !testLiveConversationFinished || expectVulkan },
+  async (t) => {
+    const options = requestWithMissingModels()
+    const session = openLiveConversation({ ...options, testDelayModelLoad: true })
+    t.exception(() => openLiveConversation(options), /already open/)
+
+    let loading = false
+    await collectLiveEvents(session, (event) => {
+      if (event.state !== 'loading') return
+      loading = true
+      stopLiveConversation(session)
+      t.exception(
+        () => openLiveConversation(options),
+        /already open/,
+        'still reserved during cleanup'
+      )
+    })
+    t.ok(loading, 'first caller reached model loading')
+
+    const reopened = openLiveConversation(options)
+    const events = await collectLiveEvents(reopened)
+    t.ok(events.some((event) => /failed to load GGUF/.test(event.message)))
+  }
+)
+
+test(
+  'live event overflow cancels the worker and completes',
+  { skip: !testLiveConversationFinished },
+  async (t) => {
+    const session = openLiveConversation({
+      ...requestWithMissingModels(),
+      testOverflowEvents: true
+    })
+    const deadline = Date.now() + 3000
+    try {
+      while (!testLiveConversationFinished(session) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      t.ok(testLiveConversationFinished(session), 'worker finished after observing cancellation')
+      const { events, done } = pollLiveConversation(session)
+      t.is(done, true)
+      t.alike(events.map(JSON.parse), [
+        { type: 'state', state: 'error', message: 'The live conversation event queue overflowed.' }
+      ])
+    } finally {
+      stopLiveConversation(session)
+    }
+  }
+)
+
+test(
+  'Bare exits with a retained idle live session',
+  { skip: !testLiveConversationFinished },
+  async (t) => {
+    const result = await runBare(
+      [path.join(__dirname, 'fixtures', 'conversation-shutdown-probe.js')],
+      { timeout: 5000 }
+    )
+    t.is(result.status, 0, result.stderr || 'Bare exited')
+    t.ok(result.stdout.includes('Retaining the idle session while exiting'))
+  }
+)
 
 test(
   'dropping a live session during model loading leaves JS timers responsive',
@@ -253,6 +319,15 @@ test('JavaScript conversation demo rejects a remote input URL', async (t) => {
   ])
   t.is(result.status, 1)
   t.ok(result.stderr.includes('--file requires a local audio file'))
+})
+
+test('JavaScript conversation demo sanitizes recorded text and errors', async (t) => {
+  const result = await runBare([path.join(__dirname, 'fixtures', 'conversation-terminal-probe.js')])
+  t.is(result.status, 1)
+  t.ok(result.stdout.includes('You: Captured [2Jspeech'))
+  t.ok(result.stdout.includes('Assistant: Model [31mreply'))
+  t.ok(result.stderr.includes('Playback failed [0m'))
+  t.absent(/\p{Cc}/u.exec((result.stdout + result.stderr).replace(/\r?\n/g, '')))
 })
 
 test('conversation test child is terminated on timeout', async (t) => {
