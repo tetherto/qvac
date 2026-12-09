@@ -23,8 +23,8 @@ const retryableModule = require('./browser/retryable-module.js')
 const { prepareRunData, stringify } = require('./browser/run-data.js')
 
 let logCallback = null
-// The engine runs one call at a time (Asyncify allows a single suspended
-// call), so every native call goes through this chain in order.
+// The engine runs one call at a time (it is not reentrant while a call is
+// suspended), so every native call goes through this chain in order.
 let queue = Promise.resolve()
 let queuedCalls = 0
 let legacyActiveJobs = 0
@@ -258,7 +258,7 @@ async function call(handle, name, types, args, prepare) {
 
 // Only for exports that never suspend. Under Asyncify a suspended sync ccall
 // returns a Promise while the engine is still running, so treat that as fatal
-// rather than let the next call in.
+// rather than let the next call in. Under JSPI it throws a SuspendError.
 function callSync(handle, name, types, args, prepare) {
   const engine = usableEngine(handle)
   const { module } = engine

@@ -37,8 +37,26 @@ else()
   set(WASM_MAXIMUM_MEMORY 4294967296)
 endif()
 set(LLAMA_WASM_MEM64 ${QVAC_WASM_MEMORY64} CACHE BOOL "" FORCE)
-add_compile_options(-sMEMORY64=${WASM_MEMORY64} "$<$<COMPILE_LANGUAGE:CXX>:-fexceptions>")
-add_link_options(-sMEMORY64=${WASM_MEMORY64} -fexceptions)
+
+# JSPI suspends the real stack, so it needs no Asyncify and allows native Wasm exceptions.
+option(QVAC_WASM_JSPI "Build the JSPI variant with native Wasm exceptions" OFF)
+# Exactly the exports binding.browser.js calls with { async: true }; a test checks both lists.
+set(JSPI_EXPORTS
+  qvac_web_activate qvac_web_run qvac_web_submit qvac_web_step qvac_web_cancel_job
+  qvac_web_finetune qvac_web_validate_fit qvac_web_cache_request qvac_web_save_cache
+  qvac_web_discard_cache qvac_web_flush_caches qvac_web_calc_tokens qvac_web_destroy)
+if(QVAC_WASM_JSPI)
+  set(GGML_WEBGPU_JSPI ON CACHE BOOL "" FORCE)
+  set(OUTPUT_BASENAME "${OUTPUT_BASENAME}-jspi")
+  set(WASM_EXCEPTIONS -fwasm-exceptions)
+  list(JOIN JSPI_EXPORTS "," JSPI_EXPORT_LIST)
+  set(WASM_ASYNC_LINK_OPTIONS -sJSPI "-sJSPI_EXPORTS=${JSPI_EXPORT_LIST}")
+else()
+  set(WASM_EXCEPTIONS -fexceptions)
+  set(WASM_ASYNC_LINK_OPTIONS -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=1048576)
+endif()
+add_compile_options(-sMEMORY64=${WASM_MEMORY64} "$<$<COMPILE_LANGUAGE:CXX>:${WASM_EXCEPTIONS}>")
+add_link_options(-sMEMORY64=${WASM_MEMORY64} ${WASM_EXCEPTIONS})
 add_subdirectory("${FABRIC_SOURCE_DIR}" fabric EXCLUDE_FROM_ALL)
 
 set(ADDON_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
@@ -81,5 +99,4 @@ target_link_options(llm-llamacpp PRIVATE
   -lworkerfs.js
   "-sEXPORTED_FUNCTIONS=_qvac_web_create,_qvac_web_activate,_qvac_web_validate,_qvac_web_validate_fit,_qvac_web_stage_media,_qvac_web_run,_qvac_web_submit,_qvac_web_step,_qvac_web_cancel_job,_qvac_web_active_slots,_qvac_web_finetune,_qvac_web_cache_request,_qvac_web_cache_poll,_qvac_web_save_cache,_qvac_web_discard_cache,_qvac_web_flush_caches,_qvac_web_calc_tokens,_qvac_web_destroy,_qvac_web_result"
   "-sEXPORTED_RUNTIME_METHODS=ccall,FS"
-  -sASYNCIFY=1
-  -sASYNCIFY_STACK_SIZE=1048576)
+  ${WASM_ASYNC_LINK_OPTIONS})
