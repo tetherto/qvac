@@ -162,7 +162,10 @@ public:
   void setWeightsForFile(
       const std::string&,
       std::unique_ptr<std::basic_streambuf<char>>&&) override {
-    throw std::runtime_error("server PoC: weight streaming is not implemented");
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "Weight streaming is no longer supported. Pass a disk path; for a "
+        "sharded model, pass only the first shard path.");
   }
   void jobStarting(JobId id) override {
     char error[2048]{};

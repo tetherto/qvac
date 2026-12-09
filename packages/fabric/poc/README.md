@@ -11,7 +11,7 @@ QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
 
 Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
 based on the fork's master at `755a3e149`. The overlay pins commit
-`bea7fbbeeb5a9bffdda6eda5a5bcb6882bb1143a` and its archive SHA512. It does not
+`158ac0d43a89437da4bccbf21ab14593c097562d` and its archive SHA512. It does not
 follow a moving branch head or replace the registry's released port.
 
 ## Code boundary
@@ -97,28 +97,56 @@ sources, types and event schema remain unchanged, including batch streaming by
 sequence ID, the empty terminal chunk, prefill statistics and context-overflow
 reporting.
 
-Local development checks pass for the native C conformance test, the thin
-wrapper test (4 tests / 21 assertions), API behavior (17 / 84), cache state
-machine (26 / 114), fit preflight (28 / 82 on a CPU-only fixture) and the image
-elephant suite (4 / 16). CUDA training, progress, adapter saving, reload and
-subsequent inference pass on both the development consumer and the exact
-published same-version packages. Development builds reuse an SDK; they do not
-stand in for a clean overlay build or a registry installation.
+Development validation covers the unchanged grammar, token counting, cache,
+API behavior, images, ordered media, fit, continuous batching, tools, reasoning,
+configuration, speculative decoding, generation parameters, KV defaults,
+system/tools prefill, multiple instances and UTF-8 suites. The affected GPU
+cache, speculative, prefill and batching suites pass after the native fixes;
+the CPU reproduction of the previous CI failures also passes. Native
+conformance, package lint/types and the existing unit checks pass.
 
-The clean pinned-overlay build, expanded CI lane, Verdaccio consumer and
-repeated CPU/CUDA/Vulkan baseline comparisons are separate release gates.
-Current status and source provenance are recorded in
-[`validation.json`](validation.json). Do not infer feature or performance parity
-from a small conformance pass.
+Text, hybrid and image cache files work in both directions between the exact
+published packages and the development candidate. Imported requests reuse
+cached tokens and match a control read of the same file by its writer. Hybrid
+disk storage, RAM/key eviction, save, overflow rollback, budget rejection and
+unload cleanup pass. CUDA training completes 20 steps with 24 progress events,
+saves an adapter, reloads and generates on both implementations, with identical
+final training statistics.
+
+Three alternating development performance pairs are comparable on CPU, CUDA
+and Vulkan. The Vulkan device is the AMD integrated GPU; CUDA uses the NVIDIA
+RTX 5090. Development builds reuse an SDK and do not replace the clean overlay
+and registry release gates. The final comparison requires five fresh-process
+pairs, identical versions/workloads, disabled cross-request KV sharing, and
+runtime device/offload evidence. Run it with:
+
+```sh
+node ci/server-poc-parity.mjs /absolute/baseline/index.js \
+  /absolute/candidate/index.js /absolute/model.gguf /absolute/new-results-dir \
+  cpu,cuda,vulkan 5
+```
+
+Run this from `packages/llm-llamacpp`, with the normal CUDA/Vulkan runtime
+libraries available. The report includes medians, wall-time MAD, first-token
+latency, throughput and work counts. Its explicit comparison threshold is at
+most 10% more median wall time and at least 90% of baseline generation TPS.
+
+The clean pinned-overlay build, expanded CI lane, Verdaccio consumer and final
+baseline comparisons remain separate release gates. Current status and source
+provenance are recorded in [`validation.json`](validation.json). The opt-in
+extended KV suite still has the same three thinking-history exact-output
+failures as the published baseline; no test is weakened or skipped to hide
+these failures. The candidate returns an error and recovers from a truncated
+cache file where the published baseline aborts.
 
 ## CI
 
 The LLM package's `test:backend:linux-x64-serverpoc` configuration builds the
 opt-in Fabric overlay and addon, then runs the JS conformance suite on the tiny
 FP32 and Qwen3 Q4 fixtures from the package model manifest. It also runs the
-unchanged grammar, token-counting, cache, API behavior, image, ordered-media,
-fit and continuous-batching integration suites against the PoC implementation.
-Those suites use their existing pinned-model staging/download helpers. It runs in the
+17 unchanged integration suites listed in
+[`server-poc.mjs`](../../llm-llamacpp/ci/server-poc.mjs) against the PoC implementation.
+These suites use their existing pinned-model staging/download helpers. It runs in the
 existing `pr-build-test.yml` desktop stage, on a branch dispatch or the
 `run-desktop-addon-tests` PR label. It also checks that the addon compiles only
 the wrapper. Logs and a result record are uploaded with the desktop results.
@@ -127,13 +155,13 @@ The lane restores the production prebuilds and dependency links on exit.
 The ordinary build configurations retain the production implementation, so
 their results measure regressions in existing platforms separately from the
 Linux CPU PoC result. A green run does not establish PoC platform or feature
-parity. The known IQ1 failure remains outside the two passing CI fixtures.
+parity. The IQ1 strict-repeat limitation remains outside the two conformance fixtures.
 
 ## Limits before a production cutover
 
-The opt-in migration is still under validation. Cache-file interoperability,
-extended checkpoint and RAM policies, full speculative/cancellation coverage,
-and comparable performance remain required. Output buffering uses the existing
+The opt-in migration is still under validation. The clean installed release
+must repeat the development capability, cache-policy/interoperability and
+performance checks. Broader speculative/cancellation coverage remains required. Output buffering uses the existing
 generic addon queue; bounded service backpressure remains a review item.
 
 The SDK's cache/session layer and CLI HTTP routes retain their existing public
@@ -146,11 +174,10 @@ before a production cutover. Reusing cross-platform source and preserving the
 existing backend policy are not evidence that every target passes. Keep the
 legacy path until capability, package, platform and performance gates pass.
 
-An additional quantization-specific issue was observed: the sharded Qwen3
-IQ1_S fixture produces different warm-repeat output with the auto-selected
-optimized CPU backend, while the same service/model repeats correctly with
-the generic CPU backend. Standard Qwen3 Q4 repeats correctly on the packaged
-optimized backend. The conformance assertion remains strict; this needs a
-separate backend/kernel investigation before claiming IQ1_S parity. A generic
-backend run is diagnostic evidence, not a substitute for the packaged-backend
-release gate.
+The sharded Qwen3 IQ1_S fixture produces different cold and warm-repeat output
+with the auto-selected optimized CPU backend on both the candidate and the
+exact published same-version packages. The generic CPU diagnostic repeats
+correctly. Standard Qwen3 Q4 repeats correctly on the packaged optimized
+backend. The strict conformance assertion remains unchanged; IQ1_S is not a
+passing repeat-output gate, and the generic backend result does not replace
+packaged-backend validation.

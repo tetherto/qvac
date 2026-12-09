@@ -7,9 +7,9 @@
     "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
     "fabricBranch": "poc/llama-server-service",
     "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
-    "fabricCommit": "bea7fbbeeb5a9bffdda6eda5a5bcb6882bb1143a",
+    "fabricCommit": "158ac0d43a89437da4bccbf21ab14593c097562d",
     "fabricPortVersion": "12429.1.0",
-    "fabricArchiveSha512": "7d42469e53003458b915a0a13fd6365df2a4c33ee4fd69e5c7cf78e2f1da5e1ce2b633a1e0c8e4564b56f83c3fd4dac86e732188fef22dfdab316eec7c37b926"
+    "fabricArchiveSha512": "006d70f881fdee24886f567c22fc5f11bf2b5fd3e387daebc3d711f74c6096772f1b14d458639bca6cf5670dc34f86aa4f0240395a8e7a5867ae1e359b2e34a7"
   },
   "baseline": {
     "llm": "0.77.0",
@@ -18,7 +18,7 @@
   },
   "developmentChecks": [
     {
-      "name": "Native C ABI conformance",
+      "name": "Native C ABI conformance including QLDG save/restore and truncated-file recovery",
       "status": "passed",
       "backend": "generic CPU",
       "model": "stories260K.gguf"
@@ -28,42 +28,83 @@
       "status": "passed",
       "tests": 4,
       "assertions": 21,
-      "backend": "packaged CPU",
-      "model": "stories260K.gguf"
-    },
-    {
-      "name": "Unchanged API behavior suite",
-      "status": "passed",
-      "tests": 17,
-      "assertions": 84,
       "backend": "packaged CPU"
     },
     {
-      "name": "Cache state machine suite",
+      "name": "Unchanged Linux CPU CI failure reproduction",
       "status": "passed",
-      "tests": 26,
-      "assertions": 114,
-      "backend": "packaged CPU"
+      "suites": {
+        "continuous-batching": {
+          "tests": 19,
+          "assertions": 194
+        },
+        "model-loading": {
+          "tests": 5,
+          "assertions": 7
+        }
+      }
     },
     {
-      "name": "Fit integration suite",
+      "name": "GPU compatibility suites",
       "status": "passed",
-      "tests": 28,
-      "assertions": 82,
-      "backend": "CPU-only development fixture"
-    },
-    {
-      "name": "Image elephant integration suite",
-      "status": "passed",
-      "tests": 4,
-      "assertions": 16,
-      "backend": "CPU",
-      "model": "VisionPsy Nano base"
+      "suites": [
+        "grammar",
+        "calc-tokens",
+        "cache-state-machine",
+        "api-behavior",
+        "image-elephant",
+        "ordered-media-parts",
+        "fit",
+        "continuous-batching",
+        "tool-calling",
+        "reasoning",
+        "config-parameters",
+        "speculative-decoding",
+        "generation-params",
+        "kv-cache-type-defaults",
+        "prime-system-tools",
+        "multi-instance",
+        "utf8-output"
+      ],
+      "note": "Development consumer; affected cache, speculative, system/tools prefill and batching suites rerun after native fixes. Clean pinned release suite is separate."
     },
     {
       "name": "CUDA LoRA training, progress, adapter save, reload and inference",
       "status": "passed",
-      "comparison": "Same request passes on published packages and GPU development consumer"
+      "steps": 20,
+      "progressEvents": 24,
+      "comparison": "Exact published baseline and development candidate complete with identical final training statistics"
+    },
+    {
+      "name": "Published cache-file interchange",
+      "status": "passed",
+      "cases": [
+        "text",
+        "hybrid",
+        "image"
+      ],
+      "directions": [
+        "published-to-candidate",
+        "candidate-to-published"
+      ],
+      "comparison": "Each imported cache reuses tokens and matches the writer implementation reading a copy of the same file"
+    },
+    {
+      "name": "Hybrid disk checkpoints, RAM/key eviction, explicit save, overflow rollback, budget rejection and unload cleanup",
+      "status": "passed",
+      "backend": "CUDA",
+      "note": "The published baseline passes operations but leaves an empty checkpoint directory after unload"
+    },
+    {
+      "name": "Repeated same-version performance comparison",
+      "status": "passed",
+      "pairs": 3,
+      "backend": [
+        "CPU",
+        "CUDA (NVIDIA RTX 5090)",
+        "Vulkan (AMD integrated GPU)"
+      ],
+      "note": "Development measurements only. Final release comparison requires five pairs and runtime device/offload evidence."
     }
   ],
   "releaseValidation": {
@@ -85,7 +126,16 @@
       "image-elephant",
       "ordered-media-parts",
       "fit",
-      "continuous-batching"
+      "continuous-batching",
+      "tool-calling",
+      "reasoning",
+      "config-parameters",
+      "speculative-decoding",
+      "generation-params",
+      "kv-cache-type-defaults",
+      "prime-system-tools",
+      "multi-instance",
+      "utf8-output"
     ]
   },
   "cutoverGates": [
@@ -94,5 +144,27 @@
     "Comparable same-version performance",
     "Supported desktop and mobile targets and cooperative Wasm driver",
     "SDK and HTTP integration validation"
+  ],
+  "baselineLimitations": [
+    {
+      "name": "Opt-in extended KV cache thinking-history comparisons",
+      "published": "Three cached/cold exact-output assertions fail",
+      "candidate": "Same three assertions fail; other 109 assertions pass, including hybrid edits, tool-loop reuse, media, rollback, RAM, cancellation and cache recovery"
+    },
+    {
+      "name": "Truncated cache file",
+      "published": "Native assertion aborts the process",
+      "candidate": "Returns an error and subsequent inference recovers"
+    },
+    {
+      "name": "Sharded Qwen3 IQ1_S optimized CPU warm repeat",
+      "published": "First cold and cached repeat outputs differ",
+      "candidate": "Same repeat instability; generic CPU diagnostic is stable. This fixture is not a passing strict-repeat gate."
+    },
+    {
+      "name": "Published speculative suite teardown",
+      "published": "Assertions finish but one baseline process hangs during teardown and was stopped",
+      "candidate": "Suite exits successfully"
+    }
   ]
 }
