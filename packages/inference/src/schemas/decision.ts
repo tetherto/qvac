@@ -212,9 +212,16 @@ export const decisionConfigBaseSchema = z
       .positive()
       .optional()
       .describe(
-        'Tokens per forward pass. For a non-causal model (Laya) it is also the longest input, 2048 unless set.'
+        'Tokens per forward pass. For a non-causal model (Laya) with `ubatchSize` unset, it is also the longest input, 2048 unless set.'
       ),
-    ubatchSize: z.number().int().positive().optional().describe('Micro-batch size in tokens.'),
+    ubatchSize: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Micro-batch size in tokens. For a non-causal model (Laya) it is the longest input; unset, it follows `batchSize`.'
+      ),
     threads: z
       .number()
       .int()

@@ -49,7 +49,7 @@ Most models require `instructions`. `vllm-d3` and `h2o-lightning` fall back to a
 
 To send images or audio, pass `files` as an array of data URLs. Every state in the request gets the same files. The model must be loaded with `projectionModelSrc`, and its `images` or `audio` capability must be true. The load-time `imageMaxMegapixels` (default 50) and `audioMaxSeconds` (default 600) limit each file, and both require `projectionModelSrc`.
 
-`ctxSize` sets the context size in tokens. Unset, the addon fits it to free device memory. `parallel` sets how many slots run a request's questions and a batch's states together. Unset, 4 slots share one KV cache. Set, each slot gets its own share of the context. `batchSize` sets tokens per forward pass, and for a non-causal model such as Laya it is also the longest input, 2048 unless set. `ubatchSize`, `threads`, and `gpuLayers` control execution.
+`ctxSize` sets the context size in tokens. Unset, the addon fits it to free device memory. `parallel` sets how many slots run a request's questions and a batch's states together. Unset, 4 slots share one KV cache. Set, each slot gets its own share of the context. `batchSize` sets tokens per forward pass. A non-causal model such as Laya reads each input in one micro-batch, so `ubatchSize` is its longest input. Unset, it follows `batchSize`, which is 2048 unless set. `threads` and `gpuLayers` control execution.
 
 ## Model capabilities
 
