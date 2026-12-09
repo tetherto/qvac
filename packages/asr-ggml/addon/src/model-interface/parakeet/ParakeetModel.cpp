@@ -296,15 +296,23 @@ void ParakeetModel::validateConfig(const ParakeetConfig& cfg) {
   if (!std::isfinite(cfg.streamingEnergyVadThresholdDb)) {
     throwInvalidConfig("streamingEnergyVadThresholdDb must be finite");
   }
-  if (!cfg.useCoreML &&
-      cfg.coreml.generate == pkt::CoremlOptions::Generate::background) {
-    throwInvalidConfig("coreml.generate 'background' requires useCoreML: true");
+  const pkt::CoremlOptions& coreml = cfg.coremlOptions;
+  if (cfg.coreml != true &&
+      coreml.generate == pkt::CoremlOptions::Generate::background) {
+    throwInvalidConfig("coremlGenerate 'background' requires coreml: true");
   }
-  if (cfg.coreml.strict_wait_ms.value_or(0) < 0) {
-    throwInvalidConfig("coreml.strictWaitMs must be non-negative");
+  if (cfg.coreml == false && coreml.use != pkt::CoremlOptions::Use::unset &&
+      coreml.use != pkt::CoremlOptions::Use::off) {
+    const bool require = coreml.use == pkt::CoremlOptions::Use::require;
+    throwInvalidConfig(
+        std::string("coreml: false conflicts with coremlUse '") +
+        (require ? "require" : "auto") + "'");
   }
-  if (cfg.coreml.memory_budget_bytes.value_or(0) < 0) {
-    throwInvalidConfig("coreml.memoryBudgetBytes must be non-negative");
+  if (coreml.strict_wait_ms.value_or(0) < 0) {
+    throwInvalidConfig("coremlStrictWaitMs must be non-negative");
+  }
+  if (coreml.memory_budget_bytes.value_or(0) < 0) {
+    throwInvalidConfig("coremlMemoryBudgetBytes must be non-negative");
   }
 }
 
@@ -349,16 +357,24 @@ pkt::EngineOptions ParakeetModel::buildEngineOptions(
 
 pkt::CoremlOptions
 ParakeetModel::buildCoremlOptions(const ParakeetConfig& cfg) {
-  pkt::CoremlOptions coreml = cfg.coreml;
+  // coreml: false is ggml only: Core ML off, nothing generated, and no cache
+  // directory to write to. The other options were validated but are not
+  // passed on: a memory budget would still make the engine run a fit.
+  if (cfg.coreml == false) {
+    pkt::CoremlOptions off;
+    off.use = pkt::CoremlOptions::Use::off;
+    off.generate = pkt::CoremlOptions::Generate::never;
+    return off;
+  }
+  pkt::CoremlOptions coreml = cfg.coremlOptions;
   // An empty directory leaves cache_dir unset, so the engine still falls
   // back to QVAC_COREML_CACHE_DIR.
-  if (!cfg.coremlCacheDir.empty())
-    coreml.cache_dir = cfg.coremlCacheDir;
-  // useCoreML is the only switch for generation: with it the engine builds
-  // missing sidecars in the background unless coreml.generate says never;
-  // without it nothing is generated, and prebuilt or cached sidecars are
-  // still used.
-  if (!cfg.useCoreML)
+  if (!cfg.coremlCache.empty())
+    coreml.cache_dir = cfg.coremlCache;
+  // coreml: true is the only switch for generation: with it the engine builds
+  // missing sidecars in the background unless coremlGenerate says never;
+  // unset generates nothing, and prebuilt or cached sidecars are still used.
+  if (cfg.coreml != true)
     coreml.generate = pkt::CoremlOptions::Generate::never;
   else if (coreml.generate == pkt::CoremlOptions::Generate::unset)
     coreml.generate = pkt::CoremlOptions::Generate::background;

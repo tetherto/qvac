@@ -61,30 +61,30 @@ Enum parseCoremlValue(
   }
   throw qvac_errors::StatusError(
       qvac_errors::general_error::InvalidArgument,
-      std::string("coreml.") + key + " must be one of " + accepted + " (got '" +
-          value + "')");
+      std::string(key) + " must be one of " + accepted + " (got '" + value +
+          "')");
 }
 
 } // namespace
 
 CoremlOptions::Use parseCoremlUse(const std::string& value) {
-  return parseCoremlValue(value, USE_NAMES, "use");
+  return parseCoremlValue(value, USE_NAMES, "coremlUse");
 }
 
 CoremlOptions::Generate parseCoremlGenerate(const std::string& value) {
-  return parseCoremlValue(value, GENERATE_NAMES, "generate");
+  return parseCoremlValue(value, GENERATE_NAMES, "coremlGenerate");
 }
 
 CoremlOptions::Wait parseCoremlWait(const std::string& value) {
-  return parseCoremlValue(value, WAIT_NAMES, "wait");
+  return parseCoremlValue(value, WAIT_NAMES, "coremlWait");
 }
 
 CoremlOptions::Prewarm parseCoremlPrewarm(const std::string& value) {
-  return parseCoremlValue(value, PREWARM_NAMES, "prewarm");
+  return parseCoremlValue(value, PREWARM_NAMES, "coremlPrewarm");
 }
 
 void validateCoremlComputeUnits(const std::string& value) {
-  (void)parseCoremlValue(value, COMPUTE_UNIT_NAMES, "computeUnits");
+  (void)parseCoremlValue(value, COMPUTE_UNIT_NAMES, "coremlComputeUnits");
 }
 
 bool coremlOptionsEqual(const CoremlOptions& lhs, const CoremlOptions& rhs) {

@@ -30,7 +30,7 @@ const state = Object.freeze({
 
 type ParakeetState = (typeof state)[keyof typeof state];
 
-export interface ParakeetConfigurationParams {
+export interface ParakeetConfigurationParams extends ParakeetCoremlOptions {
   /** Unified native `createInstance` dispatch key. */
   engineType?: string;
   modelPath?: string;
@@ -81,9 +81,6 @@ export interface ParakeetConfigurationParams {
   longFormContextFrames?: number;
   backendsDir?: string;
   openclCacheDir?: string;
-  useCoreML?: boolean;
-  coremlCacheDir?: string;
-  coreml?: ParakeetCoremlOptions;
 }
 
 /** Native Core ML report: the engines' JSON, parsed by the interface. */

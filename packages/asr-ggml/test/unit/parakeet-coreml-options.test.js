@@ -1,8 +1,8 @@
 'use strict'
 
 /**
- * Parakeet's Core ML surface on the JS side: the `useCoreML`,
- * `coremlCacheDir` and `coreml` keys reach the binding verbatim and are
+ * Parakeet's Core ML surface on the JS side: the `coreml` switch,
+ * `coremlCache` and the `coreml*` keys reach the binding verbatim and are
  * validated first, `activate()` awaits the native load the binding runs on a
  * worker thread, and `getCoremlStatus()` / `coremlPrewarm()` parse the
  * engines' JSON.
@@ -96,50 +96,77 @@ class CoremlBinding extends MockedBinding {
   }
 }
 
-test('Core ML keys are accepted and forwarded verbatim', (t) => {
-  const coreml = {
-    use: 'auto',
-    generate: 'never',
-    wait: 'construct',
-    computeUnits: 'cpu_and_ane',
-    prewarm: 'all',
-    strictWaitMs: 5000,
-    memoryBudgetBytes: 4294967296
-  }
-  const params = buildParams({ useCoreML: true, coremlCacheDir: '/tmp/coreml', coreml })
+const COREML_KEYS = [
+  'coreml',
+  'coremlCache',
+  'coremlUse',
+  'coremlGenerate',
+  'coremlWait',
+  'coremlComputeUnits',
+  'coremlPrewarm',
+  'coremlStrictWaitMs',
+  'coremlMemoryBudgetBytes'
+]
 
-  t.is(params.useCoreML, true)
-  t.is(params.coremlCacheDir, '/tmp/coreml')
-  t.alike(params.coreml, coreml)
+function coremlParams(params) {
+  const picked = {}
+  for (const key of COREML_KEYS) {
+    if (Object.hasOwn(params, key)) picked[key] = params[key]
+  }
+  return picked
+}
+
+test('Core ML keys are accepted and forwarded verbatim', (t) => {
+  const keys = {
+    coreml: true,
+    coremlCache: '/tmp/coreml',
+    coremlUse: 'auto',
+    coremlGenerate: 'never',
+    coremlWait: 'construct',
+    coremlComputeUnits: 'cpu_and_ane',
+    coremlPrewarm: 'all',
+    coremlStrictWaitMs: 5000,
+    coremlMemoryBudgetBytes: 4294967296
+  }
+  t.alike(coremlParams(buildParams(keys)), keys)
 })
 
-test('Core ML stays off unless useCoreML is true', (t) => {
-  const params = buildParams()
-
-  t.is(params.useCoreML, false, 'unset forwards false: the native side then never generates')
-  t.is(params.coremlCacheDir, undefined, 'unset keeps the QVAC_COREML_CACHE_DIR fallback')
-  t.is(params.coreml, undefined)
+test('Core ML switch: unset, false and true reach the binding as given', (t) => {
+  t.alike(
+    coremlParams(buildParams()),
+    {},
+    'unset forwards nothing: the native side uses prebuilt sidecars and never generates'
+  )
+  t.alike(coremlParams(buildParams({ coreml: false })), { coreml: false }, 'false: ggml only')
+  t.alike(
+    coremlParams(buildParams({ coreml: false, coremlCache: '/tmp/coreml', coremlUse: 'off' })),
+    { coreml: false, coremlCache: '/tmp/coreml', coremlUse: 'off' },
+    'an agreeing coremlUse is accepted; the native side drops the cache directory'
+  )
+  t.alike(coremlParams(buildParams({ coreml: true })), { coreml: true }, 'true: env cache dir')
 })
 
 test('Core ML options are validated before the native instance exists', (t) => {
   const cases = [
-    [{ useCoreML: 'yes' }, /useCoreML must be a boolean/],
-    [{ coremlCacheDir: 7 }, /coremlCacheDir must be a string/],
-    [{ coreml: 'all' }, /coreml must be an options object/],
-    [{ coreml: [] }, /coreml must be an options object/],
-    [{ coreml: { cache: '/tmp' } }, /cache is not a valid coreml option/],
-    [{ coreml: { use: 'on' } }, /coreml.use must be one of/],
-    [{ coreml: { wait: 'always' } }, /coreml.wait must be one of/],
-    [{ coreml: { computeUnits: 'ane' } }, /coreml.computeUnits must be one of/],
-    [{ coreml: { prewarm: true } }, /coreml.prewarm must be one of/],
-    [{ coreml: { strictWaitMs: -1 } }, /coreml.strictWaitMs must be a non-negative integer/],
-    [{ coreml: { strictWaitMs: 1.5 } }, /coreml.strictWaitMs must be a non-negative integer/],
+    [{ coreml: 'yes' }, /coreml must be a boolean$/],
+    [{ coreml: { wait: 'call' } }, /coreml must be a boolean; the advanced options are flat keys/],
+    [{ coremlCache: 7 }, /coremlCache must be a string/],
+    [{ useCoreML: true }, /useCoreML is not a valid/],
+    [{ coremlCacheDir: '/tmp' }, /coremlCacheDir is not a valid/],
+    [{ coremlUse: 'on' }, /coremlUse must be one of/],
+    [{ coremlWait: 'always' }, /coremlWait must be one of/],
+    [{ coremlComputeUnits: 'ane' }, /coremlComputeUnits must be one of/],
+    [{ coremlPrewarm: true }, /coremlPrewarm must be one of/],
+    [{ coremlStrictWaitMs: -1 }, /coremlStrictWaitMs must be a non-negative integer/],
+    [{ coremlStrictWaitMs: 1.5 }, /coremlStrictWaitMs must be a non-negative integer/],
     [
-      { coreml: { memoryBudgetBytes: 2 ** 53 } },
-      /coreml.memoryBudgetBytes must be a non-negative integer/
+      { coremlMemoryBudgetBytes: 2 ** 53 },
+      /coremlMemoryBudgetBytes must be a non-negative integer/
     ],
-    [{ coreml: { generate: 'background' } }, /requires useCoreML: true/],
-    [{ useCoreML: false, coreml: { generate: 'background' } }, /requires useCoreML: true/]
+    [{ coremlGenerate: 'background' }, /requires coreml: true/],
+    [{ coreml: false, coremlGenerate: 'background' }, /requires coreml: true/],
+    [{ coreml: false, coremlUse: 'require' }, /coreml: false conflicts with coremlUse "require"/],
+    [{ coreml: false, coremlUse: 'auto' }, /coreml: false conflicts with coremlUse "auto"/]
   ]
   for (const [parakeetConfig, pattern] of cases) {
     try {
@@ -152,18 +179,23 @@ test('Core ML options are validated before the native instance exists', (t) => {
   }
 })
 
-test('useCoreML with an explicit generate policy is accepted', (t) => {
-  t.execution(() => buildParams({ useCoreML: true, coreml: { generate: 'background' } }))
-  t.execution(() => buildParams({ useCoreML: true, coreml: { generate: 'never' } }))
-  t.execution(() => buildParams({ coreml: { generate: 'never', use: 'off' } }))
+test('coreml with an explicit generate policy is accepted', (t) => {
+  t.execution(() => buildParams({ coreml: true, coremlGenerate: 'background' }))
+  t.execution(() => buildParams({ coreml: true, coremlGenerate: 'never' }))
+  t.execution(() => buildParams({ coremlGenerate: 'never', coremlUse: 'off' }))
+  t.execution(() => buildParams({ coreml: false, coremlGenerate: 'never' }))
 })
 
 test('reload validates Core ML options too', async (t) => {
   const { model } = createParakeetModel()
   await model.load()
   await t.exception(
-    model.reload({ parakeetConfig: { coreml: { use: 'maybe' } } }),
-    /coreml.use must be one of/
+    model.reload({ parakeetConfig: { coremlUse: 'maybe' } }),
+    /coremlUse must be one of/
+  )
+  await t.exception(
+    model.reload({ parakeetConfig: { coreml: false, coremlUse: 'require' } }),
+    /coreml: false conflicts with coremlUse/
   )
   await model.destroy()
 })

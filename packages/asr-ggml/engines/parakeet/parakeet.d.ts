@@ -2,7 +2,7 @@ import { END_OF_INPUT } from "../../lib/constants";
 import type { BackendInfo, CoremlPrewarmResult, CoremlReport, CoremlStatus } from "../../lib/types";
 import { type ParakeetCoremlOptions, type ParakeetSpeakerAttributionConfig } from "./options";
 export type { BackendInfo };
-export interface ParakeetConfigurationParams {
+export interface ParakeetConfigurationParams extends ParakeetCoremlOptions {
     /** Unified native `createInstance` dispatch key. */
     engineType?: string;
     modelPath?: string;
@@ -53,9 +53,6 @@ export interface ParakeetConfigurationParams {
     longFormContextFrames?: number;
     backendsDir?: string;
     openclCacheDir?: string;
-    useCoreML?: boolean;
-    coremlCacheDir?: string;
-    coreml?: ParakeetCoremlOptions;
 }
 /** Native Core ML report: the engines' JSON, parsed by the interface. */
 interface NativeCoremlReport {

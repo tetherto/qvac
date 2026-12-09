@@ -43,9 +43,7 @@ const PARAKEET_CONFIG_KEYS = [
     "longFormContextFrames",
     "backendsDir",
     "openclCacheDir",
-    "useCoreML",
-    "coremlCacheDir",
-    "coreml",
+    ...options_1.COREML_CONFIG_KEYS,
 ];
 const PARAKEET_STREAMING_OPT_KEYS = [
     "chunkMs",
@@ -127,7 +125,7 @@ class ParakeetDriver {
     validateConfig(params = this.params) {
         (0, options_1.validateParakeetBackend)(params.backend);
         (0, options_1.validateSpeakerAttribution)(params.speakerAttribution);
-        (0, options_1.validateCoremlConfig)(params.useCoreML, params.coremlCacheDir, params.coreml);
+        (0, options_1.validateCoremlConfig)(params);
         if (params.speakerAttribution && params.streaming) {
             throw new error_1.QvacErrorAddonASRGgml({
                 code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
@@ -410,9 +408,7 @@ class ParakeetDriver {
             longFormContextFrames: this.params.longFormContextFrames,
             backendsDir: this.params.backendsDir,
             openclCacheDir: this.params.openclCacheDir,
-            useCoreML: this.params.useCoreML === true,
-            coremlCacheDir: this.params.coremlCacheDir,
-            coreml: this.params.coreml,
+            ...(0, options_1.pickCoremlConfig)(this.params),
         };
     }
     _createAddon(configurationParams) {

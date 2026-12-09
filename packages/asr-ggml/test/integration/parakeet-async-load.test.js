@@ -1,7 +1,7 @@
 'use strict'
 
 // Parakeet builds its engine on a worker thread: load() must leave the event
-// loop free. On Apple, useCoreML lets a Nemotron 3 Diarization GGUF without
+// loop free. On Apple, `coreml: true` lets a Nemotron 3 Diarization GGUF without
 // staged sidecars generate them into a cache directory (cold load), and a
 // later load picks them up from that directory (warm load).
 
@@ -105,7 +105,7 @@ test('Parakeet load() keeps the event loop running', { timeout: 600000 }, async 
 })
 
 test(
-  'Nemotron 3 diarizer: useCoreML generates its sidecar cold and reuses it warm',
+  'Nemotron 3 diarizer: coreml generates its sidecar cold and reuses it warm',
   { timeout: 900000 },
   async (t) => {
     if (platform !== 'darwin' && platform !== 'ios') {
@@ -131,12 +131,12 @@ test(
     linkOrCopySync({ src: sourceModel, dest: modelPath })
 
     const loggerBinding = setupJsLogger(binding)
-    const makeModel = (coreml) =>
+    const makeModel = (extra) =>
       new ASRGgml({
         files: { model: modelPath },
         config: {
           engine: 'parakeet',
-          parakeetConfig: { maxThreads: 4, useCoreML: true, coremlCacheDir: cacheDir, coreml }
+          parakeetConfig: { maxThreads: 4, coreml: true, coremlCache: cacheDir, ...extra }
         }
       })
 
@@ -154,7 +154,7 @@ test(
         // The engine may report the resolved path (/private/var/... on macOS).
         t.ok(
           String(status.model.cache_dir).endsWith(cacheDir),
-          `the engine uses coremlCacheDir (${status.model.cache_dir})`
+          `the engine uses coremlCache (${status.model.cache_dir})`
         )
         t.ok(
           status.model.generation && status.model.generation.supported,
@@ -196,7 +196,7 @@ test(
 
       // Warm: wait 'construct' makes load() wait for the cached sidecar, so
       // the first call already runs on Core ML.
-      const warm = makeModel({ wait: 'construct' })
+      const warm = makeModel({ coremlWait: 'construct' })
       try {
         const warmStarted = Date.now()
         await warm.load()

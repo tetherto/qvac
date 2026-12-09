@@ -300,7 +300,7 @@ name with its quantization suffix stripped, so one sidecar serves every tier
 `parakeet-tdt-0.6b-v3-encoder.mlmodelc`). Sidecars load in the background:
 on macOS a call runs on ggml until its sidecar is ready, on iOS it waits for
 it. The NVIDIA models ship without sidecars, so a model directory behaves as
-before until you stage one, or until `useCoreML` lets the engine build the
+before until you stage one, or until `coreml: true` lets the engine build the
 diarizer sidecars it can generate (see
 [Core ML options](#core-ml-options-status-and-prewarm)); TranscribePsy
 publishes its Core ML distribution ready-made (see the table). A missing
@@ -334,7 +334,7 @@ padding on short clips. Legacy single-input sidecars still load and need
 re-exporting to get that padding mask.
 
 Diarizer bundles load in the background, the smallest capacity from `load()`
-and the others when a call first needs them (`coreml: { prewarm: 'all' }`
+and the others when a call first needs them (`coremlPrewarm: 'all'`
 requests every capacity at `load()`). Each capacity costs 190-220 MiB of
 weights. They pay off on base and Pro chips and iOS (1.4-2.7x over Metal on an
 M4). A Max or Ultra GPU is as fast as the Neural Engine (0.70-1.17x on an M3
@@ -390,8 +390,9 @@ has the commands for every bundle, the decoder policy and the measurements.
 
 ## Core ML options, status and prewarm
 
-Three `parakeetConfig` keys control Core ML on Apple builds; other platforms
-accept and ignore them.
+These `parakeetConfig` keys control Core ML on Apple builds; other platforms
+accept and ignore them. They follow the flat `coreml*` naming of the other
+QVAC addons.
 
 ```javascript
 const model = new ASRGgml({
@@ -399,34 +400,44 @@ const model = new ASRGgml({
   config: {
     engine: 'parakeet',
     parakeetConfig: {
-      useCoreML: true,
-      coremlCacheDir: '/path/to/app/cache/coreml',
-      coreml: { prewarm: 'all' }
+      coreml: true,
+      coremlCache: '/path/to/app/cache/coreml',
+      coremlPrewarm: 'all'
     }
   }
 })
 ```
 
-- `useCoreML` (default `false`): `true` lets the engine generate the sidecars
-  it can build from the GGUF (Nemotron 3 Diarization and Sortformer v2.1
-  diarizers) in the background, into `coremlCacheDir`. The first `load()`
-  then runs on ggml while generation runs, and later loads use the cached
-  sidecars. Without it nothing is generated, but a sidecar next to the GGUF or
-  already in the cache directory is still used.
-- `coremlCacheDir`: where generated and cached sidecars live. Unset, the
-  engine reads `QVAC_COREML_CACHE_DIR`; with neither, nothing is generated.
-- `coreml`: the engine's other Core ML options. Each one is optional, and an
-  unset one keeps the engine default (or its environment variable).
+- `coreml` switches Core ML:
+  - `true`: use Core ML. A sidecar next to the GGUF or already in the cache is
+    used, and the engine generates the sidecars it can build from the GGUF
+    (Nemotron 3 Diarization and Sortformer v2.1 diarizers) in the
+    background, into `coremlCache`. The first `load()` then runs on ggml
+    while generation runs, and later loads use the cached sidecars.
+  - unset (default): a sidecar next to the GGUF or already in the cache is
+    used, but nothing is generated.
+  - `false`: ggml only. Shipped and cached sidecars are ignored, and nothing
+    is generated or written to the cache. The other keys are still validated
+    but have no effect.
+- `coremlCache`: where generated and cached sidecars live. Unset, the engine
+  reads `QVAC_COREML_CACHE_DIR`; with neither, nothing is generated. Ignored
+  with `coreml: false`.
+- The other keys are the engine's Core ML options. Each one is optional, and
+  an unset one keeps the engine default (or its environment variable).
 
-| `coreml` key | Values | Engine default |
+| Key | Values | Engine default |
 | --- | --- | --- |
-| `use` | `'auto'` runs sidecars once ready; `'off'` stays on ggml; `'require'` waits for each call's sidecar and throws instead of falling back to ggml | `'auto'`; `PARAKEET_COREML_STRICT=1` gives `'require'` |
-| `generate` | `'never'`, `'background'`. `'background'` needs `useCoreML: true` | `'background'` with `useCoreML`, else `'never'` |
-| `wait` | `'none'` never blocks; `'construct'` makes `load()` wait until the sidecars requested at load are ready or have failed; `'call'` makes each call wait for its sidecar | `'none'` on macOS, `'call'` on iOS |
-| `prewarm` | `'none'`, `'minimal'` (the encoder and the smallest diarizer capacity), `'predicted'` (the minimal set; each call requests what it needs), `'all'` (every diarizer capacity) | `'predicted'` |
-| `computeUnits` | `'all'`, `'cpu_and_ane'`, `'cpu_and_gpu'`, `'cpu_only'` | each sidecar's own; `PARAKEET_COREML_COMPUTE_UNITS` |
-| `strictWaitMs` | non-negative integer: how long `'require'` waits for a sidecar | unbounded |
-| `memoryBudgetBytes` | non-negative integer: the bytes a fit was assessed against | no memory-based degrade |
+| `coremlUse` | `'auto'` runs sidecars once ready; `'off'` stays on ggml; `'require'` waits for each call's sidecar and throws instead of falling back to ggml | `'off'` with `coreml: false`, else `'auto'`; `PARAKEET_COREML_STRICT=1` gives `'require'` |
+| `coremlGenerate` | `'never'`, `'background'`. `'background'` needs `coreml: true` | `'background'` with `coreml: true`, else `'never'` |
+| `coremlWait` | `'none'` never blocks; `'construct'` makes `load()` wait until the sidecars requested at load are ready or have failed; `'call'` makes each call wait for its sidecar | `'none'` on macOS, `'call'` on iOS |
+| `coremlPrewarm` | `'none'`, `'minimal'` (the encoder and the smallest diarizer capacity), `'predicted'` (the minimal set; each call requests what it needs), `'all'` (every diarizer capacity) | `'predicted'` |
+| `coremlComputeUnits` | `'all'`, `'cpu_and_ane'`, `'cpu_and_gpu'`, `'cpu_only'` | each sidecar's own; `PARAKEET_COREML_COMPUTE_UNITS` |
+| `coremlStrictWaitMs` | non-negative integer: how long `'require'` waits for a sidecar | unbounded |
+| `coremlMemoryBudgetBytes` | non-negative integer: the bytes a fit was assessed against | no memory-based degrade |
+
+`coreml: false` with `coremlUse: 'auto'` or `'require'`, or with
+`coremlGenerate: 'background'`, throws `INVALID_CONFIG`, as does
+`coremlGenerate: 'background'` without `coreml: true`.
 
 `PARAKEET_COREML_DISABLE=1` still overrides every option. The `prewarm` and
 `prewarmAudioSeconds` keys are a separate ggml warm-up pass at `load()`; they

@@ -7,9 +7,11 @@ export type { ParakeetCoremlOptions, ParakeetSpeakerAttributionConfig, } from ".
 export type { CoremlPrewarmOptions } from "./parakeet";
 /**
  * Parakeet-specific configuration options. CTC, TDT, RNN-T, EOU, Nemotron,
- * and Sortformer are auto-detected from the loaded GGUF metadata.
+ * and Sortformer are auto-detected from the loaded GGUF metadata. The Apple
+ * Core ML keys (`coreml`, `coremlCache`, `coremlUse`, ...) come from
+ * `ParakeetCoremlOptions`.
  */
-export interface ParakeetConfig {
+export interface ParakeetConfig extends ParakeetCoremlOptions {
     /** Maximum CPU threads for inference (0 lets the engine pick). */
     maxThreads?: number;
     /** Enable the linked ggml GPU backend (Metal / Vulkan / OpenCL). */
@@ -100,7 +102,7 @@ export interface ParakeetConfig {
     /**
      * Run one synthetic encoder pass at load so the first request does not pay
      * the GPU shader/kernel compile (default: false). The pass runs on ggml;
-     * Core ML sidecars are requested through `coreml.prewarm`.
+     * Core ML sidecars are requested through `coremlPrewarm`.
      */
     prewarm?: boolean;
     /**
@@ -129,23 +131,6 @@ export interface ParakeetConfig {
      * Android-only; ignored on other platforms.
      */
     openclCacheDir?: string;
-    /**
-     * Apple Core ML: let the engine generate the Core ML sidecars a model is
-     * missing, from its GGUF, in the background into `coremlCacheDir` (default:
-     * false). Until a sidecar is ready, calls run on ggml and report
-     * `coremlPending`. Without it nothing is generated, and sidecars next to the
-     * GGUF or already in the cache directory are still used. Ignored on builds
-     * without Core ML.
-     */
-    useCoreML?: boolean;
-    /**
-     * Apple Core ML: directory for generated sidecars and load hints. Omitted
-     * falls back to the `QVAC_COREML_CACHE_DIR` environment variable; with
-     * neither, nothing is generated.
-     */
-    coremlCacheDir?: string;
-    /** Apple Core ML: advanced options; see `ParakeetCoremlOptions`. */
-    coreml?: ParakeetCoremlOptions;
 }
 /** Parakeet branch of the discriminated engine-config union. */
 export interface ParakeetEngineConfig {

@@ -128,46 +128,45 @@ constexpr double MAX_SAFE_INTEGER = 9007199254740991.0;
 
 // A non-negative integer no larger than Number.MAX_SAFE_INTEGER.
 std::optional<int64_t>
-readCoremlInteger(js::Object& coreml, js_env_t* env, const char* name) {
-  auto value = coreml.getOptionalPropertyAs<js::Number, double>(env, name);
+readCoremlInteger(js::Object& obj, js_env_t* env, const char* name) {
+  auto value = obj.getOptionalPropertyAs<js::Number, double>(env, name);
   if (!value)
     return std::nullopt;
   if (!std::isfinite(*value) || *value < 0 || std::floor(*value) != *value ||
       *value > MAX_SAFE_INTEGER) {
     throw qvac_errors::StatusError(
         general_error::InvalidArgument,
-        std::string("coreml.") + name + " must be a non-negative integer");
+        std::string(name) + " must be a non-negative integer");
   }
   return static_cast<int64_t>(*value);
 }
 
-// `useCoreML`, `coremlCacheDir` and the `coreml` object (Parakeet only).
+// The `coreml` switch, `coremlCache` and the coreml* keys (Parakeet only).
 void readCoremlOptions(
     js::Object& jsObject, js_env_t* env, ParakeetConfig& config) {
-  readBool(jsObject, env, "useCoreML", config.useCoreML);
-  readString(jsObject, env, "coremlCacheDir", config.coremlCacheDir);
-  auto coremlOpt = jsObject.getOptionalProperty<js::Object>(env, "coreml");
-  if (!coremlOpt)
-    return;
-  auto& coreml = *coremlOpt;
+  config.coreml =
+      jsObject.getOptionalPropertyAs<js::Boolean, bool>(env, "coreml");
+  readString(jsObject, env, "coremlCache", config.coremlCache);
   auto readEnum = [&](const char* name) {
-    return coreml.getOptionalPropertyAs<js::String, std::string>(env, name);
+    return jsObject.getOptionalPropertyAs<js::String, std::string>(env, name);
   };
-  if (auto value = readEnum("use"))
-    config.coreml.use = parakeet::parseCoremlUse(*value);
-  if (auto value = readEnum("generate"))
-    config.coreml.generate = parakeet::parseCoremlGenerate(*value);
-  if (auto value = readEnum("wait"))
-    config.coreml.wait = parakeet::parseCoremlWait(*value);
-  if (auto value = readEnum("prewarm"))
-    config.coreml.prewarm = parakeet::parseCoremlPrewarm(*value);
-  if (auto value = readEnum("computeUnits")) {
+  auto& options = config.coremlOptions;
+  if (auto value = readEnum("coremlUse"))
+    options.use = parakeet::parseCoremlUse(*value);
+  if (auto value = readEnum("coremlGenerate"))
+    options.generate = parakeet::parseCoremlGenerate(*value);
+  if (auto value = readEnum("coremlWait"))
+    options.wait = parakeet::parseCoremlWait(*value);
+  if (auto value = readEnum("coremlPrewarm"))
+    options.prewarm = parakeet::parseCoremlPrewarm(*value);
+  if (auto value = readEnum("coremlComputeUnits")) {
     parakeet::validateCoremlComputeUnits(*value);
-    config.coreml.compute_units = *value;
+    options.compute_units = *value;
   }
-  config.coreml.strict_wait_ms = readCoremlInteger(coreml, env, "strictWaitMs");
-  config.coreml.memory_budget_bytes =
-      readCoremlInteger(coreml, env, "memoryBudgetBytes");
+  options.strict_wait_ms =
+      readCoremlInteger(jsObject, env, "coremlStrictWaitMs");
+  options.memory_budget_bytes =
+      readCoremlInteger(jsObject, env, "coremlMemoryBudgetBytes");
 }
 
 std::vector<std::string>

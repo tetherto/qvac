@@ -16,11 +16,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Added
 
-- Parakeet Core ML options in `parakeetConfig`: `useCoreML` lets the engine
-  generate missing sidecars in the background into `coremlCacheDir` (or
-  `QVAC_COREML_CACHE_DIR`), and `coreml` passes the engine's `use`,
-  `generate`, `wait`, `computeUnits`, `prewarm`, `strictWaitMs` and
-  `memoryBudgetBytes`. Unknown keys and values throw `INVALID_CONFIG`.
+- Parakeet Core ML options in `parakeetConfig`, as flat `coreml*` keys:
+  `coreml: true` lets the engine generate missing sidecars in the background
+  into `coremlCache` (or `QVAC_COREML_CACHE_DIR`), `coreml: false` keeps
+  every call on ggml and ignores shipped sidecars, and `coremlUse`,
+  `coremlGenerate`, `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`,
+  `coremlStrictWaitMs` and `coremlMemoryBudgetBytes` pass the engine's
+  options. Unknown keys and values, and contradictions such as
+  `coreml: false` with `coremlUse: 'require'`, throw `INVALID_CONFIG`.
 - `getCoremlStatus()` returns the live Core ML status of a loaded Parakeet
   model and of its speaker-attribution diarizer, and `coremlPrewarm({ scope,
   wait })` requests sidecars after `load()` on a worker thread. Both are
@@ -39,8 +42,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   while the load is in flight. Whisper and MOSS Transcribe still load on the
   JS thread.
 - Parakeet no longer generates Core ML sidecars from `QVAC_COREML_CACHE_DIR`
-  alone: generation needs `useCoreML: true`. The variable still sets the
-  cache directory, and sidecars already there are still used.
+  alone: generation needs `coreml: true`. The variable still sets the cache
+  directory, and sidecars already there are still used unless `coreml` is
+  `false`.
 - The addon arms the speech library's Core ML exit guard when an instance is
   created on the main thread, so a process that exits while a sidecar loads
   waits for that load instead of crashing.

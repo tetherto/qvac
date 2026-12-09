@@ -163,14 +163,16 @@ struct ParakeetConfig {
   std::string openclCacheDir;
 
   // ── Apple Core ML sidecars (Core ML builds; ignored elsewhere) ─────────
-  // useCoreML lets the engine generate missing sidecars from the GGUF in the
-  // background, into coremlCacheDir. Without it nothing is generated, and
-  // sidecars next to the GGUF or already in the cache directory are still
-  // used. coreml carries the engine's other options; buildEngineOptions()
-  // sets its generate policy and cache directory from the two keys above.
-  bool useCoreML = false;
-  std::string coremlCacheDir;
-  ::parakeet::CoremlOptions coreml;
+  // The `coreml` switch. true: use Core ML, and let the engine generate
+  // missing sidecars from the GGUF in the background, into coremlCache.
+  // false: ggml only; sidecars are ignored and nothing is generated or
+  // written to the cache. Unset: sidecars next to the GGUF or already in the
+  // cache directory are used, and nothing is generated. coremlOptions
+  // carries the coreml* keys; buildCoremlOptions() applies the switch and
+  // the cache directory to it.
+  std::optional<bool> coreml;
+  std::string coremlCache;
+  ::parakeet::CoremlOptions coremlOptions;
 
   ParakeetConfig() = default;
   explicit ParakeetConfig(const std::string& path) : modelPath(path) {}
@@ -209,10 +211,9 @@ struct ParakeetConfig {
            longFormWindowFrames == other.longFormWindowFrames &&
            longFormContextFrames == other.longFormContextFrames &&
            backendsDir == other.backendsDir &&
-           openclCacheDir == other.openclCacheDir &&
-           useCoreML == other.useCoreML &&
-           coremlCacheDir == other.coremlCacheDir &&
-           coremlOptionsEqual(coreml, other.coreml);
+           openclCacheDir == other.openclCacheDir && coreml == other.coreml &&
+           coremlCache == other.coremlCache &&
+           coremlOptionsEqual(coremlOptions, other.coremlOptions);
   }
 
   bool operator!=(const ParakeetConfig& other) const {
