@@ -34,8 +34,21 @@ const HPARAMS = {
     maxStateDim: STATE_DIM,
     chunkSize: CHUNK_SIZE,
     maxActionDim: MAX_ACTION_DIM
+  },
+  smolvla: {
+    stateInputMode: 'continuous',
+    imageInputMode: 'pixels',
+    visionImageSize: IMAGE_SIZE,
+    numCameras: 1,
+    maxStateDim: STATE_DIM,
+    chunkSize: CHUNK_SIZE,
+    maxActionDim: MAX_ACTION_DIM
   }
 }
+
+// SmolVLA samples its own noise, so missing or empty noise is legal for it.
+const OPTIONAL_NOISE_ARCHS = new Set(['smolvla'])
+const MISSING_NOISE_CASES = new Set(['missing', 'empty'])
 
 function fakeLoadedModel(hparams) {
   const model = new VlaModel({ files: { model: ['/placeholder.gguf'] } })
@@ -66,6 +79,9 @@ const BAD_NOISE = {
 
 for (const [arch, hparams] of Object.entries(HPARAMS)) {
   for (const [what, noise] of Object.entries(BAD_NOISE)) {
+    if (OPTIONAL_NOISE_ARCHS.has(arch) && MISSING_NOISE_CASES.has(what)) {
+      continue
+    }
     test(`${arch}: run rejects ${what} noise with INVALID_INPUT`, async (t) => {
       const model = fakeLoadedModel(hparams)
       try {
