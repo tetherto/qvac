@@ -11,6 +11,8 @@ In a browser, `@qvac/sdk` runs its worker as a Dedicated Worker and the LLM engi
 
 The browser runtime supports the `llamacpp-completion` model type so far. Other model types, `translate()`, model archives (`.tar`, `.tar.gz`, `.tgz`), the peer-to-peer registry, delegated inference and `qvac.config` files are not available in a browser yet. Until then, `translate()` rejects with `TranslationFailedError`, and an archive source fails to load before anything downloads.
 
+A page cannot connect to a runtime in another process, nor let another process connect to its own: `connectSession()` rejects with `SessionConnectUnavailableError` and `mintSessionToken()` fails with `SessionEndpointUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected.
+
 ## Requirements
 
 - A browser with the Origin Private File System (OPFS), Web Locks and module workers.
