@@ -52,7 +52,15 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         const info = await (state.getLoadedModelInfoOverride ?? getLoadedModelInfo)({
           modelId: sdkModelId
         })
-        if (info.decision?.noul !== 'probability') {
+        // The SDK leaves `decision` out when the addon fails to report it.
+        if (!info.decision) {
+          throw new HttpError(
+            500,
+            'decision_info_failed',
+            'Failed to read the decision model capabilities.'
+          )
+        }
+        if (info.decision.noul !== 'probability') {
           throw new HttpError(
             400,
             'unsupported_question',

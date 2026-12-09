@@ -320,6 +320,32 @@ describe('OpenAI Decisions HTTP API', () => {
     assert.equal(withoutPredicate.statusCode, 200, withoutPredicate.body)
   })
 
+  it('returns a server error for predicates when the model capabilities are missing', async (t) => {
+    let decided = false
+    const { app } = await server(t, {
+      getLoadedModelInfoOverride: () =>
+        Promise.resolve({
+          modelId: 'sdk-laya-id',
+          modelType: 'llamacpp-decision',
+          handlers: ['decide'],
+          loadedAt: 0,
+          leaseCount: 0
+        } as unknown as LoadedModelInfo),
+      decideOverride: () => {
+        decided = true
+        return Object.assign(Promise.resolve(result), { requestId: 'decision-id' })
+      }
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/decisions',
+      payload: { model: 'laya', input: 'a', questions }
+    })
+    assert.equal(response.statusCode, 500, response.body)
+    assert.equal(response.json().error.code, 'decision_info_failed')
+    assert.equal(decided, false)
+  })
+
   it('returns 400 with the reason when the model rejects a question', async (t) => {
     const rejected = Object.assign(
       new Error('Score question has 11 levels; this model takes 2-10'),
