@@ -58,6 +58,7 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 - `cleanupStorage()` rejects with `CleanupStorageFailedError`, since there is no per-app storage to list or clean up.
 - `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in any tab or worker of the origin.
 - `unloadModel({ clearStorage: true })` removes the model's files unless a model loaded in any tab or worker of the origin uses them. It leaves partial downloads.
+- A model is protected only once it is loaded. If another tab removes its files while it is still downloading or being prepared to load, the load downloads them once more, and fails if they are removed again. An OPFS path the app passed cannot be downloaded again, so that load fails. Files the user picked are mounted in their own worker and not affected.
 - Saved KV caches (`kvCache`) persist across reloads. Snapshots kept with `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.
 
 ## Close

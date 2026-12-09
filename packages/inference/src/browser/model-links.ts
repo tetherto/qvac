@@ -166,15 +166,23 @@ function filesToLoad(sharedPath: string, colocated: readonly string[]): string[]
   return [...new Set([sharedPath, ...shards, ...colocated])]
 }
 
+// Natively, resolving holds a lock on the models folder that a cleanup cannot
+// take, because a downloaded file is unprotected until it is linked. The browser
+// skips that lock: once a load holds a model's unit, its Web Lock protects the
+// files, but before that another tab's cleanup can remove them. The resolver
+// then downloads a downloadable source once more, and fails if a cleanup wins
+// again; a caller's own path cannot be downloaded again.
 export async function holdModelsWhileResolving(): Promise<() => void> {
   return () => {}
 }
 
-export async function restoreSharedNames(): Promise<void> {}
-
 export function claimModelsForCleanup(): () => void {
   return () => {}
 }
+
+// Natively this restores shared names an older SDK removed from linked files.
+// OPFS has no links, so there is nothing to restore.
+export async function restoreSharedNames(): Promise<void> {}
 
 /** Whether a model loaded in this worker holds the unit. Removal also checks the other workers. */
 export function isUnitInUse(unit: string): boolean {
