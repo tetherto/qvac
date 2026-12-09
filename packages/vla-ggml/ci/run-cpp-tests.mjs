@@ -58,7 +58,7 @@ export const STAGED_SUITES = [
       MOLMOACT2_THINK_TEST_ACTIVATIONS: 'molmoact2-think-activations.safetensors'
     },
     stagedBy: 'MOLMOACT2_THINK_TEST_GGUF',
-    skipped: /^\[ {2}SKIPPED \] MolmoAct2ThinkParity\.(?!\w*Timing\b)/,
+    skipped: /^\[ {2}SKIPPED \] MolmoAct2Think(Parity|Adaptive)\.(?!\w*Timing\b)/,
     required: /^\[ {7}OK \] MolmoAct2ThinkParity\.EndToEndInferMatchesReference\b/,
     missing: 'the MolmoAct2-Think end-to-end parity case did not pass'
   }

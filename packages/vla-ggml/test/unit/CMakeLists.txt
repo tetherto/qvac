@@ -65,6 +65,11 @@ target_include_directories(
 
 target_compile_features(addon-test PRIVATE cxx_std_20)
 
+# Committed reference JSON the tests read, see test/unit/fixtures.
+target_compile_definitions(
+  addon-test
+  PRIVATE VLA_TEST_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/unit/fixtures")
+
 target_link_libraries(
   addon-test
   PRIVATE

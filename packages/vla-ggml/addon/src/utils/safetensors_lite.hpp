@@ -148,7 +148,7 @@ public:
   }
 
   // Integer and boolean reference inputs (token ids, masks), widened to
-  // int64. Accepts "I64", "I32" and "BOOL".
+  // int64. Accepts "I64", "I32", "BOOL" and "U8" (camera images).
   std::vector<int64_t> readInt(const std::string& name) const {
     const TensorRecord& r = record(name);
     size_t width = 0;
@@ -156,12 +156,12 @@ public:
       width = sizeof(int64_t);
     } else if (r.dtype == "I32") {
       width = sizeof(int32_t);
-    } else if (r.dtype == "BOOL") {
+    } else if (r.dtype == "BOOL" || r.dtype == "U8") {
       width = sizeof(uint8_t);
     } else {
       throw std::runtime_error(
           "safetensors: tensor '" + name + "' has dtype " + r.dtype +
-          " (readInt requires I64, I32 or BOOL)");
+          " (readInt requires I64, I32, BOOL or U8)");
     }
     if (r.byte_length % width != 0 || !inBlob(r)) {
       throw std::runtime_error(
@@ -178,6 +178,8 @@ public:
         int32_t v = 0;
         std::memcpy(&v, src + i * width, width);
         out[i] = v;
+      } else if (r.dtype == "U8") {
+        out[i] = src[i];
       } else {
         out[i] = src[i] != 0 ? 1 : 0;
       }

@@ -1,0 +1,230 @@
+{
+  "generator": "scripts/generate_molmoact2_adaptive_depth_reference.py",
+  "reference": "_compute_depth_update_mask and _resize_depth_reasoning_image in modeling_molmoact2.py of allenai/MolmoAct2-Think-LIBERO",
+  "versions": {
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "platform": "Darwin arm64",
+    "torch": "2.15.0",
+    "transformers": "5.25.1"
+  },
+  "numDepthCodes": 100,
+  "threshold": 0.996,
+  "patchSize": 32,
+  "minThresholdMargin": 0.001,
+  "checkerSide": 8,
+  "cases": [
+    {
+      "name": "identical_256_noise",
+      "previous": {
+        "kind": "noise",
+        "width": 256,
+        "height": 256,
+        "seed": 1,
+        "edits": []
+      },
+      "current": {
+        "kind": "noise",
+        "width": 256,
+        "height": 256,
+        "seed": 1,
+        "edits": []
+      },
+      "previousResizedFnv1a32": 2657929531,
+      "currentResizedFnv1a32": 2657929531,
+      "minThresholdMargin": 0.003999948501586914,
+      "changed": 0,
+      "mask": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "same_size_320_noise_checker_on_cells",
+      "previous": {
+        "kind": "noise",
+        "width": 320,
+        "height": 320,
+        "seed": 2,
+        "edits": []
+      },
+      "current": {
+        "kind": "noise",
+        "width": 320,
+        "height": 320,
+        "seed": 2,
+        "edits": [
+          {
+            "op": "checker",
+            "x0": 64,
+            "y0": 96,
+            "x1": 160,
+            "y1": 224
+          }
+        ]
+      },
+      "previousResizedFnv1a32": 2260590997,
+      "currentResizedFnv1a32": 2377251052,
+      "minThresholdMargin": 0.003999948501586914,
+      "changed": 12,
+      "mask": "0000000000000000000000000000000011100000001110000000111000000011100000000000000000000000000000000000"
+    },
+    {
+      "name": "upscale_256_ramp_checker",
+      "previous": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 256,
+        "seed": 0,
+        "edits": []
+      },
+      "current": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 256,
+        "seed": 0,
+        "edits": [
+          {
+            "op": "checker",
+            "x0": 40,
+            "y0": 100,
+            "x1": 200,
+            "y1": 180
+          }
+        ]
+      },
+      "previousResizedFnv1a32": 2093690929,
+      "currentResizedFnv1a32": 398281123,
+      "minThresholdMargin": 0.002476334571838379,
+      "changed": 35,
+      "mask": "0000000000000000000000000000000111111100011111110001111111000111111100011111110000000000000000000000"
+    },
+    {
+      "name": "downscale_640x480_noise_checker",
+      "previous": {
+        "kind": "noise",
+        "width": 640,
+        "height": 480,
+        "seed": 3,
+        "edits": []
+      },
+      "current": {
+        "kind": "noise",
+        "width": 640,
+        "height": 480,
+        "seed": 3,
+        "edits": [
+          {
+            "op": "checker",
+            "x0": 100,
+            "y0": 50,
+            "x1": 400,
+            "y1": 300
+          }
+        ]
+      },
+      "previousResizedFnv1a32": 725942383,
+      "currentResizedFnv1a32": 2013217166,
+      "minThresholdMargin": 0.003999948501586914,
+      "changed": 36,
+      "mask": "0000000000011111100001111110000111111000011111100001111110000111111000000000000000000000000000000000"
+    },
+    {
+      "name": "upscale_200x150_noise_all_changed",
+      "previous": {
+        "kind": "noise",
+        "width": 200,
+        "height": 150,
+        "seed": 4,
+        "edits": []
+      },
+      "current": {
+        "kind": "noise",
+        "width": 200,
+        "height": 150,
+        "seed": 5,
+        "edits": []
+      },
+      "previousResizedFnv1a32": 1566503897,
+      "currentResizedFnv1a32": 2212375262,
+      "minThresholdMargin": 0.23682427406311035,
+      "changed": 100,
+      "mask": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "name": "halved_brightness_256_ramp",
+      "previous": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 256,
+        "seed": 0,
+        "edits": []
+      },
+      "current": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 256,
+        "seed": 0,
+        "edits": [
+          {
+            "op": "halve"
+          }
+        ]
+      },
+      "previousResizedFnv1a32": 2093690929,
+      "currentResizedFnv1a32": 238516713,
+      "minThresholdMargin": 0.003983259201049805,
+      "changed": 0,
+      "mask": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "black_cell_counts_as_unchanged",
+      "previous": {
+        "kind": "noise",
+        "width": 320,
+        "height": 320,
+        "seed": 6,
+        "edits": [
+          {
+            "op": "zero",
+            "x0": 0,
+            "y0": 0,
+            "x1": 32,
+            "y1": 32
+          }
+        ]
+      },
+      "current": {
+        "kind": "noise",
+        "width": 320,
+        "height": 320,
+        "seed": 7,
+        "edits": []
+      },
+      "previousResizedFnv1a32": 3318183746,
+      "currentResizedFnv1a32": 4125478793,
+      "minThresholdMargin": 0.0040000081062316895,
+      "changed": 99,
+      "mask": "0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "name": "different_sizes_256_and_320x240_ramp",
+      "previous": {
+        "kind": "ramp",
+        "width": 256,
+        "height": 256,
+        "seed": 0,
+        "edits": []
+      },
+      "current": {
+        "kind": "ramp",
+        "width": 320,
+        "height": 240,
+        "seed": 0,
+        "edits": []
+      },
+      "previousResizedFnv1a32": 2093690929,
+      "currentResizedFnv1a32": 3224614405,
+      "minThresholdMargin": 0.01582813262939453,
+      "changed": 100,
+      "mask": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ]
+}

@@ -6,7 +6,14 @@
 // decodes the depth tokens. Every decoded token and depth bin must equal the
 // reference: one different argmax changes the rest of the sequence. The
 // per-layer gates and the gated layer-35 K/V are compared next, then infer()
-// runs end to end.
+// runs end to end, also with adaptive depth off.
+//
+// Adaptive depth (the Adaptive* cases) is checked against
+// fixtures/molmoact2-adaptive-depth-reference.json: two predict_action calls
+// with adaptive depth on, frame 2 being the dump's frame with a checker
+// rectangle on camera 0, rebuilt here. The update mask helper is checked
+// against fixtures/molmoact2-depth-mask-reference.json without a model. Both
+// come from scripts/generate_molmoact2_adaptive_depth_reference.py.
 //
 //   MOLMOACT2_THINK_TEST_GGUF         molmoact2-think-*-f32.gguf or -f16.gguf
 //   MOLMOACT2_THINK_TEST_ACTIVATIONS  dump/activations.safetensors
@@ -19,13 +26,15 @@
 // gates, K/V and the final action cos >= 0.9999; f16 weights, the gated K/V
 // and the final action cos >= 0.999 and the per-layer gates >= 0.99. The
 // end-to-end chunk is also gated in normalised units, on cosine and on max
-// abs (MAX_ABS_NORMALISED).
+// abs (MAX_ABS_NORMALISED). Adaptive depth: masks, decoded tokens and bins
+// equal, actions under the same gates.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,17 +50,30 @@ namespace {
 using molmoact2_test::Cmp;
 using molmoact2_test::compare;
 using molmoact2_test::envOrNull;
+using molmoact2_test::Json;
+using molmoact2_test::maskFromString;
 using molmoact2_test::MAX_ABS_NORMALISED;
 using molmoact2_test::MIN_COS_F16;
 using molmoact2_test::MIN_COS_F16_STAGE;
 using molmoact2_test::MIN_COS_F32;
 using molmoact2_test::normaliseActions;
+using molmoact2_test::readJson;
+using molmoact2_test::RgbImage;
+using molmoact2_test::syntheticImage;
+using qvac_lib_infer_vla_ggml::MOLMOACT2_DEPTH_CELL_PIXELS;
+using qvac_lib_infer_vla_ggml::MOLMOACT2_DEPTH_CHANGE_THRESHOLD;
 using qvac_lib_infer_vla_ggml::molmoact2ApplyDepthGate;
 using qvac_lib_infer_vla_ggml::molmoact2DepthBins;
+using qvac_lib_infer_vla_ggml::molmoact2DepthCellSimilarity;
+using qvac_lib_infer_vla_ggml::molmoact2DepthUpdateMask;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
+using qvac_lib_infer_vla_ggml::MolmoAct2ExpertOutput;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
+using qvac_lib_infer_vla_ggml::molmoact2ResizeDepthImage;
+using qvac_lib_infer_vla_ggml::VlaDepthRequest;
+using qvac_lib_infer_vla_ggml::VlaRgbFrame;
 using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
 
 constexpr int BENCH_WARMUP = 1;
@@ -67,6 +89,16 @@ constexpr float POISON = 1.0e6f;
 // rounding may differ.
 constexpr float GATE_TOLERANCE = 1.0e-4f;
 constexpr double MIN_COS_SAME = 0.999999;
+
+const std::string MASK_REFERENCE =
+    std::string(VLA_TEST_FIXTURES_DIR) + "/molmoact2-depth-mask-reference.json";
+const std::string ADAPTIVE_REFERENCE =
+    std::string(VLA_TEST_FIXTURES_DIR) +
+    "/molmoact2-adaptive-depth-reference.json";
+// Depth grid of MolmoAct2-Think-LIBERO, the grid the mask reference uses.
+constexpr int THINK_DEPTH_CODES = 100;
+// Cells a non-square grid has, which adaptive depth rejects.
+constexpr int NON_SQUARE_CODES = THINK_DEPTH_CODES - 1;
 
 } // namespace
 
@@ -124,6 +156,76 @@ TEST(MolmoAct2ThinkHelpers, DepthGatePoolsNonDepthRowsAndScalesDepthRows) {
       molmoact2ApplyDepthGate(all, {0, 1, 1, 1}, weights);
   const float mean = (2.0f + 4.0f + 6.0f) / 3.0f;
   EXPECT_FLOAT_EQ(g2[0], 1.0f / (1.0f + std::exp(-(3.0f * mean + weights[2]))));
+}
+
+// Every case's resize must equal PIL's bit for bit, and every cell must sit
+// at least the generator's margin away from the threshold, where summing in
+// double instead of float32 cannot change the mask.
+TEST(MolmoAct2ThinkHelpers, DepthUpdateMaskMatchesTheReference) {
+  const Json ref = readJson(MASK_REFERENCE);
+  const int codes = ref["numDepthCodes"].asInt();
+  const int checker = ref["checkerSide"].asInt();
+  const double margin = ref["minThresholdMargin"].num;
+  EXPECT_DOUBLE_EQ(ref["threshold"].num, MOLMOACT2_DEPTH_CHANGE_THRESHOLD);
+  EXPECT_EQ(ref["patchSize"].asInt(), MOLMOACT2_DEPTH_CELL_PIXELS);
+  const auto side = static_cast<int>(std::lround(std::sqrt(codes)));
+  const int target = side * MOLMOACT2_DEPTH_CELL_PIXELS;
+  ASSERT_FALSE(ref["cases"].arr.empty());
+  for (const Json& c : ref["cases"].arr) {
+    const std::string name = c["name"].str;
+    const RgbImage prev = syntheticImage(c["previous"], checker);
+    const RgbImage cur = syntheticImage(c["current"], checker);
+    EXPECT_EQ(
+        molmoact2_test::fnv1a32(molmoact2ResizeDepthImage(
+            prev.pixels.data(), prev.width, prev.height, target)),
+        static_cast<uint32_t>(c["previousResizedFnv1a32"].num))
+        << name;
+    EXPECT_EQ(
+        molmoact2_test::fnv1a32(molmoact2ResizeDepthImage(
+            cur.pixels.data(), cur.width, cur.height, target)),
+        static_cast<uint32_t>(c["currentResizedFnv1a32"].num))
+        << name;
+    const std::vector<double> sim = molmoact2DepthCellSimilarity(
+        cur.pixels.data(),
+        cur.width,
+        cur.height,
+        prev.pixels.data(),
+        prev.width,
+        prev.height,
+        codes);
+    for (size_t i = 0; i < sim.size(); ++i) {
+      EXPECT_GE(std::fabs(sim[i] - MOLMOACT2_DEPTH_CHANGE_THRESHOLD), margin)
+          << name << " cell " << i;
+    }
+    EXPECT_EQ(
+        molmoact2DepthUpdateMask(
+            cur.pixels.data(),
+            cur.width,
+            cur.height,
+            prev.pixels.data(),
+            prev.width,
+            prev.height,
+            codes),
+        maskFromString(c["mask"].str))
+        << name;
+  }
+}
+
+TEST(MolmoAct2ThinkHelpers, DepthUpdateMaskNeedsASquareGrid) {
+  const std::vector<uint8_t> px(
+      static_cast<size_t>(MOLMOACT2_DEPTH_CELL_PIXELS) *
+          MOLMOACT2_DEPTH_CELL_PIXELS * molmoact2_test::RGB,
+      0);
+  EXPECT_THROW(
+      molmoact2DepthUpdateMask(
+          px.data(),
+          MOLMOACT2_DEPTH_CELL_PIXELS,
+          MOLMOACT2_DEPTH_CELL_PIXELS,
+          px.data(),
+          MOLMOACT2_DEPTH_CELL_PIXELS,
+          MOLMOACT2_DEPTH_CELL_PIXELS,
+          NON_SQUARE_CODES),
+      std::invalid_argument);
 }
 
 // ── Dump parity ─────────────────────────────────────────────────────────────
@@ -298,14 +400,22 @@ TEST_F(MolmoAct2ThinkParity, GatesAndGatedKvMatchReference) {
 
 namespace {
 
-bool runInfer(std::vector<float>& actions, VlaTimingGeneric& timing) {
+// Full mode unless `depth` says otherwise. `pixels` defaults to the dump's.
+bool runInfer(
+    std::vector<float>& actions, VlaTimingGeneric& timing,
+    const std::optional<VlaDepthRequest>& depth = std::nullopt,
+    const std::vector<float>* pixels = nullptr) {
   ThinkSuite& s = suite();
   const auto& hp = s.model->hparams();
   const auto perCam = static_cast<size_t>(hp.image_patch_elems);
+  const std::vector<float>& px = pixels != nullptr ? *pixels : s.pixels;
   std::vector<const float*> images;
-  for (size_t c = 0; c * perCam < s.pixels.size(); ++c) {
-    images.push_back(s.pixels.data() + c * perCam);
+  for (size_t c = 0; c * perCam < px.size(); ++c) {
+    images.push_back(px.data() + c * perCam);
   }
+  VlaDepthRequest full;
+  full.adaptive = false;
+  s.model->setDepthRequest(depth.value_or(full));
   actions.assign(static_cast<size_t>(hp.chunk_size) * hp.action_dim, 0.0f);
   int nActions = 0;
   const bool ok = s.model->infer(
@@ -482,5 +592,274 @@ TEST_F(MolmoAct2ThinkParity, InferTiming) {
         timing.depth_ms,
         timing.ode_ms,
         timing.total_ms);
+  }
+}
+
+// ── Adaptive depth ──────────────────────────────────────────────────────────
+
+namespace {
+
+// The two-frame reference and what the tests derive from it, built once.
+struct AdaptiveFrames {
+  Json ref;
+  // Camera 0 before preprocessing: the dump's frame, frame 2, and the frame
+  // with every cell changed.
+  RgbImage frame1;
+  RgbImage frame2;
+  RgbImage changed;
+  // Processor patches of both cameras for frames 2 and `changed`; frame 1's
+  // are the dump's.
+  std::vector<float> pixels2;
+  std::vector<float> pixelsChanged;
+};
+
+RgbImage fixtureCamera0() {
+  qvac_vla_safetensors_lite::Reader fx;
+  fx.open(envOrNull("MOLMOACT2_THINK_TEST_FIXTURE"));
+  const std::vector<int64_t> all = fx.readInt("fixture.images_u8");
+  // [cameras, height, width, 3] with square cameras, as the dump stores them.
+  const int cams = static_cast<int>(suite().pixels.size()) /
+                   suite().model->hparams().image_patch_elems;
+  const auto side = static_cast<int>(std::lround(
+      std::sqrt(static_cast<double>(all.size()) / cams / molmoact2_test::RGB)));
+  RgbImage img;
+  img.width = side;
+  img.height = side;
+  img.pixels.assign(
+      all.begin(),
+      all.begin() + static_cast<std::ptrdiff_t>(all.size() / cams));
+  return img;
+}
+
+// Camera 0 replaced by `cam0`'s patches, the other cameras the dump's.
+std::vector<float> withCamera0(const RgbImage& cam0) {
+  const auto& h = suite().model->molmoHparams();
+  std::vector<float> px = suite().pixels;
+  const std::vector<float> p0 = molmoact2_test::preprocessMolmoAct2(
+      cam0, h.vision_image_size, h.vision_patch_size);
+  std::copy(p0.begin(), p0.end(), px.begin());
+  return px;
+}
+
+AdaptiveFrames& frames() {
+  static std::unique_ptr<AdaptiveFrames> f;
+  if (!f) {
+    f = std::make_unique<AdaptiveFrames>();
+    f->ref = readJson(ADAPTIVE_REFERENCE);
+    const int checker = f->ref["checkerSide"].asInt();
+    f->frame1 = fixtureCamera0();
+    f->frame2 = f->frame1;
+    molmoact2_test::applyEdit(f->frame2, f->ref["frame2Edit"], checker);
+    f->changed = f->frame1;
+    molmoact2_test::applyEdit(f->changed, f->ref["fullEdit"], checker);
+    f->pixels2 = withCamera0(f->frame2);
+    f->pixelsChanged = withCamera0(f->changed);
+  }
+  return *f;
+}
+
+struct AdaptiveRun {
+  MolmoAct2PrefillOutput pre;
+  std::vector<float> actions;
+  std::vector<float> trajectory;
+};
+
+// prefill() with adaptive depth, the update mask and previous bins as given,
+// then the expert on the host-gated K/V.
+AdaptiveRun runAdaptive(
+    const std::vector<float>& pixels, const std::vector<uint8_t>& mask = {},
+    const std::vector<int32_t>& previousBins = {}) {
+  ThinkSuite& s = suite();
+  const auto perCam = static_cast<size_t>(s.model->hparams().image_patch_elems);
+  MolmoAct2PrefillInput in;
+  in.pixel_values = pixels.data();
+  in.n_cameras = static_cast<int>(pixels.size() / perCam);
+  in.token_ids = s.prompt.data();
+  in.n_tokens = static_cast<int>(s.prompt.size());
+  in.adaptive_depth = true;
+  in.depth_update_mask = mask;
+  in.depth_previous_bins = previousBins;
+  AdaptiveRun r;
+  r.pre = s.model->prefill(in);
+  MolmoAct2ExpertInput ein;
+  ein.prefill = &r.pre;
+  ein.trajectory = s.noise.data();
+  const MolmoAct2ExpertOutput out = s.model->runExpert(ein);
+  r.actions = out.actions;
+  r.trajectory = out.trajectory;
+  return r;
+}
+
+// The first adaptive call, no cache, on the dump's frame; shared by the cases
+// that start from its depth codes.
+const AdaptiveRun& adaptiveCall1() {
+  static std::unique_ptr<AdaptiveRun> r;
+  if (!r) {
+    r = std::make_unique<AdaptiveRun>(runAdaptive(suite().pixels));
+  }
+  return *r;
+}
+
+std::vector<uint8_t>
+updateMask(const RgbImage& current, const RgbImage& previous) {
+  return molmoact2DepthUpdateMask(
+      current.pixels.data(),
+      current.width,
+      current.height,
+      previous.pixels.data(),
+      previous.width,
+      previous.height,
+      suite().model->molmoHparams().depth_num_codes);
+}
+
+uint32_t levelsFnv(const float* unit, size_t n) {
+  std::vector<uint8_t> levels(n);
+  for (size_t i = 0; i < n; ++i) {
+    levels[i] = static_cast<uint8_t>(std::lround(
+        (static_cast<double>(unit[i]) + 1.0) / 2.0 *
+        molmoact2_test::UINT8_MAX_LEVEL));
+  }
+  return molmoact2_test::fnv1a32(levels);
+}
+
+} // namespace
+
+class MolmoAct2ThinkAdaptive : public MolmoAct2ThinkParity {
+protected:
+  static void checkActions(
+      const std::string& name, const std::vector<float>& got,
+      const std::vector<float>& ref) {
+    const double gate = isF32() ? MIN_COS_F32 : MIN_COS_F16;
+    const auto tag = suite().model->activeNormTag();
+    const std::vector<float> g = normaliseActions(got, tag);
+    const std::vector<float> r = normaliseActions(ref, tag);
+    check(name + ": normalised", g, r, gate);
+    EXPECT_LE(compare(g, r).max_abs, MAX_ABS_NORMALISED) << name;
+  }
+};
+
+// The test's own preprocessing must reproduce the processor before frame 2's
+// patches, which only it makes, can be trusted.
+TEST_F(MolmoAct2ThinkAdaptive, PreprocessingReproducesTheProcessor) {
+  const AdaptiveFrames& f = frames();
+  EXPECT_EQ(withCamera0(f.frame1), suite().pixels);
+  EXPECT_EQ(
+      levelsFnv(
+          f.pixels2.data(),
+          static_cast<size_t>(suite().model->hparams().image_patch_elems)),
+      static_cast<uint32_t>(f.ref["frame2Camera0LevelsFnv1a32"].num));
+}
+
+// Without a cache the adaptive branch decodes every cell. It forces
+// <depth_start> and takes the codes from the code logits only, and on this
+// frame lands on the full mode's tokens.
+TEST_F(MolmoAct2ThinkAdaptive, FirstCallDecodesTheReferenceTokens) {
+  const AdaptiveRun& r = adaptiveCall1();
+  const Json& call1 = frames().ref["call1"];
+  EXPECT_EQ(r.pre.depth_tokens, call1["depthTokens"].ints());
+  EXPECT_EQ(r.pre.depth_bins, call1["depthBins"].ints());
+  EXPECT_EQ(r.pre.depth_tokens, refInts("depth.token_ids"));
+  checkActions("adaptive call 1", r.actions, call1["actions"].floats());
+}
+
+TEST_F(MolmoAct2ThinkAdaptive, SecondCallReplaysUnchangedCellsAsTheReference) {
+  const AdaptiveFrames& f = frames();
+  const Json& call2 = f.ref["call2"];
+  const std::vector<uint8_t> mask = updateMask(f.frame2, f.frame1);
+  ASSERT_EQ(mask, maskFromString(call2["updateMask"].str));
+  const AdaptiveRun& first = adaptiveCall1();
+  const AdaptiveRun r = runAdaptive(f.pixels2, mask, first.pre.depth_bins);
+  EXPECT_EQ(r.pre.depth_tokens, call2["depthTokens"].ints());
+  EXPECT_EQ(r.pre.depth_bins, call2["depthBins"].ints());
+  checkActions("adaptive call 2", r.actions, call2["actions"].floats());
+  const auto changed = std::count(mask.begin(), mask.end(), 1);
+  std::printf(
+      "[molmoact2-think %s %s] adaptive call 2: %d of %zu cells decoded, "
+      "depth %.1f ms (call 1, every cell: %.1f ms)\n",
+      suite().model->weightType().c_str(),
+      suite().model->backendName().c_str(),
+      static_cast<int>(changed),
+      mask.size(),
+      r.pre.depth_ms,
+      first.pre.depth_ms);
+}
+
+// Every cell unchanged: one step replays the whole grid, which must give
+// call 1's tokens and, up to the rounding of a 100-token step, its actions.
+TEST_F(MolmoAct2ThinkAdaptive, IdenticalFrameReplaysEveryCell) {
+  const AdaptiveFrames& f = frames();
+  const std::vector<uint8_t> mask = updateMask(f.frame1, f.frame1);
+  ASSERT_EQ(std::count(mask.begin(), mask.end(), 1), 0);
+  const AdaptiveRun& first = adaptiveCall1();
+  const AdaptiveRun r = runAdaptive(suite().pixels, mask, first.pre.depth_bins);
+  EXPECT_EQ(r.pre.depth_tokens, first.pre.depth_tokens);
+  checkActions(
+      "identical frame", r.actions, f.ref["call1"]["actions"].floats());
+}
+
+// Every cell changed: nothing is replayed, so the run is the no-cache one.
+TEST_F(MolmoAct2ThinkAdaptive, FullyChangedFrameEqualsNoCache) {
+  const AdaptiveFrames& f = frames();
+  EXPECT_TRUE(f.ref["fullEditChangesEveryCell"].b);
+  const std::vector<uint8_t> mask = updateMask(f.changed, f.frame1);
+  ASSERT_EQ(
+      std::count(mask.begin(), mask.end(), 1),
+      static_cast<std::ptrdiff_t>(mask.size()));
+  const AdaptiveRun cached =
+      runAdaptive(f.pixelsChanged, mask, adaptiveCall1().pre.depth_bins);
+  const AdaptiveRun fresh = runAdaptive(f.pixelsChanged);
+  EXPECT_EQ(cached.pre.depth_tokens, fresh.pre.depth_tokens);
+  EXPECT_EQ(cached.trajectory, fresh.trajectory);
+}
+
+// The same second call through infer(), the path the addon takes: the mask
+// comes from the request's frames.
+TEST_F(MolmoAct2ThinkAdaptive, InferUsesTheDepthRequest) {
+  const AdaptiveFrames& f = frames();
+  VlaDepthRequest req;
+  req.frame = {f.frame2.pixels, f.frame2.width, f.frame2.height};
+  req.cache_frame = {f.frame1.pixels, f.frame1.width, f.frame1.height};
+  req.cache_bins = f.ref["call1"]["depthBins"].ints();
+  std::vector<float> actions;
+  VlaTimingGeneric timing;
+  ASSERT_TRUE(runInfer(actions, timing, req, &f.pixels2));
+  EXPECT_EQ(suite().model->lastDepthBins(), f.ref["call2"]["depthBins"].ints());
+  checkActions("infer call 2", actions, f.ref["call2"]["actions"].floats());
+
+  req.cache_bins.pop_back();
+  EXPECT_THROW(
+      runInfer(actions, timing, req, &f.pixels2), std::invalid_argument);
+}
+
+TEST_F(MolmoAct2ThinkAdaptive, InferTiming) {
+  if (envOrNull("MOLMOACT2_TEST_BENCH") == nullptr) {
+    GTEST_SKIP() << "Set MOLMOACT2_TEST_BENCH=1 to time infer().";
+  }
+  const AdaptiveFrames& f = frames();
+  VlaDepthRequest call2;
+  call2.frame = {f.frame2.pixels, f.frame2.width, f.frame2.height};
+  call2.cache_frame = {f.frame1.pixels, f.frame1.width, f.frame1.height};
+  call2.cache_bins = f.ref["call1"]["depthBins"].ints();
+  VlaDepthRequest full;
+  full.adaptive = false;
+  std::vector<float> actions;
+  VlaTimingGeneric timing;
+  for (const auto& [name, req] :
+       {std::pair{"full mode", full}, std::pair{"adaptive call 2", call2}}) {
+    for (int i = 0; i < BENCH_WARMUP + BENCH_RUNS; ++i) {
+      ASSERT_TRUE(runInfer(actions, timing, req, &f.pixels2));
+      if (i < BENCH_WARMUP) {
+        continue;
+      }
+      std::printf(
+          "[molmoact2-think bench %s %s] %s run %d: depth %.1f ms, total "
+          "%.1f ms\n",
+          suite().model->weightType().c_str(),
+          suite().model->backendName().c_str(),
+          name,
+          i - BENCH_WARMUP,
+          timing.depth_ms,
+          timing.total_ms);
+    }
   }
 }
