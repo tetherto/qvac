@@ -28,6 +28,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -49,12 +50,14 @@ using molmoact2_test::MIN_COS_F32;
 using molmoact2_test::normaliseActions;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2ExpertOutput;
+using qvac_lib_infer_vla_ggml::MolmoAct2Hparams;
 using qvac_lib_infer_vla_ggml::MolmoAct2Model;
 using qvac_lib_infer_vla_ggml::MolmoAct2NormSelection;
 using qvac_lib_infer_vla_ggml::MolmoAct2NormTag;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillInput;
 using qvac_lib_infer_vla_ggml::MolmoAct2PrefillOutput;
 using qvac_lib_infer_vla_ggml::molmoact2ResolveNormTag;
+using qvac_lib_infer_vla_ggml::molmoact2ValidateNormTag;
 using qvac_lib_infer_vla_ggml::VlaEmbodimentRequest;
 using qvac_lib_infer_vla_ggml::VlaTimingGeneric;
 
@@ -228,6 +231,40 @@ TEST(MolmoAct2ExpertHelpers, ResolveNormTagSelectsByTagOnly) {
        {unknown, byId, tagAndId, tooMany, noList}) {
     EXPECT_EQ(refusal(bad).rfind("molmoact2ResolveNormTag:", 0), 0U)
         << "got '" << refusal(bad) << "'";
+  }
+}
+
+// hparams.chunkSize is action_horizon, and callers read it as the number of
+// returned rows, which is n_action_steps: a tag where they differ is refused.
+TEST(MolmoAct2ExpertHelpers, NormTagMustReturnItsWholeHorizon) {
+  // As franka_droid in the base checkpoint, which has n_obs_steps 1.
+  constexpr int droidHorizon = 15;
+  constexpr int droidActionDim = 8;
+  constexpr int maxActionDim = 32;
+  constexpr int maxActionHorizon = 32;
+  MolmoAct2Hparams h;
+  h.max_action_dim = maxActionDim;
+  h.max_action_horizon = maxActionHorizon;
+  h.n_obs_steps = 1;
+  MolmoAct2NormTag t;
+  t.tag = "franka_droid";
+  t.action_horizon = droidHorizon;
+  t.n_action_steps = droidHorizon;
+  t.action_dim = droidActionDim;
+  t.action_q01.assign(droidActionDim, 0.0f);
+  t.action_q99.assign(droidActionDim, 1.0f);
+  t.action_mask.assign(droidActionDim, 1);
+  EXPECT_NO_THROW(molmoact2ValidateNormTag(t, h));
+
+  MolmoAct2NormTag shorter = t;
+  shorter.n_action_steps = droidHorizon - 1;
+  try {
+    molmoact2ValidateNormTag(shorter, h);
+    FAIL() << "a tag returning fewer rows than its horizon loaded";
+  } catch (const std::runtime_error& e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find("franka_droid"), std::string::npos) << what;
+    EXPECT_NE(what.find("n_action_steps"), std::string::npos) << what;
   }
 }
 

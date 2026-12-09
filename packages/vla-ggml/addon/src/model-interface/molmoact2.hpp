@@ -240,6 +240,11 @@ struct MolmoAct2ExpertOutput {
 // inconsistent, before any allocation is sized from them.
 void molmoact2ValidateHparams(const MolmoAct2Hparams& h);
 
+// Throws std::runtime_error when a norm tag is out of range for the hparams,
+// or returns a different number of action rows than its action_horizon.
+void molmoact2ValidateNormTag(
+    const MolmoAct2NormTag& t, const MolmoAct2Hparams& h);
+
 // Depth reasoning: throws std::runtime_error when <depth_start>,
 // <depth_end> or the code range [depth_code_token, + depth_num_tokens) lie
 // outside the lm_head rows (text_vocab_size), since greedy decode could then

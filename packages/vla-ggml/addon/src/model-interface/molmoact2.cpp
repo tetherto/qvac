@@ -1106,22 +1106,7 @@ void readNormTags(MolmoAct2ModelInternal& m) {
         g, key(sub("action.q99").c_str()), GGUF_TYPE_FLOAT32, LOAD_WHO);
     t.action_mask = ggufRequireArray<uint8_t>(
         g, key(sub("action.mask").c_str()), GGUF_TYPE_BOOL, LOAD_WHO);
-    const auto dim = static_cast<size_t>(t.action_dim);
-    // The chunk is rows [n_obs_steps - 1, n_obs_steps - 1 + n_action_steps)
-    // of the generated horizon.
-    const bool ok =
-        t.action_dim > 0 && t.action_dim <= m.hp.max_action_dim &&
-        t.action_horizon > 0 && t.action_horizon <= m.hp.max_action_horizon &&
-        t.n_action_steps > 0 && m.hp.n_obs_steps > 0 && t.num_cameras >= 0 &&
-        t.num_cameras <= MAX_CAMERAS &&
-        int64_t{m.hp.n_obs_steps} - 1 + t.n_action_steps <= t.action_horizon &&
-        t.action_q01.size() == dim && t.action_q99.size() == dim &&
-        t.action_mask.size() == dim;
-    if (!ok) {
-      throw std::runtime_error(
-          std::string(LOAD_WHO) + ": norm tag '" + name +
-          "' is out of range or inconsistent");
-    }
+    molmoact2ValidateNormTag(t, m.hp);
     if (name == DEFAULT_NORM_TAG) {
       m.active_tag = m.norm_tags.size();
     }
@@ -1210,6 +1195,37 @@ void molmoact2ValidateHparams(const MolmoAct2Hparams& h) {
     throw std::runtime_error(
         std::string(LOAD_WHO) +
         ": GGUF hparams are out of range or inconsistent");
+  }
+}
+
+void molmoact2ValidateNormTag(
+    const MolmoAct2NormTag& t, const MolmoAct2Hparams& h) {
+  const auto dim = static_cast<size_t>(t.action_dim);
+  // The chunk is rows [n_obs_steps - 1, n_obs_steps - 1 + n_action_steps)
+  // of the generated horizon.
+  const bool ok =
+      t.action_dim > 0 && t.action_dim <= h.max_action_dim &&
+      t.action_horizon > 0 && t.action_horizon <= h.max_action_horizon &&
+      t.n_action_steps > 0 && h.n_obs_steps > 0 && t.num_cameras >= 0 &&
+      t.num_cameras <= MAX_CAMERAS &&
+      int64_t{h.n_obs_steps} - 1 + t.n_action_steps <= t.action_horizon &&
+      t.action_q01.size() == dim && t.action_q99.size() == dim &&
+      t.action_mask.size() == dim;
+  if (!ok) {
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": norm tag '" + t.tag +
+        "' is out of range or inconsistent");
+  }
+  // hparams.chunkSize is action_horizon: it sizes the caller's noise, and
+  // callers also read it as the number of returned action rows, which is
+  // n_action_steps. Every published tag has the two equal; a tag that does
+  // not would return a chunk of a different shape than the one reported.
+  if (t.n_action_steps != t.action_horizon) {
+    throw std::runtime_error(
+        std::string(LOAD_WHO) + ": norm tag '" + t.tag +
+        "' has n_action_steps " + std::to_string(t.n_action_steps) +
+        " != action_horizon " + std::to_string(t.action_horizon) +
+        ", which is not supported");
   }
 }
 
